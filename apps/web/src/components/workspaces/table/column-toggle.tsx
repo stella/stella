@@ -31,6 +31,7 @@ export type ColumnToggleGroup = {
 };
 
 type ColumnToggleProps = {
+  disabled?: boolean;
   /** The toggleable columns, grouped as the reader thinks of them. */
   groups: readonly ColumnToggleGroup[];
   hidden: readonly string[];
@@ -46,6 +47,7 @@ type ColumnToggleProps = {
  * the hidden set or not, so every kind of column is toggled the same way.
  */
 export const ColumnToggleItems = ({
+  disabled = false,
   groups,
   hidden,
   onChange,
@@ -67,6 +69,7 @@ export const ColumnToggleItems = ({
         {group.columns.map((column) => (
           <MenuItem
             closeOnClick={false}
+            disabled={disabled}
             key={column.id}
             onClick={() => toggleColumn(column.id)}
           >

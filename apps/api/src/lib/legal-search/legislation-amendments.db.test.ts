@@ -18,7 +18,7 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { isDeepStrictEqual } from "node:util";
 
 import { compareCodeUnit } from "@stll/collation";

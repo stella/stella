@@ -24,6 +24,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
 import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { useFormatter } from "@/i18n/formatting-context";
 import { getTranslator } from "@/i18n/translator";
 import {
   isDocumentEnding,
@@ -143,6 +144,28 @@ const recordedIn = ({
   suggestions?: RecordedSuggestions;
 }) => suggestions;
 
+/** Saved edits go on from the version they began with, which may be old by now. */
+const tellNewerVersion = (
+  {
+    baseVersionNumber,
+    // A server of the release before this field may answer during a rollout.
+    newerVersionNumber = null,
+  }: { baseVersionNumber: number; newerVersionNumber?: number | null },
+  format: ReturnType<typeof useFormatter>,
+) => {
+  if (newerVersionNumber === null) {
+    return;
+  }
+  stellaToast.add({
+    title: getTranslator()("folio.resumedOlderVersion", {
+      baseVersion: format.number(baseVersionNumber),
+      currentVersion: format.number(newerVersionNumber),
+    }),
+    type: "info",
+    timeout: 10_000,
+  });
+};
+
 // Always settle the exact session that was opened. A release by entity and
 // property could cancel a newer session that another tab has already resumed.
 const finishSession = async (
@@ -233,7 +256,12 @@ const useDocumentOwner = () => {
         event.action.type === "success" &&
         event.query.queryHash === sessionHash
       ) {
-        lastKnown.current = readMember();
+        // A successful session read can also mean nobody is signed in.
+        const current = client.getQueryData(sessionOptions.queryKey);
+        if (!current) {
+          return;
+        }
+        lastKnown.current = memberOfSession(current);
         if (stillOwns({ member })) {
           listener.current?.();
         }
@@ -260,6 +288,7 @@ export const useEditSession = ({
   onFinalized,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
+  const format = useFormatter();
   const [state, setState] = useState<EditSessionState>({ status: "idle" });
   const [isDirty, setIsDirty] = useState(false);
   const sessionRef = useRef<OpenSession | null>(null);
@@ -427,6 +456,7 @@ export const useEditSession = ({
       readSuggestionsAgain();
     }
     record.begin();
+    tellNewerVersion(response.data, format);
     setState({
       status: "editing",
       draft,
@@ -667,7 +697,11 @@ export const useEditSession = ({
         }),
       });
       return answered.error
-        ? ({ error: answered.error, data: null } as const)
+        ? ({
+            error: answered.error,
+            headers: answered.headers,
+            data: null,
+          } as const)
         : ({ error: null, data: answered.data } as const);
     });
     if (Result.isError(sent)) {
@@ -687,7 +721,7 @@ export const useEditSession = ({
         dropDraftCopy(draft, upload.suggestions);
       }
       const error = toAPIError(response.error);
-      const failure = resolveCheckpointFailure(error);
+      const failure = resolveCheckpointFailure(error, response.headers);
       if (failure.type === "refused" && status === 401) {
         notifySessionExpired(error);
       }

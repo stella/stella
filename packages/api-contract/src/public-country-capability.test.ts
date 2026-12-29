@@ -164,8 +164,8 @@ describe("public country availability contract", () => {
     });
   });
 
-  test("public-country-capability.canonical-spelling", () => {
-    assertProperty(
+  test("public-country-capability.canonical-spelling", async () => {
+    await assertProperty(
       "public-country-capability.canonical-spelling",
       fc.property(
         fc.constantFrom(...PUBLIC_COUNTRIES),

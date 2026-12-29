@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
       "matchingFileCount": "{count, plural, one {# pasujący plik} few {# pasujące pliki} many {# pasujących plików} other {# pasującego pliku}}",
       "moveToRoot": "Upuść tutaj, aby przenieść na poziom główny",
-      "newSubfolder": "Nowy podfolder"
+      "newSubfolder": "Nowy podfolder",
+      "sharedColumns": "Zmiany zobaczą wszyscy korzystający z tego widoku.",
+      "standardColumns": "Użyj standardowych kolumn"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# aktywność} few {# aktywności} many {# aktywności} other {# aktywności}}",
         "sources": {
-          "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
         "targetDeleted": "usunięto",

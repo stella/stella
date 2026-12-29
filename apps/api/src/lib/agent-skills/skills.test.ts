@@ -2,13 +2,9 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
-import { canEditActiveSkill } from "@/api/lib/agent-skills/access";
-import {
-  NO_SKILL_BINDING_SCOPE,
-  UNBOUND,
-} from "@/api/lib/agent-skills/binding";
+import { createScopedDb } from "@/api/db/scoped";
+import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import {
   loadAvailableChatSkill,
   readAvailableChatSkillResource,
@@ -18,7 +14,7 @@ import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -26,72 +22,24 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const userId = toSafeId<"user">("user_1");
 const testId = <T extends SafeIdType>() => toSafeId<T>(Bun.randomUUIDv7());
 
 let testDb: TestDatabase;
 let ids: TestIds;
-let safeDb: SafeDb;
+/** The application's own connection for one person, whose grants decide. */
+const safeDbOf = (userId: SafeId<"user">) =>
+  safeDbFromScoped(
+    createScopedDb(applicationRoleDatabase(testDb), [], ids.orgA, userId),
+  );
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  safeDb = safeDbFromScoped(transactionScopedDb(testDb));
 });
 
 afterAll(async () => {
   await releaseRlsFixture();
-});
-
-describe("canEditActiveSkill", () => {
-  test("requires agent skill update permission for private owned skills", () => {
-    expect(
-      canEditActiveSkill({
-        ...UNBOUND,
-        memberRole: sessionMemberRole("intern"),
-        origin: "authored",
-        scope: "private",
-        skillUserId: userId,
-        userId,
-      }),
-    ).toBe(false);
-
-    expect(
-      canEditActiveSkill({
-        ...UNBOUND,
-        memberRole: sessionMemberRole("member"),
-        origin: "authored",
-        scope: "private",
-        skillUserId: userId,
-        userId,
-      }),
-    ).toBe(true);
-  });
-
-  test("keeps team skills limited to owners and admins", () => {
-    expect(
-      canEditActiveSkill({
-        ...UNBOUND,
-        memberRole: sessionMemberRole("member"),
-        origin: "authored",
-        scope: "team",
-        skillUserId: "other_user",
-        userId,
-      }),
-    ).toBe(false);
-
-    expect(
-      canEditActiveSkill({
-        ...UNBOUND,
-        memberRole: sessionMemberRole("admin"),
-        origin: "authored",
-        scope: "team",
-        skillUserId: "other_user",
-        userId,
-      }),
-    ).toBe(true);
-  });
 });
 
 describe("resolveActiveSkillContext", () => {
@@ -108,7 +56,7 @@ describe("resolveActiveSkillContext", () => {
       activeSkill: { skillId, skillName: "Enabled Team Skill" },
       memberRole: sessionMemberRole("member"),
       organizationId: ids.orgA,
-      safeDb,
+      safeDb: safeDbOf(ids.userA2),
       userId: ids.userA2,
     });
 
@@ -136,7 +84,7 @@ describe("resolveActiveSkillContext", () => {
       activeSkill: { skillId, skillName: "Disabled Team Skill" },
       memberRole: sessionMemberRole("member"),
       organizationId: ids.orgA,
-      safeDb,
+      safeDb: safeDbOf(ids.userA2),
       userId: ids.userA2,
     });
 
@@ -159,8 +107,8 @@ describe("resolveActiveSkillContext", () => {
       activeSkill: { skillId, skillName: "Disabled Team Skill" },
       memberRole: sessionMemberRole("admin"),
       organizationId: ids.orgA,
-      safeDb,
-      userId: ids.userA2,
+      safeDb: safeDbOf(ids.userAdmin),
+      userId: ids.userAdmin,
     });
 
     if (Result.isError(result)) {
@@ -184,8 +132,8 @@ describe("resolveActiveSkillContext", () => {
       activeSkill: { skillId, skillName: "Disabled Bundled Skill" },
       memberRole: sessionMemberRole("admin"),
       organizationId: ids.orgA,
-      safeDb,
-      userId: ids.userA2,
+      safeDb: safeDbOf(ids.userAdmin),
+      userId: ids.userAdmin,
     });
 
     expectHandlerStatus({
@@ -207,15 +155,15 @@ describe("resolveActiveSkillContext", () => {
       activeSkill: { skillId, skillName: "Private Skill" },
       memberRole: sessionMemberRole("member"),
       organizationId: ids.orgA,
-      safeDb,
+      safeDb: safeDbOf(ids.userA1),
       userId: ids.userA1,
     });
     const otherUserResult = await resolveActiveSkillContext({
       activeSkill: { skillId, skillName: "Private Skill" },
       memberRole: sessionMemberRole("admin"),
       organizationId: ids.orgA,
-      safeDb,
-      userId: ids.userA2,
+      safeDb: safeDbOf(ids.userAdmin),
+      userId: ids.userAdmin,
     });
 
     expect(Result.isError(ownerResult)).toBe(false);
@@ -259,14 +207,14 @@ describe("available active chat skills", () => {
       activeSkill: { id: activeTeamSkillId, state: "published" },
       bindingScope: NO_SKILL_BINDING_SCOPE,
       organizationId: ids.orgA,
-      safeDb,
+      safeDb: safeDbOf(ids.userA2),
       skillName: slug,
       userId: ids.userA2,
     });
     const fallbackLoadResult = await loadAvailableChatSkill({
       bindingScope: NO_SKILL_BINDING_SCOPE,
       organizationId: ids.orgA,
-      safeDb,
+      safeDb: safeDbOf(ids.userA2),
       skillName: slug,
       userId: ids.userA2,
     });
@@ -275,7 +223,7 @@ describe("available active chat skills", () => {
       bindingScope: NO_SKILL_BINDING_SCOPE,
       organizationId: ids.orgA,
       path: "references/shared.md",
-      safeDb,
+      safeDb: safeDbOf(ids.userA2),
       skillName: slug,
       userId: ids.userA2,
     });

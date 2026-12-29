@@ -42,6 +42,8 @@ type ClipboardImagePreviewProps = {
   alt: string;
   className?: string;
   id: string;
+  /** The picture's own size, which the preview is never drawn larger than. */
+  maxSize?: { height: number; width: number };
   onStatusChange?: (status: ClipboardImagePreviewStatus) => void;
   retryToken?: number;
   showRetry?: boolean;
@@ -59,6 +61,7 @@ export const ClipboardImagePreview = ({
   alt,
   className,
   id,
+  maxSize,
   onStatusChange,
   retryToken = 0,
   showRetry = false,
@@ -169,6 +172,7 @@ export const ClipboardImagePreview = ({
       )}
       draggable={false}
       src={currentPreview.dataUrl}
+      style={maxSize && { maxHeight: maxSize.height, maxWidth: maxSize.width }}
     />
   );
 };

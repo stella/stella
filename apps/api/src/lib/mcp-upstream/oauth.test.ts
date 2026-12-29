@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -181,8 +181,8 @@ describe("upstream metadata binding", () => {
     }
   });
 
-  test("mcp-oauth-endpoints.confirmation", () => {
-    assertProperty(
+  test("mcp-oauth-endpoints.confirmation", async () => {
+    await assertProperty(
       "mcp-oauth-endpoints.confirmation",
       fc.property(
         fc.record({
@@ -230,8 +230,8 @@ describe("upstream metadata binding", () => {
     );
   });
 
-  test("mcp-resource-url.syntax", () => {
-    assertProperty(
+  test("mcp-resource-url.syntax", async () => {
+    await assertProperty(
       "mcp-resource-url.syntax",
       fc.property(
         fc.record({
@@ -318,8 +318,8 @@ describe("upstream metadata binding", () => {
     }
   });
 
-  test("mcp-resource-url.segment-prefix", () => {
-    assertProperty(
+  test("mcp-resource-url.segment-prefix", async () => {
+    await assertProperty(
       "mcp-resource-url.segment-prefix",
       fc.property(
         fc.record({
@@ -474,8 +474,8 @@ describe("upstream metadata binding", () => {
     }
   });
 
-  test("mcp-resource-url.equivalence", () => {
-    assertProperty(
+  test("mcp-resource-url.equivalence", async () => {
+    await assertProperty(
       "mcp-resource-url.equivalence",
       fc.property(
         fc.record({
@@ -1112,7 +1112,7 @@ describe("buildOAuthClientRegistrationRequest", () => {
     requestedScopes: ["openid", "profile"],
   };
 
-  test("mcp-oauth-registration.offered-metadata", () => {
+  test("mcp-oauth-registration.offered-metadata", async () => {
     const authMethods = fc.constantFrom(
       "none",
       "client_secret_post",
@@ -1124,7 +1124,7 @@ describe("buildOAuthClientRegistrationRequest", () => {
       "refresh_token",
       "client_credentials",
     );
-    assertProperty(
+    await assertProperty(
       "mcp-oauth-registration.offered-metadata",
       fc.property(
         fc.option(fc.uniqueArray(authMethods), { nil: undefined }),

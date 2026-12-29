@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   chmodSync,
   existsSync,
@@ -4172,17 +4172,19 @@ const annotate = (logs: { build?: string; smoke?: string }) => {
 };
 
 test("a failed API image run annotates the failing lines, escaped", () => {
-  expect(
-    annotate({
-      build: [
-        "#13 120.001 ::error title=install-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-        "#13 120.002 Install finished; exit 1; signal SIGKILL",
-        "#13 ERROR: process did not complete successfully: exit code: 1",
-      ].join("\n"),
-    }),
-  ).toEqual([
-    "::error title=infra-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-  ]);
+  for (const failure of ["install-stall", "install-transport"]) {
+    expect(
+      annotate({
+        build: [
+          `#13 120.001 ::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+          "#13 120.002 Install finished; exit 1; signal none",
+          "#13 ERROR: process did not complete successfully: exit code: 1",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      `::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+    ]);
+  }
   expect(
     annotate({
       smoke: [
@@ -5413,7 +5415,8 @@ test("Postgres service shards take their matrix and n from the plan", () => {
     shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(28);
+  // Reserve three more minutes for the first source checkout attempt.
+  expect(job["timeout-minutes"]).toBe(31);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",
@@ -5609,7 +5612,7 @@ test("split service suites preserve their scopes and independent verdicts", () =
     }
     // A suite runs after an earlier failure, once its checkout succeeded.
     expect(suite.if).toBe(
-      `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
+      `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
     );
   }
   const collab = suites.find(({ run }) => run?.includes("@stll/collab"));
@@ -6274,34 +6277,34 @@ describe("drawn property samples match the shared runner", () => {
     return { asserted, property };
   };
 
-  test("release files", () => {
+  test("release files", async () => {
     const { asserted, property } = recordDraws(releaseExtraFiles);
-    assertProperty("release files", property, { numRuns: 30, seed });
+    await assertProperty("release files", property, { numRuns: 30, seed });
     expect(drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
   });
-  test("document names", () => {
+  test("document names", async () => {
     const { asserted, property } = recordDraws(unrelatedDocNames);
-    assertProperty("document names", property, { numRuns: 30, seed });
+    await assertProperty("document names", property, { numRuns: 30, seed });
     expect(drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
   });
-  test("API siblings", () => {
+  test("API siblings", async () => {
     const { asserted, property } = recordDraws(apiSourceSiblings);
-    assertProperty("API siblings", property, { numRuns: 10, seed });
+    await assertProperty("API siblings", property, { numRuns: 10, seed });
     expect(drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
   });
-  test("failed jobs", () => {
+  test("failed jobs", async () => {
     const { asserted, property } = recordDraws(failedGatedJobs);
-    assertProperty("failed jobs", property, { numRuns: 100, seed });
+    await assertProperty("failed jobs", property, { numRuns: 100, seed });
     expect(drawSamples(failedGatedJobs, 100)).toEqual(asserted);
   });
-  test("full-depth jobs", () => {
+  test("full-depth jobs", async () => {
     const { asserted, property } = recordDraws(unsuccessfulFullDepthJobs);
-    assertProperty("full-depth jobs", property, { numRuns: 100, seed });
+    await assertProperty("full-depth jobs", property, { numRuns: 100, seed });
     expect(drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
   });
-  test("tuple arguments", () => {
+  test("tuple arguments", async () => {
     const separate: unknown[] = [];
-    assertProperty(
+    await assertProperty(
       "tuple arguments",
       fc.property(
         fc.constantFrom(...gatedJobs),
@@ -6432,7 +6435,7 @@ test("each split service step follows its own dependency scope and execution dep
     ({ name }) => name === "Run cross-replica collaboration suite",
   );
   expect(collaboration?.if).toBe(
-    `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
+    `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
   );
   const planned = Object.fromEntries(
     scopes.map((scope, index) => [scope, packagePlan.at(index)]),
@@ -6451,6 +6454,7 @@ test("each split service step follows its own dependency scope and execution dep
         ),
         "github.event_name": EVENT.mergeGroup,
         "steps.checkout.outcome": "success",
+        "steps.checkout-retry.outcome": "skipped",
         "steps.test-services.outcome": "success",
         "vars.CI_POSTGRES_PR_SELECTION": "off",
         "needs.ci-plan.outputs.queue_depth": "full",
@@ -6517,6 +6521,7 @@ test("corpus bypasses non-corpus service depth and PR opt-in gates", () => {
   );
   const commonValues = {
     "steps.checkout.outcome": "success",
+    "steps.checkout-retry.outcome": "skipped",
     "steps.test-services.outcome": "success",
     "needs.ci-plan.outputs.postgres_suites_required": "true",
     "needs.ci-plan.outputs.corpus_suites_required": "true",

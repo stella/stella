@@ -2,13 +2,21 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import type { useTranslations } from "use-intl";
 
+import type { DocxEditorRef } from "@stll/folio-react";
+
 import { rejectPendingDocxSuggestionsRequest } from "@/components/ai-suggestions/docx-suggestion-persistence";
-import { settleRefusedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { readStanding } from "@/components/ai-suggestions/review-change-apply.logic";
+import {
+  draftNoticeOf,
+  findShownDraft,
+  settleDraftNotice,
+  settleRefusedSuggestions,
+} from "@/components/ai-suggestions/review-change-resolution.logic";
 import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
+import type { ReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import type { RefusedSuggestion } from "@/lib/workspaces/queries/docx-suggestion-answers.logic";
 
 type RejectPendingReviewOptions = {
   queryClient: QueryClient;
@@ -17,6 +25,8 @@ type RejectPendingReviewOptions = {
   /** Where persisted rows are stored; null for a document outside a matter. */
   file: { workspaceId: string; entityId: string } | null;
   settleWrites: () => Promise<void>;
+  /** The editor that shows the document, when one does. */
+  readEditor: () => DocxEditorRef | null;
   t: ReturnType<typeof useTranslations<never>>;
 };
 
@@ -31,19 +41,17 @@ export const rejectPendingReview = async ({
   reviewEntityId,
   file,
   settleWrites,
+  readEditor,
   t,
 }: RejectPendingReviewOptions): Promise<boolean> => {
-  const refusals: RefusedSuggestion[] = [];
-  const notifyRefusals = () =>
-    notifyReviewFeedback(
-      refusals.map(({ reason }) => reason),
-      t,
-    );
+  const feedback: ReviewFeedback[] = [];
+  const notifyFeedback = () =>
+    notifyReviewFeedback(feedback, { entityId: reviewEntityId, t });
   for (;;) {
     await settleWrites();
     const session = useReviewStore.getState().sessions[reviewEntityId];
     if (session === undefined) {
-      notifyRefusals();
+      notifyFeedback();
       return true;
     }
     const pendingItems = session.filter((item) => item.status === "pending");
@@ -55,6 +63,11 @@ export const rejectPendingReview = async ({
       if (file === null) {
         panic("Persisted DOCX suggestions require a workspace file");
       }
+      const draftNotice = draftNoticeOf({
+        // Said below, in the same notice.
+        isStanding: false,
+        shownDraft: findShownDraft(reviewEntityId, readEditor()),
+      });
       const rejected = await rejectPendingDocxSuggestionsRequest({
         queryClient,
         ...file,
@@ -72,11 +85,25 @@ export const rejectPendingReview = async ({
         notifyUserError(rejected.error, t("docxReview.persistFailed"));
         return false;
       }
+      feedback.push(settleDraftNotice(rejected.value.landed, draftNotice));
       settleRefusedSuggestions(reviewEntityId, rejected.value.refused);
       for (const refusal of rejected.value.refused) {
         refused.add(refusal.id);
-        refusals.push(refusal);
+        feedback.push(refusal.reason);
       }
+    }
+    const editor = readEditor();
+    if (
+      editor !== null &&
+      readStanding({
+        editor,
+        changes: pendingItems.flatMap((item) =>
+          refused.has(item.id) ? [] : [[item]],
+        ),
+        listed: session,
+      }).size > 0
+    ) {
+      feedback.push("still-there");
     }
     // Mirror the server before the rotation resets the session, so a handoff
     // that fails afterwards leaves no rejected row actionable. Unpersisted
@@ -87,7 +114,7 @@ export const rejectPendingReview = async ({
       "rejected",
     );
     if (persistedIds.length === 0) {
-      notifyRefusals();
+      notifyFeedback();
       return true;
     }
   }

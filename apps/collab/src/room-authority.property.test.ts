@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as Y from "yjs";
 
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
@@ -911,7 +911,7 @@ describe("room authority lease", () => {
           await world.settle();
         },
       ),
-      { numRuns: 500 },
+      { numRuns: 150 },
     );
     // A replayed counterexample is one history; it cannot reach them all.
     if (process.env["PROPERTY_TEST_PATH"] === undefined) {

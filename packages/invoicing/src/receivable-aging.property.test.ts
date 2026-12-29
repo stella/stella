@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -75,13 +75,15 @@ test("inconsistent dates and overflowing open balances cannot yield a partial br
   ]);
 });
 
-test("aging assigns each overdue amount exactly once within its currency", () => {
-  assertProperty(
+test("aging assigns each overdue amount exactly once within its currency", async () => {
+  await assertProperty(
     "aging assigns each overdue amount exactly once within its currency",
     fc.property(
       fc.array(
         fc.record({
-          days: fc.option(fc.integer({ min: -70, max: 365 })),
+          days: fc.option(
+            fc.oneof(fc.constant(0), fc.integer({ min: -70, max: 365 })),
+          ),
           currency: fc.constantFrom("CZK", "EUR", "USD"),
           outstandingAmount: fc.integer({ min: 1, max: 1_000_000 }),
         }),
@@ -100,7 +102,13 @@ test("aging assigns each overdue amount exactly once within its currency", () =>
         const result =
           invoiceReceivableAging(invoices, today) ??
           panic("Expected complete balances for calendar dates");
-        const { bands, ...totals } = result;
+        const { bands, dueToday, ...totals } = result;
+        const due = invoices.filter(({ days }) => days === 0);
+        expect(dueToday.items).toEqual(due);
+        expect(dueToday.amounts).toEqual(
+          invoiceReceivableTotals(due, today)?.amounts ??
+            panic("Expected verified balances due today"),
+        );
         expect(invoiceReceivableTotals(invoices, today)).toEqual(totals);
         const overdue = invoices.filter(
           ({ days }) => days !== null && days > 0,

@@ -1,0 +1,79 @@
+1. A chat stream that ends with finish_reason error, or whose last chunk
+   carries only usage and that never had a finish_reason, ends in a RUN_ERROR
+   (code incomplete-stream) instead of finishing as content_filter or stop.
+   Upstream reports every other stream without a finish_reason that way since
+   1.4.0 (TanStack/ai#2466). Upstream PR to be opened; remove when released.
+2. The terminal event carries the choice's finish_reason as
+   metadata.providerStopReason, so the service decides every finish reason from
+   the SDK's union (apps/api/src/lib/chat/provider-stop-reasons.ts) instead
+   of reading an unhandled one as "stop". Remove when upstream exposes the
+   raw reason.
+Unknown stop values reach the service's shared terminal policy via
+providerStopReason; it retains visible answers and fails unknown tool-call
+stops closed.
+
+diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
+index 97164750149d1c6c8b7070ee4bbb8c15c261bb6e..b8982a58915d2cd0ceb57b4f48cb0be5a9b39bfa 100644
+--- a/dist/esm/adapters/text.js
++++ b/dist/esm/adapters/text.js
+@@ -544,14 +544,12 @@ var OpenRouterTextAdapter = class extends BaseTextAdapter {
+ 			};
+ 		};
+ 		let pendingFinishReason;
+-		let endsWithUsageOnlyChunk = false;
+ 		const toolCallsInProgress = /* @__PURE__ */ new Map();
+ 		let reasoningMessageId;
+ 		let emittedAnyToolCallEnd = false;
+ 		let streamErrorRetryAfterMs;
+ 		try {
+ 			for await (const chunk of stream) {
+-				endsWithUsageOnlyChunk = !chunk.choices?.length && chunk.usage != null;
+ 				if (chunk.id) responseId = chunk.id;
+ 				const choiceForLog = chunk.choices[0];
+ 				options.logger.provider(`provider=${this.name} finishReason=${choiceForLog?.finishReason ?? "none"} hasContent=${!!choiceForLog?.delta.content} hasToolCalls=${!!choiceForLog?.delta.toolCalls} hasUsage=${!!chunk.usage}`, {
+@@ -800,8 +798,8 @@ var OpenRouterTextAdapter = class extends BaseTextAdapter {
+ 					};
+ 					reasoningMessageId = void 0;
+ 				}
+-				if (!pendingFinishReason && !endsWithUsageOnlyChunk) {
+-					const message = `${this.name}.chatStream ended before the provider sent a finish reason`;
++				if (!pendingFinishReason || pendingFinishReason === "error") {
++					const message = pendingFinishReason === "error" ? `${this.name}.chatStream ended with a provider error` : `${this.name}.chatStream ended before the provider sent a finish reason`;
+ 					const usage = runUsage();
+ 					yield {
+ 						type: EventType.RUN_ERROR,
+@@ -818,32 +816,12 @@ var OpenRouterTextAdapter = class extends BaseTextAdapter {
+ 					};
+ 					return;
+ 				}
+-				if (pendingFinishReason && ![
+-					"stop",
+-					"length",
+-					"content_filter",
+-					"tool_calls",
+-					"error"
+-				].includes(pendingFinishReason)) {
+-					const message = `Provider finish_reason: ${pendingFinishReason}`;
+-					const usage = runUsage();
+-					yield {
+-						type: EventType.RUN_ERROR,
+-						...usage && { usage },
+-						runId: aguiState.runId,
+-						model: lastModel || options.model,
+-						timestamp: Date.now(),
+-						message,
+-						error: { message }
+-					};
+-					return;
+-				}
+-				const finishReason = pendingFinishReason === "length" ? "length" : emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "content_filter" || pendingFinishReason === "error" ? "content_filter" : "stop";
++				const finishReason = pendingFinishReason === "length" ? "length" : emittedAnyToolCallEnd ? "tool_calls" : pendingFinishReason === "tool_calls" ? "stop" : pendingFinishReason === "content_filter" ? "content_filter" : "stop";
+ 				const finalUsage = runUsage();
+ 				yield {
+ 					type: EventType.RUN_FINISHED,
+ 					...responseId && { responseId },
+-					metadata: { tanstack: {
++					metadata: { providerStopReason: pendingFinishReason, tanstack: {
+ 						...responseId && { responseId },
+ 						...lastModel && { model: lastModel }
+ 					} },

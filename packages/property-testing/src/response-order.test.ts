@@ -1,6 +1,6 @@
 import { Panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 

@@ -43,7 +43,7 @@ const parseNsDecisionHtml = guardParser(parseUnchecked);
 export const replacementFixture = (
   sourceId: SafeId<"caseLawSource">,
   scopedDb: ScopedDb,
-  previousText = "Soud žalobu zamít.",
+  previousText: string | { ruling: string } = "Soud žalobu zamít.",
   extra = "",
 ) => {
   const decisionId = createSafeId<"caseLawDecision">();
@@ -75,7 +75,9 @@ export const replacementFixture = (
     });
     return { sourceRaw, documentAst, fulltext };
   };
-  const old = parse(previousText);
+  const old = parse(
+    typeof previousText === "string" ? previousText : previousText.ruling,
+  );
   const current = parse("Soud žalobu zamítl.");
   const rawHash = sourceFingerprint({ sourceRaw: current.sourceRaw });
   const rawKey = `case-law/raw/${sourceId}/documents/${decisionId}/payloads/${rawHash}`;
@@ -126,6 +128,11 @@ export const replacementFixture = (
     fulltext: old.fulltext,
     documentAst: old.documentAst,
   });
+  if (typeof previousText !== "string") {
+    for (const section of prior.sections ?? []) {
+      section.type = "ruling";
+    }
+  }
   if (extra) {
     prior.text += extra;
   }

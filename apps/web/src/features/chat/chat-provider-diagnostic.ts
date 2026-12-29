@@ -1,8 +1,8 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 
-import { AI_ERROR_KINDS } from "@stll/api-contract";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
+import { aiErrorKindFromMessage } from "@stll/api-contract/ai-errors";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import type { HandlerExceptionScope } from "@stll/errors";
 
@@ -19,23 +19,20 @@ type ObserveChatProviderDiagnosticOptions = {
   onLocalRunLimit: (resetsAt: string) => void;
 };
 
-const CLASSIFIED_RUN_ERROR_KINDS: ReadonlySet<string> = new Set(
-  AI_ERROR_KINDS.filter((kind) => kind !== "unknown"),
-);
-
 /**
  * Whether a run error carries a failure the server already named: a provider
  * state or a refusal, which the page shows. `unknown` names nothing, and a
- * failed response keeps its own status and code, so both stay reportable.
+ * failed response keeps its own status and code, so both stay reportable. An
+ * error without a code did not come from a run, whatever its message says.
  */
 export const isClassifiedRunError = (error: Error): boolean => {
   if (APIError.is(error) || !("code" in error)) {
     return false;
   }
-  const { code } = error;
+  const kind = aiErrorKindFromMessage(error.message);
   return (
-    isActionAdmissionCode(code) ||
-    (typeof code === "string" && CLASSIFIED_RUN_ERROR_KINDS.has(code))
+    isActionAdmissionCode(error.code) ||
+    (kind !== undefined && kind !== "unknown")
   );
 };
 

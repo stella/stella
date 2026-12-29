@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import * as v from "valibot";
 

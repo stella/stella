@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import pathUtils from "node:path";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
@@ -263,8 +263,8 @@ describe("the files a move parses", () => {
 
   test(
     "the filter lets through every text a parse would change",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the filter lets through every text a parse would change",
         keepsEveryChange(createMovedLinkFilter),
         { numRuns: 2000 },

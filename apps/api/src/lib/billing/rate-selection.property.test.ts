@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -113,8 +113,8 @@ const isApplicable = (
 };
 
 describe("billing rate selection properties", () => {
-  test("selected entry is always applicable and has strictly best specificity rank", () => {
-    assertProperty(
+  test("selected entry is always applicable and has strictly best specificity rank", async () => {
+    await assertProperty(
       "selected entry is always applicable and has strictly best specificity rank",
       fc.property(
         fc.array(rateEntryArb, { maxLength: 30 }),
@@ -170,8 +170,8 @@ describe("billing rate selection properties", () => {
     );
   });
 
-  test("entries in other rate tables never influence selection", () => {
-    assertProperty(
+  test("entries in other rate tables never influence selection", async () => {
+    await assertProperty(
       "entries in other rate tables never influence selection",
       fc.property(
         fc.array(rateEntryArb, { maxLength: 20 }),

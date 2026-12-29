@@ -6,7 +6,13 @@
 
 import { panic } from "better-result";
 
-import type { APIError } from "@/lib/errors/api";
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
+
+import {
+  type APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  retryAfterMsFrom,
+} from "@/lib/errors/api";
 
 import type { DocxDraft } from "./docx-draft-suggestions";
 import type { UnsavedPart } from "./editor-snapshot";
@@ -19,13 +25,26 @@ export type CheckpointOutcome =
   | RecoverLocalDraft
   | { type: "noSession" }
   | { type: "refused"; error: APIError }
-  | { type: "unreachable"; error: unknown };
+  | { type: "unreachable"; error: unknown }
+  /** Not stored, and nothing is wrong with it: the server wants a pause. */
+  | { type: "busy"; error: APIError; retryAfterMs: number | null };
 
-export const resolveCheckpointFailure = (error: APIError) => {
-  // The client resolves a failed transport with status zero. Only an HTTP
-  // response can refuse the checkpoint or establish that the lease was lost.
-  if (error.status === 0) {
+export const resolveCheckpointFailure = (
+  error: APIError,
+  headers: Headers | undefined,
+) => {
+  // The client resolves a failed transport with status zero, and a server that
+  // broke off may have stored the checkpoint. Only an answer of the server can
+  // refuse it or establish that the lease was lost.
+  if (mayHaveReachedServer(error.status)) {
     return { type: "unreachable", error } as const;
+  }
+  if (error.status === HTTP_TOO_MANY_REQUESTS) {
+    return {
+      type: "busy",
+      error,
+      retryAfterMs: (headers && retryAfterMsFrom(headers)) ?? null,
+    } as const;
   }
   if (
     error.status === 409 ||
@@ -71,6 +90,7 @@ export const checkpointLeaveAction = (
       return outcome;
     case "refused":
     case "unreachable":
+    case "busy":
       return { type: "report", error: outcome.error };
     default:
       outcome satisfies never;

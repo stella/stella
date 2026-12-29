@@ -18,6 +18,7 @@ import {
   chatMessages,
   chatQueuedMessages,
   chatSubagentRuns,
+  chatThreadPlaceholders,
   chatThreads,
   chatThreadShares,
   entityDeletionCleanupRequests,
@@ -280,6 +281,30 @@ const removeMatter: Removal = async (db, data) => {
   return "held";
 };
 
+/** The chats of `data` that still have the placeholders they were given, as
+ *  their owner reads them. */
+const chatsWithPlaceholders = async (db: GatedTestDb, data: Fixture) => {
+  const rows = Result.unwrap(
+    await requestDb(
+      db,
+      data,
+      data.ownerId,
+    )(
+      async (tx) =>
+        await tx
+          .select({ threadId: chatThreadPlaceholders.threadId })
+          .from(chatThreadPlaceholders)
+          .where(
+            inArray(chatThreadPlaceholders.threadId, [
+              data.chatId,
+              data.otherChatId,
+            ]),
+          ),
+    ),
+  );
+  return rows.map(({ threadId }) => threadId).toSorted();
+};
+
 const drawOnHeldMatter = async (
   tx: GatedTestTransaction,
   { heldMatterId, matterId }: Fixture,
@@ -502,6 +527,38 @@ describe.skipIf(!runPostgresTests)(
   "a chat's deletion and its writers (postgres)",
   () => {
     describe.each([...DELETIONS])("the $deletion", ({ remove }) => {
+      test("takes its placeholders along and leaves another chat's", async () => {
+        await withFixture(async ({ data, db, openDb }) => {
+          const chats = [data.chatId, data.otherChatId];
+          Result.unwrap(
+            await requestDb(
+              db,
+              data,
+              data.ownerId,
+            )(
+              async (tx) =>
+                await tx.insert(chatThreadPlaceholders).values(
+                  chats.map((threadId) => ({
+                    label: "PERSON",
+                    number: 1,
+                    original: "Klára Hollensteiner",
+                    threadId,
+                  })),
+                ),
+            ),
+          );
+          expect(await chatsWithPlaceholders(db, data)).toEqual(
+            chats.toSorted(),
+          );
+
+          expect(await remove(openDb(), data)).toBe("deleted");
+
+          expect(await chatsWithPlaceholders(db, data)).toEqual([
+            data.otherChatId,
+          ]);
+        });
+      });
+
       test.each([...WRITERS])(
         "waits for $writer that drew on a held matter, and keeps the chat",
         async ({ open }) => {

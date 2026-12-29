@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -128,7 +128,7 @@ describe("organization member and invitation search", () => {
   });
 });
 
-test("organization filtering keeps exactly the rows a field of which matches", () => {
+test("organization filtering keeps exactly the rows a field of which matches", async () => {
   const text = fc
     .array(
       fc.constantFrom(
@@ -152,7 +152,7 @@ test("organization filtering keeps exactly the rows a field of which matches", (
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
+  await assertProperty(
     "organization filtering keeps exactly the rows a field of which matches",
     fc.property(
       fc.array(fc.record({ name: text, email: text }), {

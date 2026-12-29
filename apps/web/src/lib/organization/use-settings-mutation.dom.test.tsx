@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";

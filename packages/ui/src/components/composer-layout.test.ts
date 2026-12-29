@@ -107,8 +107,8 @@ const apply = (
     ? withDraftEmptiness(state, event.empty)
     : withTextHeight(state, event.lines * LINE, LINE);
 
-test("a compact frame switches only on a second line or an emptied draft", () => {
-  assertProperty(
+test("a compact frame switches only on a second line or an emptied draft", async () => {
+  await assertProperty(
     "a compact frame switches only on a second line or an emptied draft",
     fc.property(fc.boolean(), fc.array(frameEvent), (startEmpty, events) => {
       let state = composerLayoutStart(startEmpty);

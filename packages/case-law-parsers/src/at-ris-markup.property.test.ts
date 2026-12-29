@@ -3,7 +3,7 @@
  * and its plain text, whatever order a decision prints them in.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import {
@@ -107,8 +107,8 @@ const inlineTypes = (inlines: readonly Inline[]): string[] =>
 const nonSpace = (text: string): string => text.replaceAll(/[\s ]/gu, "");
 
 describe("RIS fragments", () => {
-  test("every printed character and inline element survives", () => {
-    assertProperty(
+  test("every printed character and inline element survives", async () => {
+    await assertProperty(
       "every printed character and inline element survives",
       fc.property(fragments, separators, (parts, separator) => {
         const xml = `<risdok><nutzdaten><abschnitt><absatz ct="text">${parts
@@ -174,8 +174,8 @@ const BLOCKS = new Set(
 );
 
 describe("RIS pictures", () => {
-  test("nothing a picture holds goes missing without a finding", () => {
-    assertProperty(
+  test("nothing a picture holds goes missing without a finding", async () => {
+    await assertProperty(
       "nothing a picture holds goes missing without a finding",
       fc.property(fc.array(pictureChild, { maxLength: 6 }), (children) => {
         const parts = children.map((print, index) => print(`wort${index}x`));
@@ -254,8 +254,8 @@ const leavesOf = (inlines: readonly Inline[]): Inline[] =>
   );
 
 describe("RIS inline layout", () => {
-  test("no line break leads, trails or repeats, whatever wraps it", () => {
-    assertProperty(
+  test("no line break leads, trails or repeats, whatever wraps it", async () => {
+    await assertProperty(
       "no line break leads, trails or repeats, whatever wraps it",
       fc.property(fc.array(layoutInline, { maxLength: 8 }), (inlines) => {
         const leaves = leavesOf(normalizeInlineLayout(inlines));
@@ -300,8 +300,8 @@ const readItems = (body: string) => {
 };
 
 describe("RIS unknown wrappers", () => {
-  test("paragraphs inside unknown wrappers read as they would unwrapped", () => {
-    assertProperty(
+  test("paragraphs inside unknown wrappers read as they would unwrapped", async () => {
+    await assertProperty(
       "paragraphs inside unknown wrappers read as they would unwrapped",
       fc.property(
         fc.array(fc.constantFrom(...BLOCK_BODIES), {

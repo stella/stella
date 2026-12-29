@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents, MoneyTotals, prorateHourlyCents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -12,8 +12,8 @@ const entryArb = fc.record({
 });
 
 describe("multi-currency MoneyTotals and hourly proration properties", () => {
-  test("MoneyTotals is permutation-invariant, currency-isolated, and deterministically sorted", () => {
-    assertProperty(
+  test("MoneyTotals is permutation-invariant, currency-isolated, and deterministically sorted", async () => {
+    await assertProperty(
       "MoneyTotals is permutation-invariant, currency-isolated, and deterministically sorted",
       fc.property(
         fc.array(entryArb, { minLength: 0, maxLength: 30 }),
@@ -52,8 +52,8 @@ describe("multi-currency MoneyTotals and hourly proration properties", () => {
     );
   });
 
-  test("prorateHourlyCents is exact on whole hours, monotonic, and bounded within 1 cent on splits", () => {
-    assertProperty(
+  test("prorateHourlyCents is exact on whole hours, monotonic, and bounded within 1 cent on splits", async () => {
+    await assertProperty(
       "prorateHourlyCents is exact on whole hours, monotonic, and bounded within 1 cent on splits",
       fc.property(
         fc.integer({ min: 0, max: 500 }),

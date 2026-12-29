@@ -1,3 +1,7 @@
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { memberHasPermissions } from "@stll/permissions";
+import { foldSearchMatchText } from "@stll/text-normalize";
+
 import { rankBySearchQuery } from "@/i18n/search-rank.logic";
 import type { Role } from "@/lib/auth-client";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
@@ -33,6 +37,7 @@ export type SettingsNavAccess = {
   memory: boolean;
   /** Beta features may be switched on this host (dev, staging). */
   beta: boolean;
+  previews: readonly SelfServeFeatureId[];
   /** Time and billing is on for the organization. */
   timeBilling: boolean;
   /** This deployment offers SharePoint, as far as that is known. */
@@ -82,6 +87,7 @@ const openGate = ({
   practice,
   role,
   timeBilling,
+  previews,
   ...known
 }: SettingsNavAccess): OpenGate => {
   const billing = isBillingSettingsAccessible({
@@ -90,6 +96,17 @@ const openGate = ({
   });
   const open: Record<SettingsGate, boolean> = {
     ...known,
+    personalUsage:
+      known.usage &&
+      role !== undefined &&
+      memberHasPermissions({
+        role,
+        billingAccess: false,
+        permissions: { chat: ["create"] },
+      }),
+    timeBillingPreview: known.beta && previews.includes("time-billing"),
+    activityPreview: known.beta && previews.includes("activity-timeline"),
+    agentsPreview: known.beta && previews.includes("local-agents"),
     billing,
     // Boxes saved outside these countries stay on the General page; only the
     // search does not name them, as reading them for it would cost a request.
@@ -111,7 +128,7 @@ const entryPages = (
   const pages: readonly (SettingsNavPage & Gated)[] =
     entry.type === "group"
       ? entry.sections.flatMap(({ pages: rows }) => [...rows])
-      : [entry];
+      : [entry, ...("detail" in entry ? [entry.detail] : [])];
   return pages.filter(isOpen).map(({ finds, labelKey, names, to, words }) => ({
     to,
     labelKey,
@@ -230,7 +247,9 @@ const settingsFindable = (groups: readonly SettingsNavGroup[]): Findable[] => {
   // A group's own page is found by its name, before the pages behind it.
   const places = entries.flatMap(
     (entry): (SettingsWords & Pick<SettingsNavEntry, "labelKey" | "to">)[] =>
-      entry.pages.length > 1 ? [entry, ...entry.pages] : [...entry.pages],
+      entry.pages.some((page) => page.to === entry.to)
+        ? [...entry.pages]
+        : [entry, ...entry.pages],
   );
   return [
     ...places.map(({ labelKey, names, to, words }): Findable => ({
@@ -286,11 +305,27 @@ export const findSettings = ({
     items: [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()],
     query,
     matching: "word-forms",
-    fields: ({ labelKey, names = [], words = [] }) => [
-      translate(labelKey),
-      ...words.map((word) => translate(word)),
-      ...names,
-    ],
+    fields: ({ labelKey, names = [], words = [] }) => {
+      const title = translate(labelKey);
+      // The combined preview shares a word with the billing settings.
+      // Find it by its name or a complete word, not a fragment of the
+      // second word (e.g. Czech “faktura”, an invoice).
+      if (labelKey === "common.timeBilling") {
+        const name = foldSearchMatchText(title);
+        const [term, second] = foldSearchMatchText(query.toWellFormed())
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter(Boolean);
+        if (
+          term !== undefined &&
+          second === undefined &&
+          !name.startsWith(term) &&
+          !name.split(/[^\p{L}\p{N}]+/u).includes(term)
+        ) {
+          return [];
+        }
+      }
+      return [title, ...words.map((word) => translate(word)), ...names];
+    },
   }).map(({ answer, labelKey }) => ({
     ...answer,
     label: translate(labelKey),

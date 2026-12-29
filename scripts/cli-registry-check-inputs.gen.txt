@@ -40,6 +40,7 @@ apps/api/src/lib/desktop-runner/run-access.ts
 apps/api/src/lib/desktop-runner/run-document-access.ts
 apps/api/src/lib/desktop-runner/run-matters.ts
 apps/api/src/lib/desktop-runner/run-output-mask.ts
+apps/api/src/lib/desktop-runner/run-standing.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
 apps/api/src/lib/desktop-runner/runner-bells.ts
 apps/api/src/lib/desktop-runner/runtime.ts
@@ -260,6 +261,7 @@ packages/skills/skills/skill-builder/references/skill-structure.md
 packages/skills/skills/skill-builder/references/skill-verification.md
 packages/spreadsheet/src/csv.ts
 packages/spreadsheet/src/limits.ts
+packages/spreadsheet/src/ordered-columns.ts
 packages/spreadsheet/src/styles.ts
 packages/spreadsheet/src/table.ts
 packages/spreadsheet/src/xlsx.ts

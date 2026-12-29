@@ -1,5 +1,28 @@
 # @stll/chat
 
+## 0.7.5
+
+### Patch Changes
+
+- Updated dependencies [[`115807a`](https://github.com/stella/stella/commit/115807a337c03af7ab1158a08b2ac4a06e06fcca), [`804ce36`](https://github.com/stella/stella/commit/804ce360aece6992f59ade88cd53ffd62b87a84b), [`d2d61ed`](https://github.com/stella/stella/commit/d2d61ed8fddd783d30adb4323d976f963a921e82)]:
+  - @stll/ai-catalog@0.32.0
+  - @stll/ui@0.139.0
+
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [[`21efe66`](https://github.com/stella/stella/commit/21efe66b87d9ed0daaf58c908f3fdb31bfe354bf)]:
+  - @stll/ui@0.138.0
+
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [[`3dc88ff`](https://github.com/stella/stella/commit/3dc88ff40a71516fa55f829c5a47867e163b3886), [`24f1b57`](https://github.com/stella/stella/commit/24f1b57aff5e477cc0fd2ef8a2fc990c6ea423b6), [`94ecd44`](https://github.com/stella/stella/commit/94ecd44e3693bcc876258ca0f6d6fbf79272c989), [`687a155`](https://github.com/stella/stella/commit/687a1559428f568a631ec6443a6ee8189a7e3895), [`c104c14`](https://github.com/stella/stella/commit/c104c148f97ed7bc3ad6826e72949b0b36398159), [`9295169`](https://github.com/stella/stella/commit/929516912440e081bd9d9b3802a2cf2cb6513327), [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa), [`96e1735`](https://github.com/stella/stella/commit/96e1735c6a4f1b72812d14159ad00492cf1fec15), [`628e5c9`](https://github.com/stella/stella/commit/628e5c963c86f15baa6d690497b1f5250a039350), [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa), [`5d83e70`](https://github.com/stella/stella/commit/5d83e7039561f584928a83936065813064c36197)]:
+  - @stll/html@0.4.0
+  - @stll/ui@0.137.0
+
 ## 0.7.2
 
 ### Patch Changes

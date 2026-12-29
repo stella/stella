@@ -104,6 +104,11 @@ jobs:
               ' "$file"
             fi
           done
+          if [[ "$OUTCOME" == failure ]]; then
+            bun apps/mobile/scripts/share-journey/maestro-evidence.ts \
+              "$HOME" "$RUNNER_TEMP/share-evidence" "$remaining" >> "$GITHUB_STEP_SUMMARY" ||
+              echo "The Maestro evidence could not be copied." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Keep the simulator captures for one day
         if: always() && !cancelled() && steps.journey.outcome != 'skipped'

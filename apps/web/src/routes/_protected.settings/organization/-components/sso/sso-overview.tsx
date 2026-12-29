@@ -1,91 +1,15 @@
-import type { ReactNode } from "react";
-
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
-import { Heading } from "@stll/ui/heading";
-import { CheckIcon } from "@stll/ui/icons";
-import { cn } from "@stll/ui/utils";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
+import { useFormatter } from "@/i18n/formatting-context";
 
 import { SsoDomains } from "./sso-domains";
-
-type ChecklistStepState = "done" | "open" | "upcoming";
-
-const checklistStepState = ({
-  done,
-  upcoming,
-}: {
-  done: boolean;
-  upcoming: boolean;
-}): ChecklistStepState => {
-  if (done) {
-    return "done";
-  }
-  return upcoming ? "upcoming" : "open";
-};
-
-const STEP_MARK_CLASS = {
-  done: "border-success text-success",
-  open: "border-foreground text-foreground",
-  upcoming: "border-border text-muted-foreground",
-} as const satisfies Record<ChecklistStepState, string>;
-
-type ChecklistStepProps = {
-  number: number;
-  done: boolean;
-  /** Steps that cannot start yet read quieter. */
-  upcoming: boolean;
-  title: string;
-  description: ReactNode;
-  children?: ReactNode;
-};
-
-/** One numbered step of the setup checklist. */
-const ChecklistStep = ({
-  children,
-  description,
-  done,
-  number,
-  title,
-  upcoming,
-}: ChecklistStepProps) => {
-  const t = useTranslations();
-  return (
-    <li className="flex gap-4">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium tabular-nums",
-          STEP_MARK_CLASS[checklistStepState({ done, upcoming })],
-        )}
-      >
-        {done ? <CheckIcon className="size-4" /> : number}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-3 pt-0.5">
-        <div className="flex flex-col gap-1">
-          <Heading
-            level={2}
-            tone={upcoming ? "muted" : "default"}
-            variant="section"
-          >
-            {title}
-          </Heading>
-          {done && (
-            <span className="sr-only">
-              {t("settings.organization.sso.overview.stepDone")}
-            </span>
-          )}
-          <p className="text-muted-foreground text-sm">{description}</p>
-        </div>
-        {children}
-      </div>
-    </li>
-  );
-};
 
 type SsoOverviewProps = {
   domains: readonly OrganizationSsoDomainSummary[];
@@ -103,74 +27,89 @@ export const SsoOverview = ({
   onChanged,
 }: SsoOverviewProps) => {
   const t = useTranslations();
-  const domainVerified = domains.some((domain) => domain.status === "verified");
+  const format = useFormatter();
+  const verified = domains.some((domain) => domain.status === "verified");
+  const domainDetails = t(
+    "settings.organization.sso.overview.domainDescription",
+  );
+  const providerDetails = t(
+    "settings.organization.sso.overview.providerDescription",
+  );
+  const ruleDetails = t("settings.organization.sso.overview.rulesDescription");
+  const domain = t("settings.organization.sso.overview.domainTitle");
+  const provider = t("settings.organization.sso.overview.providerTitle");
+  const rules = t("settings.organization.sso.overview.rulesTitle");
+  const step = (number: number, title: string) => (
+    <>
+      <span>{format.number(number)}. </span>
+      <span>{title}</span>
+    </>
+  );
   return (
-    <div className="flex flex-col gap-6">
-      <p className="text-muted-foreground text-sm">
-        {t("settings.organization.sso.overview.prerequisites")}
-      </p>
-      <ol
-        aria-label={t("settings.organization.sso.overview.stepsLabel")}
-        className="flex flex-col gap-8"
+    <>
+      <SettingsSection
+        title={
+          <DottedDetail title={domain} detail={domainDetails}>
+            {step(1, domain)}
+            {verified && (
+              <span className="sr-only">
+                {" "}
+                {t("settings.organization.sso.overview.stepDone")}
+              </span>
+            )}
+          </DottedDetail>
+        }
       >
-        <ChecklistStep
-          description={t(
-            "settings.organization.sso.overview.domainDescription",
-          )}
-          done={domainVerified}
-          number={1}
-          title={t("settings.organization.sso.overview.domainTitle")}
-          upcoming={false}
-        >
-          <SsoDomains
-            domains={domains}
-            domainsTruncated={domainsTruncated}
-            onChanged={onChanged}
-          />
-        </ChecklistStep>
-        <ChecklistStep
-          description={t(
-            "settings.organization.sso.overview.providerDescription",
-          )}
-          done={false}
-          number={2}
-          title={t("settings.organization.sso.overview.providerTitle")}
-          upcoming={!domainVerified}
-        >
-          {domainVerified ? (
-            <div>
-              <Button
-                render={
-                  <Link
-                    search={{ setup: SSO_SETUP_PICKER }}
-                    to="/settings/organization/sso"
-                  />
-                }
-              >
-                {t("settings.organization.sso.overview.chooseProvider")}
-              </Button>
-            </div>
-          ) : (
+        <SettingsPanel>
+          <div className="flex flex-col gap-3">
             <p className="text-muted-foreground text-sm">
-              {t("settings.organization.sso.overview.providerLocked")}
+              {t("settings.organization.sso.overview.prerequisites")}
             </p>
+            <SsoDomains
+              domains={domains}
+              domainsTruncated={domainsTruncated}
+              onChanged={onChanged}
+            />
+          </div>
+        </SettingsPanel>
+      </SettingsSection>
+      <SettingsSection title={t("chat.nextSteps")}>
+        <SettingsRow
+          title={
+            <DottedDetail title={provider} detail={providerDetails}>
+              {step(2, provider)}
+            </DottedDetail>
+          }
+          description={
+            domains.length > 0 && !verified
+              ? t("settings.organization.sso.overview.providerLocked")
+              : undefined
+          }
+        >
+          {verified && (
+            <Button
+              render={
+                <Link
+                  search={{ setup: SSO_SETUP_PICKER }}
+                  to="/settings/organization/sso"
+                />
+              }
+            >
+              {t("settings.organization.sso.overview.chooseProvider")}
+            </Button>
           )}
-        </ChecklistStep>
-        <ChecklistStep
-          description={t("settings.organization.sso.overview.testDescription")}
-          done={false}
-          number={3}
-          title={t("settings.organization.sso.overview.testTitle")}
-          upcoming
+        </SettingsRow>
+        <SettingsRow
+          title={step(3, t("settings.organization.sso.overview.testTitle"))}
         />
-        <ChecklistStep
-          description={t("settings.organization.sso.overview.rulesDescription")}
-          done={false}
-          number={4}
-          title={t("settings.organization.sso.overview.rulesTitle")}
-          upcoming
+        <SettingsRow
+          title={
+            <DottedDetail title={rules} detail={ruleDetails}>
+              {step(4, rules)}
+            </DottedDetail>
+          }
         />
-      </ol>
-    </div>
+      </SettingsSection>
+    </>
   );
 };

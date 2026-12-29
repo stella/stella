@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -457,8 +457,8 @@ const pointArbitrary = fc.record({
 });
 
 describe("released stamp drags", () => {
-  test("every released drag leaves a stamp whole on the page and within the limits", () => {
-    assertProperty(
+  test("every released drag leaves a stamp whole on the page and within the limits", async () => {
+    await assertProperty(
       "every released drag leaves a stamp whole on the page and within the limits",
       fc.property(
         pageArbitrary,
@@ -479,8 +479,8 @@ describe("released stamp drags", () => {
     );
   });
 
-  test("a drawn box always stays on the page, and a fitting one is kept on release", () => {
-    assertProperty(
+  test("a drawn box always stays on the page, and a fitting one is kept on release", async () => {
+    await assertProperty(
       "a drawn box always stays on the page, and a fitting one is kept on release",
       fc.property(
         pageArbitrary,

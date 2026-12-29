@@ -532,13 +532,20 @@ describe("an address that points at a setting", () => {
     expect(document.activeElement?.textContent).toBe(title);
   });
 
-  test("opens the tab it names", async () => {
+  test.each([
+    { hash: "memory.tabs.mine", initial: "firm", name: en.common.you },
+    {
+      hash: "memory.tabs.firm",
+      initial: "mine",
+      name: en.settings.menu.yourFirm,
+    },
+  ])("opens the tab named by $hash", async ({ hash, initial, name }) => {
     const { view } = await open(
-      "/settings/account/memory#memory.tabs.firm",
-      <Tabs defaultValue="mine">
+      `/settings/account/memory#${hash}`,
+      <Tabs defaultValue={initial}>
         <TabsList>
-          <TabsTab value="mine">{en.memory.tabs.mine}</TabsTab>
-          <TabsTab value="firm">{en.memory.tabs.firm}</TabsTab>
+          <TabsTab value="mine">{en.common.you}</TabsTab>
+          <TabsTab value="firm">{en.settings.menu.yourFirm}</TabsTab>
         </TabsList>
         <TabsPanel value="mine">{en.common.you}</TabsPanel>
         <TabsPanel value="firm">{en.common.members}</TabsPanel>
@@ -546,9 +553,7 @@ describe("an address that points at a setting", () => {
     );
     await waitFor(() =>
       expect(
-        view
-          .getByRole("tab", { name: en.memory.tabs.firm })
-          .getAttribute("aria-selected"),
+        view.getByRole("tab", { name }).getAttribute("aria-selected"),
       ).toBe("true"),
     );
   });

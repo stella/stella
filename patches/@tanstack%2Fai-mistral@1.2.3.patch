@@ -1,0 +1,103 @@
+A chunk that is not JSON fails the stream, since it lost part of the answer.
+Terminal events, and the run errors upstream raises for the error and
+model_length finishes, retain providerStopReason. Re-export the adapter SDK
+finish-reason declaration for exhaustive service policy.
+Upstream owns the HTTP status and body of a refused request and the
+incomplete-stream error of a stream without a finish reason since 1.2.3
+(TanStack/ai#2496, #2497). Runtime regression:
+apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
+
+diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
+index 448984aed0332c064c20d4dbac59a4190489cc98..89496b294f522ceb2c5d516d63f7625cefc6a9b3 100644
+--- a/dist/esm/adapters/text.js
++++ b/dist/esm/adapters/text.js
+@@ -171,11 +171,14 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ 			}
+ 			yield asChunk({
+ 				type: "RUN_ERROR",
+-				metadata: { tanstack: { source: {
+-					provider: this.provider,
+-					api: this.api,
+-					model: options.model
+-				} } },
++				metadata: {
++					...err.providerStopReason !== void 0 && { providerStopReason: err.providerStopReason },
++					tanstack: { source: {
++						provider: this.provider,
++						api: this.api,
++						model: options.model
++					} }
++				},
+ 				runId: aguiState.runId,
+ 				model: options.model,
+ 				timestamp,
+@@ -407,9 +410,9 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ 					});
+ 				}
+ 				const finishReason = choice.finish_reason;
+-				if (finishReason === "model_length") throw Object.assign(/* @__PURE__ */ new Error("The response was cut off because the model reached the end of its context window."), { code: CONTEXT_OVERFLOW_CODE });
++				if (finishReason === "model_length") throw Object.assign(/* @__PURE__ */ new Error("The response was cut off because the model reached the end of its context window."), { code: CONTEXT_OVERFLOW_CODE, providerStopReason: finishReason });
+ 				if (finishReason) {
+-					if (finishReason === "error") throw new Error(`Provider finish_reason: ${finishReason}`);
++					if (finishReason === "error") throw Object.assign(new Error(`Provider finish_reason: ${finishReason}`), { providerStopReason: finishReason });
+ 					if (finishReason === "tool_calls" || toolCallsInProgress.size > 0) for (const [, toolCall] of toolCallsInProgress) {
+ 						if (!toolCall.started || !toolCall.id || !toolCall.name || toolCall.ended) continue;
+ 						let parsedInput;
+@@ -460,7 +463,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ 					hasEmittedRunFinished = true;
+ 					finished = {
+ 						model: chunkModel,
+-						finishReason: computedFinishReason
++						finishReason: computedFinishReason,
++						providerStopReason: finishReason
+ 					};
+ 				}
+ 			}
+@@ -472,7 +476,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ 				model: finished.model,
+ 				timestamp,
+ 				...aguiState.usage && { usage: aguiState.usage },
+-				finishReason: finished.finishReason
++				finishReason: finished.finishReason,
++				metadata: { providerStopReason: finished.providerStopReason }
+ 			});
+ 			if (!hasEmittedRunFinished && !options.request?.signal?.aborted) throw Object.assign(/* @__PURE__ */ new Error("Mistral stream ended before a finish reason"), { code: "incomplete-stream" });
+ 		} catch (error) {
+@@ -573,10 +578,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ 					try {
+ 						parsed = JSON.parse(data);
+ 					} catch (e) {
+-						if (e instanceof SyntaxError) {
+-							console.warn(`[mistral] skipped unparseable SSE chunk: ${data.slice(0, 200)}`);
+-							continue;
+-						}
++						// A chunk that does not parse lost part of the answer.
++						if (e instanceof SyntaxError) throw Object.assign(new Error("Mistral stream carried a chunk that is not JSON."), { cause: e });
+ 						throw e;
+ 					}
+ 					if (parsed && typeof parsed === "object" && "error" in parsed && !("choices" in parsed)) {
+diff --git a/dist/esm/index.d.ts b/dist/esm/index.d.ts
+index a6744083dd3e8c238b8f580b8e9894b7fe0913a9..a69e6b136415ae4812312560042268375d4af97d 100644
+--- a/dist/esm/index.d.ts
++++ b/dist/esm/index.d.ts
+@@ -4,6 +4,7 @@
+  * Mistral provider adapter for TanStack AI.
+  * Provides tree-shakeable adapters for Mistral's Chat Completions API.
+  */
++export type { CompletionResponseStreamChoiceFinishReason } from '@mistralai/mistralai/models/components';
+ export { MistralTextAdapter, createMistralText, mistralText, type MistralTextConfig, type MistralTextProviderOptions, } from './adapters/text.js';
+ export { MistralEmbeddingAdapter, createMistralEmbedding, mistralEmbedding, type MistralEmbeddingConfig, } from './adapters/embedding.js';
+ export type { MistralEmbeddingProviderOptions, MistralEmbedProviderOptions, CodestralEmbedProviderOptions, } from './embedding/embedding-provider-options.js';
+diff --git a/src/index.ts b/src/index.ts
+index 1b993a1ab3c2e4f91a192a1f952c1783e3980f93..d9a2672b71b2f848f6fed92e188100b30bbf4fbd 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -5,6 +5,8 @@
+  * Provides tree-shakeable adapters for Mistral's Chat Completions API.
+  */
+ 
++export type { CompletionResponseStreamChoiceFinishReason } from '@mistralai/mistralai/models/components'
++
+ // Text (Chat) adapter
+ export {
+   MistralTextAdapter,

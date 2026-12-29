@@ -424,15 +424,6 @@ pub async fn open_edit_root(state: State<'_, AppState>) -> Result<bool, String> 
   Ok(mgr.open_edit_root().await)
 }
 
-#[tauri::command]
-pub async fn is_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
-  use tauri_plugin_autostart::ManagerExt;
-  app
-    .autolaunch()
-    .is_enabled()
-    .map_err(|e| format!("autostart check failed: {e}"))
-}
-
 /// Whether the Settings window shows its Activity tab: the feature decision
 /// only, never activity data.
 #[tauri::command]

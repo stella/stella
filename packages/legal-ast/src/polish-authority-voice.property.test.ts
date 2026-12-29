@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -60,8 +60,8 @@ const HEAD_MATTER_WORDS = [
 ];
 
 describe("an authority's ruling in its own voice", () => {
-  test("is read in the third person, the first, and reported as done", () => {
-    assertProperty(
+  test("is read in the third person, the first, and reported as done", async () => {
+    await assertProperty(
       "is read in the third person, the first, and reported as done",
       fc.property(
         fc.constantFrom(...AUTHORITIES),
@@ -82,8 +82,8 @@ describe("an authority's ruling in its own voice", () => {
     );
   });
 
-  test("is not read in a line that rules nothing", () => {
-    assertProperty(
+  test("is not read in a line that rules nothing", async () => {
+    await assertProperty(
       "is not read in a line that rules nothing",
       fc.property(
         fc.array(fc.constantFrom(...HEAD_MATTER_WORDS), {
@@ -107,8 +107,8 @@ const REMEDIES = ["zażalenie", "skarga", "odwołanie"];
 const LIES = ["przysługuje", "służy"];
 
 describe("the instruction on the remedy", () => {
-  test("is read wherever the remedy lies against this decision", () => {
-    assertProperty(
+  test("is read wherever the remedy lies against this decision", async () => {
+    await assertProperty(
       "is read wherever the remedy lies against this decision",
       fc.property(
         fc.constantFrom(...THIS_DECISION),
@@ -131,8 +131,8 @@ describe("the instruction on the remedy", () => {
     );
   });
 
-  test("heads the instructions when it names the remedy, and no other", () => {
-    assertProperty(
+  test("heads the instructions when it names the remedy, and no other", async () => {
+    await assertProperty(
       "heads the instructions when it names the remedy, and no other",
       fc.property(
         fc.constantFrom("Pouczenie", "POUCZENIE"),

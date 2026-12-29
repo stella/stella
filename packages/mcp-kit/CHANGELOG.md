@@ -1,5 +1,12 @@
 # @stll/mcp-kit
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [[`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831), [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857)]:
+  - @stll/agent-input@0.9.0
+
 ## 0.2.11
 
 ### Patch Changes

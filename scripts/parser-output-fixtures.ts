@@ -77,6 +77,7 @@ import { isRecord } from "../apps/api/src/lib/type-guards";
 import { deriveFixtureOutputs } from "./parser-output-derived-fixtures";
 import type { DerivationInput } from "./parser-output-derived-fixtures";
 import { collectPolishFixtures } from "./parser-output-polish-fixtures";
+import { comparableRecord } from "./parser-output-record-fixtures";
 
 const INGESTION = "apps/api/src/handlers/case-law/ingestion";
 
@@ -1123,7 +1124,7 @@ export const collectParserOutputs = async (
   const warnings: LogRecord[] = [];
   setLogSinkForTesting((record) => {
     if (record.severityText === "WARN" || record.severityText === "ERROR") {
-      warnings.push(record);
+      warnings.push(comparableRecord(record));
     }
   });
   try {

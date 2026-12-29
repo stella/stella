@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_SEND_MODE,
@@ -126,6 +126,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
     organizationId: ORGANIZATION_ID,
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
   if (boundary.type === "raw") {

@@ -1,7 +1,7 @@
 import { SQL } from "bun";
 import { describe, expect, spyOn, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 

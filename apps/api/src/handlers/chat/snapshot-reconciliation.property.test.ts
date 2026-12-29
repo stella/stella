@@ -9,7 +9,7 @@ import type {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MCP_APP_RESOURCE_MIME_TYPE } from "@stll/api-contract";
 import {
@@ -69,6 +69,17 @@ const scheduleArbitrary = fc.record({
   // filtering lets shrinking retain valid within-part lifecycle ordering.
   schedule: fc.array(fc.nat({ max: 100 }), { minLength: 1, maxLength: 50 }),
 });
+
+const QUIET_SCHEDULE = {
+  token: " ",
+  textDelta: false,
+  thinkingDelta: false,
+  callDelta: false,
+  resultDelta: false,
+  approvalDelta: false,
+  approved: false,
+  schedule: [0],
+};
 
 const callEvents = (call: ToolCallPart): StreamChunk[] => [
   {
@@ -513,7 +524,30 @@ test(
         // the deliberately stale active/approval-requested replays.
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [{ ...QUIET_SCHEDULE, resultDelta: true, schedule: [0, 51] }],
+          [{ ...QUIET_SCHEDULE, textDelta: true, schedule: [0, 7] }],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              callDelta: true,
+              schedule: [86, 0],
+            },
+          ],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              thinkingDelta: true,
+              schedule: [71, 20, 75],
+            },
+          ],
+          [QUIET_SCHEDULE],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -533,8 +567,8 @@ const activityUpdatesArbitrary = fc.array(
 // reconciliation owner; this does not change the standalone event protocol.
 test(
   "activity part provenance preserves SDK deltas against later snapshots",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "activity part provenance preserves SDK deltas against later snapshots",
       fc.property(activityUpdatesArbitrary, (updates) => {
         const owner = new SnapshotPartReconciler([]);
@@ -868,10 +902,18 @@ test(
           },
           snapshot([
             ...scenario.text.map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             ),
             ...scenario.thinking.map(
-              (content) => ({ type: "thinking", content }) as const,
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
             ),
           ]),
         ];
@@ -1025,7 +1067,62 @@ test(
         }
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "text",
+                  type: "snapshot",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -1216,12 +1313,22 @@ test(
           const parts: UIMessage["parts"] = [];
           for (const [index, gap] of gaps.entries()) {
             const text = partitionContent(gap.text, gap.textCuts).map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             );
             const thinking = partitionContent(
               gap.thinking,
               gap.thinkingCuts,
-            ).map((content) => ({ type: "thinking", content }) as const);
+            ).map(
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
+            );
             parts.push(
               ...(gap.thinkingFirst
                 ? [...thinking, ...text]
@@ -1556,7 +1663,21 @@ test(
           }
         }
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              terminal: "complete",
+              output: "A",
+              updates: [
+                { state: "streaming", content: "A" },
+                { state: "streaming", content: "A" },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),

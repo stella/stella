@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ test("shared install flag extraction keeps order and refuses unowned or malforme
   ).toThrow("CI install flags must be strings");
 });
 
-test("named command selection survives intervening and nested workflow steps", () => {
-  assertProperty(
+test("named command selection survives intervening and nested workflow steps", async () => {
+  await assertProperty(
     "named command selection survives intervening and nested workflow steps",
     fc.property(
       fc.array(fc.record({ name: fc.uuid(), run: fc.string() })),
@@ -84,8 +84,8 @@ test("named command selection rejects missing or ambiguous workflow structure", 
   ).toThrow("found 2");
 });
 
-test("parallel grouping preserves every leaf in execution order", () => {
-  assertProperty(
+test("parallel grouping preserves every leaf in execution order", async () => {
+  await assertProperty(
     "parallel grouping preserves every leaf in execution order",
     fc.property(
       fc.array(fc.record({ name: fc.string(), run: fc.string() })),
@@ -133,8 +133,8 @@ test("wait barriers release only their requested pending steps", () => {
   }
 });
 
-test("synchronization promotes every completed proof and no canceled proof", () => {
-  assertProperty(
+test("synchronization promotes every completed proof and no canceled proof", async () => {
+  await assertProperty(
     "synchronization promotes every completed proof and no canceled proof",
     fc.property(
       fc.dictionary(

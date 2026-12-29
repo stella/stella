@@ -1,5 +1,6 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { parseChatLocalRunToolResult } from "@stll/api-contract/chat-local-run-tool";
@@ -449,4 +450,73 @@ describe("what Codex says about the turn's setup", () => {
     ]);
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+});
+
+test("a continuation refused after the member interrupts leaves the turn interrupted", async () => {
+  const requested = Promise.withResolvers<() => boolean>();
+  const refused = Promise.withResolvers<unknown>();
+  const session = new CodexTurnSession({
+    workspaceDir: "/tmp/chat",
+    gracePeriodMs: 10,
+    detached: () => undefined,
+    stellaServer: "stella",
+    browserServers: new Set(),
+    capacityRetry: {
+      maxAttempts: 1,
+      baseDelayMs: 0,
+      maxDelayMs: 0,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+    },
+    background: {
+      keep: async () => await Promise.resolve(null),
+      stopBackground: async () => {
+        await Promise.resolve();
+      },
+    },
+  });
+  session.attach({
+    request: async () => Result.ok({}),
+    requestWhile: async (...[wanted]) => {
+      requested.resolve(wanted);
+      return Result.ok(await refused.promise);
+    },
+    notify: () => undefined,
+    respond: () => undefined,
+    respondError: () => undefined,
+    pid: 0,
+    exited: Promise.withResolvers<never>().promise,
+    missedDeadline: () => false,
+    closeInput: () => undefined,
+    kill: async () => ({ exitCode: 0, signal: null }),
+  });
+  session.begin({
+    threadId: MAIN_THREAD,
+    turnId: MAIN_TURN,
+    startedAt: 1,
+    continuation: { type: "fresh" },
+  });
+  session.handlers.notification("turn/completed", {
+    threadId: MAIN_THREAD,
+    turn: {
+      id: MAIN_TURN,
+      status: "failed",
+      error: {
+        message: "Selected model is at capacity.",
+        codexErrorInfo: "serverOverloaded",
+      },
+    },
+  });
+  const wanted = await requested.promise;
+  expect(wanted()).toBe(true);
+  const interrupted = session.turn().interrupt();
+  expect(wanted()).toBe(false);
+  refused.resolve({});
+  await interrupted;
+  const events: HarnessEvent[] = [];
+  for await (const event of session.turn().events) {
+    events.push(event);
+  }
+  expect(events.at(-1)).toEqual({ type: "turn.interrupted" });
 });

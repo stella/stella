@@ -99,8 +99,34 @@ test("the matters stay on screen when reading them again fails", async () => {
         </IntlProvider>
       </QueryClientProvider>,
     );
+    const example = await screen.findByRole("button", {
+      name: messages.memory.exampleEmail,
+    });
+    const add = screen.getByRole("textbox", {
+      name: messages.memory.addPlaceholder,
+    });
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+    fireEvent.click(example);
+    expect(document.activeElement).toBe(add);
+    expect(screen.getByDisplayValue(messages.memory.exampleEmail)).toBe(add);
+    expect(
+      screen.getByRole("button", { name: messages.common.save }),
+    ).toBeDefined();
     fireEvent.click(
-      await screen.findByRole("tab", { name: messages.memory.tabs.matter }),
+      await screen.findByRole("tab", { name: messages.settings.menu.yourFirm }),
+    );
+    await screen.findByText(messages.memory.readOnly);
+    expect(
+      screen.queryByRole("textbox", { name: messages.memory.addPlaceholder }),
+    ).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("tab", { name: messages.common.you }),
+    );
+    expect(screen.getByDisplayValue(messages.memory.exampleEmail)).toBe(add);
+    fireEvent.click(
+      await screen.findByRole("tab", { name: messages.common.matter }),
     );
     const matterField = await screen.findByText(messages.common.selectAMatter);
     answers = "unavailable";

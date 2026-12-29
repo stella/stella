@@ -256,11 +256,11 @@
           "title": "Veikia pokalbyje ir peržiūroje"
         },
         "2": {
-          "body": "Pridėkite savo organizacijos terminus ir vardų sąrašus, kad jums svarbūs vardai visada būtų aptikti.",
+          "body": "Pridėkite vardus ir žodžius, kurių stella turi visada ieškoti.",
           "title": "Su jūsų pačių terminais"
         },
         "3": {
-          "body": "Parodo nuasmenintą dokumentą kontekste, todėl patvirtinate, kas išeina iš bylos.",
+          "body": "Nuasmenintą dokumentą galite peržiūrėti prieš siųsdami. Tikslumas nėra šimtaprocentinis.",
           "title": "Rezultatas, kurį patikrinsite"
         }
       },

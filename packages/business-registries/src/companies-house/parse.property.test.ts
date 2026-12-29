@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -121,8 +121,8 @@ const officer = fc
 
 test(
   "profile and search retain source identity and dates across nested optional data",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "profile and search retain source identity and dates across nested optional data",
       fc.property(profile, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -169,8 +169,8 @@ test(
 
 test(
   "officers retain names and roles while exposing only valid month and year",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "officers retain names and roles while exposing only valid month and year",
       fc.property(officer, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };

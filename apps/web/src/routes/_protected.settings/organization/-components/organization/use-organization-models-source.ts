@@ -3,8 +3,8 @@ import { panic } from "better-result";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
-import { isProviderValue } from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   aiAvailabilityOptions,

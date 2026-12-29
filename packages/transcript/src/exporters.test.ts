@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -221,8 +221,8 @@ const subtitleArbitrary = fc
     return { durationMs, segments } satisfies Transcript;
   });
 
-test("subtitle exports parse back with bounded cues, wrapping and full text", () => {
-  assertProperty(
+test("subtitle exports parse back with bounded cues, wrapping and full text", async () => {
+  await assertProperty(
     "subtitle exports parse back with bounded cues, wrapping and full text",
     fc.property(
       subtitleArbitrary,
@@ -348,8 +348,8 @@ const whitespaceRun = fc
   })
   .map((characters) => characters.join(""));
 
-test("subtitle partitions preserve all nonwhitespace text for feasible cue counts", () => {
-  assertProperty(
+test("subtitle partitions preserve all nonwhitespace text for feasible cue counts", async () => {
+  await assertProperty(
     "subtitle partitions preserve all nonwhitespace text for feasible cue counts",
     fc.property(
       fc.array(

@@ -343,7 +343,6 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-store-save.ts",
     "scripts/guard-rollout-policy.ts",
     "scripts/guard-rollouts.ts",
-    "scripts/main-heavy-plan.ts",
     "scripts/stella-shared-ref.ts",
     "scripts/workflow-cache-policy.test.ts",
     "scripts/workflow-concurrency.test.ts",

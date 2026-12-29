@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -54,7 +54,7 @@ describe("migration query fingerprints", () => {
   });
 });
 
-test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", () => {
+test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", async () => {
   const nonAscii = fc
     .oneof(
       fc.integer({ min: 0x80, max: 0xd7_ff }),
@@ -69,7 +69,7 @@ test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", () => {
       }),
     )
     .map(([first, rest]) => first + rest.join(""));
-  assertProperty(
+  await assertProperty(
     "fingerprints discard every PostgreSQL Unicode dollar-quote tag",
     fc.property(tag, (delimiter) => {
       expect(

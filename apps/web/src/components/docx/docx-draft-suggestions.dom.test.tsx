@@ -165,9 +165,11 @@ test("undoing an accepted change opens it again and leaves the saved set", async
 
   replace("30", "45");
   const apply =
-    noteDraftApply(editor(), [
-      { id: "term", persisted: true, appliedMode: "direct" },
-    ]) ?? panic("The accept was not noted");
+    noteDraftApply(
+      editor(),
+      [{ id: "term", persisted: true, appliedMode: "direct" }],
+      "inserted",
+    ) ?? panic("The accept was not noted");
   useReviewStore.setState({
     sessions: { [ENTITY_ID]: [{ ...acceptedRow("term"), draftApply: apply }] },
   });
@@ -303,7 +305,13 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
   const { draft, editor, replace } = await mountEditor();
   const record = createDocumentRecord(() => undefined);
   record.begin();
-  const owner = { generation: 1, retryAfter: null };
+  const owner = {
+    generation: 1,
+    retryAfter: null,
+    waitingForSignIn: false,
+    failures: 0,
+    askedWaitMs: null,
+  };
   const save = async (checkpoint: CheckpointOutcome) => {
     const store = prepareSnapshot({
       owner,
@@ -330,7 +338,12 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
 test("a step moves its own changes only, back and forth", () => {
   const history = createDraftHistory();
   const draft = openDraft();
-  const change = (): DraftApply => ({ draft, suggestions: [], takenOut: null });
+  const change = (): DraftApply => ({
+    draft,
+    placement: "inserted",
+    suggestions: [],
+    takenOut: null,
+  });
   const first = change();
   const second = change();
   history.follow("opened");

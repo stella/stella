@@ -56,7 +56,7 @@
   },
   {
     "path": "provenance/projects/root/sbom.cdx.json",
-    "maxBytes": 3145728,
+    "maxBytes": 4194304,
     "reason": "CycloneDX SBOM committed by the provenance refresh (docs/policies/asset-management.md). Its size follows the dependency set, so the ceiling leaves headroom for scheduled refreshes."
   }
 ]

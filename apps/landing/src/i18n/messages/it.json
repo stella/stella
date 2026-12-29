@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Chatta su pratiche, documenti e contatti in un’unica conversazione",
+            "0": "Pratiche, documenti e contatti in un’unica chat",
             "1": "Porta dati di società e registri nella stessa conversazione",
             "2": "Affida una revisione tabellare all’agente AI per le domande successive"
           },
@@ -256,11 +256,11 @@
           "title": "Funziona in chat e in revisione"
         },
         "2": {
-          "body": "Aggiungi i termini e gli elenchi di nomi della tua organizzazione, così i nomi che contano per te vengono sempre individuati.",
+          "body": "Aggiungi i nomi e le parole che stella deve sempre cercare.",
           "title": "Con i tuoi termini"
         },
         "3": {
-          "body": "Mostra il documento anonimizzato nel suo contesto, così confermi ciò che esce dalla pratica.",
+          "body": "Puoi rivedere il documento anonimizzato prima di inviarlo. La precisione non è del 100%.",
           "title": "Risultato verificabile"
         }
       },
@@ -833,7 +833,7 @@
           "question": "Posso modificare i documenti Word in stella?"
         },
         "1": {
-          "answer": "Documenti, contatti, tabelle di revisione, conversazioni in chat e cronologia dei documenti. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni.",
+          "answer": "Documenti, contatti, tabelle di revisione, chat e cronologia dei documenti. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni.",
           "question": "Che cosa c’è dentro una pratica?"
         },
         "2": {

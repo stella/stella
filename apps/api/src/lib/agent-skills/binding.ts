@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkills, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
 const skillBindingScopeBrand = Symbol("stella.skillBindingScope");
@@ -62,30 +63,36 @@ export const resolveSkillBindingScope = async ({
   if (homeWorkspaceId === null) {
     return Result.ok(NO_SKILL_BINDING_SCOPE);
   }
-  const matterIds = [...new Set([homeWorkspaceId, ...otherWorkspaceIds])];
-
-  const rows = await safeDb((tx) =>
-    tx
-      .select({ clientId: workspaces.clientId, id: workspaces.id })
-      .from(workspaces)
-      .where(inArray(workspaces.id, matterIds))
-      .limit(matterIds.length),
+  return await safeDb(
+    async (tx) =>
+      await readSkillBindingScope(tx, homeWorkspaceId, otherWorkspaceIds),
   );
-  if (Result.isError(rows)) {
-    return Result.err(rows.error);
-  }
+};
+
+/** Derive a scope inside the same transaction that reads the linked skills. */
+export const readSkillBindingScope = async (
+  tx: Transaction,
+  homeWorkspaceId: SafeId<"workspace">,
+  otherWorkspaceIds: readonly SafeId<"workspace">[] = [],
+): Promise<SkillBindingScope> => {
+  const matterIds = [...new Set([homeWorkspaceId, ...otherWorkspaceIds])];
+  const rows = await tx
+    .select({ clientId: workspaces.clientId, id: workspaces.id })
+    .from(workspaces)
+    .where(inArray(workspaces.id, matterIds))
+    .limit(matterIds.length);
   // Both bindings hold only over matters the caller can read right now.
-  const everyMatterReadable = rows.value.length === matterIds.length;
+  const everyMatterReadable = rows.length === matterIds.length;
   const matterId =
     everyMatterReadable && matterIds.length === 1 ? homeWorkspaceId : null;
-  const clientIds = new Set(rows.value.map(({ clientId }) => clientId));
+  const clientIds = new Set(rows.map(({ clientId }) => clientId));
   const [onlyClientId] = [...clientIds];
   const clientId =
     everyMatterReadable && clientIds.size === 1 && onlyClientId !== undefined
       ? onlyClientId
       : null;
 
-  return Result.ok(bindingScope({ clientId, matterId }));
+  return bindingScope({ clientId, matterId });
 };
 
 /** A skill's binding: the matter or the client it is bound to, if any. */

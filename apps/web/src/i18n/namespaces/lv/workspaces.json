@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, zero {# failu} one {# fails} other {# faili}}",
       "matchingFileCount": "{count, plural, zero {# atbilstošu failu} one {# atbilstošs fails} other {# atbilstoši faili}}",
       "moveToRoot": "Nometiet šeit, lai pārvietotu uz saknes līmeni",
-      "newSubfolder": "Jauna apakšmape"
+      "newSubfolder": "Jauna apakšmape",
+      "sharedColumns": "Izmaiņas redzēs visi šī skata lietotāji.",
+      "standardColumns": "Izmantot standarta kolonnas"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1264,6 @@
         },
         "runCount": "{count, plural, zero {# darbību} one {# darbība} other {# darbības}}",
         "sources": {
-          "chat": "Tērzēšana",
           "mcp": "Pievienots rīks"
         },
         "targetDeleted": "dzēsts",

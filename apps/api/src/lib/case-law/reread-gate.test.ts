@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -111,8 +111,8 @@ const allow = (input: EvaluateRereadGateInput) => {
 };
 
 describe("positions in the stored original", () => {
-  test("case-law-reread-gate-planted-faults", () => {
-    assertProperty(
+  test("case-law-reread-gate-planted-faults", async () => {
+    await assertProperty(
       "case-law-reread-gate-planted-faults",
       fc.property(
         fc.integer({ min: 10, max: 9000 }),
@@ -165,8 +165,8 @@ describe("positions in the stored original", () => {
     );
   });
 
-  test("case-law-reread-source-positions", () => {
-    assertProperty(
+  test("case-law-reread-source-positions", async () => {
+    await assertProperty(
       "case-law-reread-source-positions",
       fc.property(
         fc.integer({ min: 1, max: 9999 }),
@@ -253,8 +253,8 @@ describe("positions in the stored original", () => {
       { numRuns: 16 },
     );
   });
-  test("case-law-reread-template-and-gaps", () => {
-    assertProperty(
+  test("case-law-reread-template-and-gaps", async () => {
+    await assertProperty(
       "case-law-reread-template-and-gaps",
       fc.property(
         fc.integer({ min: 1, max: 9999 }),
@@ -718,7 +718,7 @@ describe("source spacing", () => {
     });
   }
 
-  test("case-law-reread-punctuation-runs", () => {
+  test("case-law-reread-punctuation-runs", async () => {
     const closing = `.,;:!?)]}“”‘’»›"'`;
     const opening = `([{„‚“‘«‹"'`;
     const run = (chars: string) =>
@@ -728,7 +728,7 @@ describe("source spacing", () => {
           maxLength: 32,
         })
         .map((parts) => parts.join(""));
-    assertProperty(
+    await assertProperty(
       "case-law-reread-punctuation-runs",
       fc.property(
         run(closing),
@@ -775,7 +775,7 @@ describe("source spacing", () => {
 });
 
 describe("stored subsequence and source gaps", () => {
-  test("case-law-reread-boundary-kinds", () => {
+  test("case-law-reread-boundary-kinds", async () => {
     for (const kind of [
       "suffix",
       "replacement",
@@ -784,7 +784,7 @@ describe("stored subsequence and source gaps", () => {
       "decimal",
       "punctuation",
     ] as const) {
-      assertProperty(
+      await assertProperty(
         "case-law-reread-boundary-kinds",
         fc.property(
           fc.integer({ min: 12, max: 99 }),
@@ -898,8 +898,8 @@ describe("stored subsequence and source gaps", () => {
     }
   });
 
-  test("case-law-reread-omissions", () => {
-    assertProperty(
+  test("case-law-reread-omissions", async () => {
+    await assertProperty(
       "case-law-reread-omissions",
       fc.property(
         fc.uniqueArray(fc.integer({ min: 0, max: 11 }), {

@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
+import ar from "../../src/i18n/langs/ar.json" with { type: "json" };
+import en from "../../src/i18n/langs/en.json" with { type: "json" };
+import { measureGroupRow } from "./clipboard-group-row";
 import { DESKTOP_USER_AGENTS } from "./desktop-window-harness";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
@@ -38,6 +41,8 @@ const imageContext = (byteSize: number) =>
   }) satisfies ClipboardEditorContext;
 
 type OpenImageClipOptions = {
+  language?: "en" | "ar";
+  platform?: "mac" | "windows";
   holdImageText?: boolean;
   holdSave?: boolean;
   /** What the native side reads in the picture. */
@@ -50,6 +55,8 @@ type OpenImageClipOptions = {
 const openImageClip = async (
   page: Page,
   {
+    language = "en",
+    platform = "windows",
     holdImageText = false,
     holdSave = false,
     imageText = { language: "available", text: "Invoice 2026-0418" },
@@ -62,11 +69,12 @@ const openImageClip = async (
   // Copying text is offered only where the system can read it.
   await page.addInitScript((userAgent) => {
     Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
-  }, DESKTOP_USER_AGENTS.windows);
+  }, DESKTOP_USER_AGENTS[platform]);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
     arg: {
+      language,
       context: imageContext(png.byteLength),
       holdImageText,
       holdSave,
@@ -75,6 +83,7 @@ const openImageClip = async (
     },
     handlers: ({
       context,
+      language: nativeLanguage,
       holdImageText: textHeld,
       holdSave: held,
       imageText: answer,
@@ -131,7 +140,7 @@ const openImageClip = async (
         }
       },
       get_desktop_appearance: () => "system",
-      get_desktop_language: () => "en",
+      get_desktop_language: () => nativeLanguage,
       registry_get_state: () => ({ status: "disconnected" }),
     }),
   });
@@ -363,7 +372,7 @@ test("a new group leaves the image where it was until it is saved", async ({
   await page.getByRole("combobox", { name: "Group" }).click();
   await page.getByRole("option", { name: "New group" }).click();
   await page.getByRole("textbox", { name: "Group name" }).fill("Invoices");
-  await page.getByRole("button", { exact: true, name: "Create" }).click();
+  await page.getByRole("button", { exact: true, name: "Create group" }).click();
   await expect
     .poll(async () => await callsTo(page, "clipboard_create_group"))
     .toHaveLength(1);
@@ -466,14 +475,74 @@ test("text read without the language's accents says so", async ({ page }) => {
   );
 });
 
-test("the new group form leaves the picture its size", async ({ page }) => {
-  await openImageClip(page);
-  await page.getByRole("combobox").click();
-  await page.getByRole("option", { name: "New group…" }).click();
-  await expect(page.getByRole("group", { name: "New group" })).toBeVisible();
-  const picture = await page
-    .locator("canvas")
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().height);
-  expect(picture).toBeGreaterThan(150);
+for (const [platform, language] of [
+  ["windows", "en"],
+  ["mac", "ar"],
+] as const) {
+  test(`the new group form leaves the picture its size on ${platform} in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const messages = language === "ar" ? ar : en;
+    await openImageClip(page, { platform, language });
+    const initial = await page.locator("canvas").first().boundingBox();
+    await page.getByRole("combobox").click();
+    await page
+      .getByRole("option", { name: messages.clipboard.newGroupOption })
+      .click();
+    await expect(
+      page.getByRole("group", { name: messages.clipboard.createGroup }),
+    ).toBeVisible();
+    await measureGroupRow(page.locator("main"));
+    await testInfo.attach("group-editor", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    expect(await page.locator("canvas").first().boundingBox()).toEqual(initial);
+    expect(initial?.height).toBeGreaterThan(150);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("combobox")).toBeFocused();
+  });
+}
+
+test("a preview shown while a tall picture loads stays in its frame", async ({
+  page,
+}, testInfo) => {
+  const size = { height: 1154, width: 868 };
+  await page.setViewportSize(size);
+  await page.setContent(INVOICE_HTML);
+  const png = await page.screenshot({ scale: "css" });
+  await page.setViewportSize({ height: 720, width: 1000 });
+  const context = imageContext(png.byteLength);
+  await installTauriIpc(page, {
+    windowLabel: "clipboard-editor",
+    unhandled: "resolveUndefined",
+    arg: {
+      context: { ...context, item: { ...context.item, ...size } },
+      png: png.toString("base64"),
+    },
+    handlers: ({ context: opened, png: base64 }) => ({
+      clipboard_get_editor_context: () => structuredClone(opened),
+      // The full-size picture never arrives.
+      clipboard_get_image: async () => {
+        await new Promise(() => {});
+      },
+      clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
+      get_desktop_appearance: () => "system",
+      get_desktop_language: () => "en",
+      registry_get_state: () => ({ status: "disconnected" }),
+    }),
+  });
+  await page.goto("/");
+  const picture = page.getByRole("img", { exact: true, name: "Image" });
+  await expect(picture).toHaveAttribute("src", /^data:/u);
+  await testInfo.attach("preview", { body: await page.screenshot() });
+
+  const shown = await picture.boundingBox();
+  const save = await page.getByRole("button", { name: "Save" }).boundingBox();
+  if (shown === null || save === null) {
+    throw new TypeError("The preview or the Save button has no size");
+  }
+  expect(shown.height).toBeGreaterThan(150);
+  expect(shown.y + shown.height).toBeLessThan(save.y);
+  expect(shown.width).toBeLessThanOrEqual(size.width);
 });

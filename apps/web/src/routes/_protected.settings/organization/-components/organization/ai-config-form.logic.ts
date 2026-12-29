@@ -17,12 +17,13 @@ import {
 import type {
   DecisionModelState,
   ProviderCredentialDraft,
-  ProviderValue,
   RoleModelOverrides,
   RoleModelSelections,
   RoleValue,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
+import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 import type {
@@ -40,7 +41,12 @@ export const savedEverySection = (
 
 export type AIConfigFeedback =
   | Exclude<SectionFeedback, { status: "error" }>
-  | { status: "error"; message: string; code?: string | undefined };
+  | {
+      status: "error";
+      message: string;
+      /** The providers that turned the save down, if any did. */
+      refusals: readonly ProviderRefusal[];
+    };
 
 type InitialAIConfig = {
   /** The stored configuration the rest was read from; a save names it. */

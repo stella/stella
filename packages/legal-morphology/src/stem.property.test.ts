@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
  * what downstream indexing relies on: a stem never grows, never becomes
  * empty for non-empty input, and never throws.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -35,8 +35,8 @@ const term = fc.oneof(
   fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }),
 );
 
-test("a stem never grows and never empties a non-empty term", () => {
-  assertProperty(
+test("a stem never grows and never empties a non-empty term", async () => {
+  await assertProperty(
     "a stem never grows and never empties a non-empty term",
     fc.property(term, language, (input, code) => {
       // Bounded against what the stemmer actually sees, not the raw input:
@@ -80,10 +80,10 @@ const decomposableTerm = fc.string({
   maxLength: 40,
 });
 
-test("normalisation form does not change the stem", () => {
+test("normalisation form does not change the stem", async () => {
   // Extracted text arrives in whichever normal form its producer used, so
   // the same word must not index one way and query another.
-  assertProperty(
+  await assertProperty(
     "normalisation form does not change the stem",
     fc.property(decomposableTerm, language, (input, code) => {
       expect<string>(stemLegalTerm(normalizeUnicode(input, "NFD"), code)).toBe(
@@ -94,8 +94,8 @@ test("normalisation form does not change the stem", () => {
   );
 });
 
-test("stemming is deterministic across a shared stemmer instance", () => {
-  assertProperty(
+test("stemming is deterministic across a shared stemmer instance", async () => {
+  await assertProperty(
     "stemming is deterministic across a shared stemmer instance",
     fc.property(
       fc.array(term, { minLength: 2, maxLength: 20 }),

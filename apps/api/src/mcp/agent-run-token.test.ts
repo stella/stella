@@ -11,6 +11,7 @@ const claims = (
   overrides: Partial<Parameters<typeof buildAgentRunTokenClaims>[0]> = {},
 ) =>
   buildAgentRunTokenClaims({
+    place: "computer",
     userId: toSafeId<"user">("user_1"),
     organizationId: toSafeId<"organization">("org_1"),
     runId: "run_1",
@@ -30,6 +31,11 @@ describe("buildAgentRunTokenClaims", () => {
     expect(claims().run_id).toBe("run_1");
     expect(claims().workspace_ids).toEqual(["workspace_1"]);
     expect(claims().purpose).toBe("agent-run");
+  });
+
+  test("names where the run works", () => {
+    expect(claims().run_place).toBe("computer");
+    expect(claims({ place: "sandbox" }).run_place).toBe("sandbox");
   });
 
   test("targets the MCP resource and issuer so the existing verifier accepts it", () => {

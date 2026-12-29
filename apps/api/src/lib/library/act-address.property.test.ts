@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   EU_PRIMARY_WORKS,
@@ -40,8 +40,8 @@ const corpusEli = fc.oneof(
   fc.constantFrom(...Object.values(EU_PRIMARY_WORKS).map(({ eli }) => eli)),
 );
 
-test("library.act-address.round-trip", () => {
-  assertProperty(
+test("library.act-address.round-trip", async () => {
+  await assertProperty(
     "library.act-address.round-trip",
     fc.property(corpusEli, (eli) => {
       const stored = normalizeLibraryEli(eli);

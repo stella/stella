@@ -186,10 +186,10 @@ zeroize = "1"
 zip = { version = "9.0.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", features = ["fs", "process"] }
+rustix = { version = "=1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus-secret-service-keyring-store = { version = "1", features = [
+zbus-secret-service-keyring-store = { version = "2", features = [
   "crypto-rust",
 ] }
 
@@ -249,6 +249,8 @@ local-file-guard-probe = []
 
 [dev-dependencies]
 dhat = "=0.3.3"
+# The version tokio uses: the allocation tests prepare the table it shares.
+parking_lot = "0.13"
 tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 ts-rs = "12.0.1"

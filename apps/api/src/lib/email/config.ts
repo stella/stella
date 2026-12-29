@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { checkTransactionalEmailFrom } from "@/api/lib/email/from";
+
 type EmailTransportConfig = {
   emailProvider: "ses" | "smtp" | undefined;
   sesAccessKeyId: string | undefined;
@@ -28,7 +30,7 @@ export const isEmailTransportConfigComplete = ({
   smtpUsername,
   transactionalEmailFrom,
 }: EmailTransportConfig): boolean => {
-  if (!transactionalEmailFrom) {
+  if (checkTransactionalEmailFrom(transactionalEmailFrom) === "missing") {
     return false;
   }
 

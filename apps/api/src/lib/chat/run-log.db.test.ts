@@ -7,7 +7,7 @@ import {
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   createChatTurnTimingObserver,
@@ -364,8 +364,10 @@ describe("chat run log database contract", () => {
       ...run,
       execution: { ...run.execution, executionId: Bun.randomUUIDv7() },
     });
-    expect(await rejectionMessage(stale.close())).toContain(
-      "execution fence lost",
+    // Refused as an append is, so the owner that lost the log reports neither.
+    const refusal = await rejectionOf(stale.close());
+    expect(ChatRunLogRefusedError.is(refusal) && refusal.reason).toBe(
+      "fence-lost",
     );
     const [row] = await testDb
       .select({ closedAt: chatRunLogs.closedAt })

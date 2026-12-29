@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Niedostępna w czacie. Wymaga narzędzia, które nie jest tam dostępne: {tools}",
     "toolDescriptions": {
-      "anonymize": "Ukrywa nazwiska klientów, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi przywraca je dla Ciebie.",
+      "anonymize": "Zastępuje imiona i nazwiska, nazwy, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi je przywraca. Sprawdź tekst przed wysłaniem: dokładność nie wynosi 100%.",
       "ares": "Wyszukaj czeską firmę po nazwie lub numerze (IČO) w państwowym rejestrze.",
       "boe": "Znajdź w hiszpańskim dzienniku urzędowym obowiązujące przepisy, codzienne wydania i ogłoszenia o spółkach.",
       "brreg": "Wyszukaj norweską firmę po nazwie lub numerze (organisasjonsnummer) w państwowym rejestrze.",
@@ -573,12 +573,12 @@
         "examplePrompt": "Podsumuj najważniejsze obowiązki wynikające z tej umowy",
         "steps": {
           "anonymize": {
-            "body": "Ukrywa dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi.",
+            "body": "Zastępuje dane osobowe przed wysłaniem, a następnie przywraca je w odpowiedzi. Najpierw sprawdź tekst: dokładność nie wynosi 100%.",
             "title": "Wyślij anonimowo",
             "when": "Włącz, gdy tekst zawiera dane osobowe, a pytanie nie zależy od tego, kim są strony. Zostaw wyłączone, gdy chodzi właśnie o tożsamość, na przykład przy badaniu konfliktu interesów: symbole zastępcze zabierają dokładnie to, o co pytasz."
           },
           "attach": {
-            "body": "Przesyła plik z tego urządzenia do rozmowy. Jest czytany tylko na potrzeby tego wątku i nie trafia do sprawy.",
+            "body": "Przesyła plik z tego urządzenia do czatu. Plik jest odczytywany tylko na potrzeby tego czatu i nie jest zapisywany w sprawie.",
             "title": "Załącz plik",
             "when": "Najlepsze do jednorazowego dokumentu, którego nie musisz zachowywać: projektu, który właśnie przyszedł mailem, skanu albo arkusza, z którego chcesz tylko streszczenie."
           },
@@ -613,7 +613,7 @@
             "when": "Włącz, gdy odpowiedź wymaga aktualnych danych spoza obszaru roboczego. Resztę zostaw wyłączoną: im mniej narzędzi w grze, tym węższa i bardziej przewidywalna odpowiedź."
           },
           "models": {
-            "body": "Zmienia model tylko w tej rozmowie. Pozostałe wątki zachowują model domyślny ustawiony dla twojego obszaru roboczego.",
+            "body": "Zmienia model tylko na tym czacie. Pozostałe czaty zachowują model domyślny ustawiony dla twojego obszaru roboczego.",
             "title": "Który model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Przycisk Prześlij otwiera selektor plików; możesz też przeciągać pliki do sprawy. Każdy plik staje się dokumentem w tej sprawie, dzięki czemu zespół może go znaleźć, a stella może wykorzystać podczas przeglądu.",
             "title": "Dodaj dokument do sprawy",
-            "when": "Prześlij plik tutaj, jeśli należy do sprawy i powinien pozostać dostępny. Dołącz go bezpośrednio w czacie tylko wtedy, gdy stanowi tymczasowy kontekst jednej rozmowy."
+            "when": "Prześlij plik tutaj, jeśli należy do sprawy i powinien pozostać dostępny. Dołącz go bezpośrednio na czacie tylko wtedy, gdy stanowi tymczasowy kontekst jednego czatu."
           }
         },
         "title": "Praca z dokumentami"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Dodaj osoby lub grupy",
+      "accessAdminHelp": "Zarządza dostępem i może usunąć umiejętność.",
+      "accessAll": "Wszystkie umiejętności",
+      "accessAsIs": "Udostępnij bez zmian",
+      "accessChoose": "Wybierz umiejętności",
+      "accessEdit": "Edycja",
+      "accessEditFirst": "Najpierw edytuj umiejętność",
+      "accessEditHelp": "Edytuje, akceptuje sugestie i publikuje.",
+      "accessHelp": "Obowiązuje najwyższy poziom, jaki ma dana osoba. Odczyt pozwala używać umiejętności i proponować zmiany, Edycja pozwala ją zmieniać i publikować, Admin zarządza dostępem. Właściciele i administratorzy organizacji zawsze mają poziom Admin.",
+      "accessInherited": "Dostęp odziedziczony ze wszystkich umiejętności",
+      "accessNotChanged": "Nie udało się zmienić dostępu",
+      "accessOwners": "Właściciele i administratorzy organizacji",
+      "accessPendingDraft": "Administratorzy i redaktorzy widzą też wcześniejsze wersje i nieopublikowaną wersję roboczą.",
+      "accessThrough": "Przez {source}. Dostęp bezpośredni: {level}.",
+      "accessView": "Odczyt",
+      "accessViewHelp": "Czyta pliki i tekst oraz proponuje zmiany.",
+      "accessWarning": "Administratorzy i redaktorzy widzą też wcześniejsze wersje i szkice.",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostępna tylko w sprawach jednego klienta.",
       "availabilityClientHelp": "Można jej używać tylko w sprawach tego klienta. Później nie da się tego zmienić.",
       "availabilityFixedHelp": "Ustawione przy tworzeniu umiejętności. Nie da się tego zmienić.",
-      "availabilityLabel": "Dostępna w",
+      "availabilityLabel": "Gdzie jest używana",
       "availabilityMatter": "Jedna sprawa",
       "availabilityMatterBadgeHelp": "Dostępna tylko w jednej sprawie.",
       "availabilityMatterHelp": "Można jej używać tylko w tej sprawie. Później nie da się tego zmienić.",
-      "availabilityOrganization": "Wszyscy klienci i wszystkie sprawy",
       "availabilityTeamNeedsMatter": "Aby udostępnić umiejętność zespołowi, wybierz sprawę, dla której jest przeznaczona. Później nie da się tego zmienić.",
       "blindTests": {
         "addPoint": "Dodaj punkt",
@@ -1274,11 +1290,11 @@
       "newFolder": "Nowy folder",
       "newSkill": "Nowa umiejętność",
       "overview": {
-        "audienceClient": "Mogą jej używać osoby z dostępem do którejś sprawy tego klienta",
-        "audienceMatter": "Mogą jej używać osoby z dostępem do jej sprawy",
+        "audienceClient": "Osoby z dostępem do umiejętności i sprawy tego klienta",
+        "audienceMatter": "Osoby z dostępem do umiejętności i sprawy",
         "audienceNone": "Nieopublikowana, więc nikt inny nie może jej używać",
         "audiencePrivate": "Tylko Ty możesz jej używać",
-        "audienceTeam": "Może jej używać cała kancelaria",
+        "audienceTeam": "W ustawieniach sprawdzisz, kto ma dostęp",
         "byLine": "Porównaj wiersz po wierszu",
         "citationsAtBuild": "Cytaty sprawdzono przy tworzeniu umiejętności",
         "citationsChanged": "Zmieniono od ostatniego sprawdzenia",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Przejrzyj zmiany w plikach",
       "scopePrivate": "Tylko ja",
-      "scopeTeam": "Wszyscy w zespole",
       "selectFiles": "Wybierz pliki",
       "selectSkillToImport": "Wybierz co najmniej jedną umiejętność.",
       "selectionLimit": "Wybierz jednocześnie maksymalnie {count, plural, one {# umiejętność} few {# umiejętności} many {# umiejętności} other {# umiejętności}}.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Wyłącz",
         "switchOn": "Włącz",
         "who": "Kto może jej używać",
-        "whoClient": "Osoby z dostępem do którejś sprawy tego klienta",
-        "whoFixed": "Nie można tego jeszcze zmienić.",
-        "whoMatter": "Osoby z dostępem do tej sprawy",
         "whoPrivate": "Tylko ja",
         "whoTeam": "Cała kancelaria"
+      },
+      "share": {
+        "alternativeText": "opisy obrazów dla czytników ekranu",
+        "asIsWarning": "Udostępniony zostanie cały plik.",
+        "authors": "nazwisko autora",
+        "changes": "{count, plural, one {# śledzona zmiana} few {# śledzone zmiany} many {# śledzonych zmian} other {# śledzonej zmiany}}",
+        "clean": "Brak komentarzy i ukrytej treści",
+        "clientNames": "stella nie wyszukuje w tekście nazw ani nazwisk klientów.",
+        "comments": "{count, plural, one {# komentarz} few {# komentarze} many {# komentarzy} other {# komentarza}}",
+        "directChanged": "Dostęp dla {name} zmieniono w innym miejscu z „{before}” na „{current}”. Twój wybór to „{choice}”.",
+        "embedded": "{count, plural, one {# osadzony plik} few {# osadzone pliki} many {# osadzonych plików} other {# osadzonego pliku}}",
+        "failed": "Przed udostępnieniem ponownie sprawdź umiejętność i jej pliki.",
+        "hidden": "ukryty tekst",
+        "keepChange": "Zmień na „{level}”",
+        "noDirect": "Brak bezpośredniego dostępu",
+        "notes": "{count, plural, one {# notatka} few {# notatki} many {# notatek} other {# notatki}}",
+        "parallelAccess": "Tutaj zmienia się tylko dostęp bezpośredni. „{source}” zapewnia też poziom „{level}”.",
+        "properties": "właściwości dokumentu",
+        "reviewAgain": "Coś się zmieniło. Sprawdź pliki ponownie.",
+        "reviewCount": "Najpierw sprawdź {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+        "reviewUpdated": "Zaktualizowano weryfikację. Nie ma plików do sprawdzenia.",
+        "title": "Udostępnij „{name}”",
+        "unchecked": "Nie udało się sprawdzić pliku.",
+        "useCurrent": "Zostaw „{level}”"
       },
       "skippedFiles": "{count, plural, one {# plik nie został zaimportowany} few {# pliki nie zostały zaimportowane} many {# plików nie zostało zaimportowanych} other {# pliku nie zaimportowano}}",
       "skippedReasonNotUtf8Text": "To nie jest tekst UTF-8",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Opcje",
       "outline": "Spis treści",
       "pendingPane": {
-        "description": "Odpowiedz na pytania na czacie. Gdy zatwierdzisz pierwszy zapis, playbook otworzy się tutaj i będzie można go edytować obok rozmowy.",
+        "description": "Odpowiedz na pytania na czacie. Gdy zatwierdzisz pierwszy zapis, playbook otworzy się tutaj i będzie można go edytować obok czatu.",
         "title": "Twój playbook pojawi się tutaj"
       },
       "positionOfTotal": "Stanowisko {index} z {total}",
@@ -1804,6 +1840,7 @@
       "commandConflict": "Umiejętność z tym poleceniem / już istnieje",
       "commandHelp": "Wpisz to na czacie, aby uruchomić tę umiejętność.",
       "commandLabel": "Polecenie czatu (opcjonalne)",
+      "commandName": "Polecenie czatu",
       "commandPlaceholder": "np. podsumuj",
       "errors": {
         "commandInvalid": "Używaj tylko małych liter, cyfr, łączników i podkreśleń"

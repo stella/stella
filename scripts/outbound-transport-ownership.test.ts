@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -71,7 +71,7 @@ describe("outbound transport ownership", () => {
     }
   });
 
-  test("global request forms have one outbound capability", () => {
+  test("global request forms have one outbound capability", async () => {
     const forms = [
       "void fetch(url);",
       "void globalThis.fetch(url);",
@@ -83,7 +83,7 @@ describe("outbound transport ownership", () => {
       "const { fetch: request } = globalThis; void request(url);",
     ] as const;
 
-    assertProperty(
+    await assertProperty(
       "global request forms have one outbound capability",
       fc.property(fc.constantFrom(...forms), (text) => {
         expect(references(text)).toEqual(["global:fetch"]);
@@ -310,7 +310,7 @@ describe("outbound transport ownership", () => {
     }
   });
 
-  test("local request bindings have no outbound capability", () => {
+  test("local request bindings have no outbound capability", async () => {
     const shadowedForms = [
       "const fetch = (url: string) => url; void fetch(input);",
       "function read(fetch: (url: string) => unknown) { return fetch(input); }",
@@ -321,7 +321,7 @@ describe("outbound transport ownership", () => {
       "const window = { XMLHttpRequest: class {} }; new window.XMLHttpRequest();",
     ] as const;
 
-    assertProperty(
+    await assertProperty(
       "local request bindings have no outbound capability",
       fc.property(fc.constantFrom(...shadowedForms), (text) => {
         expect(references(text)).toEqual([]);
@@ -329,8 +329,8 @@ describe("outbound transport ownership", () => {
     );
   });
 
-  test("JSX attribute names do not acquire transport capabilities", () => {
-    assertProperty(
+  test("JSX attribute names do not acquire transport capabilities", async () => {
+    await assertProperty(
       "JSX attribute names do not acquire transport capabilities",
       fc.property(
         fc.constantFrom("fetch", "WebSocket", "EventSource", "XMLHttpRequest"),
@@ -448,7 +448,7 @@ describe("outbound transport ownership", () => {
     ).toEqual(["module:node:https", "module:undici"]);
   });
 
-  test("runtime imports retain their module capability", () => {
+  test("runtime imports retain their module capability", async () => {
     const specifiers = [
       "undici",
       "node:http",
@@ -465,7 +465,7 @@ describe("outbound transport ownership", () => {
       "mailauth",
       "jose",
     ] as const;
-    assertProperty(
+    await assertProperty(
       "runtime imports retain their module capability",
       fc.property(fc.constantFrom(...specifiers), (specifier) => {
         expect(

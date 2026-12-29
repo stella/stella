@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -39,7 +39,10 @@ import {
   encodePriorSave,
 } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import type { BulkRestoreOptions } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
-import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import {
+  bulkLoadDoorOutcome,
+  type BulkLoadWriteDoor,
+} from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { TEST_PART } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -775,6 +778,40 @@ test("a run that replaced nothing of the part is refused, not reported restored"
       stop: { type: "refused", refusal: { type: "ledger-mismatch" } },
     });
   }
+});
+
+test("a restore lane overrun preserves acknowledged writes and stops at the floor", async () => {
+  const numbers = [1, 2, 3];
+  await insertAll(corpusOf(numbers));
+  const before = await printedDecisions();
+  await replaceAll(editedCorpus(numbers), "run-replace");
+  let calls = 0;
+  const write: BulkLoadWriteDoor = async (work) => {
+    if (++calls === 1) {
+      await opened(work);
+    }
+    return bulkLoadDoorOutcome({
+      status: "overran",
+      workTimeoutMs: 1000,
+      laneMs: 0,
+      sessionOpenMs: 0,
+    });
+  };
+  expect(
+    await restore("run-replace", {
+      write,
+      chunking: { initial: 2, floor: 1, attempts: 2 },
+    }),
+  ).toMatchObject({
+    type: "stopped",
+    stop: { type: "floor-overran", size: 1 },
+    summary: { restored: 2 },
+  });
+  expect(calls).toBe(2);
+  expect(await restore("run-replace")).toMatchObject({
+    summary: { restored: 1 },
+  });
+  expect(await printedDecisions()).toEqual(before);
 });
 
 test("a restore stopped after a committed chunk goes on where it stopped", async () => {

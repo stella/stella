@@ -98,7 +98,10 @@ const openPdf = async () => {
 const startServer = ({
   fails,
   marks = MARKS,
-}: { fails?: "refused" | "malformed"; marks?: typeof MARKS } = {}) => {
+}: {
+  fails?: "refused" | "malformed" | "busy at first";
+  marks?: typeof MARKS;
+} = {}) => {
   const finished = Promise.withResolvers<undefined>();
   let stored = false;
   let answersRead = 0;
@@ -109,6 +112,18 @@ const startServer = ({
         const url = input instanceof Request ? input.url : String(input);
         if (url.endsWith("/bounding-boxes")) {
           marksRequested += 1;
+          if (fails === "busy at first" && marksRequested === 1) {
+            return Response.json(
+              {
+                code: "action_concurrency_busy",
+                message: "Too many actions are running.",
+                hint: "Wait for an action to finish.",
+                retryable: true,
+                retryAfterMs: 1,
+              },
+              { status: 429 },
+            );
+          }
           await finished.promise;
           if (fails === "malformed") {
             return Response.json({});
@@ -428,6 +443,21 @@ test("a citation pointed at before its document opens shares the request", async
   expect(await pointed).toEqual({ type: "stored" });
   await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
   expect(server.marksRequested()).toBe(1);
+});
+
+test("a document opened by a citation whose request was refused asks again and moves to the mark", async () => {
+  const server = startServer({ fails: "busy at first" });
+  const client = createClient();
+  const clicked = await client.query(
+    answerMarksOptions(WORKSPACE_ID, JUSTIFICATION_ID),
+  );
+  expect(clicked.type).toBe("failed");
+  expect(server.marksRequested()).toBe(1);
+  const reader = await openAnswer(client);
+  await waitFor(() => expect(server.marksRequested()).toBe(2));
+  await server.finishMarks();
+  await waitFor(() => expect(reader.scrollTo()).toEqual(MARK_TARGET));
+  expect(server.marksRequested()).toBe(2);
 });
 
 test("every press on the same answer returns to the mark after scrolling away", async () => {

@@ -282,7 +282,7 @@ describe("instance provider redirect policy", () => {
 
 const adapter = new InspectableOpenRouterAdapter(
   { apiKey: "test-openrouter-key" },
-  "google/gemini-2.5-flash",
+  "google/gemini-3.8-flash",
 );
 
 describe("OpenRouter document transport", () => {
@@ -354,7 +354,7 @@ describe("OpenRouter document transport", () => {
       const base64 = Buffer.from("%PDF-1.4\nwire").toBase64();
       const wireAdapter = new StellaOpenRouterTextAdapter(
         { apiKey: "test-openrouter-key" },
-        "google/gemini-2.5-flash",
+        "google/gemini-3.8-flash",
       );
       for await (const _chunk of chat({
         threadId: "test-thread",
@@ -410,7 +410,7 @@ describe("OpenRouter tool schemas", () => {
       threadId: "stella-openrouter-text-adapter-thread",
       logger: resolveDebugOption(false),
       messages: [{ role: "user", content: "Delete the draft." }],
-      model: "google/gemini-2.5-flash",
+      model: "google/gemini-3.8-flash",
       tools: [
         {
           name: "delete_draft",

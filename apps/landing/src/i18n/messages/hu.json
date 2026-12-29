@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Csevegés az ügyekről, dokumentumokról és kapcsolatokról egy beszélgetésben",
+            "0": "Ügyek, dokumentumok és kapcsolatok egyetlen csevegésben",
             "1": "Cég- és nyilvántartási adatok betöltése ugyanabba a beszélgetésbe",
             "2": "Adjon át egy táblázatos ellenőrzést az AI-ügynöknek további kérdésekhez"
           },
@@ -256,11 +256,11 @@
           "title": "Működik a csevegésben és az ellenőrzésben"
         },
         "2": {
-          "body": "Adja hozzá szervezete saját kifejezéseit és névlistáit, hogy az Önnek fontos nevek mindig fennakadjanak.",
+          "body": "Adja meg azokat a neveket és szavakat, amelyeket a stella mindig keressen.",
           "title": "A saját kifejezéseivel"
         },
         "3": {
-          "body": "A kitakart dokumentumot a saját kontextusában mutatja, így megerősítheti, mi hagyja el az ügyet.",
+          "body": "Az anonimizált dokumentumot küldés előtt átnézheti. A pontosság nem 100%-os.",
           "title": "Ellenőrizhető eredmény"
         }
       },

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { load } from "@stll/html";
 import { isCDATA, isTag, isText } from "@stll/html/nodes";

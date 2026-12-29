@@ -10,7 +10,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";

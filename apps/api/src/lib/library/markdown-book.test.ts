@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { pushEach } from "@stll/collections";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
@@ -256,8 +256,8 @@ const bookSource = (
   ].join("\n\n");
 
 // Every stated link is kept, and taking them all out changes no text.
-test("library.markdown-book.stated-links", () => {
-  assertProperty(
+test("library.markdown-book.stated-links", async () => {
+  await assertProperty(
     "library.markdown-book.stated-links",
     fc.property(
       fc.array(part, { minLength: 1, maxLength: 12 }),

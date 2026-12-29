@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { CompileContext } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -211,9 +211,9 @@ const OFFER_PROPERTY_TIMEOUT_MS = 30_000;
 // timeout: each answer is formatted once per action and style, about fourteen Markdown parses.
 test(
   "every format offered for a selection yields a proposal and nothing else is offered",
-  () => {
+  async () => {
     let multiBlockOffered = false;
-    assertProperty(
+    await assertProperty(
       "every format offered for a selection yields a proposal and nothing else is offered",
       fc.property(selections, ({ source, start, end }) => {
         const availability = answerFormatAvailability({ source, start, end });
@@ -264,10 +264,10 @@ test(
   OFFER_PROPERTY_TIMEOUT_MS,
 );
 
-test("bold and italic mark exactly the selected prose and toggle back", () => {
+test("bold and italic mark exactly the selected prose and toggle back", async () => {
   let multiBlockApplied = false;
   let partialMarkApplied = false;
-  assertProperty(
+  await assertProperty(
     "bold and italic mark exactly the selected prose and toggle back",
     fc.property(
       selections,
@@ -379,8 +379,8 @@ test("selecting one letter replaces only that link, including the rest of its la
   expect(visible(applied(source, result))).toEqual(visible(expected));
 });
 
-test("links and text styles keep the rendered text and every other mark", () => {
-  assertProperty(
+test("links and text styles keep the rendered text and every other mark", async () => {
+  await assertProperty(
     "links and text styles keep the rendered text and every other mark",
     fc.property(
       selections,
@@ -392,7 +392,10 @@ test("links and text styles keep the rendered text and every other mark", () => 
         } as const,
         ...CHAT_MESSAGE_EDIT_STYLES.map(
           (style) =>
-            ({ format: CHAT_MESSAGE_EDIT_FORMAT.style, style }) as const,
+            ({
+              format: CHAT_MESSAGE_EDIT_FORMAT.style,
+              style,
+            }) as const,
         ),
       ),
       ({ source, start, end }, action) => {

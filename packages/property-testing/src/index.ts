@@ -22,6 +22,15 @@ import { PropertyTestConfigError } from "./property-test-config-error";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
+// A generator with a stated maximum draws up to it. By default fast-check
+// stops near ten items whatever `maxLength` says, so a limit a test names is
+// never reached. Generators read this when they are built, so it is set as
+// this module loads, before a test file's own code runs.
+fc.configureGlobal({
+  ...fc.readConfigureGlobal(),
+  defaultSizeToMaxWhenMaxSpecified: true,
+});
+
 export { PropertyTestConfigError } from "./property-test-config-error";
 
 export { failureFingerprint } from "./failure-fingerprint";
@@ -338,6 +347,51 @@ const endReplayAfter =
     };
   };
 
+/** Below Bun's default test timeout, which would end a test without its report. */
+const SHRINK_TIME_LIMIT_MS = 2000;
+
+/**
+ * Shrinking a long value can outlast any test, so it ends `limitMs` after the
+ * first failure and reports the smallest value found by then. The reported
+ * path replays that value and shrinks on from it.
+ */
+const endShrinkingAfter =
+  <Ts>(limitMs: number, now: () => number): fc.Plugin<Ts> =>
+  () => {
+    let failedAt: number | undefined;
+    const note = <Outcome extends object | null>(outcome: Outcome) => {
+      if (outcome !== null && !fc.PreconditionFailure.isFailure(outcome)) {
+        failedAt ??= now();
+      }
+      return outcome;
+    };
+    return {
+      decorateRun:
+        (run) =>
+        (value): ReturnType<typeof run> => {
+          if (failedAt !== undefined && now() - failedAt >= limitMs) {
+            return new fc.PreconditionFailure(true);
+          }
+          const outcome = run(value);
+          return outcome instanceof Promise
+            ? outcome.then(note)
+            : note(outcome);
+        },
+    };
+  };
+
+const LISTED_FAILURES_MAX_CHARS = 10_000;
+
+/** The smallest of the failing values, as many as a run log can show. */
+const listedFailures = <Ts>(failures: readonly Ts[]): Ts[] => {
+  let chars = 0;
+  const cut = failures.findLastIndex((value) => {
+    chars += fc.stringify(value).length;
+    return chars > LISTED_FAILURES_MAX_CHARS;
+  });
+  return failures.slice(cut + 1);
+};
+
 type FailedInput =
   /** One of the test's own examples, counted from one. */
   | { type: "example"; position: number }
@@ -369,6 +423,7 @@ type PropertyRunOptions<Ts> = {
   property: fc.IRawProperty<Ts>;
   params: PropertyParameters<Ts>;
   pinned: readonly PinnedSeed[];
+  now?: () => number;
 };
 
 /** Internal seam: identity and pins are supplied by the public boundary. */
@@ -387,6 +442,7 @@ export function runProperty<Ts>({
   property,
   params,
   pinned,
+  now = () => performance.now(),
 }: PropertyRunOptions<Ts>): void | Promise<void> {
   if ("reporter" in params || "asyncReporter" in params) {
     throw new PropertyTestConfigError(
@@ -442,26 +498,37 @@ export function runProperty<Ts>({
       fc.defaultReportMessage(
         details.counterexamplePath === null
           ? details
-          : { ...details, counterexamplePath: replayPath },
+          : {
+              ...details,
+              counterexamplePath: replayPath,
+              failures: listedFailures(details.failures),
+            },
       ) ?? "Property failed";
     const lasting =
       input.type === "example"
         ? `Example ${input.position} of the test's own fails: every run starts with it, so there is nothing to pin`
         : `Pin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`;
+    const cutShort =
+      details.interrupted && details.counterexample !== null
+        ? " (shrinking ran out of time, so this value may not be the smallest)"
+        : "";
     throw new PropertyAssertionError(
-      `${message}\n\nReplay: ${replay}\n${lasting}`,
+      `${message}\n\n${lasting}\nReplay${cutShort}: ${replay}`,
       { cause: details.errorInstance },
     );
   };
   // fast-check runs completion hooks inside the check and rethrows the first
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
-  const plugins = [...(params.plugins ?? []), reportPlugin];
+  const plugins = [
+    // Outermost, so that it also sees the failures of the caller's hooks.
+    endShrinkingAfter<Ts>(propertyTestTimeout(SHRINK_TIME_LIMIT_MS), now),
+    ...(params.plugins ?? []),
+    reportPlugin,
+  ];
   const config = propertyConfig({ ...params, plugins });
-  const generated =
-    config.path === undefined || config.path === ""
-      ? config
-      : { ...config, examples: [] };
+  const followsPath = config.path !== undefined && config.path !== "";
+  const generated = followsPath ? { ...config, examples: [] } : config;
   const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {
@@ -474,18 +541,18 @@ export function runProperty<Ts>({
       examples: [],
     };
   });
+  // A failing pin would hide the value a replay command asks for.
+  const runs = followsPath ? [generated, ...replays] : [...replays, generated];
   if (isSyncProperty(property)) {
-    for (const replay of replays) {
-      fc.assert(property, replay);
+    for (const run of runs) {
+      fc.assert(property, run);
     }
-    fc.assert(property, generated);
-    return;
+    return Promise.resolve();
   }
   return (async () => {
-    for (const replay of replays) {
-      await fc.assert(property, replay);
+    for (const run of runs) {
+      await fc.assert(property, run);
     }
-    await fc.assert(property, generated);
   })();
 }
 
@@ -494,16 +561,17 @@ export function assertProperty<Ts>(
   property: fc.IAsyncProperty<Ts>,
   params?: PropertyParameters<Ts>,
 ): Promise<void>;
+// `PromiseLike`, so calls that do not await yet keep linting until every run is asynchronous.
 export function assertProperty<Ts>(
   id: string,
   property: fc.IProperty<Ts>,
   params?: PropertyParameters<Ts>,
-): void;
+): PromiseLike<void>;
 export function assertProperty<Ts>(
   id: string,
   property: fc.IRawProperty<Ts>,
   params: PropertyParameters<Ts> = {},
-): void | Promise<void> {
+): void | PromiseLike<void> {
   if (id.trim() === "") {
     throw new PropertyTestConfigError(
       "assertProperty requires a non-empty explicit id",

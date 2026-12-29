@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BodyLengthMismatchError,

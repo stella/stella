@@ -46,6 +46,12 @@ afterAll(async () => {
 
 const ADDRESS = "tomas.vrbicky@harbourline.example";
 const PLACEHOLDER = "[EMAIL_ADDRESS_1]";
+/** The placeholder as Markdown may write it. */
+const ESCAPED_SPELLINGS = [
+  String.raw`\[EMAIL\_ADDRESS\_1\]`,
+  String.raw`[EMAIL\_ADDRESS\_1]`,
+  String.raw`\[EMAIL_ADDRESS_1\]`,
+];
 const anonymized = { sendMode: CHAT_SEND_MODE.anonymized };
 const answer = (text: string) =>
   ({ finishReason: "stop", text, type: "text" }) as const;
@@ -163,6 +169,83 @@ describe("a value named in several turns of an anonymized chat", () => {
     );
     await harness.close();
   });
+
+  test("is found by a call that names it without brackets after an answer did", async () => {
+    const { harness, send, threadId } = createThread();
+    const bare = PLACEHOLDER.slice(1, -1);
+
+    await send(`Write to ${ADDRESS}`, answer(`I wrote to ${bare}.`));
+    await send("Write again", {
+      type: "tool-call",
+      toolCallId: "call-ask",
+      toolName: ASK_USER_TOOL_NAME,
+      arguments: JSON.stringify({
+        analysis: "One address.",
+        questions: [{ question: `Is it ${bare}?`, reason: "To be sure." }],
+      }),
+    });
+
+    const rows = await harness.readThreadMessages(threadId);
+    expect(JSON.stringify(rows.at(1)?.parts)).toContain(`I wrote to ${bare}.`);
+    expect(JSON.stringify(rows.at(3)?.parts)).toContain(`Is it ${ADDRESS}?`);
+    await harness.close();
+  });
+
+  test.each([
+    { sent: "in one piece", piecesOf: (text: string) => [text] },
+    { sent: "in small pieces", piecesOf: (text: string) => Array.from(text) },
+  ])(
+    "is read in an answer that escapes its placeholder, sent $sent",
+    async ({ piecesOf }) => {
+      const { harness, send, threadId } = createThread();
+      await send(`Write to ${ADDRESS}`, answer("Done."));
+
+      for (const spelling of ESCAPED_SPELLINGS) {
+        await send("Who was it?", {
+          type: "step",
+          textChunks: piecesOf(`It went to ${spelling}.`),
+          text: `It went to ${spelling}.`,
+          toolCalls: [],
+        });
+      }
+
+      const rows = await harness.readThreadMessages(threadId);
+      const answers = rows
+        .slice(2)
+        .filter(({ role }) => role === "assistant")
+        .map(({ parts }) => parts);
+      expect(answers).toHaveLength(ESCAPED_SPELLINGS.length);
+      for (const parts of answers) {
+        expect(parts).toContainEqual(
+          expect.objectContaining({ content: `It went to ${ADDRESS}.` }),
+        );
+      }
+      await harness.close();
+    },
+  );
+
+  test.each(ESCAPED_SPELLINGS)(
+    "is found by a call that writes its placeholder as %s",
+    async (spelling) => {
+      const { harness, send, threadId } = createThread();
+      await send(`Write to ${ADDRESS}`, answer("Done."));
+      await send("Write again", {
+        type: "tool-call",
+        toolCallId: "call-ask",
+        toolName: ASK_USER_TOOL_NAME,
+        arguments: JSON.stringify({
+          analysis: "One address.",
+          questions: [{ question: `Is it ${spelling}?`, reason: "To know." }],
+        }),
+      });
+
+      const rows = await harness.readThreadMessages(threadId);
+      const asked = JSON.stringify(rows.at(3)?.parts);
+      expect(asked).toContain(`Is it ${ADDRESS}?`);
+      expect(asked).not.toContain("EMAIL");
+      await harness.close();
+    },
+  );
 
   test("leaves the field names of an answer to a question as they are", async () => {
     // The thread knows a value spelled like a field of the answer.

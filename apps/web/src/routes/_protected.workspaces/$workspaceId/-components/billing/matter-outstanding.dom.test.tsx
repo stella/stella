@@ -29,6 +29,8 @@ const invoice = {
   totalAmount: 12_000,
   matterShare: 12_000,
   outstandingAmount: 3000,
+  paidAmount: 9000,
+  settlement: { kind: "open" },
   status: "sent",
 } as const satisfies Invoices[number];
 
@@ -54,6 +56,9 @@ test("expand the matter's overdue total to see the remaining amounts by age", as
   expect(screen.getByRole("heading", { level: 2 }).textContent).toContain(
     formatCurrencyAmount(3750, "EUR"),
   );
+  expect(screen.getByText(/due 30 Mar 2024/u).textContent).toContain(
+    formatCurrencyAmount(500, "EUR"),
+  );
   const trigger = screen.getByRole("button", { name: /2 invoices overdue/u });
   expect(trigger.textContent).toContain(formatCurrencyAmount(3250, "EUR"));
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -72,4 +77,32 @@ test("expand the matter's overdue total to see the remaining amounts by age", as
   expect(view.container.textContent).toBe("");
   view.rerender(lead([{ ...invoice, matterShare: 5000 }], true));
   expect(view.container.textContent).toBe("");
+});
+
+test("a refund due on a matter stays visible beside open invoices and on its own", () => {
+  const original = {
+    ...invoice,
+    id: "paid",
+    paidAmount: 12_000,
+    status: "paid",
+    outstandingAmount: 0,
+    settlement: { kind: "overpaid", refundAmount: 1500 },
+  } as const satisfies Invoices[number];
+  const view = render(
+    lead([original, { ...original, id: "czk", currency: "CZK" }], true),
+  );
+  const title = () => screen.getByRole("heading", { level: 2 }).textContent;
+  expect(title()).toContain("Refund due");
+  expect(screen.queryByText(/due 30 Mar 2024/u)).toBeNull();
+  expect(title()).toContain(formatCurrencyAmount(1500, "EUR"));
+  expect(title()).toContain(formatCurrencyAmount(1500, "CZK"));
+  view.rerender(lead([original, invoice], true));
+  expect(title()).toContain(formatCurrencyAmount(3000, "EUR"));
+  expect(screen.getByText(/Refund due/u).textContent).toContain(
+    formatCurrencyAmount(1500, "EUR"),
+  );
+  view.rerender(lead([original], false));
+  expect(view.container.textContent).toBe("");
+  view.rerender(lead([{ ...original, settlement: { kind: "paid" } }], true));
+  expect(title()).toBe(messages.billing.invoices.nothingOutstanding);
 });
