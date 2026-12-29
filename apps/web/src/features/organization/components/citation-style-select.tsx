@@ -45,7 +45,10 @@ export const CitationStyleExampleLine = ({
   const t = useTranslations();
   if (compact) {
     return (
-      <TruncatedText className="text-muted-foreground text-xs" id={id}>
+      <TruncatedText
+        className="text-muted-foreground max-w-full self-start text-xs"
+        id={id}
+      >
         <ExampleText example={example} />
       </TruncatedText>
     );

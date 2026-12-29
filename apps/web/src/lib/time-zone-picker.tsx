@@ -131,9 +131,7 @@ export const TimeZonePicker = ({
         )}
       >
         {follow ? (
-          <TruncatedText className="min-w-0 flex-1 max-sm:text-xs">
-            {summary}
-          </TruncatedText>
+          <TruncatedText className="min-w-0 flex-1">{summary}</TruncatedText>
         ) : (
           <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
             {summary}
