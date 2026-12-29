@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   PUBLIC_COUNTRY_UNAVAILABLE_CODE,

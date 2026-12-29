@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
 import {

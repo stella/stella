@@ -99,6 +99,28 @@ describe("a loading table's columns", () => {
     expect(ids(grid).slice(0, 4)).toEqual([select, "c", "a", "b"]);
   });
 
+  test("ignore repeated, hidden and removed ids when replaying the view", () => {
+    const a = toSafeId<"property">("a");
+    const b = toSafeId<"property">("b");
+    const c = toSafeId<"property">("c");
+    const removed = toSafeId<"property">("removed");
+    const hiddenProperties = [b];
+    const expected = pendingTableGrid({
+      properties,
+      view: view({ hiddenProperties, columnPinning: [c] }),
+    });
+    const grid = pendingTableGrid({
+      properties,
+      view: view({
+        hiddenProperties,
+        columnPinning: [removed, c, c, b],
+        columnOrder: [b, c, removed, a, c, a],
+      }),
+    });
+    expect(ids(grid)).toEqual(ids(expected));
+    expect(grid.tableWidth).toBe(expected.tableWidth);
+  });
+
   test("dock the selection and the pinned columns at the start, offset by the ones before", () => {
     const grid = pendingTableGrid({
       properties,

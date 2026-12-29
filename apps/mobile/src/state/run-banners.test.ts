@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
 import { assertProperty } from "@stll/property-testing";
@@ -73,8 +73,8 @@ describe("banners for chat runs", () => {
     ]);
   });
 
-  test("no banner on the first snapshot", () => {
-    assertProperty(
+  test("no banner on the first snapshot", async () => {
+    await assertProperty(
       "no banner on the first snapshot",
       fc.property(snapshot, (next) => {
         expect(runBanners({ next, previous: undefined })).toEqual([]);
@@ -105,8 +105,8 @@ describe("banners for chat runs", () => {
     expect(runBanners({ next: [second], previous: [second] })).toEqual([]);
   });
 
-  test("each transition produces at most one banner", () => {
-    assertProperty(
+  test("each transition produces at most one banner", async () => {
+    await assertProperty(
       "each transition produces at most one banner",
       fc.property(snapshot, snapshot, (previous, next) => {
         const threads = runBanners({ next, previous }).map(
@@ -117,8 +117,8 @@ describe("banners for chat runs", () => {
     );
   });
 
-  test("a read alerts once for each thread whose pending request changed", () => {
-    assertProperty(
+  test("a read alerts once for each thread whose pending request changed", async () => {
+    await assertProperty(
       "a read alerts once for each thread whose pending request changed",
       fc.property(snapshot, snapshot, (previous, next) => {
         const alerts = runBanners({ next, previous }).filter(
@@ -178,8 +178,8 @@ describe("the banners still to show", () => {
     ).toEqual([]);
   });
 
-  test("holds at most one banner per chat, and only true waits", () => {
-    assertProperty(
+  test("holds at most one banner per chat, and only true waits", async () => {
+    await assertProperty(
       "holds at most one banner per chat, and only true waits",
       fc.property(fc.array(snapshot, { maxLength: 6 }), (reads) => {
         let previous: readonly ActiveChatRun[] | undefined;

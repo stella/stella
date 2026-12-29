@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -138,8 +138,8 @@ true satisfies CaseLawSearchPaginationOutcome extends (typeof PAGE_STOPS)[number
   ? true
   : never;
 
-test("a merged answer keeps one of its own stops, repeatable only when every part is", () => {
-  assertProperty(
+test("a merged answer keeps one of its own stops, repeatable only when every part is", async () => {
+  await assertProperty(
     "a merged answer keeps one of its own stops, repeatable only when every part is",
     fc.property(
       fc.array(fc.constantFrom(...PAGE_STOPS), { maxLength: 6 }),

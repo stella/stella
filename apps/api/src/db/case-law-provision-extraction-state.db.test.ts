@@ -10,7 +10,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 /**
  * The per-decision provision-citation state, on the embedded test database:
  * the input digest, the decision enqueue trigger, `ensure_…_state`, and the

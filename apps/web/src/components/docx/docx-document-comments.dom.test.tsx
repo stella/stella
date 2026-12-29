@@ -9,7 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";

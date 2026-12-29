@@ -2580,6 +2580,7 @@
         "$TURBO_ROOT$/scripts/parse-memo.ts",
         "$TURBO_ROOT$/scripts/parser-output-derived-fixtures.ts",
         "$TURBO_ROOT$/scripts/parser-output-polish-fixtures.ts",
+        "$TURBO_ROOT$/scripts/parser-output-record-fixtures.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts"
       ]
     },
@@ -2647,7 +2648,8 @@
         "$TURBO_ROOT$/apps/web/src/i18n/namespaces/**",
         // And gives each failed turn the reason the web's map names.
         "$TURBO_ROOT$/apps/web/src/lib/errors/ai-failure.ts",
-        "$TURBO_ROOT$/packages/ui/src/**"
+        "$TURBO_ROOT$/packages/ui/src/**",
+        "$TURBO_ROOT$/scripts/retry.sh"
       ]
     },
     "@stll/web#test": {
@@ -2741,6 +2743,7 @@
         "$TURBO_ROOT$/packages/api-contract/src/desktop-runner.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/chat-local-run-step-content.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-edit-file-types.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/desktop-edit-responses.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-registry.ts",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-rpc.gen.ts",
         "$TURBO_ROOT$/packages/api-contract/src/refusal-constants.ts",

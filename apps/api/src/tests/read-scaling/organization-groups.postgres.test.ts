@@ -5,15 +5,16 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
 import { readScalingViolations, writeScalingViolations } from "./measurement";
 import { seedMemberBillingScaling } from "./member-billing-access";
+import { organizationGroupScalingScenarios } from "./organization-groups";
 import {
-  organizationGroupScalingScenarios,
-  seedGroupScaling,
-} from "./organization-groups";
+  seedSkillAccessScaling,
+  skillAccessScalingScenarios,
+} from "./skill-access";
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
-  "organization group scaling",
+  "organization group and skill access scaling",
   () => {
-    test("group operations keep round trips and bytes per row bounded at 10 and 200 groups", async () => {
+    test("group and grant operations keep round trips and bytes per row bounded at 10 and 200 groups and skills", async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -24,9 +25,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           fixtures.push(first);
           const second = await seedMemberBillingScaling(db, 200);
           fixtures.push(second);
-          const small = await seedGroupScaling(first, 10);
-          const large = await seedGroupScaling(second, 200);
-          for (const scenario of organizationGroupScalingScenarios) {
+          const small = await seedSkillAccessScaling(first, 10);
+          const large = await seedSkillAccessScaling(second, 200);
+          for (const scenario of [
+            ...organizationGroupScalingScenarios,
+            ...skillAccessScalingScenarios,
+          ]) {
             const at10 = await scenario.measure(small);
             const at200 = await scenario.measure(large);
             expect(at10.statements, scenario.name).toBeGreaterThan(0);

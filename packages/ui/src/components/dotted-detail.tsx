@@ -65,7 +65,7 @@ export const DottedDetail = ({
   <Popover>
     <PopoverTrigger
       className={cn(
-        "text-foreground-strong-muted hover:text-foreground focus-visible:text-foreground data-popup-open:text-foreground relative max-w-full cursor-pointer text-start tracking-[inherit] [font:inherit]",
+        "relative max-w-full cursor-pointer text-start tracking-[inherit] text-inherit [font:inherit]",
         DOTTED_DETAIL_RULE_CLASS,
         TOUCH_TARGET_CLASS,
       )}

@@ -64,6 +64,7 @@ const CLOSES = {
   sharepoint: { sharepoint: false },
   ssoProvider: { ssoProvider: false },
   usage: { usage: false },
+  personalUsage: { usage: false },
 } satisfies Record<SettingsGate, Partial<SettingsNavAccess>>;
 
 const MENU_PAGES = SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap(
@@ -72,7 +73,7 @@ const MENU_PAGES = SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap(
   ): (SettingsWords & { finds: readonly SettingsFind[]; to: string })[] =>
     entry.type === "group"
       ? entry.sections.flatMap(({ pages }) => [...pages])
-      : [entry],
+      : [entry, ...("detail" in entry ? [entry.detail] : [])],
 );
 
 const paths = (access: SettingsNavAccess) =>
@@ -188,6 +189,9 @@ describe("the settings menu", () => {
 
   test("an unknown role shows and finds only the account", () => {
     const access = { ...ALL_OPEN, role: undefined };
+    expect(openPages({ ...ALL_OPEN, role: "external" })).not.toContain(
+      "/settings/account/activity",
+    );
     expect(settingsNavGroups(access).map(({ id }) => id)).toEqual(["you"]);
     // Their own second step, never the organization's rule about it.
     expect(search("two-factor", { access }).map(({ id }) => id)).toEqual([
@@ -199,8 +203,10 @@ describe("the settings menu", () => {
   test("closed gates hide only their own pages", () => {
     const shown = openPages(ALL_CLOSED);
     expect(shown).not.toContain("/settings/account/memory");
+    expect(shown).not.toContain("/settings/account/activity");
     expect(shown).not.toContain("/settings/organization/billing");
     expect(shown).not.toContain("/settings/organization/usage");
+    expect(shown).not.toContain("/settings/organization/activity");
     expect(shown).not.toContain("/settings/organization/sharepoint");
     expect(shown).toContain("/settings/organization/matter-numbering");
     expect(shown).toContain("/settings/account/profile");
@@ -225,6 +231,14 @@ describe("the settings menu", () => {
       "/settings/account/profile",
       "common.profile",
     ]);
+    expect(at("/settings/account/activity")).toEqual([
+      "/settings/account/profile",
+      "settings.organization.activity.own",
+    ]);
+    expect(at("/settings/organization/activity")).toEqual([
+      "/settings/organization/usage",
+      "settings.organization.activity.firm",
+    ]);
     expect(at("/settings/elsewhere")).toBeUndefined();
   });
 });
@@ -239,6 +253,15 @@ test("a page no gate offers still has its name for whoever is on it", () => {
 });
 
 describe("the settings search", () => {
+  test("a page with an AI use link appears once in search", () => {
+    for (const [query, address] of [
+      ["Profile", "/settings/account/profile"],
+      ["Plan and usage", "/settings/organization/usage"],
+    ] as const) {
+      expect(search(query).filter(({ id }) => id === address)).toHaveLength(1);
+    }
+  });
+
   test("finds a setting by a word of it, inside its page", () => {
     expect(search("VAT").at(0)).toMatchObject({
       label: en.billing.vatRates.title,
@@ -347,6 +370,7 @@ describe("the settings search", () => {
   });
 
   test.each([
+    ["Protect individuals", "settings.organization.activity.protect"],
     ["CLI", "settings.connections.cliTitle"],
     ["check citations", "settings.account.checkCitationsWhileWriting"],
     ...MEMORY_TABS.map(
@@ -373,6 +397,15 @@ describe("the settings search", () => {
     expect(
       settingTitles({ pathname: "/settings/organization/sso", setting }),
     ).toEqual([setting, "settings.organization.sso.overview.domainTitle"]);
+  });
+
+  test("the leave bookmark targets the access row inside the fold even when the fold shares the action name", () => {
+    expect(
+      settingTitles({
+        pathname: "/settings/organization/general",
+        setting: "admin.leaveOrganization",
+      }),
+    ).toEqual(["settings.organization.accessSummary"]);
   });
 
   test("ignores case and accents", () => {
@@ -568,7 +601,7 @@ test("every settings route is in the list, and every place in it has a route", a
             entry.to,
             ...entry.sections.flatMap(({ pages }) => pages.map(({ to }) => to)),
           ]
-        : [entry.to],
+        : [entry.to, ...("detail" in entry ? [entry.detail.to] : [])],
   );
   expect(listed.toSorted()).toEqual(routes.toSorted());
   expect(new Set(listed).size).toBe(listed.length);

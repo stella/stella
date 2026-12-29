@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ADAPTER_SCHEDULE } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {

@@ -7,7 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { withdrawExclusiveGateTestStore } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { fetchPublisher, fetchWithRetry } from "@stll/case-law-adapters/retry";

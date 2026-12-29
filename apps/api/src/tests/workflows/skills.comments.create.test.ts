@@ -48,6 +48,7 @@ testRlsWriteWorkflow(
       ...skill.before,
       proposals: new Set([skill.proposal(proposalId, "owner", "proposed")]),
     };
+    await skill.grantLawyerEdit();
     await verify({
       read: skill.read,
       before,

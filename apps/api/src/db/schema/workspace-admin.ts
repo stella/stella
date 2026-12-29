@@ -426,6 +426,10 @@ export const organizationSettings = p.pgTable(
       .boolean("notification_details_hidden")
       .notNull()
       .default(false),
+    protectAiActivity: p
+      .boolean("protect_ai_activity")
+      .notNull()
+      .default(false),
     timeMinimumUnitMinutes: p
       .integer("time_minimum_unit_minutes")
       .notNull()

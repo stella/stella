@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,
@@ -34,8 +34,8 @@ const unknownEntries = fc.uniqueArray(
   { selector: ({ field }) => field, maxLength: 8 },
 );
 
-test("versioned writes and future sidecars read the same text states", () => {
-  assertProperty(
+test("versioned writes and future sidecars read the same text states", async () => {
+  await assertProperty(
     "versioned writes and future sidecars read the same text states",
     fc.property(
       fields,

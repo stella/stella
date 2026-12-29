@@ -3,7 +3,7 @@
  * encrypted Office layout; any other directory keeps it.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import {
@@ -166,11 +166,11 @@ describe("compound-file scan warning", () => {
     ).toBe(false);
   });
 
-  test("any extra entry, at any depth, keeps the warning", () => {
+  test("any extra entry, at any depth, keeps the warning", async () => {
     const entryName = fc
       .string({ minLength: 1, maxLength: 31 })
       .filter((name) => !name.includes("\u0000"));
-    assertProperty(
+    await assertProperty(
       "any extra entry, at any depth, keeps the warning",
       fc.property(
         fc.constantFrom(...LAYOUT_STORAGE_PATHS),

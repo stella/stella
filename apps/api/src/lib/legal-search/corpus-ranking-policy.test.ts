@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -697,8 +697,8 @@ test("a tied cutoff falls back once and every position page keeps that mode", as
   );
 });
 
-test("filter-only and date queries always use position ranking", () => {
-  assertProperty(
+test("filter-only and date queries always use position ranking", async () => {
+  await assertProperty(
     "filter-only and date queries always use position ranking",
     fc.property(
       fc.constantFrom("off", "bm25-ratio"),

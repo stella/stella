@@ -4,7 +4,6 @@ import type {
   ClauseListKind,
   ClauseParagraph,
 } from "@/components/templates/clause-editor-types";
-import { CONDITIONAL_KINDS } from "@/features/knowledge/views/templates/directive-kinds";
 import {
   DirectiveLabel,
   HighlightedText,
@@ -177,17 +176,8 @@ const ParagraphContent = ({ paragraph }: { paragraph: ClauseParagraph }) => {
 
 const ClauseParagraphRow = ({ paragraph }: { paragraph: ClauseParagraph }) => {
   if (paragraph.isDirective && paragraph.directiveKind) {
-    const isConditional = CONDITIONAL_KINDS.includes(paragraph.directiveKind);
-
     return (
-      <div
-        className={cn(
-          "rounded-sm border-s-[3px] py-1.5 ps-3 pe-2",
-          isConditional
-            ? "border-foreground-disabled bg-accent/50 dark:border-foreground-disabled dark:bg-accent/30"
-            : "border-success/40 bg-success/10 dark:border-success/40 dark:bg-success/10",
-        )}
-      >
+      <div className="py-1.5 ps-3">
         <DirectiveLabel
           expression={paragraph.directiveExpression ?? ""}
           kind={paragraph.directiveKind}

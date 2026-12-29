@@ -1,6 +1,6 @@
 {
   "shadcn/no-restyle": {
-    "apps/desktop/src/clipboard/ClipboardApp.tsx": 10,
+    "apps/desktop/src/clipboard/ClipboardApp.tsx": 7,
     "apps/web/src/components/ai-elements/conversation.tsx": 2,
     "apps/web/src/components/ai-suggestions/host.tsx": 12,
     "apps/web/src/components/ai-suggestions/pending-review-new-thread-prompt.tsx": 2,
@@ -99,8 +99,8 @@
     "apps/web/src/features/guides/guide-help-drawer.tsx": 1,
     "apps/web/src/features/guides/guide-tour-preview.tsx": 2,
     "apps/web/src/features/knowledge/playbook-editor/playbook-editor-toolbar.tsx": 8,
-    "apps/web/src/features/knowledge/playbook-editor/playbook-editor.tsx": 7,
-    "apps/web/src/features/knowledge/playbook-editor/position-editor.tsx": 19,
+    "apps/web/src/features/knowledge/playbook-editor/playbook-editor.tsx": 1,
+    "apps/web/src/features/knowledge/playbook-editor/position-editor.tsx": 15,
     "apps/web/src/features/knowledge/public/tools/toggle-chip.tsx": 4,
     "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx": 6,
     "apps/web/src/features/knowledge/views/templates/template-preview-view.tsx": 4,
@@ -145,7 +145,6 @@
     "apps/web/src/routes/dev/-components/control-sizes-playground.tsx": 1,
     "apps/web/src/routes/dev/-components/ui-playground.tsx": 14,
     "apps/web/src/routes/knowledge/-components/category-sidebar.tsx": 1,
-    "apps/web/src/routes/knowledge/-components/clause-detail.tsx": 2,
     "apps/web/src/routes/knowledge/-components/clause-editor.tsx": 8,
     "apps/web/src/routes/knowledge/-components/link-clause-dialog.tsx": 1,
     "apps/web/src/routes/knowledge/-components/template-clauses-tab.tsx": 1,
@@ -169,7 +168,7 @@
     "packages/ui/src/review/review-comment-card.tsx": 1
   },
   "shadcn/no-arbitrary-values": {
-    "apps/desktop/src/clipboard/ClipboardApp.tsx": 2,
+    "apps/desktop/src/clipboard/ClipboardApp.tsx": 1,
     "apps/desktop/src/clipboard/ClipboardEditor.tsx": 1,
     "apps/landing/src/components/react/AnonymizeLiveDemo.tsx": 1,
     "apps/web/src/components/ai-prompt-input/ai-prompt-input.tsx": 1,

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";

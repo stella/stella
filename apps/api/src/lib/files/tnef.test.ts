@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -252,8 +252,8 @@ describe("a TNEF stream", () => {
     expect(values.isErr() && values.error.reason).toBe("limit");
   });
 
-  test("any attachments read back as written", () => {
-    assertProperty(
+  test("any attachments read back as written", async () => {
+    await assertProperty(
       "any attachments read back as written",
       fc.property(
         fc.array(
@@ -293,9 +293,9 @@ describe("a TNEF stream", () => {
     );
   });
 
-  test("any change to a stream reads or is refused, never throws", () => {
+  test("any change to a stream reads or is refused, never throws", async () => {
     const stream = tnefStream(WENDLER_MESSAGE);
-    assertProperty(
+    await assertProperty(
       "any change to a stream reads or is refused, never throws",
       fc.property(
         fc.array(

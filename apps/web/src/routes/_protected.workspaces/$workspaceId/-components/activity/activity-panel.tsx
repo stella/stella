@@ -1197,7 +1197,7 @@ const SourceName = ({
   }
   switch (source) {
     case "chat":
-      return t("workspaces.overview.activity.sources.chat");
+      return t("navigation.chat");
     case "flow":
       return t("common.workflow");
     case "mcp":

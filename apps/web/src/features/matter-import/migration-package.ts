@@ -15,6 +15,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { id, manifest } from "./linked-schema";
 import type { SourceItem } from "./linked-schema";
+import { migrationRows, migrationTables } from "./migration-tables";
 
 export type { SourceItem } from "./linked-schema";
 
@@ -72,11 +73,18 @@ const readManifest = async (
     try: async (): Promise<unknown> => {
       const bytes = await entry.arrayBuffer();
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (migrationTables.includes(entry.path)) {
+        return migrationRows(entry.path, text);
+      }
       const parsed: unknown = JSON.parse(text);
       return parsed;
     },
     catch: () =>
-      new MigrationPackageError({ message: "Invalid migration JSON" }),
+      new MigrationPackageError({
+        message: migrationTables.includes(entry.path)
+          ? "Invalid migration CSV"
+          : "Invalid migration JSON",
+      }),
   });
 };
 
@@ -135,14 +143,13 @@ const validBasename = (name: string) =>
   name !== ".." &&
   !/[/\\:]/u.test(name);
 
-const documentEntries = (archive: ZipArchive) => {
+const documentEntries = (archive: ZipArchive, csv: boolean) => {
   const documents = new Map<string, ZipEntry>();
   for (const entry of archive.entries()) {
-    if (
-      entry.path === "matters.json" ||
-      entry.path === "records.json" ||
-      entry.path === DOCUMENT_PREFIX
-    ) {
+    const isTable = csv
+      ? migrationTables.includes(entry.path)
+      : entry.path === "matters.json" || entry.path === "records.json";
+    if (isTable || entry.path === DOCUMENT_PREFIX) {
       continue;
     }
     const name = normalizeUnicode(
@@ -227,7 +234,7 @@ const readArchive = async (file: File) => {
     try: async () =>
       await ZipArchive.read(await file.arrayBuffer(), {
         limits: {
-          maxEntries: MAX_DOCUMENTS + 3,
+          maxEntries: MAX_DOCUMENTS + migrationTables.length + 1,
           maxTotalBytes: MAX_PACKAGE_BYTES,
           maxEntryBytes: UPLOAD_DOCUMENT_MAX_BYTES,
         },
@@ -265,25 +272,50 @@ const readFiles = async (entries: ZipEntry[]) => {
   return files;
 };
 
+const readLinkedTables = async (
+  archive: ZipArchive,
+  csv: boolean,
+): Promise<Result<SourceItem[], MigrationPackageError>> => {
+  const paths = csv
+    ? migrationTables.filter((path) => path !== "matters.csv")
+    : ["records.json"];
+  const records: unknown[] = [];
+  for (const path of paths) {
+    const entry = archive.entry(path);
+    if (!entry) {
+      continue;
+    }
+    const data = await readManifest(entry);
+    if (data.isErr()) {
+      return Result.err(data.error);
+    }
+    if (!Array.isArray(data.value) || !data.value.length) {
+      return invalid("Invalid linked records manifest");
+    }
+    for (const row of data.value) {
+      records.push(row);
+    }
+  }
+  return records.length ? readRecords(records) : Result.ok([]);
+};
+
 /** Decode and validate the entire package before either importer can create a matter. */
 export const readMigrationPackage = async (
   file: File,
 ): Promise<Result<MigrationPackage, MigrationPackageError>> =>
   await Result.gen(async function* () {
     const archive = yield* Result.await(readArchive(file));
-    const documents = yield* documentEntries(archive);
-    const root = archive.entry("matters.json");
+    const table = archive.entry("matters.csv");
+    const documents = yield* documentEntries(archive, Boolean(table));
+    const root = table ?? archive.entry("matters.json");
     if (!root) {
       return invalid("Missing matters manifest");
     }
     const data = yield* Result.await(readManifest(root));
     const matters = yield* readMatters(data);
-    const linked = archive.entry("records.json");
-    let records: SourceItem[] = [];
-    if (linked) {
-      const manifestData = yield* Result.await(readManifest(linked));
-      records = yield* readRecords(manifestData);
-    }
+    const records = yield* Result.await(
+      readLinkedTables(archive, Boolean(table)),
+    );
     const entries = yield* resolveDocuments(matters, records, documents);
     const files = yield* Result.await(
       Result.tryPromise({

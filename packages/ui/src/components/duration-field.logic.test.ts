@@ -29,8 +29,8 @@ const anyLocale = fc.constantFrom(...LOCALES);
 const anyMinutes = fc.integer({ min: 1, max: MAX_DAY_MINUTES });
 
 describe("readDuration", () => {
-  test("what the field shows reads back to the same minutes", () => {
-    assertProperty(
+  test("what the field shows reads back to the same minutes", async () => {
+    await assertProperty(
       "what the field shows reads back to the same minutes",
       fc.property(anyLocale, anyMinutes, (locale, minutes) => {
         expect(minutesOf(durationText(minutes, locale), locale)).toBe(minutes);
@@ -39,8 +39,8 @@ describe("readDuration", () => {
     );
   });
 
-  test("the locale's own units read back at every length", () => {
-    assertProperty(
+  test("the locale's own units read back at every length", async () => {
+    await assertProperty(
       "the locale's own units read back at every length",
       fc.property(
         anyLocale,
@@ -65,8 +65,8 @@ describe("readDuration", () => {
     );
   });
 
-  test("a decimal is read exactly or refused, never rounded", () => {
-    assertProperty(
+  test("a decimal is read exactly or refused, never rounded", async () => {
+    await assertProperty(
       "a decimal is read exactly or refused, never rounded",
       fc.property(
         anyLocale,
@@ -164,8 +164,8 @@ describe("readDuration", () => {
     expect(durationText(0, "en")).toBe("");
   });
 
-  test("any text gets an answer in range", () => {
-    assertProperty(
+  test("any text gets an answer in range", async () => {
+    await assertProperty(
       "any text gets an answer in range",
       fc.property(anyLocale, fc.string(), (locale, text) => {
         const reading = readDuration(text, { locale });
@@ -180,8 +180,8 @@ describe("readDuration", () => {
 });
 
 describe("hours and minutes in two boxes", () => {
-  test("a duration put into the boxes comes back whole", () => {
-    assertProperty(
+  test("a duration put into the boxes comes back whole", async () => {
+    await assertProperty(
       "a duration put into the boxes comes back whole",
       fc.property(anyMinutes, anyLocale, (minutes, locale) => {
         expect(partsMinutes(durationParts(minutes, locale), locale)).toBe(

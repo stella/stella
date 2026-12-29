@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CONTACT_IMPORT_CUSTOM_FIELD_DESTINATION,
@@ -487,13 +487,13 @@ describe("contact import document", () => {
     expect(same.at(1)?.issues.at(0)?.duplicateOfRowNumber).toBe(2);
   });
 
-  test("duplicate evidence is symmetric and name alone never blocks", () => {
+  test("duplicate evidence is symmetric and name alone never blocks", async () => {
     const candidate = fc.record({
       displayName: fc.constantFrom("John Smith", "Jane Doe", "Northwind"),
       email: fc.constantFrom(undefined, "a@example.com", "b@example.com"),
       registrationNumber: fc.constantFrom(undefined, "REG-1", "REG-2"),
     });
-    assertProperty(
+    await assertProperty(
       "duplicate evidence is symmetric and name alone never blocks",
       fc.property(candidate, candidate, (left, right) => {
         const toRow = (value: typeof left, rowNumber: number) => ({

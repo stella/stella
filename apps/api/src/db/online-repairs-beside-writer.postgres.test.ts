@@ -574,10 +574,7 @@ const skillBindingNoRowSeed = (constraint: string): NoRowSeed => ({
       async (scoped) => await snapshotRows(scoped, ["agent_skills"]),
     ),
   seed: async (client) => {
-    await exec(client, [
-      "INSERT INTO organization (id, name, slug, created_at) VALUES ('org', 'Org', 'org', now())",
-      `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`,
-    ]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await invalidateConstraint(client, "agent_skills", constraint, async () => {
       await withFixtureAuthor(client, async (scoped) => {
         await scoped.unsafe(
@@ -630,7 +627,7 @@ const libraryUsageOrganizationKeySeed = (
   snapshot: async (client) =>
     await snapshotRows(client, ["library_usage_items"]),
   seed: async (client) => {
-    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await writeItem(client);
     await exec(client, [
       `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
@@ -1123,7 +1120,11 @@ const proposalSeed = (constraint: string) =>
     {
       scoped: true,
       parents: async (client) => {
-        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await exec(client, [
+          FIXTURE_ORGANIZATION,
+          FIXTURE_USER,
+          FIXTURE_MEMBER,
+        ]);
         await withFixtureAuthor(client, async (scoped) => {
           await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
         });
@@ -1190,9 +1191,11 @@ const SEEDS = {
     ),
     seed: async (client) => {
       await seedTeamSkill(client);
-      await client.unsafe(
+      // Defaults are owed only while no policy lets anybody take a grant away.
+      await exec(client, [
+        "DROP POLICY skill_grant_delete ON agent_skill_grants",
         `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
+      ]);
     },
     writerLock: { id: ID, table: "agent_skills" },
   },
@@ -1907,6 +1910,25 @@ const SEEDS = {
       );
     },
   ),
+  "invoice-number-duplicates": {
+    kind: "row-work",
+    ...repairedWhen(
+      "invoice-number-duplicates",
+      "SELECT number_duplicate AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR')`,
+        );
+      });
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
   "client-invoice-tenant-key": {
     kind: "no-row-work",
     tables: ["invoices"],
@@ -2343,13 +2365,17 @@ const SEEDS = {
     "comments",
     "comments_thread_fk",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comments_parent_check: noRowSeed(
     "comments",
     "comments_parent_check",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comment_mentions_comment_id_fk: noRowSeed(
     "comment_mentions",

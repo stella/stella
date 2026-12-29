@@ -578,7 +578,7 @@
             "when": "Attivalo quando il testo contiene dati personali e la domanda non dipende da chi sono le parti. Lascialo disattivato quando l’identità è il punto della domanda, come in una verifica dei conflitti, perché i segnaposto eliminano proprio ciò che stai chiedendo."
           },
           "attach": {
-            "body": "Carica nella conversazione un file da questo dispositivo. Viene letto solo per questa conversazione e non viene archiviato in una pratica.",
+            "body": "Carica nella chat un file da questo dispositivo. Viene letto solo per questa chat e non viene archiviato in una pratica.",
             "title": "Allega un file",
             "when": "Ideale per un documento occasionale che non devi conservare: una bozza appena arrivata via email, una scansione, un foglio di calcolo di cui vuoi solo un riassunto."
           },
@@ -613,7 +613,7 @@
             "when": "Attivane uno quando la risposta richiede dati aggiornati esterni allo spazio di lavoro. Lascia disattivati gli altri: meno strumenti in gioco, più mirata e prevedibile è la risposta."
           },
           "models": {
-            "body": "Cambia il modello solo per questa conversazione. Tutte le altre conversazioni mantengono il valore predefinito impostato per il tuo spazio di lavoro.",
+            "body": "Cambia il modello solo per questa chat. Tutte le altre chat mantengono il valore predefinito impostato per il tuo spazio di lavoro.",
             "title": "Quale modello"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Carica apre il selettore di file; puoi anche trascinare i file sulla pratica. Ogni file diventa un documento di questa pratica, dove il tuo team può trovarlo e stella può usarlo nella revisione.",
             "title": "Archivia un documento nella pratica",
-            "when": "Carica qui quando il file appartiene alla pratica e deve restare disponibile. Allegalo direttamente in chat solo se è un contesto temporaneo per una conversazione."
+            "when": "Carica qui quando il file appartiene alla pratica e deve restare disponibile. Allegalo direttamente in chat solo se è un contesto temporaneo per una chat."
           }
         },
         "title": "Lavorare con i documenti"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Aggiungi persone o gruppi",
+      "accessAdminHelp": "Gestisce gli accessi e può eliminare la competenza.",
+      "accessAll": "Tutte le skill",
+      "accessAsIs": "Condividi così com’è",
+      "accessChoose": "Scegli le skill",
+      "accessEdit": "Può modificare",
+      "accessEditFirst": "Modifica prima la competenza",
+      "accessEditHelp": "Modifica, accetta suggerimenti e pubblica.",
+      "accessHelp": "Si applica il livello più alto di ogni persona. Chi può visualizzare può usare la skill e proporre modifiche. Chi può modificare può cambiarla e pubblicarla. Gli amministratori gestiscono gli accessi. I proprietari e gli amministratori dell’organizzazione hanno sempre i diritti di amministrazione.",
+      "accessInherited": "Ereditato da tutte le skill",
+      "accessNotChanged": "Impossibile modificare l’accesso",
+      "accessOwners": "Proprietari e amministratori dell’organizzazione",
+      "accessPendingDraft": "Gli amministratori e gli editor possono vedere anche le versioni precedenti e la bozza non pubblicata.",
+      "accessThrough": "Tramite {source}. Accesso diretto: {level}.",
+      "accessView": "Può visualizzare",
+      "accessViewHelp": "Legge file e testo e suggerisce modifiche.",
+      "accessWarning": "Gli amministratori e chi può modificare vedono anche le versioni precedenti e le bozze.",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponibile solo nelle pratiche di un cliente.",
       "availabilityClientHelp": "Utilizzabile solo nelle pratiche di questo cliente. Non potrà essere modificato in seguito.",
       "availabilityFixedHelp": "Impostato alla creazione della skill. Non può essere modificato.",
-      "availabilityLabel": "Disponibile in",
+      "availabilityLabel": "Si usa in",
       "availabilityMatter": "Una pratica",
       "availabilityMatterBadgeHelp": "Disponibile solo in una pratica.",
       "availabilityMatterHelp": "Utilizzabile solo in questa pratica. Non potrà essere modificato in seguito.",
-      "availabilityOrganization": "Tutti i clienti e le pratiche",
       "availabilityTeamNeedsMatter": "Per condividere una skill con il team, scegli la pratica a cui è destinata. Non potrà essere modificato in seguito.",
       "blindTests": {
         "addPoint": "Aggiungi un punto",
@@ -1274,11 +1290,11 @@
       "newFolder": "Nuova cartella",
       "newSkill": "Nuova skill",
       "overview": {
-        "audienceClient": "Può usarla chi ha accesso a una pratica del suo cliente",
-        "audienceMatter": "Può usarla chi ha accesso alla sua pratica",
+        "audienceClient": "Persone con accesso alla competenza e a una pratica di questo cliente",
+        "audienceMatter": "Persone con accesso alla competenza e alla pratica",
         "audienceNone": "Non pubblicata, quindi nessun altro può usarla",
         "audiencePrivate": "Solo tu puoi usarla",
-        "audienceTeam": "Tutto lo studio può usarla",
+        "audienceTeam": "Vedi chi ha accesso nelle impostazioni",
         "byLine": "Confronta riga per riga",
         "citationsAtBuild": "Le citazioni sono state verificate alla creazione della skill",
         "citationsChanged": "Modifiche dopo l’ultima verifica",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Rivedi modifiche ai file",
       "scopePrivate": "Solo io",
-      "scopeTeam": "Tutti nel team",
       "selectFiles": "Seleziona file",
       "selectSkillToImport": "Seleziona almeno una skill.",
       "selectionLimit": "Seleziona al massimo {count, plural, one {# skill} many {# skill} other {# skill}} alla volta.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Disattiva",
         "switchOn": "Attiva",
         "who": "Chi può usarla",
-        "whoClient": "Chi ha accesso a una pratica di quel cliente",
-        "whoFixed": "Non può ancora essere modificato.",
-        "whoMatter": "Chi ha accesso a quella pratica",
         "whoPrivate": "Solo io",
         "whoTeam": "Tutto lo studio"
+      },
+      "share": {
+        "alternativeText": "descrizioni delle immagini per lettori di schermo",
+        "asIsWarning": "Si condivide l’intero file.",
+        "authors": "nome dell’autore",
+        "changes": "{count, plural, one {# revisione} many {# revisioni} other {# revisioni}}",
+        "clean": "Nessun commento o contenuto nascosto",
+        "clientNames": "stella non cerca i nomi dei clienti nel testo.",
+        "comments": "{count, plural, one {# commento} many {# commenti} other {# commenti}}",
+        "directChanged": "L’accesso di {name} è stato modificato altrove da «{before}» a «{current}». Hai scelto «{choice}».",
+        "embedded": "{count, plural, one {# file incorporato} many {# file incorporati} other {# file incorporati}}",
+        "failed": "Controlla di nuovo la competenza e i file prima di condividere.",
+        "hidden": "testo nascosto",
+        "keepChange": "Passa a «{level}»",
+        "noDirect": "Nessun accesso diretto",
+        "notes": "{count, plural, one {# nota} many {# note} other {# note}}",
+        "parallelAccess": "Qui cambia solo l’accesso diretto. Tramite «{source}» si applica anche «{level}».",
+        "properties": "proprietà del documento",
+        "reviewAgain": "Qualcosa è cambiato. Controlla di nuovo i file.",
+        "reviewCount": "Controlla prima {count, plural, one {# file} many {# file} other {# file}}",
+        "reviewUpdated": "La verifica è stata aggiornata. Non ci sono file da controllare.",
+        "title": "Condividi «{name}»",
+        "unchecked": "Non è stato possibile verificare il file.",
+        "useCurrent": "Mantieni «{level}»"
       },
       "skippedFiles": "{count, plural, one {# file non è stato importato} many {# file non sono stati importati} other {# file non sono stati importati}}",
       "skippedReasonNotUtf8Text": "Non è testo UTF-8",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Opzioni",
       "outline": "Struttura",
       "pendingPane": {
-        "description": "Rispondi alle domande nella chat. Dopo aver approvato il primo salvataggio, il playbook si apre qui e puoi modificarlo accanto alla conversazione.",
+        "description": "Rispondi alle domande nella chat. Dopo aver approvato il primo salvataggio, il playbook si apre qui e puoi modificarlo accanto alla chat.",
         "title": "Il tuo playbook apparirà qui"
       },
       "positionOfTotal": "Posizione {index} di {total}",
@@ -1804,6 +1840,7 @@
       "commandConflict": "Esiste già una skill con questo comando /",
       "commandHelp": "Digitalo in chat per eseguire questa skill.",
       "commandLabel": "Comando chat (facoltativo)",
+      "commandName": "Comando chat",
       "commandPlaceholder": "es. riassumi",
       "errors": {
         "commandInvalid": "Usa solo lettere minuscole, cifre, trattini e underscore"

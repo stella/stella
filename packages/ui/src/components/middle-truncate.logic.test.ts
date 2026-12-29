@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -26,8 +26,8 @@ const name = fc
   .map((characters) => characters.join(""));
 
 describe("splitForMiddleTruncate", () => {
-  test("keeps every value whole and cuts only between graphemes", () => {
-    assertProperty(
+  test("keeps every value whole and cuts only between graphemes", async () => {
+    await assertProperty(
       "keeps every value whole and cuts only between graphemes",
       fc.property(name, (value) => {
         const split = splitForMiddleTruncate(value);

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -35,8 +35,8 @@ test("import times reject unrepresentable and future entries without clamping", 
   expect(readImportUsedAt(NOW.toISOString(), clock)).toEqual(NOW);
 });
 
-test("clock correction preserves entry age for clocks ahead and behind", () => {
-  assertProperty(
+test("clock correction preserves entry age for clocks ahead and behind", async () => {
+  await assertProperty(
     "clock correction preserves entry age for clocks ahead and behind",
     fc.property(
       fc.integer({
@@ -100,8 +100,8 @@ test("correction rejects entries shifted below PostgreSQL storage bounds", () =>
   expect(readImportUsedAt("-004713-11-24T00:00:00Z", delayedClock)).toBeNull();
 });
 
-test("persisted import times never advance a use across request delays or server clock differences", () => {
-  assertProperty(
+test("persisted import times never advance a use across request delays or server clock differences", async () => {
+  await assertProperty(
     "persisted import times never advance a use across request delays or server clock differences",
     fc.property(
       fc.integer({ min: -23 * 60 * 60 * 1000, max: 23 * 60 * 60 * 1000 }),

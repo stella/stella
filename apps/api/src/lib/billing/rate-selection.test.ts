@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -72,8 +72,8 @@ test("expired and future entries never shadow an effective fallback", () => {
   }
 });
 
-test("activity precedence is invariant under subset and input ordering", () => {
-  assertProperty(
+test("activity precedence is invariant under subset and input ordering", async () => {
+  await assertProperty(
     "activity precedence is invariant under subset and input ordering",
     fc.property(fc.shuffledSubarray(rows), (entries) => {
       const expected =

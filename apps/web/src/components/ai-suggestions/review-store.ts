@@ -20,7 +20,10 @@ import type {
   FolioAISignatureParty,
 } from "@stll/folio-react";
 
-import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+import type {
+  DocxDraft,
+  DraftApply,
+} from "@/components/docx/docx-draft-suggestions";
 
 import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
 
@@ -223,7 +226,24 @@ export type ReviewSuggestion = {
   publishedApply?: DraftApply | undefined;
   /** Accepted because this person's unfinished draft already holds the text. */
   resumedFromDraft?: true | undefined;
+  /** Whether its rejection still has to say that the person's own unfinished
+   *  draft may contain the text. */
+  draftNotice?: DraftNotice | undefined;
 };
+
+export type DraftNotice =
+  | { type: "due" }
+  /** They were told that the text stands in the document. */
+  | { type: "told" }
+  /** They took the rejection back. The status does not tell: a list read again
+   *  shows a rejection still on its way as pending. */
+  | { type: "withdrawn" }
+  /** The same, and the answer that came since would have told of the draft. It
+   *  has to be said after all if the rejection stays. */
+  | { type: "withheld" }
+  /** They had this draft in front of them. While it stays open it shows what it
+   *  has; one they left may have been stored with the text. */
+  | { type: "shown"; draft: DocxDraft };
 
 /** A suggestion the server has a row for, so that a save can name it. */
 export type PersistedSuggestion = ReviewSuggestion & { persisted: true };

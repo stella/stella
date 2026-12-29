@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.139.0
+
+### Minor Changes
+
+- [#13218](https://github.com/stella/stella/pull/13218) [`804ce36`](https://github.com/stella/stella/commit/804ce360aece6992f59ade88cd53ffd62b87a84b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `ReorderList` and `ReorderHandle` from `@stll/ui/reorder-handle` for lists that support drag, keyboard and menu moves.
+
 ## 0.138.0
 
 ### Minor Changes

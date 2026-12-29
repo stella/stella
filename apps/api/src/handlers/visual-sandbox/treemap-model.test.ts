@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   COURT_TIER_LOCALIZED_LABELS,
@@ -89,8 +89,8 @@ describe("visual treemap hierarchy", () => {
     expect(() => model.select("CZ:ns:2024")).toThrow("visible level");
   });
 
-  test("visual treemap conserves area and reverses every generated drill", () => {
-    assertProperty(
+  test("visual treemap conserves area and reverses every generated drill", async () => {
+    await assertProperty(
       "visual treemap conserves area and reverses every generated drill",
       fc.property(
         fc.array(

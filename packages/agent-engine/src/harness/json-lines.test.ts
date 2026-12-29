@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ const cut = (bytes: Uint8Array, offsets: readonly number[]) => {
 };
 
 describe("newline framing", () => {
-  test("every chunking of the same bytes yields the same lines", () => {
-    assertProperty(
+  test("every chunking of the same bytes yields the same lines", async () => {
+    await assertProperty(
       "every chunking of the same bytes yields the same lines",
       fc.property(
         fc.array(

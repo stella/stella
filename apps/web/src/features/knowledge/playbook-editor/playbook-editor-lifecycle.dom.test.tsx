@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createStore } from "zustand";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
@@ -108,7 +108,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { cleanup, fireEvent, render, act, waitFor } =
+const { cleanup, fireEvent, render, act, waitFor, within } =
   await import("@testing-library/react");
 const { createRootRoute, createRouter, createBrowserHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -289,6 +289,132 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+test("fallback wording follows its handle and removal waits for confirmation", async () => {
+  const { view } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+  fireEvent.click(await view.findByText(labels.addGradedPosition));
+  const section = (await view.findByText(labels.tier.fallback)).closest(
+    "section",
+  );
+  if (!section) {
+    throw new Error("expected fallback rules");
+  }
+  const list = within(section);
+  const fields = () =>
+    list.getAllByLabelText<HTMLTextAreaElement>(labels.entryPlaceholder);
+  for (const text of ["First wording", "Second wording"]) {
+    fireEvent.click(list.getByText(`+ ${labels.addRule}`));
+    const field = fields().at(-1);
+    if (!field) {
+      throw new Error("expected new fallback");
+    }
+    fireEvent.change(field, { target: { value: text } });
+  }
+  fireEvent.click(
+    list.getByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.moveDown }),
+  );
+  expect(fields().map((field) => field.value)).toEqual([
+    "Second wording",
+    "First wording",
+  ]);
+  const remove = list.getAllByRole("button", {
+    name: messages.common.remove,
+  })[0];
+  if (!remove) {
+    throw new Error("expected remove action");
+  }
+  fireEvent.click(remove);
+  await view.findByRole("alertdialog");
+  const current = fields()[0];
+  if (!current) {
+    throw new Error("expected fallback wording");
+  }
+  fireEvent.change(current, { target: { value: "Replacement wording" } });
+  await waitFor(() =>
+    expect(view.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(fields().map((field) => field.value)).toEqual([
+    "Replacement wording",
+    "First wording",
+  ]);
+  const replacement = list.getAllByRole("button", {
+    name: messages.common.remove,
+  })[0];
+  if (!replacement) {
+    throw new Error("expected replacement action");
+  }
+  fireEvent.click(replacement);
+  const dialog = within(await view.findByRole("alertdialog"));
+  expect(fields()).toHaveLength(2);
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.remove }));
+  await waitFor(() =>
+    expect(fields().map((field) => field.value)).toEqual(["First wording"]),
+  );
+  expect(
+    list.queryByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  ).toBeNull();
+});
+
+test("moving an issue from the outline also reorders the editable positions", async () => {
+  const { view, client } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  const outline = () =>
+    within(view.getByRole("navigation", { name: labels.outline }));
+  const issues = () =>
+    view
+      .getAllByLabelText(labels.issueLabel)
+      .filter((field) => field instanceof HTMLInputElement);
+  for (const issue of ["Rent", "Renewal", "Deposit"]) {
+    fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+    fireEvent.click(await view.findByText(labels.addGradedPosition));
+    const field = issues().at(-1);
+    if (!field) {
+      throw new Error("expected an issue");
+    }
+    fireEvent.change(field, { target: { value: issue } });
+  }
+  fireEvent.click(
+    outline().getByRole("button", {
+      name: `${labels.reorderPosition} Renewal`,
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.moveUp }),
+  );
+  expect(issues().map((input) => input.value)).toEqual([
+    "Renewal",
+    "Rent",
+    "Deposit",
+  ]);
+  expect(
+    outline()
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual([
+    expect.stringContaining("Renewal"),
+    expect.stringContaining("Rent"),
+    expect.stringContaining("Deposit"),
+  ]);
+  client.setQueryData(roleOptions.queryKey, "intern");
+  await waitFor(() => {
+    const handles = view.getAllByRole("button", {
+      name: `${labels.reorderPosition} Renewal`,
+    });
+    expect(handles).toHaveLength(2);
+    for (const handle of handles) {
+      expect(handle.matches(":disabled, [aria-disabled=true]")).toBe(true);
+    }
+  });
+});
+
 test("a failed real editor autosave and failed close-save keep the tab and its draft recoverable", async () => {
   const { view, store, tabId } = await mountEditor("draft");
   const draftName = "Unsaved recoverable playbook";
@@ -366,7 +492,12 @@ test("deleting an edited real draft before autosave closes the tab without parki
   });
   await act(async () => {
     fireEvent.click(
-      view.getByRole("button", {
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );
@@ -380,12 +511,19 @@ test("deleting an edited real draft before autosave closes the tab without parki
   expect(usePlaybookPaneLeave.getState()).toEqual({ type: "idle" });
   expect(readParkedPlaybookPane(tabId, PLAYBOOK_ID)).toBeNull();
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  expect(view.queryByRole("alertdialog")).toBeNull();
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
 });
 
 test("saving a reopened approved editor clears parked and global unload guards", async () => {
   const { view, store, tabId } = await mountEditor("approved");
   const draftName = "Approved edit to save after reopening";
+  const details = () =>
+    view.getByRole("button", { name: messages.common.details });
+  fireEvent.click(details());
+  const description = "Review after returning to this pane";
+  fireEvent.change(view.getByLabelText(messages.common.description), {
+    target: { value: description },
+  });
   fireEvent.change(view.getByLabelText(messages.common.name), {
     target: { value: draftName },
   });
@@ -403,6 +541,8 @@ test("saving a reopened approved editor clears parked and global unload guards",
     store.getState().setMinimized(false);
   });
   await waitFor(() => expect(view.getByDisplayValue(draftName)).toBeDefined());
+  expect(details().getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByDisplayValue(description)).toBeDefined();
   saveResult = "saved";
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
@@ -1155,7 +1295,12 @@ const persistentFailureLifecycle = async (
 const deleteLifecycle = async (model: LifecycleModel, real: LifecycleReal) => {
   await act(async () => {
     fireEvent.click(
-      real.view.getByRole("button", {
+      real.view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      real.view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );

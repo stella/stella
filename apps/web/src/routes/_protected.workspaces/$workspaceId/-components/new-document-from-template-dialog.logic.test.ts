@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -88,8 +88,8 @@ describe("template picker search", () => {
   });
 });
 
-it("template filtering keeps exactly the templates whose name matches", () => {
-  assertProperty(
+it("template filtering keeps exactly the templates whose name matches", async () => {
+  await assertProperty(
     "template filtering keeps exactly the templates whose name matches",
     fc.property(
       fc.array(fc.record({ id: fc.string(), name: searchText }), {

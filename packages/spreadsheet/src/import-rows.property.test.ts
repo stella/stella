@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -21,8 +21,8 @@ const keys = {
   resultKey: (row: { position: number }) => row.position,
 };
 
-test("aligns any permutation of sparse positions without changing the submission or receipt", () => {
-  assertProperty(
+test("aligns any permutation of sparse positions without changing the submission or receipt", async () => {
+  await assertProperty(
     "aligns any permutation of sparse positions without changing the submission or receipt",
     fc.property(batches, ({ inputs, results }) => {
       const actual = alignImportRows({
@@ -35,8 +35,8 @@ test("aligns any permutation of sparse positions without changing the submission
   );
 });
 
-test("incomplete or ambiguous positions cannot identify a submission", () => {
-  assertProperty(
+test("incomplete or ambiguous positions cannot identify a submission", async () => {
+  await assertProperty(
     "incomplete or ambiguous positions cannot identify a submission",
     fc.property(batches, ({ inputs, results }) => {
       expect(

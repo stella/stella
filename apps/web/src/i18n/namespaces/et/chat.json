@@ -71,10 +71,6 @@
   },
   "chat": {
     "acceptAllCount": "Nõustu kõigiga ({count})",
-    "actionExpand": {
-      "toastDescription": "Täisleheküljel vestlus koos salvestatud lõimedega on tulekul.",
-      "toastTitle": "Täisvaade ei ole veel saadaval"
-    },
     "activity": {
       "newerVersion": "Seda sisu kuvatakse uuemas versioonis.",
       "review": "Ülevaatuse värskendus"
@@ -202,7 +198,7 @@
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "memory": {
         "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
-        "onlyYou": "Minu märkused, nähtavad ainult teile",
+        "onlyYou": "Teie mälu, nähtav ainult teile",
         "replaces": "Asendab",
         "savedIn": "Salvestuskoht"
       },
@@ -360,7 +356,7 @@
       "autoCompact": "100% juures teeb stella vanematest sõnumitest automaatselt kokkuvõtte, et ruumi vabastada.",
       "cache": "Kiired jätkud kasutavad vahemällu salvestatud senist vestlust. Püsiv osa (süsteemi juhised, tööriistad) on alati vahemälus.",
       "cached": "vahemälus",
-      "conversation": "Vestlus",
+      "conversation": "Vestluse sõnumid",
       "full": "{percent}% täis",
       "instructions": "Süsteemi juhised",
       "percent": "{percent}%",
@@ -750,7 +746,6 @@
     "noThreads": "Vestlusi pole veel",
     "officeCitationUnavailable": "See viide pole enam saadaval.",
     "openCitation": "Ava viide {label}",
-    "openThread": "Ava vestlus",
     "openingChat": "Vestlust avatakse…",
     "overlayLoadFailed": "Dokumendi vestlust ei õnnestunud laadida.",
     "overlayUpdated": "stella on uuendatud. Dokumendi vestluse kasutamiseks laadige leht uuesti.",
@@ -1002,8 +997,7 @@
       "sharedWithPerson": "Jagatud: {name}",
       "sharing": "Jagamine…",
       "stopSharingWithMatter": "Lõpeta jagamine kõigiga selles toimikus",
-      "title": "Jaga seda vestlust",
-      "whoHasAccess": "Kellel on juurdepääs"
+      "title": "Jaga seda vestlust"
     },
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
@@ -1304,7 +1298,7 @@
     "workedFor": "Töötlusaeg: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Lisage märkus, mille assistent peaks meelde jätma…",
+    "addPlaceholder": "Lisa mällu",
     "alreadyExistsToast": "See mälu on juba salvestatud",
     "archivedEmpty": "Arhiveeritud mälu puudub.",
     "archivedToast": "Mälu arhiveeritud",
@@ -1317,12 +1311,17 @@
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
     "everywhere": {
       "action": "Kasuta kõigis minu toimikutes",
-      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
-      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
-      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
-      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
-      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+      "alreadySaved": "Sama teave on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See teave on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda teavet kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Teave kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda teavet kõigis teie toimikutes?"
     },
+    "exampleDate": "Kirjuta kuupäevad kujul 28. detsember 2026.",
+    "exampleEmail": "Alusta klientidele saadetavaid kirju vastusega.",
+    "examples": "Näited",
+    "firmInstruction": "Büroo juhised kehtivad ka siis, kui mälu on välja lülitatud.",
+    "intro": "Mida stella teie tööviisist mäletab",
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1332,9 +1331,13 @@
     "matterPicker": {
       "empty": "Valige toimik, et näha selle mälu."
     },
+    "off": "Kehtivad ainult büroo juhised. Vestlus ei salvesta midagi mällu ega soovita midagi salvestada.",
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
+    "readOnly": "Kirjutuskaitstud",
+    "remember": "Jäta meelde",
+    "remove": "Eemalda mälust",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",
@@ -1346,14 +1349,8 @@
     "suggestions": {
       "reviewing": "Teie otsuse salvestamine…"
     },
-    "suggestionsDescription": "Assistent tegi ettepaneku need meelde jätta. Nõustuge, et need alles hoida, või lükake tagasi, et need kõrvale jätta.",
-    "suggestionsTitle": "Soovitused",
-    "tabs": {
-      "firm": "Meeskonna teek",
-      "matter": "See toimik",
-      "mine": "Minu märkused"
-    },
-    "useInAnswers": "Kasuta vastustes mälu",
+    "suggestionsTitle": "Kas jätta see meelde?",
+    "useInAnswers": "Kasuta vastustes",
     "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"

@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,

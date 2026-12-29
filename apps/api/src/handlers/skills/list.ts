@@ -17,6 +17,10 @@ import {
   publishedCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
+import {
+  managesTeamSkills,
+  skillWriteCondition,
+} from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -34,7 +38,6 @@ import {
   encodePaginationCursor,
   isUuidPaginationCursorPart,
 } from "@/api/lib/pagination";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedAgentSkillId } from "@/api/lib/safe-id-boundaries";
 import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
@@ -133,7 +136,13 @@ const listSkills = createSafeRootHandler(
         eq(agentSkills.userId, currentUser.id),
       ),
     );
-    const conditions = [visibilityFilter];
+    const conditions = [
+      visibilityFilter,
+      or(
+        eq(agentSkills.publication, "published"),
+        skillWriteCondition(memberRole, "edit"),
+      ),
+    ];
 
     if (query.cursor) {
       const cursor = decodeSkillCursor(query.cursor);
@@ -244,9 +253,7 @@ const listSkills = createSafeRootHandler(
     });
 
     return Result.ok({
-      canManageTeam: hasManagementPermission(memberRole, {
-        agentSkill: ["update"],
-      }),
+      canManageTeam: managesTeamSkills(memberRole, "edit"),
       builtIn: listSkillMetadata().map((skill) => ({
         id: skill.name,
         scope: "built-in" as const,

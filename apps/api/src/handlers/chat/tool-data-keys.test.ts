@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -308,8 +308,8 @@ describe("the keys of a value sent to a provider", () => {
 });
 
 describe("the keys of a value a model sends", () => {
-  test("restore without losing an entry", () => {
-    assertProperty(
+  test("restore without losing an entry", async () => {
+    await assertProperty(
       "restore without losing an entry",
       fc.property(
         objectOf(

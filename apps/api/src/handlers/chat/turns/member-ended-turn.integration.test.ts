@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -186,7 +186,10 @@ type RunTurnOptions = {
   text: string;
 };
 
-/** Runs one turn to its end, with `act` at `phase`. */
+/**
+ * Runs one turn to its end, with `act` at `phase`. The chat is the caller's
+ * once this returns; a turn that fails takes its chat with it.
+ */
 const runTurn = async ({
   act,
   database = testDb,
@@ -307,7 +310,7 @@ const runTurn = async ({
     const answer = await harness.sendUnchecked(ctx);
     return answer instanceof Response ? await answer.text() : answer;
   };
-  try {
+  const play = async () => {
     const runId = `run-${Bun.randomUUIDv7()}`;
     const asked = deliver(
       harness.sendContext({
@@ -382,12 +385,22 @@ const runTurn = async ({
       threadId,
       usage: (await chatUsage()).filter(({ id }) => !usedBefore.has(id)),
     };
-  } finally {
-    acted.resolve(undefined);
-    await harness.close();
-    logger.restore();
-    analytics.restore();
+  };
+  const played = await Result.tryPromise(play);
+  acted.resolve(undefined);
+  const closed = await Result.tryPromise(async () => await harness.close());
+  logger.restore();
+  analytics.restore();
+  const turn = played.andThen((value) => closed.map(() => value));
+  if (Result.isOk(turn)) {
+    return turn.value;
   }
+  // What failed first is reported, also when the clean-up fails.
+  await Result.tryPromise(
+    async () =>
+      await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId)),
+  );
+  return await Promise.reject(turn.error);
 };
 
 const ANSWERS = [
@@ -565,22 +578,25 @@ test("a matter closed to the member mid-turn takes the finished answer with it",
     eq(workspaceMembers.workspaceId, ids.wsA2),
     eq(workspaceMembers.userId, ids.userA1),
   );
-  const [member] = await testDb
-    .select()
-    .from(workspaceMembers)
-    .where(membership);
-  const { defects, threadId } = await runTurn({
-    act: async () => {
-      await testDb.delete(workspaceMembers).where(membership);
-    },
-    phase: "answer complete",
-    text: `See [Matter](#stella-workspace=${ids.wsA2}).`,
-  });
+  const member =
+    (await testDb.select().from(workspaceMembers).where(membership)).at(0) ??
+    panic("The member must have the matter");
+  let threadId: SafeId<"chatThread"> | undefined;
   try {
+    const turn = await runTurn({
+      act: async () => {
+        await testDb.delete(workspaceMembers).where(membership);
+      },
+      phase: "answer complete",
+      text: `See [Matter](#stella-workspace=${ids.wsA2}).`,
+    });
+    threadId = turn.threadId;
     // The run keeps the matters its request could read, and records the one
     // it shows on the chat, so the member's next request does not see it.
-    expect(defects).toEqual([]);
-    expect((await storedOf(threadId)).turns).toEqual([{ status: "completed" }]);
+    expect(turn.defects).toEqual([]);
+    expect((await storedOf(turn.threadId)).turns).toEqual([
+      { status: "completed" },
+    ]);
     const nextRequest = driverScopedDb(
       createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
     );
@@ -590,13 +606,13 @@ test("a matter closed to the member mid-turn takes the finished answer with it",
           await tx
             .select({ id: chatThreads.id })
             .from(chatThreads)
-            .where(eq(chatThreads.id, threadId)),
+            .where(eq(chatThreads.id, turn.threadId)),
       ),
     ).toEqual([]);
   } finally {
-    await testDb
-      .insert(workspaceMembers)
-      .values(member ?? panic("The member must have had the matter"));
-    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    await testDb.insert(workspaceMembers).values(member).onConflictDoNothing();
+    if (threadId !== undefined) {
+      await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    }
   }
 });

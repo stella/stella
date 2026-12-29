@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CASE_LAW_JURISDICTIONS,
@@ -289,8 +289,8 @@ const followFlips = (
 const flipsArbitrary = fc.array(fc.nat(), { minLength: 1, maxLength: 12 });
 
 describe("language versions of one judgment", () => {
-  test("a version gaining or losing its text moves links only within its judgment", () => {
-    assertProperty(
+  test("a version gaining or losing its text moves links only within its judgment", async () => {
+    await assertProperty(
       "a version gaining or losing its text moves links only within its judgment",
       fc.property(caseArbitrary, flipsArbitrary, (generated, flips) => {
         followFlips(generated, flips);
@@ -334,8 +334,8 @@ describe("court-country markers", () => {
     }
   });
 
-  test("an unmarked citation resolves as before markers were read", () => {
-    assertProperty(
+  test("an unmarked citation resolves as before markers were read", async () => {
+    await assertProperty(
       "an unmarked citation resolves as before markers were read",
       fc.property(caseArbitrary, (generated) => {
         const holders = holdersOf(generated);
@@ -346,8 +346,8 @@ describe("court-country markers", () => {
     );
   });
 
-  test("a marked citation links only into the named state's holding", () => {
-    assertProperty(
+  test("a marked citation links only into the named state's holding", async () => {
+    await assertProperty(
       "a marked citation links only into the named state's holding",
       fc.property(
         caseArbitrary,

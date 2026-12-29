@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -92,8 +92,8 @@ const rekeysOf = (plan: StalePatchPlan): PatchRekey[] => {
 };
 
 describe("planStalePatches", () => {
-  test("re-keys exactly the bumped packages, and a re-keyed tree plans nothing", () => {
-    assertProperty(
+  test("re-keys exactly the bumped packages, and a re-keyed tree plans nothing", async () => {
+    await assertProperty(
       "re-keys exactly the bumped packages, and a re-keyed tree plans nothing",
       fc.property(PATCHED_TREE, (packages) => {
         const inputs = treeInputs(packages);
@@ -117,8 +117,8 @@ describe("planStalePatches", () => {
 });
 
 describe("inspectPatchRekeys", () => {
-  test("replays every generated re-key byte for byte", () => {
-    assertProperty(
+  test("replays every generated re-key byte for byte", async () => {
+    await assertProperty(
       "replays every generated re-key byte for byte",
       fc.property(PATCHED_TREE, (packages) => {
         const { manifestText } = treeInputs(packages);

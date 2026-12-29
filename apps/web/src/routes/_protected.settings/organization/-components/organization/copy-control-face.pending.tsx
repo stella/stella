@@ -4,12 +4,12 @@ import { ButtonFace } from "@stll/ui/control-face";
 
 import { PendingText } from "@/components/pending-text";
 
-const CopyFace = ({ label }: { label: "common.copy" | "common.copied" }) => (
+const CopiedFace = () => (
   <ButtonFace size="sm" variant="ghost">
     {/* The glyph is `CopyButton`'s alone (it turns into a check in place), so
         the face keeps only its box. */}
     <span className="size-3.5" />
-    <PendingText barClassName="w-8" id={label} />
+    <PendingText barClassName="w-8" id="common.copied" />
   </ButtonFace>
 );
 
@@ -22,15 +22,8 @@ const CopyFace = ({ label }: { label: "common.copy" | "common.copied" }) => (
 export const CopyActionSlot = ({ children }: { children: ReactNode }) => (
   <span className="grid justify-items-end *:col-start-1 *:row-start-1">
     <span className="invisible">
-      <CopyFace label="common.copied" />
+      <CopiedFace />
     </span>
     {children}
   </span>
-);
-
-/** The slot before its control is there: the button's box and label. */
-export const CopyControlFace = () => (
-  <CopyActionSlot>
-    <CopyFace label="common.copy" />
-  </CopyActionSlot>
 );

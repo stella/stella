@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -182,7 +182,7 @@ describe("createDebouncer", () => {
     expect(seen).toEqual(["first", "second", "third"]);
   });
 
-  test("model property: random call/advance/flush/cancel sequences match reference oracle", () => {
+  test("model property: random call/advance/flush/cancel sequences match reference oracle", async () => {
     type Op =
       | { kind: "call"; arg: number }
       | { kind: "advance"; ms: number }
@@ -202,7 +202,7 @@ describe("createDebouncer", () => {
       fc.constant({ kind: "cancel" as const }),
     );
 
-    assertProperty(
+    await assertProperty(
       "model property: random call/advance/flush/cancel sequences match reference oracle",
       fc.property(
         fc.integer({ min: 1, max: 50 }),

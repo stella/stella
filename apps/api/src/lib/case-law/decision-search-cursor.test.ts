@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -16,8 +16,8 @@ import { encodeCursor } from "@/api/lib/search/cursor";
 const DECISION_ID = "5a3e6f52-1f0b-4f7e-9a44-3f2c1d0e9b8a";
 const decisionId = toSafeId<"caseLawDecision">(DECISION_ID);
 
-test("a relevance cursor round-trips its score", () => {
-  assertProperty(
+test("a relevance cursor round-trips its score", async () => {
+  await assertProperty(
     "a relevance cursor round-trips its score",
     fc.property(
       fc
@@ -50,8 +50,8 @@ const datedPosition = fc
     id: decisionId,
   }));
 
-test("a newest cursor round-trips its position in either band", () => {
-  assertProperty(
+test("a newest cursor round-trips its position in either band", async () => {
+  await assertProperty(
     "a newest cursor round-trips its position in either band",
     fc.property(
       fc.oneof(
@@ -124,8 +124,8 @@ test.each([
   ).toBeNull();
 });
 
-test("decode is total — never throws on arbitrary strings", () => {
-  assertProperty(
+test("decode is total — never throws on arbitrary strings", async () => {
+  await assertProperty(
     "decode is total — never throws on arbitrary strings",
     fc.property(
       fc.string(),

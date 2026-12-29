@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -188,8 +188,8 @@ test("provision audit excludes act identifiers separated by prose or another sec
   ).toEqual(["150/2002:65"]);
 });
 
-test("provision audit never infers a statutory binding through arbitrary prose", () => {
-  assertProperty(
+test("provision audit never infers a statutory binding through arbitrary prose", async () => {
+  await assertProperty(
     "provision audit never infers a statutory binding through arbitrary prose",
     fc.property(
       fc.array(
@@ -272,8 +272,8 @@ test("profiles supply independent jurisdiction grammar without changing the engi
   ]);
 });
 
-test("audit spans preserve UTF16 source slices across Unicode presentation variants", () => {
-  assertProperty(
+test("audit spans preserve UTF16 source slices across Unicode presentation variants", async () => {
+  await assertProperty(
     "audit spans preserve UTF16 source slices across Unicode presentation variants",
     fc.property(
       fc.constantFrom(" ", "\t", "\n", "\u00a0", "  "),
@@ -308,8 +308,8 @@ test("audit spans preserve UTF16 source slices across Unicode presentation varia
   );
 });
 
-test("comparison identity is a fixed point across whitespace prefix and sheet variants", () => {
-  assertProperty(
+test("comparison identity is a fixed point across whitespace prefix and sheet variants", async () => {
+  await assertProperty(
     "comparison identity is a fixed point across whitespace prefix and sheet variants",
     fc.property(
       fc.constantFrom(" ", "\t", "\n", "\u00a0"),

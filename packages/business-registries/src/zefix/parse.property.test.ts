@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ const firm = fc
   )
   .map((raw) => raw satisfies ZefixRawFirm);
 
-test("firm projections retain valid identities and typed optional fields", () => {
-  assertProperty(
+test("firm projections retain valid identities and typed optional fields", async () => {
+  await assertProperty(
     "firm projections retain valid identities and typed optional fields",
     fc.property(firm, (raw) => {
       const company = expectRegistryOutcome(() => parseFirm(raw));

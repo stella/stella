@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { calculateDocumentTotals } from "@stll/invoicing";
 import { assertProperty } from "@stll/property-testing";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   NOTICE_TITLE_LABEL_MAX_CODE_POINTS,
@@ -101,7 +101,7 @@ const expectedLabel = (slot: string): string | undefined => {
     : undefined;
 };
 
-test("a title is its printed label slot or absent, never a delimiter, the parties or an unbounded record", () => {
+test("a title is its printed label slot or absent, never a delimiter, the parties or an unbounded record", async () => {
   // The shapes the review named: delimiters only, an empty label slot
   // before the parties, and a record with no delimiter at all.
   for (const [record, label] of [
@@ -117,7 +117,7 @@ test("a title is its printed label slot or absent, never a delimiter, the partie
   ] as const) {
     expect(noticeTitleLabel(record)).toBe(label);
   }
-  assertProperty(
+  await assertProperty(
     "a title is its printed label slot or absent, never a delimiter, the parties or an unbounded record",
     fc.property(labelSlot, fc.array(part, { maxLength: 5 }), (slot, rest) => {
       const record = [slot, ...rest].join("#");

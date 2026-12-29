@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -276,8 +276,8 @@ const BUDGET_BY_ACCESS = {
 >;
 
 describe("organization access resolution", () => {
-  test("every access state, configured status, deadline position and free tier resolves to the oracle's standing", () => {
-    assertProperty(
+  test("every access state, configured status, deadline position and free tier resolves to the oracle's standing", async () => {
+    await assertProperty(
       "every access state, configured status, deadline position and free tier resolves to the oracle's standing",
       fc.property(
         originalArb,
@@ -319,8 +319,8 @@ describe("organization access resolution", () => {
     );
   });
 
-  test("the free tier off reproduces the standing without a free floor", () => {
-    assertProperty(
+  test("the free tier off reproduces the standing without a free floor", async () => {
+    await assertProperty(
       "the free tier off reproduces the standing without a free floor",
       fc.property(originalArb, overlayArb, (original, overlay) => {
         const access = resolveOrganizationAccess({

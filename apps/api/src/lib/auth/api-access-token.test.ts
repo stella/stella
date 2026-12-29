@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { JWTPayload } from "jose";
 
 import { MOBILE_SCOPES } from "@stll/api-contract/mobile-client";
@@ -19,6 +19,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 const admissionQuery = {
   from: () => admissionQuery,
   leftJoin: () => admissionQuery,
+  where: () => admissionQuery,
   limit: async () => [],
 };
 const admissionOptions = {
@@ -762,9 +763,9 @@ describe("which routes an API access token opens", () => {
     ).toEqual({ admitted: false, reason: "route" });
   });
 
-  test("every unlisted route is refused whatever the token carries", () => {
+  test("every unlisted route is refused whatever the token carries", async () => {
     const listed = new Set(Object.keys(API_OAUTH_ROUTES));
-    assertProperty(
+    await assertProperty(
       "every unlisted route is refused whatever the token carries",
       fc.property(
         fc.constantFrom("GET", "POST", "PUT", "PATCH", "DELETE", "ALL"),

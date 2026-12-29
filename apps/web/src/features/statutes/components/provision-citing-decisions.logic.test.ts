@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,8 +52,8 @@ describe("orderCitingDecisions", () => {
     ]);
   });
 
-  test("every decision is listed once, leading ones first and marked exactly when they lead", () => {
-    assertProperty(
+  test("every decision is listed once, leading ones first and marked exactly when they lead", async () => {
+    await assertProperty(
       "every decision is listed once, leading ones first and marked exactly when they lead",
       fc.property(
         decisionsArbitrary,

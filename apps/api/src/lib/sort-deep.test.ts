@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -39,8 +39,8 @@ const normalizeJsonValue = (value: unknown): unknown => {
 };
 
 describe("sortDeep", () => {
-  test("idempotent: sorting twice yields the same result", () => {
-    assertProperty(
+  test("idempotent: sorting twice yields the same result", async () => {
+    await assertProperty(
       "idempotent: sorting twice yields the same result",
       fc.property(jsonArbitrary, (input) => {
         const once = sortDeep(input);
@@ -51,8 +51,8 @@ describe("sortDeep", () => {
     );
   });
 
-  test("preserves JSON serialisation roundtrip", () => {
-    assertProperty(
+  test("preserves JSON serialisation roundtrip", async () => {
+    await assertProperty(
       "preserves JSON serialisation roundtrip",
       fc.property(jsonArbitrary, (input) => {
         const sorted = sortDeep(input);
@@ -67,7 +67,7 @@ describe("sortDeep", () => {
     );
   });
 
-  test("non-index string keys are sorted ascending at every level", () => {
+  test("non-index string keys are sorted ascending at every level", async () => {
     const isIndex = (k: string) => /^(?:0|[1-9]\d*)$/u.test(k);
 
     const assertKeysSorted = (v: unknown): void => {
@@ -88,7 +88,7 @@ describe("sortDeep", () => {
       }
     };
 
-    assertProperty(
+    await assertProperty(
       "non-index string keys are sorted ascending at every level",
       fc.property(jsonArbitrary, (input) => {
         assertKeysSorted(sortDeep(input));
@@ -97,8 +97,8 @@ describe("sortDeep", () => {
     );
   });
 
-  test("sorting preserves all values (deep equality ignoring key order)", () => {
-    assertProperty(
+  test("sorting preserves all values (deep equality ignoring key order)", async () => {
+    await assertProperty(
       "sorting preserves all values (deep equality ignoring key order)",
       fc.property(jsonArbitrary, (input) => {
         const sorted = sortDeep(input);
@@ -111,8 +111,8 @@ describe("sortDeep", () => {
     );
   });
 
-  test("preserves array element order", () => {
-    assertProperty(
+  test("preserves array element order", async () => {
+    await assertProperty(
       "preserves array element order",
       fc.property(fc.array(fc.oneof(fc.integer(), fc.string())), (arr) => {
         const sorted = sortDeep(arr);
@@ -122,8 +122,8 @@ describe("sortDeep", () => {
     );
   });
 
-  test("primitives pass through unchanged", () => {
-    assertProperty(
+  test("primitives pass through unchanged", async () => {
+    await assertProperty(
       "primitives pass through unchanged",
       fc.property(
         fc.oneof(
