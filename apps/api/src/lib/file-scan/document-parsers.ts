@@ -12,8 +12,6 @@
  * `ScannedFile`: those bytes are the parser's output for scanned input, not
  * new untrusted content.
  */
-import { panic, Result } from "better-result";
-
 import { compareDocx } from "@stll/folio-core";
 import {
   compareDocxVersions,
@@ -22,7 +20,6 @@ import {
   extractDocumentStyleSetFromDocx,
   extractDocxText,
   FolioDocxReviewer,
-  FolioRoomJournalError,
   parseDocx,
   readBilingualDocx,
 } from "@stll/folio-core/server";
@@ -98,36 +95,6 @@ export const extractScannedDocumentStyleSet = async (
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
 ) => await extractDocumentStyleSetFromDocx(file.bytes, options);
 
-/**
- * A collaboration room's journal replayed over the scanned document the room
- * was seeded from, as every peer applied it. A journal that does not replay
- * is refused.
- */
-export const replayRoomJournalOverScannedDocx = async ({
-  source,
-  journal,
-}: {
-  source: ScannedFile;
-  journal: Parameters<FolioDocxReviewer["applyRoomJournal"]>[0];
-}): Promise<Result<ArrayBuffer, FolioRoomJournalError>> => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(source.bytes, {
-    session: "canonical",
-  });
-  const replayed = Result.try({
-    try: () => {
-      reviewer.applyRoomJournal(journal);
-    },
-    catch: (cause) =>
-      cause instanceof FolioRoomJournalError
-        ? cause
-        : panic("applyRoomJournal threw an unexpected error", cause),
-  });
-  if (Result.isError(replayed)) {
-    return Result.err(replayed.error);
-  }
-  return Result.ok(await reviewer.toBuffer());
-};
-
 export const openScannedDocxReviewer = async (
   file: ScannedFile,
   options?: Parameters<typeof FolioDocxReviewer.fromBuffer>[1],
@@ -136,16 +103,19 @@ export const openScannedDocxReviewer = async (
 export const openScannedRoomBase = async (file: ScannedFile) =>
   await FolioDocxReviewer.openRoomBase(file.bytes);
 
-/** The document with every tracked change accepted or rejected. */
+/**
+ * The document with its tracked changes accepted or rejected, and the ones
+ * folio cannot resolve, which are still in that document as they were.
+ */
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
   resolution: "accept" | "reject",
-): Promise<ScannedFile> => {
+) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(file.bytes);
-  if (resolution === "accept") {
-    reviewer.acceptAll();
-  } else {
-    reviewer.rejectAll();
-  }
-  return derivedScannedFile(file, await reviewer.toBuffer());
+  const { skipped } =
+    resolution === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+  return {
+    file: derivedScannedFile(file, await reviewer.toBuffer()),
+    unresolved: skipped,
+  };
 };

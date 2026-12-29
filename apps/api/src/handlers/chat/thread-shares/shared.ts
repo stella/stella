@@ -75,6 +75,18 @@ export type OwnedThread = {
   runsOn: "cloud" | "computer";
 };
 
+/** A reader needs the primary matter, every source of data still in the
+ * conversation (including past sources) and every current pin. */
+export const requiredShareMatterIds = (owned: OwnedThread) => [
+  ...new Set(
+    [
+      owned.workspaceId,
+      ...owned.dataWorkspaceIds,
+      ...owned.contextMatterIds,
+    ].filter((id) => id !== null),
+  ),
+];
+
 type ThreadOwnerScope = {
   tx: Transaction;
   threadId: SafeId<"chatThread">;

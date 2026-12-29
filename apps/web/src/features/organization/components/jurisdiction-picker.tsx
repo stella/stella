@@ -99,9 +99,15 @@ export const JurisdictionPicker = ({
     ]);
   };
 
-  const makePrimary = (countryCode: CountryCode) => {
+  const makePrimary = (countryCode: CountryCode, action: HTMLElement) => {
     if (disabled) {
       return;
+    }
+    // The popup replaces Make main with a label. Keep focus on that country.
+    if (surface === "popup") {
+      action.parentElement
+        ?.querySelector<HTMLButtonElement>("button[aria-pressed]")
+        ?.focus();
     }
     onChange(
       selected.map((jurisdiction) => ({
@@ -143,6 +149,8 @@ export const JurisdictionPicker = ({
               jurisdiction.isPrimary,
           );
 
+          const primaryLabel = t("settings.organization.makeMain");
+          const current = isPrimary && surface === "popup";
           return (
             <div
               className={cn(
@@ -153,6 +161,7 @@ export const JurisdictionPicker = ({
             >
               <Button
                 aria-pressed={isSelected}
+                aria-current={current || undefined}
                 className="min-w-0 flex-1"
                 disabled={disabled}
                 disabledReason={disabledReason}
@@ -172,28 +181,40 @@ export const JurisdictionPicker = ({
                   {country.name}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  {country.code}
+                  {current
+                    ? t("settings.organization.mainCountry")
+                    : country.code}
                 </span>
               </Button>
-              {isSelected && selected.length > 1 && (
-                // An icon button names itself in its tooltip.
+              {isSelected && !current && selected.length > 1 && (
+                // Keep the country in the accessible name when several rows offer the same action.
                 <Button
-                  aria-label={t("onboarding.jurisdictionMakePrimary", {
-                    name: country.name,
-                  })}
-                  aria-pressed={isPrimary}
+                  aria-label={
+                    surface === "popup"
+                      ? `${primaryLabel}: ${country.name}`
+                      : t("onboarding.jurisdictionMakePrimary", {
+                          name: country.name,
+                        })
+                  }
+                  aria-pressed={surface === "page" ? isPrimary : undefined}
                   disabled={disabled}
                   disabledReason={disabledReason}
-                  onClick={() => makePrimary(country.code)}
-                  size="icon-sm"
-                  variant={isPrimary ? "ghost" : "muted"}
+                  onClick={(event) =>
+                    makePrimary(country.code, event.currentTarget)
+                  }
+                  size={surface === "popup" ? "sm" : "icon-sm"}
+                  variant={surface === "popup" || isPrimary ? "ghost" : "muted"}
                 >
-                  <StarIcon
-                    className={cn(
-                      "size-4",
-                      isPrimary && "text-primary fill-current",
-                    )}
-                  />
+                  {surface === "popup" ? (
+                    primaryLabel
+                  ) : (
+                    <StarIcon
+                      className={cn(
+                        "size-4",
+                        isPrimary && "text-primary fill-current",
+                      )}
+                    />
+                  )}
                 </Button>
               )}
             </div>

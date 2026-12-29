@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -97,8 +97,8 @@ describe("an RTF message body", () => {
     expect(body?.type === "text" && body.text).toContain("konec");
   });
 
-  test("any bytes read without failing", () => {
-    assertProperty(
+  test("any bytes read without failing", async () => {
+    await assertProperty(
       "any bytes read without failing",
       fc.property(
         fc.oneof(

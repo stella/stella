@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -285,8 +285,8 @@ const paragraphBlocks = (lines: readonly string[]): Block[] =>
   }));
 
 describe("hard-wrap display plan", () => {
-  test("joins exactly the wrapper's newlines inside a sentence", () => {
-    assertProperty(
+  test("joins exactly the wrapper's newlines inside a sentence", async () => {
+    await assertProperty(
       "joins exactly the wrapper's newlines inside a sentence",
       fc.property(wrappedDocumentArb, ({ lines, truth, width }) => {
         const plan = planLineWrap(lines);
@@ -311,8 +311,8 @@ describe("hard-wrap display plan", () => {
     );
   });
 
-  test("every anchor keeps pointing at the same character", () => {
-    assertProperty(
+  test("every anchor keeps pointing at the same character", async () => {
+    await assertProperty(
       "every anchor keeps pointing at the same character",
       fc.property(
         anyDocumentArb,
@@ -343,8 +343,8 @@ describe("hard-wrap display plan", () => {
     );
   });
 
-  test("real paragraph breaks survive", () => {
-    assertProperty(
+  test("real paragraph breaks survive", async () => {
+    await assertProperty(
       "real paragraph breaks survive",
       fc.property(anyDocumentArb, ({ lines, truth }) => {
         const { joins } = planLineWrap(lines);
@@ -364,8 +364,8 @@ describe("hard-wrap display plan", () => {
     );
   });
 
-  test("an unwrapped document is drawn unchanged", () => {
-    assertProperty(
+  test("an unwrapped document is drawn unchanged", async () => {
+    await assertProperty(
       "an unwrapped document is drawn unchanged",
       fc.property(
         fc.array(partArb(1), { minLength: 1, maxLength: 20 }),
@@ -387,8 +387,8 @@ describe("hard-wrap display plan", () => {
     );
   });
 
-  test("drawing a drawn document changes nothing", () => {
-    assertProperty(
+  test("drawing a drawn document changes nothing", async () => {
+    await assertProperty(
       "drawing a drawn document changes nothing",
       fc.property(anyDocumentArb, ({ lines }) => {
         const once = drawn(lines, planLineWrap(lines).joins).text.split("\n");

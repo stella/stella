@@ -33,6 +33,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/handlers/case-law/ingestion/reconciliation-listing-revisions.postgres.test.ts",
     "src/handlers/case-law/withdraw-document.postgres.test.ts",
     "src/handlers/entities/versions/list.postgres.test.ts",
+    "src/handlers/invoices/taken-numbers.postgres.test.ts",
     "src/lib/account-export/store.postgres.test.ts",
     "src/lib/agent-skills/law-proposal-index.postgres.test.ts",
     "src/lib/business-registries/desktop/proof.postgres.test.ts",
@@ -44,6 +45,8 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/lib/case-law/reread-seam.postgres.test.ts",
     "src/lib/case-law/reread-store.postgres.test.ts",
     "src/lib/case-law/sitemap-removal-refresh.postgres.test.ts",
+    // Its plan fixture leaves size estimates behind on the decision tables.
+    "src/lib/case-law/withdrawn-copies.postgres.test.ts",
     "src/lib/document-processing-retry.postgres.test.ts",
     "src/lib/email/correspondence/concurrent-filing.postgres.test.ts",
     "src/lib/email/correspondence/source-race.postgres.test.ts",

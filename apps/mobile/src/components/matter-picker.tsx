@@ -1,3 +1,4 @@
+import type { PropsWithChildren } from "react";
 import { use, useState } from "react";
 
 import { Result } from "better-result";
@@ -12,13 +13,18 @@ import { Text } from "@stll/ui/text";
 
 import { DetailFieldRow } from "@/components/detail-field-row";
 import { MatterTile } from "@/components/matter-tile";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { CheckIcon } from "@/icons.gen";
 import type { MatterSummary } from "@/state/matters";
 import { useUiColors } from "@/theme";
 
 /** The most matters the picker lists at once; a search narrows the rest. */
 const MATTERS_SHOWN = 40;
+
+/** Rows straight on the screen, their words on its own edge. */
+const InlineRows = ({ children }: PropsWithChildren) => (
+  <View className="-mx-3">{children}</View>
+);
 
 /**
  * The person's matters to choose one from, narrowed by what is typed, the
@@ -60,6 +66,7 @@ export const MatterPicker = ({
     .slice(0, chosen ? MATTERS_SHOWN - 1 : MATTERS_SHOWN);
   const shown = chosen ? [chosen, ...filtered] : filtered;
 
+  const Rows = inline ? InlineRows : PickerCard;
   return (
     <View className="gap-2">
       <Input
@@ -71,9 +78,7 @@ export const MatterPicker = ({
         value={search}
         type="search"
       />
-      <View
-        className={inline ? "" : "border-border bg-card rounded-xl border px-3"}
-      >
+      <Rows>
         {noneLabel === undefined ? null : (
           <PickerRow
             disabled={disabled}
@@ -118,7 +123,7 @@ export const MatterPicker = ({
             ) : null}
           </PickerRow>
         ))}
-      </View>
+      </Rows>
     </View>
   );
 };

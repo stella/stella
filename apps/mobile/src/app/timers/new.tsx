@@ -9,7 +9,6 @@ import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 
 import { useChanged } from "@/components/changes";
-import { useDetailTextAlign } from "@/components/detail-field-row";
 import { DictateButton } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
 import {
@@ -18,6 +17,7 @@ import {
 } from "@/components/linked-screen-header";
 import { MatterChoice } from "@/components/matter-picker";
 import { useDictationField } from "@/components/use-dictation-field";
+import { useTextStart } from "@/components/use-text-start";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -39,7 +39,7 @@ const NewTimerScreen = () => {
 
 const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("timers");
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const words = useTranslations("timerActivity");
   const { end } = useSession();
   const changed = useChanged();

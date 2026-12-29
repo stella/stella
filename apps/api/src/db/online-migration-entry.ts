@@ -8,6 +8,7 @@ import type {
   OnlineRepair,
   OnlineStepIntroduction,
 } from "./online-migration-connection";
+import type * as registeredEntries from "./online-migration-entries.gen";
 
 export type OnlineIndex = OnlineIndexDeclaration & {
   introducedBy: OnlineStepIntroduction;
@@ -66,6 +67,12 @@ type OnlineEntryOrder =
   | { revision: number; introducedBy?: never }
   | { introducedBy: string; revision?: never };
 
+/** A registered repair entry, by its export in the generated index. */
+export type OnlineRepairEntryName = Extract<
+  keyof typeof registeredEntries,
+  `repairs_${string}`
+>;
+
 /** Ids and order remain stable once an entry ships. */
 export type OnlineMigrationEntry = {
   id: string;
@@ -73,7 +80,17 @@ export type OnlineMigrationEntry = {
 } & (
   | (OnlineEntryOrder &
       (
-        | { type: "indexes"; values: readonly OnlineIndex[] }
+        | {
+            type: "indexes";
+            values: readonly OnlineIndex[];
+            /**
+             * The repair whose rows these indexes need, such as one that
+             * settles repeated values before a unique index. It completes
+             * before they build, whichever releases a database skipped. It
+             * belongs to an earlier migration, so it needs none of them.
+             */
+            requiredRepair?: OnlineRepairEntryName;
+          }
         | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
         | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
         | { type: "repairs"; values: readonly OnlineRepair[] }

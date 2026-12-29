@@ -6,7 +6,10 @@ import { classifyFailure, readFailureBrand } from "@stll/errors";
 import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
 import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import type { AvailableChatSkill } from "@/api/lib/agent-skills/skills";
-import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
+import {
+  type AdmittedMcpSession,
+  plannedRunCredential,
+} from "@/api/lib/auth/oauth-grant-admission";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { agentRunScopes } from "@/api/mcp/agent-run-token";
@@ -63,7 +66,7 @@ export const loadLocalRunMcpTools = async ({
   Result<LocalRunMcpTools, HandlerError<500>>
 > => {
   const session: AdmittedMcpSession = {
-    credential: { type: "agent_run", runId },
+    credential: plannedRunCredential(runId),
     organizationId,
     scopes: [...agentRunScopes("desktop_chat")],
     userId,

@@ -3,14 +3,13 @@ import { useTranslations } from "use-intl";
 
 import { AntigravityLogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { ListItemMedia } from "@stll/ui/list";
-import { SettingsRow } from "@stll/ui/settings";
 
 import type {
   AntigravityStatus,
   AntigravityUncheckedReason,
 } from "./antigravity-status";
 import { SignedInLine } from "./SignedInLine";
+import { SubscriptionRow } from "./SubscriptionRow";
 
 /**
  * Where "Check again" is: `idle` until it is pressed, `checking` while the
@@ -36,10 +35,16 @@ export const AntigravityCard = ({
   const t = useTranslations("agentSubscriptions");
   const checking = check === "checking";
   return (
-    <SettingsRow
+    <SubscriptionRow
       description={
         // Read out when a check ends, whatever it found.
-        <span role="status">
+        <span
+          role="status"
+          aria-atomic="true"
+          className={
+            status.state === "signed_in" && !checking ? "sr-only" : undefined
+          }
+        >
           {checking ? (
             t("antigravity.checking")
           ) : (
@@ -50,32 +55,32 @@ export const AntigravityCard = ({
           )}
         </span>
       }
-      footer={
-        status.state === "not_installed" ? null : (
-          <p className="text-muted-foreground text-xs">
-            {t("install.ready", {
-              name: t("antigravity.title"),
-              version: status.version,
-            })}
-          </p>
-        )
+      install={
+        status.state === "not_installed"
+          ? null
+          : {
+              detail: t("install.ready", {
+                name: t("antigravity.title"),
+                version: status.version,
+              }),
+            }
       }
-      media={
-        <ListItemMedia>
-          <AntigravityLogoIcon />
-        </ListItemMedia>
-      }
+      icon={<AntigravityLogoIcon />}
       title={t("antigravity.title")}
     >
       {/* Signed in needs nothing from the member, like the other agents'
           rows; stella cannot sign Antigravity out, so no button is offered.
           Otherwise "Check again" reads the CLI after a terminal sign-in. */}
-      {status.state === "signed_in" && !checking ? null : (
+      {status.state === "signed_in" && !checking ? (
+        <span aria-hidden="true">
+          <SignedInLine />
+        </span>
+      ) : (
         <Button loading={checking} onClick={onCheckAgain} variant="outline">
           {t("antigravity.checkAgain")}
         </Button>
       )}
-    </SettingsRow>
+    </SubscriptionRow>
   );
 };
 
@@ -92,7 +97,7 @@ const AntigravityStatusLine = ({
   switch (status.state) {
     case "signed_in":
       // The CLI does not tell stella its account.
-      return <SignedInLine email={null} />;
+      return t("signedIn");
     case "signed_out":
       return t(
         checked ? "antigravity.stillSignedOut" : "antigravity.signedOut",

@@ -13,7 +13,13 @@ import { lockRereadRunTx } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 
-import { settleRereadItemTx } from "./reread-store";
+import {
+  checkRereadLimit,
+  mirrorCapacity,
+  replayOff,
+  rereadRefusal,
+  settleRereadItemTx,
+} from "./reread-store";
 
 type Run = typeof runs.$inferSelect;
 type RunId = Run["id"];
@@ -119,7 +125,14 @@ export async function releaseReread(
   }
 }
 
-async function endingOf(tx: Transaction, run: Run): Promise<Ending | null> {
+export async function rereadEnding(
+  tx: Transaction,
+  run: Run,
+  parserVersion: number,
+): Promise<Ending | null> {
+  if (run.parserVersion !== parserVersion) {
+    return { to: "stopped", reason: "reader_version" };
+  }
   const { settledCount, id } = run;
   if (settledCount >= 3) {
     const recent = await tx
@@ -161,16 +174,22 @@ export async function claimNext(
     if (!run?.sealedAt) {
       return panic("Unknown run");
     }
+    const limit = run.stopAfter ?? run.listedCount;
+    checkRereadLimit(limit);
     if (run.status !== "active") {
       return run.status === "stopped" ? (1 as const) : (0 as const);
     }
-    if (run.parserVersion !== parserVersion) {
-      return await finish(tx, runId, {
-        to: "stopped",
-        reason: "reader_version",
-      });
+    if (!(await replayOff(tx, run.sourceId))) {
+      return 1 as const;
     }
-    const ending = await endingOf(tx, run);
+    const capacity = await mirrorCapacity(tx, run.sourceId);
+    if (capacity === "full") {
+      return await finish(tx, runId, { to: "stopped", reason: "mirrors" });
+    }
+    if (capacity === "leased") {
+      return 75 as const;
+    }
+    const ending = await rereadEnding(tx, run, parserVersion);
     if (ending) {
       return await finish(tx, runId, ending);
     }
@@ -190,10 +209,7 @@ export async function claimNext(
       .select({ n: count() })
       .from(items)
       .where(and(listed, isNotNull(items.leaseUntil)));
-    if (
-      run.settledCount + (leases ?? panic("Missing count")).n >=
-      (run.stopAfter ?? run.listedCount)
-    ) {
+    if (run.settledCount + (leases ?? panic("Missing count")).n >= limit) {
       return 75 as const;
     }
     const available = and(
@@ -223,6 +239,25 @@ export async function claimNext(
         inputDigest: items.inputDigest,
         outputDigest: items.outputDigest,
       });
+    if (item?.leaseUntil) {
+      const [row] = await tx
+        .select({ reason: rereadRefusal })
+        .from(decisions)
+        .where(eq(decisions.id, item.decisionId));
+      if (row?.reason) {
+        if (
+          !(await settleRereadItemTx(tx, {
+            runId,
+            seq: item.seq,
+            leaseUntil: item.leaseUntil,
+            outcome: { state: "refused", refusalReason: row.reason },
+          }))
+        ) {
+          tx.rollback();
+        }
+        return "retry" as const;
+      }
+    }
     return item?.leaseUntil
       ? {
           ...item,

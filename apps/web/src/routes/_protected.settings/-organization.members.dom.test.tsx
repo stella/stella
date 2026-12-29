@@ -44,6 +44,7 @@ const withDirectory = async (
     history: ReturnType<typeof router.createMemoryHistory>,
   ) => Promise<void>,
   reply: "refused" | "lost" | "interrupted" = "refused",
+  mode: "all_members" | "allowed_members" = "all_members",
 ) => {
   const user = {
     activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
@@ -64,7 +65,7 @@ const withDirectory = async (
   };
   client.setQueryData(roleOptions.queryKey, actor);
   client.setQueryData([...organizationAiClientAccessOptions(viewer).queryKey], {
-    mode: "all_members",
+    mode,
     membersToDisconnect: 0,
     allowedMemberIds: ["membership-member"],
   });
@@ -257,16 +258,17 @@ test.each(ORGANIZATION_ROLE_NAMES)(
             ] as const,
         ),
       ] as const) {
-        const row = (await screen.findByText(name)).closest("tr");
+        const row = (await screen.findByText(name)).closest("li");
         if (!row) {
-          throw new TypeError("Directory member must render in a table row");
+          throw new TypeError("Directory member must render in a list item");
         }
+        fireEvent.click(screen.getByText(name));
         const actions = within(row).queryByRole("button", {
-          name: messages.common.actions,
+          name: messages.organization.members.moreActions,
         });
         expect(actions !== null).toBe(canManage);
         const switches = within(row).queryAllByRole("switch", {
-          name: `Allow ${name} to connect AI assistants`,
+          name: `${messages.settings.organization.aiClientsKeepAccess} ${name}`,
         });
         expect(switches).toHaveLength(
           (actor === "owner" || actor === "admin") &&
@@ -283,7 +285,7 @@ test.each(ORGANIZATION_ROLE_NAMES)(
 );
 
 const selectedMemberRow = () => {
-  const memberRow = screen.getByText("Directory member").closest("tr");
+  const memberRow = screen.getByText("Directory member").closest("li");
   if (!memberRow) {
     throw new TypeError("Expected a member row");
   }
@@ -291,41 +293,33 @@ const selectedMemberRow = () => {
   return memberRow;
 };
 
-test("narrow member menus show access for eligible members only", async () => {
+test("narrow member rows show access for eligible members only", async () => {
   const matchMedia = window.matchMedia.bind(window);
   window.matchMedia = () => matchMedia("(max-width: 1px)");
   try {
     await withDirectory("owner", async () => {
       expect(
-        screen.queryByRole("switch", { name: /connect AI assistants/u }),
+        screen.queryByRole("switch", { name: /Keep AI access/u }),
       ).toBeNull();
-      expect(
-        screen.getByText(
-          messages.settings.organization.aiClientsAllMembersMenuHint,
-        ),
-      ).toBeTruthy();
       for (const [role, state] of [
         ["member", "true"],
         ["intern", "false"],
         ["admin", null],
       ] as const) {
-        const row = screen.getByText(`Directory ${role}`).closest("tr");
+        const row = screen.getByText(`Directory ${role}`).closest("li");
         if (!row) {
           throw new TypeError("Expected a member row");
         }
-        const trigger = within(row).getByRole("button", {
-          name: messages.common.actions,
-        });
-        fireEvent.click(trigger);
-        const menu = within(await screen.findByRole("menu"));
-        const item = menu.queryByRole("menuitemcheckbox", {
-          name: "Can connect AI assistants",
+        fireEvent.click(screen.getByText(`Directory ${role}`));
+        const item = within(row).queryByRole("switch", {
+          name: /Keep AI access/u,
         });
         expect(item?.getAttribute("aria-checked") ?? null).toBe(state);
-        fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-        await waitFor(() =>
-          expect(screen.queryByRole("menu") === null).toBe(true),
-        );
+        expect(
+          within(row).getByText(
+            messages.settings.organization.aiClientsKeepAccess,
+          ),
+        ).toBeTruthy();
       }
     });
   } finally {
@@ -334,9 +328,13 @@ test("narrow member menus show access for eligible members only", async () => {
 });
 
 const openRemoval = async () => {
+  const trigger = screen.getByText("Directory member").closest("button");
+  if (trigger?.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(trigger);
+  }
   fireEvent.click(
     within(selectedMemberRow()).getByRole("button", {
-      name: messages.common.actions,
+      name: messages.organization.members.moreActions,
     }),
   );
   const item = await screen.findByRole("menuitem", {
@@ -432,10 +430,11 @@ test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
     await withDirectory(
       "owner",
       async (requests) => {
-        const row = screen.getByText("Directory member").closest("tr");
+        const row = screen.getByText("Directory member").closest("li");
         if (!row) {
           throw new TypeError("Expected a member row");
         }
+        fireEvent.click(screen.getByText("Directory member"));
         const picker = () =>
           within(row).getByRole("combobox", { hidden: true });
         await act(async () => {
@@ -487,3 +486,33 @@ test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
     );
   },
 );
+
+test("restricted access describes disconnection only on the allowed person's switch", async () => {
+  await withDirectory(
+    "owner",
+    async () => {
+      for (const role of ["member", "intern"]) {
+        const name = `Directory ${role}`;
+        fireEvent.click(screen.getByText(name));
+        const toggle = screen.getByRole("switch", {
+          name: `${messages.settings.organization.aiClientsCanConnect} ${name}`,
+        });
+        expect(toggle.getAttribute("aria-checked")).toBe(
+          String(role === "member"),
+        );
+        const description = toggle.getAttribute("aria-describedby");
+        if (role === "member") {
+          expect(description).toBe(
+            screen.getByText(
+              messages.settings.organization.aiClientsDisconnectNotice,
+            ).id,
+          );
+        } else {
+          expect(description).toBeNull();
+        }
+      }
+    },
+    "refused",
+    "allowed_members",
+  );
+});

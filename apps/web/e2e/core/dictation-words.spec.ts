@@ -42,18 +42,38 @@ test(
     };
     const word = (term: string) =>
       page.getByRole("checkbox", { name: `Select ${term}`, exact: true });
-    const empty = page.getByText(
-      "Add a word above, or add many from a list or a file.",
-      { exact: true },
-    );
+    const expectEmpty = async () => {
+      await expect(
+        page.getByRole("button", { name: "Team words", exact: true }),
+      ).toBeVisible(ready);
+      expect(await storedWords()).toEqual([]);
+      await expect(
+        page.getByRole("textbox", { name: "Add a word or name", exact: true }),
+      ).toBeVisible(ready);
+      await expect(
+        page.getByRole("button", { name: "Add many", exact: true }),
+      ).toBeEnabled(ready);
+      await expect(
+        page.getByRole("checkbox", { name: /^Select /u }),
+      ).toHaveCount(0, ready);
+      await expect(
+        page.getByText("Add a word above, or add many from a list or a file.", {
+          exact: true,
+        }),
+      ).toHaveCount(0, ready);
+    };
 
-    // 1. One word, typed in. The AI page says that there is none yet, and its
-    // row opens the list.
+    // 1. The empty vocabulary opens directly from its unnumbered row.
     await page.goto("/settings/organization/ai", { waitUntil: "commit" });
-    await page
-      .getByRole("link", { name: /^Dictation\s*0 words$/u })
-      .click(ready);
-    await expect(empty).toBeVisible(ready);
+    const dictation = page.getByRole("link", { name: /^Dictation/u });
+    await expect(dictation).toBeVisible(ready);
+    await expect(dictation.locator('[data-slot="skeleton"]')).toHaveCount(
+      0,
+      ready,
+    );
+    await expect(dictation).toHaveAccessibleName("Dictation", ready);
+    await dictation.click(ready);
+    await expectEmpty();
     await page
       .getByRole("textbox", { name: "Add a word or name", exact: true })
       .fill(FIRST, ready);
@@ -179,7 +199,6 @@ test(
           .click(ready),
     );
     await page.reload({ waitUntil: "commit" });
-    await expect(empty).toBeVisible(ready);
-    expect(await storedWords()).toEqual([]);
+    await expectEmpty();
   },
 );

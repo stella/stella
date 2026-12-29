@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -378,9 +378,9 @@ const fixtureRoot = () => {
   return root;
 };
 
-test("valid package and test-list targets are accepted", () => {
+test("valid package and test-list targets are accepted", async () => {
   const root = fixtureRoot();
-  assertProperty(
+  await assertProperty(
     "valid package and test-list targets are accepted",
     fc.property(
       fc.subarray(
@@ -399,9 +399,9 @@ test("valid package and test-list targets are accepted", () => {
   );
 });
 
-test("missing, non-test, excessive, or inapplicable targets are rejected", () => {
+test("missing, non-test, excessive, or inapplicable targets are rejected", async () => {
   const root = fixtureRoot();
-  assertProperty(
+  await assertProperty(
     "missing, non-test, excessive, or inapplicable targets are rejected",
     fc.property(
       fc.integer({ min: 51, max: 75 }),
@@ -443,9 +443,9 @@ test("missing, non-test, excessive, or inapplicable targets are rejected", () =>
   );
 });
 
-test("lists of tests separated by anything but spaces are rejected", () => {
+test("lists of tests separated by anything but spaces are rejected", async () => {
   const root = fixtureRoot();
-  assertProperty(
+  await assertProperty(
     "lists of tests separated by anything but spaces are rejected",
     fc.property(fc.constantFrom("\n", "\r\n", "\t", " \n "), (separator) => {
       expect(

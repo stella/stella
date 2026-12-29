@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 
 import { invalidInput, type InvoicingResult } from "../errors";
+import { normalizeIban } from "../iban";
+import { invoiceTransferScheme } from "../transfer-scheme";
 import type { InvoiceParty, VatTreatment } from "../types";
 import {
   amountText,
@@ -216,6 +218,21 @@ const line = ({
   ]);
 };
 
+/** ZBP titles and EPC remittance text carry the issued number, including punctuation. */
+const paymentIdOf = (
+  record: InvoiceExportRecord,
+  options: UblSerializationOptions,
+) => {
+  const iban = record.seller.iban && normalizeIban(record.seller.iban);
+  if (iban && options.customizationId === CUSTOMIZATION_ID) {
+    const scheme = invoiceTransferScheme({ iban, currency: record.currency });
+    if (scheme === "zbp" || scheme === "epc") {
+      return record.number;
+    }
+  }
+  return variableSymbolOf(record);
+};
+
 const document = (
   record: InvoiceExportRecord,
   options: UblSerializationOptions,
@@ -295,7 +312,6 @@ const document = (
     (sum, item) => sum + item.netAmountMinor,
     0,
   );
-  const variableSymbol = variableSymbolOf(record);
   const payment =
     mode === "creditNote" ||
     (!record.seller.iban &&
@@ -306,7 +322,7 @@ const document = (
           options.omitPaymentDueDate
             ? ""
             : text("cbc:PaymentDueDate", record.dueDate),
-          text("cbc:PaymentID", variableSymbol),
+          text("cbc:PaymentID", paymentIdOf(record, options)),
           el("cac:PayeeFinancialAccount", [
             text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
             record.seller.bic

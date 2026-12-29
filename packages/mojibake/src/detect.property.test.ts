@@ -18,7 +18,7 @@ import { describe, expect, test } from "bun:test";
  * foreign names look like, and is below what the detector claims to find
  * from letters alone; garbled words need fewer (`detect.test.ts`).
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import {
@@ -246,6 +246,21 @@ describe("every pair of a language's own letters", () => {
   });
 });
 
+// Concentrate draws near the minimum number of tokens while still sampling
+// the full range. Longer inputs weigh many more words per decoding pair.
+const mostlyShort = <T>(
+  token: fc.Arbitrary<T>,
+  minLength: number,
+  maxLength: number,
+) =>
+  fc.oneof(
+    {
+      weight: 15,
+      arbitrary: fc.array(token, { minLength, maxLength: minLength + 1 }),
+    },
+    { weight: 1, arbitrary: fc.array(token, { minLength, maxLength }) },
+  );
+
 describe("typographic punctuation in otherwise ASCII text", () => {
   // The marks an English decision carries outside ASCII: apostrophes and
   // quotation marks, dashes, an ellipsis, signs.
@@ -264,43 +279,68 @@ describe("typographic punctuation in otherwise ASCII text", () => {
     "«",
     "»",
   ];
-  const text = fc
-    .array(
-      fc.tuple(
+  // Two marked tokens suffice. Exercise that boundary often, keeping the
+  // full range for longer passages and checking both maxima explicitly below.
+  const passage = (
+    token: fc.Arbitrary<string>,
+    minLength: number,
+    maxLength: number,
+  ) =>
+    mostlyShort(token, minLength, maxLength)
+      .filter(
+        (tokens) =>
+          tokens.filter((word) => /[^\p{ASCII}]/u.test(word)).length >= 2,
+      )
+      .map((tokens) => tokens.join(" "));
+  const text = passage(
+    fc
+      .tuple(
         fc.stringMatching(/^[A-Za-z]{1,9}$/u),
         fc.option(fc.constantFrom(...MARKS), { freq: 3 }),
-      ),
-      { minLength: 5, maxLength: 60 },
-    )
-    .map((marked) =>
-      marked.map(([word, mark]) => (mark === null ? word : `${word}${mark}`)),
-    )
-    .filter(
-      (marked) =>
-        marked.filter((word) => /[^\p{ASCII}]/u.test(word)).length >= 2,
-    )
-    .map((marked) => marked.join(" "));
+      )
+      .map(([word, mark]) => (mark === null ? word : `${word}${mark}`)),
+    5,
+    60,
+  );
   // Section signs standing apart and units against numbers or capitals,
   // with no lowercase word anywhere: statute references, measurements.
-  const signs = fc
-    .array(
-      fc.oneof(
-        fc.constantFrom("§", "§§"),
-        fc
-          .tuple(
-            fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,4})$/u),
-            fc.constantFrom("°C", "°F", "°", "²", "³", "‰"),
-          )
-          .map(([base, unit]) => `${base}${unit}`),
-        fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,6})$/u),
-      ),
-      { minLength: 2, maxLength: 40 },
-    )
-    .filter(
-      (tokens) =>
-        tokens.filter((token) => /[^\p{ASCII}]/u.test(token)).length >= 2,
-    )
-    .map((tokens) => tokens.join(" "));
+  const signs = passage(
+    fc.oneof(
+      fc.constantFrom("§", "§§"),
+      fc
+        .tuple(
+          fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,4})$/u),
+          fc.constantFrom("°C", "°F", "°", "²", "³", "‰"),
+        )
+        .map(([base, unit]) => `${base}${unit}`),
+      fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,6})$/u),
+    ),
+    2,
+    40,
+  );
+  const pairs = [
+    { actual: "utf-8", assumed: "windows-1252" },
+    { actual: "utf-8", assumed: "iso-8859-1" },
+  ] as const satisfies readonly DecodingPair[];
+  const expectReported = (written: string, pair: DecodingPair) => {
+    const misread = misdecode(written, pair);
+    expect(misread).not.toBeNull();
+    expect(misread).not.toBe(written);
+    expect(checkTextEncoding(misread ?? "", "en").status).toBe("suspect");
+  };
+
+  test("two marks at opposite ends of a full passage suffice", () => {
+    for (const written of [
+      `first’ ${"word ".repeat(58)}last’`,
+      `§ ${"ABC ".repeat(38)}20°C`,
+    ]) {
+      expect(checkTextEncoding(written, "en")).toEqual({ status: "clean" });
+      for (const pair of pairs) {
+        expectReported(written, pair);
+      }
+    }
+  });
+
   const TEXTS = [
     ["words with marks", text],
     ["signs and units without lowercase", signs],
@@ -308,8 +348,8 @@ describe("typographic punctuation in otherwise ASCII text", () => {
 
   for (const [label, texts] of TEXTS) {
     describe(label, () => {
-      test("read correctly, is clean", () => {
-        assertProperty(
+      test("read correctly, is clean", async () => {
+        await assertProperty(
           "read correctly, is clean",
           fc.property(texts, (written) => {
             expect(checkTextEncoding(written, "en")).toEqual({
@@ -320,24 +360,10 @@ describe("typographic punctuation in otherwise ASCII text", () => {
         );
       });
 
-      test("written in UTF-8 and read as windows-1252 or Latin-1, is reported", () => {
-        assertProperty(
+      test("written in UTF-8 and read as windows-1252 or Latin-1, is reported", async () => {
+        await assertProperty(
           "written in UTF-8 and read as windows-1252 or Latin-1, is reported",
-          fc.property(
-            texts,
-            fc.constantFrom<DecodingPair>(
-              { actual: "utf-8", assumed: "windows-1252" },
-              { actual: "utf-8", assumed: "iso-8859-1" },
-            ),
-            (written, pair) => {
-              const misread = misdecode(written, pair);
-              expect(misread).not.toBeNull();
-              expect(misread).not.toBe(written);
-              expect(checkTextEncoding(misread ?? "", "en").status).toBe(
-                "suspect",
-              );
-            },
-          ),
+          fc.property(texts, fc.constantFrom(...pairs), expectReported),
           { numRuns: 300, seed: propertySeed() },
         );
       });
@@ -394,8 +420,8 @@ describe("a native capital before a mark", () => {
     expect(AMBIGUOUS.map(({ tag }) => tag)).not.toContain("en");
   });
 
-  test("in a language that writes the capital, text is clean", () => {
-    assertProperty(
+  test("in a language that writes the capital, text is clean", async () => {
+    await assertProperty(
       "in a language that writes the capital, text is clean",
       fc.property(
         fc.constantFrom(...AMBIGUOUS).chain(({ tag, sequences }) => {
@@ -451,13 +477,22 @@ describe("a native capital before a mark", () => {
               after,
             )
             .map(([binder, lowercase]) => `${binder}${lowercase}`);
-          const token = fc.oneof(word, word, marked, quoted, bound);
+          // Include repeated bare sequences even in a short passage: two
+          // apparent signatures must still be clean in this language.
+          const token = fc.oneof(
+            word,
+            marked,
+            quoted,
+            bound,
+            fc.constantFrom(...sequences),
+          );
           return fc.record({
             tag: fc.constant(tag),
             first: token,
-            rest: fc.array(
+            rest: mostlyShort(
               fc.tuple(fc.constantFrom(" ", ...NONBREAKING_SPACES), token),
-              { minLength: 1, maxLength: 40 },
+              1,
+              40,
             ),
           });
         }),
@@ -525,8 +560,8 @@ describe("a native capital before a mark", () => {
     expect(NATIVE_LEAD.map(({ tag }) => tag)).toContain("pt");
   });
 
-  test("where the language does not write the lead, the word is found", () => {
-    assertProperty(
+  test("where the language does not write the lead, the word is found", async () => {
+    await assertProperty(
       "where the language does not write the lead, the word is found",
       fc.property(
         fc.constantFrom(...FOREIGN_LEAD).chain(({ tag, ascii, foreign }) =>
@@ -555,8 +590,8 @@ describe("a native capital before a mark", () => {
     );
   });
 
-  test("where the language writes the lead, a capital bound to a word is clean", () => {
-    assertProperty(
+  test("where the language writes the lead, a capital bound to a word is clean", async () => {
+    await assertProperty(
       "where the language writes the lead, a capital bound to a word is clean",
       fc.property(
         fc.constantFrom(...NATIVE_LEAD).chain(({ tag, ascii, native }) =>
@@ -590,9 +625,9 @@ describe("damage next to foreign names", () => {
     "Þórður",
   ];
 
-  test("six or more damaged native words are found beside two or three foreign names typed in later", () => {
+  test("six or more damaged native words are found beside two or three foreign names typed in later", async () => {
     let asserted = 0;
-    assertProperty(
+    await assertProperty(
       "six or more damaged native words are found beside two or three foreign names typed in later",
       fc.property(
         fc.constantFrom(...LANGUAGES),
@@ -654,8 +689,8 @@ describe("damage next to foreign names", () => {
 });
 
 describe("generated text", () => {
-  test("a repair the detector proposes never writes a wrong word", () => {
-    assertProperty(
+  test("a repair the detector proposes never writes a wrong word", async () => {
+    await assertProperty(
       "a repair the detector proposes never writes a wrong word",
       fc.property(
         fc.constantFrom(...LANGUAGES).chain((language) =>
@@ -673,7 +708,7 @@ describe("generated text", () => {
     );
   });
 
-  test("text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean", () => {
+  test("text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean", async () => {
     const symbols = [
       "¾",
       "½",
@@ -710,7 +745,7 @@ describe("generated text", () => {
       (name: string) => `„${name}“`,
       (name: string) => `«${name}»`,
     ];
-    assertProperty(
+    await assertProperty(
       "text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean",
       fc.property(
         fc.constantFrom(...LANGUAGES).chain((language) =>
@@ -820,8 +855,8 @@ describe("bounded work", () => {
 
   test(
     "work grows linearly with the text, whatever its shape",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "work grows linearly with the text, whatever its shape",
         fc.property(
           fc.constantFrom(...SHAPES),
@@ -861,8 +896,8 @@ describe("bounded work", () => {
 
   test(
     "distinct words examined and pair evaluations never exceed the documented bounds, at every size",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "distinct words examined and pair evaluations never exceed the documented bounds, at every size",
         fc.property(fc.integer({ min: 0, max: 30_000 }), (wordCount) => {
           const counters: EncodingCheckCounters = {
@@ -894,8 +929,8 @@ describe("bounded work", () => {
 
   test(
     "characters classified and read back never exceed the code-unit budget, however long the words",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "characters classified and read back never exceed the code-unit budget, however long the words",
         fc.property(
           fc.integer({ min: 1, max: 40 }),
@@ -934,8 +969,8 @@ describe("bounded work", () => {
 
   test(
     "past the distinct-word bound, the most frequent words are the ones weighed",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "past the distinct-word bound, the most frequent words are the ones weighed",
         fc.property(
           fc.integer({
@@ -977,8 +1012,8 @@ describe("bounded work", () => {
 
   test(
     "a distinct-word count past the bound is never called clean",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a distinct-word count past the bound is never called clean",
         fc.property(
           fc.integer({

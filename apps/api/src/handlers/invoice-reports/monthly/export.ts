@@ -41,7 +41,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     contract: "patch",
     contentDelivery: { type: "audited" },
     description:
-      "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
+      "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Legacy settlements appear separately in legacy-settlements.csv by record date when present. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
     permissions: BILLING_MATTER_READ_PERMISSION,
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },

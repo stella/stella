@@ -17,6 +17,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { DownloadIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
@@ -58,6 +59,38 @@ import {
 } from "@/routes/_protected.settings/organization/-queries/dictation-vocabulary";
 
 const SEARCH_DEBOUNCE_MS = 250;
+
+const VocabularyHeading = ({
+  total,
+  max,
+}: {
+  total: number;
+  max: number | undefined;
+}) => {
+  const t = useTranslations();
+  const title = t("settings.organization.dictation.wordsTitle");
+  const count =
+    max === undefined
+      ? undefined
+      : t("settings.organization.dictation.count", { total, max });
+
+  return (
+    <ListGroupHeading>
+      <ListGroupTitle id="dictation-vocabulary-title">
+        {count !== undefined && total === 0 ? (
+          <DottedDetail title={title} detail={count}>
+            {title}
+          </DottedDetail>
+        ) : (
+          <>
+            {title}
+            {count !== undefined && <ListGroupCount count={count} />}
+          </>
+        )}
+      </ListGroupTitle>
+    </ListGroupHeading>
+  );
+};
 
 /**
  * The organization's dictation words: one list every member's dictation
@@ -172,23 +205,10 @@ export const DictationVocabularyCard = () => {
   };
   const total = firstPage?.total ?? 0;
   const max = firstPage?.max;
-
   return (
     <ListGroup aria-labelledby="dictation-vocabulary-title">
       <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle id="dictation-vocabulary-title">
-            {t("settings.organization.dictation.wordsTitle")}
-            {max !== undefined && (
-              <ListGroupCount
-                count={t("settings.organization.dictation.count", {
-                  total,
-                  max,
-                })}
-              />
-            )}
-          </ListGroupTitle>
-        </ListGroupHeading>
+        <VocabularyHeading total={total} max={max} />
         <ListGroupAction>
           <Button
             disabled={!canEdit}
@@ -262,7 +282,15 @@ export const DictationVocabularyCard = () => {
           })}
         </p>
       )}
-      <List aria-busy={list.isFetching}>
+      <List
+        aria-busy={list.isFetching}
+        hidden={
+          list.isSuccess &&
+          !list.isFetching &&
+          words.length === 0 &&
+          serverSearch.length === 0
+        }
+      >
         {(() => {
           const removingIds = remove.isPending
             ? new Set(remove.variables.ids)
@@ -307,7 +335,7 @@ export const DictationVocabularyCard = () => {
             </ListItem>
           ));
         })()}
-        {list.isSuccess && words.length === 0 && (
+        {list.isSuccess && serverSearch.length > 0 && words.length === 0 && (
           <CollectionEmpty
             filters={null}
             layout="list"

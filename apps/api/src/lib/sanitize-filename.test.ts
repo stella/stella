@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -150,8 +150,8 @@ describe("sanitizeFilename", () => {
     ).toBe(`${"a".repeat(250)}.docx`);
   });
 
-  test("no format character but a joiner survives either form", () => {
-    assertProperty(
+  test("no format character but a joiner survives either form", async () => {
+    await assertProperty(
       "no format character but a joiner survives either form",
       fc.property(fc.string({ unit: "binary" }), (name) => {
         for (const sanitized of [
@@ -198,8 +198,8 @@ describe("fileNameWithExtension", () => {
     ).toBe("Alfa s.r.o.tar.gz");
   });
 
-  test("the extension stays whole behind any name", () => {
-    assertProperty(
+  test("the extension stays whole behind any name", async () => {
+    await assertProperty(
       "the extension stays whole behind any name",
       fc.property(
         fc.array(fc.constantFrom(".", " ", "a", "/", "😀", "\u202E"), {

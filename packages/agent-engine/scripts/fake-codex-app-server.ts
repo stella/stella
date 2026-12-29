@@ -43,7 +43,7 @@ export type FakeStep =
   | {
       expect: string;
       result?: unknown;
-      error?: { code: number; message: string };
+      error?: { code: number; message: string; data?: unknown };
     }
   | { notify: string; params: unknown }
   /**
@@ -695,7 +695,30 @@ const ownTurn: FakeStep[] = [
   ...ownTurnStarts,
 ];
 
+const fullQueue = { code: -32_001, message: "Server overloaded; retry later." };
+
+const refusedStarts = (
+  ...errors: (typeof fullQueue & { data?: unknown })[]
+): FakeStep[] => [
+  ...handshake(),
+  { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+  ...errors.map((error) => ({ expect: "turn/start", error }) as const),
+  ...startTurn(),
+  completed(),
+];
+
 export const FAKE_SCENARIOS = {
+  queue_closing: [{ expect: "initialize", error: fullQueue }],
+  queue_given_up: [
+    { expect: "initialize", error: fullQueue },
+    { expect: "initialize", result: {} },
+  ],
+  queue_full: refusedStarts(fullQueue),
+  queue_persistent: refusedStarts(fullQueue, fullQueue, fullQueue),
+  queue_null: refusedStarts({ ...fullQueue, data: null }),
+  queue_detail: refusedStarts({ ...fullQueue, data: { reason: "busy" } }),
+  queue_other: refusedStarts({ ...fullQueue, message: "Busy" }),
+  queue_code: refusedStarts({ ...fullQueue, code: -32_002 }),
   /**
    * A subagent still at work when the turn completes ends between turns;
    * then a turn that cannot have read its report, and one that has.

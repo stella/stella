@@ -9031,8 +9031,8 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "add_matter_member": "be74ae7c3fbfe548",
   "case_law_coverage": "26777fa54db690f8",
   "check_counterparty": "d4927cf73a25d422",
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "configure_template_fields": "cceff9e8c47215f0",
   "create_organization": "baee585f36fe051f",
   "create_reader_annotation": "96d65bdfa8685202",
@@ -17669,8 +17669,8 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "add_matter_member": "be74ae7c3fbfe548",
   "case_law_coverage": "26777fa54db690f8",
   "check_counterparty": "d4927cf73a25d422",
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "configure_template_fields": "cceff9e8c47215f0",
   "create_reader_annotation": "96d65bdfa8685202",
   "create_template": "7084d3bdb0c8616c",
@@ -19003,8 +19003,8 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
 
 exports[`MCP registry quality (documents surface) output schema digest snapshot 1`] = `
 {
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "delete_document": "0bb75d3674088351",
   "list_documents": "8ddba826f0a849e6",
   "list_properties": "aa0d4051442aaeeb",

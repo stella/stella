@@ -1,11 +1,13 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   declareFingerprintFields,
   sanitizeErrorAttributesForOutput,
 } from "@stll/errors";
 
+import type { InboundAttempt } from "@/api/lib/email/inbound/ingest";
 import { INBOUND_MAIL_LIMITS } from "@/api/lib/email/inbound/limits";
 import type { receiveAndDeleteSesInboundMail } from "@/api/lib/email/inbound/ses";
 import {
@@ -21,6 +23,14 @@ import type { logger as appLogger } from "@/api/lib/observability/logger";
 // read, authentication and persistence budgets. The lease must outlast the
 // batch so a later run cannot take a message that is still being filed.
 const VISIBILITY_TIMEOUT_SECONDS = 600;
+
+/**
+ * Receives one message is given, a visibility timeout apart, so about 40
+ * minutes. The last one lists a check that is still unavailable and leaves the
+ * message to the redrive, for repair. The queue's redrive limit must be no
+ * lower: a message it moves away sooner is listed nowhere.
+ */
+export const INBOUND_MAIL_RECEIVES = 5;
 
 /**
  * Recipient filings one run may spend; the continuation drains the rest. A
@@ -117,6 +127,7 @@ type InboundQueueDrainCounts = {
   duplicate: number;
   alreadyCompleted: number;
   dropped: number;
+  kept: number;
   setup: number;
   retry: number;
   poison: number;
@@ -133,7 +144,7 @@ type DrainInboundMailQueueOptions = {
   client: SqsClient;
   queueUrl: string;
   topicArn: string;
-  receive: (event: unknown) => Promise<ReceiveResult>;
+  receive: (event: unknown, attempt: InboundAttempt) => Promise<ReceiveResult>;
   signal: AbortSignal;
   logger: typeof appLogger;
 };
@@ -141,8 +152,9 @@ type DrainInboundMailQueueOptions = {
 /**
  * A message is deleted only after a terminal outcome: filed, duplicate,
  * dropped (its drop log committed), a prior raw deletion, or a setup notice.
- * Anything else stays on the queue; abort releases unprocessed deliveries,
- * while other retries wait for their visibility timeout and redrive policy.
+ * Anything else stays on the queue, also a message kept for one recipient;
+ * abort releases unprocessed deliveries, while other retries wait for their
+ * visibility timeout and redrive policy.
  */
 export const drainInboundMailQueue = async ({
   client,
@@ -159,6 +171,7 @@ export const drainInboundMailQueue = async ({
     duplicate: 0,
     alreadyCompleted: 0,
     dropped: 0,
+    kept: 0,
     setup: 0,
     retry: 0,
     poison: 0,
@@ -194,7 +207,14 @@ export const drainInboundMailQueue = async ({
         notification satisfies never;
         panic("Unhandled inbound queue notification");
     }
-    const outcome = await receive(notification.event);
+    const outcome = await receive(
+      notification.event,
+      // A count the queue does not state leaves the message to its redrive.
+      parseIntegerToken(receiveCount, { sign: "unsigned" }).unwrapOr(0) >=
+        INBOUND_MAIL_RECEIVES
+        ? "last"
+        : "retryable",
+    );
     if (outcome.isErr()) {
       counts.retry += 1;
       const fields = sanitizeErrorAttributesForOutput({
@@ -207,7 +227,7 @@ export const drainInboundMailQueue = async ({
       // A failed receive may have filed some recipients before it stopped.
       return { disposition: "keep", work: INBOUND_MAIL_LIMITS.recipients };
     }
-    // Outcomes are terminal: recipient filing/drop, or a prior raw deletion.
+    let disposition: SnsQueueHandled["disposition"] = "acknowledge";
     for (const delivery of outcome.value) {
       switch (delivery.status) {
         case "filed":
@@ -222,6 +242,10 @@ export const drainInboundMailQueue = async ({
         case "dropped":
           counts.dropped += 1;
           break;
+        case "kept":
+          counts.kept += 1;
+          disposition = "keep";
+          break;
         default:
           delivery satisfies never;
           panic("Unhandled inbound delivery outcome");
@@ -234,7 +258,7 @@ export const drainInboundMailQueue = async ({
         }),
       });
     }
-    return { disposition: "acknowledge", work: outcome.value.length };
+    return { disposition, work: outcome.value.length };
   };
 
   const drained = await drainSnsQueue({

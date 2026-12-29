@@ -9,10 +9,12 @@ import {
 } from "../../../../packages/cli/src/env";
 import { withGenerationLock } from "../../../../packages/scripts/src/generation-lock";
 import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-package";
+import { serveMigrations } from "./gateway";
 import { planMatters, verifyMatter } from "./plan";
 import { digest, jobId, MigrationError, openQueue, type Queue } from "./queue";
 import { clientIds, decode, drain } from "./worker";
 import {
+  archiveMatter,
   createMatter,
   getIdentity,
   readCapability,
@@ -21,7 +23,7 @@ import {
 } from "./writes";
 
 const usage =
-  "Expected <private-directory> submit <organization-id> <zip> | work | status <job> | pause <job> | resume <job> | retry <job> <pending> | confirm <job> <pending> <destination-id>";
+  "Expected <private-directory> submit <organization-id> <zip> | serve <organization-id> | work | status <job> | pause <job> | resume <job> | retry <job> <pending> | confirm <job> <pending> <destination-id>";
 
 const identity = async () => {
   if (!STELLA_SERVER_URL || !STELLA_API_KEY) {
@@ -54,13 +56,16 @@ const submit = async (
   if (file.size > MAX_PACKAGE_BYTES) {
     throw new MigrationError({ message: "Package too large" });
   }
-  const archive = await file.bytes();
+  return await enqueue(queue, owner, await file.bytes());
+};
+
+const enqueue = async (queue: Queue, owner: string, archive: Uint8Array) => {
   const existing = queue.status(jobId(owner, archive));
   if (existing) {
     return existing;
   }
   const { matters, records } = await decode(archive);
-  validateCapabilities(records);
+  await validateCapabilities(records);
   const plan = await planMatters({
     matters,
     read: readCapability,
@@ -80,6 +85,30 @@ const submit = async (
 
 const run = async (queue: Queue, args: string[]) => {
   const [action, id, index, destination] = args;
+  if (action === "serve" && id && args.length === 2) {
+    const { owner, organizationId } = await identity();
+    if (organizationId !== id) {
+      throw new MigrationError({ message: "Worker organization mismatch" });
+    }
+    return await serveMigrations({
+      queue,
+      owner,
+      organizationId,
+      enqueue: async (archive) => {
+        await enqueue(queue, owner, archive);
+      },
+      archive: archiveMatter,
+      read: readCapability,
+      work: async (signal) =>
+        await drain(queue, owner, {
+          signal,
+          createMatter,
+          readCapability,
+          validateCapabilities,
+          writeLinked,
+        }),
+    });
+  }
   if (action === "work" && args.length === 1) {
     const { owner } = await identity();
     const failures = await drain(queue, owner, {

@@ -129,7 +129,7 @@ test(
     const country = (name: string) =>
       page.getByRole("button", { name: new RegExp(`^${name}`, "u") });
     const makePrimary = page.getByRole("button", {
-      name: "Make Czechia primary",
+      name: "Make main: Czechia",
       exact: true,
     });
     const search = page.getByRole("textbox", {
@@ -141,7 +141,9 @@ test(
       path: "/v1/organization-settings/practice-jurisdictions",
     };
     const openCountries = async () =>
-      await page.getByRole("button", { name: /^Jurisdictions:/u }).click(ready);
+      await page
+        .getByRole("button", { name: /^Countries you practise in:/u })
+        .click(ready);
     await openCountries();
     for (const name of ["Germany", "Czechia"]) {
       await search.fill(name, ready);
@@ -154,9 +156,11 @@ test(
 
     // The owner comes back later: the page shows what was stored.
     await openGeneral();
+    expect(await handleSeenBy(request), "the owner keeps the new handle").toBe(
+      newHandle,
+    );
     await expect(
-      page.getByText(newHandle, { exact: true }),
-      "the page shows the handle the firm took",
+      page.getByRole("button", { name: "Copy ID", exact: true }),
     ).toBeVisible(ready);
     await openCountries();
     await expect(country("Germany")).toHaveAttribute(
@@ -165,9 +169,9 @@ test(
       ready,
     );
     await expect(
-      makePrimary,
+      country("Czechia"),
       "the country the owner made primary leads",
-    ).toHaveAttribute("aria-pressed", "true", ready);
+    ).toHaveAttribute("aria-current", "true", ready);
     const settings = await apiGet<ApiOk<"v1/organization-settings", "get">>(
       request,
       "/organization-settings",

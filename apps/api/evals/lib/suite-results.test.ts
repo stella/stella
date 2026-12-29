@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
@@ -258,7 +258,7 @@ describe("the results file", () => {
     );
   });
 
-  test("any rows written and read back are the same rows", () => {
+  test("any rows written and read back are the same rows", async () => {
     const rowArbitrary = fc.record<ResultRow>({
       started_at: fc.string(),
       commit: fc.string(),
@@ -275,7 +275,7 @@ describe("the results file", () => {
       cost_usd: fc.string(),
     });
 
-    assertProperty(
+    await assertProperty(
       "any rows written and read back are the same rows",
       fc.property(fc.array(rowArbitrary), (rows) => {
         const text = `${HEADER}\n${formatResultRows(rows)}`;

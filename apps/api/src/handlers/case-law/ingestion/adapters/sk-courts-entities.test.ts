@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { encodeHTML } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   decodeSourceRawEnvelope,
@@ -207,24 +207,26 @@ describe("Slovak court display text decodes publisher entities to stable text", 
       skCourtsAdapter.reparseStoredRaw ?? panic("SK courts replay required");
     const first = await replayStored(captured);
     const second = await replayStored(captured);
-    expect(first).toMatchObject({
-      type: "parsed",
-      result: {
-        ...original,
-        fulltext: expect.stringContaining("Stored decision text."),
-        documentAst: expect.objectContaining({
-          blocks: expect.arrayContaining([
-            expect.objectContaining({ plainText: "Stored decision text." }),
-          ]),
-        }),
-        sections: expect.arrayContaining([
-          expect.objectContaining({
-            text: expect.stringContaining("Stored decision text."),
+    expect(first).toEqual(
+      expect.objectContaining({
+        type: "parsed",
+        result: expect.objectContaining({
+          ...original,
+          fulltext: expect.stringContaining("Stored decision text."),
+          documentAst: expect.objectContaining({
+            blocks: expect.arrayContaining([
+              expect.objectContaining({ plainText: "Stored decision text." }),
+            ]),
           }),
-        ]),
-        sourceRaw: new TextDecoder().decode(captured.raw),
-      },
-    });
+          sections: expect.arrayContaining([
+            expect.objectContaining({
+              text: expect.stringContaining("Stored decision text."),
+            }),
+          ]),
+          sourceRaw: new TextDecoder().decode(captured.raw),
+        }),
+      }),
+    );
     expect(second).toEqual(first);
     if (first.type !== "parsed") {
       panic("Captured decision must replay");
@@ -412,8 +414,8 @@ describe("Slovak court display text decodes publisher entities to stable text", 
     });
   });
 
-  test("Slovak court entity round trips preserve Unicode without residue", () => {
-    assertProperty(
+  test("Slovak court entity round trips preserve Unicode without residue", async () => {
+    await assertProperty(
       "Slovak court entity round trips preserve Unicode without residue",
       fc.property(judicialText, (text) => {
         const encodings = [

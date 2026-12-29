@@ -467,7 +467,7 @@
       "version": "0.4.0"
     },
     {
-      "bom-ref": "pkg:cargo/ammonia@4.2.6",
+      "bom-ref": "pkg:cargo/ammonia@4.2.7",
       "evidence": {
         "identity": [
           {
@@ -488,7 +488,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "89ff51a816ac1c26ca15222a619c97b5a88a6b5ffc6884d3c4fdd72bb210b7be"
+          "content": "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
         }
       ],
       "licenses": [
@@ -510,9 +510,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/ammonia@4.2.6",
+      "purl": "pkg:cargo/ammonia@4.2.7",
       "type": "library",
-      "version": "4.2.6"
+      "version": "4.2.7"
     },
     {
       "bom-ref": "pkg:cargo/android_system_properties@0.1.7",
@@ -11946,7 +11946,7 @@
       "version": "0.10.0"
     },
     {
-      "bom-ref": "pkg:cargo/libc@0.2.191",
+      "bom-ref": "pkg:cargo/libc@0.2.192",
       "evidence": {
         "identity": [
           {
@@ -11967,7 +11967,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+          "content": "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
         }
       ],
       "licenses": [
@@ -11989,9 +11989,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/libc@0.2.191",
+      "purl": "pkg:cargo/libc@0.2.192",
       "type": "library",
-      "version": "0.2.191"
+      "version": "0.2.192"
     },
     {
       "bom-ref": "pkg:cargo/libdbus-sys@0.2.7",
@@ -12387,6 +12387,54 @@
       "purl": "pkg:cargo/lock_api@0.4.14",
       "type": "library",
       "version": "0.4.14"
+    },
+    {
+      "bom-ref": "pkg:cargo/lock_api@0.5.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "lock_api",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/lock_api@0.5.0",
+      "type": "library",
+      "version": "0.5.0"
     },
     {
       "bom-ref": "pkg:cargo/log@0.4.35",
@@ -13540,49 +13588,6 @@
       "version": "0.31.4"
     },
     {
-      "bom-ref": "pkg:cargo/nix@0.32.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "nix",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/nix@0.32.0",
-      "type": "library",
-      "version": "0.32.0"
-    },
-    {
       "bom-ref": "pkg:cargo/nom@8.0.0",
       "evidence": {
         "identity": [
@@ -13674,7 +13679,7 @@
       "version": "1.5.2"
     },
     {
-      "bom-ref": "pkg:cargo/notify@9.0.0",
+      "bom-ref": "pkg:cargo/notify@9.0.1",
       "evidence": {
         "identity": [
           {
@@ -13695,7 +13700,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
+          "content": "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
         }
       ],
       "licenses": [
@@ -13712,9 +13717,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/notify@9.0.0",
+      "purl": "pkg:cargo/notify@9.0.1",
       "type": "library",
-      "version": "9.0.0"
+      "version": "9.0.1"
     },
     {
       "bom-ref": "pkg:cargo/notify-rust@4.19.0",
@@ -15742,6 +15747,59 @@
       "version": "0.3.2"
     },
     {
+      "bom-ref": "pkg:cargo/objc2-vision@0.3.2",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "name": "objc2-vision",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/objc2-vision@0.3.2",
+      "type": "library",
+      "version": "0.3.2"
+    },
+    {
       "bom-ref": "pkg:cargo/objc2-web-kit@0.3.2",
       "evidence": {
         "identity": [
@@ -16531,6 +16589,54 @@
       "version": "0.12.5"
     },
     {
+      "bom-ref": "pkg:cargo/parking_lot@0.13.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "parking_lot",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/parking_lot@0.13.0",
+      "type": "library",
+      "version": "0.13.0"
+    },
+    {
       "bom-ref": "pkg:cargo/parking_lot_core@0.9.12",
       "evidence": {
         "identity": [
@@ -16577,6 +16683,54 @@
       "purl": "pkg:cargo/parking_lot_core@0.9.12",
       "type": "library",
       "version": "0.9.12"
+    },
+    {
+      "bom-ref": "pkg:cargo/parking_lot_core@0.10.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "parking_lot_core",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/parking_lot_core@0.10.0",
+      "type": "library",
+      "version": "0.10.0"
     },
     {
       "bom-ref": "pkg:cargo/pcsc@2.9.0",
@@ -17120,7 +17274,7 @@
       "version": "0.3.34"
     },
     {
-      "bom-ref": "pkg:cargo/plist@1.10.5",
+      "bom-ref": "pkg:cargo/plist@1.11.0",
       "evidence": {
         "identity": [
           {
@@ -17141,7 +17295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb7a42747bbcc4374e6922a15040dccacf720e4ce48a77e668f7116b9aa19a0a"
+          "content": "24b7d8d5181a0c291c2d97c98490da4bc3bd8968c4826523d80f6f5b04e60a0e"
         }
       ],
       "licenses": [
@@ -17158,9 +17312,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/plist@1.10.5",
+      "purl": "pkg:cargo/plist@1.11.0",
       "type": "library",
-      "version": "1.10.5"
+      "version": "1.11.0"
     },
     {
       "bom-ref": "pkg:cargo/png@0.18.1",
@@ -18252,6 +18406,49 @@
       "version": "0.5.18"
     },
     {
+      "bom-ref": "pkg:cargo/redox_syscall@0.9.5",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "redox_syscall",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/redox_syscall@0.9.5",
+      "type": "library",
+      "version": "0.9.5"
+    },
+    {
       "bom-ref": "pkg:cargo/redox_users@0.5.3",
       "evidence": {
         "identity": [
@@ -18844,7 +19041,7 @@
       "version": "0.4.1"
     },
     {
-      "bom-ref": "pkg:cargo/rustix@1.1.6",
+      "bom-ref": "pkg:cargo/rustix@1.1.7",
       "evidence": {
         "identity": [
           {
@@ -18865,7 +19062,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+          "content": "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
         }
       ],
       "licenses": [
@@ -18880,9 +19077,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/rustix@1.1.6",
+      "purl": "pkg:cargo/rustix@1.1.7",
       "type": "library",
-      "version": "1.1.6"
+      "version": "1.1.7"
     },
     {
       "bom-ref": "pkg:cargo/rustls@0.23.49",
@@ -19545,7 +19742,7 @@
       "version": "0.10.3"
     },
     {
-      "bom-ref": "pkg:cargo/secret-service@5.2.0",
+      "bom-ref": "pkg:cargo/secret-service@6.0.0",
       "evidence": {
         "identity": [
           {
@@ -19566,7 +19763,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5107b24b91445dd2aa449a258a1807b63240942157292354dc5bfdbeb8bc6db8"
+          "content": "02ce5a46d499a2841b922de2d0f11f190efe0013dbd3b9d0fd0fc2bf5a0c24d8"
         }
       ],
       "licenses": [
@@ -19588,9 +19785,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/secret-service@5.2.0",
+      "purl": "pkg:cargo/secret-service@6.0.0",
       "type": "library",
-      "version": "5.2.0"
+      "version": "6.0.0"
     },
     {
       "bom-ref": "pkg:cargo/security-framework@3.7.0",
@@ -21316,6 +21513,36 @@
       "version": "0.0.1"
     },
     {
+      "bom-ref": "pkg:cargo/stella-desktop-image-text@0.0.1",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "name": "stella-desktop-image-text",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/stella-desktop-image-text@0.0.1",
+      "type": "library",
+      "version": "0.0.1"
+    },
+    {
       "bom-ref": "pkg:cargo/stella-desktop-macos@0.0.1",
       "evidence": {
         "identity": [
@@ -22957,7 +23184,7 @@
       "version": "0.1.4"
     },
     {
-      "bom-ref": "pkg:cargo/tar@0.4.46",
+      "bom-ref": "pkg:cargo/tar@0.4.47",
       "evidence": {
         "identity": [
           {
@@ -22978,7 +23205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+          "content": "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
         }
       ],
       "licenses": [
@@ -23000,9 +23227,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tar@0.4.46",
+      "purl": "pkg:cargo/tar@0.4.47",
       "type": "library",
-      "version": "0.4.46"
+      "version": "0.4.47"
     },
     {
       "bom-ref": "pkg:cargo/target-lexicon@0.13.5",
@@ -24754,7 +24981,7 @@
       "version": "1.13.3"
     },
     {
-      "bom-ref": "pkg:cargo/tokio@1.54.2",
+      "bom-ref": "pkg:cargo/tokio@1.55.0",
       "evidence": {
         "identity": [
           {
@@ -24775,7 +25002,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+          "content": "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
         }
       ],
       "licenses": [
@@ -24792,9 +25019,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tokio@1.54.2",
+      "purl": "pkg:cargo/tokio@1.55.0",
       "type": "library",
-      "version": "1.54.2"
+      "version": "1.55.0"
     },
     {
       "bom-ref": "pkg:cargo/tokio-macros@2.7.2",
@@ -25329,7 +25556,7 @@
       "version": "0.3.3"
     },
     {
-      "bom-ref": "pkg:cargo/tracing@0.1.44",
+      "bom-ref": "pkg:cargo/tracing@0.1.45",
       "evidence": {
         "identity": [
           {
@@ -25350,7 +25577,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+          "content": "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
         }
       ],
       "licenses": [
@@ -25367,9 +25594,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tracing@0.1.44",
+      "purl": "pkg:cargo/tracing@0.1.45",
       "type": "library",
-      "version": "0.1.44"
+      "version": "0.1.45"
     },
     {
       "bom-ref": "pkg:cargo/tracing-attributes@0.1.32",
@@ -25501,7 +25728,7 @@
       "version": "0.2.0"
     },
     {
-      "bom-ref": "pkg:cargo/tracing-subscriber@0.3.23",
+      "bom-ref": "pkg:cargo/tracing-subscriber@0.3.24",
       "evidence": {
         "identity": [
           {
@@ -25522,7 +25749,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+          "content": "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
         }
       ],
       "licenses": [
@@ -25539,9 +25766,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tracing-subscriber@0.3.23",
+      "purl": "pkg:cargo/tracing-subscriber@0.3.24",
       "type": "library",
-      "version": "0.3.23"
+      "version": "0.3.24"
     },
     {
       "bom-ref": "pkg:cargo/transcribe-cpp@0.6.0",
@@ -26591,7 +26818,7 @@
       "version": "1.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/uuid@1.29.3",
+      "bom-ref": "pkg:cargo/uuid@1.30.0",
       "evidence": {
         "identity": [
           {
@@ -26612,7 +26839,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+          "content": "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
         }
       ],
       "licenses": [
@@ -26634,9 +26861,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/uuid@1.29.3",
+      "purl": "pkg:cargo/uuid@1.30.0",
       "type": "library",
-      "version": "1.29.3"
+      "version": "1.30.0"
     },
     {
       "bom-ref": "pkg:cargo/valuable@0.1.1",
@@ -31390,7 +31617,7 @@
       "version": "5.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/zbus@6.6.0",
+      "bom-ref": "pkg:cargo/zbus@6.9.0",
       "evidence": {
         "identity": [
           {
@@ -31411,7 +31638,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
+          "content": "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
         }
       ],
       "licenses": [
@@ -31428,12 +31655,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus@6.6.0",
+      "purl": "pkg:cargo/zbus@6.9.0",
       "type": "library",
-      "version": "6.6.0"
+      "version": "6.9.0"
     },
     {
-      "bom-ref": "pkg:cargo/zbus-secret-service-keyring-store@1.0.1",
+      "bom-ref": "pkg:cargo/zbus-secret-service-keyring-store@2.0.0",
       "evidence": {
         "identity": [
           {
@@ -31454,7 +31681,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "74801d001b9e7729adb4f1825b67b398185fed424749aa3d8bacf70417137d9a"
+          "content": "ef257ab0d97569e09b11c55218e88a120959b1ecbb9e265c0776e69b1026cf65"
         }
       ],
       "licenses": [
@@ -31476,9 +31703,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus-secret-service-keyring-store@1.0.1",
+      "purl": "pkg:cargo/zbus-secret-service-keyring-store@2.0.0",
       "type": "library",
-      "version": "1.0.1"
+      "version": "2.0.0"
     },
     {
       "bom-ref": "pkg:cargo/zbus_macros@5.19.0",
@@ -31524,7 +31751,7 @@
       "version": "5.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/zbus_macros@6.6.0",
+      "bom-ref": "pkg:cargo/zbus_macros@6.9.0",
       "evidence": {
         "identity": [
           {
@@ -31545,7 +31772,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f6101224e3a5ff01f23f19510837e30aae926060869781b79f7b230203420c26"
+          "content": "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
         }
       ],
       "licenses": [
@@ -31562,9 +31789,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus_macros@6.6.0",
+      "purl": "pkg:cargo/zbus_macros@6.9.0",
       "type": "library",
-      "version": "6.6.0"
+      "version": "6.9.0"
     },
     {
       "bom-ref": "pkg:cargo/zbus_names@4.3.5",
@@ -32113,7 +32340,7 @@
       "version": "0.11.7"
     },
     {
-      "bom-ref": "pkg:cargo/zip@9.9.0",
+      "bom-ref": "pkg:cargo/zip@9.10.1",
       "evidence": {
         "identity": [
           {
@@ -32134,7 +32361,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+          "content": "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
         }
       ],
       "licenses": [
@@ -32151,9 +32378,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zip@9.9.0",
+      "purl": "pkg:cargo/zip@9.10.1",
       "type": "library",
-      "version": "9.9.0"
+      "version": "9.10.1"
     },
     {
       "bom-ref": "pkg:cargo/zlib-rs@0.6.9",
@@ -32621,13 +32848,13 @@
         "pkg:cargo/alsa-sys@0.4.0",
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/cfg-if@1.0.5",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/alsa@0.11.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pkg-config@0.3.34"
       ],
       "ref": "pkg:cargo/alsa-sys@0.4.0"
@@ -32639,11 +32866,11 @@
         "pkg:cargo/maplit@1.0.2",
         "pkg:cargo/url@2.5.9"
       ],
-      "ref": "pkg:cargo/ammonia@4.2.6"
+      "ref": "pkg:cargo/ammonia@4.2.7"
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/android_system_properties@0.1.7"
     },
@@ -32671,7 +32898,7 @@
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/parking_lot@0.12.5",
         "pkg:cargo/percent-encoding@2.3.2",
-        "pkg:cargo/windows-sys@0.59.0",
+        "pkg:cargo/windows-sys@0.61.2",
         "pkg:cargo/wl-clipboard-rs@0.9.5",
         "pkg:cargo/x11rb@0.13.2"
       ],
@@ -32715,7 +32942,7 @@
         "pkg:cargo/futures-lite@2.7.0",
         "pkg:cargo/parking@2.2.1",
         "pkg:cargo/polling@3.12.0",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/slab@0.4.12",
         "pkg:cargo/windows-sys@0.61.2"
       ],
@@ -32740,7 +32967,7 @@
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/event-listener@5.4.2",
         "pkg:cargo/futures-lite@2.7.0",
-        "pkg:cargo/rustix@1.1.6"
+        "pkg:cargo/rustix@1.1.7"
       ],
       "ref": "pkg:cargo/async-process@2.6.0"
     },
@@ -32760,7 +32987,7 @@
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/futures-io@0.3.34",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/signal-hook-registry@1.4.9",
         "pkg:cargo/slab@0.4.12",
         "pkg:cargo/windows-sys@0.101.0"
@@ -32783,7 +33010,7 @@
       "dependsOn": [
         "pkg:cargo/atk-sys@0.19.0",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/atk@0.19.0"
     },
@@ -32791,7 +33018,7 @@
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/atk-sys@0.19.0"
@@ -32852,11 +33079,11 @@
         "pkg:cargo/serde_path_to_error@0.1.20",
         "pkg:cargo/serde_urlencoded@0.7.1",
         "pkg:cargo/sync_wrapper@1.0.3",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower-layer@0.3.3",
         "pkg:cargo/tower-service@0.3.3",
         "pkg:cargo/tower@0.5.3",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tracing@0.1.45"
       ],
       "ref": "pkg:cargo/axum@0.8.9"
     },
@@ -32872,7 +33099,7 @@
         "pkg:cargo/sync_wrapper@1.0.3",
         "pkg:cargo/tower-layer@0.3.3",
         "pkg:cargo/tower-service@0.3.3",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tracing@0.1.45"
       ],
       "ref": "pkg:cargo/axum-core@0.5.6"
     },
@@ -32880,7 +33107,7 @@
       "dependsOn": [
         "pkg:cargo/addr2line@0.27.1",
         "pkg:cargo/cfg-if@1.0.5",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/miniz_oxide@0.9.1",
         "pkg:cargo/object@0.40.0",
         "pkg:cargo/rustc-demangle@0.1.28",
@@ -32978,14 +33205,14 @@
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/cairo-sys-rs@0.22.9",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/cairo-rs@0.22.11"
     },
     {
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/cairo-sys-rs@0.22.9"
@@ -33032,7 +33259,7 @@
       "dependsOn": [
         "pkg:cargo/find-msvc-tools@0.1.18",
         "pkg:cargo/jobserver@0.1.35",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/shlex@2.0.1"
       ],
       "ref": "pkg:cargo/cc@1.14.0"
@@ -33044,7 +33271,7 @@
     {
       "dependsOn": [
         "pkg:cargo/fnv@1.0.7",
-        "pkg:cargo/uuid@1.29.3",
+        "pkg:cargo/uuid@1.30.0",
         "pkg:cargo/web-time@1.1.0"
       ],
       "ref": "pkg:cargo/cfb@0.14.0"
@@ -33172,7 +33399,7 @@
     {
       "dependsOn": [
         "pkg:cargo/core-foundation-sys@0.8.7",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/core-foundation@0.10.1"
     },
@@ -33186,7 +33413,7 @@
         "pkg:cargo/core-foundation@0.10.1",
         "pkg:cargo/core-graphics-types@0.2.0",
         "pkg:cargo/foreign-types@0.5.0",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/core-graphics@0.25.0"
     },
@@ -33194,7 +33421,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/core-foundation@0.10.1",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/core-graphics-types@0.2.0"
     },
@@ -33205,7 +33432,7 @@
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-audio-toolbox@0.3.2",
         "pkg:cargo/objc2-core-audio-types@0.3.2",
         "pkg:cargo/objc2-core-audio@0.3.2",
@@ -33221,7 +33448,7 @@
         "pkg:cargo/dasp_sample@0.11.0",
         "pkg:cargo/jni@0.22.4",
         "pkg:cargo/js-sys@0.3.107",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/mach2@0.6.0",
         "pkg:cargo/ndk-context@0.1.1",
         "pkg:cargo/ndk@0.9.0",
@@ -33246,7 +33473,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/cpufeatures@0.3.2"
     },
@@ -33377,7 +33604,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/libdbus-sys@0.2.7",
         "pkg:cargo/windows-sys@0.61.2"
       ],
@@ -33434,10 +33661,10 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/option-ext@0.2.0",
         "pkg:cargo/redox_users@0.5.3",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.101.0"
       ],
       "ref": "pkg:cargo/dirs-sys@0.5.0"
     },
@@ -33445,7 +33672,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2@0.6.5"
       ],
       "ref": "pkg:cargo/dispatch2@0.3.1"
@@ -33461,7 +33688,7 @@
     {
       "dependsOn": [
         "pkg:cargo/dlopen2_derive@0.4.3",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/winapi@0.3.9"
       ],
@@ -33580,8 +33807,8 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/libc@0.2.192",
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/errno@0.3.15"
     },
@@ -33631,7 +33858,7 @@
     {
       "dependsOn": [
         "pkg:cargo/cfg-if@1.0.5",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/filetime@0.2.30"
     },
@@ -33752,7 +33979,7 @@
         "pkg:cargo/gdk-sys@0.19.0",
         "pkg:cargo/gio@0.22.11",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pango@0.22.9"
       ],
       "ref": "pkg:cargo/gdk@0.19.0"
@@ -33762,7 +33989,7 @@
         "pkg:cargo/gdk-pixbuf-sys@0.22.9",
         "pkg:cargo/gio@0.22.11",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/gdk-pixbuf@0.22.11"
     },
@@ -33771,7 +33998,7 @@
         "pkg:cargo/gio-sys@0.22.11",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/gdk-pixbuf-sys@0.22.9"
@@ -33783,7 +34010,7 @@
         "pkg:cargo/gio-sys@0.22.11",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pango-sys@0.22.11",
         "pkg:cargo/pkg-config@0.3.34",
         "pkg:cargo/system-deps@9.0.1"
@@ -33795,7 +34022,7 @@
         "pkg:cargo/gdk-sys@0.19.0",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pkg-config@0.3.34",
         "pkg:cargo/system-deps@9.0.1"
       ],
@@ -33807,7 +34034,7 @@
         "pkg:cargo/gdkx11-sys@0.19.0",
         "pkg:cargo/gio@0.22.11",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/x11@2.21.0"
       ],
       "ref": "pkg:cargo/gdkx11@0.19.0"
@@ -33817,7 +34044,7 @@
         "pkg:cargo/cairo-sys-rs@0.22.9",
         "pkg:cargo/gdk-sys@0.19.0",
         "pkg:cargo/glib-sys@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1",
         "pkg:cargo/x11@2.21.0"
       ],
@@ -33825,7 +34052,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/windows-link@0.2.1"
       ],
       "ref": "pkg:cargo/gethostname@1.1.0"
@@ -33834,7 +34061,7 @@
       "dependsOn": [
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/js-sys@0.3.107",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/r-efi@7.2.0",
         "pkg:cargo/rand_core@0.10.1",
         "pkg:cargo/wasm-bindgen@0.2.130"
@@ -33866,7 +34093,7 @@
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/gio-sys@0.22.11",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pin-project-lite@0.2.19",
         "pkg:cargo/smallvec@1.16.6"
       ],
@@ -33876,9 +34103,9 @@
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/gio-sys@0.22.11"
     },
@@ -33894,7 +34121,7 @@
         "pkg:cargo/glib-macros@0.22.11",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/memchr@2.8.4",
         "pkg:cargo/smallvec@1.16.6"
       ],
@@ -33911,7 +34138,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/glib-sys@0.22.11"
@@ -33938,7 +34165,7 @@
     {
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/gobject-sys@0.22.9"
@@ -33955,7 +34182,7 @@
         "pkg:cargo/glib@0.22.11",
         "pkg:cargo/gtk-sys@0.19.0",
         "pkg:cargo/gtk3-macros@0.19.0",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pango@0.22.9",
         "pkg:cargo/pkg-config@0.3.34"
       ],
@@ -33970,7 +34197,7 @@
         "pkg:cargo/gio-sys@0.22.11",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pango-sys@0.22.11",
         "pkg:cargo/system-deps@9.0.1"
       ],
@@ -33996,8 +34223,8 @@
         "pkg:cargo/indexmap@2.15.0",
         "pkg:cargo/slab@0.4.12",
         "pkg:cargo/tokio-util@0.7.20",
-        "pkg:cargo/tokio@1.54.2",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tokio@1.55.0",
+        "pkg:cargo/tracing@0.1.45"
       ],
       "ref": "pkg:cargo/h2@0.4.21"
     },
@@ -34097,7 +34324,7 @@
         "pkg:cargo/itoa@1.0.19",
         "pkg:cargo/pin-project-lite@0.2.19",
         "pkg:cargo/smallvec@1.16.6",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/want@0.3.2"
       ],
       "ref": "pkg:cargo/hyper@1.13.1"
@@ -34109,7 +34336,7 @@
         "pkg:cargo/hyper@1.13.1",
         "pkg:cargo/rustls@0.23.49",
         "pkg:cargo/tokio-rustls@0.26.6",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower-service@0.3.3"
       ],
       "ref": "pkg:cargo/hyper-rustls@0.27.10"
@@ -34125,15 +34352,15 @@
         "pkg:cargo/httparse@1.10.1",
         "pkg:cargo/hyper@1.13.1",
         "pkg:cargo/ipnet@2.12.3",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/pin-project-lite@0.2.19",
         "pkg:cargo/socket2@0.6.7",
         "pkg:cargo/sync_wrapper@1.0.3",
         "pkg:cargo/system-configuration@0.8.0",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower-service@0.3.3",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/windows-registry@0.101.0"
       ],
       "ref": "pkg:cargo/hyper-util@0.1.22"
@@ -34314,13 +34541,13 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/inotify-sys@0.1.8",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/inotify@0.11.5"
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/inotify-sys@0.1.8"
     },
@@ -34364,7 +34591,7 @@
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/javascriptcore-rs-sys@2.1.0"
@@ -34409,7 +34636,7 @@
     {
       "dependsOn": [
         "pkg:cargo/getrandom@0.4.4",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/jobserver@0.1.35"
     },
@@ -34453,14 +34680,14 @@
     {
       "dependsOn": [
         "pkg:cargo/kqueue-sys@1.1.2",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/kqueue@1.2.1"
     },
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/kqueue-sys@1.1.2"
     },
@@ -34484,7 +34711,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:cargo/libc@0.2.191"
+      "ref": "pkg:cargo/libc@0.2.192"
     },
     {
       "dependsOn": [
@@ -34505,7 +34732,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/libredox@0.1.25"
     },
@@ -34525,7 +34752,7 @@
       "dependsOn": [
         "pkg:cargo/scopeguard@1.2.0"
       ],
-      "ref": "pkg:cargo/lock_api@0.4.14"
+      "ref": "pkg:cargo/lock_api@0.5.0"
     },
     {
       "dependsOn": [],
@@ -34542,7 +34769,7 @@
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/time@0.3.55",
-        "pkg:cargo/uuid@1.29.3"
+        "pkg:cargo/uuid@1.30.0"
       ],
       "ref": "pkg:cargo/mac-notification-sys@0.6.16"
     },
@@ -34610,7 +34837,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/wasi@0.11.1+wasi-snapshot-preview1",
         "pkg:cargo/windows-sys@0.61.2"
@@ -34631,7 +34858,7 @@
         "pkg:cargo/dpi@0.1.2",
         "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/keyboard-types@0.8.3",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
@@ -34679,9 +34906,9 @@
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/cfg_aliases@0.2.2",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
-      "ref": "pkg:cargo/nix@0.32.0"
+      "ref": "pkg:cargo/nix@0.31.4"
     },
     {
       "dependsOn": [
@@ -34700,17 +34927,17 @@
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/inotify@0.11.5",
         "pkg:cargo/kqueue@1.2.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/mio@1.2.6",
         "pkg:cargo/notify-types@2.3.1",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-core-services@0.3.2",
         "pkg:cargo/walkdir@2.5.1",
-        "pkg:cargo/windows-sys@0.61.2",
+        "pkg:cargo/windows-sys@0.101.0",
         "pkg:cargo/xxhash-rust@0.8.21"
       ],
-      "ref": "pkg:cargo/notify@9.0.0"
+      "ref": "pkg:cargo/notify@9.0.1"
     },
     {
       "dependsOn": [
@@ -34719,7 +34946,7 @@
         "pkg:cargo/mac-notification-sys@0.6.16",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/tauri-winrt-notification@0.8.1",
-        "pkg:cargo/zbus@6.6.0"
+        "pkg:cargo/zbus@6.9.0"
       ],
       "ref": "pkg:cargo/notify-rust@4.19.0"
     },
@@ -34731,7 +34958,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/nu-ansi-term@0.50.3"
     },
@@ -34826,7 +35053,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-cloud-kit@0.3.2",
         "pkg:cargo/objc2-core-data@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
@@ -34844,7 +35071,7 @@
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-core-audio-types@0.3.2",
         "pkg:cargo/objc2-core-audio@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
@@ -34899,7 +35126,7 @@
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/dispatch2@0.3.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2@0.6.5"
       ],
       "ref": "pkg:cargo/objc2-core-foundation@0.3.2"
@@ -34908,7 +35135,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/dispatch2@0.3.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-io-surface@0.3.2",
         "pkg:cargo/objc2@0.6.5"
@@ -34931,7 +35158,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-core-foundation@0.3.2"
       ],
       "ref": "pkg:cargo/objc2-core-services@0.3.2"
@@ -34969,7 +35196,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5"
       ],
@@ -35055,6 +35282,13 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2@0.6.5"
+      ],
+      "ref": "pkg:cargo/objc2-vision@0.3.2"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/objc2-app-kit@0.3.2",
@@ -35078,7 +35312,7 @@
       "dependsOn": [
         "pkg:cargo/dunce@1.0.5",
         "pkg:cargo/is-wsl@0.4.0",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/open@5.4.5"
     },
@@ -35132,8 +35366,8 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/libc@0.2.192",
+        "pkg:cargo/windows-sys@0.101.0"
       ],
       "ref": "pkg:cargo/os_pipe@1.2.4"
     },
@@ -35160,7 +35394,7 @@
       "dependsOn": [
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@9.0.1"
       ],
       "ref": "pkg:cargo/pango-sys@0.22.11"
@@ -35171,20 +35405,19 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/lock_api@0.4.14",
-        "pkg:cargo/parking_lot_core@0.9.12"
+        "pkg:cargo/lock_api@0.5.0",
+        "pkg:cargo/parking_lot_core@0.10.0"
       ],
-      "ref": "pkg:cargo/parking_lot@0.12.5"
+      "ref": "pkg:cargo/parking_lot@0.13.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/cfg-if@1.0.5",
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/redox_syscall@0.5.18",
+        "pkg:cargo/libc@0.2.192",
+        "pkg:cargo/redox_syscall@0.9.5",
         "pkg:cargo/smallvec@1.16.6",
         "pkg:cargo/windows-link@0.2.1"
       ],
-      "ref": "pkg:cargo/parking_lot_core@0.9.12"
+      "ref": "pkg:cargo/parking_lot_core@0.10.0"
     },
     {
       "dependsOn": [
@@ -35275,7 +35508,7 @@
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/time@0.3.55"
       ],
-      "ref": "pkg:cargo/plist@1.10.5"
+      "ref": "pkg:cargo/plist@1.11.0"
     },
     {
       "dependsOn": [
@@ -35293,7 +35526,7 @@
         "pkg:cargo/concurrent-queue@2.5.0",
         "pkg:cargo/hermit-abi@0.5.3",
         "pkg:cargo/pin-project-lite@0.2.19",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/windows-sys@0.101.0"
       ],
       "ref": "pkg:cargo/polling@3.12.0"
@@ -35359,8 +35592,8 @@
         "pkg:cargo/rustls@0.23.49",
         "pkg:cargo/socket2@0.6.7",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/tokio@1.54.2",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tokio@1.55.0",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/web-time@1.1.0"
       ],
       "ref": "pkg:cargo/quinn@0.11.12"
@@ -35380,7 +35613,7 @@
         "pkg:cargo/slab@0.4.12",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/tinyvec@1.13.3",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/web-time@1.1.0"
       ],
       "ref": "pkg:cargo/quinn-proto@0.11.19"
@@ -35388,11 +35621,11 @@
     {
       "dependsOn": [
         "pkg:cargo/cfg_aliases@0.2.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/socket2@0.6.7",
-        "pkg:cargo/tracing@0.1.44",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/tracing@0.1.45",
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/quinn-udp@0.5.16"
     },
@@ -35432,7 +35665,7 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2"
       ],
-      "ref": "pkg:cargo/redox_syscall@0.5.18"
+      "ref": "pkg:cargo/redox_syscall@0.9.5"
     },
     {
       "dependsOn": [
@@ -35496,7 +35729,7 @@
         "pkg:cargo/sync_wrapper@1.0.3",
         "pkg:cargo/tokio-rustls@0.26.6",
         "pkg:cargo/tokio-util@0.7.20",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower-http@0.6.11",
         "pkg:cargo/tower-service@0.3.3",
         "pkg:cargo/tower@0.5.3",
@@ -35516,7 +35749,7 @@
         "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/gtk-sys@0.19.0",
         "pkg:cargo/js-sys@0.3.107",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
@@ -35537,7 +35770,7 @@
         "pkg:cargo/cc@1.14.0",
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/getrandom@0.2.17",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/untrusted@0.9.0",
         "pkg:cargo/windows-sys@0.52.0"
       ],
@@ -35568,11 +35801,11 @@
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/errno@0.3.15",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/linux-raw-sys@0.12.1",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.101.0"
       ],
-      "ref": "pkg:cargo/rustix@1.1.6"
+      "ref": "pkg:cargo/rustix@1.1.7"
     },
     {
       "dependsOn": [
@@ -35615,7 +35848,7 @@
         "pkg:cargo/security-framework-sys@2.17.0",
         "pkg:cargo/security-framework@3.7.0",
         "pkg:cargo/webpki-root-certs@1.0.12",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/rustls-platform-verifier@0.7.1"
     },
@@ -35658,7 +35891,7 @@
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/uuid@1.29.3"
+        "pkg:cargo/uuid@1.30.0"
       ],
       "ref": "pkg:cargo/schemars@0.8.22"
     },
@@ -35690,19 +35923,19 @@
         "pkg:cargo/hkdf@0.13.0",
         "pkg:cargo/hybrid-array@0.4.16",
         "pkg:cargo/num@0.4.3",
-        "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/sha2@0.11.3",
-        "pkg:cargo/zbus@5.19.0"
+        "pkg:cargo/zbus@6.9.0",
+        "pkg:cargo/zruntime@0.2.5"
       ],
-      "ref": "pkg:cargo/secret-service@5.2.0"
+      "ref": "pkg:cargo/secret-service@6.0.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/core-foundation-sys@0.8.7",
         "pkg:cargo/core-foundation@0.10.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/security-framework-sys@2.17.0"
       ],
       "ref": "pkg:cargo/security-framework@3.7.0"
@@ -35710,7 +35943,7 @@
     {
       "dependsOn": [
         "pkg:cargo/core-foundation-sys@0.8.7",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/security-framework-sys@2.17.0"
     },
@@ -35881,7 +36114,7 @@
     {
       "dependsOn": [
         "pkg:cargo/errno@0.3.15",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/signal-hook-registry@1.4.9"
     },
@@ -35922,7 +36155,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/socket2@0.6.7"
@@ -35932,7 +36165,7 @@
         "pkg:cargo/futures-channel@0.3.34",
         "pkg:cargo/gio@0.22.11",
         "pkg:cargo/glib@0.22.11",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/soup3-sys@0.9.0"
       ],
       "ref": "pkg:cargo/soup3@0.9.0"
@@ -35942,7 +36175,7 @@
         "pkg:cargo/gio-sys@0.22.11",
         "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/gobject-sys@0.22.9",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/system-deps@7.0.8"
       ],
       "ref": "pkg:cargo/soup3-sys@0.9.0"
@@ -35958,7 +36191,7 @@
     {
       "dependsOn": [
         "pkg:cargo/aes-gcm@0.11.1",
-        "pkg:cargo/ammonia@4.2.6",
+        "pkg:cargo/ammonia@4.2.7",
         "pkg:cargo/apple-native-keyring-store@1.0.3",
         "pkg:cargo/axum@0.8.9",
         "pkg:cargo/base64@0.23.1",
@@ -35980,21 +36213,23 @@
         "pkg:cargo/image@0.25.10",
         "pkg:cargo/keyring-core@1.1.0",
         "pkg:cargo/minisign-verify@0.3.2",
-        "pkg:cargo/notify@9.0.0",
+        "pkg:cargo/notify@9.0.1",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-graphics@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/opener@0.9.0",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/parking_lot@0.13.0",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/regex@1.13.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/ring@0.17.14",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/rustls@0.23.49",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
         "pkg:cargo/sha2@0.11.3",
+        "pkg:cargo/stella-desktop-image-text@0.0.1",
         "pkg:cargo/stella-desktop-macos-signing@0.0.1",
         "pkg:cargo/stella-desktop-macos@0.0.1",
         "pkg:cargo/stella-desktop-pkcs11@0.0.1",
@@ -36002,7 +36237,7 @@
         "pkg:cargo/stella-desktop-signing-core@0.0.1",
         "pkg:cargo/stella-desktop-windows-signing@0.0.1",
         "pkg:cargo/sys-locale@0.3.2",
-        "pkg:cargo/tar@0.4.46",
+        "pkg:cargo/tar@0.4.47",
         "pkg:cargo/tauri-build@2.8.1",
         "pkg:cargo/tauri-plugin-autostart@2.7.0",
         "pkg:cargo/tauri-plugin-clipboard-manager@2.5.0",
@@ -36015,39 +36250,50 @@
         "pkg:cargo/tauri-plugin-updater@2.14.1",
         "pkg:cargo/tauri@2.13.1",
         "pkg:cargo/tokio-tungstenite@0.30.0",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower@0.5.3",
-        "pkg:cargo/tracing-subscriber@0.3.23",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tracing-subscriber@0.3.24",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/transcribe-cpp@0.6.0",
         "pkg:cargo/ts-rs@12.0.1",
-        "pkg:cargo/uuid@1.29.3",
+        "pkg:cargo/uuid@1.30.0",
         "pkg:cargo/windows-icons@0.4.0",
         "pkg:cargo/windows-native-keyring-store@1.1.0",
         "pkg:cargo/windows-registry@0.101.0",
         "pkg:cargo/winsafe@0.0.29",
-        "pkg:cargo/zbus-secret-service-keyring-store@1.0.1",
+        "pkg:cargo/zbus-secret-service-keyring-store@2.0.0",
         "pkg:cargo/zeroize@1.9.2",
-        "pkg:cargo/zip@9.9.0"
+        "pkg:cargo/zip@9.10.1"
       ],
       "ref": "pkg:cargo/stella-desktop@0.0.1"
     },
     {
       "dependsOn": [
+        "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2-vision@0.3.2",
+        "pkg:cargo/objc2@0.6.5",
+        "pkg:cargo/windows-future@0.101.0",
+        "pkg:cargo/windows@0.101.0"
+      ],
+      "ref": "pkg:cargo/stella-desktop-image-text@0.0.1"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/core-foundation@0.10.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-avf-audio@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-core-graphics@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2-service-management@0.3.2",
+        "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
         "pkg:cargo/objc2-user-notifications@0.3.2",
         "pkg:cargo/objc2-web-kit@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/tauri@2.13.1",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-future@0.101.0",
         "pkg:cargo/windows-sys@0.101.0",
@@ -36061,7 +36307,7 @@
         "pkg:cargo/security-framework-sys@2.17.0",
         "pkg:cargo/security-framework@3.7.0",
         "pkg:cargo/stella-desktop-signing-core@0.0.1",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tracing@0.1.45"
       ],
       "ref": "pkg:cargo/stella-desktop-macos-signing@0.0.1"
     },
@@ -36319,7 +36565,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/sys-locale@0.3.2"
     },
@@ -36334,7 +36580,7 @@
     {
       "dependsOn": [
         "pkg:cargo/core-foundation-sys@0.8.7",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/system-configuration-sys@0.6.0"
     },
@@ -36364,7 +36610,7 @@
         "pkg:cargo/gdkx11-sys@0.19.0",
         "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/jni@0.21.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/ndk-context@0.1.1",
         "pkg:cargo/ndk-sys@0.6.0+11769913",
@@ -36397,10 +36643,10 @@
     {
       "dependsOn": [
         "pkg:cargo/filetime@0.2.30",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/xattr@1.7.0"
       ],
-      "ref": "pkg:cargo/tar@0.4.46"
+      "ref": "pkg:cargo/tar@0.4.47"
     },
     {
       "dependsOn": [],
@@ -36421,7 +36667,7 @@
         "pkg:cargo/heck@0.5.0",
         "pkg:cargo/http@1.6.0",
         "pkg:cargo/jni@0.21.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/mime@0.3.18",
         "pkg:cargo/muda@0.22.2",
@@ -36431,7 +36677,7 @@
         "pkg:cargo/objc2-web-kit@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/percent-encoding@2.3.2",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/raw-window-handle@0.6.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/serde@1.0.230",
@@ -36445,7 +36691,7 @@
         "pkg:cargo/tauri-runtime@2.13.1",
         "pkg:cargo/tauri-utils@2.11.1",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tray-icon@0.27.0",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/webkit2gtk@3.1.0",
@@ -36478,7 +36724,7 @@
         "pkg:cargo/brotli@9.1.5",
         "pkg:cargo/ico@0.6.0",
         "pkg:cargo/json-patch@5.0.0",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/png@0.18.1",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
@@ -36488,7 +36734,7 @@
         "pkg:cargo/syn@2.0.119",
         "pkg:cargo/tauri-utils@2.11.1",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/uuid@1.29.3",
+        "pkg:cargo/uuid@1.30.0",
         "pkg:cargo/walkdir@2.5.1"
       ],
       "ref": "pkg:cargo/tauri-codegen@2.8.1"
@@ -36508,7 +36754,7 @@
       "dependsOn": [
         "pkg:cargo/anyhow@1.0.105",
         "pkg:cargo/glob@0.3.4",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/schemars@0.8.22",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
@@ -36543,7 +36789,7 @@
     {
       "dependsOn": [
         "pkg:cargo/dunce@1.0.5",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/rust-ini@0.21.3",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
@@ -36551,7 +36797,7 @@
         "pkg:cargo/tauri-utils@2.11.1",
         "pkg:cargo/tauri@2.13.1",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-registry@0.6.1",
         "pkg:cargo/windows-result@0.4.1"
@@ -36649,8 +36895,8 @@
         "pkg:cargo/tauri-plugin-deep-link@2.6.3",
         "pkg:cargo/tauri@2.13.1",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/tokio@1.54.2",
-        "pkg:cargo/tracing@0.1.44",
+        "pkg:cargo/tokio@1.55.0",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/windows-sys@0.61.2",
         "pkg:cargo/zbus@5.19.0"
       ],
@@ -36664,7 +36910,7 @@
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/http@1.6.0",
         "pkg:cargo/infer@0.22.0",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/minisign-verify@0.3.2",
         "pkg:cargo/osakit@0.3.1",
@@ -36673,16 +36919,16 @@
         "pkg:cargo/semver@1.0.28",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
-        "pkg:cargo/tar@0.4.46",
+        "pkg:cargo/tar@0.4.47",
         "pkg:cargo/tauri-plugin@2.8.1",
         "pkg:cargo/tauri@2.13.1",
         "pkg:cargo/tempfile@3.27.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/time@0.3.55",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-sys@0.61.2",
-        "pkg:cargo/zip@9.9.0"
+        "pkg:cargo/zip@9.10.1"
       ],
       "ref": "pkg:cargo/tauri-plugin-updater@2.14.1"
     },
@@ -36744,7 +36990,7 @@
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/memchr@2.8.4",
         "pkg:cargo/phf@0.14.0",
-        "pkg:cargo/plist@1.10.5",
+        "pkg:cargo/plist@1.11.0",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/regex@1.13.2",
@@ -36759,7 +37005,7 @@
         "pkg:cargo/toml@1.2.3+spec-1.1.0",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/urlpattern@0.6.0",
-        "pkg:cargo/uuid@1.29.3",
+        "pkg:cargo/uuid@1.30.0",
         "pkg:cargo/walkdir@2.5.1"
       ],
       "ref": "pkg:cargo/tauri-utils@2.11.1"
@@ -36783,10 +37029,10 @@
     {
       "dependsOn": [
         "pkg:cargo/fastrand@2.5.0",
-        "pkg:cargo/getrandom@0.3.4",
+        "pkg:cargo/getrandom@0.4.4",
         "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/rustix@1.1.6",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/rustix@1.1.7",
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/tempfile@3.27.0"
     },
@@ -36880,16 +37126,16 @@
     {
       "dependsOn": [
         "pkg:cargo/bytes@1.12.2",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/mio@1.2.6",
-        "pkg:cargo/parking_lot@0.12.5",
+        "pkg:cargo/parking_lot@0.13.0",
         "pkg:cargo/pin-project-lite@0.2.19",
         "pkg:cargo/signal-hook-registry@1.4.9",
         "pkg:cargo/socket2@0.6.7",
         "pkg:cargo/tokio-macros@2.7.2",
-        "pkg:cargo/windows-sys@0.61.2"
+        "pkg:cargo/windows-link@0.101.0"
       ],
-      "ref": "pkg:cargo/tokio@1.54.2"
+      "ref": "pkg:cargo/tokio@1.55.0"
     },
     {
       "dependsOn": [
@@ -36902,7 +37148,7 @@
     {
       "dependsOn": [
         "pkg:cargo/rustls@0.23.49",
-        "pkg:cargo/tokio@1.54.2"
+        "pkg:cargo/tokio@1.55.0"
       ],
       "ref": "pkg:cargo/tokio-rustls@0.26.6"
     },
@@ -36910,7 +37156,7 @@
       "dependsOn": [
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/log@0.4.35",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tungstenite@0.30.0"
       ],
       "ref": "pkg:cargo/tokio-tungstenite@0.30.0"
@@ -36920,9 +37166,9 @@
         "pkg:cargo/bytes@1.12.2",
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/futures-sink@0.3.34",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pin-project-lite@0.2.19",
-        "pkg:cargo/tokio@1.54.2"
+        "pkg:cargo/tokio@1.55.0"
       ],
       "ref": "pkg:cargo/tokio-util@0.7.20"
     },
@@ -36969,10 +37215,10 @@
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/pin-project-lite@0.2.19",
         "pkg:cargo/sync_wrapper@1.0.3",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tower-layer@0.3.3",
         "pkg:cargo/tower-service@0.3.3",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tracing@0.1.45"
       ],
       "ref": "pkg:cargo/tower@0.5.3"
     },
@@ -37006,7 +37252,7 @@
         "pkg:cargo/tracing-attributes@0.1.32",
         "pkg:cargo/tracing-core@0.1.37"
       ],
-      "ref": "pkg:cargo/tracing@0.1.44"
+      "ref": "pkg:cargo/tracing@0.1.45"
     },
     {
       "dependsOn": [
@@ -37041,9 +37287,9 @@
         "pkg:cargo/thread_local@1.1.10",
         "pkg:cargo/tracing-core@0.1.37",
         "pkg:cargo/tracing-log@0.2.0",
-        "pkg:cargo/tracing@0.1.44"
+        "pkg:cargo/tracing@0.1.45"
       ],
-      "ref": "pkg:cargo/tracing-subscriber@0.3.23"
+      "ref": "pkg:cargo/tracing-subscriber@0.3.24"
     },
     {
       "dependsOn": [
@@ -37209,7 +37455,7 @@
         "pkg:cargo/serde_core@1.0.230",
         "pkg:cargo/wasm-bindgen@0.2.130"
       ],
-      "ref": "pkg:cargo/uuid@1.29.3"
+      "ref": "pkg:cargo/uuid@1.30.0"
     },
     {
       "dependsOn": [],
@@ -37225,7 +37471,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/vswhom-sys@0.1.3"
       ],
       "ref": "pkg:cargo/vswhom@0.1.0"
@@ -37233,7 +37479,7 @@
     {
       "dependsOn": [
         "pkg:cargo/cc@1.14.0",
-        "pkg:cargo/libc@0.2.191"
+        "pkg:cargo/libc@0.2.192"
       ],
       "ref": "pkg:cargo/vswhom-sys@0.1.3"
     },
@@ -37272,7 +37518,7 @@
     {
       "dependsOn": [
         "pkg:cargo/js-sys@0.3.107",
-        "pkg:cargo/tokio@1.54.2",
+        "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/wasm-bindgen@0.2.130"
       ],
       "ref": "pkg:cargo/wasm-bindgen-futures@0.4.80"
@@ -37314,7 +37560,7 @@
       "dependsOn": [
         "pkg:cargo/cc@1.14.0",
         "pkg:cargo/downcast-rs@1.2.1",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/smallvec@1.16.6",
         "pkg:cargo/wayland-sys@0.31.11"
       ],
@@ -37323,7 +37569,7 @@
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/wayland-backend@0.3.17",
         "pkg:cargo/wayland-scanner@0.31.11"
       ],
@@ -37399,7 +37645,7 @@
         "pkg:cargo/gtk-sys@0.19.0",
         "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/javascriptcore-rs@2.1.0",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/soup3@0.9.0",
         "pkg:cargo/webkit2gtk-sys@3.1.0"
@@ -37416,7 +37662,7 @@
         "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/gtk-sys@0.19.0",
         "pkg:cargo/javascriptcore-rs-sys@2.1.0",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pkg-config@0.3.34",
         "pkg:cargo/soup3-sys@0.9.0",
         "pkg:cargo/system-deps@9.0.1"
@@ -37471,7 +37717,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/winapi-util@0.1.11"
     },
@@ -37681,7 +37927,7 @@
     {
       "dependsOn": [
         "pkg:cargo/cfg-if@1.0.5",
-        "pkg:cargo/windows-sys@0.59.0"
+        "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/winreg@0.56.0"
     },
@@ -37695,10 +37941,10 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/os_pipe@1.2.4",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/tree_magic_mini@3.2.2",
         "pkg:cargo/wayland-backend@0.3.17",
@@ -37727,7 +37973,7 @@
         "pkg:cargo/http@1.6.0",
         "pkg:cargo/javascriptcore-rs@2.1.0",
         "pkg:cargo/jni@0.21.1",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/ndk@0.9.0",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
@@ -37754,14 +38000,14 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/pkg-config@0.3.34"
       ],
       "ref": "pkg:cargo/x11@2.21.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/pkg-config@0.3.34"
       ],
@@ -37770,7 +38016,7 @@
     {
       "dependsOn": [
         "pkg:cargo/gethostname@1.1.0",
-        "pkg:cargo/rustix@1.1.6",
+        "pkg:cargo/rustix@1.1.7",
         "pkg:cargo/x11rb-protocol@0.13.2"
       ],
       "ref": "pkg:cargo/x11rb@0.13.2"
@@ -37781,8 +38027,8 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/rustix@1.1.6"
+        "pkg:cargo/libc@0.2.192",
+        "pkg:cargo/rustix@1.1.7"
       ],
       "ref": "pkg:cargo/xattr@1.7.0"
     },
@@ -37818,30 +38064,29 @@
         "pkg:cargo/endi@1.1.1",
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/hex@0.4.3",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/ordered-stream@0.2.0",
-        "pkg:cargo/rustix@1.1.6",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_repr@0.1.21",
-        "pkg:cargo/socket2@0.6.7",
         "pkg:cargo/uds_windows@1.2.1",
-        "pkg:cargo/uuid@1.29.3",
-        "pkg:cargo/windows-sys@0.61.2",
+        "pkg:cargo/uuid@1.30.0",
+        "pkg:cargo/windows-sys@0.101.0",
         "pkg:cargo/winnow@1.0.5",
-        "pkg:cargo/zbus_macros@6.6.0",
+        "pkg:cargo/zbus_macros@6.9.0",
         "pkg:cargo/zbus_utils@6.2.0",
         "pkg:cargo/zcheapstr@1.4.0",
+        "pkg:cargo/zocket@0.2.1",
         "pkg:cargo/zruntime@0.2.5"
       ],
-      "ref": "pkg:cargo/zbus@6.6.0"
+      "ref": "pkg:cargo/zbus@6.9.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/keyring-core@1.1.0",
-        "pkg:cargo/secret-service@5.2.0",
-        "pkg:cargo/zbus@5.19.0"
+        "pkg:cargo/secret-service@6.0.0",
+        "pkg:cargo/zbus@6.9.0"
       ],
-      "ref": "pkg:cargo/zbus-secret-service-keyring-store@1.0.1"
+      "ref": "pkg:cargo/zbus-secret-service-keyring-store@2.0.0"
     },
     {
       "dependsOn": [
@@ -37850,7 +38095,7 @@
         "pkg:cargo/syn@3.0.10",
         "pkg:cargo/zbus_utils@6.2.0"
       ],
-      "ref": "pkg:cargo/zbus_macros@6.6.0"
+      "ref": "pkg:cargo/zbus_macros@6.9.0"
     },
     {
       "dependsOn": [
@@ -37951,14 +38196,14 @@
         "pkg:cargo/crc32fast@1.5.6",
         "pkg:cargo/getrandom@0.4.4",
         "pkg:cargo/indexmap@2.15.0",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/memchr@2.8.4",
-        "pkg:cargo/nix@0.32.0",
+        "pkg:cargo/nix@0.31.4",
         "pkg:cargo/typed-path@0.13.0",
-        "pkg:cargo/windows-sys@0.61.2",
+        "pkg:cargo/windows-sys@0.101.0",
         "pkg:cargo/zeroize@1.9.2"
       ],
-      "ref": "pkg:cargo/zip@9.9.0"
+      "ref": "pkg:cargo/zip@9.10.1"
     },
     {
       "dependsOn": [],
@@ -37970,7 +38215,7 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
         "pkg:cargo/windows-sys@0.61.2"
       ],
       "ref": "pkg:cargo/zocket@0.2.1"
@@ -37979,7 +38224,8 @@
       "dependsOn": [
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/futures-io@0.3.34",
-        "pkg:cargo/libc@0.2.191",
+        "pkg:cargo/libc@0.2.192",
+        "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/windows-sys@0.61.2",
         "pkg:cargo/zocket@0.2.1"
       ],
@@ -38146,6 +38392,22 @@
           ],
           "name": "stella-desktop-macos",
           "purl": "pkg:cargo/stella-desktop-macos@0.0.1",
+          "type": "library",
+          "version": "0.0.1"
+        },
+        {
+          "bom-ref": "pkg:cargo/stella-desktop-image-text@0.0.1",
+          "group": "",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0",
+                "url": "https://opensource.org/licenses/Apache-2.0"
+              }
+            }
+          ],
+          "name": "stella-desktop-image-text",
+          "purl": "pkg:cargo/stella-desktop-image-text@0.0.1",
           "type": "library",
           "version": "0.0.1"
         }

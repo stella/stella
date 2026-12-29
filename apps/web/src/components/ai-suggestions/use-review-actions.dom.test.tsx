@@ -157,6 +157,7 @@ const createServer = () => {
     throw new TypeError("Failed to fetch");
   };
   const places = new Map<string, Place>(PROPOSED.map(({ id }) => [id, "free"]));
+  const refusedBySave = new Set<string>();
   const refuse = (reason: string) => ({ updated: false, reason });
   const decide = (id: string, to: Place) => {
     places.set(id, to);
@@ -263,7 +264,12 @@ const createServer = () => {
       }
       noteDraftSaved(draft, list, new Set(refused));
       refuseInDraft(new Set(refused), draft);
+      for (const id of refused) {
+        refusedBySave.add(id);
+      }
     },
+    /** A save has told the page that a colleague decided it. */
+    isRefusedBySave: (id: string) => refusedBySave.has(id),
     held: () =>
       PROPOSED.filter(({ id }) => places.get(id) === "held").map(
         ({ id }) => id,
@@ -679,6 +685,7 @@ const mountReview = async () => {
       id: proposal.id,
       isInText: holds(proposal) && !staged.has(proposal.id),
       isDrafted: drafted.has(proposal.id),
+      isRefusedBySave: server.isRefusedBySave(proposal.id),
       status: rows().find((row) => row.id === proposal.id)?.status,
     }));
   };
@@ -880,6 +887,28 @@ test("a change whose text has to stay keeps only the members nobody else decided
   expect(review.held()).toEqual(DELETIONS.slice(1).map(({ id }) => id));
 });
 
+test("a member a colleague decided leaves the draft with the save, and the list once its change is answered", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false, proposed: DELETIONS });
+  await review.step({
+    do: "accept",
+    which: 0,
+    answer: "lost",
+    rest: "decided",
+  });
+  await review.step({ do: "save" });
+  expect(review.observe()).toMatchObject([
+    { isDrafted: true, status: "accepted" },
+    { isDrafted: false, isRefusedBySave: true },
+  ]);
+  await review.settle();
+  expect(review.observe().at(1)).toMatchObject({
+    isDrafted: false,
+    status: undefined,
+  });
+});
+
 for (const [name, steps] of [
   [
     "whose acceptance fails",
@@ -969,7 +998,7 @@ const draftAgreesWithText = async (history: {
     "unsent",
   );
   const review = await mountReview();
-  return fc.asyncProperty(
+  return fc.property(
     fc.record({
       mode: fc.constantFrom("direct", "tracked-changes"),
       isStaged: fc.boolean(),
@@ -1017,9 +1046,15 @@ const draftAgreesWithText = async (history: {
     ),
     async (options, steps) => {
       await review.start({ ...options, proposed: PROPOSED });
-      const check = () => {
-        for (const { status, isInText, isDrafted } of review.observe()) {
-          if (status === "rejected" || status === undefined) {
+      const check = (answers: "outstanding" | "settled" = "outstanding") => {
+        for (const row of review.observe()) {
+          const { status, isInText, isDrafted } = row;
+          if (
+            status === "rejected" ||
+            status === undefined ||
+            // Its row waits for the answers to the other members of its change.
+            (answers === "outstanding" && row.isRefusedBySave)
+          ) {
             // Decided here or by a colleague; any text is the person's own.
             expect(isDrafted).toBe(false);
             continue;
@@ -1035,7 +1070,7 @@ const draftAgreesWithText = async (history: {
       await review.step({ do: "save" });
       await review.settle();
       await review.step({ do: "save" });
-      check();
+      check("settled");
       const settled = review.observe();
       expect(settled.filter(({ status }) => status === "applying")).toEqual([]);
       expect(review.held()).toEqual(

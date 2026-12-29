@@ -34,6 +34,7 @@ import {
   buildTranscriptionRequest,
   normalizeTranscriptionResponse,
   transcribeAudio,
+  transcriptionRefusal,
   transcriptionResultSchema,
 } from "./provider";
 
@@ -388,8 +389,8 @@ describe("transcription response boundary", () => {
     });
   });
 
-  test("transcription timings remain ordered and bounded after millisecond conversion", () => {
-    assertProperty(
+  test("transcription timings remain ordered and bounded after millisecond conversion", async () => {
+    await assertProperty(
       "transcription timings remain ordered and bounded after millisecond conversion",
       fc.property(
         fc.tuple(
@@ -740,6 +741,29 @@ describe("transcription failure isolation", () => {
       }
     }
     expect(reads).toBe(0);
+  });
+
+  test("a refusal keeps only bounded provider fields, never provider text", async () => {
+    for (const code of [404, "model_not_found", TEXT]) {
+      const result = await transcribeAudio({
+        ...input(),
+        fetch: async () =>
+          Response.json(
+            { error: { code, message: TEXT }, audio: TERMS },
+            { status: 404 },
+          ),
+      });
+      if (result.isOk()) {
+        throw new Error("Expected a refusal");
+      }
+      expect(transcriptionRefusal(result.error)).toEqual({
+        status: 404,
+        code: code === TEXT ? null : String(code),
+        modelId: MODEL_ID,
+        endpoint: "eu.openrouter.ai",
+      });
+      expect(JSON.stringify(result.error)).not.toContain(TEXT);
+    }
   });
 
   test("provider failures return only fixed diagnostics", async () => {

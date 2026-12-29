@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -840,7 +840,7 @@ const declarationTokens = (text: string): string[] => {
 test("a printed declaration does not depend on the order of any union's members or any type literal's properties", async () => {
   await assertProperty(
     "a printed declaration does not depend on the order of any union's members or any type literal's properties",
-    fc.asyncProperty(drawnType, async (drawn) => {
+    fc.property(drawnType, async (drawn) => {
       const drawnText = declarationText(drawn, "drawn");
       const printed = await printCanonicalDeclaration("api.d.ts", drawnText);
       expect(
@@ -901,7 +901,7 @@ test("one module's types never reorder another module's inferred unions or expan
   const reference = await inferredUnionsReport(WARM_LITERALS);
   await assertProperty(
     "one module's types never reorder another module's inferred unions or expanded properties",
-    fc.asyncProperty(
+    fc.property(
       fc.shuffledSubarray(WARM_LITERALS, {
         minLength: WARM_LITERALS.length,
         maxLength: WARM_LITERALS.length,

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -151,7 +151,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stored state equals the comparison after any sequence of writes",
-          fc.asyncProperty(
+          fc.property(
             fc.array(fc.integer({ min: 0, max: WRITES.length - 1 }), {
               minLength: 1,
               maxLength: 8,
@@ -199,7 +199,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await assertProperty(
           "the replay selection is the same for derived and not yet derived rows",
-          fc.asyncProperty(
+          fc.property(
             fc.array(row, { minLength: 1, maxLength: 12 }),
             async (rows) => {
               await rolledBack(db, async (tx) => {

@@ -14,7 +14,7 @@ import { brandNullablePersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 export type InboundTransaction = Pick<
   Transaction,
-  "select" | "insert" | "execute" | "rollback"
+  "select" | "insert" | "update" | "delete" | "execute" | "rollback"
 >;
 
 type ResolveInboundSenderOptions = {

@@ -50,9 +50,29 @@ test("a failed save stands whole beside a file name that can be read", async ({
         name: "Lease agreement for the northern warehouse.docx",
       },
     );
-    browserErrors.expectCaptured(/Failed to load resource:.*503.*checkpoint/u);
+    // Pause before the refusal starts the automatic retry timer. The manual
+    // retry must be the first write after the copy destination comes back.
+    let copyOffline = true;
+    await page.clock.install({ time: new Date("2026-10-08T10:00:00Z") });
+    browserErrors.expectCaptured(/Failed to load resource:.*413.*checkpoint/u);
     await page.route(/\/checkpoint$/u, async (route) => {
-      await respond(route, apiError(503, { message: "Saving is unavailable" }));
+      if (copyOffline) {
+        await page.clock.pauseAt(new Date("2026-10-08T10:01:00Z"));
+      }
+      await respond(route, apiError(413, { message: "Checkpoint too large" }));
+    });
+    // A refused checkpoint can still leave the changes in a private copy.
+    // Keep both destinations unavailable while measuring the warning.
+    const copies = `/entities/${workspace.id}/entity/${entityId}/unsaved-copies/`;
+    browserErrors.expectCaptured(
+      new RegExp(`net::ERR_FAILED .*${copies}`, "u"),
+    );
+    await page.route(`**${copies}*`, async (route) => {
+      if (copyOffline && route.request().method() === "PUT") {
+        await route.abort();
+        return;
+      }
+      await route.fallback();
     });
     await page.setViewportSize({ height: 800, width: COMPUTER_WIDTHS[0] });
     await page.goto(
@@ -74,6 +94,7 @@ test("a failed save stands whole beside a file name that can be read", async ({
     });
     for (const width of COMPUTER_WIDTHS) {
       await page.setViewportSize({ height: 800, width });
+      await expect(failed).toBeVisible();
       await expect
         .poll(async () => (await measureRow(page)).cutFromStatus, {
           message: `the status is cut at ${width} px`,
@@ -84,6 +105,24 @@ test("a failed save stands whole beside a file name that can be read", async ({
         `the name at ${width} px`,
       ).toBeGreaterThanOrEqual(READABLE_NAME_PX);
     }
+
+    // Only the copy can now reach the server. The document still refuses writes.
+    copyOffline = false;
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    const kept = page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("button", { name: "Kept as a copy" });
+    await expect(kept).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await page.clock.resume();
+    await kept.click();
+    await expect(
+      page.getByRole("button", { name: "Download copy", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Leave, keep my copy" }),
+    ).toBeVisible();
   } finally {
     await deleteTestWorkspace(request, workspace.id);
   }

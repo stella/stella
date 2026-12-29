@@ -320,6 +320,22 @@ beforeAll(async () => {
     sessionTokenHash: "c".repeat(64),
     tokenExpiresAt: new Date(Date.now() + 60_000),
   });
+  const keptDraftFileId = createSafeId<"userFile">();
+  await testDb.insert(desktopEditSessions).values({
+    id: createSafeId<"desktopEditSession">(),
+    workspaceId: targetWorkspaceId,
+    entityId: null,
+    propertyId: targetDocument.propertyId,
+    baseVersionId: null,
+    createdBy: actorUserId,
+    fileType: "docx",
+    fileName: "deleted.docx",
+    checkpointFileId: keptDraftFileId,
+    sessionTokenHash: "d".repeat(64),
+    tokenExpiresAt: new Date("2026-12-01T09:00:00.000Z"),
+    status: "revoked",
+    closeReason: "document_deleted",
+  });
   const yjsSnapshotFileId = createSafeId<"userFile">();
   const docxCheckpointFileId = createSafeId<"userFile">();
   await testDb.insert(folioCollabRooms).values({
@@ -485,6 +501,12 @@ beforeAll(async () => {
       }),
       createFileKey({
         fileId: checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId,
+        workspaceId: targetWorkspaceId,
+      }),
+      createFileKey({
+        fileId: keptDraftFileId,
         mimeType: DOCX_MIME_TYPE,
         organizationId,
         workspaceId: targetWorkspaceId,

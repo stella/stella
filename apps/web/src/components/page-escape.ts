@@ -17,3 +17,10 @@ export const isPageEscape = (
   { key }: Pick<KeyboardEvent, "key">,
   root: Element | null = null,
 ): boolean => key === "Escape" && !isUnderDialog(root);
+
+const OPEN_POPUP =
+  ":is([data-slot=popover-popup],[data-slot=menu-popup],[data-slot=select-popup],[data-slot=combobox-popup])[data-open]";
+
+/** Whether a menu, picker or popover is open, which Escape closes first. */
+export const isPopupOpen = (): boolean =>
+  document.querySelector(OPEN_POPUP) !== null;

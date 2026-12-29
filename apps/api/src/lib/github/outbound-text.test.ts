@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FEEDBACK_LIMITS } from "@stll/api-contract/feedback";
 import { assertProperty } from "@stll/property-testing";
@@ -67,8 +67,8 @@ const hostileText = fc
   .map((pieces) => pieces.join(""));
 
 describe("toGithubUserText", () => {
-  test("hostile text stays inside one code block, verbatim", () => {
-    assertProperty(
+  test("hostile text stays inside one code block, verbatim", async () => {
+    await assertProperty(
       "hostile text stays inside one code block, verbatim",
       fc.property(hostileText, (text) => {
         const block = readFencedBlock(toGithubUserText(text).markdown);
@@ -87,8 +87,8 @@ describe("toGithubUserText", () => {
 });
 
 describe("toGithubUserInline", () => {
-  test("hostile text is one code span on one line, verbatim", () => {
-    assertProperty(
+  test("hostile text is one code span on one line, verbatim", async () => {
+    await assertProperty(
       "hostile text is one code span on one line, verbatim",
       fc.property(hostileText, (text) => {
         const markdown = toGithubUserInline(text).markdown;
@@ -148,8 +148,8 @@ const expectSafeTitle = (text: string): void => {
 };
 
 describe("toGithubUserTitle", () => {
-  test("no live mention, reference or entity survives, and the visible text does", () => {
-    assertProperty(
+  test("no live mention, reference or entity survives, and the visible text does", async () => {
+    await assertProperty(
       "no live mention, reference or entity survives, and the visible text does",
       fc.property(hostileText, (text) => {
         const title = toGithubUserTitle(text).text;
@@ -162,8 +162,8 @@ describe("toGithubUserTitle", () => {
     );
   });
 
-  test("any title up to the intake limit fits GitHub's limit once neutralized", () => {
-    assertProperty(
+  test("any title up to the intake limit fits GitHub's limit once neutralized", async () => {
+    await assertProperty(
       "any title up to the intake limit fits GitHub's limit once neutralized",
       fc.property(
         fc
@@ -176,8 +176,8 @@ describe("toGithubUserTitle", () => {
     );
   });
 
-  test("any title of any length fits GitHub's limit once neutralized", () => {
-    assertProperty(
+  test("any title of any length fits GitHub's limit once neutralized", async () => {
+    await assertProperty(
       "any title of any length fits GitHub's limit once neutralized",
       fc.property(
         fc.oneof(

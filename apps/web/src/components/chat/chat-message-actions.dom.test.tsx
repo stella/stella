@@ -62,6 +62,7 @@ const ANSWER = "The lease ends on 31 March.";
 const answerMessage = {
   id: "00000000-0000-4000-8000-000000000001",
   role: "assistant",
+  metadata: { turnTiming: { status: "finished", durationMs: 14_000 } },
   parts: [{ type: "text", content: ANSWER }],
 } satisfies ChatUIMessage;
 
@@ -147,6 +148,9 @@ test("right-clicking the answer opens what its … button opens, item by item", 
       0,
     );
   });
+  expect(document.querySelector("[data-chat-turn-duration]")?.textContent).toBe(
+    "Processing time: 14s",
+  );
   const fromRightClick = popupItems("entity-actions-context-popup");
 
   await act(async () => {
@@ -168,6 +172,9 @@ test("right-clicking the answer opens what its … button opens, item by item", 
   await waitFor(() => {
     expect(popupItems("entity-actions-button-popup").length).toBeGreaterThan(0);
   });
+  expect(document.querySelector("[data-chat-turn-duration]")?.textContent).toBe(
+    "Processing time: 14s",
+  );
   const fromButton = popupItems("entity-actions-button-popup");
 
   expect(fromButton).toEqual([

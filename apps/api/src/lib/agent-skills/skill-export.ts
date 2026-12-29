@@ -148,12 +148,14 @@ export const loadSkillPackageSource = async (
     skillId,
     selection,
     state = "published",
+    publicationOnly = false,
     userId,
   }: {
     organizationId: SafeId<"organization">;
     skillId: SafeId<"agentSkill">;
     selection?: SkillFileSelection;
     state?: SkillState;
+    publicationOnly?: boolean;
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
@@ -167,7 +169,7 @@ export const loadSkillPackageSource = async (
       : undefined;
   const copy = await readSkillCopy(
     tx,
-    { organizationId, skillId, state },
+    { organizationId, skillId, state, publicationOnly },
     async ({ skill }) => {
       const readable = requireReadableSkill(skill, userId);
       if (Result.isError(readable)) {

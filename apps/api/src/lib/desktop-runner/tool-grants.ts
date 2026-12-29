@@ -1,14 +1,4 @@
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
@@ -33,7 +23,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
 import { askedArgumentsHash } from "@/api/lib/desktop-runner/asked-calls";
-import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
+import { goingChatRun } from "@/api/lib/desktop-runner/run-standing";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
@@ -153,36 +143,6 @@ const stellaWritesOf = (run: {
       ]
     : CHAT_LOCAL_RUN_STELLA_WRITES.asks;
 };
-
-/**
- * The member's chat run that is going and was not told to stop: a run told to
- * stop stays open until its computer reports the end.
- */
-export const goingChatRun = (
-  db: Pick<DesktopRunnerDb, "select">,
-  { owner, runId }: { owner: RunOwner; runId: string },
-) =>
-  and(
-    eq(runs.runId, runId),
-    eq(runs.userId, owner.userId),
-    eq(runs.organizationId, owner.organizationId),
-    isNotNull(runs.chatThreadId),
-    inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-    notExists(
-      db
-        .select({ id: commands.id })
-        .from(commands)
-        .where(
-          and(
-            eq(commands.runId, runs.runId),
-            inArray(commands.kind, [
-              DESKTOP_RUNNER_SERVER_MESSAGE.runInterrupt,
-              DESKTOP_RUNNER_SERVER_MESSAGE.runCancel,
-            ]),
-          ),
-        ),
-    ),
-  );
 
 export const admitRunCall = async (
   db: Pick<DesktopRunnerDb, "select" | "transaction">,

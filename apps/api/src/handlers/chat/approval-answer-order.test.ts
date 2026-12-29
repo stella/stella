@@ -642,4 +642,66 @@ describe("persisted approvals from before native interrupt descriptors", () => {
       }
     });
   }
+
+  test("a later stored approval is sent after an earlier one already continued the thread", async () => {
+    const pendingMessage = (id: string): ChatMessage => ({
+      ...assistant([approvalCall(id, undefined)]),
+      id: STORED_ASSISTANT_ID,
+    });
+    const answered: string[][] = [];
+    const client = new ChatClient({
+      threadId: "legacy-thread",
+      initialMessages: [
+        user("legacy-user", "Delete both drafts"),
+        pendingMessage("first"),
+      ],
+      connection: {
+        async *connect(messages, _data, _signal, run) {
+          const history = messages.map(
+            (message) =>
+              toChatMessage(
+                normalizeToUIMessage(message, () =>
+                  panic("Every message already has an ID"),
+                ),
+              ) ?? panic("A posted message must retain its parts"),
+          );
+          answered.push(
+            history
+              .flatMap(({ parts }) => parts)
+              .flatMap((part) =>
+                part.type === "tool-call" && part.state === "approval-responded"
+                  ? [part.id]
+                  : [],
+              ),
+          );
+          const { chunks } = await runAndStore({
+            history,
+            resumedMessageId: STORED_ASSISTANT_ID,
+            turns: [answer("Finished.")],
+            correlation: run,
+          });
+          yield* chunks;
+        },
+      },
+    });
+    client.attach();
+    try {
+      await client.addLegacyToolApprovalResponse({
+        id: "approval_first",
+        approved: true,
+      });
+      // A thread read replaces the messages with another stored approval.
+      client.setMessagesManually([
+        user("legacy-user-2", "Delete the other draft"),
+        pendingMessage("second"),
+      ]);
+      await client.addLegacyToolApprovalResponse({
+        id: "approval_second",
+        approved: true,
+      });
+      expect(answered).toEqual([["first"], ["second"]]);
+    } finally {
+      client.detach();
+    }
+  });
 });

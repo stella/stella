@@ -74,6 +74,7 @@ import {
   WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope.ts";
 import { sourceLineNumber } from "./source-line-number.ts";
+import { isBunSetup, repositoryActionPath } from "./workflow-actions";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -103,7 +104,6 @@ const ACTION_PATH_PREFIX =
   /\$\{\{\s*github\.action_path\s*\}\}\/|\$GITHUB_ACTION_PATH\/|\$\{GITHUB_ACTION_PATH\}\//gu;
 // Regular-expression syntax characters; `-` is literal outside a class.
 const REGEX_SPECIAL = /[$()*+.?[\\\]^{|}/]/gu;
-const LOCAL_ACTION = /^[$.]\//u;
 // Commands that run package.json scripts or a Makefile's recipes.
 const SCRIPT_RUNNERS = new Set(["make", "npm", "npx", "pnpm", "yarn"]);
 // Bun's own commands, which run no package script.
@@ -457,7 +457,6 @@ const isDirectory = (root: string, target: string) => {
 };
 
 const BY_PATH_FIX = `call the file by path and add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}`;
-const SETUP_BUN = "oven-sh/setup-bun@";
 // setup-bun's `bun-version-file` reads Bun's version from these package.json
 // fields (src/utils.ts of the pinned release).
 const SETUP_BUN_MANIFEST_FIELDS = ["packageManager", "engines.bun"];
@@ -620,8 +619,7 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
   const inputs = step["with"];
   if (JSON.stringify(inputs ?? {}).includes("package.json")) {
     const setupBun =
-      typeof uses === "string" &&
-      uses.startsWith(SETUP_BUN) &&
+      isBunSetup(uses) &&
       isRecord(inputs) &&
       inputs["bun-version-file"] === "package.json";
     if (setupBun) {
@@ -635,10 +633,10 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
       );
     }
   }
-  if (typeof uses === "string" && LOCAL_ACTION.test(uses)) {
+  if (typeof uses === "string" && uses.startsWith("./")) {
     for (const target of actionFiles(
       scan.root,
-      path.posix.normalize(uses.slice(2)),
+      path.posix.normalize(repositoryActionPath(uses).slice(2)),
     )) {
       scan.pending.push({ target, from });
     }

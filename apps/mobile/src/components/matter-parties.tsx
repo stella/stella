@@ -12,8 +12,8 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { ContactPicker } from "@/components/contact-picker";
-import { useDetailTextAlign } from "@/components/detail-field-row";
 import { useMatterWrite } from "@/components/use-matter-write";
+import { useTextStart } from "@/components/use-text-start";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -81,7 +81,7 @@ const LoadedParties = ({
 }) => {
   const t = useTranslations("matterInfo");
   const ui = useUiColors();
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const { end } = useSession();
   const { failure, failureRow, saving, write } = useMatterWrite(source);
   const [adding, setAdding] = useState(false);

@@ -296,7 +296,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             }),
           );
 
-          expect(failure).toBeInstanceOf(Error);
+          expect(failure).toMatchObject({ message: "Connection closed" });
           const written = store.requests.flatMap(({ key, method }) =>
             method === "PUT" ? [`${envBase.S3_BUCKET}/${key}`] : [],
           );

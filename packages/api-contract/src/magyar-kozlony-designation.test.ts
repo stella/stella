@@ -179,7 +179,7 @@ describe("Hungarian act citations", () => {
   const ISSUERS = ["Korm.", "IM", "BM", "NGM", "EMMI", "MNB", "AB", "OGY"];
   const FORMS = ["rendelet", "határozat"];
 
-  test("any spelling of a printed designation names the Work it prints", () => {
+  test("any spelling of a printed designation names the Work it prints", async () => {
     const law = fc.record({
       kind: fc.constant("law" as const),
       year: fc.integer({ min: 1990, max: 2030 }),
@@ -194,7 +194,7 @@ describe("Hungarian act citations", () => {
       issuer: fc.constantFrom(...ISSUERS),
       form: fc.constantFrom(...FORMS),
     });
-    assertProperty(
+    await assertProperty(
       "any spelling of a printed designation names the Work it prints",
       fc.property(
         fc.oneof(law, numbered),
@@ -265,8 +265,8 @@ describe("Magyar Közlöny Work patterns", () => {
     }),
   );
 
-  test("an act's number, year and series match its Work and no neighbour's", () => {
-    assertProperty(
+  test("an act's number, year and series match its Work and no neighbour's", async () => {
+    await assertProperty(
       "an act's number, year and series match its Work and no neighbour's",
       fc.property(designation, fc.integer({ min: 1, max: 9 }), (act, shift) => {
         const eli = hungarianDesignationWorkEli(act) ?? "";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -108,8 +108,8 @@ const entity = fc
 
 test(
   "company and search share identity and preserve the documented name fallback",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "company and search share identity and preserve the documented name fallback",
       fc.property(entity, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -157,8 +157,8 @@ test(
 
 test(
   "localized address parsing keeps postal and country atoms and source city",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "localized address parsing keeps postal and country atoms and source city",
       fc.property(address, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -191,7 +191,7 @@ test(
   async () => {
     await assertProperty(
       "client responses validate generated missing, null and wrong nested field types",
-      fc.asyncProperty(entity, async (generated) => {
+      fc.property(entity, async (generated) => {
         const query = "1234567-1";
         const raw = {
           ...generated,

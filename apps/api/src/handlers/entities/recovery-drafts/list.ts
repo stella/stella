@@ -1,8 +1,6 @@
-import { Result } from "better-result";
-
 import {
-  canRecoverDrafts,
-  eligibleDrafts,
+  draftsPageQuery,
+  readDraftsPage,
 } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
   ACCOUNT_ACCESS,
@@ -10,49 +8,43 @@ import {
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   description:
-    "List up to 50 recent saved drafts available to administrators after matter access was removed.",
-  permissions: { workspace: ["read"], organizationSettings: ["update"] },
+    "List the kept drafts of a document, 50 at a time: text saved in an " +
+    "edit that somebody else ended. A member sees their own, an " +
+    "administrator all. Follow nextCursor to read the next page.",
+  permissions: { workspace: ["read"] },
   access: "read",
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({ entityId: resourceIdSchema("entity") }),
+  query: draftsPageQuery,
 } satisfies WorkspaceHandlerConfig;
 
 const listRecoveryDrafts = createSafeHandler(
   config,
-  async function* ({ memberRole, safeDb, workspaceId, params, user, session }) {
-    if (!canRecoverDrafts(memberRole)) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
-    const rows = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await eligibleDrafts(tx, {
-            workspaceId,
-            userId: user.id,
-            organizationId: session.activeOrganizationId,
-            entityId: params.entityId,
-          }),
-      ),
-    );
-    return Result.ok({
-      drafts: rows.map(
-        ({ id, fileName, checkpointedAt, sizeBytes, expiresAt }) => ({
-          id,
-          fileName,
-          checkpointedAt,
-          sizeBytes,
-          expiresAt,
-        }),
-      ),
+  async function* ({
+    memberRole,
+    params: { entityId },
+    query,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
+    return yield* readDraftsPage({
+      safeDb,
+      cursor: query.cursor,
+      scope: {
+        workspaceId,
+        entityId,
+        userId: user.id,
+        memberRole,
+        organizationId: session.activeOrganizationId,
+      },
     });
   },
 );

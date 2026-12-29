@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, asc, countDistinct, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
@@ -663,8 +663,13 @@ const suite = (
         model.held = false;
         return;
       case "member-send": {
-        // A turn that runs refuses it before admission (`turn-running`).
-        if (model.turn === "accepted" || model.turn === "running") {
+        // A turn that runs, or is handed over to go on, refuses it before
+        // admission (`turn-running`).
+        if (
+          model.turn === "accepted" ||
+          model.turn === "running" ||
+          model.turn === "handed-over"
+        ) {
           return;
         }
         // A member's new message never replaces a turn waiting on them and
@@ -808,7 +813,7 @@ const suite = (
       const owner = await seedOwner();
       await assertProperty(
         "chat-queue-exactly-once",
-        fc.asyncProperty(
+        fc.property(
           fc.array(operation, { minLength: 5, maxLength: 40 }),
           async (operations) => {
             const threadId = await seedThread(owner);

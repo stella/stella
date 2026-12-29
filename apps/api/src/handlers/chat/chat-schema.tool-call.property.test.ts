@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -123,8 +123,8 @@ const toolCallOutcome = ({
 
 test(
   "a strict provider's null-widened text is the call its folded input describes",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a strict provider's null-widened text is the call its folded input describes",
       fc.property(inputArbitrary, (input) => {
         const widenedText = stringifyDifferently(nullWidenedRecord(input));

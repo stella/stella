@@ -70,6 +70,7 @@ test.each([
     let persisted = 0;
     try {
       const result = await receiveAndDeleteSesInboundMail({
+        attempt: "retryable",
         event: {
           ...event,
           receipt: {
@@ -148,6 +149,7 @@ test("only a missing source object is acknowledged as already completed", async 
     let persisted = 0;
     const receive = async () =>
       await receiveAndDeleteSesInboundMail({
+        attempt: "retryable",
         event,
         bucket: "inbound-bucket",
         keyPrefix: "mail/",
@@ -362,6 +364,7 @@ test.each(["declared", "streamed"] as const)(
     try {
       let drops = 0;
       const result = await receiveSesInboundMail({
+        attempt: "retryable",
         event: {
           ...event,
           receipt: {

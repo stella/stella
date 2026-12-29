@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type ExpansionDictionaryIdentity,
@@ -278,8 +278,8 @@ test.each([
   expect(decodeCorpusSearchCursor(encodeCursor(0.5, payload))).toBeNull();
 });
 
-test("decode is total — never throws on arbitrary strings", () => {
-  assertProperty(
+test("decode is total — never throws on arbitrary strings", async () => {
+  await assertProperty(
     "decode is total — never throws on arbitrary strings",
     fc.property(fc.string(), (input) => {
       expect(() => decodeCorpusSearchCursor(input)).not.toThrow();
@@ -288,8 +288,8 @@ test("decode is total — never throws on arbitrary strings", () => {
   );
 });
 
-test("encode → decode round-trips every window, identity and order", () => {
-  assertProperty(
+test("encode → decode round-trips every window, identity and order", async () => {
+  await assertProperty(
     "encode → decode round-trips every window, identity and order",
     fc.property(
       fc.double({ noDefaultInfinity: true, noNaN: true }).filter(
@@ -402,8 +402,8 @@ test.each([
   ).toBeNull();
 });
 
-test("ranking modes survive cursor encoding with targets and excluded groups", () => {
-  assertProperty(
+test("ranking modes survive cursor encoding with targets and excluded groups", async () => {
+  await assertProperty(
     "ranking modes survive cursor encoding with targets and excluded groups",
     fc.property(
       fc.constantFrom("off", "bm25-ratio"),
@@ -449,8 +449,8 @@ const STRICT_PHASE = {
   generation: "legislation_v2",
 } as const satisfies CorpusSearchPhase;
 
-test("legislation phases round-trip independently of existing optional cursor segments", () => {
-  assertProperty(
+test("legislation phases round-trip independently of existing optional cursor segments", async () => {
+  await assertProperty(
     "legislation phases round-trip independently of existing optional cursor segments",
     fc.property(
       fc.boolean(),
@@ -752,8 +752,8 @@ test("the maximum phase and group payload fits the legislation-only cursor cap",
   expect(decodeCorpusSearchCursor(encoded)).toEqual(cursor);
 });
 
-test("phase generations use the corpus generation grammar", () => {
-  assertProperty(
+test("phase generations use the corpus generation grammar", async () => {
+  await assertProperty(
     "phase generations use the corpus generation grammar",
     fc.property(fc.string({ maxLength: 40 }), (generation) => {
       const phase = { type: "strict", fingerprint: HASH_A, generation };

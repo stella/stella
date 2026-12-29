@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   EMPTY_AST,
@@ -109,7 +109,7 @@ test(
     try {
       await assertProperty(
         "all compatible fallback observation orders preserve the original publication UUID",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...INITIAL_STATES),
           sequence,
           async (initial, steps) => {
@@ -353,7 +353,7 @@ test(
     try {
       await assertProperty(
         "generated fallback sequences preserve contradictory and different-document siblings",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...SIBLING_KINDS),
           fc.constantFrom(...SIBLING_STARTS),
           fc.array(fc.integer({ min: 0, max: 1 }), {

@@ -1,5 +1,6 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { partitionTestFiles } from "./test-file-shards";
@@ -130,12 +131,72 @@ type Child = {
   kill: (signal?: NodeJS.Signals) => void;
 };
 
+type CloneRecorder = (name: string) => Promise<void>;
+export type CloneTracking = {
+  open: () => Promise<CloneRecorder | undefined>;
+  close: () => Promise<void>;
+  timeoutMs?: number;
+};
+
+// Tracking is optional. Give up for the entire run on the first failure,
+// including a connection that silently stops answering.
+const beginTracking = async (
+  tracking: CloneTracking,
+  log: (message: string) => void,
+) => {
+  let stopped = false;
+  const bounded = async <T>(operation: () => Promise<T>) =>
+    await Result.tryPromise(async () =>
+      withTimeout(operation, {
+        label: "Shared Postgres clone tracking",
+        timeoutMs: tracking.timeoutMs ?? 2000,
+      }),
+    );
+  const close = async () => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    const closed = await bounded(tracking.close);
+    if (closed.isErr()) {
+      log("Shared clone tracking connection did not close cleanly.");
+    }
+  };
+  const disable = async () => {
+    log("Clone registration unavailable. Only normal runner cleanup applies.");
+    await close();
+  };
+  const opened = await bounded(tracking.open);
+  if (opened.isErr()) {
+    await disable();
+    return undefined;
+  }
+  const record = opened.value;
+  if (!record) {
+    await close();
+    return undefined;
+  }
+  return {
+    close,
+    onClone: async (name: string) => {
+      if (stopped) {
+        return;
+      }
+      const tracked = await bounded(async () => record(name));
+      if (tracked.isErr()) {
+        await disable();
+      }
+    },
+  };
+};
+
 type RunPostgresWorkersOptions = PlanPostgresWorkersOptions & {
   clusterExclusivePaths?: ReadonlySet<string>;
   databaseUrl: string;
   poolMaxPerWorker?: number;
   reserve?: number;
   admin: PostgresAdmin;
+  tracking?: CloneTracking;
   runWorker: (options: {
     files: readonly string[];
     databaseUrl: string;
@@ -249,6 +310,7 @@ export const runPostgresWorkers = async ({
   poolMaxPerWorker = POSTGRES_TEST_POOL_MAX_PER_WORKER,
   reserve = POSTGRES_TEST_CONNECTION_RESERVE,
   admin,
+  tracking,
   runWorker,
   registerSignal = (handler) => {
     const signals = ["SIGINT", "SIGTERM"] as const;
@@ -315,10 +377,12 @@ export const runPostgresWorkers = async ({
       child.kill(received);
     }
   });
+  const tracker = tracking ? await beginTracking(tracking, log) : undefined;
   const cloneTemplate = async (databaseName: string) => {
     await admin.query(
       `CREATE DATABASE ${quoteIdentifier(databaseName)} TEMPLATE ${quoteIdentifier(template)}`,
     );
+    await tracker?.onClone(databaseName);
   };
 
   try {
@@ -402,10 +466,14 @@ export const runPostgresWorkers = async ({
     return statuses.find((status) => status !== 0) ?? 0;
   } finally {
     unregister();
-    for (const databaseName of databaseNames.toReversed()) {
-      await dropClone(admin, databaseName);
+    try {
+      for (const databaseName of databaseNames.toReversed()) {
+        await dropClone(admin, databaseName);
+      }
+    } finally {
+      await tracker?.close();
+      await admin.close();
     }
-    await admin.close();
   }
 };
 

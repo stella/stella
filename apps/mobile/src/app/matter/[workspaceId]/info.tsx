@@ -27,10 +27,7 @@ import {
 import { Text } from "@stll/ui/text";
 
 import { ContactPicker } from "@/components/contact-picker";
-import {
-  DetailFieldRow,
-  useDetailTextAlign,
-} from "@/components/detail-field-row";
+import { DetailFieldRow } from "@/components/detail-field-row";
 import { DisclosureIcon } from "@/components/direction-icons";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
@@ -39,6 +36,7 @@ import { MatterTeam } from "@/components/matter-team";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { useMatterFields } from "@/components/use-matter-fields";
 import { useMatterWrite } from "@/components/use-matter-write";
+import { useTextStart } from "@/components/use-text-start";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -310,7 +308,7 @@ const MatterFields = ({
   const ui = useUiColors();
   const { width, fontScale } = useWindowDimensions();
   const stacked = width / fontScale < 340;
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const [editing, setEditing] = useState(false);
   const [showFormat, setShowFormat] = useState(false);
   const numberField = (

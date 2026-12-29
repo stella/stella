@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -54,6 +54,7 @@ import {
   trialCommand,
   trialKinds,
 } from "./flake-gate";
+import { RECORDED_TESTS } from "./flake-gate-failures";
 import {
   decodePlanFileList,
   decodePostgresTestSelection,
@@ -137,7 +138,11 @@ const write = (root: string, file: string, source: string) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(path.join(root, file), source);
 };
-const shuffledTrial = (seed: number) => ({ kind: "shuffled", seed }) as const;
+const shuffledTrial = (seed: number) =>
+  ({
+    kind: "shuffled",
+    seed,
+  }) as const;
 const targetFor = (root: string, file = "fixture.test.ts") =>
   ({
     file,
@@ -509,6 +514,33 @@ test("a failed Bun trial exposes its captured failure without changing its verdi
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toContain("visible trial reason");
     expect(diagnostics[0]).toContain('"expected"');
+  });
+});
+
+test("the report keeps a failed test's error when later tests print a lot", async () => {
+  await withFixture(async (root) => {
+    // More than the kept end of the output, whichever test runs last.
+    write(
+      root,
+      "fixture.test.ts",
+      `import {expect,test} from "bun:test";
+test("fails early", () => { expect("actual").toBe("expected"); });
+for (let index = 0; index < 20; index += 1) {
+  test("prints " + index, () => { console.error("noise ".repeat(12_000)); });
+}`,
+    );
+    const report = await executeGate({
+      targets: [targetFor(root)],
+      skipped: [],
+      run: async (options) => await runOnce({ ...options, timeoutMs: 10_000 }),
+    });
+    const [result] = report.results;
+    expect(Object.keys(result?.failureDetails ?? {})).toEqual(["fails early"]);
+    const detail = result?.failureDetails?.["fails early"];
+    expect(detail).toContain("expect(received).toBe(expected)");
+    expect(detail).toContain('Expected: "expected"');
+    expect(detail).toContain('Received: "actual"');
+    expect(detail).toContain("fixture.test.ts:2");
   });
 });
 
@@ -949,7 +981,7 @@ test("a 100 s file in a 300 s budget is repeated, and the report says why not mo
 test("files that keep their measured time run every repeat planned for them, in any order", async () => {
   await assertProperty(
     "files that keep their measured time run every repeat planned for them, in any order",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 120_000 }), {
         minLength: 1,
         maxLength: MAX_REPEATED_TEST_FILES,
@@ -1630,12 +1662,12 @@ test("the CLI reads a changed-file list larger than one environment variable fro
   });
 }, 30_000);
 
-test("above the limit the gate repeats new files, then the most changed ones, and names the rest", () => {
+test("above the limit the gate repeats new files, then the most changed ones, and names the rest", async () => {
   const change = fc.record({
     added: fc.boolean(),
     lines: fc.integer({ min: 0, max: 400 }),
   });
-  assertProperty(
+  await assertProperty(
     "above the limit the gate repeats new files, then the most changed ones, and names the rest",
     fc.property(
       fc.array(change, { maxLength: 3 * MAX_REPEATED_TEST_FILES }),
@@ -1884,7 +1916,7 @@ test("a failing trial that names tests without details still names them", async 
     }),
   });
   const markdown = renderReport(report);
-  expect(markdown).toContain("math > adds");
+  expect(markdown).toContain("math > adds: no error block printed");
   expect(markdown).not.toContain("named no test");
 });
 
@@ -2069,8 +2101,9 @@ test("the probe of the limits under load needs many files that keep theirs, and 
 });
 
 test("only the runner's own result makes a failure a time limit", async () => {
-  const slow =
-    'test("waits", async () => { await new Promise(() => {}); }, 50);';
+  const slowTest = (name: string) =>
+    `test("${name}", async () => { await new Promise(() => {}); }, 10);`;
+  const slow = slowTest("waits");
   await withFixture(async (root) => {
     const outcomeOf = async (...tests: readonly string[]) => {
       write(
@@ -2101,6 +2134,29 @@ test("only the runner's own result makes a failure a time limit", async () => {
       passed: false,
       onlyRanOutOfTime: false,
       failedTests: ["waits"],
+    });
+    const slowTests = (count: number) =>
+      Array.from({ length: count }, (_, index) => slowTest(`waits ${index}`));
+    // Results that were cut off are still counted.
+    expect(
+      await outcomeOf(
+        ...slowTests(2),
+        'import { afterAll } from "bun:test"; afterAll(() => { console.error("noise ".repeat(12_000)); });',
+      ),
+    ).toMatchObject({ passed: false, onlyRanOutOfTime: true });
+    // A printed result is a failure that the runner did not report.
+    expect(
+      await outcomeOf(
+        slow,
+        'test("prints", () => { console.error("(fail) printed [1.00ms]"); });',
+      ),
+    ).toMatchObject({ passed: false, onlyRanOutOfTime: false });
+    // Beyond what is recorded the list is incomplete.
+    expect(await outcomeOf(...slowTests(RECORDED_TESTS))).toMatchObject({
+      onlyRanOutOfTime: true,
+    });
+    expect(await outcomeOf(...slowTests(RECORDED_TESTS + 1))).toMatchObject({
+      onlyRanOutOfTime: false,
     });
   });
 });
@@ -2173,6 +2229,92 @@ test("a file a helper brought in fails only when the helper of the merge base le
     expect(reportExitCode(touched, true)).toBe(1);
   });
 });
+
+// More than the kept end of the output.
+const NOISE = 'console.error("noise ".repeat(12_000));';
+
+const failingTests = (count: number, body = "") =>
+  Array.from(
+    { length: count },
+    (_, index) => `test("old ${index}", () => { ${body} expect(1).toBe(2); });`,
+  ).join("\n");
+
+test.each([
+  {
+    name: "a new failure whose result was cut off counts",
+    // Each old failure cuts off the results before it.
+    tests: `${failingTests(10, NOISE)}\ntest("new", () => { expect(value).toBe("base"); });`,
+    base: "",
+    isExcused: false,
+  },
+  {
+    name: "an old failure whose result was cut off on the base does not count",
+    tests: failingTests(2),
+    base: `import { afterAll } from "bun:test"; afterAll(() => { ${NOISE} });`,
+    isExcused: true,
+  },
+  {
+    name: "as many old failures as are recorded do not count",
+    tests: failingTests(RECORDED_TESTS),
+    base: "",
+    isExcused: true,
+  },
+  {
+    name: "one old failure more than that counts, since the list is incomplete",
+    tests: failingTests(RECORDED_TESTS + 1),
+    base: "",
+    isExcused: false,
+  },
+  {
+    name: "a new failure after as many old ones as are recorded counts",
+    tests: `${failingTests(RECORDED_TESTS)}\ntest("new", () => { expect(value).toBe("base"); });`,
+    base: "",
+    isExcused: false,
+  },
+  {
+    name: "a result that a test printed on the base excuses no failure",
+    tests: `${failingTests(1)}\ntest("new", () => { expect(value).toBe("base"); });`,
+    base: 'console.error("(fail) new [1.00ms]");',
+    isExcused: false,
+  },
+  {
+    name: "a result that a test prints does not excuse its file",
+    tests: `${failingTests(1)}\ntest("prints", () => { console.error("(fail) printed [1.00ms]"); });`,
+    base: "",
+    isExcused: false,
+  },
+])(
+  "compared with the merge base, $name",
+  async ({ tests, base, isExcused }) => {
+    await withFixture(async (root) => {
+      const helper = "scripts/testing/value.ts";
+      const file = "scripts/uses.test.ts";
+      git(root, "init", "--quiet", "--initial-branch=main");
+      write(root, helper, `${base}\nexport const value = "base";\n`);
+      write(
+        root,
+        file,
+        `import { expect, test } from "bun:test";\nimport { value } from "./testing/value";\ntest("loads", () => { expect(value).toBeString(); });\n${tests}\n`,
+      );
+      git(root, "add", ".");
+      git(root, "commit", "--quiet", "--message=base");
+      git(root, "switch", "--quiet", "--create=change");
+      write(root, helper, 'export const value = "change";\n');
+      git(root, "commit", "--quiet", "--all", "--message=change");
+      const { results } = await executeGate({
+        targets: [{ ...targetFor(root, file), reachedBy: helper }],
+        skipped: [],
+        reportFailureOutput: () => undefined,
+        withBaseHelpers: baseHelpers({
+          repository: root,
+          base: "main",
+          helpers: [helper],
+        }),
+      });
+      expect(results.at(0)?.failures).toBe(isExcused ? 0 : REPEATS);
+    });
+  },
+);
 
 test("the comparison puts back what the change deleted, and a run that cannot load is no excuse", async () => {
   await withFixture(async (root) => {

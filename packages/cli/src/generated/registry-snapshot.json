@@ -9172,6 +9172,10 @@
                       "additionalProperties": true
                     }
                   },
+                  "unresolvedTrackedChanges": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
                   "error": {
                     "type": "object",
                     "additionalProperties": true
@@ -9413,6 +9417,10 @@
                   "type": "object",
                   "additionalProperties": true
                 }
+              },
+              "unresolvedTrackedChanges": {
+                "type": "object",
+                "additionalProperties": true
               },
               "error": {
                 "type": "object",

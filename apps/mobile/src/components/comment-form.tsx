@@ -17,7 +17,8 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
+import { useTextStart } from "@/components/use-text-start";
 import { UserAvatar } from "@/components/user-avatar";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -87,6 +88,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   source: AccessTokenSource;
   submitLabel: string;
 }) => {
+  const textAlign = useTextStart();
   const t = useTranslations("tasks");
   const { end } = useSession();
   const [draft, setDraft] = useState(initial);
@@ -122,7 +124,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   return (
     <View className="gap-2">
       <Textarea
-        style={{ textAlign: "start" }}
+        style={{ textAlign }}
         accessibilityLabel={label}
         autoFocus={onCancel !== undefined}
         editable={!saving}
@@ -240,7 +242,7 @@ const PeopleRows = <TPerson extends CommentPerson>({
     return <Text variant="caption">{t("comments.noPerson")}</Text>;
   }
   return (
-    <View className="border-border bg-card rounded-xl border px-3">
+    <PickerCard>
       {shown.map((person, index) => (
         <PickerRow
           key={person.userId}
@@ -266,7 +268,7 @@ const PeopleRows = <TPerson extends CommentPerson>({
           </View>
         </PickerRow>
       ))}
-    </View>
+    </PickerCard>
   );
 };
 

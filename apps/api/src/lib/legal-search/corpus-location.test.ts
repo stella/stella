@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -45,8 +45,8 @@ const packedLocation: fc.Arbitrary<PackedCorpusLocation> = fc
   }));
 
 describe("corpus location grammar", () => {
-  test("format then parse is the identity over packed addresses", () => {
-    assertProperty(
+  test("format then parse is the identity over packed addresses", async () => {
+    await assertProperty(
       "format then parse is the identity over packed addresses",
       fc.property(packedLocation, (location) => {
         const address = formatCorpusLocation(location);

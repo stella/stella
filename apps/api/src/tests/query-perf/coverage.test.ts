@@ -14,11 +14,13 @@ import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
 import { LIMITS } from "@/api/lib/limits";
 import { CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { isRecord } from "@/api/lib/type-guards";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { scanOccurrences } from "@/api/tests/query-plans/plan-walker";
 
 import { coverageIndexBuildSql } from "./coverage-indexes";
+import type { QueryPerfDeadline } from "./deadline";
+import { withQueryPerfFixture } from "./fixture";
 import {
   budgetProblem,
   metricsFromPlan,
@@ -27,6 +29,7 @@ import {
 } from "./measurement";
 import plannerSettings from "./planner-settings.json" with { type: "json" };
 import { READ_BUDGET_PROFILES } from "./registry";
+import { seedStepClock } from "./seeded-tables";
 import {
   assertPlannerSettings,
   QUERY_PERF_CONNECTION_SETTINGS,
@@ -38,14 +41,21 @@ const COVERAGE_BUDGET_ID = "statement.caseLaw.coverageSources";
 const enabled = process.env["STELLA_RUN_QUERY_PERF_TESTS"] === "true";
 
 describe.skipIf(!enabled)("coverage refresh read budget", () => {
-  test("coverage reads stay bounded at both corpus sizes, including rejected filing dates", async () => {
+  const measureCoverage = async ({
+    openClient,
+    deadline,
+  }: GatedTestClientScope & { deadline: QueryPerfDeadline }) => {
     const sizes: number[] = [];
     const measuredIds = new Set<string>();
-    for (const rows of [60_000, 120_000]) {
-      const databaseUrl =
-        process.env["DATABASE_URL"] ??
-        panic("DATABASE_URL required for coverage query perf");
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+    const schemaName = `coverage_budget_${Bun.randomUUIDv7().replaceAll("-", "")}`;
+    const schema = sql.identifier(schemaName);
+    const scales = [60_000, 120_000];
+    for (const [scaleIndex, rows] of scales.entries()) {
+      const seededRows = scales[scaleIndex - 1] ?? 0;
+      const label = `coverage ${rows}`;
+      // db-await-in-loop: both scales share the clone's deadline and use its public queue in turn.
+      await deadline.run(label, async () => {
+        const lap = seedStepClock(label);
         const captured: { text: string; params: unknown[] }[] = [];
         const { db, sql: client } = openClient({
           max: 1,
@@ -66,8 +76,6 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
         await db.transaction(
           async (tx) => await assertPlannerSettings(tx, "owner"),
         );
-        const schemaName = `coverage_budget_${Bun.randomUUIDv7().replaceAll("-", "")}`;
-        const schema = sql.identifier(schemaName);
         const metadataSourceId = Bun.randomUUIDv7();
         const [rootQueue] = await db.execute(
           sql`SELECT EXISTS (
@@ -79,8 +87,8 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
         await db.execute(
           sql`VACUUM (ANALYZE) public.case_law_population_deltas`,
         );
-        await db.execute(sql`CREATE SCHEMA ${schema}`);
-        try {
+        if (seededRows === 0) {
+          await db.execute(sql`CREATE SCHEMA ${schema}`);
           for (const table of [
             "case_law_sources",
             "case_law_decisions",
@@ -90,7 +98,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
           ]) {
             // db-await-in-loop: five fixed fixture tables cloned with their production indexes.
             await db.execute(
-              sql`CREATE TABLE ${schema}.${sql.identifier(table)} (LIKE public.${sql.identifier(table)} INCLUDING ALL)`,
+              sql`CREATE TABLE ${schema}.${sql.identifier(table)} (LIKE public.${sql.identifier(table)} INCLUDING ALL) WITH (autovacuum_enabled = false)`,
             );
           }
           await db.execute(sql`SET search_path TO ${schema}, public`);
@@ -159,7 +167,23 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
           }
           await db.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name)
           SELECT ('01990000-eeee-7000-8000-' || lpad(n::text, 12, '0'))::uuid, 'coverage-budget-' || n, 'Coverage fixture' FROM generate_series(1, 4) n`);
-          for (let first = 1; first <= rows; first += SEED_CHUNK_ROWS) {
+          await db.execute(sql`INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, decision_date, fulltext)
+          SELECT gen_random_uuid(), id, 'fixed/' || n, 'Fixed court', 'CZE', 'cs', DATE '2000-01-01', 'Fixture text'
+          FROM case_law_sources CROSS JOIN generate_series(1, 20) n WHERE adapter_key = 'coverage-budget-4'`);
+        } else {
+          await db.execute(sql`SET search_path TO ${schema}, public`);
+          // Rebuild every projection from the whole corpus, without carrying forward a prior backlog.
+          await db.execute(sql`TRUNCATE ${schema}.case_law_population_counts,
+            ${schema}.case_law_population_deltas, ${schema}.case_law_browse_facet_counts`);
+        }
+        try {
+          lap("prepare schema");
+          // Each growing source is a prefix of the next scale. Keep the fixed source at twenty.
+          for (
+            let first = seededRows + 1;
+            first <= rows;
+            first += SEED_CHUNK_ROWS
+          ) {
             const last = Math.min(first + SEED_CHUNK_ROWS - 1, rows);
             // db-await-in-loop: bounded seed chunks keep index predicate evaluation inside the production statement timeout.
             await db.execute(sql`INSERT INTO case_law_decisions
@@ -169,9 +193,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
             'Court ' || (n % 30), 'CZE', 'cs', DATE '2000-01-01', 'Fixture text'
           FROM case_law_sources s CROSS JOIN generate_series(${first}, ${last}) n WHERE s.adapter_key <> 'coverage-budget-4'`);
           }
-          await db.execute(sql`INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, decision_date, fulltext)
-          SELECT gen_random_uuid(), id, 'fixed/' || n, 'Fixed court', 'CZE', 'cs', DATE '2000-01-01', 'Fixture text'
-          FROM case_law_sources CROSS JOIN generate_series(1, 20) n WHERE adapter_key = 'coverage-budget-4'`);
+          lap("decisions");
           // The correctness suite exercises transactional projection maintenance.
           // This large read fixture materializes the same buckets in one seed pass.
           await db.execute(sql`INSERT INTO case_law_population_counts (kind, country, source_id, value, total)
@@ -179,6 +201,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
           FROM case_law_decisions d
           CROSS JOIN LATERAL jsonb_array_elements(public.case_law_population_buckets(ROW(d.*)::public.case_law_decisions)) bucket
           GROUP BY bucket->>'kind', d.country, d.source_id, bucket->>'value'`);
+          lap("buckets");
           // A partially folded log must contribute its net changes exactly once.
           // Base court counts lag these signed deltas; the effective population
           // still equals the independently seeded decision corpus.
@@ -222,6 +245,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
             // db-await-in-loop: VACUUM cannot share statements or transactions; five fixed tables.
             await db.execute(sql`VACUUM (ANALYZE) ${sql.identifier(table)}`);
           }
+          lap("population queues and vacuum");
           captured.length = 0;
           const sources = await readCaseLawCoverageSourcesQuery(
             asTestRaw<CaseLawPublicReadTransaction>(db),
@@ -229,7 +253,14 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
           );
           const statements = captured.slice();
           expect(statements).toHaveLength(1);
-          expect(sources).toHaveLength(4);
+          expect(sources.map((source) => source.adapterKey).toSorted()).toEqual(
+            [
+              "coverage-budget-1",
+              "coverage-budget-2",
+              "coverage-budget-3",
+              "coverage-budget-4",
+            ],
+          );
           for (const source of sources) {
             const expected =
               source.adapterKey === "coverage-budget-4" ? 20 : rows;
@@ -353,7 +384,6 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
           await db.execute(
             sql`VACUUM (ANALYZE) public.case_law_population_deltas`,
           );
-          await db.execute(sql`DROP SCHEMA ${schema} CASCADE`);
         }
       });
     }
@@ -373,5 +403,17 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
         indexSearches: "uncounted",
       }),
     ).toEqual([]);
-  }, 360_000); // timeout: two fixtures seed 540,040 decisions in 5,000-row per-source chunks; measured SQL keeps its 30-second deadline.
+  };
+
+  test("coverage reads stay bounded at both corpus sizes, including rejected filing dates", async () => {
+    await withQueryPerfFixture({
+      databaseUrl:
+        process.env["DATABASE_URL"] ??
+        panic("DATABASE_URL required for coverage query perf"),
+      profileId: "coverage",
+      timeoutMs: 320_000,
+      run: async (_database, deadline, openClient) =>
+        await measureCoverage({ openClient, deadline }),
+    });
+  }, 360_000); // timeout: reserve teardown time after both seeds and measurements share one 320-second deadline.
 });

@@ -40,11 +40,11 @@ const ENTITY_VERSIONS_ENTITY_NUMBER_UIDX = "entity_versions_entity_number_uidx";
 const ENTITY_VERSIONS_ID_ENTITY_WS_UIDX = "entity_versions_id_entity_ws_uidx";
 const EXPENSES_ORG_EXTERNAL_UIDX = "expenses_org_external_uidx";
 const INVOICE_LINES_CREDITED_LINE_UIDX = "invoice_lines_credited_line_uidx";
-const INVOICES_CLIENT_NUMBER_UIDX = "invoices_client_number_uidx";
 const INVOICES_CORRECTS_INVOICE_IDX = "invoices_corrects_invoice_idx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
 const INVOICES_ORG_EXTERNAL_UIDX = "invoices_org_external_uidx";
+const INVOICES_SELLER_NUMBER_UIDX = "invoices_seller_number_uidx";
 const LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX = "legal_lists_sample_workspace_uidx";
 const LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX =
   "legal_reader_answer_messages_answer_sequence_idx";
@@ -54,6 +54,8 @@ const LEGISLATION_DOCUMENTS_LEGACY_VERSION_LANG_IDX =
   "legislation_documents_legacy_version_lang_idx";
 const LEGISLATION_DOCUMENTS_PUBLISHER_IDENTITY_IDX =
   "legislation_documents_publisher_identity_idx";
+const NUMBER_SERIES_ALLOCATIONS_SERIES_NUMBER_UIDX =
+  "number_series_allocations_series_number_uidx";
 const PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX =
   "playbook_definitions_org_starter_id_uidx";
 const PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ =
@@ -117,16 +119,17 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   ENTITY_VERSIONS_ID_ENTITY_WS_UIDX,
   EXPENSES_ORG_EXTERNAL_UIDX,
   INVOICE_LINES_CREDITED_LINE_UIDX,
-  INVOICES_CLIENT_NUMBER_UIDX,
   INVOICES_CORRECTS_INVOICE_IDX,
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
   INVOICES_ORG_EXTERNAL_UIDX,
+  INVOICES_SELLER_NUMBER_UIDX,
   LEGAL_LISTS_SAMPLE_WORKSPACE_UIDX,
   LEGAL_READER_ANSWER_MESSAGES_ANSWER_SEQUENCE_IDX,
   LEGISLATION_DOCUMENTS_LEGACY_CURRENT_LANG_IDX,
   LEGISLATION_DOCUMENTS_LEGACY_VERSION_LANG_IDX,
   LEGISLATION_DOCUMENTS_PUBLISHER_IDENTITY_IDX,
+  NUMBER_SERIES_ALLOCATIONS_SERIES_NUMBER_UIDX,
   PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX,
   PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ,
   SESSION_PRIOR_TOKEN_HASH_IDX,
@@ -165,22 +168,8 @@ export const INVOICE_TENANT_UNIQUE_INDEX = {
   introducedBy: OnlineStepIntroduction;
 };
 
-const INVOICES_CLIENT_NUMBER_INDEX = {
-  createSql:
-    'CREATE UNIQUE INDEX CONCURRENTLY "invoices_client_number_uidx" ON public."invoices" USING btree (organization_id, client_id, invoice_number) WHERE workspace_id IS NULL',
-  definitionBody:
-    "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)",
-  introducedBy: { type: "code", owner: "src/db/online-unique-indexes.ts" },
-  isUnique: true,
-  name: "invoices_client_number_uidx",
-  tableName: "invoices",
-} as const satisfies OnlineIndexDeclaration & {
-  introducedBy: OnlineStepIntroduction;
-};
-
 export const CLIENT_INVOICE_UNIQUE_INDEXES = [
   INVOICE_TENANT_UNIQUE_INDEX,
-  INVOICES_CLIENT_NUMBER_INDEX,
 ] as const;
 
 export const IMPORT_PROVENANCE_UNIQUE_INDEXES = [
@@ -477,6 +466,41 @@ export type OnlineUniqueIndexName =
 export type ExecutableOnlineUniqueIndex = OnlineIndexDeclaration &
   IntroducedMigrationIndex;
 
+/**
+ * A seller uses an invoice number once for each document type. Invoices marked
+ * as repeating a number from before that rule stay outside.
+ */
+export const INVOICE_SELLER_NUMBER_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261229102551_invoice_number_unique",
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "invoices_seller_number_uidx" ON public."invoices" USING btree ("organization_id", "seller_profile_id", "document_type", (stella_invoice_number_key("invoice_number") COLLATE "C")) WHERE "invoice_number" IS NOT NULL AND "seller_profile_id" IS NOT NULL AND NOT "number_duplicate" AND ("status" <> \'draft\' OR "finalized_at" IS NOT NULL)',
+    definitionBody:
+      "ON public.invoices USING btree (organization_id, seller_profile_id, document_type, stella_invoice_number_key((invoice_number)::text) COLLATE \"C\") WHERE ((invoice_number IS NOT NULL) AND (seller_profile_id IS NOT NULL) AND (NOT number_duplicate) AND ((status <> 'draft'::text) OR (finalized_at IS NOT NULL)))",
+    isUnique: true,
+    name: "invoices_seller_number_uidx",
+    tableName: "invoices",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
+/** A series gives a number once. */
+export const NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261229123204_number_allocation_indexes",
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "number_series_allocations_series_number_uidx" ON public."number_series_allocations" USING btree ("series_id", "number")',
+    definitionBody:
+      "ON public.number_series_allocations USING btree (series_id, number)",
+    isUnique: true,
+    name: "number_series_allocations_series_number_uidx",
+    tableName: "number_series_allocations",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
 export const EXECUTABLE_ONLINE_UNIQUE_INDEXES = [
   {
     createSql:
@@ -666,6 +690,8 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...INVOICE_CREDITED_LINE_UNIQUE_INDEXES,
   ...SKILL_LAW_PROPOSAL_UNIQUE_INDEXES,
   ...INVOICE_CORRECTION_UNIQUE_INDEXES,
+  ...INVOICE_SELLER_NUMBER_UNIQUE_INDEXES,
+  ...NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES,
   ...FIRM_BILLING_CODE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,

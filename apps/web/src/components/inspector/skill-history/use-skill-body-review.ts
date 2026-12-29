@@ -70,6 +70,28 @@ type UseSkillBodyReviewOptions = {
 
 export type SkillBodyReview = ReturnType<typeof useSkillBodyReview>;
 
+const useEditorHistory = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+  canManage: boolean,
+) => {
+  const revisions = useQuery({
+    ...skillRevisionsOptions(organizationId, userId, skillId),
+    enabled: canManage,
+  });
+  const revisionsView = queryView(revisions);
+  useQueryViewError(revisionsView, "useSkillBodyReview:query-4");
+  const comments = useQuery({
+    ...skillCommentsOptions(organizationId, userId, skillId),
+    enabled: canManage,
+  });
+  const commentsView = queryView(comments);
+  useQueryViewError(commentsView, "useSkillBodyReview:query-6");
+
+  return { revisions, revisionsView, commentsView };
+};
+
 const noteWrites = ({
   deleteComment,
   setCommentResolved,
@@ -135,11 +157,14 @@ export const useSkillBodyReview = ({
   const organization = useQuery(organizationOptions(organizationId));
   const organizationView = queryView(organization);
   useQueryViewError(organizationView, "useSkillBodyReview:query-3");
-  const revisions = useQuery(
-    skillRevisionsOptions(organizationId, user.id, skillId),
+  const canManage =
+    detail.status === "success" && detail.data.editAccess !== "none";
+  const { revisions, revisionsView, commentsView } = useEditorHistory(
+    organizationId,
+    user.id,
+    skillId,
+    canManage,
   );
-  const revisionsView = queryView(revisions);
-  useQueryViewError(revisionsView, "useSkillBodyReview:query-4");
   const proposals = useQuery(
     skillProposalsOptions(organizationId, user.id, skillId),
   );
@@ -147,17 +172,11 @@ export const useSkillBodyReview = ({
   useQueryViewError(proposalsView, "useSkillBodyReview:query-5");
 
   const compareRevisionId =
-    mode.type === "live" ? mode.compareRevisionId : null;
+    canManage && mode.type === "live" ? mode.compareRevisionId : null;
   const comparedRevision = useQuery(
     skillRevisionOptions(organizationId, user.id, skillId, compareRevisionId),
   );
   const comparedRevisionView = queryView(comparedRevision);
-
-  const comments = useQuery(
-    skillCommentsOptions(organizationId, user.id, skillId),
-  );
-  const commentsView = queryView(comments);
-  useQueryViewError(commentsView, "useSkillBodyReview:query-6");
 
   const actions = useSkillHistoryActions({
     organizationId,
@@ -167,12 +186,11 @@ export const useSkillBodyReview = ({
 
   const isProposable =
     detail.data !== undefined && isProposableOrigin(detail.data.origin);
-  const canManage =
-    detail.status === "success" && detail.data.editAccess !== "none";
 
   const memberRole = roleView.type === "items" ? roleView.items : undefined;
 
-  const commentRows = rowsOf(commentsView);
+  const commentRows = canManage ? rowsOf(commentsView) : NO_ROWS;
+  const visibleRevisions = canManage ? rowsOf(revisionsView) : NO_ROWS;
   const notes = placeNotes(commentRows, body);
 
   // The editor reads its text once it stands, so a note opened from another
@@ -198,7 +216,7 @@ export const useSkillBodyReview = ({
         : undefined,
     fallback: t("common.unknownUser"),
   });
-  const canComment = canCommentOnSkill(memberRole);
+  const canComment = canManage && canCommentOnSkill(memberRole);
   return {
     actions,
     authorName,
@@ -220,7 +238,7 @@ export const useSkillBodyReview = ({
     editor,
     // Every published body records a revision: the newest is what notes are
     // written on.
-    latestRevisionId: rowsOf(revisionsView).at(0)?.id ?? null,
+    latestRevisionId: visibleRevisions.at(0)?.id ?? null,
     /** What may be done with a note, wherever it is shown. */
     noteActions: {
       authorName,
@@ -240,8 +258,8 @@ export const useSkillBodyReview = ({
       notes.filter(isOpenNote).length,
     openProposalId: mode.type === "proposal" ? mode.proposalId : null,
     proposals: rowsOf(proposalsView),
-    revisions: rowsOf(revisionsView),
-    revisionsPending: revisions.isPending,
+    revisions: visibleRevisions,
+    revisionsPending: canManage && revisions.isPending,
     role: memberRole,
     views: {
       comments: commentsView,

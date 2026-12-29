@@ -1,23 +1,12 @@
-import { Platform, useWindowDimensions, View } from "react-native";
-import { useLocale } from "use-intl";
+import { useWindowDimensions, View } from "react-native";
 
-import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { DisclosureIcon } from "@/components/direction-icons";
+import { useTextStart } from "@/components/use-text-start";
 import { PlusIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
-
-// On web a Text node can pick its own direction from the first letter.
-// Align the value to the page even when the name uses another script.
-export const useDetailTextAlign = (): "start" | "left" | "right" => {
-  const direction = getUiLocaleDirection(useLocale());
-  if (Platform.OS !== "web") {
-    return "start";
-  }
-  return direction === "rtl" ? "right" : "left";
-};
 
 export const DetailFieldRow = ({
   disabled,
@@ -45,7 +34,7 @@ export const DetailFieldRow = ({
   tone?: "today" | "overdue" | undefined;
 }) => {
   const ui = useUiColors();
-  const textAlign = useDetailTextAlign();
+  const textAlign = useTextStart();
   const { fontScale, width } = useWindowDimensions();
   const stacked = width / fontScale < 340;
   const colors = {

@@ -46,6 +46,10 @@ const openRun = () => {
     connectors: undefined,
     mode: "raw",
     owner: {
+      sender: {
+        organizationId: toSafeId<"organization">("org_open_run"),
+        role: "member",
+      },
       flushSearchRepairs: async () => {},
       execution: {
         id: toSafeId<"chatTurn">(Bun.randomUUIDv7()),

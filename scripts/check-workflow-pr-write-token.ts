@@ -315,6 +315,22 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       secrets: ["AWS_ROLE_ARN_DEPLOY"],
     },
   },
+  ".github/workflows/failed-queue-entry.yml:remove": {
+    reason:
+      "a merge-group run of this repository is read as data only; the scripts come from the default branch and the app token only takes a pull request out of the merge queue",
+    covers: WORKFLOW_RUN_WRITE,
+    requires: {
+      conjuncts: [
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+        "github.event.workflow_run.path == '.github/workflows/ci.yml'",
+        "github.event.workflow_run.event == 'merge_group'",
+      ],
+    },
+    privileges: {
+      write: [],
+      secrets: ["PROVENANCE_APP_ID", "PROVENANCE_APP_PRIVATE_KEY"],
+    },
+  },
   ".github/workflows/ci.yml:database-migrations-check": {
     reason: "the job uses the scope only to cancel a failed merge group",
     covers: PULL_REQUEST_DEPENDABOT,

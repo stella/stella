@@ -1,11 +1,14 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
+import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
 
 import type { ResourceType } from "@stll/api-contract";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -60,6 +63,11 @@ const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
 const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
   await import("@stll/api-contract");
 const { detached } = await import("@/lib/detached");
+const { storageOwner } = await import("@/lib/account/user-scoped-storage");
+const { chatAcceptedByServer, markChatStartedHere } =
+  await import("@/features/chat/chat-started-here");
+const { useChatWebSearchPreferenceStore } =
+  await import("@/lib/chat-web-search-store");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { localAgentsSettings } =
   await import("@/__fixtures__/local-agents-settings");
@@ -76,6 +84,8 @@ const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
@@ -84,6 +94,10 @@ const { workspacesNavigationOptions } =
 const { propertiesOptions } =
   await import("@/lib/workspaces/queries/properties");
 const { chatThreadOptions } = await import("@/features/chat/queries");
+const { expectedChatThread, isChatThreadGone, watchChatThreadRead } =
+  await import("@/features/chat/chat-thread-presence");
+const { createDocumentDraftTabId, isCreateDocumentDraftPayload } =
+  await import("@/components/chat/create-document-draft.logic");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { browserStorage } = await import("@/lib/account/browser-storage");
@@ -165,6 +179,7 @@ afterEach(() => {
   requests.length = 0;
   sends.length = 0;
   forks.length = 0;
+  backgroundReads.length = 0;
   openedRouter = null;
   unexpected.length = 0;
   // Where the page remembers that a chat was shared with the reader.
@@ -250,6 +265,9 @@ type ServeOptions = {
   /** What a kept rewrite's read answers, as the API sends it. */
   rewrite?: unknown;
 };
+
+/** Each read of the chat's background work, by its path. */
+const backgroundReads: string[] = [];
 
 /** Each kept rewrite the page read, by its path. */
 const rewriteReads: string[] = [];
@@ -440,7 +458,11 @@ const serveSavedBuilder = ({
         } satisfies WebApiRoutes["mcp"]["connectors"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/chat/skill-availability")) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          catalogIds: installed.map(({ id }) => id),
+        });
       }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname.endsWith("/chat/local-runners")) {
@@ -452,6 +474,7 @@ const serveSavedBuilder = ({
           `/chat/threads/${threadRef.threadId}/background-tasks`,
         )
       ) {
+        backgroundReads.push(pathname);
         return Response.json({
           count: 0,
           stop: "unavailable",
@@ -611,7 +634,7 @@ const openThreadPage = async (
   } else if (ready === "ended") {
     await testing.waitFor(() =>
       expect(
-        ui.container.querySelector("[data-chat-share-ended]") !== null,
+        ui.container.querySelector("[data-chat-thread-gone]") !== null,
       ).toBe(true),
     );
   } else {
@@ -1203,6 +1226,7 @@ test("a first message the server holds shows as waiting without a reload", async
     },
   });
   draftPrompt("Run later");
+  markChatStartedHere(threadRef.threadId);
   const ui = await openThreadPage(createClient());
   expect(ui.queryByText(`Queued by ${user.id}`)).toBeNull();
 
@@ -1429,9 +1453,11 @@ test.each([
     if (lost === 0) {
       await testing.waitFor(() => expect(queued).toHaveLength(queuedMessages));
     } else {
-      // The notice says why, and that the message may be there all the same.
-      await testing.screen.findByText(messages.errors.api.conflict);
-      testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+      // The lost response leaves delivery uncertain even after a conflict.
+      await testing.screen.findByText(messages.chat.sendDraftUnknown);
+      expect(
+        testing.screen.queryByText(messages.errors.api.conflict),
+      ).toBeNull();
       // The composer holds the message again.
       await ui.findByText(words);
       expect(queued).toHaveLength(queuedMessages);
@@ -1464,8 +1490,10 @@ test("a message whose every answer is lost may have arrived, as its notice says"
     ui.getByRole("button", { name: messages.chat.sendPrompt }),
   );
 
-  await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
-  testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+  await testing.screen.findByText(messages.chat.sendDraftUnknown);
+  expect(
+    testing.screen.queryByText(messages.chat.sendErrorConnectionFailed),
+  ).toBeNull();
   await ui.findByText(words);
   await testing.act(async () => stellaToast.dismiss());
   expect(unexpected).toEqual([]);
@@ -1769,6 +1797,22 @@ test("a reader through the chat's matter cannot leave it", async () => {
   expect(unexpected).toEqual([]);
 });
 
+test("a chat's background work is read for its owner only", async () => {
+  serveSavedBuilder({ thread: sharedThread("member") });
+  const reader = await openThreadPage(createClient(), { ready: "reader" });
+  await reader.findByText(ANSWER);
+  expect(backgroundReads).toEqual([]);
+  reader.unmount();
+
+  serveSavedBuilder({
+    thread: { ...sharedThread("member"), access: savedThread.access },
+  });
+  const owner = await openThreadPage(createClient());
+  await owner.findByText(ANSWER);
+  await testing.waitFor(() => expect(backgroundReads).toHaveLength(1));
+  expect(unexpected).toEqual([]);
+});
+
 const answerAttributions = (ui: ReturnType<typeof testing.render>) =>
   [...ui.container.querySelectorAll("[data-chat-answer-attribution]")].map(
     (node) => node.textContent,
@@ -1916,7 +1960,7 @@ test("a reader whose share ends is told so in place of the chat", async () => {
     });
   });
 
-  await ui.findByText(messages.chat.share.noLongerShared);
+  await ui.findByText(messages.chat.noLongerAvailable);
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(ANSWER)).toBeNull();
 
@@ -1924,11 +1968,118 @@ test("a reader whose share ends is told so in place of the chat", async () => {
   // announces that sharing ended instead of opening an empty draft.
   testing.cleanup();
   const reloadedUi = await openThreadPage(createClient(), { ready: "ended" });
-  await reloadedUi.findByText(messages.chat.share.noLongerShared);
+  await reloadedUi.findByText(messages.chat.noLongerAvailable);
   expect(reloadedUi.queryAllByRole("textbox").length).toBe(0);
   expect(reloadedUi.queryByText(ANSWER)).toBeNull();
   expect(unexpected).toEqual([]);
 });
+
+test("a link to a deleted chat stores nothing, with web search on by preference", async () => {
+  useChatWebSearchPreferenceStore.setState({ enabledPreference: true });
+  serveSavedBuilder({ threadGone: () => true });
+  const ui = await openThreadPage(createClient(), { ready: "ended" });
+  await ui.findByText(messages.chat.noLongerAvailable);
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  useChatWebSearchPreferenceStore.setState({ enabledPreference: false });
+  expect(sends).toEqual([]);
+  // A write of the chat's settings would stand here.
+  expect(unexpected).toEqual([]);
+});
+
+test("a first message refused while its page was reloaded is tried again as the chat's first", async () => {
+  const started = CHAT_THREAD_EXPECTATION.new;
+  markChatStartedHere(threadRef.threadId);
+  // The page is opened anew while the first message is on its way: the chat
+  // is there, without a message, until that message is refused.
+  let takenBack = false;
+  serveSavedBuilder({
+    refuseSend: {
+      status: 503,
+      code: "chat_unavailable",
+      message: "Try again",
+    },
+    threadGone: () => takenBack,
+  });
+  draftPrompt("Which leases end this year?");
+  const ui = await openThreadPage(createClient());
+  takenBack = true;
+  await send(ui, 1);
+  expect(sends.at(0)).toMatchObject({
+    forwardedProps: { expectedThread: started },
+  });
+  testing.cleanup();
+
+  const reloaded = await openThreadPage(createClient());
+  expect(reloaded.queryByText(messages.chat.noLongerAvailable)).toBeNull();
+  await send(reloaded, 2);
+  expect(sends.at(1)).toMatchObject({
+    forwardedProps: { expectedThread: started },
+  });
+  useChatDraftStore.getState().clearDraft(getChatThreadKey(threadRef));
+  chatAcceptedByServer(threadRef.threadId, storageOwner());
+  await testing.act(async () => stellaToast.dismiss());
+});
+
+test.each([
+  { name: "their own", open: () => undefined },
+  { name: "a co-worker's", open: coworkThread },
+])(
+  "a message to $name chat that is gone stays with its sender, in place of the chat",
+  async ({ open }) => {
+    let gone = false;
+    const thread = open();
+    serveSavedBuilder({
+      ...(thread === undefined ? {} : { thread }),
+      refuseSend: {
+        status: 404,
+        code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+        message: "Chat thread not found",
+      },
+      threadGone: () => gone,
+    });
+    const words = "Compare it with the harbour lease";
+    const lease = new File(["lease"], "lease.txt", { type: "text/plain" });
+    useChatDraftStore.getState().setDraft(getChatThreadKey(threadRef), {
+      attachments: [
+        {
+          type: "file",
+          file: lease,
+          filename: lease.name,
+          id: "lease",
+          mimeType: lease.type,
+        },
+      ],
+      doc: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: words }] },
+        ],
+      },
+      updatedAt: 1,
+    });
+    const ui = await openThreadPage(createClient());
+
+    gone = true;
+    await send(ui, 1);
+
+    await ui.findByText(messages.chat.noLongerAvailable);
+    await ui.findByText(words);
+    await ui.findByText(
+      messages.inspector.fileParts.download.replace(
+        "{fileName}",
+        () => lease.name,
+      ),
+    );
+    expect(ui.queryAllByRole("textbox").length).toBe(0);
+    expect(sends).toHaveLength(1);
+    expect(sends.at(0)).toMatchObject({
+      forwardedProps: { expectedThread: CHAT_THREAD_EXPECTATION.stored },
+    });
+    useChatDraftStore.getState().clearDraft(getChatThreadKey(threadRef));
+    await testing.act(async () => stellaToast.dismiss());
+    expect(unexpected).toEqual([]);
+  },
+);
 
 // The page waits on the AI's availability (and a model being picked, and the
 // draft) before it sends. A thread read landing in that wait rebuilds the
@@ -2830,6 +2981,37 @@ test("a document draft a thread refresh overtakes goes on in the chat the page s
   // The next try continues the turn where the page shows it.
   await ui.findByText(ANSWER);
   expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+/** The chat beside the draft the page opened. */
+const draftChatThreadId = () => {
+  const tab = useInspectorTabsStore
+    .getState()
+    .tabs.find(({ id }) => id === createDocumentDraftTabId(DRAFT_CALL_ID));
+  return tab?.type === "view" && isCreateDocumentDraftPayload(tab.payload)
+    ? tab.payload.chatThreadId
+    : panic("The draft is not open");
+};
+
+test("the chat beside a draft the answer opens is there to start, and stays the server's once it holds it", async () => {
+  const stored = waitingOnCard(draftCall, draftPause);
+  serveHeld({
+    stored: () => stored,
+    held: async () => await Promise.resolve(null),
+  });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+
+  const threadId = draftChatThreadId();
+  // The draft's chat is read and the server has none.
+  watchChatThreadRead(threadId)({ messages: [], threadExists: false });
+  expect(isChatThreadGone(threadId)).toBe(false);
+  expect(expectedChatThread(threadId)).toBe(CHAT_THREAD_EXPECTATION.new);
+
+  // The server has one, started here before or on another device.
+  watchChatThreadRead(threadId)({ messages: [{}], threadExists: true });
+  expect(expectedChatThread(threadId)).toBe(CHAT_THREAD_EXPECTATION.stored);
   expect(unexpected).toEqual([]);
 });
 

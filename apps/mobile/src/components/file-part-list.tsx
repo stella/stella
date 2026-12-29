@@ -18,6 +18,7 @@ import { Button } from "@stll/ui/button";
 import { DocumentMark } from "@stll/ui/document-mark";
 import { formatFileSize } from "@stll/ui/file-size";
 import { Input } from "@stll/ui/input";
+import { ListItemContent } from "@stll/ui/list";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
@@ -26,6 +27,8 @@ import {
   fileTypeIcon,
   fileTypeLabel,
 } from "@/components/file-part-list.logic";
+import { keyedBy } from "@/components/keyed";
+import { useTextStart } from "@/components/use-text-start";
 import {
   ArchiveIcon,
   FileCodeIcon,
@@ -122,6 +125,29 @@ export type FilePartRowItem = FilePartDescriptor & {
   readonly detail?: string | null | undefined;
 };
 
+/** A filename or type may start in Latin script even in a right-to-left list.
+ * Align the line to the icon without changing the text's reading direction. */
+const PartText = ({
+  children,
+  title = false,
+  lines = 1,
+}: {
+  children: string;
+  title?: boolean;
+  lines?: number;
+}) => {
+  const textAlign = useTextStart();
+  return (
+    <Text
+      numberOfLines={lines}
+      variant={title ? "rowTitle" : "caption"}
+      style={{ textAlign }}
+    >
+      {children}
+    </Text>
+  );
+};
+
 /**
  * One part as a row, the same in every container: its type's icon, its name,
  * its format and size, and any line the container states about it. The whole
@@ -160,12 +186,9 @@ export const FilePartRow = ({
     );
   };
   const name = fileName ?? t("unnamed");
-  const details = [
-    fileTypeLabel(mediaType, fileName),
-    formatFileSize(sizeBytes, format),
-  ]
-    .filter((value): value is string => value !== undefined)
-    .join(" · ");
+  const type = fileTypeLabel(mediaType, fileName);
+  const size = formatFileSize(sizeBytes, format);
+  const details = type === undefined ? size : [type, size].join(", ");
   const icon = (
     <View className="pt-0.5">
       <FileTypeGlyph
@@ -176,19 +199,17 @@ export const FilePartRow = ({
     </View>
   );
   const text = (
-    <View className="flex-1 gap-0.5">
-      <Text numberOfLines={2} variant="rowTitle">
-        {name}
-      </Text>
-      <Text numberOfLines={1} variant="caption">
-        {details}
-      </Text>
-      {detail ? (
-        <Text numberOfLines={3} variant="caption">
-          {detail}
-        </Text>
-      ) : null}
-    </View>
+    <ListItemContent
+      title={
+        <PartText title lines={2}>
+          {name}
+        </PartText>
+      }
+      description={type ? <PartText>{type}</PartText> : null}
+      trailing={size}
+    >
+      {detail ? <PartText lines={3}>{detail}</PartText> : null}
+    </ListItemContent>
   );
   const separator = divided ? (
     <Separator className="absolute inset-x-0 bottom-0" />
@@ -273,6 +294,35 @@ export const FilePartRow = ({
   );
 };
 
+/** A path or sender can run long. Keep the next fact and the size in sight. */
+export const FilePartSummary = ({
+  details,
+  size,
+  title,
+}: {
+  details: readonly string[];
+  size: string;
+  title: string;
+}) => (
+  <ListItemContent
+    title={
+      <PartText title lines={2}>
+        {title}
+      </PartText>
+    }
+    trailing={size}
+    description={
+      details.length === 0 ? null : (
+        <View className="gap-0.5">
+          {keyedBy(details, (line) => line).map(({ item, key }) => (
+            <PartText key={key}>{item}</PartText>
+          ))}
+        </View>
+      )
+    }
+  />
+);
+
 /** A file a container lists that does not open, and why. */
 const UnavailableFileRow = ({
   divided,
@@ -287,14 +337,12 @@ const UnavailableFileRow = ({
   const details = [
     file.folder,
     file.unavailable === null ? null : t(`unavailable.${file.unavailable}`),
-    formatFileSize(file.sizeBytes, format),
-  ]
-    .filter((value): value is string => value !== null)
-    .join(" · ");
+  ].filter((value): value is string => value !== null);
+  const size = formatFileSize(file.sizeBytes, format);
   return (
     <View
       accessible
-      accessibilityLabel={`${file.fileName}, ${details}`}
+      accessibilityLabel={[file.fileName, ...details, size].join(", ")}
       className="min-h-11 w-full flex-row items-start gap-3 py-3 opacity-70"
     >
       {divided ? <Separator className="absolute inset-x-0 bottom-0" /> : null}
@@ -305,14 +353,7 @@ const UnavailableFileRow = ({
           mediaType="application/octet-stream"
         />
       </View>
-      <View className="flex-1 gap-0.5">
-        <Text numberOfLines={2} variant="rowTitle">
-          {file.fileName}
-        </Text>
-        <Text numberOfLines={2} variant="caption">
-          {details}
-        </Text>
-      </View>
+      <FilePartSummary title={file.fileName} size={size} details={details} />
     </View>
   );
 };

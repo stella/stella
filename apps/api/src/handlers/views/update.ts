@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  RESOURCE_TYPE,
+  resourceRef,
+  VIEW_FILTERS_MAX,
+} from "@stll/api-contract";
 
 import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
@@ -27,7 +31,10 @@ import type { ViewLayout } from "@/api/lib/views-schema";
 import {
   applyViewLayoutPatch,
   parseStoredViewLayout,
+  preserveUnknownFilters,
   tUpdateViewBodySchema,
+  unknownFilterCount,
+  withoutUnknownFilters,
 } from "@/api/lib/views-schema";
 import { resolveTemplateProperties } from "@/api/lib/views/template-properties";
 import {
@@ -40,6 +47,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
+    "Send removeUnknownFilters alone to discard only filters this version cannot apply. " +
     "Rename one view of a matter or change parts of its layout. Send the " +
     "layout's current type and the parts to change, each whole; a part left " +
     "out keeps its value and null clears an optional one. The layout type " +
@@ -120,6 +128,26 @@ const updateView = createSafeHandler(
             // view are in the layout this patch applies to.
             parsedLayout = applyViewLayoutPatch(existingLayout, body.layout);
 
+            if (
+              body.layout.filters !== undefined &&
+              parsedLayout.filters.length +
+                unknownFilterCount(existing.layout) >
+                VIEW_FILTERS_MAX
+            ) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  code: "validation_error",
+                  issues: [
+                    {
+                      path: "layout.filters",
+                      message: `At most ${String(VIEW_FILTERS_MAX)} filters, including unapplied filters. Reduce the number of filters and try again.`,
+                    },
+                  ],
+                  message: "Too many view filters",
+                }),
+              );
+            }
             if (hasDuplicateSorts(parsedLayout.sorts)) {
               return Result.err(
                 new HandlerError({
@@ -138,9 +166,16 @@ const updateView = createSafeHandler(
             }
           }
 
+          const removeCount =
+            body.removeUnknownFilters === true
+              ? unknownFilterCount(existing.layout)
+              : 0;
           const updates: Partial<{ name: string; layout: ViewLayout }> = {};
           if (body.name !== undefined) {
             updates.name = body.name;
+          }
+          if (removeCount > 0) {
+            updates.layout = withoutUnknownFilters(existing.layout);
           }
           if (parsedLayout !== undefined) {
             updates.layout = parsedLayout;
@@ -189,7 +224,17 @@ const updateView = createSafeHandler(
 
           await tx
             .update(workspaceViews)
-            .set(updates)
+            .set(
+              updates.layout === undefined || removeCount > 0
+                ? updates
+                : {
+                    ...updates,
+                    layout: preserveUnknownFilters(
+                      existing.layout,
+                      updates.layout,
+                    ),
+                  },
+            )
             .where(
               and(
                 eq(workspaceViews.id, viewId),
@@ -201,7 +246,9 @@ const updateView = createSafeHandler(
           if (updates.name !== undefined) {
             changes["name"] = { old: existing.name, new: updates.name };
           }
-          if (updates.layout !== undefined) {
+          if (removeCount > 0) {
+            changes["unknownFilterCount"] = { old: removeCount, new: 0 };
+          } else if (updates.layout !== undefined) {
             changes["layout"] = {
               old: parseStoredViewLayout(existing.layout),
               new: updates.layout,

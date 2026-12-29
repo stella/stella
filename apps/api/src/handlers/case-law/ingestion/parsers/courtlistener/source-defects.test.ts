@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { composeCourtListenerText } from "@stll/case-law-parsers/courtlistener/compose";
 import { COURTLISTENER_HTML_PARSERS } from "@stll/case-law-parsers/courtlistener/html";
@@ -171,8 +171,8 @@ test.each([
   expect(result.sourceDefects).toEqual([]);
 });
 
-test("courtlistener-source-attribution-rejects-injected-plain-text", () => {
-  assertProperty(
+test("courtlistener-source-attribution-rejects-injected-plain-text", async () => {
+  await assertProperty(
     "courtlistener-source-attribution-rejects-injected-plain-text",
     fc.property(fc.constantFrom("<n>", "&amp;", "B".repeat(48)), (injected) => {
       const result = COURTLISTENER_HTML_PARSERS.html({
@@ -275,8 +275,8 @@ test("frontmatter entity literals are preserved with typed anchors", () => {
   ]);
 });
 
-test("courtlistener-published-malformed-identifiers-remain-typed", () => {
-  assertProperty(
+test("courtlistener-published-malformed-identifiers-remain-typed", async () => {
+  await assertProperty(
     "courtlistener-published-malformed-identifiers-remain-typed",
     fc.property(fc.stringMatching(/^[a-f0-9]{40}$/u), (identifier) => {
       const wording = `Wallet Owner x${identifier} is as published.`;
@@ -302,8 +302,8 @@ test("courtlistener-published-malformed-identifiers-remain-typed", () => {
   );
 });
 
-test("courtlistener-published-repeated-glyphs-remain-typed", () => {
-  assertProperty(
+test("courtlistener-published-repeated-glyphs-remain-typed", async () => {
+  await assertProperty(
     "courtlistener-published-repeated-glyphs-remain-typed",
     fc.property(
       fc.constantFrom("B", "4"),
@@ -331,8 +331,8 @@ test("courtlistener-published-repeated-glyphs-remain-typed", () => {
   );
 });
 
-test("courtlistener-published-entities-decode-once", () => {
-  assertProperty(
+test("courtlistener-published-entities-decode-once", async () => {
+  await assertProperty(
     "courtlistener-published-entities-decode-once",
     fc.property(
       fc.oneof(
@@ -404,8 +404,8 @@ test("varying binary text outside a numeric entity remains refused", () => {
   expect(result.status).toBe("no-usable-text");
 });
 
-test("courtlistener-large-html-retains-only-visible-text", () => {
-  assertProperty(
+test("courtlistener-large-html-retains-only-visible-text", async () => {
+  await assertProperty(
     "courtlistener-large-html-retains-only-visible-text",
     fc.property(fc.integer({ min: 400, max: 800 }), (count) => {
       const wording = "The invented court preserves every word. "

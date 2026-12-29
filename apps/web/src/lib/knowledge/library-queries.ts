@@ -6,7 +6,7 @@ import { styleSetsKeys } from "@/features/style-sets/style-set-queries";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { knowledgeKeys } from "@/lib/knowledge/queries";
+import { installedSkillMetadata, knowledgeKeys } from "@/lib/knowledge/queries";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /*
@@ -215,7 +215,10 @@ export const librarySkillsOptions = (organizationId: string, userId: string) =>
               fetch: { signal },
             }),
           );
-          return { items: page.installed, nextCursor: page.nextCursor };
+          return {
+            items: page.installed.map(installedSkillMetadata),
+            nextCursor: page.nextCursor,
+          };
         },
       }),
     ),

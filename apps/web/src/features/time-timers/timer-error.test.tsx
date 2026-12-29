@@ -20,11 +20,15 @@ const renderError = (error: Error | null, locale: keyof typeof catalogs) =>
 
 describe("timer inline refusal alerts", () => {
   describe.each(["en", "ar"])("%s", (locale) => {
-    for (const [code, messageKey] of [
-      ["narrative_required", "narrativeRequired"],
-      ["time_period_locked", "periodLocked"],
-      ["timer_original_entry_changed", "originalEntryChanged"],
-      ["time_timer_not_found", "timerUnavailable"],
+    const { billing } = catalogs[locale];
+    for (const [code, message] of [
+      ["narrative_required", billing.quickEntry.narrativeRequired],
+      ["time_period_locked", billing.globalTimer.periodLocked],
+      [
+        "timer_original_entry_changed",
+        billing.globalTimer.originalEntryChanged,
+      ],
+      ["time_timer_not_found", billing.globalTimer.timerUnavailable],
     ] as const) {
       test(`${code} shows a localized actionable alert`, () => {
         const markup = renderError(
@@ -33,9 +37,7 @@ describe("timer inline refusal alerts", () => {
         );
 
         expect(markup).toContain('role="alert"');
-        expect(markup).toContain(
-          catalogs[locale].billing.globalTimer[messageKey],
-        );
+        expect(markup).toContain(message);
         expect(markup).not.toContain("Server refusal");
       });
     }
