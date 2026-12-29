@@ -861,7 +861,7 @@
     "selfHostWindowTitle": "الاتصال بنسخة stella المستضافة ذاتياً",
     "switchConfirm": "تبديل",
     "switchPrivacy": "<detail>نصوص التسجيلات</detail> في حساب <owner>{account}</owner> ستبقى خاصة.",
-    "switchRetention": "تبقى على هذا الكمبيوتر لمدة {days, plural, zero {# أيام} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}} من تاريخ إنشائها. لا يمكن فتحها إلا من هذا الحساب.",
+    "switchRetention": "تبقى على هذا الكمبيوتر لمدة {days, plural, zero {{days} أيام} one {يوم واحد} two {يومين} few {{days} أيام} many {{days} يومًا} other {{days} يوم}} من تاريخ إنشائها. لا يمكن فتحها إلا من هذا الحساب.",
     "switchTitle": "هل تريد تبديل الحساب؟",
     "switchWindowTitle": "تبديل الحساب",
     "takeoverFile": "ملف Office",

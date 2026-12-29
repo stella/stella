@@ -18,6 +18,8 @@ import {
   loadMessages,
 } from "../i18n";
 
+const RETENTION_DAYS = [7, 30, 90] as const;
+
 type Profile = { email: string; name: string; organization: string };
 
 const AccountRow = ({
@@ -177,7 +179,9 @@ export const showSwitchAccount = async (
         <SwitchAccountDialog
           current={current}
           next={next}
-          days={Number(read("days"))}
+          days={
+            RETENTION_DAYS.find((days) => String(days) === read("days")) ?? 0
+          }
           respond={respond}
         />
       </DesktopIntlProvider>,

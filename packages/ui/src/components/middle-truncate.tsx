@@ -191,7 +191,11 @@ function fitTail({ tail, tailClip, tailText }: TailParts) {
     return;
   }
   const available = widthOf(tailClip);
-  const graphemes = graphemesOf(text.data).toReversed();
+  // Walk whole graphemes from the end, including on older WebViews.
+  const parts = graphemesOf(text.data);
+  const graphemes = parts.map(
+    (_, index) => parts[parts.length - 1 - index] ?? "",
+  );
   const range = document.createRange();
   const shownIn = (direction: "ltr" | "rtl") => {
     tail.dir = direction;

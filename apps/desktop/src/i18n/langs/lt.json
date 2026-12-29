@@ -861,7 +861,7 @@
     "selfHostWindowTitle": "Prijungti savarankiškai talpinamą stella",
     "switchConfirm": "Keisti",
     "switchPrivacy": "<detail>Transkripcijos</detail> iš paskyros <owner>{account}</owner> liks privačios.",
-    "switchRetention": "Šiame kompiuteryje jos saugomos {days, plural, one {# dieną} few {# dienas} other {# dienų}} nuo sukūrimo. Jas galima atverti tik prisijungus prie šios paskyros.",
+    "switchRetention": "Šiame kompiuteryje jos saugomos {days, plural, one {{days} dieną} few {{days} dienas} other {{days} dienų}} nuo sukūrimo. Jas galima atverti tik prisijungus prie šios paskyros.",
     "switchTitle": "Keisti paskyrą?",
     "switchWindowTitle": "Keisti paskyrą",
     "takeoverFile": "Office failas",
