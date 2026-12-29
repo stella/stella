@@ -39,9 +39,21 @@ setDefaultTimeout(120_000);
 const DEFAULT_COMMANDS = ["compare", "draft", "risks", "summarize"];
 
 let testDb: TestDatabase;
+const seedStatements: string[] = [];
 
 beforeAll(async () => {
-  testDb = await initAgentAuthTestDb();
+  testDb = await initAgentAuthTestDb({
+    logger: {
+      logQuery: (query) => {
+        if (query.includes("agent_skill_capacity(")) {
+          seedStatements.push("capacity");
+        }
+        if (/insert into "agent_skills"/iu.test(query)) {
+          seedStatements.push("insert");
+        }
+      },
+    },
+  });
 });
 
 afterAll(async () => {
@@ -116,7 +128,9 @@ describe("default skills for a new membership", () => {
       `default-skills-owner-${Bun.randomUUIDv7()}@stella.dev`,
     );
 
+    seedStatements.length = 0;
     const organizationId = await createOrganization(owner);
+    expect(seedStatements).toEqual(["capacity", "insert"]);
 
     await expectDefaults({
       organizationId,
