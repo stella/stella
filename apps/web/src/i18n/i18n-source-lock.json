@@ -765,7 +765,7 @@
   "billing.globalTimer.pause": "Pause",
   "billing.globalTimer.periodLocked": "This month is locked. Ask an administrator to unlock it.",
   "billing.globalTimer.resume": "Resume",
-  "billing.globalTimer.timerUnavailable": "This timer is no longer available. Refresh the list.",
+  "billing.globalTimer.timerUnavailable": "This timer is no longer available.",
   "billing.globalTimer.title": "Timers",
   "billing.hourlyRateMustBeNonNegative": "Hourly rate cannot be negative",
   "billing.hours": "Hours",
