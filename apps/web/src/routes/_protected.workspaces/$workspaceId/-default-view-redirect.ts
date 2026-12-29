@@ -5,13 +5,43 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { openTaskTarget } from "@/components/inspector/task-link";
 import { detached } from "@/lib/detached";
+import { loadRouteResource } from "@/lib/errors/route-resource";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { taskDetailOptions } from "@/lib/workspaces/queries/tasks";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 
 type DefaultWorkspaceViewInput = {
   queryClient: QueryClient;
   workspaceId: string;
+};
+
+// A copied link must still be readable by the current member, even if a
+// previous visit left a title in the query cache. Never put it in the URL.
+export const loadTaskTarget = async ({
+  workspaceId,
+  queryClient,
+  organizationId,
+  task,
+  comment,
+}: DefaultWorkspaceViewInput & {
+  organizationId: string;
+  task: string | undefined;
+  comment: string | undefined;
+}) => {
+  if (!task) {
+    return null;
+  }
+  await loadRouteResource({
+    ids: comment ? [workspaceId, task, comment] : [workspaceId, task],
+    load: async () =>
+      await queryClient.query({
+        ...taskDetailOptions({ organizationId, workspaceId, taskId: task }),
+        staleTime: 0,
+      }),
+  });
+  return { taskId: task, commentId: comment ?? null };
 };
 
 type DefaultWorkspaceViewTarget =
@@ -51,7 +81,10 @@ export const resolveDefaultWorkspaceViewTarget = async ({
 export const useDefaultWorkspaceViewRedirect = ({
   queryClient,
   workspaceId,
-}: DefaultWorkspaceViewInput) => {
+  task,
+}: DefaultWorkspaceViewInput & {
+  task?: { taskId: string; commentId: string | null } | null;
+}) => {
   const navigate = useNavigate();
   const [viewError, setViewError] = useState<Error | null>(null);
 
@@ -69,6 +102,9 @@ export const useDefaultWorkspaceViewRedirect = ({
             return;
           }
 
+          if (task) {
+            openTaskTarget({ workspaceId, ...task });
+          }
           if (target.to === "/workspaces") {
             detached(
               navigate({ to: "/workspaces", replace: true }),

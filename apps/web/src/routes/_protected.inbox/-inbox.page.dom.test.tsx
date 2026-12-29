@@ -61,6 +61,10 @@ const {
 const { isWindowLocalTab, reconcileSharedInspectorTabs } =
   await import("@/components/inspector/inspector-tabs-slice");
 const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
+const { RouterContextProvider } = await import("@tanstack/react-router");
+const { createMatterViewTestRouter } =
+  await import("@/lib/workspaces/matter-view-test-router");
+const router = await createMatterViewTestRouter("/chat", () => null);
 const { InboxPage } = await import("./-inbox.page");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000a001";
@@ -315,7 +319,9 @@ const showAgenda = ({
               wordEditShortcut: null,
             }}
           >
-            <InboxPage />
+            <RouterContextProvider router={router}>
+              <InboxPage />
+            </RouterContextProvider>
             {pane !== "loading" && <Inspector key={pane} />}
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -338,7 +344,8 @@ const list = () => {
   const rows = document.querySelector<HTMLElement>('[data-slot="inbox-rows"]');
   return within(rows ?? document.body);
 };
-const row = (name: string) => list().getByRole("button", { name });
+const row = (name: string) =>
+  list().getByRole(name === "File the reply" ? "link" : "button", { name });
 const inspector = () => {
   const pane = document.querySelector<HTMLElement>('[data-slot="inspector"]');
   expect(pane).not.toBeNull();
@@ -356,6 +363,16 @@ const reset = () => {
 };
 afterEach(reset);
 afterAll(async () => await unregisterDomEnvironment());
+
+test("a task exposes its address and leaves a modified click to the browser", () => {
+  showAgenda();
+  const link = row("File the reply");
+  expect(link.getAttribute("href")).toBe(`/workspaces/${MATTER}?task=${TASK}`);
+  expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+  expect(openTabs()).toBe(0);
+  fireEvent.keyDown(link, { key: " " });
+  expect(link.getAttribute("aria-expanded")).toBe("true");
+});
 
 test("a row opens in the inspector, stays marked and keeps its quick action", () => {
   showAgenda();
@@ -463,7 +480,7 @@ test("an item answered from its row leaves another open item alone", async () =>
   );
   await waitFor(() =>
     expect(
-      screen.queryByRole("button", { name: "File the reply" }) === null,
+      screen.queryByRole("link", { name: "File the reply" }) === null,
     ).toBe(true),
   );
   expect(openTabs()).toBe(1);

@@ -654,10 +654,18 @@ describe("an item's row", () => {
       item: { status: "available", name: "Draft the lease" },
       unreadEventCount: 3,
     });
-    const row = await screen.findByRole("button", { name: /Draft the lease/u });
+    const row = await screen.findByRole("link", { name: /Draft the lease/u });
     expect(row.textContent).toMatch(
       /Draft the lease.+Radek Hovorka mentioned you.+3 new$/u,
     );
+  });
+
+  test("a modified click leaves task navigation to the browser", async () => {
+    const { onRead } = await showMention(TASK);
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+    expect(onRead).not.toHaveBeenCalled();
   });
 
   test("on a task opens it at the comment, and reads what the row showed", async () => {
@@ -665,9 +673,15 @@ describe("an item's row", () => {
       "019a0000-0000-7000-8000-000000000805",
     );
     const { mention, onRead } = await showMention({ ...TASK, commentId });
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    const address = new URL(
+      link.getAttribute("href") ?? "",
+      "https://example.com",
     );
+    expect(address.pathname).toBe(`/workspaces/${TEST_MATTER_ID}`);
+    expect(address.searchParams.get("task")).toBe(TASK.entityId);
+    expect(address.searchParams.get("comment")).toBe(commentId);
+    fireEvent.click(link);
     expect(useInspectorTabsStore.getState().activeId).toBe(TASK.entityId);
     expect(
       useInspectorCommandStore.getState().pendingCommentFocus,
@@ -730,7 +744,7 @@ describe("an item's row", () => {
 
   test("offers no mute where the item cannot be muted", async () => {
     await showMention(TASK);
-    await screen.findByRole("button", { name: /Radek Hovorka/u });
+    await screen.findByRole("link", { name: /Radek Hovorka/u });
     expect(
       screen.queryByRole("button", { name: messages.notifications.mute.mute }),
     ).toBeNull();
