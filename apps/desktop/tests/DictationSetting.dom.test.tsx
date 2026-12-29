@@ -763,6 +763,17 @@ test("turning the fix shortcut off asks the native side and shows its answer", a
   expect(calls).toEqual([{ enabled: false }]);
 });
 
+test("a pending fix explains the empty list beside the delete action", async () => {
+  const view = await renderTab("words", ENABLED_SNAPSHOT, (command) =>
+    command === "dictation_learned_get"
+      ? { fixes: [{ from: "zapis", seen: 1, status: "learning", to: "Zápis" }] }
+      : undefined,
+  );
+  const { learned } = defaultMessages.dictation;
+  expect(await view.findByText(learned.empty)).toBeTruthy();
+  expect(view.getByRole("button", { name: learned.delete })).toBeTruthy();
+});
+
 test("learned fixes that are on or off are listed with a switch, and all can be deleted", async () => {
   const learned = {
     fixes: [
@@ -1967,7 +1978,11 @@ test("custom words are added and removed through the native side, which answers 
       return { ...ENABLED_SNAPSHOT, customWords: sentWords(payload) };
     },
   );
-  const input = getByRole("textbox", { name: customWords.input });
+  const region = getByRole("region", { name: customWords.group });
+  const input = within(region).getByRole("textbox", {
+    name: customWords.input,
+    description: customWords.description,
+  });
 
   fireEvent.change(input, { target: { value: "  custom terms list " } });
   await act(async () => {
@@ -1982,12 +1997,45 @@ test("custom words are added and removed through the native side, which answers 
   ]);
   expect(input instanceof HTMLInputElement && input.value).toBe("");
   expect(input.getAttribute("maxlength")).toBe("100");
+  expect(
+    region.querySelector("#dictation-custom-words-detail")?.textContent,
+  ).toContain("1 of 100");
 
   await act(async () => {
     fireEvent.click(remove);
   });
 
   expect(calls.at(-1)).toEqual({ words: [] });
+});
+
+test("a delayed removal leaves focus in the editor the user moved to", async () => {
+  const saved = Promise.withResolvers<typeof ENABLED_SNAPSHOT>();
+  const view = await renderTab(
+    "words",
+    {
+      ...ENABLED_SNAPSHOT,
+      customWords: [
+        { word: "Alice", misheard: [] },
+        { word: "Bob", misheard: [] },
+      ],
+    },
+    async (command) =>
+      command === "dictation_set_custom_words"
+        ? await saved.promise
+        : undefined,
+  );
+  const remove = view.getByRole("button", {
+    name: customWords.remove.replace("{word}", "Alice"),
+  });
+  const input = view.getByRole("textbox", { name: customWords.input });
+  remove.focus();
+  fireEvent.click(remove);
+  input.focus();
+  await act(async () => {
+    saved.resolve(ENABLED_SNAPSHOT);
+    await nextMacrotask();
+  });
+  expect(document.activeElement).toBe(input);
 });
 
 test("a custom word already listed, whatever its case, is not sent again", async () => {
@@ -2212,7 +2260,10 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
   fireEvent.change(field, { target: { value: "dvorschak" } });
 
   await act(async () => {
-    fireEvent.click(getByRole("button", { name: transfer.import }));
+    fireEvent.click(getByRole("button", { name: transfer.options }));
+  });
+  await act(async () => {
+    fireEvent.click(getByRole("menuitem", { name: transfer.import }));
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
@@ -2265,7 +2316,7 @@ test("custom words are offered with the speech model on this computer and cleanu
     destination: "local",
   });
 
-  expect(queryByText(customWords.title)).not.toBeNull();
+  expect(queryByText(customWords.group)).not.toBeNull();
 });
 
 const { cleanupInstructions, cleanupModel } = defaultMessages.dictation;
