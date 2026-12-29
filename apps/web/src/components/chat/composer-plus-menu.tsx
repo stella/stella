@@ -1192,13 +1192,22 @@ export const ComposerContextMenu = ({
     <>
       {mentionSearch.failures.map((failure) => (
         <div key={`${failure.sourceId}:${failure.operation}`}>
-          <BidiText as="span">{t(failure.labelKey)}</BidiText>
+          <BidiText as="span" className="ps-2">
+            {t(failure.labelKey)}
+          </BidiText>
           <QueryViewFeedback
+            layout="menu"
             view={{ type: "error", error: failure, retry: mentionSearch.retry }}
           />
         </div>
       ))}
       <ComposerQueryResults
+        feedback={{
+          matters: {
+            message: t("chat.composerMenu.mattersLoadFailed"),
+            retryLabel: t("common.tryAgain"),
+          },
+        }}
         views={
           mentionSearch.enabled
             ? { matters: mattersView, mentions: mentionSearch.view }

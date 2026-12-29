@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "السياق",
       "editMode": "وضع التحرير",
+      "mattersLoadFailed": "تعذّر تحميل الملفات القانونية",
       "mcpServers": "خوادم MCP",
       "models": "النماذج",
       "noFiles": "لا توجد مستندات في هذا الملف القانوني",

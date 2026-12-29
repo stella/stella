@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Režim úprav",
+      "mattersLoadFailed": "Spisy se nepodařilo načíst",
       "mcpServers": "MCP servery",
       "models": "Modely",
       "noFiles": "V tomto spisu nejsou žádné soubory",

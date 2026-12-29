@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Bearbeitungsmodus",
+      "mattersLoadFailed": "Akten konnten nicht geladen werden",
       "mcpServers": "MCP-Server",
       "models": "Modelle",
       "noFiles": "Keine Dateien in dieser Akte",

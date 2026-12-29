@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Context",
       "editMode": "Edit mode",
+      "mattersLoadFailed": "Matters could not be loaded",
       "mcpServers": "MCP servers",
       "models": "Models",
       "noFiles": "No files in this matter",

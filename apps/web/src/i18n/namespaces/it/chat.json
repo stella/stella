@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Contesto",
       "editMode": "Modalità di modifica",
+      "mattersLoadFailed": "Impossibile caricare le pratiche",
       "mcpServers": "Server MCP",
       "models": "Modelli",
       "noFiles": "Nessun file in questa pratica",

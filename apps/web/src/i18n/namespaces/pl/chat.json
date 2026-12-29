@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontekst",
       "editMode": "Tryb edycji",
+      "mattersLoadFailed": "Nie udało się wczytać spraw",
       "mcpServers": "Serwery MCP",
       "models": "Modele",
       "noFiles": "Brak plików w tej sprawie",

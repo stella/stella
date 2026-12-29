@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Konteksts",
       "editMode": "Rediģēšanas režīms",
+      "mattersLoadFailed": "Neizdevās ielādēt lietas",
       "mcpServers": "MCP serveri",
       "models": "Modeļi",
       "noFiles": "Šajā lietā nav failu",

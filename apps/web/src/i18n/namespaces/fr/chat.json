@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Contexte",
       "editMode": "Mode d'édition",
+      "mattersLoadFailed": "Impossible de charger les dossiers",
       "mcpServers": "Serveurs MCP",
       "models": "Modèles",
       "noFiles": "Aucun fichier dans ce dossier",

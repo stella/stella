@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Contexto",
       "editMode": "Modo de edición",
+      "mattersLoadFailed": "No se pudieron cargar los asuntos",
       "mcpServers": "Servidores MCP",
       "models": "Modelos",
       "noFiles": "No hay archivos en este asunto",
