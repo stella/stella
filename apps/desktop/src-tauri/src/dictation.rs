@@ -159,7 +159,7 @@ pub(crate) fn shortcut() -> Shortcut {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
   /// What the key did to dictation `id`.
-  Key(DictationId, Action),
+  Key(DictationId, Action, Option<crate::dictation_ai::Binding>),
   /// Stop any recording and discard it: the key's listener was replaced.
   Discard,
   /// Type the last dictation again into the app focused when it was asked
@@ -1280,14 +1280,15 @@ pub fn from_tray(app: &AppHandle, command: MenuCommand) -> FromTray {
   let Some(inputs) = inputs else {
     return FromTray::NotListening;
   };
+  let send = inputs.menu_action(command);
   match command {
-    MenuCommand::Stop | MenuCommand::Cancel => inputs.menu(command),
+    MenuCommand::Stop | MenuCommand::Cancel => send(),
     MenuCommand::Start => {
       let spawned = std::thread::Builder::new()
         .name("dictation-tray-start".to_string())
         .spawn(move || {
           std::thread::sleep(dictation_retype::TRAY_SETTLE);
-          inputs.menu(MenuCommand::Start);
+          send();
         });
       if let Err(error) = spawned {
         tracing::warn!(%error, "dictation from the tray could not start");
@@ -1483,15 +1484,24 @@ fn start_gesture(
     .state::<DictationState>()
     .update(|inner| (inner.hold_key, inner.key_mode));
   let commands_app = app.clone();
-  let send = move |id, action| {
+  let send = move |id, action, account| {
     commands_app
       .state::<DictationState>()
-      .send_from_listener(generation, Command::Key(id, action));
+      .send_from_listener(generation, Command::Key(id, action, account));
   };
   let driver = pending.start(Gesture::new(mode, choice), send, claimer);
   app
     .state::<DictationState>()
     .update(|inner| inner.gesture = driver);
+}
+
+fn prepare_gesture(app: &AppHandle) -> dictation_gesture::PendingGesture {
+  let app = app.clone();
+  dictation_gesture::prepare(move || {
+    app
+      .state::<FeatureGates>()
+      .account_binding(DesktopFeature::Dictation)
+  })
 }
 
 /// Starts listening for the chosen key. A listener that cannot start leaves
@@ -1505,7 +1515,7 @@ fn listen(app: &AppHandle) {
   // starts its own.
   if choice == HoldChoice::Combination {
     let claimer = Claimer::shortcuts(app.clone(), choice);
-    start_gesture(app, dictation_gesture::prepare(), generation, claimer);
+    start_gesture(app, prepare_gesture(app), generation, claimer);
   }
   let listening = match choice {
     HoldChoice::Combination => {
@@ -1560,7 +1570,7 @@ fn listen_for_hold_key(
     HoldChoice::ControlWindows | HoldChoice::Combination => HoldKey::ControlWindows,
   };
   // Edges reported before the gesture starts wait for it.
-  let pending = dictation_gesture::prepare();
+  let pending = prepare_gesture(app);
   let inputs = pending.inputs();
   #[cfg(target_os = "windows")]
   let hook_inputs = inputs.clone();
@@ -3166,8 +3176,8 @@ mod tests {
       inner.listener_generation = 2;
     });
 
-    let stale = Command::Key(DictationId::for_tests(1), Action::Start);
-    let current = Command::Key(DictationId::for_tests(2), Action::Finish);
+    let stale = Command::Key(DictationId::for_tests(1), Action::Start, None);
+    let current = Command::Key(DictationId::for_tests(2), Action::Finish, None);
     state.send_from_listener(1, stale);
     state.send_from_listener(2, current.clone());
 

@@ -456,6 +456,11 @@ impl Gesture {
     actions
   }
 
+  /// A delayed start still belongs to the original key down.
+  pub const fn waiting_to_record(&self) -> bool {
+    matches!(self.state, State::Waiting { .. })
+  }
+
   /// The keys the listener takes for dictation now.
   pub const fn claim(&self) -> Claim {
     match self.state {

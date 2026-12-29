@@ -14,6 +14,7 @@ pub(crate) type Binding = (u64, String);
 pub(crate) struct Permission<'a> {
   gates: &'a FeatureGates,
   binding: &'a Binding,
+  audio: bool,
 }
 
 impl<'a> Permission<'a> {
@@ -43,28 +44,67 @@ impl<'a> Permission<'a> {
     binding: &'a Binding,
     refresh: impl Future<Output = ()>,
   ) -> Option<Self> {
-    match gates.dictation_ai(binding)? {
+    match gates.dictation_ai(binding, false)? {
       AiUse::Withheld => return None,
       AiUse::Permitted => {}
       AiUse::Unknown => {
         tokio::time::timeout(Duration::from_millis(500), refresh)
           .await
           .ok()?;
-        if gates.dictation_ai(binding) != Some(AiUse::Permitted) {
+        if gates.dictation_ai(binding, false) != Some(AiUse::Permitted) {
           return None;
         }
       }
     }
-    Some(Self { gates, binding })
+    Some(Self {
+      gates,
+      binding,
+      audio: false,
+    })
   }
 
   /// Check again after waiting for an account lease or a previous attempt.
   pub(crate) fn allows(self, namespace: &str) -> bool {
     self.binding.1 == namespace
-      && self.gates.dictation_ai(self.binding) == Some(AiUse::Permitted)
+      && self.gates.dictation_ai(self.binding, self.audio) == Some(AiUse::Permitted)
   }
 
-  pub(crate) fn observe(self, status: reqwest::StatusCode) {
+  /// Audio needs a distinct feature decision in addition to the AI role.
+  /// A refresh while waiting can change either for this capture.
+  pub(crate) fn for_audio(self) -> Self {
+    Self {
+      audio: true,
+      ..self
+    }
+  }
+
+  /// Build a signed AI request only for a current grant and the account
+  /// holding the lease. A refusal also applies to the next piece or retry.
+  pub(crate) async fn send_ai<E: From<String>>(
+    self,
+    account: &crate::account::AccountRequest,
+    client: &crate::http_client::DesktopHttpClient,
+    path: &str,
+    body: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    failure: impl FnOnce(reqwest::Error) -> E,
+  ) -> Result<reqwest::Response, E> {
+    if !self.allows(&account.local_data_namespace()) {
+      return Err("dictation AI is unavailable".to_string().into());
+    }
+    let response = crate::http_client::device_proof_request(
+      body(client.post(format!("{}{}", account.api_base_url, path))),
+      &account.device_key,
+      Some(&account.credential.key),
+      None,
+    )?
+    .send()
+    .await
+    .map_err(failure)?;
+    self.observe(response.status());
+    Ok(response)
+  }
+
+  fn observe(self, status: reqwest::StatusCode) {
     if status == reqwest::StatusCode::FORBIDDEN && self.gates.question_ai(self.binding)
     {
       feature_access::refresh_now();
@@ -81,7 +121,7 @@ pub(crate) mod tests {
   };
   use std::{cell::Cell, collections::HashSet, future::pending};
 
-  fn decision(namespace: &str, role: AiUse) -> AccountDecision {
+  pub(crate) fn decision(namespace: &str, role: AiUse) -> AccountDecision {
     let mut answer = answered(namespace, HashSet::from([DesktopFeature::Dictation]));
     let AccountDecision::Answered { ai_use, .. } = &mut answer else {
       unreachable!();
@@ -95,6 +135,40 @@ pub(crate) mod tests {
       .install(gates.generation().unwrap(), decision(namespace, role))
       .unwrap();
     gates.account_binding(DesktopFeature::Dictation).unwrap()
+  }
+
+  // Ordinary dictation uses send_ai. Recording, filing and learned
+  // correction requests are separate from the shortcut and tray paths.
+  #[test]
+  fn ordinary_dictation_ai_posts_require_permission() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for entry in std::fs::read_dir(root).unwrap() {
+      let path = entry.unwrap().path();
+      let name = path.file_name().unwrap().to_str().unwrap();
+      if !name.ends_with(".rs")
+        || !(name.starts_with("dictation") || name.contains("recording"))
+      {
+        continue;
+      }
+      let source = std::fs::read_to_string(path.as_path()).unwrap();
+      let compact: String = source
+        .split("mod tests {")
+        .next()
+        .unwrap()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+      let allowed = match name {
+        "dictation_ai.rs" | "dictation_cleanup.rs" | "dictation_learned.rs" => 1,
+        "dictation_cloud.rs" => 2,
+        _ => 0,
+      };
+      assert_eq!(
+        compact.matches(".post(").count(),
+        allowed,
+        "{name}: use Permission::send_ai for AI requests"
+      );
+    }
   }
 
   #[tokio::test]

@@ -32,6 +32,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
   account::AccountRequest,
   dictation::{self, Failure},
+  dictation_ai::{Binding, Permission},
   dictation_audio::{MODEL_SAMPLE_RATE, samples_in},
   dictation_cleanup::{self, dictation_account},
   dictation_models::{self, ListRead, Looked},
@@ -168,6 +169,26 @@ impl Destination {
       Self::Cloud | Self::Local => Self::Local,
     }
   }
+}
+
+/// Decide before opening the microphone. Only ordinary dictation has
+/// an automatic fallback to an installed model. Transcribe uses exactly
+/// the model the speaker confirmed in its window.
+pub(crate) async fn before_capture(
+  gates: &FeatureGates,
+  binding: Option<&Binding>,
+  local_fallback: bool,
+) -> Result<Destination, Failure> {
+  if let Some(binding) = binding
+    && let Some(permission) = Permission::obtain(gates, binding).await
+    && permission.for_audio().allows(&binding.1)
+  {
+    return Ok(Destination::Cloud);
+  }
+  if local_fallback {
+    return Ok(Destination::Local);
+  }
+  Err(Failure::CloudTranscription)
 }
 
 /// One attempt at turning the audio into text.
@@ -444,11 +465,10 @@ struct ChunkRequest<'a> {
   timeout: Duration,
 }
 
-async fn send_chunk(
-  account: &AccountRequest,
+fn chunk_form(
   wav: Vec<u8>,
-  chunk: ChunkRequest<'_>,
-) -> Result<String, String> {
+  chunk: &ChunkRequest<'_>,
+) -> Result<reqwest::multipart::Form, String> {
   let file = reqwest::multipart::Part::bytes(wav)
     .file_name("dictation.wav")
     .mime_str("audio/wav")
@@ -472,6 +492,38 @@ async fn send_chunk(
   if let Some(piece_id) = chunk.piece_id {
     form = form.text("pieceId", piece_id.to_string());
   }
+  Ok(form)
+}
+
+async fn send_chunk(
+  permission: Permission<'_>,
+  account: &AccountRequest,
+  wav: Vec<u8>,
+  chunk: ChunkRequest<'_>,
+) -> Result<String, String> {
+  let permission = permission.for_audio();
+  if !permission.allows(&account.local_data_namespace()) {
+    return Err(UNAVAILABLE.to_string());
+  }
+  let form = chunk_form(wav, &chunk)?;
+  let response = permission
+    .send_ai(
+      account,
+      &client(chunk.timeout)?,
+      &contract().transcribe_path,
+      |request| request.multipart(form),
+      request_cause_logged(FAILURE),
+    )
+    .await?;
+  chunk_text(response).await
+}
+
+async fn send_recording_chunk(
+  account: &AccountRequest,
+  wav: Vec<u8>,
+  chunk: ChunkRequest<'_>,
+) -> Result<String, String> {
+  let form = chunk_form(wav, &chunk)?;
   let response = crate::http_client::device_proof_request(
     client(chunk.timeout)?
       .post(format!(
@@ -487,6 +539,10 @@ async fn send_chunk(
   .send()
   .await
   .map_err(request_cause_logged(FAILURE))?;
+  chunk_text(response).await
+}
+
+async fn chunk_text(response: reqwest::Response) -> Result<String, String> {
   let body = read_chunk_answer(response).await?;
   // A serde error is never logged with its message: it can quote the text.
   serde_json::from_slice::<Transcript>(&body)
@@ -643,6 +699,7 @@ async fn spend<T>(
 /// gives, if that is another one.
 pub struct CloudSession {
   app: AppHandle,
+  binding: Option<Binding>,
   stored_model: Option<String>,
   /// The stored model could not be read at the press, so `stored_model`
   /// says nothing about the speaker's choice: this dictation sends nothing
@@ -683,6 +740,7 @@ pub struct ModelClass {
 impl CloudSession {
   pub fn new(
     app: AppHandle,
+    binding: Option<Binding>,
     stored_model: Option<String>,
     language: Option<&'static str>,
     vocabulary: Vec<String>,
@@ -690,6 +748,7 @@ impl CloudSession {
     let stored_model_unreadable = dictation::cloud_model_unreadable(&app);
     Self {
       app,
+      binding,
       stored_model,
       stored_model_unreadable,
       language,
@@ -824,6 +883,7 @@ impl CloudSession {
     let words = &self.vocabulary;
     let stored = self.stored_model.as_deref();
     let refused_model = model.borrow().clone();
+    let binding = self.binding.as_ref().ok_or(UNAVAILABLE)?;
     let text = upload(
       pieces,
       DEADLINE,
@@ -835,7 +895,7 @@ impl CloudSession {
           &may_read_again,
           &replacement,
           |piece, model| async move {
-            send_piece(app, piece, &model, language, words).await
+            send_piece(app, binding, piece, &model, language, words).await
           },
           || replacing(app, stored, &refused_model),
         )
@@ -944,16 +1004,22 @@ where
   send(piece, next).await
 }
 
-/// One chunk of a dictation, for the dictation account as it is now.
+/// One chunk of a dictation, bound to the account that started it.
 async fn send_piece(
   app: &AppHandle,
+  binding: &Binding,
   piece: Vec<u8>,
   model: &ChosenModel,
   language: Option<&str>,
   words: &[String],
 ) -> Result<String, String> {
+  let gates = app.try_state::<FeatureGates>().ok_or(UNAVAILABLE)?;
+  let permission = Permission::obtain(&gates, binding)
+    .await
+    .ok_or(UNAVAILABLE)?;
   let account = cloud_account(app).await?;
   let text = send_chunk(
+    permission,
     &account,
     piece,
     ChunkRequest {
@@ -1182,7 +1248,7 @@ pub(crate) async fn transcribe_recording_piece(
   }
   let timeout = upload_budget(piece.timeout, waited.elapsed());
   let words = crate::dictation_words::stored_for(&piece.model.account);
-  let text = send_chunk(
+  let text = send_recording_chunk(
     &account,
     wav,
     ChunkRequest {
@@ -1364,6 +1430,49 @@ mod tests {
       default_model_id: default.map(ToString::to_string),
       unavailable: None,
     }
+  }
+
+  #[tokio::test]
+  async fn a_cloud_capture_needs_permission_before_the_microphone_opens() {
+    use crate::{dictation_ai::tests::install, feature_gate::AiUse};
+    let gates = FeatureGates::default();
+    let binding = install(&gates, "a", AiUse::Withheld);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::CloudTranscription)
+    ));
+    assert!(matches!(
+      before_capture(&gates, None, false).await,
+      Err(Failure::CloudTranscription)
+    ));
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), true).await,
+      Ok(Destination::Local)
+    ));
+    // A role grant does not make up for the cloud feature being off.
+    let binding = install(&gates, "a", AiUse::Permitted);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::CloudTranscription)
+    ));
+    let mut granted = crate::dictation_ai::tests::decision("a", AiUse::Permitted);
+    let crate::feature_gate::AccountDecision::Answered { enabled, .. } = &mut granted
+    else {
+      unreachable!()
+    };
+    enabled.insert(DesktopFeature::DictationCloud);
+    gates.install(binding.0, granted).unwrap();
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Ok(Destination::Cloud)
+    ));
+    let first = Permission::obtain(&gates, &binding).await.unwrap();
+    assert!(first.for_audio().allows("a"));
+    let _still_permitted = install(&gates, "a", AiUse::Permitted);
+    assert!(!first.for_audio().allows("a"));
+    let _next = install(&gates, "a", AiUse::Withheld);
+    assert!(!first.allows("a"));
+    assert!(Permission::obtain(&gates, &binding).await.is_none());
   }
 
   #[test]

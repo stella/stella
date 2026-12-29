@@ -1054,22 +1054,15 @@ async fn post(
   transcript: &str,
   asked: &Asked<'_>,
 ) -> Result<reqwest::Response, Failure> {
-  if !permission.allows(&account.local_data_namespace()) {
-    return Err(Failure::Failed(UNAVAILABLE.to_string()));
-  }
-  let response = crate::http_client::device_proof_request(
-    client()?
-      .post(format!("{}{}", account.api_base_url, contract().path))
-      .json(&cleanup_request(transcript, asked)),
-    &account.device_key,
-    Some(&account.credential.key),
-    None,
-  )?
-  .send()
-  .await
-  .map_err(request_failure)?;
-  permission.observe(response.status());
-  Ok(response)
+  permission
+    .send_ai(
+      account,
+      client()?,
+      &contract().path,
+      |request| request.json(&cleanup_request(transcript, asked)),
+      request_failure,
+    )
+    .await
 }
 
 /// What to ask again after `status`: an API from before instructions and a
@@ -1154,8 +1147,6 @@ fn refusal(status: reqwest::StatusCode, body: &[u8]) -> Failure {
   Failure::Failed(format!("dictation cleanup was refused: {status}"))
 }
 
-/// The linked account the server enabled dictation for, and no other: what
-/// dictation sends goes only there.
 /// Signs and sends a recording cleanup request for the account, which the
 /// caller holds until the answer is read, like every account request.
 pub(crate) async fn send_recording_cleanup(
@@ -1177,6 +1168,8 @@ pub(crate) async fn send_recording_cleanup(
   .map_err(request_cause_logged(FAILURE))
 }
 
+/// The linked account the server enabled dictation for, and no other: what
+/// dictation sends goes only there.
 pub(crate) async fn dictation_account(
   app: &AppHandle,
 ) -> Result<AccountRequest, String> {
@@ -1873,6 +1866,19 @@ mod tests {
     drop(good);
     let bad = AccountRequest::fixture(linked(base, "stella_dr_bad")).await;
     assert!(send(permission, &bad, "tučně 42", &asked).await.is_err());
+    assert_eq!(gates.ai_use(), crate::feature_gate::AiUse::Unknown);
+    // A grant obtained before the refusal cannot build the next body,
+    // whether that would be text or a piece of audio.
+    let again = permission
+      .send_ai(
+        &bad,
+        client().unwrap(),
+        &contract().path,
+        |_| panic!("a new access decision must precede the next body"),
+        request_failure,
+      )
+      .await;
+    assert!(again.is_err());
     drop(bad);
     server.abort();
   }
