@@ -74,6 +74,11 @@ const nativeCheckoutAttempts: Readonly<Record<string, StepGate>> = {
   "Checkout workflow actions": { class: "advisory", owner: "ci" },
 };
 
+// Without its server, Turbo runs every task instead of replaying results.
+const taskCache: Readonly<Record<string, StepGate>> = {
+  "Turbo remote cache": { class: "advisory", owner: "ci" },
+};
+
 export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
     class: "correctness",
@@ -102,6 +107,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-generated": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Typecheck-cost baseline guard": { class: "budget", owner: "ci" },
     },
   },
@@ -109,6 +115,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-policy": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Ratchet guard": { class: "budget", owner: "code-health" },
       "Knip dead-export budget (all workspaces)": {
         class: "budget",
@@ -119,6 +126,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-rest": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "SQL performance baseline": { class: "budget", owner: "api-performance" },
       // Warns only; the release gate runs the same script with --require.
       "Release queue history guard per queue entry": {
@@ -147,6 +155,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-tests": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Upload the repeats for the flaky-test history": {
         class: "advisory",
         owner: "ci",
@@ -154,11 +163,11 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
     },
   },
   "api-test-durations": { class: "advisory" },
-  "ci-browser": { class: "correctness" },
+  "ci-browser": { class: "correctness", steps: taskCache },
   "ci-browser-cancel": { class: "advisory" },
-  "code-quality-api": { class: "correctness" },
+  "code-quality-api": { class: "correctness", steps: taskCache },
   "code-quality-api-cancel": { class: "advisory" },
-  "code-quality-web-rest": { class: "correctness" },
+  "code-quality-web-rest": { class: "correctness", steps: taskCache },
   "code-quality-web-rest-cancel": { class: "advisory" },
   "query-perf": { class: "correctness" },
   "postgres-service-suites": {

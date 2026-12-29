@@ -91,6 +91,7 @@ jobs:
           fi
 
       - name: Turbo remote cache
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
