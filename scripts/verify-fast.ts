@@ -427,9 +427,9 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
   },
   {
     id: "workflow-cache-policy",
-    name: "Workflow cache policy",
+    name: "Workflow policies",
     reads: new RegExp(
-      `${WORKFLOW_FILE}|^scripts/(?:workflow-(?:cache-policy|run-trust|concurrency)|ci-install-store|ci-store-save)`,
+      `${WORKFLOW_FILE}|^scripts/(?:workflow-(?:cache-policy|run-trust|concurrency)|ci-install-store|ci-store-save|diff-scoped-steps|committed-side-effects-workflows|ci/guard-committed-side-effects)`,
       "u",
     ),
     command: [
@@ -438,6 +438,8 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
       "scripts/workflow-cache-policy.test.ts",
       "scripts/workflow-run-trust.test.ts",
       "scripts/workflow-concurrency.test.ts",
+      "scripts/diff-scoped-steps.test.ts",
+      "scripts/committed-side-effects-workflows.test.ts",
     ],
   },
   {

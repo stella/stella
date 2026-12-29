@@ -654,6 +654,22 @@ const guardCases = [
     command: ["bun", "run", "check:projection-totality"],
   },
 ];
+test("workflow changes check base revisions and API log guards together", () => {
+  for (const file of [
+    ".github/workflows/ci.yml",
+    "scripts/diff-scoped-steps.ts",
+    "scripts/ci/guard-committed-side-effects.sh",
+  ]) {
+    const policy = planFastPreflightSteps([file], "origin/main").find(
+      (step) => step.id === "workflow-cache-policy",
+    );
+    expect(policy?.command).toContain("scripts/diff-scoped-steps.test.ts");
+    expect(policy?.command).toContain(
+      "scripts/committed-side-effects-workflows.test.ts",
+    );
+  }
+});
+
 const censusCommand = [
   "bun",
   "test",
