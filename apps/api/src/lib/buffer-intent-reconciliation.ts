@@ -154,10 +154,12 @@ class BufferIntentWorkspaceUnavailableError extends TaggedError(
   "BufferIntentWorkspaceUnavailableError",
 )<{ message: string }> {}
 
-/** The scoped database handles carry what a transaction throws as a cause. */
-export const isBufferIntentWorkspaceUnavailableError = ({
-  cause,
-}: SafeDbError) => BufferIntentWorkspaceUnavailableError.is(cause);
+/**
+ * Takes the error a scoped database handle answered with: the handle carries
+ * what its transaction threw as the cause.
+ */
+export const isBufferIntentWorkspaceUnavailableError = ({ cause }: Error) =>
+  BufferIntentWorkspaceUnavailableError.is(cause);
 
 class BufferIntentOwnershipError extends TaggedError(
   "BufferIntentOwnershipError",
