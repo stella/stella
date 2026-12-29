@@ -3,6 +3,7 @@
 import { createContext, useContext, useId } from "react";
 
 import { useLayoutSyncEffect } from "../effects/effects";
+import { DialogDraftContext } from "./dialog-draft-context";
 
 export type DialogFormSource = {
   dirty: boolean;
@@ -14,10 +15,6 @@ export type DialogFormRegistry = {
   sources: Map<string, DialogFormSource>;
   clearConfirmation: () => void;
 };
-
-export const DialogDraftContext = createContext<(() => () => void) | undefined>(
-  undefined,
-);
 
 export const DialogFormContext = createContext<DialogFormRegistry | null>(null);
 

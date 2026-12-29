@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { PropsWithChildren } from "react";
 
-import { DialogDraftContext } from "./dialog-form-state";
+import { DialogDraftContext } from "./dialog-draft-context";
 
 export type DialogLabels = {
   close: string;
