@@ -17,6 +17,7 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
   isApprovalModeWithin,
+  localRunWebSearch,
   sameChatRunTarget,
   threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
@@ -37,6 +38,7 @@ import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
+import { LOCAL_RUN_WEB_SEARCH } from "@/api/handlers/chat/local-run-web-search-prompt";
 import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -177,6 +179,7 @@ const READY: Extract<PickedDesktop, { type: "available" }> = {
   },
   linkedFolders: [],
   approvedFolderIds: [],
+  agentPermissionTypes: [],
 };
 
 /** The insert's answer the cases below never reach, or reach to end the turn. */
@@ -195,6 +198,7 @@ const resolve = async ({
   readDesktopAIActionPolicy = async () =>
     await Promise.resolve(Result.ok(DEFAULT_DESKTOP_AI_ACTION_POLICY)),
   readBrowserSiteGrants = async () => await Promise.resolve(Result.ok([])),
+  readAgentPermissions = async () => await Promise.resolve(Result.ok([])),
   readNetworkPolicy = async () =>
     await Promise.resolve(Result.ok({ mode: "open" } as const)),
   readLocalRunSettings,
@@ -214,6 +218,7 @@ const resolve = async ({
     Result<typeof DEFAULT_DESKTOP_AI_ACTION_POLICY | "off", SafeDbError>
   >;
   readBrowserSiteGrants?: ResolveChatLocalRunOptions["readBrowserSiteGrants"];
+  readAgentPermissions?: ResolveChatLocalRunOptions["readAgentPermissions"];
   readNetworkPolicy?: () => Promise<Result<LocalRunNetworkPolicy, SafeDbError>>;
   readLocalRunSettings?: ResolveChatLocalRunOptions["readLocalRunSettings"];
 } = {}) => {
@@ -253,6 +258,7 @@ const resolve = async ({
         });
       }),
     readBrowserSiteGrants,
+    readAgentPermissions,
     auditNetworkRefusal: async (refusal) => {
       refusalAudits.push(refusal);
       await Promise.resolve();
@@ -279,6 +285,7 @@ const refusalCodeOf = (
  */
 const start = async (
   options: Parameters<typeof resolve>[0] & {
+    instructions?: string;
     messages?: readonly ModelMessage[];
     historyTrimmed?: boolean;
     onHistoryTrimmed?: () => void;
@@ -286,6 +293,7 @@ const start = async (
   } = {},
 ) => {
   const {
+    instructions = "",
     messages = [],
     historyTrimmed = false,
     onHistoryTrimmed,
@@ -303,7 +311,7 @@ const start = async (
     chatRunId: "chat-run-1",
     chatTurnId: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
     messages,
-    instructions: "",
+    instructions,
     resume: undefined,
     abortSignal: new AbortController().signal,
     handOverSignal,
@@ -524,6 +532,119 @@ describe("a send for the member's computer, before anything is stored", () => {
     expect(starts).toEqual([
       expect.objectContaining({ browserSiteGrants: granted }),
     ]);
+  });
+
+  describe("what the member lets the agent do without asking", () => {
+    const allowed = {
+      harness: "codex",
+      subject: { type: "web_search" },
+    } as const;
+    const UPDATED: PickedDesktop = {
+      ...READY,
+      agentPermissionTypes: ["web_search"],
+    };
+    const written = localRunWebSearch({
+      approvals: "ask",
+      granted: [],
+      harness: "codex",
+      network: "open",
+    });
+    const instructions = `Before. ${LOCAL_RUN_WEB_SEARCH[written]} After.`;
+    const startWith = async (options: Parameters<typeof start>[0]) => {
+      const { starts } = await start({ instructions, ...options });
+      const [sent] = starts;
+      return sent === undefined
+        ? panic("The turn started no run")
+        : {
+            agentPermissions: sent.agentPermissions,
+            instructions: sent.instructions,
+          };
+    };
+    const stored: ResolveChatLocalRunOptions["readAgentPermissions"] =
+      async () => await Promise.resolve(Result.ok([allowed]));
+
+    test("a run on a computer that understands it carries it, and its prompt says the search runs", async () => {
+      expect(
+        await startWith({ picked: UPDATED, readAgentPermissions: stored }),
+      ).toEqual({
+        agentPermissions: {
+          granted: [{ type: "web_search" }],
+          offered: ["web_search"],
+        },
+        instructions: `Before. ${LOCAL_RUN_WEB_SEARCH.unasked} After.`,
+      });
+    });
+
+    test("without one, or with one for another agent, the run only offers it", async () => {
+      const others: ResolveChatLocalRunOptions["readAgentPermissions"] =
+        async () =>
+          await Promise.resolve(
+            Result.ok([{ ...allowed, harness: "antigravity" }]),
+          );
+      for (const options of [
+        { picked: UPDATED },
+        { picked: UPDATED, readAgentPermissions: others },
+      ]) {
+        expect(await startWith(options)).toEqual({
+          agentPermissions: { granted: [], offered: ["web_search"] },
+          instructions,
+        });
+      }
+    });
+
+    test("a computer that does not understand it is sent the run as before", async () => {
+      expect(
+        await startWith({ picked: READY, readAgentPermissions: stored }),
+      ).toEqual({
+        agentPermissions: { granted: [], offered: [] },
+        instructions,
+      });
+    });
+
+    test("a limit of the organization holds it, and nothing lasting is offered", async () => {
+      const limited: readonly Parameters<typeof start>[0][] = [
+        {
+          readApprovalCeiling: async () =>
+            await Promise.resolve(Result.ok("ask" as const)),
+        },
+        {
+          picked: {
+            ...UPDATED,
+            harness: {
+              ...READY.harness,
+              capabilities: [...READY.harness.capabilities, "network_policy"],
+            },
+          },
+          readNetworkPolicy: async () =>
+            await Promise.resolve(Result.ok({ mode: "closed" } as const)),
+        },
+      ];
+      for (const options of limited) {
+        expect(
+          await startWith({
+            picked: UPDATED,
+            readAgentPermissions: stored,
+            ...options,
+          }),
+        ).toEqual({
+          agentPermissions: { granted: [], offered: [] },
+          instructions,
+        });
+      }
+    });
+
+    test("permissions that cannot be read fail the send", async () => {
+      const failure = new DatabaseError({
+        message: "permissions unavailable",
+        cause: undefined,
+      });
+      const { resolved, picks } = await resolve({
+        readAgentPermissions: async () =>
+          await Promise.resolve(Result.err(failure)),
+      });
+      expect(resolved.isErr() && resolved.error).toBe(failure);
+      expect(picks).toEqual([]);
+    });
   });
 
   test("a refused resume reads no website approvals", async () => {

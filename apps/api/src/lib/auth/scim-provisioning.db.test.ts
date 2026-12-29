@@ -27,6 +27,7 @@ import {
   agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatThreadReaderStates,
   chatThreads,
@@ -479,6 +480,7 @@ const memberTables = {
   agentSkillLawMemberSettings,
   billingDraftUserSettings,
   desktopPresence,
+  agentPermissions: chatAgentPermissions,
   siteGrants: chatBrowserSiteGrants,
   readerStates: chatThreadReaderStates,
   mcpUserConnections,
@@ -668,6 +670,14 @@ const seedMemberState = async (
     desktopId: Bun.randomUUIDv7(),
     protocol: 1,
     version: "1.0.0",
+  });
+  await db.insert(chatAgentPermissions).values({
+    id: createSafeId<"chatAgentPermission">(),
+    organizationId,
+    userId,
+    harness: "antigravity",
+    subjectType: "web_search",
+    subjectKey: "",
   });
   await db.insert(chatBrowserSiteGrants).values({
     id: createSafeId<"chatBrowserSiteGrant">(),
@@ -1247,7 +1257,11 @@ describe("SCIM deprovisioning", () => {
           directory.token,
           "PUT",
           `Users/${scimId}`,
-          { schemas: [CORE_USER], ...kept, active: true },
+          {
+            schemas: [CORE_USER],
+            ...kept,
+            active: true,
+          },
         );
         expect(described.status).toBe(200);
 
@@ -1467,7 +1481,9 @@ describe("SCIM through the API routes", () => {
     const { scimId } = await createScimUser(
       directory,
       `routed-${unique()}@${directory.domain}`,
-      { active: false },
+      {
+        active: false,
+      },
     );
 
     const patched = await apiScimRequest(

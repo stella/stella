@@ -26,6 +26,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "case_law_matter_links",
   "case_law_research_columns",
   "cell_metadata",
+  "chat_agent_permissions",
   "chat_browser_site_grants",
   "chat_browser_site_notes",
   "chat_command_receipts",

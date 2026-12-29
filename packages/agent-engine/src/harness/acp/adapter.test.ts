@@ -59,6 +59,7 @@ const DEFINITION: AcpAgentDefinition = {
   probeCacheMs: 0,
   steers: () => false,
   brokenSession: (message) => message.includes("thinking.signature"),
+  webSearchTool: null,
   discardSession: null,
   minimumVersion: null,
 };
@@ -448,7 +449,9 @@ describe("ACP adapter over a stdio agent", () => {
   test("a turn streams text, reasoning, tool calls and a plan, and completes with usage", async () => {
     const { events, received, startup, workspaceDir, configDir } = await run(
       "turn",
-      { overrides: () => CONFIGURED },
+      {
+        overrides: () => CONFIGURED,
+      },
     );
     expect(startup().cwd).toBe(workspaceDir);
     expect(startup().env["FAKE_AGENT_HOME"]).toBe(configDir);
@@ -596,6 +599,46 @@ describe("ACP adapter over a stdio agent", () => {
       ],
     });
   });
+
+  test.each([
+    ["ask", [], ["first query", "second query"]],
+    ["ask", [{ type: "web_search" }], []],
+    ["auto", [], []],
+  ] as const)(
+    "at %s with the permissions %j its web searches ask about %j",
+    async (approvals, granted, expected) => {
+      const { events } = await run("web_searches", {
+        definition: {
+          harness: "antigravity",
+          sessionModes: {},
+          webSearchTool: ANTIGRAVITY_CLI.webSearchTool,
+        },
+        overrides: () => ({
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals,
+            agentPermissions: { granted: [...granted], offered: [] },
+          },
+        }),
+        onEvent: async (event, turn) => {
+          if (event.type === "approval.requested") {
+            await turn.respond({
+              type: "approval",
+              requestId: event.request.requestId,
+              decision: "approve",
+            });
+          }
+        },
+      });
+      expect(
+        ofType(events, "approval.requested").map(
+          ({ request }) => request.toolCall.input,
+        ),
+      ).toEqual(expected.map((query) => ({ query })));
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    },
+  );
 
   test("a permission request goes to the member unless stella can answer it", async () => {
     const { events, received } = await run("permission", {
@@ -767,7 +810,9 @@ describe("ACP adapter over a stdio agent", () => {
     const { events, received } = await run("subagents");
     expect(
       received().find(({ method }) => method === "initialize")?.params,
-    ).toMatchObject({ clientCapabilities: { subagents: {} } });
+    ).toMatchObject({
+      clientCapabilities: { subagents: {} },
+    });
     // The subagent's step sits in the call that started it.
     const step = {
       id: `${FAKE_ACP_CHILD_SESSION}:subagent:1`,
@@ -899,7 +944,9 @@ describe("ACP adapter over a stdio agent", () => {
       const sent = received();
       expect(
         sent.find(({ method }) => method === "session/new")?.params,
-      ).toMatchObject({ systemPrompt: SYSTEM_PROMPT });
+      ).toMatchObject({
+        systemPrompt: SYSTEM_PROMPT,
+      });
       expect(
         sent.find(({ method }) => method === "session/prompt")?.params,
       ).toEqual({
@@ -1072,7 +1119,9 @@ describe("ACP adapter over a stdio agent", () => {
     });
     expect(
       received().find(({ method }) => method === "authenticate")?.params,
-    ).toEqual({ methodId: "fake-login" });
+    ).toEqual({
+      methodId: "fake-login",
+    });
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 

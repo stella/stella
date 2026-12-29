@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { AGENT_HARNESSES } from "./agent-harness";
 import { BROWSER_SITE_GRANTS_MAX } from "./browser-site-grants";
+import { CHAT_AGENT_PERMISSION_SUBJECT_TYPES } from "./chat-agent-permission-subject";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "./chat-local-run-tool";
 import {
   DESKTOP_RUNNER_ANSWER_LIMITS,
@@ -162,6 +163,7 @@ describe("desktop runner fixtures", () => {
       folderDiffOutcomes: [...DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES],
       linkedFolderStates: [...DESKTOP_RUNNER_LINKED_FOLDER_STATES],
       desktopCapabilities: [...DESKTOP_RUNNER_CAPABILITIES],
+      agentPermissionTypes: [...CHAT_AGENT_PERMISSION_SUBJECT_TYPES],
     });
   });
 
@@ -279,6 +281,14 @@ describe("desktop runner fixtures", () => {
         ],
         desktopCapabilities: desktop.flatMap((message) =>
           message.type === "hello" ? message.capabilities : [],
+        ),
+        agentPermissionTypes: starts.flatMap(({ policy }) =>
+          "agentPermissions" in policy && policy.agentPermissions !== undefined
+            ? [
+                ...policy.agentPermissions.granted.map(({ type }) => type),
+                ...policy.agentPermissions.offered,
+              ]
+            : [],
         ),
         networkPolicies: starts.map(({ policy }) => policy.network),
         fsPolicies: starts.map(({ policy }) => policy.fs),
@@ -514,7 +524,10 @@ describe("website approvals for a running run", () => {
       ),
     ]) {
       expect({ origins: origins.slice(0, 1), parses: grants(origins) }).toEqual(
-        { origins: origins.slice(0, 1), parses: false },
+        {
+          origins: origins.slice(0, 1),
+          parses: false,
+        },
       );
     }
   });
@@ -678,7 +691,10 @@ describe("desktop runner frames", () => {
     ]) {
       expect(
         parseDesktop({ type: "hello", protocol, harnesses: "changed" }),
-      ).toEqual({ type: "unsupported_protocol", protocol });
+      ).toEqual({
+        type: "unsupported_protocol",
+        protocol,
+      });
     }
   });
 

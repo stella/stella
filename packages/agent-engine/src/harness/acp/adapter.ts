@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { isChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -16,11 +17,13 @@ import {
   type HarnessModel,
   type HarnessProbe,
   HarnessProbeError,
+  type HarnessRunPolicy,
   HarnessStartError,
   type HarnessTurn,
   type HarnessTurnInput,
   limitsNetwork,
   networkPolicyRefusal,
+  webSearchOf,
 } from "../adapter";
 import {
   type HarnessContinuation,
@@ -70,7 +73,7 @@ import {
   tempEnvironment,
   writeCachedProbe,
 } from "./state-dir";
-import { AcpTurnSession } from "./turn";
+import { AcpTurnSession, type AcpTurnWebSearch } from "./turn";
 
 /**
  * A coding agent over the Agent Client Protocol (JSON-RPC on stdio), one
@@ -1115,6 +1118,15 @@ const promptBlocks = (
   { type: "text", text: prompt },
 ];
 
+/** How the agent's own web search looks and runs in a turn, if it has one. */
+const agentWebSearch = (
+  { harness, webSearchTool }: AcpAgentDefinition,
+  policy: HarnessRunPolicy,
+): AcpTurnWebSearch | null =>
+  webSearchTool !== null && isChatLocalRunHarness(harness)
+    ? { tool: webSearchTool, runs: webSearchOf(harness, policy) }
+    : null;
+
 const startTurn = async (
   options: AcpHarnessAdapterOptions,
   input: HarnessTurnInput,
@@ -1183,6 +1195,7 @@ const startTurn = async (
       stella: input.mcp.serverName,
       others: input.browser === null ? [] : [input.browser.serverName],
     },
+    webSearch: agentWebSearch(options.definition, input.policy),
     policy: input.policy,
     workspaceDir: input.workspaceDir,
     unreadablePaths: input.unreadablePaths,

@@ -2194,6 +2194,9 @@ export class SidecarHost {
         ...runNetworkOf(message.policy),
         fs: message.policy.fs,
         approvals: message.policy.approvals,
+        ...(message.policy.agentPermissions === undefined
+          ? {}
+          : { agentPermissions: message.policy.agentPermissions }),
       },
       mcp: binding.value,
       stellaTools: async () => await listStellaTools(binding.value),

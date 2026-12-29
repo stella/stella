@@ -1381,7 +1381,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const completed = terminal(events);
     expect(
       completed?.type === "turn.completed" && completed.usage,
-    ).toMatchObject({ outputTokens: 60 });
+    ).toMatchObject({
+      outputTokens: 60,
+    });
     // The command's step is not taken for an unsupported one.
     expect(toolCompletions(events)).toHaveLength(1);
   });
@@ -1687,7 +1689,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
   test("a fork whose source session the CLI no longer has reports it typed and falls back to the transcript", async () => {
     const { events, startups, received } = await run(
       "fork_source_missing_typed",
-      { overrides: { continuation: forkRequest } },
+      {
+        overrides: { continuation: forkRequest },
+      },
     );
     const [refused, fresh] = startups();
     expect(carries(refused?.args, "--fork-session")).toBe(true);
@@ -2629,6 +2633,31 @@ describe("Claude Code approval modes", () => {
       JSON.parse((await settingsAt("full_auto")) ?? "{}"),
     ).not.toHaveProperty("permissions");
   });
+
+  test.each([
+    ["ask", "WebSearch"],
+    // Nothing is allowed ahead of an approved plan.
+    ["plan", null],
+  ] as const)(
+    "a member who lets Claude Code search the web has at %s only its web search allowed ahead: %s",
+    async (approvals, allowed) => {
+      const { startups } = await run("tool_calls", {
+        overrides: {
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals,
+            agentPermissions: {
+              granted: [{ type: "web_search" }],
+              offered: ["web_search"],
+            },
+          },
+        },
+      });
+      const args = startups()[0]?.args ?? [];
+      expect(claudeArgValue(args, "--allowedTools") ?? null).toBe(allowed);
+    },
+  );
 
   test("ask accepts edits in the workspace and asks about the rest, without the sandbox", async () => {
     const args = await argsFor("ask");

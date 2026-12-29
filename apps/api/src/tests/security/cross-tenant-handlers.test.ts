@@ -57,6 +57,7 @@ import {
   caseLawResearchAnswers,
   caseLawResearchColumns,
   caseLawSources,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatFileDocuments,
@@ -141,6 +142,9 @@ import readBilingualRun from "@/api/handlers/bilingual-translations/read-run";
 import readBillingCodes from "@/api/handlers/billing-codes/list";
 import { createLookupResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import listCatalogue from "@/api/handlers/catalogue/list";
+import createAgentPermission from "@/api/handlers/chat/agent-permissions/create";
+import deleteAgentPermission from "@/api/handlers/chat/agent-permissions/delete";
+import listAgentPermissions from "@/api/handlers/chat/agent-permissions/list";
 import fileChatThreadBrowserDownload from "@/api/handlers/chat/browser-downloads/chat-thread";
 import createBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/create";
 import deleteBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/delete";
@@ -911,6 +915,14 @@ const chatToolGrantConversationB = toSafeId<"chatToolGrant">(
 const chatToolGrantDeleteB = toSafeId<"chatToolGrant">(
   "22222222-2222-4222-8222-222222222299",
 );
+// What user A1's agents may do in organization B: one listed, one the delete
+// case removes.
+const agentPermissionB = toSafeId<"chatAgentPermission">(
+  "22222222-2222-4222-8222-222222222321",
+);
+const agentPermissionDeleteB = toSafeId<"chatAgentPermission">(
+  "22222222-2222-4222-8222-222222222322",
+);
 // Website approvals of user A1 in organization B: one listed, one the delete
 // case removes.
 const browserSiteGrantB = toSafeId<"chatBrowserSiteGrant">(
@@ -1204,6 +1216,16 @@ const chatToolGrantExists = async (grantId: SafeId<"chatToolGrant">) =>
       .select({ id: chatToolGrants.id })
       .from(chatToolGrants)
       .where(eq(chatToolGrants.id, grantId))
+  ).length > 0;
+
+const agentPermissionExists = async (
+  permissionId: SafeId<"chatAgentPermission">,
+) =>
+  (
+    await testDb
+      .select({ id: chatAgentPermissions.id })
+      .from(chatAgentPermissions)
+      .where(eq(chatAgentPermissions.id, permissionId))
   ).length > 0;
 
 const browserSiteGrantExists = async (
@@ -3549,6 +3571,57 @@ const isolationCases: IsolationCase[] = [
       404,
       CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
     ),
+  },
+  {
+    // What the same person's agents may do in another firm stays there.
+    name: "agent permission list",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listAgentPermissions, workspaceA, {}),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(listAgentPermissions, sameUserWorkspaceB, {}),
+    expectDenied: (result) =>
+      expect(JSON.stringify(result)).not.toContain(agentPermissionB),
+    expectPositive: (result) =>
+      expect(JSON.stringify(result)).toContain(agentPermissionB),
+  },
+  {
+    // Allowing an agent in one firm allows it nothing in another: the
+    // permission is stored for the session's organization.
+    name: "agent permission create",
+    runAAgainstB: async ({ sameUserWorkspaceB, workspaceA }) => {
+      await runHandler(createAgentPermission, workspaceA, {
+        body: { harness: "codex", subject: { type: "web_search" } },
+      });
+      return await runHandler(listAgentPermissions, sameUserWorkspaceB, {});
+    },
+    runBPositive: async ({ sameUserWorkspaceB }) => {
+      await runHandler(createAgentPermission, sameUserWorkspaceB, {
+        body: { harness: "codex", subject: { type: "web_search" } },
+      });
+      return await runHandler(listAgentPermissions, sameUserWorkspaceB, {});
+    },
+    expectDenied: (result) =>
+      expect(JSON.stringify(result)).not.toContain("codex"),
+    expectPositive: (result) =>
+      expect(JSON.stringify(result)).toContain("codex"),
+  },
+  {
+    name: "agent permission delete",
+    runAAgainstB: async ({ workspaceA }) => ({
+      response: await runHandler(deleteAgentPermission, workspaceA, {
+        params: { permissionId: agentPermissionDeleteB },
+      }),
+      exists: await agentPermissionExists(agentPermissionDeleteB),
+    }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(deleteAgentPermission, sameUserWorkspaceB, {
+        params: { permissionId: agentPermissionDeleteB },
+      }),
+    expectDenied: (result) => {
+      expect(recordField(result, "response")).toEqual({ deleted: false });
+      expect(recordField(result, "exists")).toBe(true);
+    },
+    expectPositive: (result) => expect(result).toEqual({ deleted: true }),
   },
   {
     // The same person's website approvals in another firm stay with that firm.
@@ -5999,6 +6072,24 @@ testState.beforeAll(async () => {
       userId: ids.userA1,
       scope: "always",
       toolName: "fetch_url",
+    },
+  ]);
+  await testDb.insert(chatAgentPermissions).values([
+    {
+      id: agentPermissionB,
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      harness: "claude-code",
+      subjectType: "web_search",
+      subjectKey: "",
+    },
+    {
+      id: agentPermissionDeleteB,
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      harness: "antigravity",
+      subjectType: "web_search",
+      subjectKey: "",
     },
   ]);
   await testDb.insert(chatBrowserSiteGrants).values([

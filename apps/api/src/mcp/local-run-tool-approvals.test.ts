@@ -152,6 +152,7 @@ const HARNESSES = {
           approvalModes: ["ask", "auto"],
           sessionModes: { ask: "default", auto: "default" },
           storedSignIn: null,
+          webSearchTool: null,
           ownTempDir: false,
           probeCacheMs: 0,
           steers: () => false,

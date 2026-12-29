@@ -161,7 +161,10 @@ const OPAQUE = vocabulary([]);
 const shape = (
   fields: Fields,
   variant: ShapeVariant | null = null,
-): MessageShape => ({ fields, variant });
+): MessageShape => ({
+  fields,
+  variant,
+});
 
 const object = (fields: Fields, variant: ShapeVariant | null = null) =>
   ({
@@ -1199,6 +1202,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
       fs: vocabulary(DESKTOP_RUNNER_FS_POLICIES),
       approvals: vocabulary(DESKTOP_RUNNER_APPROVAL_MODES),
       browserSiteGrants: SIZE,
+      agentPermissions: SIZE,
     }),
     mcp: object({ serverName: OPAQUE, expiresAt: INSTANT, url: SIZE }),
     workspaceDir: SIZE,

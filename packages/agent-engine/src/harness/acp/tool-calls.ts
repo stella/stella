@@ -34,6 +34,8 @@ import {
  */
 export type AcpToolCallState = {
   id: string;
+  /** The agent's own name for the tool; `null` where it gave none. */
+  name: string | null;
   title: string;
   kind: string | null;
   status: string;
@@ -83,6 +85,7 @@ export const mergeToolCall = (
       : (previous?.title ?? "");
   return {
     id: fields.toolCallId,
+    name: fields.name ?? previous?.name ?? null,
     title,
     kind: fields.kind ?? previous?.kind ?? null,
     status: fields.status ?? previous?.status ?? "pending",
@@ -107,6 +110,7 @@ export const toolCallChanged = (
   previous: AcpToolCallState,
   next: AcpToolCallState,
 ) =>
+  previous.name !== next.name ||
   previous.title !== next.title ||
   previous.kind !== next.kind ||
   previous.status !== next.status ||
@@ -251,6 +255,46 @@ export const withPathsIn = (
         ? withInputPaths(call.rawInput, placed)
         : call.rawInput,
   };
+};
+
+/** How an agent's own web search looks in its calls, as the agent sends it. */
+export type AcpWebSearchTool = {
+  /** The tool's name, in the call's `name`. */
+  name: string;
+  kind: string;
+  /** The one input the search takes. */
+  queryKey: string;
+};
+
+/**
+ * What `call` searches the web for, if it is the agent's own web search;
+ * `null` for any other call. Read from the fields the agent itself fills,
+ * never from the title, which carries the model's words. A call that names a
+ * connected server, touches a path, changes a file or was given anything but
+ * a query is not one, whatever it is named: what a search may do without
+ * asking never covers it.
+ */
+export const webSearchQueryOf = (
+  call: AcpToolCallState,
+  tool: AcpWebSearchTool | null,
+  names: AcpMcpNames,
+): string | null => {
+  if (
+    tool === null ||
+    call.name !== tool.name ||
+    call.kind !== tool.kind ||
+    mcpToolOfTitle(call.title, names) !== null ||
+    toolCallPaths(call).length > 0 ||
+    !isRecord(call.rawInput)
+  ) {
+    return null;
+  }
+  const query = call.rawInput[tool.queryKey];
+  return Object.keys(call.rawInput).length === 1 &&
+    typeof query === "string" &&
+    query.trim() !== ""
+    ? query
+    : null;
 };
 
 const firstPath = (call: AcpToolCallState): string | null =>

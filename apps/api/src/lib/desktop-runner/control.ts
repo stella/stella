@@ -2,6 +2,10 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type {
+  ChatAgentPermissionSubjectType,
+  RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
 import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
 import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
@@ -28,6 +32,7 @@ import {
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerTiming,
+  understoodAgentPermissions,
 } from "@stll/api-contract/desktop-runner";
 import {
   listsLocalRunNetworkHosts,
@@ -128,7 +133,10 @@ type ReadyHarnessReport = Extract<
 /** A command whose fields the wire contract refuses. */
 class DesktopRunnerCommandInvalid extends TaggedError(
   "DesktopRunnerCommandInvalid",
-)<{ message: string; kind: DesktopRunnerServerMessage["type"] }> {}
+)<{
+  message: string;
+  kind: DesktopRunnerServerMessage["type"];
+}> {}
 
 export type DesktopRunnerControlError =
   DesktopRunnerCommandInvalid | DatabaseError;
@@ -157,6 +165,8 @@ export type PickedDesktop =
       /** The computer's linked folders, and those runs may work in. */
       linkedFolders: readonly DesktopRunnerLinkedFolder[];
       approvedFolderIds: readonly string[];
+      /** The kinds of standing permission the computer understands. */
+      agentPermissionTypes: readonly ChatAgentPermissionSubjectType[];
     }
   /** No computer of the member has an open runner socket. */
   | { type: "no_computer" }
@@ -197,6 +207,11 @@ export type StartLocalRunInput = {
    * the run starts; the computer's browser gate reads them.
    */
   browserSiteGrants: readonly string[];
+  /**
+   * What the member lets the run's agent do without asking, of the kinds the
+   * computer said it understands (`PickedDesktop.agentPermissionTypes`).
+   */
+  agentPermissions: RunAgentPermissions;
   /**
    * What the organization lets the run reach on the internet, as stored when
    * the turn starts. A limited run goes only to a computer that keeps it.
@@ -454,6 +469,7 @@ const pickDesktop = async (
         harness: report,
         linkedFolders: runner.linkedFolders,
         approvedFolderIds: runner.approvedFolderIds,
+        agentPermissionTypes: understoodAgentPermissions(runner.capabilities),
       });
     }
   }
@@ -557,6 +573,11 @@ const buildRunStartPayloads = (input: StartLocalRunInput, runId: string) => {
       fs: DESKTOP_RUNNER_RUN_SANDBOX.chat.fs,
       approvals: input.approvals,
       browserSiteGrants: input.browserSiteGrants,
+      // A computer that understands no kind is sent a run as before.
+      ...(input.agentPermissions.granted.length > 0 ||
+      input.agentPermissions.offered.length > 0
+        ? { agentPermissions: input.agentPermissions }
+        : {}),
     },
     mcp: input.mcp,
   } as const;
@@ -1121,7 +1142,12 @@ type BackgroundTasksOptions = {
 const threadBackground = (
   deps: ControlDeps,
   { owner, threadId }: BackgroundTasksOptions,
-) => ({ owner, threadId, freshSince: seenSince(deps), now: deps.now() });
+) => ({
+  owner,
+  threadId,
+  freshSince: seenSince(deps),
+  now: deps.now(),
+});
 
 const readBackgroundTasks = async (
   deps: ControlDeps,

@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import type { AgentHarness } from "./agent-harness";
 import { apiDateTimeSchema } from "./api-date";
+import type { ChatAgentPermissionSubject } from "./chat-agent-permission-subject";
 import { CHAT_LOCAL_RUN_STEER_ROUTE_REFUSALS } from "./chat-run-target-codes";
 import type {
   DesktopRunnerHarnessReport,
@@ -17,6 +18,7 @@ import {
 } from "./desktop-runner-stored";
 import { displayNameSchema } from "./display-name";
 import { UNSCANNED_CONTENT_REASONS } from "./file-scan-warnings";
+import type { LocalRunNetworkMode } from "./local-run-network";
 import { USER_FILE_URL_PREFIX } from "./user-file-url";
 
 export {
@@ -144,10 +146,10 @@ export type ChatLocalRunWebSearch =
  * Web search follows the permission level. At Ask the member approves each
  * search, with its query in the request. Claude Code asks like it does for any
  * other tool; Codex searches at the model provider and cannot pause a search
- * for approval, so its search is off at Ask. The adapters configure each
- * harness from this table and the turn's prompt tells the agent the same.
+ * for approval, so its search is off at Ask. Read through
+ * `localRunWebSearch`, which adds what the member allows for good.
  */
-export const CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS = {
+const WEB_SEARCH_BY_LEVEL = {
   codex: {
     // Codex never runs in plan.
     plan: CHAT_LOCAL_RUN_WEB_SEARCH.off,
@@ -174,6 +176,44 @@ export const CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS = {
   ChatLocalRunHarness,
   Record<DesktopRunnerApprovalMode, ChatLocalRunWebSearch>
 >;
+
+/** How each harness's web search can run at all. */
+export type ChatLocalRunWebSearchOf<THarness extends ChatLocalRunHarness> =
+  (typeof WEB_SEARCH_BY_LEVEL)[THarness][DesktopRunnerApprovalMode];
+
+/** The same table, keyed so that a harness's answer keeps its own type. */
+const WEB_SEARCH_OF: {
+  readonly [THarness in ChatLocalRunHarness]: Readonly<
+    Record<DesktopRunnerApprovalMode, ChatLocalRunWebSearchOf<THarness>>
+  >;
+} = WEB_SEARCH_BY_LEVEL;
+
+/**
+ * How a run's own web search runs: by its harness and permission level, and
+ * by what the member lets the harness do without asking. A standing
+ * permission makes Ask search as Auto does, and changes no other level: Plan
+ * allows nothing ahead, and Auto already searches. It never applies where the
+ * organization limits the network. The adapters configure each harness from
+ * this and the turn's prompt tells the agent the same.
+ */
+export const localRunWebSearch = <THarness extends ChatLocalRunHarness>({
+  approvals,
+  granted,
+  harness,
+  network,
+}: {
+  approvals: DesktopRunnerApprovalMode;
+  /** The standing permissions the run carries (`runAgentPermissionsOf`). */
+  granted: readonly ChatAgentPermissionSubject[];
+  harness: THarness;
+  network: LocalRunNetworkMode;
+}): ChatLocalRunWebSearchOf<THarness> => {
+  const allowed =
+    approvals === "ask" &&
+    network === "open" &&
+    granted.map(({ type }) => type).includes("web_search");
+  return WEB_SEARCH_OF[harness][allowed ? "auto" : approvals];
+};
 
 /** How a write to stella data runs at a permission level. */
 export const CHAT_LOCAL_RUN_STELLA_WRITES = {

@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "Add both foreign keys of the new empty chat_agent_permissions table, to organization and user. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "row-level-security": "Enable and force RLS on the new empty chat_agent_permissions table. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "create-policy": "Create the owner, select, insert, delete and no-update policies on the new empty chat_agent_permissions table. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration."
+}

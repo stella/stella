@@ -2163,6 +2163,41 @@ export const chatBrowserSiteGrantPolicies = () => [
   }),
 ];
 
+// What a member lets an agent on their computer do follows the tool grants:
+// per user+org, never edited in place, and reachable by the owner role for
+// member offboarding.
+const chatAgentPermissionOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_agent_permissions'::regclass)`;
+
+export const chatAgentPermissionPolicies = () => [
+  p.pgPolicy("chat_agent_permission_owner", {
+    for: "all",
+    to: "public",
+    using: chatAgentPermissionOwnerCheck,
+    withCheck: chatAgentPermissionOwnerCheck,
+  }),
+  p.pgPolicy("chat_agent_permission_select", {
+    for: "select",
+    to: stella,
+    using: chatToolGrantCheck,
+  }),
+  p.pgPolicy("chat_agent_permission_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatToolGrantCheck,
+  }),
+  p.pgPolicy("chat_agent_permission_delete", {
+    for: "delete",
+    to: stella,
+    using: chatToolGrantCheck,
+  }),
+  p.pgPolicy("chat_agent_permission_no_update", {
+    as: "restrictive",
+    for: "update",
+    to: stella,
+    using: sql`false`,
+  }),
+];
+
 // Research notes about a website are the member's own in the active org, like
 // their website approvals. Unlike an approval a note is edited in place: a
 // confirmation moves its time and a replacement rewrites its text. The owner

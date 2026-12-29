@@ -1,7 +1,12 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { ChatAgentPermissionSubjectType } from "@stll/api-contract/chat-agent-permission-subject";
 import { chatLocalRunToolResultContent } from "@stll/api-contract/chat-local-run-tool";
+import {
+  CHAT_LOCAL_RUN_WEB_SEARCH,
+  type ChatLocalRunWebSearch,
+} from "@stll/api-contract/chat-run-target";
 import type { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "@stll/api-contract/desktop-runner";
 import { isPathInside } from "@stll/portable-path";
 import { Temporal } from "@stll/time";
@@ -76,6 +81,7 @@ import {
   type AcpMcpNames,
   type AcpToolCallState,
   type AcpToolEnding,
+  type AcpWebSearchTool,
   bareTitle,
   givenChanges,
   harnessToolCall,
@@ -87,6 +93,7 @@ import {
   toolCallChanged,
   toolCallPaths,
   unquoted,
+  webSearchQueryOf,
   withPathsIn,
 } from "./tool-calls";
 
@@ -121,6 +128,26 @@ const OPTION_PREFERENCE: Readonly<Record<string, number>> = {
 const preferenceOf = (kind: string) =>
   Object.hasOwn(OPTION_PREFERENCE, kind) ? (OPTION_PREFERENCE[kind] ?? 0) : 0;
 
+/** One answer for each decision the agent offers, its preferred option first. */
+const approvalOptionsOf = (
+  offered: readonly { kind: string; optionId: string }[],
+): HarnessApprovalOption[] => {
+  const options: HarnessApprovalOption[] = [];
+  const preferred = offered.toSorted(
+    (left, right) => preferenceOf(left.kind) - preferenceOf(right.kind),
+  );
+  for (const { kind, optionId } of preferred) {
+    const decision = DECISION_OF_OPTION[kind];
+    if (
+      decision !== undefined &&
+      !options.some((shown) => shown.decision === decision)
+    ) {
+      options.push({ id: optionId, decision });
+    }
+  }
+  return options;
+};
+
 const namesServer = (title: string, server: string) => title.includes(server);
 
 /**
@@ -135,6 +162,12 @@ const isStellaToolName = (title: string, { all }: StellaTools) => {
 
 /** What stella does with a permission request before the member sees it. */
 export type PermissionDisposition = "allow" | "deny" | "ask";
+
+/** An agent's own web search, and how it runs in the turn. */
+export type AcpTurnWebSearch = {
+  tool: AcpWebSearchTool;
+  runs: ChatLocalRunWebSearch;
+};
 
 /** ACP's kind for a call it has no other word for, as an MCP call is. */
 const MCP_CALL_KIND = "other";
@@ -265,6 +298,8 @@ type PendingPermission = {
   jsonRpcId: AcpRequestId;
   call: TrackedCall;
   options: readonly HarnessApprovalOption[];
+  /** What `approve_for_session` allows in the rest of the run, if stella says. */
+  lasting: ChatAgentPermissionSubjectType | null;
   /** The option that refuses this once, or null where the agent has none. */
   rejectOnce: string | null;
   about: AskedAbout;
@@ -273,11 +308,26 @@ type PendingPermission = {
 /** How a pending permission request closes. */
 type PermissionClose = {
   outcome: AcpPermissionOutcome;
-  /** `withdrawn`: the member's answer was not given to a changed call. */
-  closed?: "withdrawn";
+  /**
+   * `withdrawn`: the member's answer was not given to a changed call.
+   * `allowed`: the member's answer to another request let it go on.
+   */
+  closed?: "withdrawn" | "allowed";
   /** Whether the call ends with it: the agent may say no more of it. */
   declinesCall: boolean;
 };
+
+/** How chat reads a request that closed without an answer of its own. */
+const CLOSED_AS = {
+  withdrawn: { closed: "withdrawn" },
+  allowed: { closed: "answered", decision: "approve" },
+} as const satisfies Record<
+  NonNullable<PermissionClose["closed"]>,
+  Pick<
+    Extract<HarnessEvent, { type: "interaction.resolved" }>,
+    "closed" | "decision"
+  >
+>;
 
 type TrackedCall = {
   /** The session that made the call. */
@@ -581,6 +631,8 @@ export type AcpTurnOptions = {
   /** The agent's name in failures stella reports. */
   displayName: string;
   mcpNames: AcpMcpNames;
+  /** Absent where stella cannot tell the agent's web search from another tool. */
+  webSearch?: AcpTurnWebSearch | null;
   policy: HarnessRunPolicy;
   workspaceDir: string;
   unreadablePaths: readonly string[];
@@ -652,6 +704,8 @@ export class AcpTurnSession {
   private readonly children = new Map<string, ChildSession>();
   private subagentStepCount = 0;
   private readonly permissions = new Map<string, PendingPermission>();
+  /** What the member's answers let the rest of the run do without asking. */
+  private readonly allowedInRun = new Set<ChatAgentPermissionSubjectType>();
   private nextPermission = 1;
   private stellaTools: StellaTools = { all: null, reads: new Set() };
   private messageCount = 0;
@@ -1566,12 +1620,36 @@ export class AcpTurnSession {
     }
   }
 
+  /** What the call searches the web for, if it is the agent's own search. */
+  private webSearchQuery(state: AcpToolCallState): string | null {
+    const { mcpNames, webSearch } = this.options;
+    return webSearchQueryOf(state, webSearch?.tool ?? null, mcpNames);
+  }
+
   /** The call as its latest update has it, as chat names it. */
   private named(call: TrackedCall): HarnessToolCall {
+    const query = this.webSearchQuery(call.state);
     return stepOfSubagent(
-      harnessToolCall(this.placed(call), this.options.mcpNames),
+      query === null
+        ? harnessToolCall(this.placed(call), this.options.mcpNames)
+        : nativeToolCall(call.state.id, {
+            name: HARNESS_TOOL_NAMES.webSearch,
+            input: { query },
+          }),
       call.parentCallId,
     );
+  }
+
+  /**
+   * What stella answers the agent's own web search, before the member is
+   * asked: it runs where the turn's web search does, or once the member let
+   * the run search.
+   */
+  private webSearchDisposition(): PermissionDisposition {
+    return this.options.webSearch?.runs === CHAT_LOCAL_RUN_WEB_SEARCH.unasked ||
+      this.allowedInRun.has("web_search")
+      ? "allow"
+      : "ask";
   }
 
   /** `call.state` with its paths read against its own session's folder. */
@@ -1689,11 +1767,15 @@ export class AcpTurnSession {
 
   /**
    * What the agent wrote about a call for its member: its title, unless that
-   * names the connected tool the approval names, and its content but for the
-   * diffs, which show as changes, and the ids of a terminal or a session.
+   * names the connected tool the approval names or repeats a web search's
+   * query, and its content but for the diffs, which show as changes, and the
+   * ids of a terminal or a session.
    */
-  private saidOf({ title, content }: AcpToolCallState) {
-    const named = mcpToolOfTitle(title, this.options.mcpNames) !== null;
+  private saidOf(state: AcpToolCallState) {
+    const { title, content } = state;
+    const named =
+      mcpToolOfTitle(title, this.options.mcpNames) !== null ||
+      this.webSearchQuery(state) !== null;
     return [
       ...(named ? [] : [{ name: "title", value: unquoted(title) }]),
       ...content.flatMap((entry) => {
@@ -1794,17 +1876,24 @@ export class AcpTurnSession {
       toolCallPaths(state),
       this.cwdOf(request.sessionId),
     );
-    const decided = this.options.denyAllPermissions
-      ? "deny"
-      : permissionDisposition({
-          call: state,
-          touched,
-          policy: this.options.policy,
-          workspaceDir: this.options.workspaceDir,
-          unreadablePaths: this.options.unreadablePaths,
-          mcpNames: this.options.mcpNames,
-          stellaTools: this.stellaTools,
-        });
+    const searchesWeb = this.webSearchQuery(state) !== null;
+    const dispositionOf = (): PermissionDisposition => {
+      if (this.options.denyAllPermissions) {
+        return "deny";
+      }
+      return searchesWeb
+        ? this.webSearchDisposition()
+        : permissionDisposition({
+            call: state,
+            touched,
+            policy: this.options.policy,
+            workspaceDir: this.options.workspaceDir,
+            unreadablePaths: this.options.unreadablePaths,
+            mcpNames: this.options.mcpNames,
+            stellaTools: this.stellaTools,
+          });
+    };
+    const decided = dispositionOf();
     const asked = this.named(call);
     const given = this.givenFields(asked, state, touched, request.sessionId);
     const fields = [
@@ -1816,15 +1905,15 @@ export class AcpTurnSession {
       }),
     ];
     // The member approves each stella write: no answer outlives the call.
-    const offered = mayBeStellaTool(
-      state,
-      this.options.mcpNames,
-      this.stellaTools,
-    )
-      ? request.options.filter(
-          ({ kind }) => DECISION_OF_OPTION[kind] !== "approve_for_session",
-        )
-      : request.options;
+    // What a lasting answer to a web search covers is stella's to say, never
+    // the agent's.
+    const offered =
+      searchesWeb ||
+      mayBeStellaTool(state, this.options.mcpNames, this.stellaTools)
+        ? request.options.filter(
+            ({ kind }) => DECISION_OF_OPTION[kind] !== "approve_for_session",
+          )
+        : request.options;
     const always = offered.find(
       (option) => DECISION_OF_OPTION[option.kind] === "approve_for_session",
     );
@@ -1858,29 +1947,29 @@ export class AcpTurnSession {
       }
       return;
     }
-    const options: HarnessApprovalOption[] = [];
-    const preferred = offered.toSorted(
-      (left, right) => preferenceOf(left.kind) - preferenceOf(right.kind),
-    );
-    for (const option of preferred) {
-      const decision = DECISION_OF_OPTION[option.kind];
-      if (
-        decision !== undefined &&
-        !options.some((shown) => shown.decision === decision)
-      ) {
-        options.push({ id: option.optionId, decision });
-      }
-    }
+    const options = approvalOptionsOf(offered);
     if (options.length === 0) {
       answer({ outcome: "cancelled" });
       this.declined(call);
       return;
+    }
+    // stella keeps the lasting answer itself: the agent is only ever told to
+    // go on once, so nothing it holds outlives what the member may take back.
+    const once = optionOf("allow_once");
+    const mayLast =
+      searchesWeb &&
+      once !== null &&
+      this.options.policy.agentPermissions?.offered.includes("web_search") ===
+        true;
+    if (mayLast) {
+      options.push({ id: once, decision: "approve_for_session" });
     }
     this.open(call);
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
     const about = askedAbout(() => ({
+      name: call.state.name,
       title: call.state.title,
       kind: call.state.kind,
       changes: call.state.content.filter(({ type }) => type === "diff"),
@@ -1896,6 +1985,7 @@ export class AcpTurnSession {
       jsonRpcId: id,
       call,
       options,
+      lasting: mayLast ? "web_search" : null,
       rejectOnce: optionOf("reject_once"),
       about,
     });
@@ -1905,7 +1995,7 @@ export class AcpTurnSession {
         requestId,
         kind: approvalKindOf(state, asked),
         toolCall: asked,
-        toolNamedBy: "agent",
+        toolNamedBy: searchesWeb ? "harness" : "agent",
         paths: touched,
         fields,
         grants: [],
@@ -1967,7 +2057,38 @@ export class AcpTurnSession {
       outcome: { outcome: "selected", optionId: option.id },
       declinesCall: response.decision === "deny",
     });
+    if (
+      response.decision === "approve_for_session" &&
+      pending.lasting !== null
+    ) {
+      this.allowedInRun.add(pending.lasting);
+      this.settleWebSearches();
+    }
     return Result.ok();
+  }
+
+  /**
+   * The other web searches still waiting go on once the member let the run
+   * search. Each is read again as it stands: a call that became something
+   * else keeps waiting.
+   */
+  private settleWebSearches() {
+    for (const [requestId, waiting] of this.permissions) {
+      const once = waiting.options.find(
+        ({ decision }) => decision === "approve",
+      );
+      if (
+        once !== undefined &&
+        this.webSearchQuery(waiting.call.state) !== null &&
+        this.webSearchDisposition() === "allow"
+      ) {
+        this.closePermission(requestId, waiting, {
+          outcome: { outcome: "selected", optionId: once.id },
+          closed: "allowed",
+          declinesCall: false,
+        });
+      }
+    }
   }
 
   /**
@@ -2035,7 +2156,7 @@ export class AcpTurnSession {
     this.emit({
       type: "interaction.resolved",
       requestId,
-      ...(closed === undefined ? {} : { closed }),
+      ...(closed === undefined ? {} : CLOSED_AS[closed]),
     });
     if (declinesCall) {
       this.complete(pending.call, "declined");

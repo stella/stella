@@ -917,6 +917,8 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped connection; the person stays an organization member.",
   "chat_tool_grants.user_id":
     "The person's own organization-scoped tool approvals; every tool call still checks matter access.",
+  "chat_agent_permissions.user_id":
+    "The person's own organization-scoped settings for the agents on their computers; they hold no matter data.",
   "chat_browser_site_grants.user_id":
     "The person's own organization-scoped browser site approvals; they hold no matter data.",
   "chat_browser_site_notes.user_id":

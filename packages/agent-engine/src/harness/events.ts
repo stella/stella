@@ -397,7 +397,8 @@ export type HarnessEvent =
    * A pending approval or blocking question was answered or withdrawn.
    * `closed` says how, where the sidecar knows (`sidecar/host`). An adapter
    * sets it only for an approval it did not give to an action that changed
-   * (`withdrawn`); unset reads as answered.
+   * (`withdrawn`), or for one the member's answer to another request let go
+   * on (`answered`, with its `decision`); unset reads as answered.
    */
   | {
       type: "interaction.resolved";

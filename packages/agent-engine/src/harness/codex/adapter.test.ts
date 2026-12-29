@@ -589,6 +589,48 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  test("a member who lets Codex search the web has it on at Ask, and nothing else changes", async () => {
+    const paramsWith = async (
+      agentPermissions: HarnessTurnInput["policy"]["agentPermissions"],
+    ) => {
+      const { received } = await run("tool_calls", {
+        overrides: {
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals: "ask",
+            ...(agentPermissions === undefined ? {} : { agentPermissions }),
+          },
+        },
+      });
+      const params = received().find(
+        ({ method }) => method === "thread/start",
+      )?.params;
+      const { config, ...rest } = v.parse(
+        v.looseObject({ config: v.looseObject({ web_search: v.string() }) }),
+        params,
+      );
+      const {
+        web_search: webSearch,
+        projects: _projects,
+        ...configured
+      } = config;
+      return {
+        webSearch,
+        approvalPolicy: rest["approvalPolicy"],
+        sandbox: rest["sandbox"],
+        network: configured["sandbox_workspace_write.network_access"],
+      };
+    };
+    const without = await paramsWith(undefined);
+    const allowed = await paramsWith({
+      granted: [{ type: "web_search" }],
+      offered: ["web_search"],
+    });
+    expect(without.webSearch).toBe("disabled");
+    expect(allowed).toEqual({ ...without, webSearch: "live" });
+  });
+
   test("the levels are strictly ordered: each starts Codex differently, and Auto keeps the command gate", async () => {
     const settingsAt = async (
       approvals: HarnessTurnInput["policy"]["approvals"],
@@ -1010,7 +1052,9 @@ describe("Codex adapter over a stdio app-server", () => {
         "tool_calls",
         { skillFolders: [skill] },
         () => undefined,
-        { HOME: home.path },
+        {
+          HOME: home.path,
+        },
       );
 
       const config = paramsOf(received(), "thread/start");
@@ -1044,7 +1088,9 @@ describe("Codex adapter over a stdio app-server", () => {
         "reads_skill",
         { skillFolders: [skill] },
         () => undefined,
-        { FAKE_SKILL_PATH: skill.path },
+        {
+          FAKE_SKILL_PATH: skill.path,
+        },
       );
       expect(JSON.stringify(events)).not.toContain(skill.path);
       expect(JSON.stringify(events)).not.toContain("Licensed");
@@ -3151,6 +3197,43 @@ describe("Codex background terminals after a turn", () => {
     expect(
       received().filter(({ method }) => method === "turn/start"),
     ).toHaveLength(1);
+  });
+
+  test("a web search turned on between turns starts a new process, which has it", async () => {
+    const policy = {
+      network: "open",
+      fs: "workspace",
+      approvals: "ask",
+    } as const;
+    const started = await start("background_terminal", { policy });
+    await collect(started.turn).done;
+    const live = await started.turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    // The fake plays no resumed thread, so the new process ends on the
+    // request this reads.
+    await started.adapter.startTurn(
+      turnInput(started.workspaceDir, {
+        policy: {
+          ...policy,
+          agentPermissions: { granted: [{ type: "web_search" }], offered: [] },
+        },
+        continuation: { type: "live", session: live },
+      }),
+    );
+    expect(
+      started
+        .received()
+        .flatMap(({ method, params }) =>
+          method === "thread/start" || method === "thread/resume"
+            ? [params]
+            : [],
+        ),
+    ).toMatchObject([
+      { config: { web_search: "disabled" } },
+      { config: { web_search: "live" } },
+    ]);
   });
 
   test("a next turn at another model and effort runs in the kept process", async () => {

@@ -28,6 +28,11 @@ import {
   chatToolExecutor,
 } from "@stll/api-contract/chat";
 import {
+  NO_RUN_AGENT_PERMISSIONS,
+  type RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
+import { runAgentPermissionsOf } from "@stll/api-contract/chat-agent-permissions";
+import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
   type ChatBackgroundTasks,
 } from "@stll/api-contract/chat-background-tasks";
@@ -760,6 +765,7 @@ const startInput = (
   approvals,
   network: OPEN_NETWORK,
   browserSiteGrants: [],
+  agentPermissions: NO_RUN_AGENT_PERMISSIONS,
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
   messages: [{ role: "user" as const, content: "Summarize the matter." }],
@@ -1733,6 +1739,54 @@ describe("routing and delivery across API tasks", () => {
             silentDesktopId,
           ]),
         );
+    }
+  });
+
+  test("a computer is sent standing permissions only once it says it understands them", async () => {
+    const understanding: readonly {
+      listed: readonly string[];
+      sent: RunAgentPermissions | undefined;
+    }[] = [
+      { listed: [], sent: undefined },
+      {
+        listed: ["web_search_permission"],
+        sent: { granted: [{ type: "web_search" }], offered: ["web_search"] },
+      },
+    ];
+    for (const { listed, sent } of understanding) {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await openDesktop(first, desktopId);
+      try {
+        await desktop.hello([], undefined, undefined, listed);
+        const picked = (
+          await control.pickDesktop({ owner, harness: "codex", desktopId })
+        ).unwrap();
+        if (picked.type !== "available") {
+          panic(`the computer was not picked: ${picked.type}`);
+        }
+        const outcome = (
+          await control.startRun({
+            ...startInput(desktopId),
+            agentPermissions: runAgentPermissionsOf({
+              harness: "codex",
+              limit: "none",
+              permissions: [
+                { harness: "codex", subject: { type: "web_search" } },
+              ],
+              understood: picked.agentPermissionTypes,
+            }),
+          })
+        ).unwrap();
+        if (outcome.type !== "assigned") {
+          panic(`the run was not assigned: ${outcome.type}`);
+        }
+        const start = chatStartOf(
+          await desktop.receive("run.start", ofRun(outcome.runId)),
+        );
+        expect(start.policy.agentPermissions).toEqual(sent);
+      } finally {
+        await desktop.close();
+      }
     }
   });
 
@@ -3950,6 +4004,7 @@ describe("chat turns on a computer", () => {
   const START_PLAN: LocalRunPlan = {
     type: "start",
     browserSiteGrants: [],
+    agentPermissions: { limit: "none", stored: [] },
     target: {
       kind: "local",
       harness: "codex",
@@ -5337,7 +5392,10 @@ describe("chat turns on a computer", () => {
         failedTurnId,
         async () => [],
         "failed",
-        { id: "codex-session-failed", lost: null },
+        {
+          id: "codex-session-failed",
+          lost: null,
+        },
       );
       const nextTurnId = await startTurn(chatThreadId);
       expect(
@@ -5394,7 +5452,11 @@ describe("chat turns on a computer", () => {
             again,
             "codex-session-retried",
           ),
-        ).toEqual({ sessionId: null, forkBoundary: null, sessionLost: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
 
         // The session the retry opened is continued, and forked, as any.
         const followUp = await startTurn(retried.chatThreadId);
@@ -5443,7 +5505,10 @@ describe("chat turns on a computer", () => {
           elsewhereTurnId,
           async () => [],
           "failed",
-          { id: null, lost: "session_not_saved" },
+          {
+            id: null,
+            lost: "session_not_saved",
+          },
         );
         // As if the chat had worked in another folder for that one turn.
         await db

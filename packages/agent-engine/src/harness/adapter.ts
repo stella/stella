@@ -1,6 +1,11 @@
 import { type Result, TaggedError } from "better-result";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type { RunAgentPermissions } from "@stll/api-contract/chat-agent-permission-subject";
+import {
+  type ChatLocalRunHarness,
+  localRunWebSearch,
+} from "@stll/api-contract/chat-run-target";
 import type {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
@@ -38,7 +43,21 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
 export type HarnessRunPolicy = HarnessRunNetwork & {
   fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
+  /** The member's standing permissions the run carries; absent means none. */
+  agentPermissions?: RunAgentPermissions;
 };
+
+/** How the turn's own web search runs in `harness`. */
+export const webSearchOf = <THarness extends ChatLocalRunHarness>(
+  harness: THarness,
+  { agentPermissions, approvals, network }: HarnessRunPolicy,
+) =>
+  localRunWebSearch({
+    approvals,
+    granted: agentPermissions?.granted ?? [],
+    harness,
+    network,
+  });
 
 /** The turn's network; an allowlist and an ask network name hosts. */
 export type HarnessRunNetwork =

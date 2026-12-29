@@ -396,6 +396,8 @@ export const ANTIGRAVITY: AcpAgentDefinition = {
   // later request of the saved session too.
   brokenSession: (message) => LOST_THINKING_SIGNATURE.test(message),
   toolOutlivesPrompt: antigravityCommandOutlivesPrompt,
+  // A connected server's tool comes as `execute`, whatever its name.
+  webSearchTool: { name: "search_web", kind: "search", queryKey: "query" },
   classifyErrorOutput: classifyAntigravityError,
   minimumVersion: null,
   // A probe's session would otherwise stay in the member's history.

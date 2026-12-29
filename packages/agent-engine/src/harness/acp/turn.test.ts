@@ -6,7 +6,9 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
+import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
+  ANTIGRAVITY_CLI,
   antigravityCommandOutlivesPrompt,
   classifyAntigravityError,
 } from "./antigravity";
@@ -445,7 +447,11 @@ describe("AcpTurnSession permission requests", () => {
   const SESSION = "sess-ask";
 
   /** A session at Ask, with the client's answers and notifications in one log. */
-  const askingSession = () => {
+  const askingSession = (
+    overrides: Partial<
+      Pick<AcpTurnOptions, "mcpNames" | "policy" | "webSearch">
+    > = {},
+  ) => {
     const wire: {
       kind: "notify" | "respond";
       method?: string;
@@ -474,6 +480,7 @@ describe("AcpTurnSession permission requests", () => {
       onPromptError: () => undefined,
       toolOutlivesPrompt: antigravityCommandOutlivesPrompt,
       backgroundSettleMs: 5000,
+      ...overrides,
     });
     session.attach(recording);
     session.begin(SESSION, { type: "fresh" });
@@ -726,6 +733,233 @@ describe("AcpTurnSession permission requests", () => {
     kind: "read",
     locations: [{ path: "/tmp/chat/a.md" }],
   };
+
+  describe("the agent's own web search", () => {
+    const TOOL = ANTIGRAVITY_CLI.webSearchTool;
+    const SEARCH_OPTIONS = [
+      { optionId: "allow", name: "Allow", kind: "allow_once" },
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ];
+    /** The call as Antigravity 1.6.5 sends it with its request. */
+    const search = (query: string) => ({
+      sessionUpdate: "tool_call",
+      name: "search_web",
+      args: { query },
+      status: "pending",
+      kind: "search",
+      title: `"${query}" on Web`,
+      rawInput: { query },
+    });
+    const searching = (
+      runs: "asks" | "unasked",
+      offered: readonly "web_search"[] = ["web_search"],
+    ) => {
+      if (TOOL === null) {
+        throw new TypeError("Antigravity names its web search");
+      }
+      return askingSession({
+        policy: {
+          approvals: "ask",
+          network: "open",
+          fs: "workspace",
+          agentPermissions: { granted: [], offered: [...offered] },
+        },
+        mcpNames: { stella: "stella", others: ["stella_browser"] },
+        webSearch: { tool: TOOL, runs },
+      });
+    };
+    const answered = (id: number, optionId: string) => ({
+      kind: "respond" as const,
+      body: { id, result: { outcome: { outcome: "selected", optionId } } },
+    });
+    const requests = (events: readonly HarnessEvent[]) =>
+      events.flatMap((event) =>
+        event.type === "approval.requested" ? [event.request] : [],
+      );
+
+    test("it asks as a web search with its query, and offers the rest of the run", async () => {
+      const { ask, asked, end, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("weather in Prague"));
+      const request = await asked();
+      expect(request).toMatchObject({
+        toolCall: {
+          name: HARNESS_TOOL_NAMES.webSearch,
+          input: { query: "weather in Prague" },
+        },
+        toolNamedBy: "harness",
+        paths: [],
+        fields: [],
+        lasting: null,
+        options: [
+          { id: "allow", decision: "approve" },
+          { id: "deny", decision: "deny" },
+          { id: "allow", decision: "approve_for_session" },
+        ],
+      });
+      await turn.respond({
+        type: "approval",
+        requestId: request.requestId,
+        decision: "deny",
+      });
+      expect(wire).toContainEqual(answered(1, "deny"));
+      await end();
+    });
+
+    test("it runs unasked where the turn's web search does", async () => {
+      const { ask, end, events, wire } = searching("unasked");
+      ask(1, SEARCH_OPTIONS, search("stella list_matters"));
+      await end();
+      expect(requests(events)).toEqual([]);
+      expect(wire).toEqual([answered(1, "allow")]);
+    });
+
+    test("allowing it for the run lets this one, the waiting ones and the later ones go on, each allowed once", async () => {
+      const { ask, asked, end, events, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      ask(3, SEARCH_OPTIONS);
+      const { requestId } = await asked();
+      await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      ask(4, SEARCH_OPTIONS, search("later"));
+      expect(wire).toEqual([
+        answered(1, "allow"),
+        answered(2, "allow"),
+        answered(4, "allow"),
+      ]);
+      await end();
+      // The command was never the search's to allow, so it waits to the end.
+      const [first, second, ...others] = requests(events);
+      expect(others.map(({ toolCall }) => toolCall.input)).toEqual([
+        { command: "rm -rf build" },
+      ]);
+      expect(
+        events
+          .filter(({ type }) => type === "interaction.resolved")
+          .slice(0, 2),
+      ).toMatchObject([
+        { requestId: first?.requestId },
+        {
+          requestId: second?.requestId,
+          closed: "answered",
+          decision: "approve",
+        },
+      ]);
+    });
+
+    test("allowing one search once leaves the others asking", async () => {
+      const { ask, asked, end, events, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      const { requestId } = await asked();
+      await turn.respond({ type: "approval", requestId, decision: "approve" });
+      ask(3, SEARCH_OPTIONS, search("third"));
+      expect(wire).toEqual([answered(1, "allow")]);
+      await end();
+      expect(requests(events)).toHaveLength(3);
+    });
+
+    test("where nothing lasting may be offered, it is only allowed or denied once", async () => {
+      const { ask, asked, end, turn, wire } = searching("asks", []);
+      ask(1, SEARCH_OPTIONS, search("first"));
+      const { options, requestId } = await asked();
+      expect(options.map(({ decision }) => decision)).toEqual([
+        "approve",
+        "deny",
+      ]);
+      const refused = await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      expect(Result.isError(refused)).toBe(true);
+      expect(wire).toEqual([]);
+      await end();
+    });
+
+    test("a lasting answer the agent offers itself is never passed on", async () => {
+      const { ask, asked, end } = searching("asks", []);
+      ask(
+        1,
+        [
+          ...SEARCH_OPTIONS,
+          { optionId: "always", name: "Always", kind: "allow_always" },
+        ],
+        search("first"),
+      );
+      const { lasting, options } = await asked();
+      expect(lasting).toBeNull();
+      expect(options.map(({ id }) => id)).toEqual(["allow", "deny"]);
+      await end();
+    });
+
+    test.each([
+      [
+        "a connected server's tool of the same name",
+        {
+          name: "search_web",
+          kind: "execute",
+          title: "MCP Tool search_web",
+          rawInput: {
+            ServerName: "acme",
+            ToolName: "search_web",
+            Arguments: { query: "weather" },
+          },
+        },
+      ],
+      [
+        "a connected server's tool titled like the search",
+        {
+          name: "call_mcp_tool",
+          kind: "search",
+          title: '"weather" on Web',
+          rawInput: { query: "weather" },
+        },
+      ],
+      [
+        "a step that only says it searches the web",
+        {
+          kind: "search",
+          title: '"weather" on Web',
+          rawInput: { query: "weather" },
+        },
+      ],
+      [
+        "a search that also names a folder",
+        {
+          ...search("weather"),
+          locations: [{ path: "/etc/hosts" }],
+        },
+      ],
+      [
+        "a search given more than a query",
+        {
+          ...search("weather"),
+          rawInput: { query: "weather", domain: "example.test" },
+        },
+      ],
+      [
+        "a search named after a connected server",
+        { ...search("weather"), title: "mcp__stella_browser__search_web" },
+      ],
+    ])(
+      "%s is not the agent's web search and still asks",
+      async (_, toolCall) => {
+        const { ask, asked, end, wire } = searching("unasked");
+        ask(1, SEARCH_OPTIONS, toolCall);
+        const { options, toolNamedBy } = await asked();
+        expect(toolNamedBy).toBe("agent");
+        expect(options.map(({ decision }) => decision)).not.toContain(
+          "approve_for_session",
+        );
+        expect(wire).toEqual([]);
+        await end();
+      },
+    );
+  });
 
   test("a step stella allows itself is allowed once", async () => {
     const { ask, end, wire } = askingSession();

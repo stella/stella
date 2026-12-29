@@ -45,6 +45,17 @@ describe("ACP tool call updates", () => {
     expect(blank.title).toBe("Read a.txt");
   });
 
+  test("the agent's name for the tool is kept, and a new one is a change", () => {
+    const named = mergeToolCall(started, {
+      toolCallId: "call-1",
+      name: "view_file",
+    });
+    expect(toolCallChanged(started, named)).toBe(true);
+    expect(mergeToolCall(named, { toolCallId: "call-1" }).name).toBe(
+      "view_file",
+    );
+  });
+
   test("an update that only moves the locations is a change", () => {
     const moved = mergeToolCall(started, {
       toolCallId: "call-1",
@@ -61,7 +72,9 @@ describe("ACP tool call updates", () => {
   test("an empty input keeps the input; a new one is merged in", () => {
     expect(
       mergeToolCall(started, { toolCallId: "call-1", rawInput: {} }).rawInput,
-    ).toEqual({ path: "a.txt" });
+    ).toEqual({
+      path: "a.txt",
+    });
     expect(
       mergeToolCall(started, { toolCallId: "call-1", rawInput: { limit: 5 } })
         .rawInput,

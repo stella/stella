@@ -4,8 +4,8 @@ import * as v from "valibot";
 
 import {
   CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
-  CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   type ChatLocalRunStellaWrites,
+  type ChatLocalRunWebSearchOf,
 } from "@stll/api-contract/chat-run-target";
 import { isPathInside } from "@stll/portable-path";
 
@@ -14,6 +14,7 @@ import {
   type HarnessRunPolicy,
   HarnessStartError,
   type HarnessTurnInput,
+  webSearchOf,
 } from "../adapter";
 import { type HarnessContinuation, lostSessionContinuation } from "../events";
 import {
@@ -113,10 +114,7 @@ const CODEX_LEVEL = {
 const WEB_SEARCH_MODE = {
   unasked: "live",
   off: "disabled",
-} as const satisfies Record<
-  (typeof CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS)["codex"][HarnessRunPolicy["approvals"]],
-  string
->;
+} as const satisfies Record<ChatLocalRunWebSearchOf<"codex">, string>;
 /**
  * Codex's approval mode for stella's tools, for each way a write runs.
  * `writes` asks about every tool whose annotations do not say it is
@@ -446,13 +444,10 @@ const threadParams = (
       : input.instructions,
     config: {
       projects,
-      // Codex's own web search follows the permission level: live rather
-      // than from its cached index where the level runs it without asking,
-      // and off where a search would need the member's approval.
-      web_search:
-        WEB_SEARCH_MODE[
-          CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS.codex[input.policy.approvals]
-        ],
+      // Codex's own web search: live rather than from its cached index where
+      // it runs without asking, and off where a search would need the
+      // member's approval.
+      web_search: WEB_SEARCH_MODE[webSearchOf("codex", input.policy)],
       ...(profile
         ? profile.value.config
         : {
@@ -565,7 +560,9 @@ export const openCompletionThread = async (
   return await startThread(
     client,
     completionThreadParams(input, projects.value),
-    { type: "fresh" },
+    {
+      type: "fresh",
+    },
   );
 };
 

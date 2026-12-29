@@ -51,6 +51,7 @@
   "GET /v1/case/sitemap/shards",
   "GET /v1/catalogue",
   "GET /v1/catalogue/native-tool-deploy-availability",
+  "GET /v1/chat/agent-permissions",
   "GET /v1/chat/browser-site-grants",
   "GET /v1/chat/browser-site-notes",
   "GET /v1/chat/decision-threads/:decisionId",

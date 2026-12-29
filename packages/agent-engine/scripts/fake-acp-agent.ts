@@ -513,6 +513,26 @@ const FAKE_ACP_SCENARIOS = {
     endTurn(),
     { expectNotification: "never" },
   ],
+  /** Two web searches, as Antigravity sends them. */
+  web_searches: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    ...["first query", "second query"].map((query, index) => ({
+      permission: {
+        toolCall: {
+          toolCallId: `call-search-${String(index)}`,
+          name: "search_web",
+          title: `"${query}" on Web`,
+          kind: "search",
+          status: "pending",
+          rawInput: { query },
+        },
+        options: PERMISSION_OPTIONS,
+      },
+    })),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
   every_stella_tool: [
     ...START,
     { expect: "session/prompt", hold: "prompt" },
