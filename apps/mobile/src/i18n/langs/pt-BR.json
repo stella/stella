@@ -1473,7 +1473,6 @@
     "addFailed": "Não foi possível adicionar a tarefa. Tente novamente.",
     "assign": "Atribuir",
     "assignFailed": "Não foi possível atribuir a tarefa. Tente novamente.",
-    "assignedTo": "Atribuída a",
     "cancel": "Cancelar",
     "chooseMatter": "Escolher um caso",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Nenhuma tarefa",
     "emptyTitle": "Nenhuma tarefa em aberto",
     "findMatter": "Encontrar um caso",
-    "linked": "Itens vinculados",
     "loadFailed": "Não foi possível carregar suas tarefas.",
     "loadMore": "Carregar mais",
     "loadMoreFailed": "Não foi possível carregar mais tarefas.",

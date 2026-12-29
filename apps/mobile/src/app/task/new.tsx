@@ -25,6 +25,7 @@ import { MatterPicker } from "@/components/matter-picker";
 import { MatterTile } from "@/components/matter-tile";
 import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
+import { useTextStart } from "@/components/use-text-start";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
@@ -67,6 +68,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const [intent] = useState(() => createPutIntent(randomUUID));
   const [name, setName] = useState("");
   const field = useDictationField(name, setName);
+  const textAlign = useTextStart();
   const [when, setWhen] = useState(false);
   const [where, setWhere] = useState(false);
   const [due, setDue] = useState<DueChoice>("none");
@@ -179,7 +181,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
               unstyled
               className="min-h-12 text-2xl"
               accessibilityLabel={t("name")}
-              style={{ textAlign: "start" }}
+              style={{ textAlign }}
               autoFocus
               {...field.inputProps}
               onSubmitEditing={add}

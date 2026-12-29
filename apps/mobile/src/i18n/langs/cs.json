@@ -1473,7 +1473,6 @@
     "addFailed": "Úkol se nepodařilo přidat. Zkuste to znovu.",
     "assign": "Přiřadit",
     "assignFailed": "Úkol se nepodařilo přidělit. Zkuste to znovu.",
-    "assignedTo": "Řešitel",
     "cancel": "Zrušit",
     "chooseMatter": "Vybrat spis",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Žádné úkoly",
     "emptyTitle": "Žádné otevřené úkoly",
     "findMatter": "Najít spis",
-    "linked": "Propojené položky",
     "loadFailed": "Vaše úkoly se nepodařilo načíst.",
     "loadMore": "Načíst další",
     "loadMoreFailed": "Další úkoly se nepodařilo načíst.",

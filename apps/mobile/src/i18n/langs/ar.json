@@ -1473,7 +1473,6 @@
     "addFailed": "تعذّرت إضافة المهمة. حاول مرة أخرى.",
     "assign": "إسناد",
     "assignFailed": "تعذّر إسناد المهمة. حاول مرة أخرى.",
-    "assignedTo": "مُسندة إلى",
     "cancel": "إلغاء",
     "chooseMatter": "اختيار ملف قانوني",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "لا توجد مهام",
     "emptyTitle": "لا توجد مهام مفتوحة",
     "findMatter": "البحث عن ملف قانوني",
-    "linked": "العناصر المرتبطة",
     "loadFailed": "تعذّر تحميل مهامك.",
     "loadMore": "تحميل المزيد",
     "loadMoreFailed": "تعذّر تحميل المزيد من المهام.",

@@ -1473,7 +1473,6 @@
     "addFailed": "Non è stato possibile aggiungere l’attività. Riprova.",
     "assign": "Assegna",
     "assignFailed": "Non è stato possibile assegnare l’attività. Riprova.",
-    "assignedTo": "Assegnata a",
     "cancel": "Annulla",
     "chooseMatter": "Scegli una pratica",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Nessuna attività",
     "emptyTitle": "Nessuna attività aperta",
     "findMatter": "Trova una pratica",
-    "linked": "Elementi collegati",
     "loadFailed": "Non è stato possibile caricare le tue attività.",
     "loadMore": "Carica altri",
     "loadMoreFailed": "Non è stato possibile caricare altre attività.",

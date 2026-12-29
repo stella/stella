@@ -1473,7 +1473,6 @@
     "addFailed": "Die Aufgabe konnte nicht hinzugefügt werden. Versuchen Sie es erneut.",
     "assign": "Zuweisen",
     "assignFailed": "Die Aufgabe konnte nicht zugewiesen werden. Versuchen Sie es erneut.",
-    "assignedTo": "Zugewiesen an",
     "cancel": "Abbrechen",
     "chooseMatter": "Akte auswählen",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Keine Aufgaben",
     "emptyTitle": "Keine offenen Aufgaben",
     "findMatter": "Akte suchen",
-    "linked": "Verknüpfte Elemente",
     "loadFailed": "Ihre Aufgaben konnten nicht geladen werden.",
     "loadMore": "Mehr laden",
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",

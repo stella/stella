@@ -1473,7 +1473,6 @@
     "addFailed": "A feladatot nem sikerült hozzáadni. Próbálja újra.",
     "assign": "Hozzárendelés",
     "assignFailed": "A feladatot nem sikerült kiosztani. Próbálja újra.",
-    "assignedTo": "Felelős",
     "cancel": "Mégse",
     "chooseMatter": "Ügy kiválasztása",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Nincsenek feladatok",
     "emptyTitle": "Nincsenek nyitott feladatok",
     "findMatter": "Ügy keresése",
-    "linked": "Kapcsolt elemek",
     "loadFailed": "A feladatait nem sikerült betölteni.",
     "loadMore": "Továbbiak betöltése",
     "loadMoreFailed": "További feladatokat nem sikerült betölteni.",

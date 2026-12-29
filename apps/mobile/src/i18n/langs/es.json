@@ -1473,7 +1473,6 @@
     "addFailed": "No se pudo añadir la tarea. Inténtelo de nuevo.",
     "assign": "Asignar",
     "assignFailed": "No se pudo asignar la tarea. Inténtelo de nuevo.",
-    "assignedTo": "Asignada a",
     "cancel": "Cancelar",
     "chooseMatter": "Elegir un asunto",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "No hay tareas",
     "emptyTitle": "No hay tareas abiertas",
     "findMatter": "Buscar un asunto",
-    "linked": "Elementos vinculados",
     "loadFailed": "No se pudieron cargar sus tareas.",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",

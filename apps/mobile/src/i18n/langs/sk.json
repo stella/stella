@@ -1473,7 +1473,6 @@
     "addFailed": "Úlohu sa nepodarilo pridať. Skúste to znova.",
     "assign": "Priradiť",
     "assignFailed": "Úlohu sa nepodarilo prideliť. Skúste to znova.",
-    "assignedTo": "Riešiteľ",
     "cancel": "Zrušiť",
     "chooseMatter": "Vybrať spis",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Žiadne úlohy",
     "emptyTitle": "Žiadne otvorené úlohy",
     "findMatter": "Nájsť spis",
-    "linked": "Prepojené položky",
     "loadFailed": "Vaše úlohy sa nepodarilo načítať.",
     "loadMore": "Načítať ďalšie",
     "loadMoreFailed": "Ďalšie úlohy sa nepodarilo načítať.",

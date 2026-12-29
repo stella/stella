@@ -1473,7 +1473,6 @@
     "addFailed": "Uzdevumu neizdevās pievienot. Mēģiniet vēlreiz.",
     "assign": "Piešķirt",
     "assignFailed": "Uzdevumu neizdevās piešķirt. Mēģiniet vēlreiz.",
-    "assignedTo": "Piešķirts",
     "cancel": "Atcelt",
     "chooseMatter": "Izvēlēties lietu",
     "comments": {
@@ -1517,7 +1516,6 @@
     "emptyFilteredTitle": "Nav uzdevumu",
     "emptyTitle": "Nav atvērtu uzdevumu",
     "findMatter": "Meklēt lietu",
-    "linked": "Saistītie vienumi",
     "loadFailed": "Jūsu uzdevumus neizdevās ielādēt.",
     "loadMore": "Ielādēt vairāk",
     "loadMoreFailed": "Vairāk uzdevumu neizdevās ielādēt.",

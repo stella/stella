@@ -18,6 +18,7 @@ import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
 import { PickerCard, PickerRow } from "@/components/picker-row";
+import { useTextStart } from "@/components/use-text-start";
 import { UserAvatar } from "@/components/user-avatar";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -87,6 +88,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   source: AccessTokenSource;
   submitLabel: string;
 }) => {
+  const textAlign = useTextStart();
   const t = useTranslations("tasks");
   const { end } = useSession();
   const [draft, setDraft] = useState(initial);
@@ -122,7 +124,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   return (
     <View className="gap-2">
       <Textarea
-        style={{ textAlign: "start" }}
+        style={{ textAlign }}
         accessibilityLabel={label}
         autoFocus={onCancel !== undefined}
         editable={!saving}

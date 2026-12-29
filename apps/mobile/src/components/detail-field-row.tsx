@@ -4,6 +4,7 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { DisclosureIcon } from "@/components/direction-icons";
+import { useTextStart } from "@/components/use-text-start";
 import { PlusIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
@@ -33,6 +34,7 @@ export const DetailFieldRow = ({
   tone?: "today" | "overdue" | undefined;
 }) => {
   const ui = useUiColors();
+  const textAlign = useTextStart();
   const { fontScale, width } = useWindowDimensions();
   const stacked = width / fontScale < 340;
   const colors = {
@@ -83,7 +85,7 @@ export const DetailFieldRow = ({
             {media}
             <Text
               variant="rowTitle"
-              style={{ textAlign: "start" }}
+              style={{ textAlign }}
               className={`flex-1 ${color}`}
             >
               {value}
