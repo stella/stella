@@ -5,6 +5,7 @@ import {ReviewDecisionActions} from "../../review/review-decision-actions";
 import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
+import {DestructiveConfirm} from "../destructive-confirm-dialog";
 import {DialogFooter} from "../dialog";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
 import {SheetFooter} from "../sheet";
@@ -14,6 +15,34 @@ import "./decision-bar.fixture.css";
 const rtl=new URLSearchParams(location.search).has("rtl");
 document.documentElement.dir=rtl?"rtl":"ltr";
 document.documentElement.lang=rtl?"ar":"en";
+
+const Confirmation = () => {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState("Unchanged");
+  const controlled = new URLSearchParams(location.search).has("controlled");
+  const action = (label: string) => async () => {
+    setResult(label);
+    return await Promise.resolve("done" as const);
+  };
+  return (
+    <TooltipProvider>
+      {controlled && <Button onClick={() => setOpen(true)}>Remove</Button>}
+      <DestructiveConfirm
+        {...(controlled
+          ? { open, onOpenChange: setOpen }
+          : { trigger: <Button>Remove</Button> })}
+        alternative={{ label: "Archive", onConfirm: action("Archived") }}
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        describeFailure={() => "Could not delete"}
+        description="This cannot be undone."
+        onConfirm={action("Deleted")}
+        title="Delete item?"
+      />
+      <output>{result}</output>
+    </TooltipProvider>
+  );
+};
 
 const Fixture=()=>{
  const saveLabel=rtl?"حفظ":"Save";
@@ -50,4 +79,4 @@ const Fixture=()=>{
  </main></TooltipProvider>;
 };
 const root=document.querySelector("#root");
-if(root){createRoot(root).render(<Fixture/>);}
+if(root){createRoot(root).render(new URLSearchParams(location.search).has("confirm") ? <Confirmation /> : <Fixture/>);}
