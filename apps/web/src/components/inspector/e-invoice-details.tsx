@@ -15,6 +15,7 @@ import {
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 import { BidiText } from "@stll/ui/bidi-text";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
@@ -433,47 +434,18 @@ const DocumentAdjustments = ({ invoice }: { invoice: EInvoice }) => {
   );
 };
 
-const TOTAL_LABELS = {
-  lineNetTotal: "eInvoice.lineNetTotal",
-  allowanceTotal: "eInvoice.allowanceTotal",
-  chargeTotal: "eInvoice.chargeTotal",
-  netAmount: "eInvoice.netTotal",
-  taxAmount: "eInvoice.taxTotal",
-  grossAmount: "eInvoice.grossTotal",
-  alreadyClaimedGross: "eInvoice.alreadyClaimedGross",
-  grossDifference: "eInvoice.grossDifference",
-  prepaidAmount: "eInvoice.prepaidAmount",
-  payableAmount: "eInvoice.payableAmount",
-} as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
-
-const TOTAL_ORDER = [
-  "lineNetTotal",
-  "allowanceTotal",
-  "chargeTotal",
-  "netAmount",
-  "taxAmount",
-  "grossAmount",
-  "alreadyClaimedGross",
-  "grossDifference",
-  "prepaidAmount",
-  "payableAmount",
-] as const satisfies readonly (keyof EInvoice["totals"])[];
-
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
-  const t = useTranslations();
-  const stated = TOTAL_ORDER.flatMap((total) => {
-    const amount = invoice.totals[total] ?? null;
-    return amount === null ? [] : [{ amount, total }];
-  });
+  const t = useTranslations("eInvoice");
+  const stated = statedInvoiceTotals(invoice.totals);
   if (stated.length === 0) {
     return null;
   }
   return (
-    <Section title={t("eInvoice.totals")}>
+    <Section title={t("totals")}>
       <DetailsGrid variant="list">
-        {stated.map(({ amount, total }) => (
-          <DetailsItem key={total} label={t(TOTAL_LABELS[total])}>
-            <Amount amount={amount} currency={invoice.currency} />
+        {stated.map(({ key, label, value }) => (
+          <DetailsItem key={key} label={t(label)}>
+            <Amount amount={value} currency={invoice.currency} />
           </DetailsItem>
         ))}
       </DetailsGrid>
