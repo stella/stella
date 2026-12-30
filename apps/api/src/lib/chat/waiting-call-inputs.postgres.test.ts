@@ -1,6 +1,7 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
 
@@ -11,6 +12,7 @@ import {
   chatPlaceholderOrigins,
   chatThreadPlaceholders,
   chatThreads,
+  chatThreadShares,
   chatTurns,
   legalHolds,
   mcpConnectors,
@@ -26,6 +28,7 @@ import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import { deleteChatThreadsAndFileLinks } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   copyPlaceholderOriginsOnTx,
@@ -629,13 +632,13 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
   });
 });
 
-describe.skipIf(!runPostgresTests)("what a connected service returned", () => {
-  const disconnect = async (chat: Chat, db: GatedTestDb) => {
-    await db
-      .delete(mcpUserConnections)
-      .where(eq(mcpUserConnections.id, chat.connectionId));
-  };
+const disconnect = async (chat: Chat, db: Pick<GatedTestDb, "delete">) => {
+  await db
+    .delete(mcpUserConnections)
+    .where(eq(mcpUserConnections.id, chat.connectionId));
+};
 
+describe.skipIf(!runPostgresTests)("what a connected service returned", () => {
   /** What a call to the service may get back. */
   const returnedTo = async (chat: Chat) =>
     (
@@ -975,3 +978,338 @@ describe.skipIf(!runPostgresTests)("what a former hold kept", () => {
     },
   );
 });
+
+type Queryable = Pick<GatedTestTransaction, "execute">;
+
+/** How many rows a statement read or wrote, or the code it was refused with. */
+const outcomeOf = async (
+  inTransaction: (
+    run: (tx: Queryable) => Promise<number>,
+  ) => Promise<Result<number, unknown>>,
+  statement: SQL,
+) => {
+  const ran = await inTransaction(
+    async (tx) => (await tx.execute(statement)).length,
+  );
+  return Result.isError(ran) ? getPgErrorCode(ran.error) : ran.value;
+};
+
+const REFUSED = "42501";
+
+/** Every statement on the rows of `chat`, by what it does to which table. */
+const statementsOn = ({ threadId, turnId }: Chat) => ({
+  "deletes origins": sql`DELETE FROM chat_placeholder_origins WHERE thread_id = ${threadId} RETURNING number`,
+  "deletes waiting": sql`DELETE FROM chat_waiting_call_inputs WHERE thread_id = ${threadId} RETURNING id`,
+  "inserts origins": sql`INSERT INTO chat_placeholder_origins (thread_id, label, number, source_key, value) VALUES (${threadId}, 'PERSON', 1, 'other', 'x') RETURNING number`,
+  "inserts waiting": sql`INSERT INTO chat_waiting_call_inputs (id, turn_id, tool_call_id, thread_id, source_key, input_json, state) VALUES (${createSafeId<"chatWaitingCallInput">()}, ${turnId}, 'x', ${threadId}, 's', '{}', 'waiting') RETURNING id`,
+  "reads origins": sql`SELECT number FROM chat_placeholder_origins WHERE thread_id = ${threadId}`,
+  "reads waiting": sql`SELECT id FROM chat_waiting_call_inputs WHERE thread_id = ${threadId}`,
+  "takes waiting": sql`UPDATE chat_waiting_call_inputs SET state = 'taken', input_json = NULL WHERE thread_id = ${threadId} RETURNING id`,
+  "updates origins": sql`UPDATE chat_placeholder_origins SET value = 'x' WHERE thread_id = ${threadId} RETURNING number`,
+  "withdraws waiting": sql`UPDATE chat_waiting_call_inputs SET state = 'withdrawn' WHERE thread_id = ${threadId} RETURNING id`,
+});
+
+const outcomesOf = async (
+  inTransaction: Parameters<typeof outcomeOf>[0],
+  chat: Chat,
+) => {
+  const outcomes: Record<string, number | string | undefined> = {};
+  for (const [name, statement] of Object.entries(statementsOn(chat))) {
+    outcomes[name] = await outcomeOf(inTransaction, statement);
+  }
+  return outcomes;
+};
+
+const seedPerson = async (
+  db: GatedTestDb,
+  organizationId: SafeId<"organization">,
+) => {
+  const userId = mintAuthProviderId<"user">();
+  await db.insert(user).values({
+    id: userId,
+    name: "Colleague",
+    email: `${userId}@example.test`,
+  });
+  await db.insert(member).values({
+    createdAt: dbClock.now(),
+    id: Bun.randomUUIDv7(),
+    organizationId,
+    role: "member",
+    userId,
+  });
+  return userId;
+};
+
+describe.skipIf(!runPostgresTests)("the rows of a chat", () => {
+  test("go with its turn where a co-worker ends it", async () => {
+    await withChat(async (chat, { db, other }) => {
+      const colleague = await seedPerson(db, chat.organizationId);
+      try {
+        await db.insert(workspaceMembers).values({
+          id: createSafeId<"workspaceMember">(),
+          userId: colleague,
+          workspaceId: chat.matterId,
+        });
+        await db.insert(chatThreadShares).values({
+          invitedByUserId: chat.userId,
+          organizationId: chat.organizationId,
+          role: "cowork",
+          targetKind: "member",
+          threadId: chat.threadId,
+          userId: colleague,
+        });
+        const asColleague = createSafeDb(
+          markRlsDatabase(other),
+          [chat.matterId],
+          chat.organizationId,
+          colleague,
+        );
+        (await asColleague(async (tx) => await chat.endTurn(tx))).unwrap();
+        expect(await chat.kept()).toEqual([]);
+      } finally {
+        await db.delete(user).where(eq(user.id, colleague));
+      }
+    });
+  });
+
+  test("are nobody else's to read or change, before and after its turn ends", async () => {
+    await withChat(async (chat, { db, other }) => {
+      const foreign = mintAuthProviderId<"organization">();
+      await db.insert(organization).values({
+        id: foreign,
+        name: "Elsewhere",
+        slug: foreign,
+        createdAt: dbClock.now(),
+      });
+      const colleague = await seedPerson(db, chat.organizationId);
+      const stranger = await seedPerson(db, foreign);
+      try {
+        await db.insert(workspaceMembers).values({
+          id: createSafeId<"workspaceMember">(),
+          userId: colleague,
+          workspaceId: chat.matterId,
+        });
+        const people = [
+          createSafeDb(
+            markRlsDatabase(other),
+            [chat.matterId],
+            chat.organizationId,
+            colleague,
+          ),
+          createSafeDb(markRlsDatabase(other), [], foreign, stranger),
+        ];
+        await chat.placeAndCommit();
+        const expectRefused = async () => {
+          for (const person of people) {
+            expect(await outcomesOf(person, chat)).toEqual({
+              "deletes origins": REFUSED,
+              "deletes waiting": 0,
+              "inserts origins": REFUSED,
+              "inserts waiting": REFUSED,
+              "reads origins": 0,
+              "reads waiting": 0,
+              "takes waiting": REFUSED,
+              "updates origins": REFUSED,
+              "withdraws waiting": REFUSED,
+            });
+          }
+          expect(await chat.kept()).toEqual([SENT]);
+          expect(await chat.origins()).toEqual([{ value: SENT.query }]);
+        };
+        await expectRefused();
+        await chat.endTurn(db);
+        await expectRefused();
+      } finally {
+        await db.delete(user).where(eq(user.id, colleague));
+        await db.delete(user).where(eq(user.id, stranger));
+        await deleteOrganizationsForTest(db, [foreign]);
+      }
+    });
+  });
+
+  test("are the table owner's to read, withdraw and delete only", async () => {
+    await withChat(async (chat, { db }) => {
+      const [role] = await db.execute(
+        sql`SELECT rolsuper OR rolbypassrls AS bypasses, pg_has_role('stella', rolname, 'MEMBER') AS "isStella" FROM pg_roles WHERE rolname = current_user`,
+      );
+      expect(role).toEqual({ bypasses: false, isStella: false });
+      const undone = new Error("Undone");
+      const asOwner = async (run: (tx: Queryable) => Promise<number>) => {
+        let rows = 0;
+        const ran = await Result.tryPromise(
+          async () =>
+            await db.transaction(async (tx) => {
+              rows = await run(tx);
+              throw undone;
+            }),
+        );
+        return Result.isError(ran) && ran.error.cause !== undone
+          ? Result.err(ran.error.cause)
+          : Result.ok(rows);
+      };
+      expect(await outcomesOf(asOwner, chat)).toEqual({
+        "deletes origins": 1,
+        "deletes waiting": 1,
+        "inserts origins": REFUSED,
+        "inserts waiting": REFUSED,
+        "reads origins": 1,
+        "reads waiting": 1,
+        "takes waiting": REFUSED,
+        "updates origins": 0,
+        "withdraws waiting": 1,
+      });
+    });
+  });
+});
+
+const CLEANUPS = [
+  "stella_end_chat_waiting_call_inputs()",
+  "stella_end_chat_placeholder_origins()",
+  "stella_chat_retained_now(text, uuid)",
+  "stella_require_visible_rows(name, regclass[])",
+] as const;
+const HOLD_RULE = "stella_hold_retains_chat_threads(uuid, uuid[])";
+const TABLES = [
+  "chat_waiting_call_inputs",
+  "chat_placeholder_origins",
+] as const;
+
+describe.skipIf(!runPostgresTests)(
+  "a cleanup that does not see its rows",
+  () => {
+    const ENDS = {
+      "the end of the turn": async (chat: Chat, tx: GatedTestTransaction) => {
+        await chat.endTurn(tx);
+      },
+      "the removal of the connection": async (
+        chat: Chat,
+        tx: GatedTestTransaction,
+      ) => {
+        await disconnect(chat, tx);
+      },
+    };
+    const OWNERS = {
+      "its own table": { functions: CLEANUPS, tables: [] },
+      "the holds": { functions: CLEANUPS, tables: TABLES },
+      "what a hold covers": { functions: [HOLD_RULE], tables: [] },
+    } as const;
+
+    test.each(
+      Object.entries(ENDS).flatMap(([end, run]) =>
+        Object.entries(OWNERS).map(([hidden, moved]) => ({
+          end,
+          hidden,
+          moved,
+          run,
+        })),
+      ),
+    )("undoes $end where it does not see $hidden", async ({ moved, run }) => {
+      await withChat(async (chat, { db }) => {
+        await chat.placeAndCommit();
+        const role = sql.identifier(`cleanup_${Bun.randomUUIDv7().slice(-12)}`);
+        const undone = new Error("Undone");
+        const ran = await Result.tryPromise(
+          async () =>
+            await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS`,
+              );
+              await tx.execute(
+                sql`GRANT ${role} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`,
+              );
+              await tx.execute(
+                sql`GRANT USAGE, CREATE ON SCHEMA public TO ${role}`,
+              );
+              await tx.execute(
+                sql`GRANT SELECT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+              );
+              for (const name of [...CLEANUPS, HOLD_RULE]) {
+                await tx.execute(
+                  sql`GRANT EXECUTE ON FUNCTION public.${sql.raw(name)} TO ${role}`,
+                );
+              }
+              for (const name of moved.functions) {
+                await tx.execute(
+                  sql`ALTER FUNCTION public.${sql.raw(name)} OWNER TO ${role}`,
+                );
+              }
+              for (const table of moved.tables) {
+                await tx.execute(
+                  sql`ALTER TABLE public.${sql.identifier(table)} OWNER TO ${role}`,
+                );
+              }
+              // A new owner takes the former one's rights along.
+              await tx.execute(sql`SET LOCAL ROLE ${role}`);
+              for (const name of moved.functions) {
+                await tx.execute(
+                  sql`GRANT EXECUTE ON FUNCTION public.${sql.raw(name)} TO SESSION_USER`,
+                );
+              }
+              await tx.execute(sql`RESET ROLE`);
+              // Whoever owns the tables now reads what is left of the rows.
+              const left = async () => {
+                await tx.execute(
+                  moved.tables.length > 0
+                    ? sql`SET LOCAL ROLE ${role}`
+                    : sql`RESET ROLE`,
+                );
+                const rows = await tx.execute(
+                  sql`SELECT state AS row FROM chat_waiting_call_inputs WHERE thread_id = ${chat.threadId} UNION ALL SELECT value FROM chat_placeholder_origins WHERE thread_id = ${chat.threadId}`,
+                );
+                await tx.execute(sql`RESET ROLE`);
+                return rows;
+              };
+              const before = await left();
+              expect(before).toHaveLength(2);
+              const ended = await Result.tryPromise(
+                async () =>
+                  await tx.transaction(async (step) => await run(chat, step)),
+              );
+              expect({
+                code: Result.isError(ended)
+                  ? getPgErrorCode(ended.error.cause)
+                  : null,
+                left: await left(),
+              }).toEqual({ code: REFUSED, left: before });
+              expect(
+                Result.isError(ended) ? Bun.inspect(ended.error.cause) : null,
+              ).toContain("does not see the rows of");
+              throw undone;
+            }),
+        );
+        expect(Result.isError(ran) ? ran.error.cause : null).toBe(undone);
+      });
+    });
+
+    test("is told by every table the hold rule reads", async () => {
+      await withGatedTestClients(
+        databaseUrl ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient();
+          const sourceOf = async (name: string) => {
+            const [row] = await db.execute<{ prosrc: string }>(
+              sql`SELECT prosrc FROM pg_proc WHERE oid = ${`public.${name}`}::regprocedure`,
+            );
+            return row?.prosrc ?? panic(`No function ${name}`);
+          };
+          const read = (await sourceOf(HOLD_RULE)).matchAll(
+            /\b(?:FROM|JOIN)\s+(?!LATERAL\b)(?:public\.)?(?<table>\w+)/giu,
+          );
+          const asked = (await sourceOf("stella_chat_retained_now(text, uuid)"))
+            .split("stella_hold_retains_chat_threads(uuid, uuid[])")
+            .at(1)
+            ?.matchAll(/'public\.(?<table>\w+)'/gu);
+          const namesOfTables = (matches: Iterable<RegExpExecArray>) =>
+            [
+              ...new Set(
+                [...matches].map(
+                  ({ groups }) => groups?.["table"] ?? panic("No table named"),
+                ),
+              ),
+            ].toSorted();
+          expect(namesOfTables(asked ?? [])).toEqual(namesOfTables(read));
+        },
+      );
+    });
+  },
+);

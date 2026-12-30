@@ -216,6 +216,64 @@ describe("what a waiting call to a connected service will send", () => {
     ).toBe(0);
   });
 
+  test.each(["BYPASSRLS", "SUPERUSER"])(
+    "goes with its turn and its connection where a %s role that owns no table cleans up",
+    async (attribute) => {
+      const { threadId, turnId } = await seedWaitingCall();
+      const undone = new Error("Undone");
+      const left = await Result.tryPromise(
+        async () =>
+          await fixture.testDb.transaction(async (tx) => {
+            await tx.execute(
+              sql.raw(`CREATE ROLE cleanup_owner NOLOGIN ${attribute}`),
+            );
+            await tx.execute(
+              sql`GRANT USAGE, CREATE ON SCHEMA public TO cleanup_owner`,
+            );
+            await tx.execute(
+              sql`GRANT SELECT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cleanup_owner`,
+            );
+            await tx.execute(
+              sql`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO cleanup_owner`,
+            );
+            for (const name of [
+              "stella_end_chat_waiting_call_inputs()",
+              "stella_end_chat_placeholder_origins()",
+            ]) {
+              await tx.execute(
+                sql.raw(`ALTER FUNCTION public.${name} OWNER TO cleanup_owner`),
+              );
+            }
+            await tx
+              .update(chatTurns)
+              .set({
+                cancellationReason: "user-stop",
+                executionId: null,
+                leaseExpiresAt: null,
+                settledAt: sql`now()`,
+                status: "cancelled",
+              })
+              .where(eq(chatTurns.id, turnId));
+            await tx
+              .delete(mcpUserConnections)
+              .where(eq(mcpUserConnections.organizationId, fixture.ids.orgA));
+            expect({
+              origins: await tx.$count(
+                chatPlaceholderOrigins,
+                eq(chatPlaceholderOrigins.threadId, threadId),
+              ),
+              waiting: await tx.$count(
+                chatWaitingCallInputs,
+                eq(chatWaitingCallInputs.threadId, threadId),
+              ),
+            }).toEqual({ origins: 0, waiting: 0 });
+            throw undone;
+          }),
+      );
+      expect(Result.isError(left) ? left.error.cause : null).toBe(undone);
+    },
+  );
+
   test("goes with the thread", async () => {
     const { testDb } = fixture;
     const { threadId } = await seedWaitingCall();

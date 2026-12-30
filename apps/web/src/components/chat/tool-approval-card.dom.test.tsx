@@ -1488,6 +1488,21 @@ test("a connected service's call can be allowed once the card shows what it send
   queryClient.clear();
 });
 
+test("a connected service's call is denied where what it sends cannot be read", async () => {
+  const { allow, approved, queryClient, read, view } =
+    renderServiceCard("call-unreadable");
+  read.reject(new TypeError("Failed to fetch"));
+  await waitFor(() => {
+    expect(view.queryAllByRole("alert").length).toBe(1);
+  });
+  expect(isDisabledControl(allow())).toBe(true);
+  act(() => {
+    view.getByRole("button", { name: messages.chat.approval.deny }).click();
+  });
+  expect(approved).toEqual(["deny"]);
+  queryClient.clear();
+});
+
 test("a connected service's call with nothing kept shows its arguments as before", async () => {
   const { allow, namedAsShown, openDetails, queryClient, read, view } =
     renderServiceCard("call-without-kept");

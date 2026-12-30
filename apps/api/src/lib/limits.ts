@@ -1173,6 +1173,12 @@ export const LIMITS = {
   chatPlaceholderOriginsPerResultMax: 5000,
   /** Most different placeholders one call's arguments are looked up for. */
   chatPlaceholderOriginsPerCallMax: 5000,
+  /**
+   * Longest tool call id a new call gets (UTF-8 bytes). Providers and local
+   * harnesses mint these ids and promise no character set; a path carries one,
+   * and each byte percent-encodes to at most three.
+   */
+  chatToolCallIdBytesMax: 256,
   /** Largest arguments of one call an approval window shows (bytes). */
   chatWaitingCallInputBytesMax: 1_048_576,
   /** Max DOCX size for stamp injection (bytes): every stored DOCX, so a

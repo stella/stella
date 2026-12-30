@@ -4,11 +4,11 @@ import * as v from "valibot";
 import { findChatAnonPlaceholders } from "@stll/anonymize-chat";
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 
+import { toolCallIdParam } from "@/api/handlers/chat/tool-call-id-param";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readWaitingCallInput } from "@/api/lib/chat/waiting-call-inputs";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { LIMITS } from "@/api/lib/limits";
 
 const config = {
   effect: "unverified",
@@ -24,11 +24,7 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({
     threadId: resourceIdSchema("chatThread"),
-    toolCallId: v.pipe(
-      v.string(),
-      v.nonEmpty(),
-      v.maxLength(LIMITS.chatRichPartIdentifierMaxChars),
-    ),
+    toolCallId: toolCallIdParam,
   }),
 } satisfies HandlerConfig;
 

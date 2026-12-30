@@ -18,8 +18,8 @@ CREATE TABLE "chat_placeholder_origins" (
 	CONSTRAINT "chat_placeholder_origins_pkey" PRIMARY KEY ("thread_id", "label", "number", "source_key")
 );--> statement-breakpoint
 CREATE INDEX "chat_placeholder_origins_connection_id_idx" ON "chat_placeholder_origins" ("connection_id");--> statement-breakpoint
--- Not forced: a function below deletes as the table's owner.
 ALTER TABLE "chat_placeholder_origins" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "chat_placeholder_origins" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT ON TABLE "chat_placeholder_origins" TO stella;--> statement-breakpoint
 CREATE POLICY "chat_placeholder_origin_select" ON "chat_placeholder_origins" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   EXISTS (
@@ -135,6 +135,9 @@ END)
       )
   )
 ));--> statement-breakpoint
+-- The owner sees rows only for the functions below, which clean up as the owner.
+CREATE POLICY "chat_placeholder_origin_owner_select" ON "chat_placeholder_origins" AS PERMISSIVE FOR SELECT TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_placeholder_origins'::regclass));--> statement-breakpoint
+CREATE POLICY "chat_placeholder_origin_owner_delete" ON "chat_placeholder_origins" AS PERMISSIVE FOR DELETE TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_placeholder_origins'::regclass));--> statement-breakpoint
 CREATE TABLE "chat_waiting_call_inputs" (
 	"id" uuid PRIMARY KEY,
 	"turn_id" uuid NOT NULL,
@@ -149,8 +152,8 @@ CREATE TABLE "chat_waiting_call_inputs" (
 );--> statement-breakpoint
 CREATE UNIQUE INDEX "chat_waiting_call_inputs_call_uidx" ON "chat_waiting_call_inputs" ("turn_id", "tool_call_id") WHERE "state" <> 'withdrawn';--> statement-breakpoint
 CREATE INDEX "chat_waiting_call_inputs_thread_id_idx" ON "chat_waiting_call_inputs" ("thread_id", "turn_id", "tool_call_id");--> statement-breakpoint
--- Not forced: a function below deletes as the table's owner.
 ALTER TABLE "chat_waiting_call_inputs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "chat_waiting_call_inputs" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, DELETE ON TABLE "chat_waiting_call_inputs" TO stella;--> statement-breakpoint
 CREATE POLICY "chat_waiting_call_input_select" ON "chat_waiting_call_inputs" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   EXISTS (
@@ -323,6 +326,40 @@ END)
       )
   )
 ));--> statement-breakpoint
+-- The owner sees rows only for the functions below, which clean up as the owner.
+CREATE POLICY "chat_waiting_call_input_owner_select" ON "chat_waiting_call_inputs" AS PERMISSIVE FOR SELECT TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass));--> statement-breakpoint
+CREATE POLICY "chat_waiting_call_input_owner_update" ON "chat_waiting_call_inputs" AS PERMISSIVE FOR UPDATE TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass) AND state = 'waiting') WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass) AND state = 'withdrawn');--> statement-breakpoint
+CREATE POLICY "chat_waiting_call_input_owner_delete" ON "chat_waiting_call_inputs" AS PERMISSIVE FOR DELETE TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass));--> statement-breakpoint
+-- Row level security shows a role that is not a table's owner no row and no
+-- error, which reads as nothing to clean or nothing held. A cleanup asks this
+-- first for the role it reads as and ends with an error instead.
+CREATE FUNCTION public."stella_require_visible_rows"(p_role name, p_tables regclass[])
+RETURNS void
+LANGUAGE plpgsql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+	hidden regclass;
+BEGIN
+	SELECT relation.oid::regclass INTO hidden
+	FROM pg_class AS relation
+	JOIN pg_roles AS reader ON reader.rolname = p_role
+	WHERE relation.oid = ANY(p_tables)
+		AND relation.relrowsecurity
+		AND NOT reader.rolsuper
+		AND NOT reader.rolbypassrls
+		AND relation.relowner <> reader.oid
+		AND (relation.relforcerowsecurity OR NOT pg_has_role(reader.oid, relation.relowner, 'USAGE'))
+	LIMIT 1;
+	IF hidden IS NOT NULL THEN
+		RAISE EXCEPTION '% does not see the rows of %', p_role, hidden
+			USING ERRCODE = 'insufficient_privilege',
+				HINT = 'The table and the function that reads it need the same owner.';
+	END IF;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public."stella_require_visible_rows"(name, regclass[]) FROM PUBLIC;--> statement-breakpoint
 -- Whether an active legal hold retains the chat, for a deletion that runs
 -- inside another write. The rule is `stella_hold_retains_chat_threads`, read
 -- after sharing the organization's hold fence (`LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE`
@@ -341,6 +378,21 @@ BEGIN
 	IF NOT pg_try_advisory_xact_lock_shared(19054, hashtext(p_organization_id)) THEN
 		RETURN true;
 	END IF;
+	PERFORM public.stella_require_visible_rows(current_user, ARRAY['public.legal_holds'::regclass]);
+	-- `stella_hold_retains_chat_threads` reads these as its own owner.
+	PERFORM public.stella_require_visible_rows(
+		(SELECT pg_get_userbyid(proowner) FROM pg_proc
+			WHERE oid = 'public.stella_hold_retains_chat_threads(uuid, uuid[])'::regprocedure),
+		ARRAY[
+			'public.legal_holds',
+			'public.entities',
+			'public.chat_threads',
+			'public.chat_messages',
+			'public.file_chat_threads',
+			'public.chat_subagent_runs',
+			'public.chat_thread_compactions'
+		]::regclass[]
+	);
 	RETURN EXISTS (
 		SELECT 1 FROM public.legal_holds AS hold
 		WHERE hold.organization_id = p_organization_id
@@ -368,6 +420,7 @@ BEGIN
 	ELSE
 		ended := NEW;
 	END IF;
+	PERFORM public.stella_require_visible_rows(current_user, ARRAY['public.chat_waiting_call_inputs'::regclass]);
 	IF NOT EXISTS (
 		SELECT 1 FROM public.chat_waiting_call_inputs AS waiting
 		WHERE waiting.thread_id = ended.thread_id AND waiting.turn_id = ended.id
@@ -397,6 +450,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
+	PERFORM public.stella_require_visible_rows(current_user, ARRAY['public.chat_placeholder_origins'::regclass]);
 	WITH chats AS MATERIALIZED (
 		SELECT DISTINCT origin.thread_id FROM public.chat_placeholder_origins AS origin
 		WHERE origin.connection_id = OLD.id

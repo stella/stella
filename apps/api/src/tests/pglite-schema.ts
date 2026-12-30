@@ -778,8 +778,8 @@ export const installPgliteConnectorCallsEnd = async (
       executableSql(statement),
     ),
   );
-  if (statements.length !== 9) {
-    panic("Expected three functions, their revokes and three triggers");
+  if (statements.length !== 11) {
+    panic("Expected four functions, their revokes and three triggers");
   }
   for (const statement of statements) {
     // db-await-in-loop: a trigger needs the function before it.
