@@ -238,7 +238,7 @@ export const refuseEndingText = async ({
         ? []
         : [`Would be deleted for good, text by: ${lostBy}.`]),
     ].join(" "),
-    hint: `Ask the person whether to continue. If so, repeat the request with confirmedUnsavedText (confirmed_unsaved_text in a tool or the CLI) set to "${confirmation}".`,
+    hint: `Ask the person whether to continue. If so, repeat the request with "${confirmation}" as --confirmed-unsaved-text in the CLI, confirmed_unsaved_text in a tool, or confirmedUnsavedText over HTTP. If the CLI does not know the option, update it or delete in stella.`,
     endingText,
   });
 };

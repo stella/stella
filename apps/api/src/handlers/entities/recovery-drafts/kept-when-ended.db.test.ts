@@ -786,7 +786,11 @@ describe("before saved text ends", () => {
       expect(refused.failed).toBe(true);
       expect(refused.text).toContain("Nothing was deleted");
       expect(refused.text).toContain("author");
-      expect(refused.text).toContain(`confirmed_unsaved_text`);
+      // Each caller finds the name as they have to type it.
+      expect(refused.text).toContain("--confirmed-unsaved-text in the CLI");
+      expect(refused.text).toContain("confirmed_unsaved_text in a tool");
+      expect(refused.text).toContain("confirmedUnsavedText over HTTP");
+      expect(refused.text).toContain("If the CLI does not know the option");
       expect(refused.text).toContain(confirmation);
       expect(await matter.isThere()).toBe(true);
 
