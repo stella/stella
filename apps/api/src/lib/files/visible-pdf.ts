@@ -7,7 +7,7 @@ import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
-  VISIBLE_PDF_COPY_ARGUMENT,
+  VISIBLE_PDF_WANTED,
   type VisiblePdfReport,
   visiblePdfReportSchema,
 } from "@/api/lib/files/pdf-worker-protocol";
@@ -91,12 +91,18 @@ const runVisible = async (
 /** What a PDF's pages show, read outside the caller's event loop. */
 export const readVisiblePdf = async (
   source: Uint8Array,
-  options: VisiblePdfOptions = {},
+  {
+    everyPage = false,
+    ...options
+  }: VisiblePdfOptions & {
+    /** Give the text of the pages also when none hides any. */
+    everyPage?: boolean;
+  } = {},
 ): Promise<Result<VisiblePdfReport, SubprocessError>> =>
   (
     await runVisible(source, {
       ...options,
-      args: [],
+      args: everyPage ? [VISIBLE_PDF_WANTED.pages] : [],
       maxOutputBytes: REPORT_MAX_BYTES,
     })
   ).map(({ report }) => report);
@@ -151,7 +157,7 @@ export class ModelPdf {
     }
     const read = await runVisible(source, {
       ...options,
-      args: [VISIBLE_PDF_COPY_ARGUMENT],
+      args: [VISIBLE_PDF_WANTED.copy],
       maxOutputBytes: REPORT_MAX_BYTES + LIMITS.fileDerivativePdfMaxBytes,
     });
     if (read.isErr()) {
@@ -188,14 +194,24 @@ export class ModelPdf {
 /** The check may take this share of a reader's time; reading needs the rest. */
 const CHECK_TIME_SHARE = 0.5;
 
+/** A PDF's own text page by page. */
+export type PdfPageTexts = {
+  /** In page order; empty for a page that shows no text. */
+  texts: string[];
+  /** 1-based pages that draw something but have no text. */
+  unreadPages: number[];
+};
+
 /** What `readShownPdfText` found out, and the time left of the caller's. */
 type ShownPdfText = {
   /** Null when the file may be read as it is: nothing hidden, or unchecked. */
   shown: {
     pages: string[];
     hidingPages: number[];
-    scannedPages: number[];
+    unreadPages: number[];
   } | null;
+  /** Every page's own text, when asked for; null for an unchecked file. */
+  pages: PdfPageTexts | null;
   check: ModelPdfCheck;
   remainingMs: number;
 };
@@ -208,7 +224,9 @@ type ShownPdfText = {
 export const readShownPdfText = async (
   source: Uint8Array,
   timeoutMs: number,
-  options: Omit<VisiblePdfOptions, "timeoutMs"> = {},
+  options: Omit<VisiblePdfOptions, "timeoutMs"> & {
+    everyPage?: boolean;
+  } = {},
 ): Promise<Result<ShownPdfText, SubprocessError>> => {
   const started = performance.now();
   const report = await readVisiblePdf(source, {
@@ -228,12 +246,20 @@ export const readShownPdfText = async (
       observeFailure(report.error, { sink: SHOWN_TEXT_CHECK_SINK });
     }
   }
+  const read =
+    report.isOk() && report.value.status === "read" ? report.value : null;
+  const listed = read?.shown ?? null;
+  const shown = listed && listed.hidingPages.length > 0 ? listed : null;
   return Result.ok({
-    shown:
-      report.isOk() && report.value.status === "read"
-        ? report.value.shown
+    shown,
+    pages:
+      options.everyPage && listed
+        ? { texts: listed.pages, unreadPages: listed.unreadPages }
         : null,
-    check: report.unwrapOr({ status: "unfinished" }),
+    // The check says what a file hides, whoever asked for its pages.
+    check: read
+      ? { ...read, shown }
+      : report.unwrapOr({ status: "unfinished" }),
     remainingMs: Math.max(
       1,
       Math.floor(timeoutMs - (performance.now() - started)),

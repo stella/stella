@@ -2555,15 +2555,15 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
+    "fingerprint": "52d91b4e9f15efa6cda76bcab0970adececc5f39362fbfcb3ce15049e5818df1",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The native extraction write also reads which pages the stored text of the same file lacks, under the entity lock it already holds. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
-    "reason": "The native extraction statement also keeps recognized text of the same file over an empty one. Its lock order and transaction scope are unchanged."
+    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",

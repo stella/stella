@@ -929,6 +929,15 @@ export const extractedContent = p.pgTable(
      */
     citationsBasis: p.text("citations_basis"),
     extractedAt: timestamptz("extracted_at").notNull().defaultNow(),
+    /**
+     * 1-based pages of a PDF whose text is missing here; empty when every page
+     * was read. Read it through `unreadPagesMarkOf` only.
+     */
+    unreadPages: p.integer("unread_pages").array(),
+    /** The `extractedAt` of the text the unread pages belong to. */
+    unreadPagesExtractedAt: timestamptz("unread_pages_extracted_at"),
+    /** The native reader version that found the unread pages. */
+    unreadPagesReaderVersion: p.integer("unread_pages_reader_version"),
   },
   (table) => [
     ...entityFeatureGateChecks(table),

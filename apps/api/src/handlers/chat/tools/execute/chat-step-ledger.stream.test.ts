@@ -393,6 +393,7 @@ const matterHit = ({
   name,
   kind: "document" as const,
   headline: null,
+  missingText: null,
 });
 
 const HARBROOK = {

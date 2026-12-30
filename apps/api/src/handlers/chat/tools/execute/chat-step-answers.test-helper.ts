@@ -210,6 +210,7 @@ const documentHit = (
   name,
   kind: "document" as const,
   headline: null,
+  missingText: null,
 });
 
 export const STEP_ANSWER_SHAPES = {
@@ -877,6 +878,7 @@ export const STEP_ANSWER_SHAPES = {
         charCount: 18_400,
         documentId: DOCUMENT_ID,
         kind: "document",
+        missingText: null,
         name: "Share purchase agreement.docx",
         text: "8.4 The Seller's aggregate liability …",
         truncated: true,

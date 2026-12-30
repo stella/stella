@@ -1,12 +1,15 @@
-import { headOf } from "@/api/lib/chat/text-head";
+import { cutTexts } from "@/api/lib/chat/text-head";
 import type { PdfEngineError } from "@/api/lib/files/darkline-document";
 import {
   scanVisiblePdf,
   visiblePdfCopy,
 } from "@/api/lib/files/pdf-visible-text";
 import {
+  PDF_PAGE_TEXTS_MAX_CHARS,
   VISIBLE_PDF_REFUSAL,
+  VISIBLE_PDF_WANTED,
   type VisiblePdfReport,
+  type VisiblePdfWanted,
 } from "@/api/lib/files/pdf-worker-protocol";
 import { LIMITS } from "@/api/lib/limits";
 import { writeWorkerStdout } from "@/api/lib/subprocess";
@@ -15,8 +18,6 @@ import { writeWorkerStdout } from "@/api/lib/subprocess";
 // an answer that is cut off would pass for a check that never finished.
 const HIDDEN_LIST_MAX = 5000;
 const HIDDEN_TEXT_MAX_CHARS = 200_000;
-/** Over the longest document any reader takes, so a cut is never read. */
-const SHOWN_TEXT_MAX_CHARS = 2_500_000;
 
 const refusalOf = ({ code }: PdfEngineError): VisiblePdfReport => ({
   status: "refused",
@@ -29,27 +30,17 @@ const writeReport = async (report: VisiblePdfReport) => {
   await writeWorkerStdout(`${JSON.stringify(report)}\n`);
 };
 
-/** The texts in order, cut where they pass the limit together. */
-const cutTexts = (texts: readonly string[], maxChars: number): string[] => {
-  let left = maxChars;
-  return texts.map((text) => {
-    const cut = headOf(text, left);
-    left -= cut.length;
-    return cut;
-  });
-};
-
 /** The PDF worker's `visible` operation. Runs in the worker only. */
 export const writeVisiblePdf = async (
   source: Uint8Array,
-  withCopy: boolean,
+  wanted: VisiblePdfWanted | null,
 ): Promise<void> => {
   const scan = await scanVisiblePdf(source);
   if (scan.isErr()) {
     await writeReport(refusalOf(scan.error));
     return;
   }
-  const { hidden, pageCount, pages, texts, scannedPages } = scan.value;
+  const { hidden, pageCount, pages, texts, unreadPages } = scan.value;
   const listed = cutTexts(
     hidden.slice(0, HIDDEN_LIST_MAX).map(({ text }) => text),
     HIDDEN_TEXT_MAX_CHARS,
@@ -63,15 +54,15 @@ export const writeVisiblePdf = async (
       return text === "" ? [] : [{ ...run, text }];
     }),
     shown:
-      pages.size > 0
+      pages.size > 0 || wanted === VISIBLE_PDF_WANTED.pages
         ? {
-            pages: cutTexts(texts, SHOWN_TEXT_MAX_CHARS),
+            pages: cutTexts(texts, PDF_PAGE_TEXTS_MAX_CHARS),
             hidingPages: Array.from(pages.keys(), (index) => index + 1),
-            scannedPages,
+            unreadPages,
           }
         : null,
   });
-  if (!withCopy || pages.size === 0) {
+  if (wanted !== VISIBLE_PDF_WANTED.copy || pages.size === 0) {
     return;
   }
   // No bytes after a report of hidden text: the copy could not be made.

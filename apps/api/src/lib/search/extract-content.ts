@@ -30,6 +30,7 @@ import {
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
 import { captureError } from "@/api/lib/analytics/capture";
+import { headOf } from "@/api/lib/chat/text-head";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
   documentStructureReadingSchema,
@@ -40,6 +41,7 @@ import type { DocumentStructureReading } from "@/api/lib/document-understanding/
 import {
   DOCUMENT_STRUCTURE_WORKER_MODE,
   hasDocumentStructureReader,
+  PDF_PAGES_WORKER_MODE,
 } from "@/api/lib/document-understanding/structure-protocol";
 import {
   EXTRACTION_WORKER_ERROR_CODE,
@@ -60,11 +62,14 @@ import {
   DARKLINE_PASSWORD_REQUIRED,
   hasNativePdfWorker,
   readDarklineInfo,
-  readDarklinePages,
 } from "@/api/lib/files/darkline";
-import { PDF_WORKER_PARSE_ERROR_EXIT_CODE } from "@/api/lib/files/pdf-worker-protocol";
+import {
+  PDF_PAGE_TEXTS_MAX_CHARS,
+  PDF_WORKER_PARSE_ERROR_EXIT_CODE,
+} from "@/api/lib/files/pdf-worker-protocol";
 import {
   type ModelPdfCheck,
+  type PdfPageTexts,
   readShownPdfText,
 } from "@/api/lib/files/visible-pdf";
 import {
@@ -236,6 +241,11 @@ type ExtractFileTextResultOptions = {
   includeContainerAttachments?: boolean;
   /** Told what the hidden-text check found, for a file that is a PDF. */
   onPdfCheck?: (check: ModelPdfCheck) => void;
+  /**
+   * Told the 1-based pages of a PDF whose text is missing. A caller that does
+   * not ask gets no text for a file that has such pages.
+   */
+  onUnreadPages?: (pages: readonly number[]) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   /** The reading organization's (`readZipNameCodePage`). */
@@ -357,6 +367,118 @@ export const readDocumentStructureResult = async ({
   return Result.ok(reading.output);
 };
 
+/**
+ * Joins as `assembleDocumentOcrResult` does: the place of a text among the
+ * separators is its page number, so an empty page keeps its own.
+ */
+const joinPdfPages = (
+  texts: readonly string[],
+  maxChars: number,
+): string | null =>
+  texts.every((text) => text === "")
+    ? null
+    : headOf(texts.join(OCR_PAGE_SEPARATOR), maxChars);
+
+/**
+ * A page's text never holds the character that separates pages. Its length
+ * stays: the workers trim before they cut, and a text trimmed after its cut
+ * could pass for a whole one.
+ */
+const withPlainPages = ({
+  texts,
+  unreadPages,
+}: PdfPageTexts): PdfPageTexts => ({
+  texts: texts.map((text) => text.replaceAll("\f", "\n")),
+  unreadPages,
+});
+
+const pdfPageTextsSchema = v.strictObject({
+  texts: v.array(v.string()),
+  unreadPages: v.array(v.pipe(v.number(), v.integer(), v.minValue(1))),
+});
+
+/**
+ * What the pages of a PDF show, page by page; null for a file whose check for
+ * hidden text did not finish. Recognition fills the pages without a text and
+ * sees only what is drawn, so it takes no text that was not checked.
+ */
+export const readShownPdfPageTextsResult = async (
+  bytes: ArrayBuffer,
+  { signal, timeoutMs }: { signal: AbortSignal; timeoutMs: number },
+): Promise<Result<PdfPageTexts | null, ExtractionWorkerError>> =>
+  (
+    await readShownPdfText(new Uint8Array(bytes), timeoutMs, {
+      everyPage: true,
+      signal,
+    })
+  )
+    .map(({ pages }) => (pages === null ? null : withPlainPages(pages)))
+    .mapError((error) =>
+      extractionWorkerError(error, {
+        mimeType: PDF_MIME_TYPE,
+        sizeBytes: bytes.byteLength,
+      }),
+    );
+
+/**
+ * A PDF's own text page by page and the pages it lacks one for. The same bytes
+ * give the same answer, so every run of a file agrees on its unread pages.
+ */
+const readPdfPageTextsResult = async (
+  bytes: ArrayBuffer,
+  {
+    maxRssBytes,
+    onPdfCheck,
+    signal,
+    timeoutMs = LIMITS.extractionTimeoutMs,
+  }: Pick<
+    ExtractFileTextResultOptions,
+    "maxRssBytes" | "onPdfCheck" | "signal" | "timeoutMs"
+  >,
+): Promise<Result<PdfPageTexts, ExtractionWorkerError>> => {
+  const file = { mimeType: PDF_MIME_TYPE, sizeBytes: bytes.byteLength };
+  const checked = await readShownPdfText(new Uint8Array(bytes), timeoutMs, {
+    everyPage: true,
+    maxRssBytes,
+    ...(signal ? { signal } : {}),
+  });
+  if (checked.isErr()) {
+    return Result.err(extractionWorkerError(checked.error, file));
+  }
+  const { check, pages, remainingMs } = checked.value;
+  onPdfCheck?.(check);
+  if (pages !== null) {
+    return Result.ok(withPlainPages(pages));
+  }
+  const read = await runExtractionWorker({
+    zipNameCodePage: null,
+    args: [PDF_PAGES_WORKER_MODE, String(PDF_PAGE_TEXTS_MAX_CHARS)],
+    stdin: new Blob([bytes]),
+    maxRssBytes,
+    timeoutMs: remainingMs,
+    ...(signal ? { signal } : {}),
+  });
+  if (read.isErr()) {
+    return Result.err(extractionWorkerError(read.error, file));
+  }
+  const parsed = Result.try((): unknown => JSON.parse(read.value));
+  const answer = parsed.isOk()
+    ? v.safeParse(pdfPageTextsSchema, parsed.value)
+    : null;
+  return answer?.success
+    ? Result.ok(withPlainPages(answer.output))
+    : Result.err(
+        new ExtractionWorkerError({
+          code: EXTRACTION_WORKER_ERROR_CODE.parser,
+          message: "The page texts did not match their schema",
+          exitCode: 0,
+          ...file,
+          termination: null,
+          workerErrorClass: null,
+        }),
+      );
+};
+
 const extractTextInWorker = async (
   file: ScannedFile,
   {
@@ -364,6 +486,7 @@ const extractTextInWorker = async (
     maxRssBytes,
     includeContainerAttachments = false,
     onPdfCheck,
+    onUnreadPages,
     signal,
     timeoutMs = LIMITS.extractionTimeoutMs,
     zipNameCodePage,
@@ -376,61 +499,19 @@ const extractTextInWorker = async (
     return Result.ok(null);
   }
 
-  let remainingMs = timeoutMs;
   if (normalizedMimeType === PDF_MIME_TYPE) {
-    const checked = await readShownPdfText(new Uint8Array(buffer), timeoutMs, {
-      maxRssBytes,
+    const read = await readPdfPageTextsResult(buffer, {
+      ...(maxRssBytes === undefined ? {} : { maxRssBytes }),
+      timeoutMs,
+      ...(onPdfCheck ? { onPdfCheck } : {}),
       ...(signal ? { signal } : {}),
     });
-    if (checked.isErr()) {
-      return Result.err(
-        extractionWorkerError(checked.error, {
-          mimeType: normalizedMimeType,
-          sizeBytes: buffer.byteLength,
-        }),
-      );
-    }
-    onPdfCheck?.(checked.value.check);
-    remainingMs = checked.value.remainingMs;
-    if (checked.value.shown !== null) {
-      const { pages, scannedPages } = checked.value.shown;
-      // As below: a scanned page needs recognition before the text is whole.
-      return Result.ok(
-        scannedPages.length > 0
-          ? null
-          : pages.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) || null,
-      );
-    }
-  }
-  if (normalizedMimeType === PDF_MIME_TYPE && hasNativePdfWorker()) {
-    const started = performance.now();
-    const pages = await readDarklinePages({
-      stdin: new Blob([buffer]),
-      maxRssBytes,
-      timeoutMs: remainingMs,
-      ...(signal ? { signal } : {}),
+    return read.map(({ texts, unreadPages }) => {
+      onUnreadPages?.(unreadPages);
+      return unreadPages.length > 0 && !onUnreadPages
+        ? null
+        : joinPdfPages(texts, maxChars);
     });
-    if (pages.isErr()) {
-      return Result.err(
-        extractionWorkerError(pages.error, {
-          mimeType: normalizedMimeType,
-          sizeBytes: buffer.byteLength,
-        }),
-      );
-    }
-    // A mixed document still needs OCR. Never persist a partial native
-    // reading as the complete search text.
-    if (pages.value.every((page) => page.trim().length > 0)) {
-      return Result.ok(
-        pages.value.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) || null,
-      );
-    }
-    remainingMs = Math.max(
-      1,
-      Math.floor(remainingMs - (performance.now() - started)),
-    );
-    // A blank separator and a scanned page both have no text. Let the
-    // existing classifier distinguish them before requesting OCR.
   }
 
   if (
@@ -460,7 +541,7 @@ const extractTextInWorker = async (
     ...(signal ? { signal } : {}),
     stdin: new Blob([buffer]),
     maxRssBytes,
-    timeoutMs: remainingMs,
+    timeoutMs,
     onStderr: (stderr) => {
       reportAttachmentIssues(stderr, normalizedMimeType);
     },

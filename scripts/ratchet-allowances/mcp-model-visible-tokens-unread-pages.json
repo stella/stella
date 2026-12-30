@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-model-visible-tokens",
+  "delta": 29,
+  "reason": "read_document and read_content_across_matters return which pages of a PDF have no text; a model has to know the field to tell the user what the text lacks. The page names and next steps are in the result."
+}

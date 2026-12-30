@@ -5255,6 +5255,10 @@ const resolveActiveFileModelBinding = async ({
                   with: {
                     extractedContent: {
                       columns: {
+                        extractedAt: true,
+                        unreadPages: true,
+                        unreadPagesExtractedAt: true,
+                        unreadPagesReaderVersion: true,
                         charCount: true,
                         sourceEntityVersionId: true,
                         sourceFieldId: true,

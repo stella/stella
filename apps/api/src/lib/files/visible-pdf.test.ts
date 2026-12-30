@@ -41,7 +41,7 @@ describe("the PDF worker's visible operation", () => {
       shown: {
         pages: ["First page", "Second page"],
         hidingPages: [2],
-        scannedPages: [],
+        unreadPages: [],
       },
     });
   });

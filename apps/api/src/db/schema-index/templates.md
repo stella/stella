@@ -234,4 +234,7 @@ extracted_content.language                                  varchar             
 extracted_content.citations_outcome                         text                default,not null  templates.ts:922  Closed citation-indexing outcome for this extraction.
 extracted_content.citations_basis                           text                null              templates.ts:930  What the outcome was read from: the extraction, the grammars and the countries.
 extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:931
+extracted_content.unread_pages                              integer             array,null        templates.ts:936  1-based pages of a PDF whose text is missing here; empty when every page was read.
+extracted_content.unread_pages_extracted_at                 timestamptz         null              templates.ts:938  The `extractedAt` of the text the unread pages belong to.
+extracted_content.unread_pages_reader_version               integer             null              templates.ts:940  The native reader version that found the unread pages.
 ```

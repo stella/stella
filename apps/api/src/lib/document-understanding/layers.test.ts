@@ -320,7 +320,7 @@ describe("OCR structure", () => {
     const structure = ocrDocumentStructure({
       format: PDF_MIME_TYPE,
       maxChars: 12,
-      pageLineCounts: [1, 0, 1, 1],
+      pageReadabilities: ["ocr", "unreadable", "text", "ocr"],
       pageSeparatorChars: 2,
       pageTextLengths: [4, 0, 4, 4],
       textCharCount: 12,
@@ -329,7 +329,7 @@ describe("OCR structure", () => {
     expect(structure.units.map((unit) => unit.readability)).toEqual([
       "ocr",
       "unreadable",
-      "ocr",
+      "text",
       "truncated",
     ]);
   });
