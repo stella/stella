@@ -25,6 +25,14 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
 import {
+  type ChatAgentPermissionSubject,
+  chatAgentPermissionSubjectSchema,
+} from "@stll/api-contract/chat-agent-permission-subject";
+import {
+  type ChatAgentPermissionLimit,
+  runAgentPermissionsOf,
+} from "@stll/api-contract/chat-agent-permissions";
+import {
   CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
   type ChatLocalRunDocument,
   type ChatLocalRunDocumentCallEvent,
@@ -87,6 +95,7 @@ import {
   chatLocalRunSteerCallId,
   type ChatLocalRunSteerEvent,
   type ChatLocalRunSteerInput,
+  localRunWebSearch,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -133,6 +142,7 @@ import {
   type LocalRunTarget,
   routeLocalRun,
 } from "@/api/handlers/chat/local-run-route";
+import { instructionsWithWebSearch } from "@/api/handlers/chat/local-run-web-search-prompt";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
@@ -246,6 +256,12 @@ export type LocalRunContext = {
    * run; without it the call shows only its result.
    */
   resourceOrigin?: LocalRunAppIssuer | undefined;
+};
+
+/** Chosen for this turn, even when another task continues the read after
+ * the thread's settings have changed. Never supplied by an approval event. */
+type TurnRunContext = LocalRunContext & {
+  readonly harness: ChatLocalRunHarness;
 };
 
 type LocalRunStreamInput = {
@@ -793,6 +809,7 @@ const approvalInterrupt = (
   const reason = chatLocalRunApprovalReason(metadata["reason"]);
   const approvalKind = metadata["approvalKind"];
   const decisions = metadata["decisions"];
+  const standingPermission = metadata["standingPermission"];
   return {
     id,
     reason: CHAT_LOCAL_RUN_INTERRUPT_REASONS.approval,
@@ -804,6 +821,9 @@ const approvalInterrupt = (
       ...(name === null ? {} : { toolName: name }),
       ...(TOOL_NAMED_BY.has(metadata["toolNamedBy"])
         ? { toolNamedBy: metadata["toolNamedBy"] }
+        : {}),
+      ...(v.is(chatAgentPermissionSubjectSchema, standingPermission)
+        ? { standingPermission }
         : {}),
       input,
       scope: metadata["scope"],
@@ -1159,7 +1179,7 @@ const recordAskedCalls = async (
  * (`CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY`), which the stored answer keeps.
  */
 const createRunRequests = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   rewrite: RewriteContext,
 ) => {
   const requests = new Map<string, ChatLocalRunRequest>();
@@ -1187,6 +1207,14 @@ const createRunRequests = (
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
             toolNamedBy: metadata["toolNamedBy"],
+            ...("standingPermission" in metadata
+              ? {
+                  standingPermission: {
+                    harness: context.harness,
+                    subject: metadata["standingPermission"],
+                  },
+                }
+              : {}),
             input: metadata["input"],
             scope: metadata["scope"],
             approvalKind: metadata["approvalKind"] ?? null,
@@ -1823,7 +1851,7 @@ const createRunReports = (
 
 type ReadRunOptions = {
   onAnswer: LocalRunStreamInput["onAnswer"];
-  context: LocalRunContext;
+  context: TurnRunContext;
   runnerRunId: string;
   /** The chat turn reading the run, whose steering the read tells. */
   chatTurnId: SafeId<"chatTurn">;
@@ -2155,7 +2183,7 @@ const foldAdoptedRead = async ({
   throughSeq,
 }: {
   chatRunId: string;
-  context: LocalRunContext;
+  context: TurnRunContext;
   runnerRunId: string;
   throughSeq: number;
 }): Promise<Result<AdoptedRead, DatabaseError>> => {
@@ -2333,7 +2361,7 @@ const holdRun = (
  * provider run to every page joining it.
  */
 const readStartOf = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   rewrite: RewriteContext,
   adopted: AdoptedRead | undefined,
 ): Omit<AdoptedRead, "toolCalls"> & {
@@ -3051,11 +3079,24 @@ export const startRefusalFailure = (
   }
 };
 
+/** A standing permission of the member, for one agent on their computers. */
+export type StoredAgentPermission = {
+  harness: ChatLocalRunHarness;
+  subject: ChatAgentPermissionSubject;
+};
+
+/** What the member stored, and whether the organization lets it apply. */
+type TurnAgentPermissions = {
+  limit: ChatAgentPermissionLimit;
+  stored: readonly StoredAgentPermission[];
+};
+
 type StartOptions = {
+  agentPermissions: TurnAgentPermissions;
   attachments: readonly LocalRunAttachment[];
   browserSiteGrants: readonly string[];
   network: LocalRunNetworkPolicy;
-  context: LocalRunContext;
+  context: TurnRunContext;
   target: LocalRunTarget;
   input: LocalRunStreamInput;
 };
@@ -3068,6 +3109,7 @@ type StartOptions = {
  * @yields Chunks of the chat run, ending with its terminal one.
  */
 async function* startLocalRun({
+  agentPermissions: turnPermissions,
   attachments,
   browserSiteGrants,
   network,
@@ -3125,6 +3167,19 @@ async function* startLocalRun({
     yield* storeUnavailable(session.error, rewrite);
     return;
   }
+  const agentPermissions = runAgentPermissionsOf({
+    harness: destination.harness,
+    limit: turnPermissions.limit,
+    permissions: turnPermissions.stored,
+    understood: destination.agentPermissionTypes,
+  });
+  const webSearchWith = (granted: readonly ChatAgentPermissionSubject[]) =>
+    localRunWebSearch({
+      approvals: destination.approvals,
+      granted,
+      harness: destination.harness,
+      network: network.mode,
+    });
   const startBase: Omit<StartLocalRunInput, "messages"> = {
     owner,
     desktopId: destination.desktopId,
@@ -3134,9 +3189,14 @@ async function* startLocalRun({
     reasoningEffort: destination.reasoningEffort,
     approvals: destination.approvals,
     browserSiteGrants,
+    agentPermissions,
     network,
     session: session.value,
-    instructions: input.instructions,
+    instructions: instructionsWithWebSearch({
+      instructions: input.instructions,
+      now: webSearchWith(agentPermissions.granted),
+      written: webSearchWith([]),
+    }),
     attachments,
     mcp: context.mcp,
     workspaceIds: context.workspaceIds,
@@ -3209,7 +3269,7 @@ async function* adoptLocalRun({
   context,
   input,
 }: {
-  context: LocalRunContext;
+  context: TurnRunContext;
   input: LocalRunStreamInput;
 }): AsyncGenerator<PublicStreamChunk> {
   const rewrite = {
@@ -3269,6 +3329,8 @@ export type LocalRunPlan =
       target: LocalRunTarget;
       /** The member's website approvals, as stored when the turn starts. */
       browserSiteGrants: readonly string[];
+      /** The member's standing permissions, as stored when the turn starts. */
+      agentPermissions: TurnAgentPermissions;
       /** The organization's network policy, as stored when the turn starts. */
       network: LocalRunNetworkPolicy;
       /** Audits the turn's refusal under that policy. */
@@ -3316,12 +3378,12 @@ async function* auditingNetworkRefusal(
 
 /** A local chat run for one turn. */
 const localChatRun = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   plan: LocalRunPlan,
   attachments: readonly LocalRunAttachment[],
 ): LocalChatRun => ({
   requestedModel: plan.type === "start" ? plan.target.model : undefined,
-  harness: plan.type === "start" ? plan.target.harness : plan.harness,
+  harness: context.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
   withOpenDocument: (openDocument) =>
     localChatRun({ ...context, openDocument }, plan, attachments),
@@ -3334,6 +3396,7 @@ const localChatRun = (
         return resume === undefined || resume.length === 0
           ? auditingNetworkRefusal(
               startLocalRun({
+                agentPermissions: plan.agentPermissions,
                 attachments,
                 browserSiteGrants: plan.browserSiteGrants,
                 network: plan.network,
@@ -3359,4 +3422,12 @@ const localChatRun = (
 export const createLocalChatRun = (
   context: LocalRunContext,
   plan: LocalRunPlan,
-): LocalChatRun => localChatRun(context, plan, []);
+): LocalChatRun =>
+  localChatRun(
+    {
+      ...context,
+      harness: plan.type === "start" ? plan.target.harness : plan.harness,
+    },
+    plan,
+    [],
+  );

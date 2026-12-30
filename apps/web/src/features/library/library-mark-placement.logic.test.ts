@@ -66,3 +66,10 @@ test("a section without text lists its marks, an unread one none", () => {
   expect(placeLibraryMarks(MARKS, []).orphaned).toHaveLength(MARKS.length);
   expect(placeLibraryMarks(MARKS, null)).toEqual({ orphaned: [], placed: [] });
 });
+
+test("a short mark the server placed is drawn where only its spacing changed", () => {
+  const mark = markOf("spaced", { status: "placed" }, "Nájemce\u00a0platí");
+  const { orphaned, placed } = placeLibraryMarks([mark], [block]);
+  expect(orphaned).toEqual([]);
+  expect(placed).toMatchObject([{ blockAnchorId: "b-1", startOffset: 0 }]);
+});

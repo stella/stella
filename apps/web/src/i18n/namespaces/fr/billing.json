@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Factures d’acompte",
       "changed": "Les montants ont changé. Vérifiez le rapport actualisé avant le téléchargement.",
+      "currentExcess": "Trop-perçu actuel",
       "download": "Télécharger le ZIP",
       "fallback": "Sans date de prestation, la date de facture est utilisée.",
       "large": "Le rapport est trop volumineux. Exportez chaque dossier séparément.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Continuer vers l’émission",
       "datesAndPayment": "Dates et paiement",
       "days": "{days, plural, one {# jour} other {# jours} many {# jours}}",
+      "defaultInstruction": "Informations habituelles de facturation",
       "draftSavedTitle": "Brouillon de facture enregistré",
       "dueIn": "Échéance",
       "dueOn": "échéance le {date}",
       "flatFee": "Ce dossier est au forfait : la facture porte sur les {amount} convenus et le temps ci-dessous est couvert par le forfait.",
       "flatFeeLine": "Forfait convenu",
       "include": "Inclure dans cette facture",
+      "instructionNotice": "Enregistrez un brouillon et vérifiez le mode de paiement avant émission. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
+      "instructionUnavailable": "Pour cette devise ou ce destinataire, choisissez les informations habituelles de facturation.",
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
       "issuedTitle": "Facture {number} émise",
@@ -238,7 +242,9 @@
         "reverseCharge": "Le numéro de TVA du client est enregistré dans un autre pays",
         "sellerNotVatPayer": "Le vendeur n’est pas assujetti à la TVA"
       },
-      "vatSummary": "HT {net} · TVA {vat}"
+      "vatSummary": "HT {net} · TVA {vat}",
+      "xmlBlocked": "Factures bloquant l’export XML",
+      "xmlLimits": "Les factures demandant un paiement en espèces ou par carte ne peuvent pas être exportées en facture électronique ou en XML comptable. Les PDF et les feuilles de calcul restent disponibles."
     },
     "invoiceNarrative": "Description de la facture",
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "La dernière ligne créditée peut être d'au plus {amount} hors taxes. Au-delà, les avoirs dépasseraient la facture d'origine.",
         "exceedsOriginalNothingLeft": "Les avoirs épuisent déjà le montant de la facture d'origine : rien de plus ne peut être crédité.",
         "full": "En totalité",
-        "none": "Non crédité"
+        "none": "Non crédité",
+        "unreservedNet": "Montant HT restant sur cette ligne après les avoirs, brouillons inclus : {amount}"
       },
       "creditExcess": "Trop-perçu de {amount}",
       "creditFor": "Avoir sur {invoiceNumber}",

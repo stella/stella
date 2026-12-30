@@ -67,20 +67,22 @@ Prefer solutions that make security bugs **structurally impossible**
 
 ### Workspace status filtering
 
-`resolveAccessibleWorkspaces` returns **all** workspaces (including
-`deleting`). The auth macro exposes two fields:
+`getAccessibleWorkspaces()` returns **all** workspaces (including
+`deleting`). The auth macro exposes two accessors:
 
-- `activeWorkspaceIds` — excludes `deleting` workspaces (includes
-  active and archived). Use this for search, chat, MCP, and any
-  query that builds a workspace allowlist. This is the default;
-  reach for it first. [review]
-- `accessibleWorkspaces` — includes all statuses. Only use in
-  `workspaceAccessMacro` (which needs the status to return
-  appropriate HTTP codes). Never pass these IDs as a search/query
-  allowlist. [review]
+- `getActiveWorkspaceIds()` / `activeWorkspaceIds` — excludes `deleting`
+  workspaces (includes active and archived). Use this for search, chat, MCP,
+  and any query that builds a workspace allowlist. This is the default; reach
+  for it first. [review]
+- `getAccessibleWorkspaces()` / `accessibleWorkspaces` — includes all statuses.
+  Only use in `workspaceAccessMacro` (which needs the status to return
+  appropriate HTTP codes) or allowlisted callers that explicitly filter by
+  status (for example with `usableWorkspaceIds`). Never pass unfiltered IDs as
+  a search/query allowlist.
+  [test: apps/api/src/tests/security/accessible-workspaces-census.test.ts]
 
-If you need workspace IDs for a new feature, use `activeWorkspaceIds`
-unless you have an explicit reason to include deleting workspaces
+If you need workspace IDs for a new feature, use `getActiveWorkspaceIds()`
+unless you have an explicit reason to inspect deleting workspaces
 and document that reason in a comment.
 
 ### CSV and file exports
@@ -109,8 +111,10 @@ and document that reason in a comment.
 
 - GitHub Actions workflows must declare the **minimum** permissions
   needed. Never use `permissions: write-all`. For PR-triggered
-  workflows, scope to `contents: read` + `pull-requests: write`.
-  Pin third-party actions to commit SHAs, not mutable tags. For
+  workflows, scope to `contents: read` + `pull-requests: write`. For
   SBOM/provenance, use the shared `stella/.github` reusable
   workflows which handle pinning, checksums, and PR-based updates.
   [review]
+- Pin third-party GitHub Actions to full commit SHAs, not mutable
+  tags.
+  [check: scripts/check-action-commit-pins.ts]

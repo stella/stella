@@ -209,6 +209,38 @@ describe("all an approval allows", () => {
     );
   });
 
+  test("reads the permission an answer may be stored as, and an unknown kind of one as none", () => {
+    const ask = {
+      kind: "approval",
+      message: "Search the web",
+      reason: null,
+      toolName: "web_search",
+      input: { query: "weather" },
+      approvalKind: null,
+      decisions: ["approve"],
+    };
+    const read = (fields: Record<string, unknown>) =>
+      v.parse(chatLocalRunRequestAskSchema, { ...ask, ...fields });
+    const subject = { type: "web_search" };
+    const known = { standingPermission: { harness: "antigravity", subject } };
+    expect(read({ standingPermission: subject })).toMatchObject({
+      standingPermission: null,
+    });
+    expect(
+      read({ standingPermission: { harness: "other", subject } }),
+    ).toMatchObject({ standingPermission: null });
+    expect(read(known)).toMatchObject(known);
+    expect(read({})).not.toHaveProperty("standingPermission");
+    expect(
+      read({
+        standingPermission: {
+          harness: "codex",
+          subject: { type: "a_later_kind" },
+        },
+      }),
+    ).toMatchObject({ standingPermission: null });
+  });
+
   test("has a shortened command exactly when its first line is not all of it", () => {
     expect(isLocalRunCommandShortened("ls -la")).toBe(false);
     expect(isLocalRunCommandShortened("x".repeat(300))).toBe(false);

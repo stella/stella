@@ -847,6 +847,8 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/case-law-analysis-codes.ts",
   "packages/api-contract/src/case-law-analysis.ts",
   "packages/api-contract/src/case-law-research.ts",
+  "packages/api-contract/src/chat-agent-permission-subject.ts",
+  "packages/api-contract/src/chat-agent-permissions.ts",
   "packages/api-contract/src/chat-cell-citation.ts",
   "packages/api-contract/src/chat-corpus-scope.ts",
   "packages/api-contract/src/chat-decision-passage-link.ts",
@@ -1042,6 +1044,7 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     web_image_smoke_required: TRUE,
     windows_scripts_required: TRUE,
     windows_cli_required: TRUE,
+    windows_installer_required: TRUE,
     desktop_windows_dry_run_required: bool(desktopWindowsDryRun),
   };
 };
@@ -1166,6 +1169,7 @@ const deriveScopeFacts = (
         web_image_smoke_required: FALSE,
         windows_scripts_required: FALSE,
         windows_cli_required: FALSE,
+        windows_installer_required: FALSE,
         desktop_windows_dry_run_required: FALSE,
       },
     } as const;
@@ -1466,6 +1470,7 @@ export const OUTPUT_ORDER = [
   "web_image_smoke_required",
   "windows_scripts_required",
   "windows_cli_required",
+  "windows_installer_required",
   "desktop_windows_dry_run_required",
 ] as const;
 
@@ -1480,21 +1485,35 @@ const scopeRule = (
 ) =>
   facts.type === "override" ? (facts.outputs[output] ?? "") : evaluate(facts);
 
-/** The standalone CLI and the generators its compile runs first. */
+/**
+ * The standalone CLI and the scripts its compile runs first, without the API
+ * sources these read. windows-cli-inputs.test.ts compares it with the imports.
+ */
 const WINDOWS_CLI_INPUTS = [
   "packages/cli/src/*",
   "packages/cli/scripts/*",
   "packages/cli/package.json",
   "packages/agent-input/src/*",
+  "packages/api-contract/src/*",
+  "packages/collections/src/*",
+  "packages/decision-reader/package.json",
+  "packages/fetch/src/*",
+  "packages/html/src/*",
   "packages/stable-stringify/src/*",
   "packages/mcp-apps/scripts/*",
+  "packages/mcp-apps/src/*",
   "packages/portable-path/src/*",
+  "packages/runtime-mode/src/*",
   "packages/scripts/src/*",
+  "packages/sha256/src/*",
+  "packages/ui/package.json",
   "scripts/prepare-mcp-apps.ts",
   "scripts/mcp-app-build-inputs.ts",
   "scripts/generated-files.ts",
   "scripts/generated-artifacts.ts",
   "scripts/capability-catalog*.ts",
+  "scripts/check-mcp-generated-tracking.ts",
+  "apps/api/scripts/export-capability-catalog.ts",
   "apps/api/scripts/generate-capability-runtime.ts",
   "apps/api/scripts/generate-mcp-app-contracts.ts",
   "package.json",
@@ -1504,11 +1523,19 @@ const WINDOWS_CLI_INPUTS = [
 ] as const;
 
 /** A test is compiled into no executable and run by no step of its build. */
+export const isWindowsCliInput = (file: string): boolean =>
+  !/\.test\.tsx?$/u.test(file) && anyMatches([file], WINDOWS_CLI_INPUTS);
+
 const changesWindowsCli = ({ files }: NormalScopeFacts): boolean =>
-  anyMatches(
-    files.filter((file) => !/\.test\.tsx?$/u.test(file)),
-    WINDOWS_CLI_INPUTS,
-  );
+  files.some(isWindowsCliInput);
+
+/** What puts the CLI on a Windows machine, and the tests that run it there. */
+const WINDOWS_INSTALLER_INPUTS = [
+  "apps/landing/public/install.ps1",
+  "scripts/ci/test-windows-installer.ps1",
+  "packages/cli/src/commands/update.ts",
+  "packages/cli/src/commands/update.test.ts",
+] as const;
 
 export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
@@ -1921,6 +1948,7 @@ export const OUTPUT_RULES = {
       bool(
         changesWindowsCli(scope) ||
           scope.p([
+            ...WINDOWS_INSTALLER_INPUTS,
             "packages/scripts/*",
             "packages/portable-path/*",
             "apps/api/scripts/lib/compiler-input-stamp*.ts",
@@ -1939,7 +1967,15 @@ export const OUTPUT_RULES = {
     ),
   windows_cli_required: (facts) =>
     scopeRule(facts, "windows_cli_required", (scope) =>
-      bool(changesWindowsCli(scope)),
+      bool(
+        // The update test needs the workspace and sources of the compile.
+        changesWindowsCli(scope) ||
+          scope.p(["packages/cli/src/commands/update.test.ts"]),
+      ),
+    ),
+  windows_installer_required: (facts) =>
+    scopeRule(facts, "windows_installer_required", (scope) =>
+      bool(scope.p(WINDOWS_INSTALLER_INPUTS)),
     ),
   desktop_windows_dry_run_required: (facts) =>
     scopeRule(

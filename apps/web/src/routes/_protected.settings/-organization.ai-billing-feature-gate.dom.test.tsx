@@ -519,7 +519,7 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
   expect(view.container.querySelector(".md-editor") === editor).toBe(true);
   expect(publish.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(
-    question.getByRole("button", { name: messages.common.confirm }),
+    question.getByRole("button", { name: messages.common.leaveUnsavedAction }),
   );
   await waitFor(() =>
     expect(publish.getAttribute("aria-disabled")).not.toBe("true"),

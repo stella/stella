@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -566,6 +567,7 @@ describe("workflow_run trust", () => {
         "chore/provenance-update",
         "bot/model-catalog-refresh",
         "bot/upstream-pins-refresh",
+        "chore/refresh-api-test-memory",
       ],
       types: ["completed"],
     });
@@ -1678,8 +1680,17 @@ describe("desktop recovery", () => {
     }
   });
 
-  test("completion gate checks every required job and permits intentional skips", () => {
+  test("completion gate checks every required job and permits intentional skips", async () => {
     const gate = job("release-complete");
+    const verdict = stepRun(
+      "release-complete",
+      "Require all release jobs to complete",
+    );
+    const cases: {
+      name: string;
+      needs: string;
+      failure: string | null;
+    }[] = [];
     const dependencies = needsOf(gate);
     expect(dependencies.toSorted()).toEqual(
       Object.keys(jobs)
@@ -1727,29 +1738,42 @@ describe("desktop recovery", () => {
                 ];
               }),
             );
-            const run = Bun.spawnSync(
-              [
-                "bash",
-                "-c",
-                stepRun(
-                  "release-complete",
-                  "Require all release jobs to complete",
-                ),
-              ],
-              { env: { ...process.env, NEEDS: JSON.stringify(needs) } },
-            );
             const fails = required.includes(changed) && result !== "success";
-            expect(
-              run.exitCode,
-              `${channel}/${shouldBuild}/${changed}/${result}: ${run.stderr.toString()}`,
-            ).toBe(fails ? 1 : 0);
-            if (fails) {
-              expect(run.stdout.toString()).toContain(
-                `job ${changed} ended ${result}`,
-              );
-            }
+            cases.push({
+              name: `${channel}/${shouldBuild}/${changed}/${result}`,
+              needs: JSON.stringify(needs),
+              failure: fails ? `job ${changed} ended ${result}` : null,
+            });
           }
         }
+      }
+    }
+
+    // One process per case: in a row they come close to the test's time limit.
+    const waiting = cases.entries();
+    const runs: { exitCode: number; stdout: string; stderr: string }[] = [];
+    const runWaiting = async () => {
+      for (const [index, { needs }] of waiting) {
+        const child = Bun.spawn(["bash", "-c", verdict], {
+          env: { ...process.env, NEEDS: needs },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const [exitCode, stdout, stderr] = await Promise.all([
+          child.exited,
+          child.stdout.text(),
+          child.stderr.text(),
+        ]);
+        runs[index] = { exitCode, stdout, stderr };
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, runWaiting));
+
+    for (const [index, { name, failure }] of cases.entries()) {
+      const run = runs[index] ?? panic(`${name} did not run`);
+      expect(run.exitCode, `${name}: ${run.stderr}`).toBe(failure ? 1 : 0);
+      if (failure) {
+        expect(run.stdout).toContain(failure);
       }
     }
   });

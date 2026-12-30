@@ -45,6 +45,9 @@ afterAll(async () => {
 
 const failures = [
   { title: "total mismatch", received: 8800 },
+  { title: "current excess mismatch", excess: 75 },
+  { title: "credit note counted as an original", credit: true },
+  { title: "duplicate original", reused: true },
   { title: "payment outside month", outsideMonth: true },
   { title: "record date outside month", markerDrift: true },
   { title: "impossible record date", markerDay: "32" },
@@ -57,7 +60,10 @@ const failures = [
   { title: "wrong basis", basis: "supply" as const },
 ];
 
-async function checkReport(failure: (typeof failures)[number]) {
+async function checkReport(
+  failure: (typeof failures)[number],
+  confirmXml = false,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -74,6 +80,16 @@ async function checkReport(failure: (typeof failures)[number]) {
           "invoice-reports.monthly.export",
         );
         exports.push(await request.json());
+        if (confirmXml && exports.length === 1) {
+          return Response.json(
+            {
+              code: "invoice_report_import_unsupported",
+              blockedInvoiceNumbers: ["INV-C", "INV-T"],
+              message: "XML unavailable",
+            },
+            { status: 409 },
+          );
+        }
         return Response.json({
           downloadUrl: "https://download.example.test/report.zip",
         });
@@ -97,13 +113,14 @@ async function checkReport(failure: (typeof failures)[number]) {
             sellerId: "1",
             sellerName: `Černá & Suchý ${month}`,
             currency: "CZK",
-            issued: 12_300,
+            issued: 24_600,
             advances: 0,
             credits: 0,
             vat: 0,
             received: drift?.received ?? 8700,
             refunded: 1500,
             outstanding: 12_300,
+            currentExcess: drift?.excess ?? 750,
             documents: [
               {
                 id: "1",
@@ -114,6 +131,18 @@ async function checkReport(failure: (typeof failures)[number]) {
                 gross: 12_300,
                 vat: 0,
                 outstanding: 12_300,
+                currentExcess: 0,
+              },
+              {
+                id: drift?.reused ? "1" : "2",
+                number: "2026-002",
+                documentType: drift?.credit ? "credit_note" : "invoice",
+                issueDate: `${month}-01`,
+                taxableSupplyDate: null,
+                gross: 12_300,
+                vat: 0,
+                outstanding: 0,
+                currentExcess: 750,
               },
             ],
             legacySettlements:
@@ -201,6 +230,31 @@ async function checkReport(failure: (typeof failures)[number]) {
     ok(selected);
     expect(months[0]).not.toBe(selected);
     await screen.findByText(`Černá & Suchý ${selected}`);
+    const balance = screen.getByText(accountant.currentExcess, {
+      selector: "dt",
+    });
+    expect(balance.nextElementSibling?.textContent).toBe(
+      formatCurrencyAmount(750, "CZK"),
+    );
+    fireEvent.click(screen.getByText(`${messages.common.documents} (2)`));
+    const col = await screen.findByRole("columnheader", {
+      name: accountant.currentExcess,
+    });
+    const documents = col.closest("table");
+    ok(documents);
+    const headers = within(documents).getAllByRole("columnheader");
+    const outstanding = within(documents).getByRole("columnheader", {
+      name: accountant.outstanding,
+    });
+    const invoiceRow = within(documents).getByText("2026-002").closest("tr");
+    ok(invoiceRow);
+    const cells = within(invoiceRow).getAllByRole("cell");
+    expect(cells.at(headers.indexOf(col))?.textContent).toBe(
+      formatCurrencyAmount(750, "CZK"),
+    );
+    expect(cells.at(headers.indexOf(outstanding))?.textContent).toBe(
+      formatCurrencyAmount(0, "CZK"),
+    );
     const labels = messages.billing.invoices.payments;
     fireEvent.click(screen.getByText(`${labels.title} (5)`));
     const received = await screen.findByRole("columnheader", {
@@ -261,6 +315,39 @@ async function checkReport(failure: (typeof failures)[number]) {
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     ).toEqual(["INV-LEGACY", date("03"), formatCurrencyAmount(1250, "CZK")]);
+    if (confirmXml) {
+      const select = screen.getByRole("combobox", {
+        name: messages.billing.invoices.export.accounting,
+      });
+      await act(async () => {
+        fireEvent.mouseDown(select, { button: 0 });
+      });
+      const option = await screen.findByRole("option", { name: /pohoda/iu });
+      await act(async () => {
+        fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+        fireEvent.click(option, { button: 0, detail: 1 });
+      });
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages.billing.accountant.download,
+        }),
+      );
+      const refusal = await screen.findByRole("dialog", {
+        name: messages.billing.invoiceComposer.xmlBlocked,
+      });
+      expect(refusal.textContent).toContain("INV-C");
+      expect(refusal.textContent).toContain("INV-T");
+      expect(click).not.toHaveBeenCalled();
+      expect(exports).toEqual([
+        {
+          month: selected,
+          revision: selected,
+          basis: "issue",
+          format: "pohoda",
+        },
+      ]);
+      return;
+    }
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -302,3 +389,7 @@ for (const failure of failures) {
     await checkReport(failure);
   });
 }
+
+test("a refused XML archive shows every affected invoice without a download", async () => {
+  await checkReport({ title: "wrong month", priorMonth: true }, true);
+});

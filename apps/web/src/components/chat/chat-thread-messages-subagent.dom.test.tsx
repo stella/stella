@@ -172,6 +172,7 @@ const turnTree = (
   showToolCalls = true,
   id = "message-1",
   activitySession = newActivitySession(),
+  waitingForComputer = false,
 ) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={queryClient}>
@@ -186,6 +187,9 @@ const turnTree = (
                   <ChatThreadMessages
                     threadAnonymization={{ status: "unknown" }}
                     activitySession={activitySession}
+                    computerWait={
+                      waitingForComputer ? { status: "waiting" } : null
+                    }
                     isGenerating={isGenerating}
                     messages={[turnOf(parts, id)]}
                     onAskUserEditAndRerun={() => undefined}
@@ -323,7 +327,9 @@ test("a subagent's steps show inside its group, and one waiting on the member sh
   await view.findByText("Check the lease");
   const inGroup = within(groupOf(view.container));
   expect(inGroup.getByText(messages.chat.toolCall.subagent)).toBeDefined();
-  expect(inGroup.getByText("Explore")).toBeDefined();
+  expect(
+    inGroup.getByText(messages.chat.toolCall.subagentExplore),
+  ).toBeDefined();
   // The pending question is a separate card outside these three rows.
   expect(inGroup.getByText("3 steps")).toBeDefined();
   // The connected server's tool is a row inside, never loose on the turn.
@@ -540,6 +546,81 @@ const splitRun = () => {
   };
   return { earlier, pending, failed, answered };
 };
+
+const opening = { type: "text", content: "I will check the lease." };
+
+const openingCases = () => {
+  const { earlier, pending } = splitRun();
+  const parts = [opening, earlier];
+  const nested = {
+    type: "subagent",
+    subagent: {
+      id: "lease-review",
+      name: "browse_web",
+      status: "running",
+      messages: [{ id: "lease-answer", role: "assistant", parts }],
+    },
+  };
+  return [
+    { phase: "running", turn: parts },
+    { phase: "approval", turn: [...parts, pending] },
+    { phase: "subagent", turn: [nested] },
+    { phase: "computer", turn: parts },
+  ];
+};
+
+for (const open of [false, true]) {
+  for (const { phase, turn } of openingCases()) {
+    test(`opening stays visible once during ${phase} (steps open: ${open})`, async () => {
+      const client = new QueryClient();
+      const view = render(
+        turnTree(
+          client,
+          turn,
+          true,
+          open,
+          "lease",
+          newActivitySession(),
+          phase === "computer",
+        ),
+      );
+      try {
+        const run =
+          view.container.querySelector('[data-slot="chat-step-list"]') ??
+          panic("missing steps");
+        const trigger = run.querySelector("button");
+        expect(trigger?.getAttribute("aria-expanded")).toBe(String(open));
+        if (phase === "approval") {
+          await view.findByRole("button", {
+            name: messages.chat.approval.deny,
+          });
+        }
+        if (phase === "computer") {
+          expect(
+            view.getByText(messages.chat.localRun.waitingForComputer),
+          ).toBeDefined();
+        }
+        if (phase === "subagent") {
+          expect(run.closest('[data-slot="chat-subagent-run"]')).not.toBeNull();
+        }
+        expect(view.container.textContent.split(opening.content)).toHaveLength(
+          2,
+        );
+        if (phase === "running") {
+          expect(trigger?.textContent).toBe(opening.content);
+        } else {
+          expect(
+            view
+              .getByText(opening.content)
+              .closest('[hidden], [data-slot="chat-step-list"]'),
+          ).toBeNull();
+        }
+      } finally {
+        client.clear();
+      }
+    });
+  }
+}
 
 for (const dismiss of [true, false]) {
   test(`joining two groups keeps the warning group ${dismiss ? "closed" : "open"}`, async () => {

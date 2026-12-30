@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Előlegszámlák",
       "changed": "Az összegek megváltoztak. Letöltés előtt ellenőrizze a frissített kimutatást.",
+      "currentExcess": "Jelenlegi túlfizetések",
       "download": "ZIP letöltése",
       "fallback": "Ha nincs teljesítési dátum, a számla kelte számít.",
       "large": "A kimutatás túl nagy. Exportálja az ügyeket egyenként.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Tovább a kiállításhoz",
       "datesAndPayment": "Dátumok és fizetés",
       "days": "{days, plural, one {# nap} other {# nap}}",
+      "defaultInstruction": "Szokásos számlaadatok",
       "draftSavedTitle": "Számlapiszkozat mentve",
       "dueIn": "Fizetési határidő",
       "dueOn": "esedékes: {date}",
       "flatFee": "Ez az ügy átalánydíjas: a számla a megállapodott {amount} összeget számlázza, az alábbi időt ez fedezi.",
       "flatFeeLine": "Megállapodott átalánydíj",
       "include": "Felvétel erre a számlára",
+      "instructionNotice": "Mentse a piszkozatot, és kiállítás előtt ellenőrizze a fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Az XML-export nem érhető el. Nem rögzítünk fizetést.",
+      "instructionUnavailable": "Ehhez a pénznemhez vagy vevőhöz válassza a szokásos számlaadatokat.",
       "issueFailed": "A piszkozat elmentve, de a számlát nem sikerült kiállítani.",
       "issueInvoice": "Számla kiállítása",
       "issuedTitle": "A(z) {number} számla kiállítva",
@@ -238,7 +242,9 @@
         "reverseCharge": "Az ügyfél áfaazonosítója másik országban van nyilvántartva",
         "sellerNotVatPayer": "Az eladó nem áfaalany"
       },
-      "vatSummary": "Nettó {net} · ÁFA {vat}"
+      "vatSummary": "Nettó {net} · ÁFA {vat}",
+      "xmlBlocked": "Az XML-exportot akadályozó számlák",
+      "xmlLimits": "A készpénzes vagy kártyás fizetést kérő számlák nem exportálhatók elektronikus számlaként vagy könyvelési XML-ként. A PDF és a táblázat továbbra is elérhető."
     },
     "invoiceNarrative": "Számla szövege",
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Az utolsó jóváírt tétel adó nélkül legfeljebb {amount} lehet. Nagyobb összeggel a jóváírások meghaladnák az eredeti számlát.",
         "exceedsOriginalNothingLeft": "A jóváírások már kimerítik az eredeti számla összegét, ezért több nem írható jóvá.",
         "full": "Teljes összegben",
-        "none": "Nincs jóváírás"
+        "none": "Nincs jóváírás",
+        "unreservedNet": "A tételen a jóváírások után fennmaradó nettó összeg a piszkozatokat is figyelembe véve: {amount}"
       },
       "creditExcess": "Túlfizetés {amount}",
       "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",

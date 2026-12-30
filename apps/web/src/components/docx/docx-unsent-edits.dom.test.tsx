@@ -507,7 +507,8 @@ const goBackToEditing = async () => {
   await press(messages.common.goBackToEditing);
   await questionIsClosed();
 };
-const confirmLeaving = async () => await press(messages.common.confirm);
+const confirmLeaving = async () =>
+  await press(messages.common.leaveUnsavedAction);
 
 const expectKept = (shared: SharedDocument) => {
   expect(shared.text()).toBe(UNSENT_TEXT);

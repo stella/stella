@@ -154,6 +154,7 @@ const localRunFor = ({
     },
     linkedFolders: [],
     approvedFolderIds: [],
+    agentPermissionTypes: [],
   },
 }: {
   threadId: SafeId<"chatThread">;
@@ -225,6 +226,7 @@ const localRunFor = ({
     {
       type: "start",
       browserSiteGrants: [],
+      agentPermissions: { limit: "none", stored: [] },
       target: {
         kind: "local",
         harness: "codex",

@@ -350,7 +350,7 @@ test("an update waiting for an agent run says so and forces no restart", async (
   });
 
   const line =
-    "Version 0.9.90 installs once no agent is working on this computer.";
+    "Version 0.9.90 installs once AI is no longer working on this computer.";
   // Said once in the row, and again as the reason the button is disabled.
   expect(await view.findByText(line, { selector: "p" })).toBeDefined();
   const installButton = view.getByRole("button", {

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { pageNotices } from "@/lib/account/page-notices";
 import { sessionsOptions } from "@/lib/account/queries";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -48,6 +49,10 @@ export const Route = createFileRoute("/_protected/settings/account/security")({
         onPrefetchError,
       ),
     ]);
+  },
+  // The setup action has reached its destination, including via the router.
+  onEnter: () => {
+    pageNotices.setState({ twoFactor: null });
   },
   staticData: {
     presentation: settingsPresentation("/settings/account/security"),

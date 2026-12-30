@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "Koopiat ei õnnestunud kustutada",
     "unsavedCopyNotKeptDescription": "Teie viimased muudatused on ainult selles aknas. Hoidke see avatuna ja proovige uuesti.",
     "unsavedCopyNotKeptTitle": "Veel salvestamata",
+    "unsavedCopyOnlyInWindow": "Teie viimased muudatused on ainult selles aknas. Hoidke see avatuna.",
     "unsavedCopyPrivate": "Need muudatused on teie privaatses koopias, mitte dokumendis.",
     "unsavedCopyReopen": "Kui avate dokumendi uuesti, saate koopia salvestada uue versioonina.",
     "unsavedCopySafe": "Teie muudatused on alles",

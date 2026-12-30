@@ -340,6 +340,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-payment-instruction-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-kept-edit-drafts",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3742,6 +3747,11 @@
   },
   {
     "id": "repairs-invoice-number-duplicates",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-payment-instruction-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

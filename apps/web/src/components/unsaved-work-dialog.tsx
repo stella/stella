@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import {
@@ -10,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 import type { LeaveRisk } from "@/hooks/open-work";
 import type { useUnsavedWork } from "@/hooks/use-unsaved-work";
@@ -26,6 +29,8 @@ export const UnsavedWorkDialog = ({
 }: LeaveGuardProps) => {
   const common = useTranslations("common");
   const session = useTranslations("session");
+  const backRef = useRef<HTMLButtonElement>(null);
+  const losesChanges = risk === "unsaved-changes";
   return (
     <AlertDialog
       open={blocker.status === "blocked"}
@@ -35,28 +40,46 @@ export const UnsavedWorkDialog = ({
         }
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={backRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{common("confirmAction")}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {losesChanges ? common("leaveUnsavedTitle") : session("leaveTitle")}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            {risk === "unfinished-work"
-              ? session("unfinishedWork")
-              : common("unsavedLeaveConfirm")}
+            {losesChanges
+              ? common("leaveUnsavedDescription")
+              : session("unfinishedWork")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {common("goBackToEditing")}
-          </AlertDialogClose>
-          <Button
-            onClick={() => {
-              if (blocker.status === "blocked") {
-                blocker.proceed();
-              }
-            }}
-          >
-            {common("confirm")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                ref={backRef}
+                render={<Button variant="outline" />}
+              >
+                {common("goBackToEditing")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                variant={losesChanges ? "destructive" : "default"}
+                onClick={() => {
+                  if (blocker.status === "blocked") {
+                    // Closing several tabs can ask about the next draft in
+                    // this same open dialog, without running initialFocus again.
+                    backRef.current?.focus();
+                    blocker.proceed();
+                  }
+                }}
+              >
+                {losesChanges
+                  ? common("leaveUnsavedAction")
+                  : session("leaveAction")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

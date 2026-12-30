@@ -135,7 +135,9 @@ test("assistant footer places an unlinked source after the actions", async () =>
       .closest("button")
       ?.classList.contains("max-w-full"),
   ).toBe(true);
-  expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeTruthy();
 });
 
 test("the footer keeps consulted sources with actions and leaves duration to More", async () => {
@@ -209,5 +211,7 @@ test("a following question leaves the last answer visible without offering Retry
   const controls = view.container.querySelector("[data-chat-answer-controls]");
   expect(controls).not.toBeNull();
   expect(controls?.classList.contains("pointer-fine:opacity-0")).toBe(false);
-  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: messages.common.regenerate }),
+  ).toBeNull();
 });

@@ -2,6 +2,7 @@
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 
+import { useMountLayoutEffect } from "../effects/effects";
 import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
@@ -13,6 +14,45 @@ import {
 } from "../lib/positioner-sizing";
 import { cn } from "../lib/utils";
 import { Kbd, type KbdKeys } from "./kbd";
+
+// Focus can arrive several renders after a pointer press (e.g. a picker
+// opens). Observe the input at the provider, before its trigger exists.
+let pointerFocus = false;
+
+const observeInput = () => {
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      pointerFocus = true;
+    },
+    options,
+  );
+  document.addEventListener(
+    "keydown",
+    (event: Event) => {
+      if (
+        event instanceof KeyboardEvent &&
+        !event.getModifierState(event.key)
+      ) {
+        pointerFocus = false;
+      }
+    },
+    options,
+  );
+  // A Tab inside a frame never reaches the parent document.
+  window.addEventListener(
+    "blur",
+    () => {
+      if (document.activeElement instanceof HTMLIFrameElement) {
+        pointerFocus = false;
+      }
+    },
+    options,
+  );
+  return () => events.abort();
+};
 
 const TooltipCreateHandle = TooltipPrimitive.createHandle;
 
@@ -33,23 +73,27 @@ const TOOLTIP_OPEN_DELAY_MS = 300;
 const TooltipProvider = ({
   delay = TOOLTIP_OPEN_DELAY_MS,
   ...props
-}: TooltipPrimitive.Provider.Props) => (
-  <TooltipPrimitive.Provider delay={delay} {...props} />
-);
+}: TooltipPrimitive.Provider.Props) => {
+  useMountLayoutEffect(observeInput);
+  return <TooltipPrimitive.Provider delay={delay} {...props} />;
+};
 
 /**
- * Whether focus came to a trigger because the popup it opened has closed. The
+ * Focus can follow a pointer press or return from a closed popup. The
  * trigger then reads as closed, and the popup that held the focus is gone
  * from the page, which leaves no previous focus. A reader who tabs to the
  * trigger comes from another element.
  */
-const isFocusHandedBack = ({
+const isAutomaticFocus = ({
   event,
   reason,
   trigger,
 }: TooltipPrimitive.Root.ChangeEventDetails): boolean => {
   if (reason !== "trigger-focus" || trigger === undefined) {
     return false;
+  }
+  if (pointerFocus && trigger.ownerDocument === document) {
+    return true;
   }
   const expanded = trigger.getAttribute("aria-expanded");
   const opensPopup = expanded !== null || trigger.hasAttribute("aria-haspopup");
@@ -67,7 +111,7 @@ const Tooltip = <Payload,>({
 }: TooltipPrimitive.Root.Props<Payload>) => (
   <TooltipPrimitive.Root
     onOpenChange={(open, details) => {
-      if (open && isFocusHandedBack(details)) {
+      if (open && isAutomaticFocus(details)) {
         details.cancel();
         return;
       }

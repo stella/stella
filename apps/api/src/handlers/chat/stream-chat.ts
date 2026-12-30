@@ -241,7 +241,10 @@ import {
   createTanStackTerminalHooks,
   tanStackStreamEventLifecycle,
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
-import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import type {
+  ChatThirdPartyBoundary,
+  ConnectorCall,
+} from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
   deanonymizeJsonFromBoundary,
@@ -282,7 +285,11 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  hydrateFilePart,
+  isRefusedChatPdf,
+  leftOutFileText,
+} from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -358,6 +365,11 @@ import {
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
+import { createWaitingCallInputs } from "@/api/lib/chat/waiting-call-inputs";
+import type {
+  WaitingCallInput,
+  WaitingCallInputs,
+} from "@/api/lib/chat/waiting-call-inputs";
 import type {
   LocalRunAttachment,
   MessageFileAttachment,
@@ -374,11 +386,15 @@ import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
 } from "@/api/lib/errors/tagged-errors";
-import type { ChatTerminalError } from "@/api/lib/errors/tagged-errors";
+import type {
+  ChatTerminalError,
+  ChatToolError,
+} from "@/api/lib/errors/tagged-errors";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
+import { failureLabel, failureSink } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -560,6 +576,9 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
+  /** The calls the request allows whose window showed what was kept for them
+   *  (`shownCallInputs`), by their id; absent when none did. */
+  shownCallInputs: readonly string[] | undefined;
   /** What the turn's model may call. */
   offer: ChatTurnOffer;
   /**
@@ -1052,6 +1071,7 @@ export const streamChat = async ({
   run,
   safeDb,
   scopedMatterIds,
+  shownCallInputs,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1234,16 +1254,26 @@ export const streamChat = async ({
     workspaceIds: tenantWorkspaceIds,
   });
 
-  const connectorToolSource = await prepareConnectorToolSource({
+  const waitingInputs = createWaitingCallInputs({
+    execution: run.execution,
+    organizationId,
+    safeDb,
+    shown: new Set<string>(shownCallInputs),
+    threadId,
+  });
+  const preparedConnectors = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     source: offer.connectors?.source,
+    waitingInputs,
   });
-  if (Result.isError(connectorToolSource)) {
+  if (Result.isError(preparedConnectors)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(connectorToolSource.error),
+      response: thirdPartyBoundaryRefusalResponse(preparedConnectors.error),
     };
   }
+  const { calls: connectorCalls, source: connectorToolSource } =
+    preparedConnectors.value;
 
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
@@ -1291,7 +1321,7 @@ export const streamChat = async ({
         servedTurnModel = turnModelOf(model);
       },
       source: answerSource,
-      externalMcpToolSource: connectorToolSource.value,
+      externalMcpToolSource: connectorToolSource,
       organizationId,
       modelAdmission,
       promptCacheKey,
@@ -1398,7 +1428,11 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
-    source: stream,
+    source: keepWaitingCallInputs({
+      calls: connectorCalls,
+      source: stream,
+      waitingInputs,
+    }),
     // A turn on the member's computer (or a local consult synthesizer) was
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
@@ -2130,18 +2164,126 @@ const projectServerToolsForProvider = ({
 type PrepareConnectorToolSourceOptions = {
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
+  waitingInputs: WaitingCallInputs;
+};
+
+/** The connectors' tools of a turn, and how its boundary has them called. */
+type PreparedConnectorToolSource = {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: StellaMcpToolSource | undefined;
 };
 
 /** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
   boundary,
   source,
+  waitingInputs,
 }: PrepareConnectorToolSourceOptions): Promise<
-  Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
+  Result<PreparedConnectorToolSource, AnonymizationRefusalError>
 > =>
   source === undefined
-    ? Result.ok(undefined)
-    : await prepareMcpToolSourceForThirdParty({ boundary, source });
+    ? Result.ok({ calls: new Map(), source })
+    : await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source,
+        waitingInputs,
+      });
+
+type RunFinishedChunk = Extract<StreamChunk, { type: "RUN_FINISHED" }>;
+
+/** Keeps what the calls `chunk` leaves waiting will send, and nothing of the
+ *  calls it asks no more. */
+const keepInputsOf = async ({
+  calls,
+  chunk,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  chunk: RunFinishedChunk;
+  waitingInputs: WaitingCallInputs;
+}): Promise<
+  Result<
+    "ended" | "kept",
+    AnonymizationRefusalError | ChatToolError | SafeDbError
+  >
+> => {
+  const interrupts =
+    chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
+  const prepared = interrupts.flatMap(({ metadata, toolCallId }) => {
+    const input: unknown = metadata?.["input"];
+    const toolName: unknown = metadata?.["toolName"];
+    const call =
+      metadata?.["kind"] === "approval" && typeof toolName === "string"
+        ? calls.get(toolName)
+        : undefined;
+    return call === undefined || toolCallId === undefined
+      ? []
+      : [{ call, input, toolCallId }];
+  });
+  const waiting: WaitingCallInput[] = [];
+  const sent = await Promise.all(
+    prepared.map(async ({ call, input, toolCallId }) =>
+      (await call.sentInput(input)).map((sentInput) => ({
+        input: sentInput,
+        sourceKey: call.account.sourceKey,
+        toolCallId,
+      })),
+    ),
+  );
+  for (const read of sent) {
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    waiting.push(read.value);
+  }
+  const keptAnew = new Set(waiting.map(({ toolCallId }) => toolCallId));
+  const asBefore = interrupts.flatMap(({ toolCallId }) =>
+    toolCallId === undefined || keptAnew.has(toolCallId)
+      ? []
+      : [{ toolCallId }],
+  );
+  return await waitingInputs.replace([...waiting, ...asBefore]);
+};
+
+/**
+ * Keeps what each waiting call to a connected service will send before the
+ * member is asked: the approval window reads it, and the allowed call sends
+ * it. Whatever the turn asks next replaces what waited. Reads the run before
+ * its restoration, where the arguments are the model's own. A turn that ended meanwhile keeps nothing, and its run then
+ * settles as that end. An allowed call that was not made says so in its
+ * result (`EndedApprovedCallOutput`).
+ */
+const keepWaitingCallInputs = async function* ({
+  calls,
+  source,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: AsyncIterable<StreamChunk>;
+  waitingInputs: WaitingCallInputs;
+}): AsyncIterable<StreamChunk> {
+  for await (const chunk of source) {
+    if (
+      chunk.type === EventType.RUN_FINISHED &&
+      chunk.outcome?.type === "interrupt"
+    ) {
+      const kept = await keepInputsOf({ calls, chunk, waitingInputs });
+      if (Result.isError(kept)) {
+        // A stream reports its failure by the error it throws.
+        const { error } = kept;
+        throw error;
+      }
+    }
+    if (chunk.type !== EventType.TOOL_CALL_RESULT) {
+      yield chunk;
+      continue;
+    }
+    const ending = waitingInputs.endings.get(chunk.toolCallId);
+    yield ending === undefined
+      ? chunk
+      : { ...chunk, content: JSON.stringify(ending) };
+  }
+};
 
 /**
  * The org's MCP connectors serve their tool schemas lazily, so the guard has
@@ -2173,6 +2315,7 @@ const projectMcpToolSourceSchemasForProvider = ({
   provider: string;
   source: StellaMcpToolSource;
 }): StellaMcpToolSource => ({
+  accounts: source.accounts,
   close: source.close,
   tools: async (options) =>
     projectServerToolsForProvider({
@@ -2784,6 +2927,8 @@ const runModelAttempts = async function* ({
     modelAdmission,
     ...models,
     promptCacheKey,
+    runId,
+    parentRunId,
     task: "reasoning",
     browse,
     safeDb,
@@ -2827,8 +2972,10 @@ type RunChatAttemptProps = {
   managedAIResidency: ManagedAIResidency;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
-  runId?: string | undefined;
-  parentRunId?: string | undefined;
+  /** The turn's run, which every attempt of the turn answers in: what an
+   *  attempt waits for is resumed under this id. */
+  runId: string;
+  parentRunId: string | undefined;
   resume?: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   task: ChatAttemptTask;
@@ -3020,7 +3167,7 @@ const runChatAttempt = async function* (
           agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
           abortController,
           threadId,
-          ...(runId === undefined ? {} : { runId }),
+          runId,
           ...(parentRunId === undefined ? {} : { parentRunId }),
           ...(resume === undefined ? {} : { resume }),
           middleware: [
@@ -3076,7 +3223,7 @@ const runChatAttempt = async function* (
         agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
         abortController,
         threadId,
-        ...(runId === undefined ? {} : { runId }),
+        runId,
         ...(parentRunId === undefined ? {} : { parentRunId }),
         ...(resume === undefined ? {} : { resume }),
         ...browseWebSubagents(props),
@@ -4454,6 +4601,11 @@ const processPersistenceDelta = ({
   return { chunk, resumeChunks };
 };
 
+/** Whether a run finished one step of its tool loop, not its answer. */
+const endsToolStep = (chunk: PublicStreamChunk): boolean =>
+  chunk.type === EventType.RUN_FINISHED &&
+  finishReasonOf(chunk) === "tool_calls";
+
 const processPersistenceChunk = ({
   responseMessageId,
   sourceChunk,
@@ -4466,9 +4618,9 @@ const processPersistenceChunk = ({
     sourceChunk.type === EventType.RUN_STARTED &&
     deferredRunFinishedChunks.length > 0
   ) {
-    // A later run in the same turn. The client always receives the
-    // canonical FINISH(A), START(B) order; what the persistence processor
-    // sees depends on whether B is a new run or another iteration of A.
+    // A later run in the same turn. What the client and the persistence
+    // processor see depends on whether B is a new run or another iteration
+    // of A; the client receives FINISH(A) before START(B), never after it.
     //
     // TanStack reuses one runId across the model iterations of a request
     // (server tool executed, model called again). An intermediate finish
@@ -4480,9 +4632,9 @@ const processPersistenceChunk = ({
     // never carries an interrupt (an interrupt ends the run), so the
     // processor loses nothing by seeing only the terminal finish.
     //
-    // A run with a different id (a fallback model attempt) must close the
-    // prior run for the processor, but only after B is registered, so the
-    // shared assistant message stays active across the attempts.
+    // A run with a different id must close the prior run for the processor,
+    // but only after B is registered, so the shared assistant message stays
+    // active across both.
     const priorRunFinishedChunks = deferredRunFinishedChunks.splice(0);
     const isSameRunIteration = priorRunFinishedChunks.every(
       (chunk) =>
@@ -4507,7 +4659,12 @@ const processPersistenceChunk = ({
     );
     return {
       type: "iteration",
-      chunks: [...priorRunFinishedChunks, sourceChunk],
+      // A client takes a finish that ends no tool step as the end of its run,
+      // so a run that a second model continues reaches the client as one run.
+      chunks:
+        isSameRunIteration && !priorRunFinishedChunks.every(endsToolStep)
+          ? []
+          : [...priorRunFinishedChunks, sourceChunk],
     };
   }
   const chunk =
@@ -7030,16 +7187,28 @@ export const hydrateMessages = async ({
           }
         }
 
-        const hydratedPart = yield* Result.await(
-          hydrateFilePart({
-            extractedText: userFile.extractedText,
-            fileName: userFile.fileName,
-            mimeType: userFile.mimeType,
-            sendMode,
-            s3Key: userFile.s3Key,
-            zipNameCodePage,
-          }),
-        );
+        const hydrated = await hydrateFilePart({
+          extractedText: userFile.extractedText,
+          fileName: userFile.fileName,
+          mimeType: userFile.mimeType,
+          sendMode,
+          s3Key: userFile.s3Key,
+          zipNameCodePage,
+        });
+        // The member can take a file only off the message being sent. One that
+        // an earlier message holds would refuse every later turn of the chat.
+        if (
+          hydrated.isErr() &&
+          message.id !== sentMessageId &&
+          isRefusedChatPdf(hydrated.error)
+        ) {
+          logger.info("chat.earlier_pdf_left_out", {
+            "error.code": failureLabel(readEvidence(hydrated.error)).code,
+          });
+          parts.push(createChatTextPart(leftOutFileText(userFile.fileName)));
+          continue;
+        }
+        const hydratedPart = yield* hydrated;
 
         if (
           hydratedPart.type === "blocked" ||

@@ -23,13 +23,13 @@ export const openedThread = async (page: Page) => {
   return new URL(page.url()).pathname;
 };
 
-/** Retry shows on the latest answer only, and only once it has finished. */
+/** Regenerate shows on the latest answer only, and only once it has finished. */
 export const retryOf = (page: Page, question: string) =>
   page
     .getByRole("log")
     .locator("[data-chat-turn-id]")
     .filter({ has: page.getByText(question, { exact: true }) })
-    .getByRole("button", { name: messages.common.retry, exact: true });
+    .getByRole("button", { name: messages.common.regenerate, exact: true });
 
 /** A new chat with these questions answered, one after the other. */
 export const converse = async (page: Page, questions: readonly string[]) => {

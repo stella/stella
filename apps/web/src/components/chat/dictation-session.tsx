@@ -1,0 +1,198 @@
+import { useRef, useState } from "react";
+
+import { useTranslations } from "use-intl";
+
+import {
+  useLatest,
+  useMountEffect,
+  useMountLayoutEffect,
+} from "@stll/ui/effects";
+
+import { useMessageLocale } from "@/i18n/message-locale";
+import { detached } from "@/lib/detached";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+
+import type { DictationProps } from "./chat-composer-dictation";
+import {
+  acquireAndStartRecording,
+  applyDictatedText,
+  type DictationRecording,
+  releaseDictationRecording,
+  transcribeDictationAudio,
+} from "./chat-dictation-audio";
+import { DictationControls } from "./dictation-controls";
+
+export type Take =
+  | { phase: "starting" }
+  | { phase: "listening"; stream: MediaStream; started: number }
+  | { phase: "writing" }
+  | { phase: "failed"; audio: Blob; reason: "silent" | "too-long" | "error" };
+
+export const DictationSession = (
+  props: DictationProps & { done: () => void },
+) => {
+  const t = useTranslations();
+  const locale = useMessageLocale();
+  const current = useLatest(props);
+  const [take, setTake] = useState<Take>({ phase: "starting" });
+  const active = useRef<DictationRecording | null>(null);
+  const owner = useRef<AbortController | null>(null);
+  const writing = useRef(false);
+  const visible = useRef(false);
+  const interrupted = useRef(false);
+  const transcribe = async (audio: Blob, signal: AbortSignal) => {
+    const outcome = await transcribeDictationAudio({
+      audio,
+      context: current.current.context,
+      signal,
+    });
+    if (signal.aborted) {
+      return;
+    }
+    writing.current = false;
+    const { controller, done } = current.current;
+    if (
+      visible.current &&
+      outcome.type === "text" &&
+      applyDictatedText(controller, outcome.text, locale)
+    ) {
+      done();
+      return;
+    }
+    setTake({
+      phase: "failed",
+      audio,
+      reason: outcome.type === "text" ? "error" : outcome.type,
+    });
+  };
+  const submit = (audio: Blob) => {
+    const signal = owner.current?.signal;
+    if (!signal || signal.aborted || writing.current) {
+      return;
+    }
+    writing.current = true;
+    setTake({ phase: "writing" });
+    detached(transcribe(audio, signal), "chat-composer-dictation.transcribe");
+  };
+  const release = () => {
+    const recording = active.current;
+    active.current = null;
+    if (recording) {
+      if (recording.recorder.state === "recording") {
+        recording.recorder.stop();
+      }
+      releaseDictationRecording(recording);
+    }
+  };
+  const start = async (signal: AbortSignal) => {
+    const retired = () => signal.aborted;
+    const isCurrent = () => !retired() && visible.current;
+    // A strict-mode mount that has already retired must not ask for the mic.
+    await Promise.resolve();
+    if (retired()) {
+      return;
+    }
+    if (!visible.current || current.current.disabled) {
+      current.current.done();
+      return;
+    }
+    const outcome = await acquireAndStartRecording({
+      isStillValid: isCurrent,
+      onMicrophoneProblem: (problem) => {
+        if (!signal.aborted) {
+          notifyUserProblem(
+            "expected",
+            problem === "ended"
+              ? t("chat.dictationMicrophoneEnded")
+              : t("chat.dictationMicrophoneMuted"),
+          );
+        }
+      },
+      onStop: (audio, recorder) => {
+        if (signal.aborted || active.current?.recorder !== recorder) {
+          return;
+        }
+        release();
+        if (interrupted.current || !visible.current) {
+          setTake({ phase: "failed", audio, reason: "error" });
+          return;
+        }
+        submit(audio);
+      },
+    });
+    if (outcome.type === "started") {
+      if (!isCurrent()) {
+        releaseDictationRecording(outcome.recording);
+        if (!signal.aborted) {
+          current.current.done();
+        }
+        return;
+      }
+      active.current = outcome.recording;
+      setTake({
+        phase: "listening",
+        stream: outcome.recording.stream,
+        started: performance.now(),
+      });
+      return;
+    }
+    if (signal.aborted) {
+      return;
+    }
+    if (outcome.type === "error") {
+      notifyUserError(outcome.error, t("chat.dictationFailed"));
+    } else if (outcome.type !== "cancelled") {
+      notifyUserProblem(
+        "expected",
+        outcome.type === "denied"
+          ? t("chat.dictationDenied")
+          : t("chat.dictationNoMicrophone"),
+      );
+    }
+    current.current.done();
+  };
+  // Suspense reconnects layout effects. Stop a hidden mic, but only a new
+  // session mounted by a press may request access or replace a kept take.
+  useMountLayoutEffect(() => {
+    visible.current = true;
+    return () => {
+      visible.current = false;
+      const recording = active.current;
+      if (recording?.recorder.state === "recording") {
+        interrupted.current = true;
+        recording.recorder.stop();
+        releaseDictationRecording(recording);
+      }
+    };
+  });
+  useMountEffect(() => {
+    const session = new AbortController();
+    owner.current = session;
+    detached(start(session.signal), "chat-composer-dictation.acquire");
+    return () => {
+      session.abort();
+      release();
+    };
+  });
+  const stop = () => {
+    const recorder = active.current?.recorder;
+    if (recorder?.state === "recording") {
+      recorder.stop();
+    }
+  };
+  const discard = () => {
+    owner.current?.abort();
+    release();
+    props.done();
+    props.controller.focus();
+  };
+  return (
+    <DictationControls
+      take={take}
+      finish={stop}
+      discard={discard}
+      retry={submit}
+      disabled={props.disabled}
+    />
+  );
+};

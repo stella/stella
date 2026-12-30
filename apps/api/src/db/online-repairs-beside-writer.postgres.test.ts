@@ -1661,6 +1661,9 @@ const SEEDS = {
   legal_reader_annotations_workspace_organization_fk: annotationNoRowSeed(
     "legal_reader_annotations_workspace_organization_fk",
   ),
+  invoices_payment_instruction_check: invoiceFkSeed(
+    "invoices_payment_instruction_check",
+  ),
   invoices_language_check: noRowSeed(
     "invoices",
     "invoices_language_check",

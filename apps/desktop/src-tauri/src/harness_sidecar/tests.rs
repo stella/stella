@@ -264,6 +264,7 @@ fn run_start(model: &str) -> SidecarRunStart {
       fs: FsPolicy::Workspace,
       approvals: ApprovalMode::FullAuto,
       browser_site_grants: Vec::new(),
+      agent_permissions: None,
     },
     mcp: McpBinding {
       server_name: "stella".to_owned(),

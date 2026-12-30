@@ -157,8 +157,14 @@ wire_values!(HarnessCapability {
 });
 
 // What the desktop can do beside running harnesses: the API sends
-// `run.background_stop` only to one that lists `background_stop`.
-wire_values!(DesktopCapability { BackgroundStop => "background_stop" });
+// `run.background_stop` only to one that lists `background_stop`, and a
+// standing permission for web search only to one that lists its capability.
+wire_values!(DesktopCapability {
+  BackgroundStop => "background_stop",
+  WebSearchPermission => "web_search_permission",
+});
+
+wire_values!(AgentPermissionType { WebSearch => "web_search" });
 
 wire_values!(RejectReason {
   HarnessNotInstalled => "harness_not_installed",
@@ -598,6 +604,26 @@ pub(crate) struct Reconnect {
   pub(crate) after_ms: u32,
 }
 
+/// One thing the member lets the run's agent do without asking. A kind or a
+/// field this desktop does not know fails the whole message: read without it,
+/// the permission would allow more than the member stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", deny_unknown_fields)]
+pub(crate) enum AgentPermission {
+  #[serde(rename = "web_search")]
+  WebSearch {},
+}
+
+/// The member's standing permissions, handed to the sidecar as the API sent
+/// them: what the agent does without asking, and the kinds an approval of
+/// this run may be made lasting for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AgentPermissions {
+  granted: Vec<AgentPermission>,
+  offered: Vec<AgentPermissionType>,
+}
+
 /// A chat run's sandbox and approval mode. The network is the organization's
 /// limit, handed to the sidecar as the API sent it: `allowed_domains` comes
 /// with an `allowlist` (at least one host) or `ask` network and only with
@@ -613,6 +639,7 @@ pub(crate) struct RunPolicy {
   /// The websites the member always allows browser steps on, handed to the
   /// sidecar as the API sent them; the sidecar's browser gate reads them.
   pub(crate) browser_site_grants: Vec<String>,
+  pub(crate) agent_permissions: Option<AgentPermissions>,
 }
 
 /// `RunPolicy` as it is written, before its network is checked.
@@ -633,6 +660,12 @@ struct RunPolicyFields {
     skip_serializing_if = "Vec::is_empty"
   )]
   browser_site_grants: Vec<String>,
+  #[serde(
+    default,
+    rename = "agentPermissions",
+    skip_serializing_if = "Option::is_none"
+  )]
+  agent_permissions: Option<AgentPermissions>,
 }
 
 impl TryFrom<RunPolicyFields> for RunPolicy {
@@ -656,6 +689,7 @@ impl TryFrom<RunPolicyFields> for RunPolicy {
       fs: fields.fs,
       approvals: fields.approvals,
       browser_site_grants: fields.browser_site_grants,
+      agent_permissions: fields.agent_permissions,
     })
   }
 }
@@ -668,6 +702,7 @@ impl From<RunPolicy> for RunPolicyFields {
       fs: policy.fs,
       approvals: policy.approvals,
       browser_site_grants: policy.browser_site_grants,
+      agent_permissions: policy.agent_permissions,
     }
   }
 }
@@ -1089,6 +1124,14 @@ mod tests {
       (
         "desktopCapabilities",
         names(DesktopCapability::ALL.iter().map(|value| value.wire_name())),
+      ),
+      (
+        "agentPermissionTypes",
+        names(
+          AgentPermissionType::ALL
+            .iter()
+            .map(|value| value.wire_name()),
+        ),
       ),
       (
         "harnessUnavailableReasons",

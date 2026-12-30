@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -65,6 +66,59 @@ export const OriginalDownload = ({ file }: { file: UnavailableFile }) => {
   );
 };
 
+const FileTextStatus = ({
+  text,
+  className,
+}: {
+  text: ReturnType<typeof readableTextState>;
+  className?: string;
+}) => {
+  const t = useTranslations();
+  if (text !== "pending" && text !== "partial") {
+    return null;
+  }
+  return (
+    <p
+      role="status"
+      className={cn(
+        "text-muted-foreground max-w-[29rem] text-center text-xs text-balance",
+        className,
+      )}
+    >
+      {text === "partial"
+        ? t("fileDetail.displayTextPartial")
+        : t("fileDetail.displayTextPending")}
+    </p>
+  );
+};
+
+const DocumentFailure = ({
+  id,
+  message,
+}: {
+  id: string;
+  message: ReturnType<typeof documentFailureKey>;
+}) => {
+  const t = useTranslations();
+  if (message !== "fileDetail.wordOpenFailed") {
+    return (
+      <p id={id} role="alert" className="max-w-[29rem] text-sm text-balance">
+        {t(message)}
+      </p>
+    );
+  }
+  return (
+    <div id={id} role="alert" className="max-w-[29rem]">
+      <Heading level={2} variant="section">
+        {t(message)}
+      </Heading>
+      <p className="text-muted-foreground mt-1 text-sm text-balance">
+        {t("fileDetail.fileUnchanged")}
+      </p>
+    </div>
+  );
+};
+
 export const DocumentUnavailable = ({
   file,
   error,
@@ -79,6 +133,7 @@ export const DocumentUnavailable = ({
   previewOnly?: boolean;
 }) => {
   const t = useTranslations();
+  const failureId = useId();
   const { entityId, fieldId, fileName, workspaceId } = file;
   const query = useQuery(entityOptions(workspaceId, entityId));
   useQueryViewError(queryView(query), "DocumentUnavailable:entity");
@@ -90,14 +145,16 @@ export const DocumentUnavailable = ({
       ? null
       : readableTextState(entity?.fileText, fieldId);
   const [expanded, setExpanded] = useState(false);
-  const message = t(documentFailureKey(error.message, protectedWord));
+  const message = documentFailureKey(
+    error.message,
+    protectedWord,
+    word && !previewOnly,
+  );
   const panel = (
     <ScrollArea className="h-full min-h-0 w-full">
       <div className="flex min-h-full flex-col p-6 text-center">
         <div className="my-auto flex flex-col items-center">
-          <p role="alert" className="max-w-[29rem] text-sm text-balance">
-            {message}
-          </p>
+          <DocumentFailure id={failureId} message={message} />
           <div className="mt-4 w-fit max-w-full">
             <DecisionBar
               footer
@@ -106,6 +163,7 @@ export const DocumentUnavailable = ({
                 retry && (
                   <Button
                     key="retry"
+                    aria-describedby={failureId}
                     size="sm"
                     variant="outline"
                     onClick={retry}
@@ -136,16 +194,12 @@ export const DocumentUnavailable = ({
               {error.message}
             </p>
           )}
-          {text === "pending" && (
-            <p role="status" className="text-muted-foreground mt-3 text-xs">
-              {t("fileDetail.displayTextPending")}
-            </p>
-          )}
+          <FileTextStatus text={text} className="mt-3" />
         </div>
       </div>
     </ScrollArea>
   );
-  if (text !== "ready") {
+  if (text !== "ready" && text !== "partial") {
     return panel;
   }
   return (
@@ -171,14 +225,20 @@ const PDFNoticeActions = ({ file }: { file: UnavailableFile }) => {
   const store = usePDFStoreApi();
   const query = useQuery(entityOptions(file.workspaceId, file.entityId));
   useQueryViewError(queryView(query), "DocumentUnavailable:entity");
-  const ready =
-    !query.isError &&
-    readableTextState(query.data?.fileText, file.fieldId) === "ready";
+  const text = query.isError
+    ? null
+    : readableTextState(query.data?.fileText, file.fieldId);
+  const ready = text === "ready" || text === "partial";
   useExternalSyncEffect(() => {
     store.setState({ noticeChatFieldId: ready ? file.fieldId : null });
     return () => store.setState({ noticeChatFieldId: null });
   }, [ready, file.fieldId, store]);
-  return <OriginalDownload file={file} />;
+  return (
+    <>
+      <OriginalDownload file={file} />
+      {text === "partial" && <FileTextStatus text={text} className="px-4" />}
+    </>
+  );
 };
 
 export const pdfFileRecovery = (file: UnavailableFile) => ({

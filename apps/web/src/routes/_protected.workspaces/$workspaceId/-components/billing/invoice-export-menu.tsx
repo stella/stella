@@ -29,6 +29,7 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { toSafeId } from "@/lib/safe-id";
 
 import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 import { MonthlyReportDialog } from "./monthly-report-dialog";
 
 /** The formats the export endpoint accepts. */
@@ -94,11 +95,17 @@ type InvoiceExportOptions = Pick<
 >;
 
 /** Downloads the chosen format; a failure says so in a toast. */
-const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
+export const useInvoiceExport = ({
+  invoiceId,
+  workspaceId,
+}: InvoiceExportOptions) => {
   const t = useTranslations();
   const messageLocale = useMessageLocale();
   const analytics = useAnalytics();
-  return useMutation({
+  const refusal = useInvoiceXmlRefusal(
+    JSON.stringify([workspaceId, invoiceId]),
+  );
+  const mutation = useMutation({
     mutationFn: async (format: InvoiceExportFormat) => {
       const response = await api
         .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -111,7 +118,9 @@ const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
           },
           { headers: { "Accept-Language": messageLocale } },
         );
-      downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
+      if (!refusal.review(response.error)) {
+        downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
+      }
     },
     onError: (error, format) => {
       analytics.captureError(error, {
@@ -121,6 +130,11 @@ const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
       notifyUserError(error, t("workspaces.views.exportFailed"));
     },
   });
+  return {
+    isPending: mutation.isPending,
+    mutate: mutation.mutate,
+    dialog: refusal.dialog,
+  };
 };
 
 const ExportFormatItems = ({
@@ -147,11 +161,12 @@ const ExportFormatItems = ({
 };
 
 /** The same formats as a branch of the invoice's own menu. */
-export const InvoiceExportSubmenu = (
-  invoice: Required<InvoiceExportOptions>,
-) => {
+export const InvoiceExportSubmenu = ({
+  exportFile,
+}: {
+  exportFile: ReturnType<typeof useInvoiceExport>;
+}) => {
   const t = useTranslations();
-  const exportFile = useInvoiceExport(invoice);
   return (
     <MenuSub>
       <MenuSubTrigger>{t("clauses.export")}</MenuSubTrigger>
@@ -178,6 +193,7 @@ export const InvoiceExportMenu = ({
 
   return (
     <>
+      {exportFile.dialog}
       <Menu>
         <MenuTrigger
           render={

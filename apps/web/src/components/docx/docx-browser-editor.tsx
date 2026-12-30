@@ -1085,7 +1085,7 @@ type DocxEditorNoticesProps = {
   finishEditing: () => Promise<boolean>;
   leaving: Pick<
     DocxSessionLeave,
-    "keptDocument" | "leaveQuestion" | "leaveWithCopy"
+    "keptDocument" | "leaveQuestion" | "leaveWithCopy" | "screenCopy"
   >;
   onReopen: () => void;
 };
@@ -1104,7 +1104,7 @@ const DocxEditorNotices = ({
   },
   editSession,
   finishEditing,
-  leaving: { keptDocument, leaveQuestion, leaveWithCopy },
+  leaving: { keptDocument, leaveQuestion, leaveWithCopy, screenCopy },
   onReopen,
 }: DocxEditorNoticesProps) => {
   const expanded = useDocxDocumentStatusStore(
@@ -1116,7 +1116,7 @@ const DocxEditorNotices = ({
   return (
     <>
       {unconfirmed && editSession.status === "editing" && (
-        <UnconfirmedDocumentNotice retry={retry} />
+        <UnconfirmedDocumentNotice copy={screenCopy} retry={retry} />
       )}
       {conflict && <DraftConflictDialog {...conflict} />}
       {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}

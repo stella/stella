@@ -376,6 +376,9 @@
     "lastPageReached": "Está en la última página.",
     "lastUpdated": "Última actualización",
     "layoutResetAfterProblem": "Se ha restablecido la disposición tras un problema.",
+    "leaveUnsavedAction": "Salir sin guardar",
+    "leaveUnsavedDescription": "Perderás los cambios que no hayas guardado.",
+    "leaveUnsavedTitle": "¿Salir sin guardar?",
     "legalDatabase": "Base de datos jurídica",
     "legislation": "Legislación",
     "letterhead": {
@@ -631,7 +634,7 @@
       "accountDeletionSoleOwner": "Transfiere la propiedad o elimina las organizaciones de las que seas el único propietario antes de eliminar tu cuenta.",
       "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otra persona que pueda abrir el asunto de la tarea y que aún no esté asignada a ella.",
       "accountDeletionTaskReassignmentLimitExceeded": "Hay demasiadas asignaciones de tareas activas que deben reasignarse. Completa o reasigna algunas tareas antes de eliminar tu cuenta.",
-      "agentRunAnonymizedRefusal": "El agente lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
+      "agentRunAnonymizedRefusal": "En este tipo de tarea, la IA lee tus documentos tal como están, así que un mensaje para ella no se puede anonimizar. Envíalo sin anonimización.",
       "aiConfigDecisionInvalid": "La configuración del modelo de decisión no es válida. Revisa el proveedor y el modelo.",
       "aiConfigDecisionValidationFailed": "El modelo de decisión rechazó la configuración. Revisa la clave de API y el modelo.",
       "aiConfigModelInvalid": "La configuración del modelo de IA no es válida. Revisa los modelos seleccionados.",
@@ -721,7 +724,7 @@
       "legalSourceFilePropertyMissing": "A este asunto le falta una propiedad de archivo, por lo que no se pudo crear el documento.",
       "letterheadNotApplied": "No se pudo añadir el membrete. Revisa los encabezados y pies de página o desactiva el membrete y vuelve a intentarlo.",
       "libraryTitlePageUnreadable": "Las primeras páginas de este archivo no tienen texto legible. Introduce las personas a mano.",
-      "localRunAnonymizedRefusal": "El agente de programación de tu ordenador lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
+      "localRunAnonymizedRefusal": "La IA de tu ordenador lee tus documentos tal como están, así que un mensaje para ella no se puede anonimizar. Envíalo sin anonimización.",
       "matterContactCapacityExceeded": "Este asunto contiene más contactos de los que se pueden mostrar. Elimine vínculos visibles con contactos para mostrar los contactos restantes.",
       "matterContactCapacityReached": "Este asunto ha alcanzado el límite de contactos. Elimine un vínculo con un contacto antes de añadir otro.",
       "matterStewardHandoverRequired": "Cuando solo las personas asignadas ven un asunto, al menos un miembro del equipo debe seguir asignado. Asigne a alguien primero.",
@@ -1095,21 +1098,24 @@
     "ended": "Tu sesión ha terminado",
     "endedDescription": "Después de iniciar sesión, volverás a esta página.",
     "expired": "Su sesión ha caducado",
-    "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "expiredDescription": "Se ha cerrado tu sesión. Tu texto sigue aquí.",
+    "leaveAction": "Salir de todos modos",
+    "leaveTitle": "¿Salir de todos modos?",
     "noOrganization": {
       "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
       "title": "Ya no puede guardar en esta página"
     },
     "otherOrganization": {
       "continueIn": "Continuar en {organization}",
+      "notSent": "No se ha enviado. Tu texto sigue aquí.",
       "signInToSave": "Tu texto pertenece a {organization}. Inicia sesión para abrir {organization}, vuelve a esta pestaña y guarda de nuevo.",
       "signInToSaveUnnamed": "Tu texto pertenece a otra organización. Inicia sesión para abrirla, vuelve a esta pestaña y guarda de nuevo.",
-      "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
-      "switchBack": "Volver a la organización",
+      "stillShown": "Vuelve a {organization} para enviar o guardar.",
+      "switchBack": "Volver",
       "switchBackFailed": "No se ha podido volver a la organización",
       "title": "Ahora hay otra organización abierta en este navegador",
       "unsaved": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página.",
-      "unsavedUntilSwitchBack": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página. Para guardarlo, vuelva a la organización {organization} y guarde de nuevo."
+      "unsavedUntilSwitchBack": "No se ha guardado. Vuelve a {organization} e inténtalo de nuevo."
     },
     "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
@@ -1124,6 +1130,7 @@
       "onlyOpen": "Has iniciado sesión a través de {organization}, por lo que solo tienes acceso a {organization}.",
       "openAnother": "Para abrir otra organización, inicia sesión {method} o a través de esa organización.",
       "openCreated": "Para abrir {organization}, inicia sesión {method}.",
+      "pageNotice": "Tu despacho te pide que inicies sesión con tu cuenta de trabajo.",
       "passwordMethod": "con tu contraseña",
       "providerMethod": "con {provider}",
       "signInRequiredDescription": "Inicia sesión a través de esta organización, vuelve a esta pestaña e inténtalo de nuevo.",
@@ -1131,9 +1138,11 @@
       "throughAnother": "Para abrir otra organización, inicia sesión a través de ella."
     },
     "twoFactor": {
+      "pageNotice": "Tu despacho pide un segundo paso al iniciar sesión.",
       "setUp": "Configurar la autenticación en dos pasos",
       "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
-      "setupRequiredTitle": "Se requiere autenticación en dos pasos"
+      "setupRequiredTitle": "Se requiere autenticación en dos pasos",
+      "startSetup": "Configurar"
     },
     "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar."
   },

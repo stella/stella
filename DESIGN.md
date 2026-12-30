@@ -353,6 +353,7 @@ When a screen needs a look the components lack, add it once here and in
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                                          |
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                                                   |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                                                   |
+| Single section with a native summary                               | `Disclosure` with a text `label` and the section content as children. The browser handles opening and closing before hydration.                                                                                                    |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
 | Choose how a step ends                                             | `DecisionBar` puts `main` last in a row and first in a stack. Use `others` for nearby actions and either `start` for a separate action or `destructive` for Delete. Set `footer` to stack on phones.                               |
 | Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                                        |
@@ -387,6 +388,11 @@ When a screen needs a look the components lack, add it once here and in
 `DialogPopup` includes the portal, backdrop and viewport. Use
 `DialogPopupSurface` only when the host already supplies those layers and
 needs the popup itself inside its existing dialog.
+
+`useDialogNoticeTarget` returns the place for a page notice just above the
+footer of the topmost dialog or sheet, or below the header of a sheet that has
+no footer; `useDialogNoticePlace` says which of the two. The page owns the
+notice and its actions. Only the active copy announces the message.
 
 `HighlightedTextarea` owns an editable text layer and its highlighted backdrop.
 Both share text metrics, inherited direction and scrolling; callers supply the

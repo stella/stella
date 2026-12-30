@@ -1,16 +1,14 @@
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
-import { stellaToast } from "@stll/ui/toast";
 
 import {
   SSO_MEMBER_REAUTH,
   SSO_SEARCH_PARAM,
 } from "@/features/sso/sso-sign-in.logic";
 import { getCoreTranslator } from "@/i18n/translator";
+import { pageNotices } from "@/lib/account/page-notices";
 import { APIError } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
-
-const SSO_REQUIRED_TOAST_ID = "sso-sign-in-required";
 
 export const isSsoSignInRequiredError = (error: unknown): boolean =>
   APIError.is(error) &&
@@ -36,19 +34,19 @@ export const notifySsoSignInRequired = (error: unknown): boolean => {
     return false;
   }
   const t = getCoreTranslator();
-  stellaToast.add({
-    id: SSO_REQUIRED_TOAST_ID,
-    title: t("session.sso.signInRequiredTitle"),
-    description: t("session.sso.signInRequiredDescription"),
-    type: "warning",
-    timeout: 0,
-    action: {
-      label: t("session.sso.continueWithSso"),
-      onClick: () => {
-        const redirectPath = normalizeRedirectTo(
-          window.location.pathname + window.location.search,
-        );
-        openIsolatedWindow(buildSsoReauthUrl(redirectPath));
+  pageNotices.setState({
+    sso: {
+      compact: true,
+      title: t("session.sso.signInRequiredTitle"),
+      description: t("session.sso.pageNotice"),
+      action: {
+        label: t("session.signIn"),
+        onClick: () => {
+          const redirectPath = normalizeRedirectTo(
+            window.location.pathname + window.location.search,
+          );
+          openIsolatedWindow(buildSsoReauthUrl(redirectPath));
+        },
       },
     },
   });

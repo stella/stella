@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Ettemaksuarved",
       "changed": "Summad muutusid. Kontrollige enne allalaadimist uuendatud aruannet.",
+      "currentExcess": "Praegused enammaksed",
       "download": "Laadi ZIP alla",
       "fallback": "Tarnekuupäeva puudumisel kasutatakse arve kuupäeva.",
       "large": "Aruanne on liiga suur. Eksportige toimikud eraldi.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Jätka väljastamisega",
       "datesAndPayment": "Kuupäevad ja makse",
       "days": "{days, plural, one {# päev} other {# päeva}}",
+      "defaultInstruction": "Tavalised arveandmed",
       "draftSavedTitle": "Arve mustand salvestatud",
       "dueIn": "Tähtaeg",
       "dueOn": "tähtaeg {date}",
       "flatFee": "Selles toimikus kehtib kindeltasu: arve sisaldab kokkulepitud {amount} ja allolev aeg on sellega kaetud.",
       "flatFeeLine": "Kokkulepitud kindeltasu",
       "include": "Lisa sellele arvele",
+      "instructionNotice": "Salvestage mustand ja kontrollige enne väljastamist makseviisi. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
+      "instructionUnavailable": "Valige selle valuuta või ostja puhul tavalised arveandmed.",
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",
       "issuedTitle": "Arve {number} väljastatud",
@@ -238,7 +242,9 @@
         "reverseCharge": "Kliendi käibemaksukohustuslase number on registreeritud teises riigis",
         "sellerNotVatPayer": "Müüja ei ole käibemaksukohustuslane"
       },
-      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}"
+      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}",
+      "xmlBlocked": "XML-eksporti takistavad arved",
+      "xmlLimits": "Sularaha- või kaardimakset nõudvaid arveid ei saa eksportida e-arve ega raamatupidamise XML-ina. PDF ja arvutustabelid on endiselt saadaval."
     },
     "invoiceNarrative": "Arve selgitus",
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
         "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
-        "none": "Ei krediteerita"
+        "none": "Ei krediteerita",
+        "unreservedNet": "Reale pärast kreeditarveid ja nende mustandeid jäänud netosumma: {amount}"
       },
       "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",

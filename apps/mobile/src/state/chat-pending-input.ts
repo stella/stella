@@ -460,6 +460,9 @@ export type PendingAnswer =
   | {
       readonly type: "steps";
       readonly allowed: Readonly<Record<string, boolean>>;
+      /** The approvals whose card showed what the server keeps for their
+       *  call to send, by interrupt id. */
+      readonly shown: readonly string[];
       readonly asked: Readonly<Record<string, AskUserOutput>>;
       readonly documents: Readonly<Record<string, unknown>>;
     }
@@ -550,6 +553,7 @@ export const pendingAnswerOfReply = (
   return {
     type: "steps",
     allowed: {},
+    shown: [],
     asked: Object.fromEntries(
       pending.asks.map(({ interruptId, questions }) => [
         interruptId,
@@ -780,14 +784,19 @@ const resolvedByClient = (
  * results the client adds, and the resume item of each interrupt, as the
  * web sends them. An approval moves its call to `approval-responded`; the
  * model's questions and a draft move their call to `complete` with the
- * answer as its output and add the result that answers it.
+ * answer as its output and add the result that answers it. An allowed call
+ * whose card showed what is kept for it to send is named beside them.
  * Undefined when the answer does not answer every interrupt.
  */
 export const continuationOf = (
   pending: Exclude<PendingInput, { type: "elsewhere" }>,
   answer: PendingAnswer,
 ):
-  | { readonly parts: readonly unknown[]; readonly resume: ResumeItem[] }
+  | {
+      readonly parts: readonly unknown[];
+      readonly resume: ResumeItem[];
+      readonly shownCallInputs: readonly string[];
+    }
   | undefined => {
   if (answer.type !== "steps") {
     return undefined;
@@ -842,6 +851,12 @@ export const continuationOf = (
       ...own.flatMap(({ result }) => (result === undefined ? [] : [result])),
     ],
     resume: complete.map(({ resume }) => resume),
+    shownCallInputs: pending.approvals.flatMap(({ call, interruptId }) =>
+      given(answer.allowed, interruptId) === true &&
+      answer.shown.includes(interruptId)
+        ? [call.id]
+        : [],
+    ),
   };
 };
 

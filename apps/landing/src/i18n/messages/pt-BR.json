@@ -16,7 +16,7 @@
     "startFree": "Começar grátis"
   },
   "footer": {
-    "agent": "Agente de IA",
+    "agent": "Chat com IA",
     "anonymization": "Anonimização",
     "connect": "Conecte-se",
     "contact": "Fale conosco",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Em desenvolvimento ativo",
     "selfHost": "Auto-hospedagem",
-    "subtitle": "O espaço de trabalho jurídico de <gh>código aberto</gh>: casos, documentos, revisão e um agente de IA que responde com citações.",
+    "subtitle": "O espaço de trabalho jurídico de <gh>código aberto</gh>: casos, documentos, revisão e IA que responde com citações.",
     "title": "Coloque a IA para trabalhar em cada caso."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Leve o contexto atualizado do caso para as ferramentas com que você trabalha.",
     "title": "Seu espaço de trabalho agora fala MCP.",
     "toolsBody": "Pesquise, leia e preencha modelos pelo mesmo registro que alimenta a CLI da stella.",
-    "toolsTitle": "Ferramentas para agentes de IA."
+    "toolsTitle": "Ferramentas para aplicativos de IA."
   },
   "meta": {
     "homeDescription": "Espaço de trabalho jurídico de código aberto para advogados: casos, documentos, revisão de contratos e pesquisa. Auto-hospede ou use nossa nuvem. IA por uso.",
@@ -89,10 +89,10 @@
     "product": "Produto",
     "products": {
       "agent": {
-        "blurb": "Converse com seus casos, documentos, registros e ferramentas conectadas em um só lugar. O agente de IA age com aprovações e prévias da fonte, fundamenta as respostas em citações e se estende por habilidades e conectores externos.",
-        "discover": "Descubra o Agente de IA",
-        "eyebrow": "Agente de IA",
-        "title": "Um agente de IA que atua nos seus casos, arquivos e ferramentas."
+        "blurb": "Converse com seus casos, documentos, registros e ferramentas conectadas em um só lugar. A IA age com aprovações e prévias da fonte, fundamenta as respostas em citações e se estende por habilidades e conectores externos.",
+        "discover": "Conheça o chat com IA",
+        "eyebrow": "Chat com IA",
+        "title": "IA que atua nos seus casos, arquivos e ferramentas."
       },
       "anonymization": {
         "blurb": "Substitui os nomes, organizações e dados identificadores que encontra. Você confere o resultado antes de enviar.",
@@ -113,7 +113,7 @@
         "title": "Edite documentos do Word no navegador, sem sair do caso."
       },
       "public-data": {
-        "blurb": "Jurisprudência e registros de empresas de fontes públicas oficiais, coletados pelo Legal Atlas da stella com a estrutura preservada. Leia uma decisão, consulte uma empresa, siga as citações e referencie qualquer um deles a partir de um caso ou entregue tudo ao agente de IA.",
+        "blurb": "Jurisprudência e registros de empresas de fontes públicas oficiais, coletados pelo Legal Atlas da stella com a estrutura preservada. Leia uma decisão, consulte uma empresa, siga as citações e referencie qualquer um deles a partir de um caso ou entregue tudo à IA.",
         "discover": "Descubra os Dados públicos",
         "eyebrow": "Dados públicos",
         "title": "Dados jurídicos, prontos para o seu trabalho."
@@ -161,7 +161,7 @@
           "title": "Atua em todos os seus casos"
         },
         "1": {
-          "body": "Traga documentos para a conversa e peça ao agente de IA que os leia, compare ou resuma.",
+          "body": "Traga documentos para a conversa e peça à IA que os leia, compare ou resuma.",
           "title": "Lê seus arquivos"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Ferramentas conectadas"
         },
         "3": {
-          "body": "O agente de IA pergunta antes de agir, então você mantém o controle de cada passo.",
+          "body": "A IA pergunta antes de agir. Você decide o que ela pode fazer sem perguntar e pode mudar isso a qualquer momento.",
           "title": "Aprovação antes de agir"
         },
         "4": {
-          "body": "Veja o que o agente de IA está lendo: cada passo mostra uma prévia da fonte.",
+          "body": "Veja o que a IA está lendo: cada passo mostra uma prévia da fonte.",
           "title": "Prévias da fonte"
         },
         "5": {
@@ -182,41 +182,41 @@
         }
       },
       "cta": {
-        "heading": "Entregue um caso de verdade ao agente de IA."
+        "heading": "Experimente o chat com IA em um caso real."
       },
       "faqs": {
         "0": {
-          "answer": "Não. Ele pede aprovação antes de agir e mostra uma prévia da fonte do que lê, então você acompanha e confirma cada passo.",
-          "question": "O agente de IA age por conta própria?"
+          "answer": "Não. Ela pede sua aprovação antes de agir, a menos que você já tenha autorizado esse tipo de ação. Ela mostra uma prévia da fonte do que lê.",
+          "question": "A IA age por conta própria?"
         },
         "1": {
-          "answer": "Por habilidades (instruções e ferramentas reutilizáveis) e por conectores externos compatíveis com MCP. Os dois ampliam o alcance do agente de IA sem mudar o chat em si.",
+          "answer": "Por habilidades (instruções e ferramentas reutilizáveis) e por conectores externos compatíveis com MCP. Os dois ampliam o alcance da IA sem mudar o chat em si.",
           "question": "Como adiciono novas capacidades?"
         },
         "2": {
           "answer": "Dos seus casos, arquivos, registros e ferramentas conectadas. Os recursos de IA usam as chaves do seu próprio provedor, e as respostas são fundamentadas em citações à fonte.",
-          "question": "De onde vêm as respostas dele?"
+          "question": "De onde vêm as respostas?"
         }
       },
-      "metaDescription": "Converse com seus casos, documentos, registros e ferramentas conectadas. O agente de IA age com aprovações, responde com citações e cresce com habilidades.",
-      "metaTitle": "Agente de IA: assistente jurídico para seus casos | stella",
+      "metaDescription": "Converse com seus casos, documentos, registros e ferramentas conectadas. A IA age com aprovações, responde com citações e cresce com habilidades.",
+      "metaTitle": "Chat com IA para casos jurídicos | stella",
       "quickAnswer": {
-        "answer": "No chat, o agente de IA usa seus casos, arquivos, registros de empresas e ferramentas conectadas para responder. Ele pede aprovação antes de agir, mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-lo com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
-        "question": "O que o agente de IA faz?"
+        "answer": "No chat, a IA usa seus casos, arquivos, registros de empresas e ferramentas conectadas para responder. Ela pede sua aprovação antes de agir, a menos que você já tenha autorizado esse tipo de ação. Mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-la com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
+        "question": "O que o chat com IA faz?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Casos, documentos e contatos em um só chat",
             "1": "Traga dados de empresas e de registros para o mesmo tópico",
-            "2": "Entregue uma revisão tabular ao agente de IA para novas perguntas"
+            "2": "Entregue uma revisão tabular à IA para novas perguntas"
           },
           "heading": "Pergunte uma vez, para tudo que está no caso"
         },
         "1": {
           "bullets": {
-            "0": "Cada ação espera a sua aprovação para ser executada",
-            "1": "Uma prévia da fonte mostra o que o agente de IA leu em cada passo",
+            "0": "Cada ação aguarda sua aprovação, a menos que você já a tenha autorizado",
+            "1": "Uma prévia da fonte mostra o que a IA leu em cada passo",
             "2": "As citações abrem o documento de origem na passagem exata"
           },
           "heading": "O controle continua com você"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Habilidades são instruções e ferramentas reutilizáveis entre casos",
-            "1": "Conectores externos compatíveis com MCP ampliam o alcance do agente de IA",
+            "1": "Conectores externos compatíveis com MCP ampliam o alcance da IA",
             "2": "Novas capacidades sem mudar o funcionamento do chat"
           },
           "heading": "Amplie com habilidades e conectores"
@@ -335,7 +335,7 @@
           "title": "As permissões do espaço de trabalho valem"
         },
         "4": {
-          "body": "Os comandos retornam JSON legível por máquinas para scripts e agentes de IA, além de uma saída de terminal legível para pessoas.",
+          "body": "Os comandos retornam JSON legível por máquinas para scripts e aplicativos de IA, além de uma saída de terminal legível para pessoas.",
           "title": "Saída estruturada"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Pesquise, leia e trabalhe com a stella pela linha de comando ou por qualquer cliente MCP. As duas superfícies compartilham capacidades, permissões e dados.",
       "metaTitle": "Servidor MCP e CLI para o trabalho jurídico | stella",
       "quickAnswer": {
-        "answer": "São duas interfaces para as mesmas capacidades da stella. A CLI espelha o registro de ferramentas MCP como comandos, e o servidor MCP permite que agentes de IA e ferramentas compatíveis trabalhem com casos, documentos, modelos e dados jurídicos públicos sob os mesmos controles de acesso.",
+        "answer": "São duas interfaces para as mesmas capacidades da stella. A CLI espelha o registro de ferramentas MCP como comandos, e o servidor MCP permite que aplicativos de IA e ferramentas compatíveis trabalhem com casos, documentos, modelos e dados jurídicos públicos sob os mesmos controles de acesso.",
         "question": "O que são a CLI e o servidor MCP da stella?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Exponha casos, documentos, jurisprudência, modelos e outras ferramentas aprovadas",
             "1": "Catálogo de capacidades e comandos da CLI gerados de um só registro",
-            "2": "Conecte agentes de IA compatíveis sem copiar dados jurídicos para outro espaço de trabalho"
+            "2": "Conecte aplicativos de IA compatíveis sem copiar dados jurídicos para outro espaço de trabalho"
           },
           "heading": "As mesmas capacidades via MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Adicione o servidor e faça login:"
           }
         },
-        "heading": "Conecte um agente de IA",
-        "intro": "Aponte qualquer cliente compatível com MCP para o endereço abaixo, ou para o caminho /mcp do seu próprio servidor em auto-hospedagem. A primeira conexão abre um login no navegador, e o agente de IA recebe apenas as permissões que você aprovar.",
+        "heading": "Conecte um aplicativo de IA",
+        "intro": "Aponte qualquer cliente compatível com MCP para o endereço abaixo, ou para o caminho /mcp do seu próprio servidor em auto-hospedagem. A primeira conexão abre um login no navegador, e o aplicativo de IA recebe apenas as permissões que você aprovar.",
         "outro": "Qualquer cliente que fale Streamable HTTP com OAuth 2.1 se conecta do mesmo jeito. Prefere o terminal? Instale a CLI e faça login:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Posso abrir o mesmo documento no Microsoft Word?"
         },
         "5": {
-          "answer": "Sim. O documento faz parte do caso, então o agente de IA pode lê-lo e propor edições como alterações controladas no próprio documento.",
+          "answer": "Sim. O documento faz parte do caso, então a IA pode lê-lo e propor edições como alterações controladas no próprio documento.",
           "question": "A IA da stella pode trabalhar no documento que estou editando?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Vá do documento ao caso sem enviar cópias",
             "1": "Propriedades e revisões acompanham o arquivo",
             "2": "Abra o mesmo documento pela ponte do desktop quando precisar",
-            "3": "Use o documento como contexto para o agente de IA"
+            "3": "Use o documento como contexto para a IA"
           },
           "heading": "Ligado ao resto do caso"
         }
@@ -539,7 +539,7 @@
           "title": "Por jurisdição"
         },
         "5": {
-          "body": "Referencie qualquer fonte a partir do caso para que as respostas do agente de IA continuem rastreáveis até ela.",
+          "body": "Referencie qualquer fonte a partir do caso para que as respostas da IA continuem rastreáveis até ela.",
           "title": "Fonte para a IA"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Quais jurisdições e registros estão cobertos?"
         },
         "2": {
-          "answer": "Sim. Os dados públicos referenciados a partir de um caso viram fonte fundamentada: o agente de IA cita a decisão ou o registro subjacente para que as respostas continuem rastreáveis.",
+          "answer": "Sim. Os dados públicos referenciados a partir de um caso viram fonte fundamentada: a IA cita a decisão ou o registro subjacente para que as respostas continuem rastreáveis.",
           "question": "A IA pode usar esses dados?"
         }
       },
       "metaDescription": "Jurisprudência e registros de empresas de fontes públicas oficiais. Leia decisões, consulte empresas, siga citações e leve tudo para um caso ou para a IA.",
       "metaTitle": "Pesquisa de jurisprudência e registros de empresas | stella",
       "quickAnswer": {
-        "answer": "Dois tipos. Jurisprudência pública oficial, coletada com a estrutura preservada, para você ler e pesquisar decisões e seguir as citações. E acesso direto a registros nacionais de empresas e do comércio, para puxar dados oficiais direto para um caso. Os dois são fontes fundamentadas que o agente de IA pode citar.",
+        "answer": "Dois tipos. Jurisprudência pública oficial, coletada com a estrutura preservada, para você ler e pesquisar decisões e seguir as citações. E acesso direto a registros nacionais de empresas e do comércio, para puxar dados oficiais direto para um caso. Os dois são fontes fundamentadas que a IA pode citar.",
         "question": "Que dados públicos a stella traz?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Referencie uma decisão ou um registro de empresa a partir do caso",
-            "1": "O agente de IA cita a fonte original, não uma paráfrase",
+            "1": "A IA cita a fonte original, não uma paráfrase",
             "2": "Pesquise em todas as fontes, não apenas dentro de uma"
           },
-          "heading": "Uma fonte fundamentada para o agente de IA"
+          "heading": "Uma fonte fundamentada para a IA"
         }
       }
     },
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "As revisões ficam no caso, junto dos arquivos e do chat",
-            "1": "Entregue uma revisão ao agente de IA para novas perguntas",
+            "1": "Entregue uma revisão à IA para novas perguntas",
             "2": "Exporte a tabela ou continue refinando ali mesmo"
           },
           "heading": "Fica onde o trabalho está"
@@ -812,7 +812,7 @@
           "title": "Revisão e pesquisa"
         },
         "3": {
-          "body": "Traga o agente de IA e as ferramentas de conhecimento para o mesmo espaço de trabalho dos seus arquivos.",
+          "body": "Traga a IA e as ferramentas de conhecimento para o mesmo espaço de trabalho dos seus arquivos.",
           "title": "Chat e ferramentas de conhecimento"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "O agente de IA pesquisa o caso, lê o texto relevante e responde com citações que abrem a fonte na passagem exata. Use-o diretamente na stella ou conecte-o às ferramentas com as quais você já trabalha.",
-    "agentEyebrow": "Agente de IA",
+    "agentBody": "A IA pesquisa o caso, lê o texto relevante e responde com citações que abrem a fonte na passagem exata. Use-a diretamente na stella ou conecte-a às ferramentas com as quais você já trabalha.",
+    "agentEyebrow": "Chat com IA",
     "agentTitle": "Basta perguntar. Cada resposta cita a fonte.",
     "bringEditorToFront": "Trazer o editor da stella para a frente",
     "bringTerminalToFront": "Trazer o terminal da stella para a frente",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Decisão da Suprema Corte tcheca 27 Cdo 59/2022 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e um chat com duas perguntas e respostas com citações.",
     "dataSupremeAlt": "Decisão da Suprema Corte tcheca 27 Cdo 1525/2025 com parágrafos numerados, uma nota de IA sobre a questão jurídica, um trecho destacado, um trecho sublinhado, um comentário de um advogado e um chat com duas perguntas e respostas com citações.",
     "dataTitle": "Jurisprudência e registros à mão.",
-    "exploreAgent": "Explorar o agente de IA",
+    "exploreAgent": "Explore o chat com IA",
     "exploreAnonymization": "Explorar a anonimização",
     "explorePublicData": "Explorar os dados públicos",
     "exploreTabularReview": "Explorar a revisão tabular",
     "exploreTemplates": "Explorar os modelos",
     "exploreWorkspace": "Explorar o espaço de trabalho",
     "eyebrow": "Um espaço de trabalho conectado",
-    "intro": "Materiais de origem, revisão e documentos finais ficam no caso e se encadeiam. Trabalhe no caso com o agente de IA e verifique cada passo que ele dá.",
+    "intro": "Materiais de origem, revisão e documentos finais ficam no caso e se encadeiam. Trabalhe no caso com a IA e verifique cada passo que ela dá.",
     "openEditor": "Abrir o editor",
     "proofByokBody": "Use suas próprias chaves de provedor para os recursos de IA.",
     "proofByokTitle": "Traga seus próprios modelos",

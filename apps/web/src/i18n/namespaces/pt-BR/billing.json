@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faturas de adiantamento",
       "changed": "Os valores mudaram. Confira o relatório atualizado antes de baixar.",
+      "currentExcess": "Pagamentos em excesso atuais",
       "download": "Baixar ZIP",
       "fallback": "Se a data da prestação estiver ausente, será usada a data da fatura.",
       "large": "O relatório é muito grande. Exporte cada caso separadamente.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Continuar para a emissão",
       "datesAndPayment": "Datas e pagamento",
       "days": "{days, plural, one {# dia} other {# dias} many {# dias}}",
+      "defaultInstruction": "Dados padrão da fatura",
       "draftSavedTitle": "Rascunho da fatura salvo",
       "dueIn": "Vence em",
       "dueOn": "vence em {date}",
       "flatFee": "Este caso tem honorários fixos: a fatura cobra os {amount} acordados e o tempo abaixo já está coberto por eles.",
       "flatFeeLine": "Honorários fixos acordados",
       "include": "Incluir nesta fatura",
+      "instructionNotice": "Salve um rascunho e confira a forma de pagamento antes de emitir. A fatura não terá dados bancários nem código QR de pagamento. A exportação em XML está indisponível. Nenhum pagamento será registrado.",
+      "instructionUnavailable": "Escolha os dados padrão da fatura para esta moeda ou este destinatário.",
       "issueFailed": "O rascunho foi salvo, mas não foi possível emitir a fatura.",
       "issueInvoice": "Emitir fatura",
       "issuedTitle": "Fatura {number} emitida",
@@ -238,7 +242,9 @@
         "reverseCharge": "O número de IVA do cliente está registrado em outro país",
         "sellerNotVatPayer": "O vendedor não é contribuinte de IVA"
       },
-      "vatSummary": "Sem IVA {net} · IVA {vat}"
+      "vatSummary": "Sem IVA {net} · IVA {vat}",
+      "xmlBlocked": "Faturas que impedem a exportação XML",
+      "xmlLimits": "Faturas que solicitam pagamento em dinheiro ou cartão não podem ser exportadas como fatura eletrônica ou XML contábil. PDF e planilhas continuam disponíveis."
     },
     "invoiceNarrative": "Narrativa da fatura",
     "invoiceNarrativePlaceholder": "Descrição voltada para o cliente (opcional)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "A última linha creditada pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
         "exceedsOriginalNothingLeft": "As notas de crédito já esgotam o valor da fatura original, portanto nada mais pode ser creditado.",
         "full": "Integralmente",
-        "none": "Não creditar"
+        "none": "Não creditar",
+        "unreservedNet": "Valor líquido restante nesta linha após as notas de crédito, incluindo rascunhos: {amount}"
       },
       "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",

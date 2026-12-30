@@ -1,18 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
+import { USE_CONNECTOR_SECRET_TOOL_NAME } from "./chat-secret";
 import {
+  getApprovalInputRows,
   getCompleteConnectorInputRows,
-  getReadableInputRows,
   humanizeIdentifier,
 } from "./chat-tool-input-rows";
 
 const LABELS = { emptyLabel: "(empty)", requestLabel: "Input" };
+const OWN_TOOL = { ...LABELS, toolName: "save_task" };
 
 describe("a tool call's input, as an approval shows it", () => {
   test("reads each field of an object under its humanized name", () => {
     expect(
-      getReadableInputRows({
-        ...LABELS,
+      getApprovalInputRows({
+        ...OWN_TOOL,
         input: {
           command: "ls -la",
           working_dir: null,
@@ -30,21 +32,21 @@ describe("a tool call's input, as an approval shows it", () => {
 
   test("reads a list item by item and anything else as one request", () => {
     expect(
-      getReadableInputRows({ ...LABELS, input: ["first", 2] }).map(
+      getApprovalInputRows({ ...OWN_TOOL, input: ["first", 2] }).map(
         ({ label, value }) => [label, value],
       ),
     ).toEqual([
       ["1", "first"],
       ["2", "2"],
     ]);
-    expect(getReadableInputRows({ ...LABELS, input: "rm -rf build" })).toEqual([
-      { key: "request", label: "Input", value: "rm -rf build" },
-    ]);
+    expect(
+      getApprovalInputRows({ ...OWN_TOOL, input: "rm -rf build" }),
+    ).toEqual([{ key: "request", label: "Input", value: "rm -rf build" }]);
   });
 
   test("cuts a long value, so one field cannot fill the card", () => {
-    const [row] = getReadableInputRows({
-      ...LABELS,
+    const [row] = getApprovalInputRows({
+      ...OWN_TOOL,
       input: { text: "x".repeat(500) },
     });
     expect(row?.value).toBe(`${"x".repeat(200)}…`);
@@ -81,8 +83,17 @@ describe("a credential-backed call's input, as an approval shows it", () => {
     ]);
   });
 
+  test.each(["mcp__registry__enter", USE_CONNECTOR_SECRET_TOOL_NAME])(
+    "is what an approval of %s shows",
+    (toolName) => {
+      expect(getApprovalInputRows({ ...LABELS, input, toolName })).toEqual(
+        getCompleteConnectorInputRows({ ...LABELS, input }),
+      );
+    },
+  );
+
   test("where the generic summary would shorten them", () => {
-    const rows = getReadableInputRows({ ...LABELS, input });
+    const rows = getApprovalInputRows({ ...OWN_TOOL, input });
     expect(rows.find((row) => row.key === "body")?.value.length).toBeLessThan(
       400,
     );

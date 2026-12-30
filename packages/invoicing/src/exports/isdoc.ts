@@ -5,6 +5,7 @@ import { centsFromBigInt, lineVatMinor } from "../invoice-document";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   countryCodeOf,
   effectiveVatRateBps,
   exportFileNamer,
@@ -301,8 +302,9 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
 export const buildIsdocFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   const fileName = exportFileNamer("isdoc");
   const files: { fileName: string; content: string }[] = [];

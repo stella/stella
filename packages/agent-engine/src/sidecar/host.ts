@@ -24,6 +24,7 @@ import { Temporal } from "@stll/time";
 
 import { createAcpHarnessAdapter } from "../harness/acp/adapter";
 import { antigravityDefinition } from "../harness/acp/antigravity";
+import { ChatAnswers } from "../harness/acp/chat-answers";
 import type {
   HarnessAdapter,
   HarnessContinuationRequest,
@@ -512,6 +513,7 @@ const ADAPTERS = {
     }
     return createAcpHarnessAdapter({
       definition: antigravityDefinition(launch.executable),
+      chatAnswers: options.chatAnswers,
       executable: launch.executable,
       configDir: launch.configDir,
       environment: launchEnvironment(options.environment, launch.launch),
@@ -539,6 +541,8 @@ type AdapterOptions = {
   protocolLog: ProtocolLog;
   /** Waits for the desktop's grant of a new harness process; `null` without one. */
   onProcess: ((pid: number) => Promise<boolean>) | null;
+  /** For an agent whose process does not outlast a turn. */
+  chatAnswers: ChatAnswers;
 };
 
 const START_FAILURE: Record<
@@ -655,7 +659,8 @@ const resolvedInteraction = (
 ): HarnessEvent => {
   const requestId = runnerRequestIdOf(run.requests, event.requestId);
   if (event.closed !== undefined) {
-    // The member answered, and the harness was not given that answer.
+    // The adapter closed it itself: the member's answer was not given to the
+    // harness, or an earlier answer of theirs covers this request too.
     return { ...event, requestId };
   }
   // A browser question the run's approvals let go on before it was
@@ -908,6 +913,8 @@ export class SidecarHost {
    * that was not connected missed it.
    */
   private readonly lateLosses = new Map<string, HarnessSessionLoss>();
+  /** Antigravity's alone, the one agent whose adapter is given it. */
+  private readonly chatAnswers = new ChatAnswers();
   private stopping = false;
   private readonly detached: ReturnType<typeof createDetached>;
   private readonly dictation: DictationCleanup;
@@ -1223,6 +1230,7 @@ export class SidecarHost {
           onProcess: launch.launch.processGrant
             ? async (pid) => this.awaitGrant(id, pid)
             : null,
+          chatAnswers: this.chatAnswers,
         }),
       catch: () => ({ message: "The harness launch options were refused." }),
     });
@@ -2194,6 +2202,9 @@ export class SidecarHost {
         ...runNetworkOf(message.policy),
         fs: message.policy.fs,
         approvals: message.policy.approvals,
+        ...(message.policy.agentPermissions === undefined
+          ? {}
+          : { agentPermissions: message.policy.agentPermissions }),
       },
       mcp: binding.value,
       stellaTools: async () => await listStellaTools(binding.value),

@@ -96,9 +96,8 @@ const timeoutUpdateCases = {
   }
 >;
 
-const requestedPosition = new URLSearchParams(window.location.search).get(
-  "position",
-);
+const params = new URLSearchParams(window.location.search);
+const requestedPosition = params.get("position");
 const position =
   requestedPosition === "top-left" ||
   requestedPosition === "top-center" ||
@@ -114,13 +113,16 @@ const ToastFixture = () => (
       <button
         type="button"
         onClick={() => {
-          stellaToast.warning("Choose an organization", {
-            data: { actionPlacement: "below" },
-            action: { label: "Continue in North Harbour Legal Services and Associates for Commercial and Maritime Law" },
+          stellaToast.add({
+            title: params.get("title"),
+            description: params.get("description"),
+            action: { label: params.get("label") },
+            type: "info",
+            timeout: 0,
           });
         }}
       >
-        Long action
+        Show action
       </button>
       {Object.entries(createErrorToasts).map(([entry, create]) => (
         <button

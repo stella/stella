@@ -145,6 +145,7 @@ type PromptBarPresetScopeChooser = {
 };
 
 type PromptBarProps = {
+  fileNotice?: ReactNode;
   draftNotice?: DraftNotice | undefined;
   /**
    * Whether this thread will anonymize its next send. Required so every
@@ -976,7 +977,12 @@ export const PromptBar = (props: PromptBarProps) => {
   return (
     <DockedComposer
       bar={shell}
-      chips={<ChatSendGateNotice sendGate={sendGate} />}
+      chips={
+        <>
+          <ChatSendGateNotice sendGate={sendGate} />
+          {props.fileNotice}
+        </>
+      }
       {...(dock === undefined ? {} : { dock })}
     />
   );

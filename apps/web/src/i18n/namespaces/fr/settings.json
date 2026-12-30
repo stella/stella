@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Vous êtes le dernier membre de l’équipe affecté à un dossier que seules les personnes affectées peuvent voir. Affectez-y un autre membre de l’équipe avant de partir.",
     "leaveRefusedLockedMonth": "Vous avez un chronomètre en cours dans un mois verrouillé. Demandez à un administrateur de déverrouiller ce mois avant de partir.",
     "leaveRefusedOnlyOwner": "Vous êtes le seul propriétaire. Désignez un autre membre comme propriétaire avant de partir.",
-    "leaveRefusedOrganizationChanged": "Une autre organisation est maintenant ouverte dans ce navigateur. Rechargez la page, puis réessayez.",
     "leavingOrganization": "Départ de l’organisation…",
     "modelsAndProviders": "Modèles et fournisseurs",
     "organizationChangeCompleted": "Votre accès à l’organisation a déjà changé.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> a supprimé le document ou la version que vous modifiiez. Votre brouillon enregistré est conservé jusqu’au {keptUntil}.",
       "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
-      "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
+      "localRunLimitReset": "L’IA de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
       "reportExportFailed": "Échec de l’export de votre rapport",
       "reportExportSucceeded": "Votre rapport est prêt",
@@ -162,8 +161,8 @@
           "title": "Éléments qui vous sont transmis"
         },
         "localRunLimitReset": {
-          "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
-          "title": "L’agent peut reprendre"
+          "description": "Quand l’IA de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
+          "title": "L’IA peut reprendre"
         },
         "mention": {
           "description": "Quand quelqu’un vous mentionne dans un commentaire.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Vérifier les documents d’un dossier, affirmation par affirmation, au regard des faits d’une liste",
       "betaInbox": "Boîte de réception et notifications",
       "betaInboxDescription": "Afficher la boîte de réception et la cloche de notifications",
-      "betaLocalAgents": "Agents sur votre ordinateur",
+      "betaLocalAgents": "IA sur votre ordinateur",
       "betaLocalAgentsDescription": "Exécuter les conversations avec Codex ou Claude Code sur votre ordinateur via stella desktop",
       "betaRequiresFeatures": "Activez d’abord {features}",
       "betaTimeBillingDescription": "Afficher le suivi du temps, les factures et les dépenses",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Accès complet à vos dossiers et documents.",
       "mcpLawLabel": "Point de terminaison du corpus juridique",
       "mcpLawShortNote": "Uniquement la jurisprudence et la législation publiques, sans données de dossiers.",
-      "mcpSetupHint": "Ajoutez une URL comme connecteur personnalisé dans Claude, Cursor ou un autre client MCP, puis connectez-vous et approuvez l’accès.",
+      "mcpSetupHint": "Ajoutez une URL comme connecteur personnalisé dans Claude ou une autre application d’IA, puis connectez-vous et autorisez l’accès.",
       "mcpTitle": "Serveur MCP",
       "mcpUrlLabel": "URL du serveur",
+      "permissions": {
+        "description": "Ce que l’IA peut faire sur votre ordinateur sans vous le demander.",
+        "empty": "Aucune autorisation enregistrée.",
+        "limited": "Ces autorisations sont actuellement inactives.",
+        "loadFailed": "Impossible de charger les autorisations.",
+        "open": "Rechercher sur le Web et ouvrir les pages trouvées",
+        "remove": "Retirer l’autorisation de {program}",
+        "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
+        "search": "Rechercher sur le Web"
+      },
       "privateCredentialOnly": "Identifiant privé uniquement",
       "restricted": "Votre cabinet ne permet qu’à certains membres de connecter des applications. Contactez un administrateur.",
       "searchPlaceholder": "Rechercher des connexions",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Émission : {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Conservation légale appliquée",
       "auditLogsSentenceLegalHoldReleased": "Conservation légale levée",
-      "auditLogsSentenceNetworkPolicyRefused": "Exécution de l’agent de code refusée en raison de la limite réseau",
+      "auditLogsSentenceNetworkPolicyRefused": "La restriction réseau a empêché le démarrage de l’IA sur l’ordinateur d’un membre",
       "auditLogsSentenceRedeemed": "Utilisation : {resource}",
       "auditLogsSentenceRefused": "Refus : {resource}",
       "auditLogsSentenceReview": "Vérification : {resource}",
@@ -922,6 +931,7 @@
         "case_law_matter_link": "lien entre jurisprudence et dossier",
         "case_law_reader_answer": "réponse du lecteur de jurisprudence",
         "case_law_research_column": "colonne de recherche jurisprudentielle",
+        "chat_agent_permission": "autorisation de l’IA",
         "chat_browser_site_grant": "autorisation de site web dans la discussion",
         "chat_browser_site_note": "note de discussion sur un site web",
         "chat_file": "fichier de discussion",
@@ -1207,7 +1217,7 @@
       "leaveSummary": "Vous perdrez l’accès aux données du cabinet et vos tâches en cours ne seront plus attribuées.",
       "legalPractice": "Pratique juridique",
       "localRuns": {
-        "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
+        "description": "Ce que la conversation peut faire au maximum sans demander : l’IA qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
         "title": "Ce que la conversation peut faire sans demander",
         "updated": "Autorisations de la conversation mises à jour"
       },
@@ -1268,6 +1278,8 @@
           "providerDeleted": "Fournisseur d'identité supprimé",
           "providerDomains": "Domaines",
           "providerRemoval": "Les membres ne pourront plus se connecter via {provider}.",
+          "providerRemovalAccess": "Les personnes qui se sont connectées via {provider} perdent immédiatement l’accès à cette organisation. Cela vaut aussi pour vous si vous avez utilisé ce mode de connexion.",
+          "providerRemovalCode": "Elles peuvent se reconnecter avec un code reçu par e-mail.",
           "provisioningDescription": "Ce qui se passe lorsqu'une personne qui n'est pas encore membre se connecte pour la première fois via SSO.",
           "provisioningTitle": "Nouvelles personnes de votre domaine",
           "provisioningUpdated": "Paramètres des nouvelles personnes mis à jour",
