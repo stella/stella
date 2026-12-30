@@ -10,13 +10,26 @@ import {
 const typed = (value: string) => localeInputText({ value, tagName: "INPUT" });
 
 const lines = [
-  { id: "line-a", netAmount: 12_000, releasedAt: null, creditedById: null },
-  { id: "line-b", netAmount: 4500, releasedAt: null, creditedById: null },
+  {
+    id: "line-a",
+    netAmount: 12_000,
+    releasedAt: null,
+    creditedById: null,
+    unreservedLineNet: null,
+  },
+  {
+    id: "line-b",
+    netAmount: 4500,
+    releasedAt: null,
+    creditedById: null,
+    unreservedLineNet: null,
+  },
   {
     id: "line-c",
     netAmount: 3000,
     releasedAt: null,
     creditedById: "credit-1",
+    unreservedLineNet: 0,
   },
 ];
 const credit = (choices: [string, LineCreditChoice][]) =>
@@ -72,6 +85,35 @@ describe("credit note line choices", () => {
       lineId: "line-b",
       problem: "invalid_format",
     });
+  });
+
+  test("a reserved line allows only the remaining amount, never a full release", () => {
+    const line = {
+      id: "partial",
+      netAmount: 1200,
+      unreservedLineNet: 370,
+      creditedById: null,
+      releasedAt: null,
+    };
+    const prepare = (choice: LineCreditChoice, remaining = 370) =>
+      creditLinesOf({
+        lines: [{ ...line, unreservedLineNet: remaining }],
+        choices: new Map([[line.id, choice]]),
+        currency: "CZK",
+        locale: "cs",
+      });
+    expect(prepare({ type: "full" })).toEqual({ type: "empty" });
+    expect(prepare({ type: "amount", input: typed("3,71") })).toEqual({
+      type: "invalid",
+      lineId: line.id,
+      problem: "more_than_line",
+    });
+    const exact = { type: "amount", input: typed("3,70") } as const;
+    expect(prepare(exact)).toEqual({
+      type: "ok",
+      creditLines: [{ type: "amount", lineId: line.id, netAmountMinor: 370 }],
+    });
+    expect(prepare(exact, 0)).toEqual({ type: "empty" });
   });
 
   test("nothing chosen is empty", () => {

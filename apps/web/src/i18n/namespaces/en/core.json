@@ -1095,21 +1095,22 @@
     "ended": "Your session has ended",
     "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
-    "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "expiredDescription": "You have been signed out. Your text stays here.",
     "noOrganization": {
       "description": "Your text is still here. If you need it, copy it before you continue.",
       "title": "You can no longer save on this page"
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",
+      "notSent": "Not sent. Your text is still here.",
       "signInToSave": "Your text belongs to {organization}. Sign in to open {organization}, then return to this tab and save again.",
       "signInToSaveUnnamed": "Your text belongs to another organization. Sign in to open it, then return to this tab and save again.",
-      "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
+      "stillShown": "Switch back to {organization} to send or save.",
       "switchBack": "Switch back",
       "switchBackFailed": "Could not switch back",
       "title": "Another organization is now open in this browser",
       "unsaved": "Your change was not saved. What you typed stays on this page.",
-      "unsavedUntilSwitchBack": "Your change was not saved. What you typed stays on this page. To save it, switch back to {organization} and save again."
+      "unsavedUntilSwitchBack": "Not saved. Switch back to {organization} and try again."
     },
     "rateLimitExceeded": "Too many attempts. Please try again later.",
     "reauthenticationRequired": "Sign in again to continue with this action.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "You signed in through {organization}, so only {organization} is open.",
       "openAnother": "To open another organization, sign in {method} or through that organization.",
       "openCreated": "To open {organization}, sign in {method}.",
+      "pageNotice": "Your firm asks you to sign in with your work account.",
       "passwordMethod": "with your password",
       "providerMethod": "with {provider}",
       "signInRequiredDescription": "Sign in through this organization, then return to this tab and try again.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "To open another organization, sign in through that organization."
     },
     "twoFactor": {
+      "pageNotice": "Your firm asks for a second step when you sign in.",
       "setUp": "Set up two-factor authentication",
       "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
-      "setupRequiredTitle": "Two-factor authentication required"
+      "setupRequiredTitle": "Two-factor authentication required",
+      "startSetup": "Set it up"
     },
     "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work."
   },

@@ -1,7 +1,23 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
 
+import { useLayoutSyncEffect } from "../effects/effects";
+import { subscribeDialogOpen, topDialogViewport } from "../lib/dialog-stack";
 import { DialogDraftContext } from "./dialog-draft-context";
+
+const noDialog = () => null;
+
+/** A portal inside the active focus trap. Forms may own the footer themselves,
+ * and a step can add or replace one without closing the dialog. */
+export const useDialogNoticeTarget = () => {
+  const viewport = useSyncExternalStore(
+    subscribeDialogOpen,
+    topDialogViewport,
+    noDialog,
+  );
+  useLayoutSyncEffect(() => viewport?.mount(), [viewport]);
+  return viewport?.host ?? null;
+};
 
 export type DialogLabels = {
   close: string;

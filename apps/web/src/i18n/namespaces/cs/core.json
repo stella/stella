@@ -1095,21 +1095,22 @@
     "ended": "Vaše přihlášení skončilo",
     "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
-    "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
+    "expiredDescription": "Přihlášení vypršelo. Váš text tu zůstává.",
     "noOrganization": {
       "description": "Váš text tu zůstal. Pokud ho potřebujete, zkopírujte si ho, než budete pokračovat.",
       "title": "Na této stránce už nejde nic uložit"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovat v organizaci {organization}",
+      "continueIn": "Pokračovat v kanceláři {organization}",
+      "notSent": "Zpráva se neodeslala. Text tu zůstal.",
       "signInToSave": "Váš text patří organizaci {organization}. Přihlaste se, otevřete organizaci {organization} a pak se vraťte na tuto kartu a text znovu uložte.",
       "signInToSaveUnnamed": "Váš text patří jiné organizaci. Přihlaste se, otevřete ji a pak se vraťte na tuto kartu a text znovu uložte.",
-      "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
+      "stillShown": "Pro odeslání nebo uložení přepněte zpět na {organization}.",
       "switchBack": "Přepnout zpět",
       "switchBackFailed": "Přepnutí zpět se nepodařilo",
       "title": "V tomto prohlížeči je teď otevřená jiná organizace",
       "unsaved": "Změna se neuložila. Co jste napsali, zůstává na této stránce.",
-      "unsavedUntilSwitchBack": "Změna se neuložila. Co jste napsali, zůstává na této stránce. Pokud to chcete uložit, přepněte zpět na organizaci {organization} a uložte to znovu."
+      "unsavedUntilSwitchBack": "Změna se neuložila. Přepněte zpět na {organization} a zkuste to znovu."
     },
     "rateLimitExceeded": "Příliš mnoho pokusů. Zkuste to prosím později.",
     "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Přihlášení proběhlo přes organizaci {organization}, proto máte přístup jen k ní.",
       "openAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se {method} nebo přes danou organizaci.",
       "openCreated": "Pokud chcete otevřít organizaci {organization}, přihlaste se {method}.",
+      "pageNotice": "Vaše kancelář vyžaduje přihlášení pracovním účtem.",
       "passwordMethod": "heslem",
       "providerMethod": "přes účet {provider}",
       "signInRequiredDescription": "Přihlaste se přes tuto organizaci. Pak se vraťte na tuto kartu a zkuste to znovu.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },
     "twoFactor": {
+      "pageNotice": "Vaše kancelář vyžaduje při přihlášení ještě jeden krok.",
       "setUp": "Nastavit dvoufaktorové ověřování",
       "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
-      "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování"
+      "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování",
+      "startSetup": "Nastavit"
     },
     "unfinishedWork": "Ukládání nebo nahrávání na této stránce se nedokončilo. Když teď odejdete, můžete přijít o neuloženou práci."
   },

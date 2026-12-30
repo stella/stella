@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -159,9 +160,9 @@ test(
       // Their session ended with it, so what they save now is refused.
       browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
       await nameField.press("Enter");
-      await expect(theirs.getByText("Session expired").first()).toBeVisible(
-        ready,
-      );
+      await expect(
+        theirs.getByText(messages.session.expiredDescription).first(),
+      ).toBeVisible(ready);
       expect((await readTask()).name).toBe(RENAMED);
       const refused = await apiAnswer(member.api, {
         method: "GET",

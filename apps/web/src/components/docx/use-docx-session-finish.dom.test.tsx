@@ -23,6 +23,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { pageNotices } = await import("@/lib/account/page-notices");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { APIError } = await import("@/lib/errors/api");
@@ -167,9 +168,8 @@ test("a release the expired session refused asks to sign in and reports nothing"
 
   expect(finished).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
-  expect(addToast.mock.calls.map(([toast]) => toast.id)).toEqual([
-    "session-expired",
-  ]);
+  expect(addToast).not.toHaveBeenCalled();
+  expect(pageNotices.getState().expired).not.toBeNull();
   expect(captureError).not.toHaveBeenCalled();
   addToast.mockRestore();
 });

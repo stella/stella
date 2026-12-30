@@ -1357,6 +1357,7 @@ const BILLED_LINE = {
   releasedAt: null,
   creditedLineId: null,
   creditedById: null,
+  unreservedLineNet: null,
   workspace: {
     id: toSafeId<"workspace">(WORKSPACE_ID),
     name: "Lease",

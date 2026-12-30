@@ -1095,21 +1095,22 @@
     "ended": "Votre session est terminée",
     "endedDescription": "Après la connexion, vous reviendrez à cette page.",
     "expired": "Votre session a expiré",
-    "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
+    "expiredDescription": "Vous avez été déconnecté. Votre texte reste ici.",
     "noOrganization": {
       "description": "Votre texte est toujours là. Si vous en avez besoin, copiez-le avant de continuer.",
       "title": "Vous ne pouvez plus enregistrer sur cette page"
     },
     "otherOrganization": {
       "continueIn": "Continuer dans {organization}",
+      "notSent": "Message non envoyé. Votre texte est toujours là.",
       "signInToSave": "Votre texte appartient à {organization}. Connectez-vous pour ouvrir {organization}, puis revenez dans cet onglet et enregistrez à nouveau.",
       "signInToSaveUnnamed": "Votre texte appartient à une autre organisation. Connectez-vous pour l’ouvrir, puis revenez dans cet onglet et enregistrez à nouveau.",
-      "stillShown": "Cette page affiche toujours l’organisation {organization}. Votre saisie reste ici. Pour continuer à y travailler, revenez à cette organisation.",
-      "switchBack": "Revenir à l’organisation",
+      "stillShown": "Revenez à {organization} pour envoyer ou enregistrer.",
+      "switchBack": "Revenir",
       "switchBackFailed": "Impossible de revenir à l’organisation",
       "title": "Une autre organisation est maintenant ouverte dans ce navigateur",
       "unsaved": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page.",
-      "unsavedUntilSwitchBack": "Votre modification n’a pas été enregistrée. Votre saisie reste sur cette page. Pour l’enregistrer, revenez à l’organisation {organization}, puis enregistrez de nouveau."
+      "unsavedUntilSwitchBack": "Enregistrement impossible. Revenez à {organization} et réessayez."
     },
     "rateLimitExceeded": "Trop de tentatives. Veuillez réessayer plus tard.",
     "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Vous vous êtes connecté via {organization}. Seule cette organisation est accessible.",
       "openAnother": "Pour ouvrir une autre organisation, connectez-vous {method} ou via cette organisation.",
       "openCreated": "Pour ouvrir {organization}, connectez-vous {method}.",
+      "pageNotice": "Votre cabinet vous demande de vous connecter avec votre compte professionnel.",
       "passwordMethod": "avec votre mot de passe",
       "providerMethod": "avec {provider}",
       "signInRequiredDescription": "Connectez-vous via cette organisation, puis revenez dans cet onglet et réessayez.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Pour ouvrir une autre organisation, connectez-vous via celle-ci."
     },
     "twoFactor": {
+      "pageNotice": "Votre cabinet demande une deuxième étape de connexion.",
       "setUp": "Configurer l'authentification à deux facteurs",
       "setupRequiredDescription": "Cette organisation exige l'authentification à deux facteurs. Configurez une application d'authentification pour continuer. Vos autres organisations ne sont pas concernées.",
-      "setupRequiredTitle": "Authentification à deux facteurs requise"
+      "setupRequiredTitle": "Authentification à deux facteurs requise",
+      "startSetup": "Configurer"
     },
     "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré."
   },

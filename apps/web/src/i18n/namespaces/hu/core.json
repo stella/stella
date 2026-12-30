@@ -1095,21 +1095,22 @@
     "ended": "A munkamenete véget ért",
     "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
-    "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
+    "expiredDescription": "Kijelentkeztettük. A szövege itt marad.",
     "noOrganization": {
       "description": "A szövege továbbra is itt van. Ha szüksége van rá, másolja ki, mielőtt folytatja.",
       "title": "Ezen az oldalon már nem tud menteni"
     },
     "otherOrganization": {
       "continueIn": "Folytatás itt: {organization}",
+      "notSent": "Az üzenet nem ment el. A szövege megmaradt.",
       "signInToSave": "A szöveg a(z) {organization} szervezethez tartozik. Jelentkezzen be, nyissa meg a(z) {organization} szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
       "signInToSaveUnnamed": "A szöveg egy másik szervezethez tartozik. Jelentkezzen be, nyissa meg a szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
-      "stillShown": "Ez az oldal továbbra is a(z) {organization} szervezethez tartozik. A beírt tartalom itt marad. Ha ebben szeretne tovább dolgozni, váltson vissza.",
+      "stillShown": "Küldéshez vagy mentéshez váltson vissza erre: {organization}.",
       "switchBack": "Visszaváltás",
       "switchBackFailed": "Nem sikerült visszaváltani",
       "title": "Ebben a böngészőben most egy másik szervezet van megnyitva",
       "unsaved": "A módosítást nem mentettük. A beírt tartalom ezen az oldalon marad.",
-      "unsavedUntilSwitchBack": "A módosítást nem mentettük. A beírt tartalom ezen az oldalon marad. A mentéshez váltson vissza a(z) {organization} szervezetre, majd mentsen újra."
+      "unsavedUntilSwitchBack": "A mentés nem sikerült. Váltson vissza ide: {organization}, és próbálja újra."
     },
     "rateLimitExceeded": "Túl sok próbálkozás. Kérjük, próbálja újra később.",
     "reauthenticationRequired": "A művelet folytatásához jelentkezzen be újra.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "A bejelentkezés a(z) {organization} szervezeten keresztül történt, ezért csak ez a szervezet érhető el.",
       "openAnother": "Másik szervezet megnyitásához jelentkezzen be {method} vagy az adott szervezeten keresztül.",
       "openCreated": "A(z) {organization} megnyitásához jelentkezzen be {method}.",
+      "pageNotice": "Az irodája munkahelyi fiókkal kéri a bejelentkezést.",
       "passwordMethod": "a jelszavával",
       "providerMethod": "a(z) {provider}-fiókjával",
       "signInRequiredDescription": "Jelentkezzen be ezen a szervezeten keresztül, majd térjen vissza erre a lapra, és próbálja újra.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Másik szervezet megnyitásához jelentkezzen be az adott szervezeten keresztül."
     },
     "twoFactor": {
+      "pageNotice": "Az irodája kétlépcsős bejelentkezést kér.",
       "setUp": "Kétlépcsős hitelesítés beállítása",
       "setupRequiredDescription": "Ez a szervezet kétlépcsős hitelesítést ír elő. A folytatáshoz állítson be egy hitelesítő alkalmazást. A többi szervezetét ez nem érinti.",
-      "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges"
+      "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges",
+      "startSetup": "Beállítás"
     },
     "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája."
   },

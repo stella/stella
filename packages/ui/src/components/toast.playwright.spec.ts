@@ -4,36 +4,6 @@ import type { ToastPosition } from "./toast";
 
 const fixturePath = "/src/components/fixtures/toast.fixture.html";
 
-test("a long primary action below the text wraps within the notice", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(fixturePath);
-  await page.getByRole("button", { name: "Long action" }).click();
-  const action = page.getByRole("button", {
-    name: /Continue in North Harbour/u,
-  });
-  await expect(action).toBeVisible();
-  const lines = await action.evaluate((button) => {
-    const text = document.createRange();
-    text.selectNodeContents(button);
-    const bounds = button.getBoundingClientRect();
-    const notice = button.closest("[data-position]")?.getBoundingClientRect();
-    return [...text.getClientRects()].map(
-      (line) =>
-        notice !== undefined &&
-        line.left >= notice.left &&
-        line.right <= notice.right &&
-        line.left >= bounds.left &&
-        line.right <= bounds.right &&
-        line.top >= bounds.top &&
-        line.bottom <= bounds.bottom,
-    );
-  });
-  expect(lines).not.toContain(false);
-  expect(lines.length).toBeGreaterThan(1);
-});
-
 const reason = `Anthropic: The complete provider rejection must remain available. ${"UnbrokenProviderDiagnostic".repeat(
   20,
 )}`;

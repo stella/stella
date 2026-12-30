@@ -246,7 +246,7 @@ type ReadBlobsResult =
   | { type: "failed"; detail: string };
 
 /** Reads the batch as `runGit` runs it: whether Git may fetch is the caller's. */
-const readBlobBatch = (
+export const readBlobBatch = (
   blobs: readonly Pick<CommitBlob, "file" | "object">[],
   runGit: RunGit,
 ): ReadBlobsResult => {

@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
+import { eInvoiceSchema } from "./e-invoice";
 import {
   eInvoiceIdentifierScheme,
   eInvoiceQuantityCount,
   eInvoiceUnit,
   isVatAddressScheme,
+  statedInvoiceTotals,
 } from "./e-invoice-codes";
 
 describe("eInvoiceUnit", () => {
@@ -84,5 +87,40 @@ describe("identifier schemes", () => {
     for (const scheme of ["0088", "0208", "9918", "9921", "9954", null]) {
       expect(isVatAddressScheme(scheme)).toBeFalse();
     }
+  });
+});
+
+describe("statedInvoiceTotals", () => {
+  test("every declared total appears once under its own label, independent of input order", () => {
+    const schema = eInvoiceSchema.entries.totals;
+    const keys = [...v.keyof(schema).options];
+    const input = Object.fromEntries(
+      keys.toReversed().map((key) => [key, "0.00"]),
+    );
+    v.assert(schema, input);
+    const rows = statedInvoiceTotals(input);
+    expect(rows.map(({ key }) => key)).toEqual(keys);
+    expect(new Set(rows.map(({ label }) => label)).size).toBe(keys.length);
+    expect(new Set(rows.map(({ summary }) => summary)).size).toBe(keys.length);
+    expect(rows.every(({ value }) => value === "0.00")).toBe(true);
+  });
+
+  test("omits absent, ambiguous and unknown fields and preserves exact signed values", () => {
+    const totals = {
+      grossAmount: "-90071992547409.90",
+      taxAmount: null,
+      netAmount: null,
+      alreadyClaimedGross: null,
+      grossDifference: "0",
+      prepaidAmount: null,
+      payableAmount: null,
+      unknown: "42",
+    };
+    expect(
+      statedInvoiceTotals(totals).map(({ key, value }) => [key, value]),
+    ).toEqual([
+      ["grossAmount", "-90071992547409.90"],
+      ["grossDifference", "0"],
+    ]);
   });
 });

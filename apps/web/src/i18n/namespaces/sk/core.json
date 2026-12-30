@@ -1095,21 +1095,22 @@
     "ended": "Vaše prihlásenie sa skončilo",
     "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
-    "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "expiredDescription": "Prihlásenie vypršalo. Váš text tu zostáva.",
     "noOrganization": {
       "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
       "title": "Na tejto stránke už nemôžete nič uložiť"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovať v organizácii {organization}",
+      "continueIn": "Pokračovať v kancelárii {organization}",
+      "notSent": "Správa sa neodoslala. Text tu zostal.",
       "signInToSave": "Váš text patrí organizácii {organization}. Prihláste sa, otvorte organizáciu {organization}, vráťte sa na túto kartu a text znova uložte.",
       "signInToSaveUnnamed": "Váš text patrí inej organizácii. Prihláste sa, otvorte ju, vráťte sa na túto kartu a text znova uložte.",
-      "stillShown": "Táto stránka stále patrí organizácii {organization}. Čo ste napísali, tu zostáva. Ak v nej chcete pokračovať, prepnite späť.",
+      "stillShown": "Ak chcete odosielať alebo ukladať, prepnite späť na {organization}.",
       "switchBack": "Prepnúť späť",
       "switchBackFailed": "Prepnutie späť sa nepodarilo",
       "title": "V tomto prehliadači je teraz otvorená iná organizácia",
       "unsaved": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke.",
-      "unsavedUntilSwitchBack": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke. Ak to chcete uložiť, prepnite späť na organizáciu {organization} a uložte to znova."
+      "unsavedUntilSwitchBack": "Zmena sa neuložila. Prepnite späť na {organization} a skúste to znova."
     },
     "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Prihlásenie prebehlo cez organizáciu {organization}, preto máte prístup iba k nej.",
       "openAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa {method} alebo cez danú organizáciu.",
       "openCreated": "Ak chcete otvoriť organizáciu {organization}, prihláste sa {method}.",
+      "pageNotice": "Vaša kancelária vyžaduje prihlásenie pracovným účtom.",
       "passwordMethod": "heslom",
       "providerMethod": "cez účet {provider}",
       "signInRequiredDescription": "Prihláste sa cez túto organizáciu, vráťte sa na túto kartu a skúste to znova.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa cez ňu."
     },
     "twoFactor": {
+      "pageNotice": "Vaša kancelária vyžaduje pri prihlásení ešte jeden krok.",
       "setUp": "Nastaviť dvojfaktorové overovanie",
       "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
-      "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie"
+      "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie",
+      "startSetup": "Nastaviť"
     },
     "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu."
   },

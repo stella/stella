@@ -347,13 +347,17 @@ describe("a second model does not follow a call that started", () => {
   });
 });
 
-/** Sends what the page does next; the first model answers nothing. */
+/** Sends what the page does next: the first model answers nothing, and the
+ *  second one, if it is asked, with a word. */
 const modelCallsOf = async (
   { harness, threadId }: Chat,
   act: () => Promise<void>,
 ): Promise<number> => {
   const callsBefore = harness.promptsOf(threadId).length;
-  harness.script(threadId, [EMPTY]);
+  harness.script(threadId, [
+    EMPTY,
+    { finishReason: "stop", text: "Hello.", type: "text" },
+  ]);
   await act();
   return harness.promptsOf(threadId).length - callsBefore;
 };

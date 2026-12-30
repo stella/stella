@@ -15,6 +15,7 @@ import {
 import { AuthClientError } from "@/lib/errors/auth";
 import {
   hidePageHeldNotice,
+  refusePageSwitchBack,
   reshowPageHeldNotice,
   showPageHeldNotice,
 } from "@/lib/errors/page-held";
@@ -49,7 +50,6 @@ const switchFailureOf = (error: unknown): SwitchFailure => {
 };
 
 type OfferWaysOnOptions = {
-  canSwitchBack: boolean;
   originalName: string | null;
   goOn: () => void;
 };
@@ -58,7 +58,7 @@ type OfferWaysOnOptions = {
 const offerWaysOn = (
   queryClient: QueryClient,
   held: HeldBesideOther,
-  { canSwitchBack, goOn, originalName }: OfferWaysOnOptions,
+  { goOn, originalName }: OfferWaysOnOptions,
 ) => {
   const { member, otherOrganizationId, reason } = held;
   const { userId, organizationId } = member;
@@ -85,6 +85,10 @@ const offerWaysOn = (
     });
     const failure = switched.andThen((reopened) => reopened);
     if (Result.isOk(failure)) {
+      // Another tab can switch again before the session refresh finishes.
+      if (isPageHeld()) {
+        reshowPageHeldNotice();
+      }
       return;
     }
     // Whoever went on to another page meanwhile has nothing to go back for.
@@ -109,11 +113,7 @@ const offerWaysOn = (
           hidePageHeldNotice();
           break;
         case "refused":
-          offerWaysOn(queryClient, held, {
-            canSwitchBack: false,
-            goOn,
-            originalName,
-          });
+          refusePageSwitchBack();
           break;
         case "unanswered":
           reshowPageHeldNotice();
@@ -133,9 +133,7 @@ const offerWaysOn = (
   showPageHeldNotice({
     reason,
     organizationName,
-    switchBack: canSwitchBack
-      ? () => detached(switchBack(), "page-held.switch-back")
-      : null,
+    switchBack: () => detached(switchBack(), "page-held.switch-back"),
     continueInOther:
       otherName === null
         ? null
@@ -162,7 +160,7 @@ export const offerPageHeldWaysOn = async ({
   goOn,
   isStillShown,
 }: OfferPageHeldWaysOnOptions) => {
-  offerWaysOn(queryClient, held, { canSwitchBack: true, goOn, originalName });
+  offerWaysOn(queryClient, held, { goOn, originalName });
   const options = organizationListOptions(held.member.userId);
   const isNamed = [held.member.organizationId, held.otherOrganizationId].every(
     (searched) =>
@@ -177,6 +175,6 @@ export const offerPageHeldWaysOn = async ({
   // The other organization can be newer than the list this page read.
   await queryClient.query({ ...options, staleTime: 0 });
   if (isStillShown()) {
-    offerWaysOn(queryClient, held, { canSwitchBack: true, goOn, originalName });
+    offerWaysOn(queryClient, held, { goOn, originalName });
   }
 };

@@ -4,8 +4,6 @@
 
 import { useLayoutSyncEffect } from "../effects/effects";
 import { useScreenHeight } from "../hooks/use-screen-height";
-import { setDialogOpen } from "./dialog-stack";
-import { requireDialogName } from "./require-dialog-name";
 import {
   fadeScrollBlock,
   inTransition,
@@ -135,27 +133,4 @@ export const dialogNotices = {
   Room: DialogNoticeRoom,
   className: NOTICE_STACK_CLASS_NAME,
   ref: noticeStackRef,
-};
-
-/**
- * The ref of every dialog's viewport: checks the dialog's name and tells the
- * notices that a dialog is open. A closing dialog stays mounted for its exit,
- * so the open state is read from the attribute rather than from the mount.
- */
-export const dialogViewportRef = (viewport: HTMLElement | null) => {
-  requireDialogName(viewport);
-  if (viewport === null) {
-    return undefined;
-  }
-  const target = { notices: dialogNotices };
-  const read = () => {
-    setDialogOpen(target, "open" in viewport.dataset);
-  };
-  read();
-  const observer = new MutationObserver(read);
-  observer.observe(viewport, { attributeFilter: ["data-open"] });
-  return () => {
-    observer.disconnect();
-    setDialogOpen(target, false);
-  };
 };

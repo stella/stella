@@ -266,7 +266,8 @@
         "exceedsOriginalLastLine": "Ostatnia korygowana pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
         "exceedsOriginalNothingLeft": "Faktury korygujące wyczerpują już kwotę pierwotnej faktury, więc nic więcej nie można skorygować.",
         "full": "W całości",
-        "none": "Bez korekty"
+        "none": "Bez korekty",
+        "unreservedNet": "Kwota netto pozostała w tej pozycji po korektach, w tym wersjach roboczych: {amount}"
       },
       "creditExcess": "Nadpłata {amount}",
       "creditFor": "Faktura korygująca do {invoiceNumber}",

@@ -1,18 +1,16 @@
 import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
-import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { isChoosingOrganization } from "@/lib/account/page-document";
+import { pageNotices } from "@/lib/account/page-notices";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { getOauthHashFragment } from "@/lib/oauth-provider";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
-const SESSION_EXPIRED_TOAST_ID = "session-expired";
-
 export const closeSessionExpiredNotice = (): void => {
-  stellaToast.close(SESSION_EXPIRED_TOAST_ID);
+  pageNotices.setState({ expired: null });
 };
 
 // Whether this page has read a member's session. A read that finds nobody
@@ -22,6 +20,9 @@ let isSessionExpected = false;
 
 export const expectSession = (expected: boolean): void => {
   isSessionExpected = expected;
+  if (!expected) {
+    pageNotices.setState({ expired: null, sso: null, twoFactor: null });
+  }
 };
 
 const isSessionRejection = (error: unknown): boolean =>
@@ -72,24 +73,26 @@ export const notifySessionExpired = (error: unknown): boolean => {
     return true;
   }
   const t = getCoreTranslator();
-  stellaToast.add({
-    id: SESSION_EXPIRED_TOAST_ID,
-    title: needsAnotherSignIn
-      ? t("session.sso.different")
-      : t("session.expired"),
-    description: t("session.expiredDescription"),
-    type: "warning",
-    timeout: 0,
-    action: {
-      label: t("session.signIn"),
-      onClick: needsAnotherSignIn
-        ? () =>
-            openAnotherSignIn(
-              window.location.pathname +
-                window.location.search +
-                window.location.hash,
-            )
-        : openSignIn,
+  pageNotices.setState({
+    expired: {
+      compact: !needsAnotherSignIn,
+      title: needsAnotherSignIn
+        ? t("session.sso.different")
+        : t("session.expired"),
+      description: needsAnotherSignIn
+        ? undefined
+        : t("session.expiredDescription"),
+      action: {
+        label: t("session.signIn"),
+        onClick: needsAnotherSignIn
+          ? () =>
+              openAnotherSignIn(
+                window.location.pathname +
+                  window.location.search +
+                  window.location.hash,
+              )
+          : openSignIn,
+      },
     },
   });
   return true;

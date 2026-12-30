@@ -11,10 +11,12 @@ import type {
   EInvoicePreview,
 } from "@stll/api-contract/e-invoice";
 import {
+  type E_INVOICE_TOTAL_FIELDS,
   eInvoiceIdentifierScheme,
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 import { BidiText } from "@stll/ui/bidi-text";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
@@ -444,36 +446,24 @@ const TOTAL_LABELS = {
   grossDifference: "eInvoice.grossDifference",
   prepaidAmount: "eInvoice.prepaidAmount",
   payableAmount: "eInvoice.payableAmount",
-} as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
-
-const TOTAL_ORDER = [
-  "lineNetTotal",
-  "allowanceTotal",
-  "chargeTotal",
-  "netAmount",
-  "taxAmount",
-  "grossAmount",
-  "alreadyClaimedGross",
-  "grossDifference",
-  "prepaidAmount",
-  "payableAmount",
-] as const satisfies readonly (keyof EInvoice["totals"])[];
+} as const satisfies {
+  [
+    Field in (typeof E_INVOICE_TOTAL_FIELDS)[number] as Field[0]
+  ]: `eInvoice.${Field[1]}`;
+};
 
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
   const t = useTranslations();
-  const stated = TOTAL_ORDER.flatMap((total) => {
-    const amount = invoice.totals[total] ?? null;
-    return amount === null ? [] : [{ amount, total }];
-  });
+  const stated = statedInvoiceTotals(invoice.totals);
   if (stated.length === 0) {
     return null;
   }
   return (
     <Section title={t("eInvoice.totals")}>
       <DetailsGrid variant="list">
-        {stated.map(({ amount, total }) => (
-          <DetailsItem key={total} label={t(TOTAL_LABELS[total])}>
-            <Amount amount={amount} currency={invoice.currency} />
+        {stated.map(({ key, value }) => (
+          <DetailsItem key={key} label={t(TOTAL_LABELS[key])}>
+            <Amount amount={value} currency={invoice.currency} />
           </DetailsItem>
         ))}
       </DetailsGrid>
