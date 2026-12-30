@@ -18,6 +18,7 @@ import {
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
@@ -85,9 +86,9 @@ export const PermissionList = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={async () => {
-              await view.retry();
-            }}
+            onClick={() =>
+              detached(view.retry(), "chat-agent-permissions.retry")
+            }
           >
             {t("common.tryAgain")}
           </Button>
