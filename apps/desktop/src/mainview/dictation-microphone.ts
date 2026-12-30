@@ -17,7 +17,8 @@ export type MicrophonesSnapshot = {
   devices: InputDevice[];
 };
 
-type MicrophoneTestStatus = "hearing" | "listening" | "silent" | "zeros";
+type MicrophoneTestStatus =
+  "hearing" | "lidClosed" | "listening" | "silent" | "zeros";
 
 export type MicrophoneLevel = {
   testId?: string | null;
@@ -62,6 +63,7 @@ export const isMicrophonesSnapshot = (
 
 const STATUSES: readonly unknown[] = [
   "hearing",
+  "lidClosed",
   "listening",
   "silent",
   "zeros",
@@ -92,6 +94,8 @@ export const testMessage = (level: MicrophoneLevel | null) => {
   switch (level.status) {
     case "hearing":
       return "hearing";
+    case "lidClosed":
+      return "lidClosed";
     case "silent":
     case "zeros":
       return "noSound";

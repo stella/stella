@@ -7,6 +7,7 @@ const DICTATION_FAILURES = [
   "cloudTranscription",
   "focusChanged",
   "focusUnconfirmed",
+  "lidClosed",
   "microphone",
   "modelMissing",
   "nothingHeard",

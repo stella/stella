@@ -74,6 +74,8 @@ pub enum NoticeKind {
   NothingHeard,
   /// The chosen microphone was not connected; the system default records.
   MicrophoneMissing,
+  /// The Mac's lid is closed, cutting off its built-in microphone.
+  LidClosed,
   /// The chosen stella AI model is no longer offered and none of its
   /// provider, region and retention is: this computer transcribed instead.
   ModelWithdrawn,
@@ -91,6 +93,7 @@ impl NoticeKind {
     match failure {
       Failure::Microphone => Some(Self::Microphone),
       Failure::NothingHeard => Some(Self::NothingHeard),
+      Failure::LidClosed => Some(Self::LidClosed),
       Failure::Accessibility
       | Failure::ModelMissing
       | Failure::Transcription
@@ -112,6 +115,7 @@ impl NoticeKind {
       Self::ModelWithdrawn => 3,
       Self::LengthLimit => 4,
       Self::InstructionNotApplied => 5,
+      Self::LidClosed => 6,
     }
   }
 }
@@ -120,7 +124,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 6],
+  last_shown: [Option<Duration>; 7],
 }
 
 impl NoticeGate {
@@ -219,10 +223,14 @@ pub const fn fix_for(
       Some(NoticeFix::Request)
     }
     (NoticeKind::Microphone, _) if has_settings_page => Some(NoticeFix::OpenSettings),
+    (NoticeKind::Microphone, _) => None,
     (NoticeKind::NothingHeard, _) if has_settings_page => Some(NoticeFix::OpenSound),
-    (NoticeKind::MicrophoneMissing, _) => Some(NoticeFix::ChooseMicrophone),
+    (NoticeKind::NothingHeard, _) => None,
+    (NoticeKind::MicrophoneMissing | NoticeKind::LidClosed, _) => {
+      Some(NoticeFix::ChooseMicrophone)
+    }
     (NoticeKind::ModelWithdrawn, _) => Some(NoticeFix::ChooseModel),
-    _ => None,
+    (NoticeKind::LengthLimit | NoticeKind::InstructionNotApplied, _) => None,
   }
 }
 
@@ -260,6 +268,10 @@ pub const fn notice_text(
     (NoticeKind::MicrophoneMissing, _) => (
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",
+    ),
+    (NoticeKind::LidClosed, _) => (
+      "dictation.notice.lidClosedTitle",
+      "dictation.notice.lidClosedBody",
     ),
     (NoticeKind::ModelWithdrawn, _) => {
       ("dictation.notice.modelTitle", "dictation.notice.modelBody")
@@ -322,7 +334,8 @@ pub fn listen_for_clicks(app: &AppHandle) {
         Some(
           NoticeKind::Microphone
           | NoticeKind::NothingHeard
-          | NoticeKind::MicrophoneMissing,
+          | NoticeKind::MicrophoneMissing
+          | NoticeKind::LidClosed,
         )
         | None => choose_microphone(&handle),
       }
@@ -546,7 +559,7 @@ pub async fn dictation_notice_respond(
   tauri::async_runtime::spawn_blocking(move || match kind {
     NoticeKind::Microphone => permissions::request(&fix_app, Permission::Microphone),
     NoticeKind::NothingHeard => open_sound_input_settings(),
-    NoticeKind::MicrophoneMissing => {
+    NoticeKind::MicrophoneMissing | NoticeKind::LidClosed => {
       choose_microphone(&fix_app);
       Ok(())
     }
@@ -745,6 +758,54 @@ mod tests {
   }
 
   #[test]
+  fn a_closed_lid_is_told_once_and_leads_to_the_microphone_choice() {
+    let mut gate = NoticeGate::default();
+    assert_eq!(
+      gate.admit(Failure::LidClosed, at(100)),
+      Some(NoticeKind::LidClosed)
+    );
+    assert_eq!(gate.admit(Failure::LidClosed, at(110)), None);
+    assert!(gate.admit(Failure::Microphone, at(110)).is_some());
+    for status in [
+      PermissionStatus::NotDetermined,
+      PermissionStatus::Denied,
+      PermissionStatus::Granted,
+      PermissionStatus::NotApplicable,
+    ] {
+      assert_eq!(
+        fix_for(NoticeKind::LidClosed, status, false),
+        Some(NoticeFix::ChooseMicrophone)
+      );
+      assert_eq!(
+        fix_for(NoticeKind::LidClosed, status, true),
+        Some(NoticeFix::ChooseMicrophone)
+      );
+    }
+    assert_eq!(
+      notice_text(NoticeKind::LidClosed, PermissionStatus::Granted, true),
+      (
+        "dictation.notice.lidClosedTitle",
+        "dictation.notice.lidClosedBody"
+      )
+    );
+    assert_eq!(
+      serde_json::to_value(NoticeSnapshot {
+        kind: NoticeKind::LidClosed,
+        fix: Some(NoticeFix::ChooseMicrophone),
+        input_device: None,
+        missing: None,
+      })
+      .unwrap(),
+      serde_json::json!({
+        "kind": "lidClosed",
+        "fix": "chooseMicrophone",
+        "inputDevice": null,
+        "missing": null,
+      })
+    );
+  }
+
+  #[test]
   fn every_notice_text_is_in_every_locale() {
     for key in [
       "dictation.notice.title",
@@ -756,6 +817,8 @@ mod tests {
       "dictation.notice.inputDevice",
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",
+      "dictation.notice.lidClosedTitle",
+      "dictation.notice.lidClosedBody",
       "dictation.notice.chooseMicrophone",
       "dictation.notice.limitTitle",
       "dictation.notice.limitBody",
