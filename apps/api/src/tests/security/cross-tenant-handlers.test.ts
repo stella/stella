@@ -71,6 +71,7 @@ import {
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  chatWaitingCallInputs,
   clipboardPinEnvelopes,
   commentMentions,
   comments,
@@ -236,6 +237,7 @@ import cancelChatTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import steerChatTurn from "@/api/handlers/chat/turns/steer";
 import updateChatThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import getClause from "@/api/handlers/clauses/get";
 import listClauses from "@/api/handlers/clauses/list";
 import createClientInvoice from "@/api/handlers/client-invoices/create";
@@ -976,6 +978,7 @@ const sendChatMessage = createSendMessage({
       close,
       connectors: [],
       source: externalMcpToolsModule.createStellaMcpToolSource({
+        accounts: new Map(),
         closeClients: close,
         sourceTools: {},
       }),
@@ -1784,6 +1787,7 @@ const isolationCases: IsolationCase[] = [
   templateFillIsolationCase(),
   ...dictationMatterIsolationCases(),
   ...chatCommentIsolationCases(),
+  ...waitingCallInputIsolationCases(),
   ...notificationItemIsolationCases(),
   ...taskMuteIsolationCases(),
   {
@@ -7270,6 +7274,47 @@ function chatCommentIsolationCases(): IsolationCase[] {
       },
     ];
   });
+}
+
+/** A call that waits in user A1's chat of organization B. Its arguments are
+ *  shown to them alone, and to anyone else as if no call waited. */
+function waitingCallInputIsolationCases(): IsolationCase[] {
+  const toolCallId = "waiting-call-b";
+  const input = { query: "Harbourline" };
+  const read = async (context: TestHandlerContext) =>
+    await runHandler(getWaitingCallInput, context, {
+      params: { threadId: chatTurnThreadB, toolCallId },
+    });
+  const shared = {
+    arrange: async () => {
+      await testDb.insert(chatWaitingCallInputs).values({
+        id: createSafeId<"chatWaitingCallInput">(),
+        inputJson: JSON.stringify(input),
+        sourceKey: "source",
+        state: "waiting",
+        threadId: chatTurnThreadB,
+        toolCallId,
+        turnId: chatTurnB,
+      });
+    },
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await read(sameUserWorkspaceB),
+    expectDenied: (result) => expect(result).toEqual({ type: "none" }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ type: "kept", input, placeholders: "none" }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...shared,
+      name: "chat waiting call across organizations",
+      runAAgainstB: async ({ workspaceA }) => await read(workspaceA),
+    },
+    {
+      ...shared,
+      name: "chat waiting call of another member",
+      runAAgainstB: async ({ workspaceB }) => await read(workspaceB),
+    },
+  ];
 }
 
 /**

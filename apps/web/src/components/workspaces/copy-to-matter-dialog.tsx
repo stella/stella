@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -529,33 +530,32 @@ const CopyToMatterForm = ({
       </DialogPanel>
 
       <DialogFooter>
-        <Button
-          disabled={submitting}
-          disabledReason={t("common.loading")}
-          onClick={() => onOpenChange(false)}
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={
-            !target || busy || sourceMoved || transferEntities.length === 0
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={submitting}
+              disabledReason={t("common.loading")}
+              onClick={() => onOpenChange(false)}
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
           }
-          disabledReason={disabledReason()}
-          onClick={() => {
-            detached(submit(), "copy-to-matter-dialog.submit");
-          }}
-        >
-          {(() => {
-            if (busy) {
-              return t("common.loading");
-            }
-            if (mode === "copy") {
-              return t("common.copy");
-            }
-            return t("workspaces.copyToMatter.moveButton");
-          })()}
-        </Button>
+          main={
+            <Button
+              disabled={
+                !target || busy || sourceMoved || transferEntities.length === 0
+              }
+              disabledReason={disabledReason()}
+              onClick={() => {
+                detached(submit(), "copy-to-matter-dialog.submit");
+              }}
+            >
+              {t(transferLabel(busy, mode))}
+            </Button>
+          }
+        />
       </DialogFooter>
       {question !== null && (
         <TaskLinksConfirmation
@@ -587,4 +587,11 @@ const CopyToMatterForm = ({
       )}
     </>
   );
+};
+
+const transferLabel = (busy: boolean, mode: MoveMode) => {
+  if (busy) {
+    return "common.loading";
+  }
+  return mode === "copy" ? "common.copy" : "workspaces.copyToMatter.moveButton";
 };

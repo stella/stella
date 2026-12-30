@@ -11,6 +11,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -385,16 +386,23 @@ const CollectionNameDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={mutation.isPending || name.trim().length === 0}
-              disabledReason={t("internalLibrary.collectionNameLabel")}
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={mutation.isPending || name.trim().length === 0}
+                  disabledReason={t("internalLibrary.collectionNameLabel")}
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </BlockingForm>
       </DialogPopup>

@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
@@ -379,16 +380,23 @@ export const SkillPageHeader = ({
             </ScrollArea>
           </AlertDialogPanel>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              loading={pending}
-              onClick={() => detached(discard(), "skill-publish.discard")}
-              variant="destructive"
-            >
-              {t("knowledge.playbooks.discardChanges")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  loading={pending}
+                  onClick={() => detached(discard(), "skill-publish.discard")}
+                  variant="destructive"
+                >
+                  {t("knowledge.playbooks.discardChanges")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

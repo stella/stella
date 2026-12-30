@@ -951,7 +951,12 @@ pub async fn transcribe_start_live(
 
     let recorder =
       crate::dictation_engine::Recorder::start(dictation::microphone_choice())
-        .ok_or_else(|| "the microphone could not be opened".to_string())?;
+        .map_err(|failure| match failure {
+          crate::dictation_engine::OpenFailure::LidClosed => "lidClosed".to_string(),
+          crate::dictation_engine::OpenFailure::Microphone => {
+            "the microphone could not be opened".to_string()
+          }
+        })?;
     let state = app.state::<TranscribeState>();
     state.pending_live_start.store(false, Ordering::SeqCst);
     let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;

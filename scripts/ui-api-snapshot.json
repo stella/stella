@@ -134,6 +134,8 @@
       "DialogTrigger",
       "DialogViewport",
       "DirectionalIcon",
+      "Disclosure",
+      "DisclosureChevron",
       "DiscordLogoIcon",
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -861,6 +863,8 @@
       "DialogViewport"
     ],
     "./components/directional-icon": ["DirectionalIcon"],
+    "./components/disclosure": ["Disclosure"],
+    "./components/disclosure-chevron": ["DisclosureChevron"],
     "./components/field": [
       "Field",
       "FieldControl",
@@ -1223,10 +1227,13 @@
     "./dialog-context": [
       "DialogProvider",
       "useDialogLabels",
+      "useDialogNoticePlace",
       "useDialogNoticeTarget"
     ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
+    "./disclosure": ["Disclosure"],
+    "./disclosure-chevron": ["DisclosureChevron"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
@@ -2176,6 +2183,14 @@
     ],
     "./skill-mark": ["SkillMark"],
     "./sparkline": ["Sparkline"],
+    "./speech-level": [
+      "SILENT_DBFS",
+      "SPEECH_LEVEL",
+      "createAutoLevel",
+      "mixRgb",
+      "resolveDotScopePalette",
+      "stepAutoLevel"
+    ],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],

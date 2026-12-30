@@ -11,7 +11,7 @@ import {
 import type { LocaleMessages } from "@/i18n/shell-messages";
 
 export const sendFailures = (en: LocaleMessages) => [
-  { refusal: "changed page", text: en.admin.leaveRefusedOrganizationChanged },
+  { refusal: "changed page", text: en.session.otherOrganization.title },
   { refusal: "usage limit", text: en.errors.apiCodes.usageLimitExceeded },
   { refusal: "plan limit", text: en.errors.apiCodes.usageLimitExceeded },
   { refusal: "offline", text: en.chat.sendErrorConnectionFailed },

@@ -2,7 +2,11 @@ import { eq } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 import * as v from "valibot";
 
-import { INVOICE_REPORT_SCHEMA } from "@stll/api-contract/invoice-report";
+import {
+  INVOICE_REPORT_FORMATS,
+  INVOICE_REPORT_SCHEMA,
+  type InvoiceReportFormat,
+} from "@stll/api-contract/invoice-report";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { cents } from "@stll/money";
 
@@ -173,7 +177,10 @@ testWriteWorkflow(
         })),
         [{ documents: [], received: 2500 }],
       );
-      const request = (revision: string) =>
+      const request = (
+        revision: string,
+        format: InvoiceReportFormat = "none",
+      ) =>
         createTestHandlerContext<Parameters<typeof exportMonthly.handler>[0]>({
           ...context,
           route: "/v1/invoice-reports/monthly/export",
@@ -181,7 +188,7 @@ testWriteWorkflow(
             "https://example.test/v1/invoice-reports/monthly/export",
             { method: "POST" },
           ),
-          body: { month, basis: "issue", format: "none", revision },
+          body: { month, basis: "issue", format, revision },
         });
       const stale = await exportMonthly.handler(request(initial.revision));
       ok("code" in stale && stale.code === 409);
@@ -317,12 +324,41 @@ testWriteWorkflow(
         },
         after: { files: 1, actions: [AUDIT_ACTION.DOWNLOAD] },
       });
+      // Movement-only invoices from another period are not XML documents in this batch.
+      await testDb
+        .update(invoices)
+        .set({ paymentInstruction: "card" })
+        .where(eq(invoices.id, older));
+      await testDb
+        .update(invoices)
+        .set({ paymentInstruction: "cash" })
+        .where(eq(invoices.id, target));
+      const instructed = await preview("issue");
+      const xmlFormats = INVOICE_REPORT_FORMATS.filter(
+        (format) => format !== "none",
+      );
+      for (const format of xmlFormats) {
+        const blocked = await exportMonthly.handler(
+          request(instructed.revision, format),
+        );
+        ok("code" in blocked && blocked.code === 409);
+        ok(blocked.response.code === "invoice_report_import_unsupported");
+        deepStrictEqual(blocked.response.blockedInvoiceNumbers, ["RE-2026-01"]);
+      }
       // The request still has its original role, but the live membership changed.
       await testDb
         .update(member)
         .set({ billingAccess: false })
         .where(eq(member.id, ids.memberA1org));
-      const denied = await exportMonthly.handler(request(refreshed.revision));
+      for (const format of xmlFormats) {
+        const deniedXml = await exportMonthly.handler(
+          request(instructed.revision, format),
+        );
+        ok("code" in deniedXml && deniedXml.code === 404);
+        ok(!JSON.stringify(deniedXml).includes("RE-2026-01"));
+      }
+      ok(store.objects.size === 1);
+      const denied = await exportMonthly.handler(request(instructed.revision));
       ok("code" in denied && denied.code === 404);
       deepStrictEqual(
         events.map((event) => event.action),

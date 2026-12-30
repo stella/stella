@@ -92,6 +92,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useExternalSyncEffect,
@@ -197,6 +198,7 @@ import type {
   ChatUITools,
   PersistedChatMessage,
   RegisteredChatUIToolCallPart,
+  ResolvedChatAssistantTurnOutcome,
 } from "@/components/chat/chat-ui-tools";
 import {
   getAwaitedAssistantMessageId,
@@ -205,18 +207,19 @@ import {
   isApprovalPart,
   isOpaquePersistedChatToolCallPart,
   isPendingApprovalPart,
+  resolveChatAssistantTurnOutcome,
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
-  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
-  finalChatRefusalKey,
   isChatMessageEditRefusal,
+  settledChatErrorKey,
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
@@ -1507,6 +1510,8 @@ const StickyUserTurn = ({
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
+            // The answer fades out as it scrolls under the pinned question.
+            "after:from-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:hidden after:h-6 after:bg-linear-to-b after:to-transparent group-data-[stuck=true]/sticky:after:block",
           )}
         >
           {/* Behind the bubble: while stuck the bubble goes
@@ -2139,7 +2144,7 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     provider: providerDiagnostic?.provider,
   });
   const refusal = chatRefusal(error);
-  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
+  const refusalKey = settledChatErrorKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnostic?.code ?? null;
@@ -2392,6 +2397,15 @@ const PausedTurnNotice = ({
   );
 };
 
+const answerRetryLabelKey = (
+  outcome: ResolvedChatAssistantTurnOutcome,
+  endedUnfinished: boolean,
+) =>
+  !endedUnfinished &&
+  (outcome.type === "completed" || outcome.type === "legacy-completed")
+    ? "common.regenerate"
+    : "common.retry";
+
 const AssistantMessageActions = ({
   latest,
   turnRunning,
@@ -2428,9 +2442,10 @@ const AssistantMessageActions = ({
   const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
-  const outcome = message.metadata?.turnOutcome;
+  const outcome = resolveChatAssistantTurnOutcome(message);
+  const retryLabel = t(answerRetryLabelKey(outcome, endedUnfinished));
   const stoppedByUser =
-    outcome?.type === "cancelled" && outcome.reason === "user-stop";
+    outcome.type === "cancelled" && outcome.reason === "user-stop";
 
   const unfinished = endedUnfinished && !stoppedByUser;
 
@@ -2472,7 +2487,7 @@ const AssistantMessageActions = ({
           {text && <ActionRowCopyControl text={text} />}
           {canRetry && (
             <ActionRowButton
-              aria-label={t("common.retry")}
+              aria-label={retryLabel}
               onClick={() => {
                 detached(
                   onResend?.({ messageId: message.id }),
@@ -2481,7 +2496,7 @@ const AssistantMessageActions = ({
               }}
             >
               <RotateCcwIcon />
-              {t("common.retry")}
+              {retryLabel}
             </ActionRowButton>
           )}
           {!turnRunning && comments === 0 && (
@@ -2812,19 +2827,26 @@ const QueuedUserMessages = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (confirming !== null) {
-                  actions.replaceWith(confirming);
-                }
-                setConfirming(null);
-              }}
-            >
-              {t("chat.sendQueuedMessageNow")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (confirming !== null) {
+                      actions.replaceWith(confirming);
+                    }
+                    setConfirming(null);
+                  }}
+                >
+                  {t("chat.sendQueuedMessageNow")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -4267,6 +4289,7 @@ const AssistantMessageTrailingParts = ({
   threadRef: ChatThreadRef | undefined;
 }) => (
   <>
+    <AnsweredFromVersionNotice metadata={message.metadata} />
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
       chat={

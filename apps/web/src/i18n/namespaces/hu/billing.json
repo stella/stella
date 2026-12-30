@@ -16,7 +16,8 @@
       "refunded": "Visszatérítve",
       "scope": "Minden elérhető ügy. A befizetések és visszatérítések saját dátumuk szerint szerepelnek.",
       "title": "Havi export a könyveléshez",
-      "unsupported": "Egyes bizonylatok nem importálhatók ebben a formátumban. Töltse le a fájlt könyvelési import nélkül."
+      "unsupported": "Egyes bizonylatok nem importálhatók ebben a formátumban. Töltse le a fájlt könyvelési import nélkül.",
+      "xmlRefusal": "Már egyetlen készpénzes vagy kártyás fizetést kérő számla miatt sem tölthető le a teljes havi ZIP-archívum XML-fájlokkal. Az XML nélküli letöltéshez válassza a „{option}” lehetőséget."
     },
     "addEntry": "Bejegyzés hozzáadása",
     "amount": "Összeg",
@@ -183,12 +184,16 @@
       "continueToIssue": "Tovább a kiállításhoz",
       "datesAndPayment": "Dátumok és fizetés",
       "days": "{days, plural, one {# nap} other {# nap}}",
+      "defaultInstruction": "Szokásos számlaadatok",
       "draftSavedTitle": "Számlapiszkozat mentve",
       "dueIn": "Fizetési határidő",
       "dueOn": "esedékes: {date}",
       "flatFee": "Ez az ügy átalánydíjas: a számla a megállapodott {amount} összeget számlázza, az alábbi időt ez fedezi.",
       "flatFeeLine": "Megállapodott átalánydíj",
       "include": "Felvétel erre a számlára",
+      "instructionNotice": "Mentse a piszkozatot, és kiállítás előtt ellenőrizze a fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Az XML-export nem érhető el. Nem rögzítünk fizetést.",
+      "instructionReview": "Erősítse meg a piszkozatban mentett fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Az XML-export nem érhető el. Nem rögzítünk fizetést.",
+      "instructionUnavailable": "Ehhez a pénznemhez vagy vevőhöz válassza a szokásos számlaadatokat.",
       "issueFailed": "A piszkozat elmentve, de a számlát nem sikerült kiállítani.",
       "issueInvoice": "Számla kiállítása",
       "issuedTitle": "A(z) {number} számla kiállítva",
@@ -239,7 +244,10 @@
         "reverseCharge": "Az ügyfél áfaazonosítója másik országban van nyilvántartva",
         "sellerNotVatPayer": "Az eladó nem áfaalany"
       },
-      "vatSummary": "Nettó {net} · ÁFA {vat}"
+      "vatSummary": "Nettó {net} · ÁFA {vat}",
+      "xmlBlocked": "Az XML-exportot akadályozó számlák",
+      "xmlChoices": "Ha készpénzes vagy kártyás fizetést kér, a következő lehetőségeknél nem érhető el az XML-export: {formats}. A PDF-fájlok és a táblázatok továbbra is exportálhatók.",
+      "xmlLimits": "A készpénzes vagy kártyás fizetést kérő számlák nem exportálhatók elektronikus számlaként vagy könyvelési XML-ként. A PDF és a táblázat továbbra is elérhető."
     },
     "invoiceNarrative": "Számla szövege",
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",

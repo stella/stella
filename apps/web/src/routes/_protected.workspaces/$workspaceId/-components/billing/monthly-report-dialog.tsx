@@ -59,6 +59,7 @@ import {
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
+import { PRODUCT_NAMES } from "@/features/billing/invoice-export-formats";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
@@ -72,7 +73,8 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { downloadInvoiceFile } from "./invoice-download";
+import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 
 export const MonthlyReportDialog = ({
   grant,
@@ -216,6 +218,12 @@ const MonthlyReport = ({
     monthlyReportOptions(grant, { organizationId, userId, month, basis }),
   );
   const refresh = () => detached(report.refetch(), "invoice-reports.refresh");
+  const refusal = useInvoiceXmlRefusal({
+    selection: JSON.stringify([month, basis, report.data?.revision]),
+    description: t("billing.accountant.xmlRefusal", {
+      option: t("billing.accountant.noImport"),
+    }),
+  });
   const download = useMutation({
     mutationFn: async (
       request: Pick<InvoiceReport, "month" | "basis" | "revision"> & {
@@ -233,6 +241,9 @@ const MonthlyReport = ({
               fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
             },
           );
+          if (refusal.review(response.error)) {
+            return null;
+          }
           return unwrapApiResponse(response).downloadUrl;
         },
       ),
@@ -274,6 +285,7 @@ const MonthlyReport = ({
   const busy = download.isPending;
   return (
     <>
+      {refusal.dialog}
       <DialogHeader>
         <DialogTitle>{t("billing.accountant.title")}</DialogTitle>
         <DialogDescription>{t("billing.accountant.scope")}</DialogDescription>
@@ -392,7 +404,13 @@ const MonthlyReport = ({
                   revision: preview.revision,
                   format,
                 },
-                { onSuccess: downloadInvoiceFile },
+                {
+                  onSuccess: (url) => {
+                    if (url !== null) {
+                      downloadInvoiceFile(url);
+                    }
+                  },
+                },
               )
             }
           >

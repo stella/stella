@@ -65,7 +65,12 @@ import {
 } from "@/api/handlers/chat/answer-again";
 import type { AnswerAgain } from "@/api/handlers/chat/answer-again";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
-import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
+import { recordShownVersionUse } from "@/api/handlers/chat/answered-from-version";
+import {
+  bindActiveFile,
+  withoutEditBinding,
+} from "@/api/handlers/chat/bind-active-file";
+import type { BoundActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -264,6 +269,7 @@ import {
 } from "@/api/handlers/chat/send-thread-fields";
 import { sendMattersOf } from "@/api/handlers/chat/send-thread-settings";
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
+import { askedOnVersionOf } from "@/api/handlers/chat/shown-version-prompt";
 import {
   enforceLoadedSkillHistoryBindings,
   historicalInstalledSkill,
@@ -439,6 +445,8 @@ import type {
   LocalRunAttachment,
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
+import { shownVersionOf } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -637,14 +645,19 @@ const validateActiveDraftContext = async ({
   });
 };
 
-const stampValidatedMessageWithActiveDraftContext = ({
+/** Stores with a message what the server checked about the open document. */
+const stampValidatedMessage = ({
   activeDraft,
   message,
+  shownVersion,
 }: {
   activeDraft: IncomingActiveDraft | undefined;
   message: PersistableChatMessage;
+  shownVersion: ShownVersion | undefined;
 }): PersistableChatMessage => {
-  if (activeDraft === undefined) {
+  const askedOnVersion =
+    message.role === "user" ? askedOnVersionOf(shownVersion) : undefined;
+  if (activeDraft === undefined && askedOnVersion === undefined) {
     return message;
   }
 
@@ -657,11 +670,16 @@ const stampValidatedMessageWithActiveDraftContext = ({
       : { createdAt: message.createdAt }),
     metadata: {
       ...message.metadata,
-      activeDraftContext: createGeneratedDocumentActiveDraftContext({
-        originChatMessageId: activeDraft.originChatMessageId,
-        originChatThreadId: activeDraft.originChatThreadId,
-        toolCallId: activeDraft.toolCallId,
-      }),
+      ...(activeDraft === undefined
+        ? {}
+        : {
+            activeDraftContext: createGeneratedDocumentActiveDraftContext({
+              originChatMessageId: activeDraft.originChatMessageId,
+              originChatThreadId: activeDraft.originChatThreadId,
+              toolCallId: activeDraft.toolCallId,
+            }),
+          }),
+      ...(askedOnVersion === undefined ? {} : { askedOnVersion }),
     },
   });
 };
@@ -2535,9 +2553,10 @@ const prepareValidatedIncomingMessage = async ({
 
     const stampedValidatedMessage = {
       ...validatedMessage,
-      message: stampValidatedMessageWithActiveDraftContext({
+      message: stampValidatedMessage({
         activeDraft: body.activeDraft,
         message: validatedMessage.message,
+        shownVersion: activeFileForTools?.shownVersion,
       }),
     };
 
@@ -4058,7 +4077,11 @@ export const createSendMessage = (
               return panic("Unhandled chat prompt target");
           }
         };
+        const versionUse = recordShownVersionUse(
+          shownVersionOf(boundActiveFile),
+        );
         const chatContextResult = await prepareChatContext({
+          onShownVersionRead: versionUse.onShownVersionRead,
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
           copiesFilesToComputer: turnCopiesFiles(localRun, body.sendMode),
@@ -4071,10 +4094,10 @@ export const createSendMessage = (
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          // The binding of an automatic edit is the cloud chat's: a reader
-          // that cannot edit the open file gets it as sent.
           activeFile:
-            promptTarget.type === "cloud" ? boundActiveFile : activeFile,
+            promptTarget.type === "cloud"
+              ? boundActiveFile
+              : withoutEditBinding(activeFile, boundActiveFile),
           activeLibraryEdition: readableOpenLibraryEdition({
             activeLibraryEdition: body.activeLibraryEdition,
             memberRole,
@@ -4231,6 +4254,7 @@ export const createSendMessage = (
                   skillMetadata: chatContext.skillMetadata,
                   skillBindingScope: chatContext.skillBindingScope,
                   activeSkillContext: chatContext.activeSkillContext,
+                  onShownVersionRead: versionUse.onShownVersionRead,
                   onSkillLoaded: (skillId) => {
                     usedSkillIds.add(skillId);
                   },
@@ -4421,6 +4445,7 @@ export const createSendMessage = (
         };
 
         const answerChecks = {
+          versionMetadata: versionUse.versionMetadata,
           // Tool loads can add to this set until the source drains.
           usedSkillIds,
           readSkillLawNotices: async () => {
@@ -4503,6 +4528,7 @@ export const createSendMessage = (
                   latestMessageId: parsedMessage.message.id,
                   storedHistory: storedHistory.value,
                   threadToolCallIds: threadNames.toolCallIds,
+                  shownCallInputs: body.shownCallInputs,
                   ...(owningAssistantMessage === undefined
                     ? {}
                     : { owningAssistantMessageId: owningAssistantMessage.id }),
@@ -4561,7 +4587,9 @@ export const createSendMessage = (
                         accessibleWorkspaceIds: accessibleSet,
                         organizationId: session.activeOrganizationId,
                         scopedDb,
+                        shownVersion: shownVersionOf(boundActiveFile),
                       }),
+                      shownVersion: shownVersionOf(boundActiveFile),
                     }),
                   ]),
                   ...answerChecks,
@@ -4787,7 +4815,9 @@ type PrepareChatContextProps = {
   activeDecision: IncomingActiveDecision | undefined;
   activeDraft: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
-  activeFile: IncomingActiveFile | undefined;
+  activeFile: BoundActiveFile | undefined;
+  /** Told once the version of `activeFile` on screen is given to the model. */
+  onShownVersionRead: () => void;
   activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   activeSkillContext: ActiveChatSkillContext | null;
   activeStatute: IncomingActiveStatute | undefined;
@@ -4880,6 +4910,7 @@ const recordLocalRunAttachments = async ({
       );
 
 const prepareChatContext = async ({
+  onShownVersionRead,
   caseLawDb,
   legislationDb,
   copiesFilesToComputer,
@@ -5037,6 +5068,13 @@ const prepareChatContext = async ({
         zipNameCodePage,
       }),
     );
+    if (
+      openFile?.copy.type === "in_folder" ||
+      activeFile?.docxEditSnapshot !== undefined ||
+      messagesWithActiveFileFallback !== hydratedMessages
+    ) {
+      onShownVersionRead();
+    }
     const messagesWithHydratedRefs = hydrateAssistantMessageRefs({
       messages: messagesWithActiveFileFallback,
       refRegistry,

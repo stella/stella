@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "Kópiu sa nepodarilo odstrániť",
     "unsavedCopyNotKeptDescription": "Vaše posledné zmeny sú len v tomto okne. Nechajte ho otvorené a skúste to znova.",
     "unsavedCopyNotKeptTitle": "Zatiaľ neuložené",
+    "unsavedCopyOnlyInWindow": "Vaše posledné zmeny sú len v tomto okne. Nechajte ho otvorené.",
     "unsavedCopyPrivate": "Tieto zmeny sú vo vašej súkromnej kópii, nie v dokumente.",
     "unsavedCopyReopen": "Po opätovnom otvorení dokumentu môžete kópiu uložiť ako novú verziu.",
     "unsavedCopySafe": "Vaše zmeny sú v bezpečí",

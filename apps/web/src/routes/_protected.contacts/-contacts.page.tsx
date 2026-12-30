@@ -25,6 +25,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -1411,40 +1412,51 @@ const CreateContactDialog = ({
             )}
           </BlockingFields>
           <DialogFooter>
-            <DialogClose
-              disabled={submission.pending}
-              render={<Button variant="outline" />}
-            >
-              {t(
-                extraction.stage === "done" ? "common.close" : "common.cancel",
-              )}
-            </DialogClose>
-            {extraction.stage === "idle" && (
-              <Button
-                loading={submission.pending}
-                disabled={extraction.isExtracting}
-                disabledReason={t("contacts.extractProcuracao.extracting")}
-                type="submit"
-              >
-                {t("common.save")}
-              </Button>
-            )}
-            {extraction.stage === "review" && (
-              <Button
-                disabled={!extraction.canConfirm}
-                disabledReason={resolveExtractedContactImportDisabledReason()}
-                loading={extraction.isConfirming}
-                onClick={() =>
-                  detached(
-                    extraction.confirm(),
-                    "contact-extract-procuracao.confirm",
-                  )
-                }
-                type="button"
-              >
-                {t("contacts.import.confirmAction")}
-              </Button>
-            )}
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose
+                  disabled={submission.pending}
+                  render={<Button variant="outline" />}
+                >
+                  {t(
+                    extraction.stage === "done"
+                      ? "common.close"
+                      : "common.cancel",
+                  )}
+                </DialogClose>
+              }
+              main={
+                (extraction.stage === "idle" ? (
+                  <Button
+                    key="idle"
+                    loading={submission.pending}
+                    disabled={extraction.isExtracting}
+                    disabledReason={t("contacts.extractProcuracao.extracting")}
+                    type="submit"
+                  >
+                    {t("common.save")}
+                  </Button>
+                ) : null) ??
+                (extraction.stage === "review" ? (
+                  <Button
+                    key="review"
+                    disabled={!extraction.canConfirm}
+                    disabledReason={resolveExtractedContactImportDisabledReason()}
+                    loading={extraction.isConfirming}
+                    onClick={() =>
+                      detached(
+                        extraction.confirm(),
+                        "contact-extract-procuracao.confirm",
+                      )
+                    }
+                    type="button"
+                  >
+                    {t("contacts.import.confirmAction")}
+                  </Button>
+                ) : null)
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

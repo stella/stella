@@ -87,6 +87,13 @@ const visualLoaders = {
       return { default: HandoffConfirmationPlayground };
     },
   },
+  "invoice-instructions": {
+    load: async () => {
+      const { InvoiceInstructionsPlayground } =
+        await import("./-components/invoice-instructions-playground");
+      return { default: InvoiceInstructionsPlayground };
+    },
+  },
   "invoice-removal": {
     load: async () => {
       const { InvoiceRemovalPlayground } =
@@ -282,6 +289,20 @@ const visualLoaders = {
             cassette={CHAT_ANSWER_FOOTER_CASSETTE}
             stickyUserMessages
           />
+        ),
+      };
+    },
+  },
+  "chat-answered-version": {
+    load: async () => {
+      const [{ ChatCitationsPlayground }, { CHAT_ANSWERED_VERSION_CASSETTE }] =
+        await Promise.all([
+          import("./-components/chat-citations-playground"),
+          import("./-components/chat-answered-version-cassette"),
+        ]);
+      return {
+        default: () => (
+          <ChatCitationsPlayground cassette={CHAT_ANSWERED_VERSION_CASSETTE} />
         ),
       };
     },

@@ -241,7 +241,10 @@ import {
   createTanStackTerminalHooks,
   tanStackStreamEventLifecycle,
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
-import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import type {
+  ChatThirdPartyBoundary,
+  ConnectorCall,
+} from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
   deanonymizeJsonFromBoundary,
@@ -362,6 +365,11 @@ import {
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
+import { createWaitingCallInputs } from "@/api/lib/chat/waiting-call-inputs";
+import type {
+  WaitingCallInput,
+  WaitingCallInputs,
+} from "@/api/lib/chat/waiting-call-inputs";
 import type {
   LocalRunAttachment,
   MessageFileAttachment,
@@ -378,7 +386,10 @@ import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
 } from "@/api/lib/errors/tagged-errors";
-import type { ChatTerminalError } from "@/api/lib/errors/tagged-errors";
+import type {
+  ChatTerminalError,
+  ChatToolError,
+} from "@/api/lib/errors/tagged-errors";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -533,6 +544,9 @@ type StreamChatProps = {
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
   usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** The earlier version the answer went by, asked once all reads have run. */
+  versionMetadata?:
+    (() => Pick<ChatMessageMetadata, "answeredFromVersion">) | undefined;
   /** Resolve changes once all of the answer's skill loads have run. */
   readSkillLawNotices?:
     | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
@@ -565,6 +579,9 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
+  /** The calls the request allows whose window showed what was kept for them
+   *  (`shownCallInputs`), by their id; absent when none did. */
+  shownCallInputs: readonly string[] | undefined;
   /** What the turn's model may call. */
   offer: ChatTurnOffer;
   /**
@@ -1049,6 +1066,7 @@ export const streamChat = async ({
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   usedSkillIds,
+  versionMetadata,
   readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
@@ -1057,6 +1075,7 @@ export const streamChat = async ({
   run,
   safeDb,
   scopedMatterIds,
+  shownCallInputs,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1239,16 +1258,26 @@ export const streamChat = async ({
     workspaceIds: tenantWorkspaceIds,
   });
 
-  const connectorToolSource = await prepareConnectorToolSource({
+  const waitingInputs = createWaitingCallInputs({
+    execution: run.execution,
+    organizationId,
+    safeDb,
+    shown: new Set<string>(shownCallInputs),
+    threadId,
+  });
+  const preparedConnectors = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     source: offer.connectors?.source,
+    waitingInputs,
   });
-  if (Result.isError(connectorToolSource)) {
+  if (Result.isError(preparedConnectors)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(connectorToolSource.error),
+      response: thirdPartyBoundaryRefusalResponse(preparedConnectors.error),
     };
   }
+  const { calls: connectorCalls, source: connectorToolSource } =
+    preparedConnectors.value;
 
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
@@ -1296,7 +1325,7 @@ export const streamChat = async ({
         servedTurnModel = turnModelOf(model);
       },
       source: answerSource,
-      externalMcpToolSource: connectorToolSource.value,
+      externalMcpToolSource: connectorToolSource,
       organizationId,
       modelAdmission,
       promptCacheKey,
@@ -1384,6 +1413,7 @@ export const streamChat = async ({
   const production = produceChatTurn({
     answerQuoteChecker,
     usedSkillIds,
+    versionMetadata,
     readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
@@ -1403,7 +1433,11 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
-    source: stream,
+    source: keepWaitingCallInputs({
+      calls: connectorCalls,
+      source: stream,
+      waitingInputs,
+    }),
     // A turn on the member's computer (or a local consult synthesizer) was
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
@@ -1452,6 +1486,37 @@ type TurnProductionSettlement = {
   resumeSnapshot: ChatMessageMetadata["resumeSnapshot"];
   terminalChunk: StreamChunk | undefined;
   finished: Promise<unknown> | undefined;
+};
+
+type FinishedAnswerMetadataOptions = {
+  answerQuoteChecker: AnswerQuoteChecker;
+  event: StreamedTurnEnd;
+  readSkillLawNotices: StreamChatProps["readSkillLawNotices"];
+};
+
+/** What viewers learn of an answer only once it is finished. */
+const finishedAnswerMetadata = async ({
+  answerQuoteChecker,
+  event: { outcome, responseMessage },
+  readSkillLawNotices,
+}: FinishedAnswerMetadataOptions) => {
+  const quoteCheck = await answerQuoteChecker(responseMessage);
+  const lawRead =
+    outcome.type === "completed" && readSkillLawNotices
+      ? await Result.tryPromise(readSkillLawNotices)
+      : undefined;
+  if (lawRead?.isErr()) {
+    logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+  }
+  const notices = lawRead?.isOk() ? lawRead.value : [];
+  const { answeredFromVersion } = responseMessage.metadata;
+  return {
+    ...(answeredFromVersion === undefined ? {} : { answeredFromVersion }),
+    ...(quoteCheck.type === "checked"
+      ? { answerQuotes: quoteCheck.checks }
+      : {}),
+    ...(notices.length > 0 ? { skillLawNotices: notices } : {}),
+  };
 };
 
 /**
@@ -1507,23 +1572,12 @@ async function* deliverTurnOutput({
   }
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
-    const quoteCheck = await answerQuoteChecker(responseMessage);
-    const lawRead =
-      outcome.type === "completed" && readSkillLawNotices
-        ? await Result.tryPromise(readSkillLawNotices)
-        : undefined;
-    if (lawRead?.isErr()) {
-      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
-    }
-    const notices = lawRead?.isOk() ? lawRead.value : undefined;
-    const hasNotices = (notices?.length ?? 0) > 0;
-    if (quoteCheck.type === "checked" || hasNotices) {
-      const metadata = {
-        ...(quoteCheck.type === "checked"
-          ? { answerQuotes: quoteCheck.checks }
-          : {}),
-        ...(hasNotices ? { skillLawNotices: notices } : {}),
-      };
+    const metadata = await finishedAnswerMetadata({
+      answerQuoteChecker,
+      event: settlement.event,
+      readSkillLawNotices,
+    });
+    if (Object.keys(metadata).length > 0) {
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
@@ -1619,6 +1673,7 @@ type ProduceChatTurnOptions = {
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
   usedSkillIds?: StreamChatProps["usedSkillIds"];
+  versionMetadata?: StreamChatProps["versionMetadata"];
   readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
@@ -1635,9 +1690,10 @@ const turnSettlementHandlers = ({
   settlement,
   stampAnswer,
   usedSkillIds,
+  versionMetadata = () => ({}),
 }: Pick<
   ProduceChatTurnOptions,
-  "contextNotice" | "stampAnswer" | "usedSkillIds"
+  "contextNotice" | "stampAnswer" | "usedSkillIds" | "versionMetadata"
 > & {
   settlement: TurnProductionSettlement;
 }): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
@@ -1645,6 +1701,7 @@ const turnSettlementHandlers = ({
     const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
       ...event.responseMessage.metadata,
       ...contextNotice.metadata(),
+      ...versionMetadata(),
     };
     const finished = stampAnswer({ ...event.responseMessage, metadata });
     settlement.event = {
@@ -1661,6 +1718,7 @@ const turnSettlementHandlers = ({
       metadata: {
         ...answer.metadata,
         ...contextNotice.metadata(),
+        ...versionMetadata(),
         ...(usedSkillIds && usedSkillIds.size > 0
           ? { pendingLawSkillIds: [...usedSkillIds] }
           : {}),
@@ -1700,6 +1758,7 @@ const readTurnTiming = async ({
  */
 export const produceChatTurn = ({
   usedSkillIds,
+  versionMetadata,
   answerQuoteChecker,
   readSkillLawNotices,
   answerSoFar,
@@ -1790,6 +1849,7 @@ export const produceChatTurn = ({
       settlement,
       stampAnswer,
       usedSkillIds,
+      versionMetadata,
     }),
     owningAssistantMessageId,
     restorationPairs,
@@ -2135,18 +2195,126 @@ const projectServerToolsForProvider = ({
 type PrepareConnectorToolSourceOptions = {
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
+  waitingInputs: WaitingCallInputs;
+};
+
+/** The connectors' tools of a turn, and how its boundary has them called. */
+type PreparedConnectorToolSource = {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: StellaMcpToolSource | undefined;
 };
 
 /** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
   boundary,
   source,
+  waitingInputs,
 }: PrepareConnectorToolSourceOptions): Promise<
-  Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
+  Result<PreparedConnectorToolSource, AnonymizationRefusalError>
 > =>
   source === undefined
-    ? Result.ok(undefined)
-    : await prepareMcpToolSourceForThirdParty({ boundary, source });
+    ? Result.ok({ calls: new Map(), source })
+    : await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source,
+        waitingInputs,
+      });
+
+type RunFinishedChunk = Extract<StreamChunk, { type: "RUN_FINISHED" }>;
+
+/** Keeps what the calls `chunk` leaves waiting will send, and nothing of the
+ *  calls it asks no more. */
+const keepInputsOf = async ({
+  calls,
+  chunk,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  chunk: RunFinishedChunk;
+  waitingInputs: WaitingCallInputs;
+}): Promise<
+  Result<
+    "ended" | "kept",
+    AnonymizationRefusalError | ChatToolError | SafeDbError
+  >
+> => {
+  const interrupts =
+    chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
+  const prepared = interrupts.flatMap(({ metadata, toolCallId }) => {
+    const input: unknown = metadata?.["input"];
+    const toolName: unknown = metadata?.["toolName"];
+    const call =
+      metadata?.["kind"] === "approval" && typeof toolName === "string"
+        ? calls.get(toolName)
+        : undefined;
+    return call === undefined || toolCallId === undefined
+      ? []
+      : [{ call, input, toolCallId }];
+  });
+  const waiting: WaitingCallInput[] = [];
+  const sent = await Promise.all(
+    prepared.map(async ({ call, input, toolCallId }) =>
+      (await call.sentInput(input)).map((sentInput) => ({
+        input: sentInput,
+        sourceKey: call.account.sourceKey,
+        toolCallId,
+      })),
+    ),
+  );
+  for (const read of sent) {
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    waiting.push(read.value);
+  }
+  const keptAnew = new Set(waiting.map(({ toolCallId }) => toolCallId));
+  const asBefore = interrupts.flatMap(({ toolCallId }) =>
+    toolCallId === undefined || keptAnew.has(toolCallId)
+      ? []
+      : [{ toolCallId }],
+  );
+  return await waitingInputs.replace([...waiting, ...asBefore]);
+};
+
+/**
+ * Keeps what each waiting call to a connected service will send before the
+ * member is asked: the approval window reads it, and the allowed call sends
+ * it. Whatever the turn asks next replaces what waited. Reads the run before
+ * its restoration, where the arguments are the model's own. A turn that ended meanwhile keeps nothing, and its run then
+ * settles as that end. An allowed call that was not made says so in its
+ * result (`EndedApprovedCallOutput`).
+ */
+const keepWaitingCallInputs = async function* ({
+  calls,
+  source,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: AsyncIterable<StreamChunk>;
+  waitingInputs: WaitingCallInputs;
+}): AsyncIterable<StreamChunk> {
+  for await (const chunk of source) {
+    if (
+      chunk.type === EventType.RUN_FINISHED &&
+      chunk.outcome?.type === "interrupt"
+    ) {
+      const kept = await keepInputsOf({ calls, chunk, waitingInputs });
+      if (Result.isError(kept)) {
+        // A stream reports its failure by the error it throws.
+        const { error } = kept;
+        throw error;
+      }
+    }
+    if (chunk.type !== EventType.TOOL_CALL_RESULT) {
+      yield chunk;
+      continue;
+    }
+    const ending = waitingInputs.endings.get(chunk.toolCallId);
+    yield ending === undefined
+      ? chunk
+      : { ...chunk, content: JSON.stringify(ending) };
+  }
+};
 
 /**
  * The org's MCP connectors serve their tool schemas lazily, so the guard has
@@ -2178,6 +2346,7 @@ const projectMcpToolSourceSchemasForProvider = ({
   provider: string;
   source: StellaMcpToolSource;
 }): StellaMcpToolSource => ({
+  accounts: source.accounts,
   close: source.close,
   tools: async (options) =>
     projectServerToolsForProvider({

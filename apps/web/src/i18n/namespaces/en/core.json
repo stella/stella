@@ -376,6 +376,9 @@
     "lastPageReached": "You are on the last page.",
     "lastUpdated": "Last updated",
     "layoutResetAfterProblem": "The layout was reset after a problem.",
+    "leaveUnsavedAction": "Leave without saving",
+    "leaveUnsavedDescription": "You will lose your unsaved changes.",
+    "leaveUnsavedTitle": "Leave without saving?",
     "legalDatabase": "Legal database",
     "legislation": "Legislation",
     "letterhead": {
@@ -486,7 +489,7 @@
     "resetZoom": "Reset zoom",
     "restore": "Restore",
     "restoring": "Restoring…",
-    "retry": "Retry",
+    "retry": "Try again",
     "retrying": "Retrying…",
     "role": "Role",
     "run": "Run",
@@ -1096,9 +1099,11 @@
     "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
     "expiredDescription": "You have been signed out. Your text stays here.",
+    "leaveAction": "Leave anyway",
+    "leaveTitle": "Leave anyway?",
     "noOrganization": {
-      "description": "Your text is still here. If you need it, copy it before you continue.",
-      "title": "You can no longer save on this page"
+      "description": "Your text is still here. Copy it before you continue. To save it here instead, open the same organization in another tab.",
+      "title": "No organization is open in this browser"
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",

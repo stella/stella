@@ -124,7 +124,7 @@ describe("a cut headnote can be read whole", () => {
     expect(markup).toContain(
       renderToStaticMarkup(messages.errors.actionFailed),
     );
-    expect(markup).toContain("Retry");
+    expect(markup).toContain(messages.common.retry);
     // The preview is still the text on screen: a failed read loses nothing.
     expect(markup).toContain("Nájemní smlouva");
   });

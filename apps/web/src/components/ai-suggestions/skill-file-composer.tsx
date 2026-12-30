@@ -11,6 +11,7 @@ import {
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -310,34 +311,44 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               )}
             </DialogPanel>
             <DialogFooter>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                disabledReason={t("common.saving")}
-                onClick={dismiss}
-              >
-                {t("skillHistory.reject")}
-              </Button>
-              {editable ? (
-                <Button
-                  disabled={busy || conflict}
-                  disabledReason={
-                    conflict
-                      ? t("errors.apiCodes.versionConflict")
-                      : t("common.saving")
-                  }
-                  onClick={() => detached(accept(), "skill-files.accept")}
-                >
-                  {t("common.accept")}
-                </Button>
-              ) : (
-                <Button
-                  disabled
-                  disabledReason={t("knowledge.agentSkills.packageUnavailable")}
-                >
-                  {t("knowledge.agentSkills.submitFiles")}
-                </Button>
-              )}
+              <DecisionBar
+                footer
+                others={[
+                  <Button
+                    key="reject"
+                    variant="outline"
+                    disabled={busy}
+                    disabledReason={t("common.saving")}
+                    onClick={dismiss}
+                  >
+                    {t("skillHistory.reject")}
+                  </Button>,
+                ]}
+                main={
+                  editable ? (
+                    <Button
+                      disabled={busy || conflict}
+                      disabledReason={
+                        conflict
+                          ? t("errors.apiCodes.versionConflict")
+                          : t("common.saving")
+                      }
+                      onClick={() => detached(accept(), "skill-files.accept")}
+                    >
+                      {t("common.accept")}
+                    </Button>
+                  ) : (
+                    <Button
+                      disabled
+                      disabledReason={t(
+                        "knowledge.agentSkills.packageUnavailable",
+                      )}
+                    >
+                      {t("knowledge.agentSkills.submitFiles")}
+                    </Button>
+                  )
+                }
+              />
             </DialogFooter>
           </DialogPopup>
         </Dialog>

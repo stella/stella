@@ -44,6 +44,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
@@ -822,10 +823,17 @@ export function UiPlayground() {
                         </Field>
                       </DialogPanel>
                       <DialogFooter>
-                        <DialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </DialogClose>
-                        <DialogClose render={<Button />}>Send</DialogClose>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <DialogClose render={<Button variant="outline" />}>
+                              Cancel
+                            </DialogClose>
+                          }
+                          main={
+                            <DialogClose render={<Button />}>Send</DialogClose>
+                          }
+                        />
                       </DialogFooter>
                     </DialogPopup>
                   </Dialog>
@@ -852,14 +860,23 @@ export function UiPlayground() {
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
-                        <AlertDialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </AlertDialogClose>
-                        <AlertDialogClose
-                          render={<Button variant="destructive" />}
-                        >
-                          Delete
-                        </AlertDialogClose>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <AlertDialogClose
+                              render={<Button variant="outline" />}
+                            >
+                              Cancel
+                            </AlertDialogClose>
+                          }
+                          main={
+                            <AlertDialogClose
+                              render={<Button variant="destructive" />}
+                            >
+                              Delete
+                            </AlertDialogClose>
+                          }
+                        />
                       </AlertDialogFooter>
                     </AlertDialogPopup>
                   </AlertDialog>
@@ -903,22 +920,31 @@ export function UiPlayground() {
                         />
                       </AlertDialogPanel>
                       <AlertDialogFooter>
-                        <AlertDialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </AlertDialogClose>
-                        <AlertDialogClose
-                          render={
-                            <Button
-                              disabled={!destructiveConfirmation.confirmed}
-                              disabledReason={t(
-                                "common.enterConfirmationPhrase",
-                              )}
-                              variant="destructive"
-                            />
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <AlertDialogClose
+                              render={<Button variant="outline" />}
+                            >
+                              Cancel
+                            </AlertDialogClose>
                           }
-                        >
-                          Delete workspace
-                        </AlertDialogClose>
+                          main={
+                            <AlertDialogClose
+                              render={
+                                <Button
+                                  disabled={!destructiveConfirmation.confirmed}
+                                  disabledReason={t(
+                                    "common.enterConfirmationPhrase",
+                                  )}
+                                  variant="destructive"
+                                />
+                              }
+                            >
+                              Delete workspace
+                            </AlertDialogClose>
+                          }
+                        />
                       </AlertDialogFooter>
                     </AlertDialogPopup>
                   </AlertDialog>
@@ -993,10 +1019,15 @@ export function UiPlayground() {
                         ))}
                       </SheetPanel>
                       <SheetFooter>
-                        <SheetClose render={<Button variant="ghost" />}>
-                          Close
-                        </SheetClose>
-                        <Button>Save</Button>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <SheetClose render={<Button variant="outline" />}>
+                              Close
+                            </SheetClose>
+                          }
+                          main={<Button>Save</Button>}
+                        />
                       </SheetFooter>
                     </SheetPopup>
                   </Sheet>
@@ -1013,10 +1044,15 @@ export function UiPlayground() {
                         </SheetDescription>
                       </SheetHeader>
                       <SheetFooter>
-                        <SheetClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </SheetClose>
-                        <Button>Apply</Button>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <SheetClose render={<Button variant="outline" />}>
+                              Cancel
+                            </SheetClose>
+                          }
+                          main={<Button>Apply</Button>}
+                        />
                       </SheetFooter>
                     </SheetPopup>
                   </Sheet>

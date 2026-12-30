@@ -32,6 +32,7 @@ import { getUiLocaleDirection, isUiLocale } from "@stll/locales";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { ContextMenu } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
@@ -1098,17 +1099,26 @@ const DialogShell = ({
           </DialogHeader>
           <DialogPanel className="p-5 pt-4">{children}</DialogPanel>
           <DialogFooter className="px-5 pb-5" variant="bare">
-            <DialogClose render={<Button type="button" variant="ghost" />}>
-              {t("cancel")}
-            </DialogClose>
-            <Button
-              disabled={submitDisabled}
-              disabledReason={t("enterGroupName")}
-              type="submit"
-              variant={destructive ? "destructive" : "default"}
-            >
-              {submitLabel}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {t("cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={submitDisabled}
+                  disabledReason={t("enterGroupName")}
+                  type="submit"
+                  variant={destructive ? "destructive" : "default"}
+                >
+                  {submitLabel}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

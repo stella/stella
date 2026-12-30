@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 
 import { panic } from "better-result";
+import { useTranslations } from "use-intl";
 
 import type {
   ConnectConnectorDecision,
@@ -90,7 +91,7 @@ type ChatApprovalContextValue = {
   ) => unknown;
   handleDeny: (id: string) => void | PromiseLike<void>;
   /** Approves a step on the member's computer for the rest of its run. */
-  handleApproveForRun: (id: string) => void | PromiseLike<void>;
+  handleApproveForRun: (id: string) => unknown;
   handleRequestSecret: (
     toolCallId: string,
     decision: RequestSecretDecision,
@@ -166,4 +167,12 @@ export const useChatApproval = (): ChatApprovalContextValue => {
     );
   }
   return value;
+};
+
+export const useApprovalBlockReason = (name: ApprovalToolName) => {
+  const { waitsForDocument } = useChatApproval();
+  const t = useTranslations();
+  return waitsForDocument?.(name) === true
+    ? t("docxReview.blockedOpening")
+    : null;
 };

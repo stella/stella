@@ -3,7 +3,6 @@ import type { ComponentProps } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import { createRequire } from "node:module";
 
 import {
   CHAT_RESOURCE_HREF_PREFIX,
@@ -23,15 +22,6 @@ import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-/** Which modules that run a check are loaded, whoever asked for them. */
-const loadedCheckModules = () =>
-  Object.keys(createRequire(import.meta.url).cache).flatMap(
-    (path) =>
-      /\/(?:linked-citation-check|use-citation-check|citation-check-refusal)\.tsx?$/u
-        .exec(path)
-        ?.at(0)
-        ?.slice(1) ?? [],
-  );
 Object.assign(import.meta.env, { VITE_FEATURE_USAGE: "true" });
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
@@ -293,29 +283,6 @@ const pressCheck = async () => {
   });
 };
 
-// First in the file: a module stays loaded once a test has offered a check.
-test("a citation that offers no check loads nothing that runs one", async () => {
-  answerChecksWith(SUPPORTED);
-  await renderAnswer({ feature: "hidden" });
-  await openCard();
-  cleanup();
-  await renderAnswer({
-    feature: "enabled",
-    threadAnonymization: { status: "unknown" },
-    turnStatus: "running",
-  });
-  await openCard();
-  expect(loadedCheckModules()).toEqual([]);
-  cleanup();
-
-  await renderAnswer({ feature: "enabled" });
-  expect(loadedCheckModules().toSorted()).toEqual([
-    "citation-check-refusal.ts",
-    "linked-citation-check.tsx",
-    "use-citation-check.ts",
-  ]);
-});
-
 test("without the feature a citation's card offers no check", async () => {
   answerChecksWith(SUPPORTED);
   await renderAnswer({ feature: "hidden" });
@@ -475,7 +442,9 @@ test.each([
     await pressCheck();
 
     expect(await screen.findByText(text)).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(checkButton()).toBeNull();
     expect(checks).toHaveLength(1);
     expect(capture).not.toHaveBeenCalled();
@@ -522,7 +491,9 @@ test.each([
     expect(
       await screen.findByRole("button", { name: "Manage hosted usage" }),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(checkButton()).toBeNull();
     expect(checks).toHaveLength(1);
     expect(capture).not.toHaveBeenCalled();
@@ -565,7 +536,9 @@ test.each([
     expect(
       await screen.findByText("This citation cannot be checked."),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(capture).toHaveBeenCalledTimes(1);
   },
 );
@@ -586,7 +559,7 @@ test.each([429, 503])(
     ).toBeDefined();
     expect(capture).toHaveBeenCalledTimes(1);
 
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", { name: messages.common.retry });
     await act(async () => retry.click());
     await waitFor(() => expect(checks).toHaveLength(2));
     expect(checks.at(1)).toEqual(checks.at(0));

@@ -5220,6 +5220,12 @@
       }
     },
     {
+      "id": "PUT /v1/invoices/:workspaceId/payment-instructions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PUT /v1/library/editions/:editionId/coverages",
       "reason": {
         "type": "awaits-write-harness"

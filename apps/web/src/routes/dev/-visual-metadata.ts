@@ -96,6 +96,10 @@ export const visualRegistry = {
     label: "Connector sign-in confirmation",
     layout: "plain",
   },
+  "invoice-instructions": {
+    label: "Payment method on a saved invoice draft",
+    layout: "plain",
+  },
   "invoice-removal": { label: "Invoice delete and correct", layout: "plain" },
   "table-chart": { label: "Answer tables", layout: "plain" },
   "oauth-consent": { label: "OAuth consent", layout: "plain" },
@@ -128,6 +132,10 @@ export const visualRegistry = {
     layout: "plain",
   },
   "chat-answer-footer": { label: "Chat answer footer", layout: "plain" },
+  "chat-answered-version": {
+    label: "Chat answer from an earlier version",
+    layout: "plain",
+  },
   "chat-matter-reads": { label: "Chat matter reads", layout: "plain" },
   "chat-answer-typography": {
     label: "Chat answer typography",

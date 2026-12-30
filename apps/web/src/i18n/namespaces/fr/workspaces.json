@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Déposer pour téléverser comme nouvelle version",
     "editLatestVersionDescription": "Ce n’est pas la version actuelle. Pour la modifier dans le navigateur, faites-en d’abord la dernière version, puis déverrouillez-la pour la modifier.",
     "editLatestVersionTitle": "Faites-en la dernière version pour la modifier",
+    "fileUnchanged": "Le fichier reste inchangé.",
     "generatingRedline": "Génération de la comparaison redline…",
     "hideVersionList": "Masquer l’historique des versions",
     "inspectMode": "Inspecter",
@@ -289,6 +290,7 @@
     "versionHistory": "Historique des versions",
     "viewVersionHistory": "Afficher les détails et l’historique",
     "viewing": "Consultation",
+    "wordOpenFailed": "Impossible d’ouvrir ce document ici.",
     "wordsAdded": "mots ajoutés",
     "wordsRemoved": "mots supprimés"
   },
@@ -807,6 +809,18 @@
     "emptyMatters": {
       "description": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
       "title": "Créez votre premier dossier"
+    },
+    "endingText": {
+      "deleteAnyway": "Supprimer quand même",
+      "documents": "{count, plural, one {Cela concerne # document.} many {Cela concerne # de documents.} other {Cela concerne # documents.}}",
+      "failed": "Impossible de vérifier s’il y a des modifications non publiées.",
+      "kept": "Des modifications non publiées sont enregistrées ici ({count, plural, one {auteur : {names}} many {auteurs : {names}} other {auteurs : {names}}}). Si vous continuez, {count, plural, one {cette personne pourra télécharger ses propres modifications} many {ces personnes pourront télécharger leurs propres modifications} other {ces personnes pourront télécharger leurs propres modifications}} depuis Brouillons enregistrés dans ce dossier pendant {days, plural, one {# jour} many {# de jours} other {# jours}}. Ensuite, les modifications seront supprimées.",
+      "keptOwn": "Vos modifications non publiées sont enregistrées ici. Si vous continuez, vous pourrez les télécharger depuis Brouillons enregistrés dans ce dossier pendant {days, plural, one {# jour} many {# de jours} other {# jours}}. Ensuite, les modifications seront supprimées.",
+      "lost": "{count, plural, one {Une copie non enregistrée (auteur : {names}) sera définitivement supprimée. Elle n’est pas conservée.} many {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.} other {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.}}",
+      "lostOwn": "Votre copie non enregistrée sera définitivement supprimée. Elle n’est pas conservée.",
+      "more": "{count, plural, one {# autre personne} many {# d’autres personnes} other {# autres personnes}}",
+      "nothingDeletedYet": "Rien n’a encore été supprimé.",
+      "unnamed": "{count, plural, one {une autre personne} many {# d’autres personnes} other {# autres personnes}}"
     },
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
     "fields": {

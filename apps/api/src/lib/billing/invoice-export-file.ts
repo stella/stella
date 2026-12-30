@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import type { InvoiceDownloadFormat } from "@stll/api-contract/invoice-report";
 import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
@@ -29,23 +30,6 @@ import type {
 
 import { buildXlsxExport } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
-
-export const INVOICE_EXPORT_FORMATS = [
-  "xlsx",
-  "xlsx_lines",
-  "xlsx_payments",
-  "pohoda",
-  "money_s3",
-  "flexibee",
-  "isdoc",
-  "ubl",
-  "peppol_sk",
-  "ksef_fa3",
-  "eso9",
-  "ledes_1998b",
-] as const;
-
-type InvoiceExportFormat = (typeof INVOICE_EXPORT_FORMATS)[number];
 
 export type InvoiceExportFile = {
   body: Uint8Array;
@@ -126,7 +110,7 @@ const textFile = (
 });
 
 type PaymentTableInput = Parameters<typeof buildInvoicePaymentsTable>[0];
-type DocumentFormat = Exclude<InvoiceExportFormat, "xlsx_payments">;
+type DocumentFormat = Exclude<InvoiceDownloadFormat, "xlsx_payments">;
 
 type BuildInvoiceExportOptions = {
   lang: InvoiceTableLanguage;

@@ -185,11 +185,7 @@ const bindOpenedFile = async ({
         return { ...opened, supportsDocxEdits: false };
       }
       case AUTOMATIC_EDIT_BINDING.withheld: {
-        return {
-          entityId,
-          fileFieldId: bound.fileFieldId,
-          supportsDocxEdits: false,
-        };
+        return { ...opened, supportsDocxEdits: false };
       }
       default: {
         bound satisfies never;

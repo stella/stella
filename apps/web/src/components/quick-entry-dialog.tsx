@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFormState,
@@ -242,15 +243,24 @@ const QuickEntryDialog = () => {
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogClose render={<Button variant="ghost" />}>
-                        {t("common.cancel")}
-                      </AlertDialogClose>
-                      <Button
-                        variant="destructive"
-                        onClick={selection.confirmation.discard}
-                      >
-                        {t("folio.discardChanges")}
-                      </Button>
+                      <DecisionBar
+                        footer
+                        cancel={
+                          <AlertDialogClose
+                            render={<Button variant="outline" />}
+                          >
+                            {t("common.cancel")}
+                          </AlertDialogClose>
+                        }
+                        main={
+                          <Button
+                            variant="destructive"
+                            onClick={selection.confirmation.discard}
+                          >
+                            {t("folio.discardChanges")}
+                          </Button>
+                        }
+                      />
                     </AlertDialogFooter>
                   </AlertDialogPopup>
                 </AlertDialog>

@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
     "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
     "editLatestVersionTitle": "Muutmiseks määra see uusimaks versiooniks",
+    "fileUnchanged": "Fail jäi muutmata.",
     "generatingRedline": "Redline-võrdluse koostamine…",
     "hideVersionList": "Peida versiooniajalugu",
     "inspectMode": "Uuri",
@@ -289,6 +290,7 @@
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
     "viewing": "Vaatamisel",
+    "wordOpenFailed": "Seda dokumenti ei saanud siin avada.",
     "wordsAdded": "sõna lisatud",
     "wordsRemoved": "sõna eemaldatud"
   },
@@ -807,6 +809,18 @@
     "emptyMatters": {
       "description": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
       "title": "Looge esimene toimik"
+    },
+    "endingText": {
+      "deleteAnyway": "Kustuta ikkagi",
+      "documents": "{count, plural, one {See puudutab # dokumenti.} other {See puudutab # dokumenti.}}",
+      "failed": "Avaldamata muudatuste olemasolu ei saanud kontrollida.",
+      "kept": "Siia on salvestatud avaldamata muudatusi ({count, plural, one {autor: {names}} other {autorid: {names}}}). Kui jätkate, {count, plural, one {saab autor} other {saavad autorid}} oma muudatusi selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}. Seejärel muudatused kustutatakse.",
+      "keptOwn": "Siia on salvestatud teie avaldamata muudatused. Kui jätkate, saate need selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}. Seejärel muudatused kustutatakse.",
+      "lost": "{count, plural, one {Salvestamata koopia (autor: {names}) kustutatakse jäädavalt. Seda ei säilitata.} other {Salvestamata koopiad (autorid: {names}) kustutatakse jäädavalt. Neid ei säilitata.}}",
+      "lostOwn": "Teie salvestamata koopia kustutatakse jäädavalt. Seda ei säilitata.",
+      "more": "{count, plural, one {veel # inimene} other {veel # inimest}}",
+      "nothingDeletedYet": "Midagi pole veel kustutatud.",
+      "unnamed": "{count, plural, one {keegi teine} other {# teist inimest}}"
     },
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",
     "fields": {

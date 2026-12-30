@@ -181,6 +181,8 @@ import type {
   DocumentWriteAccess,
   NewDocumentVersionOperation,
 } from "@/api/lib/entities/authorize-document-write";
+import { shownVersionOf } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -647,9 +649,13 @@ export type GetChatToolsProps = {
         entityId: SafeId<"entity">;
         currentVersionId?: SafeId<"entityVersion"> | undefined;
         fileFieldId?: SafeId<"field"> | undefined;
+        shownVersion?: ShownVersion | undefined;
         supportsDocxEdits?: boolean | undefined;
       }
     | undefined;
+  /** Told once a tool of the turn, or of a subagent, read the version of
+   *  `activeFile` that is on screen. */
+  onShownVersionRead?: ChatRegistryContextDeps["onShownVersionRead"];
   refRegistry: ChatRefRegistry;
   /**
    * The turn's server-defect memo, shared by every toolset built for this
@@ -1544,6 +1550,7 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
           promptCachingEnabled,
           refRegistry,
           safeDb,
+          shownVersion: shownVersionOf(activeFile),
           toolWorkspaceIds,
           userId,
           usageLane,
@@ -1584,6 +1591,8 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
       : { resolveCurrentExecutionContext }),
     safeDb,
     scopedDb,
+    shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,
@@ -1947,6 +1956,8 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
       : { resolveCurrentExecutionContext }),
     safeDb,
     scopedDb,
+    shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,

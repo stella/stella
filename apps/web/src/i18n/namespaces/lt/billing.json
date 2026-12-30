@@ -16,7 +16,8 @@
       "refunded": "Grąžinta",
       "scope": "Visos prieinamos bylos. Mokėjimams ir grąžinimams taikomos jų atlikimo datos.",
       "title": "Mėnesio eksportas apskaitai",
-      "unsupported": "Kai kurių dokumentų negalima importuoti šiuo formatu. Atsisiųskite failą be apskaitos importo."
+      "unsupported": "Kai kurių dokumentų negalima importuoti šiuo formatu. Atsisiųskite failą be apskaitos importo.",
+      "xmlRefusal": "Jei bent vienoje sąskaitoje prašoma mokėti grynaisiais arba kortele, viso mėnesio ZIP archyvo su XML failais atsisiųsti negalima. Norėdami atsisiųsti archyvą be XML failų, pasirinkite „{option}“."
     },
     "addEntry": "Pridėti įrašą",
     "amount": "Suma",
@@ -183,12 +184,16 @@
       "continueToIssue": "Tęsti į išrašymą",
       "datesAndPayment": "Datos ir mokėjimas",
       "days": "{days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}",
+      "defaultInstruction": "Įprasti sąskaitos duomenys",
       "draftSavedTitle": "Sąskaitos juodraštis išsaugotas",
       "dueIn": "Mokėjimo terminas",
       "dueOn": "apmokėti iki {date}",
       "flatFee": "Šiai bylai taikomas fiksuotas honoraras: sąskaitoje nurodomi sutarti {amount}, o žemiau nurodytas laikas juo padengtas.",
       "flatFeeLine": "Sutartas fiksuotas honoraras",
       "include": "Įtraukti į šią sąskaitą",
+      "instructionNotice": "Išsaugokite juodraštį ir prieš išrašydami patikrinkite mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
+      "instructionReview": "Patvirtinkite šiame juodraštyje išsaugotą mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
+      "instructionUnavailable": "Šiai valiutai ar pirkėjui pasirinkite įprastus sąskaitos duomenis.",
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
       "issuedTitle": "Sąskaita {number} išrašyta",
@@ -239,7 +244,10 @@
         "reverseCharge": "Kliento PVM mokėtojo kodas įregistruotas kitoje šalyje",
         "sellerNotVatPayer": "Pardavėjas nėra PVM mokėtojas"
       },
-      "vatSummary": "Be PVM {net} · PVM {vat}"
+      "vatSummary": "Be PVM {net} · PVM {vat}",
+      "xmlBlocked": "Sąskaitos, neleidžiančios eksportuoti XML",
+      "xmlChoices": "Jei prašote mokėti grynaisiais arba kortele, pasirinkus šias parinktis eksportuoti į XML negalima: {formats}. PDF failus ir skaičiuokles vis tiek galite eksportuoti.",
+      "xmlLimits": "Sąskaitų, kuriose prašoma mokėti grynaisiais arba kortele, negalima eksportuoti kaip elektroninės sąskaitos ar apskaitos XML. PDF ir skaičiuoklės lieka pasiekiamos."
     },
     "invoiceNarrative": "Sąskaitos aprašas",
     "invoiceNarrativePlaceholder": "Klientui skirtas aprašymas (neprivaloma)",

@@ -1,12 +1,14 @@
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 
 import { useStore } from "zustand";
 
-import { useDialogNoticeTarget } from "@stll/ui/dialog-context";
+import {
+  useDialogNoticePlace,
+  useDialogNoticeTarget,
+} from "@stll/ui/dialog-context";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
-import { cn } from "@stll/ui/utils";
 
 import { type PageNotice, pageNotices } from "@/lib/account/page-notices";
 
@@ -15,10 +17,8 @@ import { NoticeContent } from "./page-notice-content";
 /** Session recovery comes before subscription and update notices. */
 export const PageNoticeSlot = ({
   children,
-  Text = TruncatedTextFace,
 }: {
   children?: ReactElement | undefined;
-  Text?: typeof TruncatedTextFace;
 }) => {
   const { expired, held, sso, twoFactor, heldBusy } = useStore(pageNotices);
   const notice = expired ?? held ?? sso ?? twoFactor;
@@ -30,49 +30,61 @@ export const PageNoticeSlot = ({
       notice={notice}
       held={held === notice}
       busy={notice === held && heldBusy}
-      Text={Text}
     />
   );
 };
-const ActiveNotice = ({
-  notice,
-  held,
-  busy,
-  Text,
-}: {
+
+type ActiveNoticeProps = {
   notice: PageNotice;
   held: boolean;
   busy: boolean;
-  Text: typeof TruncatedTextFace;
-}) => {
+};
+
+const ActiveNotice = ({ notice, held, busy }: ActiveNoticeProps) => {
   const target = useDialogNoticeTarget();
+  const place = useDialogNoticePlace();
+  const [chosenIn, setChosenIn] = useState<HTMLElement | null>(null);
+  // A question about the chosen action opens above it. The notice would only
+  // repeat there what the person has just answered.
+  const isAskedAbove = busy && target !== chosenIn;
   const run = (onClick: () => void) => {
     if (held) {
       if (pageNotices.getState().heldBusy) {
         return;
       }
+      setChosenIn(target);
       pageNotices.setState({ heldBusy: true });
     }
     onClick();
   };
-  const row = (modal: boolean) => {
-    const props = { notice, busy, run, modal, announce: modal || !target };
-    return (
-      <ScrollArea
-        axis="vertical"
-        className={cn(
-          "h-auto shrink-0 max-md:max-h-[40dvh]",
-          modal && "max-h-[40dvh]",
-        )}
-      >
-        <NoticeContent {...props} Text={Text} />
-      </ScrollArea>
-    );
-  };
   return (
     <>
-      {row(false)}
-      {target && createPortal(row(true), target)}
+      <ScrollArea
+        axis="vertical"
+        className="h-auto shrink-0 max-md:max-h-[40dvh]"
+      >
+        <NoticeContent
+          announce={target === null}
+          busy={busy}
+          notice={notice}
+          place="page"
+          run={run}
+        />
+      </ScrollArea>
+      {target &&
+        !isAskedAbove &&
+        createPortal(
+          <ScrollArea axis="vertical" className="h-auto max-h-[40dvh] shrink-0">
+            <NoticeContent
+              announce
+              busy={busy}
+              notice={notice}
+              place={place}
+              run={run}
+            />
+          </ScrollArea>,
+          target,
+        )}
     </>
   );
 };

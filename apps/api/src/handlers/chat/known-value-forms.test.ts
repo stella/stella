@@ -773,6 +773,17 @@ const passagesIn = (value: unknown): string[] => {
   return isRecord(value) ? Object.values(value).flatMap(passagesIn) : [];
 };
 
+/** A page without what its publisher marks as no part of its content, such as a
+ *  consent dialog. */
+const contentOf = (page: string): string =>
+  new HTMLRewriter()
+    .on("[data-nosnippet]", {
+      element: (element) => {
+        element.remove();
+      },
+    })
+    .transform(page);
+
 /** The text of the publisher pages kept for a language's courts. */
 const corpusOf = (prefix: string): string[] =>
   FIXTURES.flatMap((directory) =>
@@ -792,7 +803,7 @@ const corpusOf = (prefix: string): string[] =>
         ).toString("utf-8");
         const text = name.includes(".json")
           ? passagesIn(JSON.parse(source)).join("\n")
-          : source;
+          : contentOf(source);
         return text
           .slice(0, MAX_SOURCE_CHARS)
           .replaceAll(/<(?<tag>script|style)[\s\S]*?<\/\k<tag>>/giu, " ")
@@ -896,7 +907,7 @@ const addedWords = async (texts: readonly string[], search: Search) => {
  * texts: without names there is nothing to count.
  */
 const ADDED_WORD_CEILINGS = {
-  cs: { all: 1.9, ordinary: 1.5, people: 120, prefix: "cz-" },
+  cs: { all: 0.5, ordinary: 0.15, people: 120, prefix: "cz-" },
   sk: { all: 0.8, ordinary: 0.45, people: 70, prefix: "sk-" },
   pl: { all: 2.7, ordinary: 2.4, people: 280, prefix: "pl-" },
   de: { all: 1.3, ordinary: 0.3, people: 190, prefix: "at-" },

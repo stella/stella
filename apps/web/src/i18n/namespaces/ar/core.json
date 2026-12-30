@@ -376,6 +376,9 @@
     "lastPageReached": "أنت في الصفحة الأخيرة.",
     "lastUpdated": "آخر تحديث",
     "layoutResetAfterProblem": "تمت إعادة ضبط التخطيط بعد حدوث مشكلة.",
+    "leaveUnsavedAction": "المغادرة دون حفظ",
+    "leaveUnsavedDescription": "ستفقد التغييرات التي لم تحفظها.",
+    "leaveUnsavedTitle": "هل تريد المغادرة دون حفظ؟",
     "legalDatabase": "قاعدة البيانات القانونية",
     "legislation": "التشريعات",
     "letterhead": {
@@ -1096,9 +1099,11 @@
     "endedDescription": "بعد تسجيل الدخول تعود إلى هذه الصفحة.",
     "expired": "انتهت جلستك",
     "expiredDescription": "تم تسجيل خروجك. سيبقى نصك هنا.",
+    "leaveAction": "المغادرة على أي حال",
+    "leaveTitle": "هل تريد المغادرة على أي حال؟",
     "noOrganization": {
-      "description": "لا يزال نصك هنا. إذا كنت بحاجة إليه، فانسخه قبل المتابعة.",
-      "title": "لم يعد بإمكانك الحفظ في هذه الصفحة"
+      "description": "لا يزال نصك هنا. انسخه قبل المتابعة. وإذا أردت حفظه هنا، فافتح المؤسسة نفسها في علامة تبويب أخرى.",
+      "title": "لا توجد مؤسسة مفتوحة في هذا المتصفح"
     },
     "otherOrganization": {
       "continueIn": "المتابعة في {organization}",

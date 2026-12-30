@@ -13,6 +13,7 @@ import {
   readDictationTermImport,
 } from "@stll/api-contract/dictation-vocabulary";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { FileTextIcon } from "@stll/ui/icons";
 import {
@@ -204,39 +205,48 @@ const DictationImportSheetBody = ({
         </div>
       </SheetPanel>
       <SheetFooter>
-        <Button
-          onClick={() => {
-            onOpenChange(false);
-          }}
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        {review === null ? (
-          <Button
-            disabled={text.trim().length === 0}
-            disabledReason={t("common.enterTerm")}
-            loading={checking}
-            onClick={() => {
-              detached(check(), "dictation-import-sheet.review");
-            }}
-          >
-            {t("settings.organization.dictation.review")}
-          </Button>
-        ) : (
-          // Offered only when the new words fit; the review says why not.
-          fresh > 0 &&
-          fresh <= room && (
+        <DecisionBar
+          footer
+          cancel={
             <Button
-              loading={add.isPending}
               onClick={() => {
-                add.mutate(review.terms.map(({ term }) => term));
+                onOpenChange(false);
               }}
+              variant="outline"
             >
-              {t("settings.organization.dictation.addCount", { count: fresh })}
+              {t("common.cancel")}
             </Button>
-          )
-        )}
+          }
+          main={
+            review === null ? (
+              <Button
+                disabled={text.trim().length === 0}
+                disabledReason={t("common.enterTerm")}
+                loading={checking}
+                onClick={() => {
+                  detached(check(), "dictation-import-sheet.review");
+                }}
+              >
+                {t("settings.organization.dictation.review")}
+              </Button>
+            ) : (
+              // Offered only when the new words fit; the review says why not.
+              fresh > 0 &&
+              fresh <= room && (
+                <Button
+                  loading={add.isPending}
+                  onClick={() => {
+                    add.mutate(review.terms.map(({ term }) => term));
+                  }}
+                >
+                  {t("settings.organization.dictation.addCount", {
+                    count: fresh,
+                  })}
+                </Button>
+              )
+            )
+          }
+        />
       </SheetFooter>
     </SheetPopup>
   );

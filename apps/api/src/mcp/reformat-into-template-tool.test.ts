@@ -5,6 +5,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
 import type { scanFile } from "@/api/lib/file-scan/scan";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
@@ -186,6 +187,67 @@ describe("reformat_into_template", () => {
 
     expect(result).toMatchObject({ status: "error" });
     expect(deliveries).toEqual([]);
+  });
+
+  describe("with an earlier version on screen", () => {
+    const shownVersion = {
+      type: "earlier",
+      entityId: toSafeId<"entity">(ENTITY_ID),
+      workspaceId: WORKSPACE_ID,
+      fieldId: toSafeId<"field">("00000000-0000-4000-8000-000000000011"),
+      versionId: toSafeId<"entityVersion">(
+        "00000000-0000-4000-8000-000000000012",
+      ),
+      versionNumber: 1,
+      fileName: "Services agreement.docx",
+      mimeType: DOCX_MIME_TYPE,
+    } as const satisfies ShownVersion;
+
+    test.each([
+      { asked: "no version", named: {}, reads: shownVersion.versionId },
+      {
+        asked: "a version by name",
+        named: { version_id: VERSION_ID },
+        reads: VERSION_ID,
+      },
+    ])("$asked reformats the right one", async ({ named, reads }) => {
+      const { context, dependencies } = await harness();
+      const read: (string | undefined)[] = [];
+      const result = await handleReformatIntoTemplateDownloadTool(
+        {
+          args: { document_id: ENTITY_ID, ...named },
+          context: { ...context, shownVersion },
+        },
+        {
+          ...dependencies,
+          loadSourceDocument: async (options) => {
+            read.push(options.versionId);
+            return await dependencies.loadSourceDocument(options);
+          },
+        },
+      );
+
+      expect(result).toMatchObject({ status: "success" });
+      expect(read).toEqual([reads]);
+    });
+
+    test("a version that is gone is not replaced by the current one", async () => {
+      const { context, deliveries, dependencies } = await harness();
+      const result = await handleReformatIntoTemplateDownloadTool(
+        {
+          args: { document_id: ENTITY_ID },
+          context: { ...context, shownVersion },
+        },
+        {
+          ...dependencies,
+          loadSourceDocument: async () =>
+            await Promise.resolve({ status: "version_not_found" }),
+        },
+      );
+
+      expect(JSON.stringify(result)).toContain("on screen no longer exists");
+      expect(deliveries).toEqual([]);
+    });
   });
 
   test("delivers a DOCX with the house style and its formatting note", async () => {

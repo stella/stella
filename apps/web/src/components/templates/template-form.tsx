@@ -16,6 +16,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -2738,25 +2739,32 @@ export const TemplateForm = ({
               />
             </DialogPanel>
             <DialogFooter>
-              <Button
-                onClick={() => setMatterDialogOpen(false)}
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                disabled={matterTarget === null || waiting}
-                disabledReason={chooseMatterDisabledReason}
-                onClick={submission.action(async () => {
-                  if (matterTarget !== null) {
-                    await fillToMatter(matterTarget);
-                  }
-                })}
-              >
-                {loading
-                  ? t("templates.generating")
-                  : t("templates.createDocument")}
-              </Button>
+              <DecisionBar
+                footer
+                cancel={
+                  <Button
+                    onClick={() => setMatterDialogOpen(false)}
+                    variant="outline"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                }
+                main={
+                  <Button
+                    disabled={matterTarget === null || waiting}
+                    disabledReason={chooseMatterDisabledReason}
+                    onClick={submission.action(async () => {
+                      if (matterTarget !== null) {
+                        await fillToMatter(matterTarget);
+                      }
+                    })}
+                  >
+                    {loading
+                      ? t("templates.generating")
+                      : t("templates.createDocument")}
+                  </Button>
+                }
+              />
             </DialogFooter>
           </BlockingFields>
         </DialogPopup>

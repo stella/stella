@@ -43,6 +43,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
 import {
+  holdsKnownMcpAccount,
+  mcpAccountOf,
+  nextMcpAccountRevision,
+} from "@/api/lib/mcp-upstream/account-revision";
+import {
   approvedMcpAuthorizationReview,
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
@@ -197,6 +202,8 @@ type RawConnectionRow = {
   staticTokenEncrypted: Buffer | null;
   staticTokenIv: Buffer | null;
   url: string;
+  accountRevision: number;
+  accountCredentialIv: Buffer | null;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
 
@@ -209,6 +216,9 @@ type McpConnectionBase = {
   displayName: string;
   slug: string;
   url: string;
+  /** The account it holds (`mcpAccountOf`). */
+  account: string;
+  accountRevision: number;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
 
@@ -222,6 +232,9 @@ export type LoadedMcpConnection =
   | (McpConnectionBase & {
       accessTokenEncrypted: Buffer;
       accessTokenIv: Buffer;
+      /** Whether that token is known to be its account's
+       *  (`holdsKnownMcpAccount`). */
+      accountKnown: boolean;
       expiresAt: Date | null;
       oauthAuthorizationServerUrl: string;
       oauthIssuerBinding: McpIssuerBinding;
@@ -269,6 +282,8 @@ const selectConnectionFields = {
   responseDisposition: mcpUserConnections.responseDisposition,
   writePolicy: mcpUserConnections.writePolicy,
   userConnectionId: mcpUserConnections.id,
+  accountRevision: mcpUserConnections.accountRevision,
+  accountCredentialIv: mcpUserConnections.accountCredentialIv,
   connectorId: mcpConnectors.id,
   slug: mcpConnectors.slug,
   displayName: mcpConnectors.displayName,
@@ -306,7 +321,14 @@ type LoadMcpConnectionOutcome =
   | { status: "unavailable" };
 
 type CreateMcpClientOutcome =
-  { status: "connected"; client: MCPClient } | { status: "unavailable" };
+  | {
+      status: "connected";
+      /** The account whose credential the client sends. It is not the given
+       *  row's when the member connected again meanwhile. */
+      account: string;
+      client: MCPClient;
+    }
+  | { status: "unavailable" };
 
 const persistMcpConnectionToolCacheRow = async ({
   cachedTools,
@@ -717,6 +739,7 @@ export const createMcpClientForConnection = async ({
 
   return {
     status: "connected",
+    account: token.account,
     client: await openConnectorClient({
       createClient: dependencies.createMCPClient,
       endpoint: createBoundMcpTransport({
@@ -1090,11 +1113,12 @@ const normalizeMcpFetchBody = (body: unknown): SafeOutboundFetchBody => {
 type RefreshLeaseFence =
   | {
       type: "claimable";
+      accountRevision: number;
       organizationId: SafeId<"organization">;
       userId: SafeId<"user">;
       now: Date;
     }
-  | { type: "held"; leaseExpiresAt: Date };
+  | { type: "held"; accountRevision: number; leaseExpiresAt: Date };
 
 // An update sets only the columns its write changes: a lease claim or release
 // leaves the connection status as it is.
@@ -1103,6 +1127,7 @@ type RefreshLeaseWriteValues = Partial<
     typeof mcpUserConnections.$inferInsert,
     | "accessTokenEncrypted"
     | "accessTokenIv"
+    | "accountCredentialIv"
     | "expiresAt"
     | "refreshLeaseExpiresAt"
     | "refreshRetryAfter"
@@ -1111,7 +1136,7 @@ type RefreshLeaseWriteValues = Partial<
     | "status"
     | "updatedAt"
   >
->;
+> & { accountRevision?: ReturnType<typeof nextMcpAccountRevision> };
 
 type WriteUnderRefreshLeaseOptions = {
   safeDb: SafeDb;
@@ -1127,6 +1152,8 @@ const refreshLeaseCondition = (fence: RefreshLeaseFence) => {
       return and(
         eq(mcpUserConnections.organizationId, fence.organizationId),
         eq(mcpUserConnections.userId, fence.userId),
+        // The refresh token read before belongs to that account.
+        eq(mcpUserConnections.accountRevision, fence.accountRevision),
         or(
           isNull(mcpUserConnections.refreshLeaseExpiresAt),
           lte(mcpUserConnections.refreshLeaseExpiresAt, now),
@@ -1146,10 +1173,13 @@ const refreshLeaseCondition = (fence: RefreshLeaseFence) => {
     }
     case "held": {
       // Leases are stored from a Date, so both sides hold whole milliseconds.
-      const { leaseExpiresAt } = fence;
-      return eq(
-        mcpUserConnections.refreshLeaseExpiresAt,
-        sql`${leaseExpiresAt.toISOString()}::timestamptz`,
+      const { accountRevision, leaseExpiresAt } = fence;
+      return and(
+        eq(mcpUserConnections.accountRevision, accountRevision),
+        eq(
+          mcpUserConnections.refreshLeaseExpiresAt,
+          sql`${leaseExpiresAt.toISOString()}::timestamptz`,
+        ),
       );
     }
     default: {
@@ -1190,6 +1220,7 @@ const writeUnderRefreshLease = async ({
   );
 
 type ClaimMcpRefreshLeaseOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -1198,6 +1229,7 @@ type ClaimMcpRefreshLeaseOptions = {
 };
 
 export const claimMcpRefreshLease = async ({
+  accountRevision,
   safeDb,
   organizationId,
   userId,
@@ -1208,7 +1240,13 @@ export const claimMcpRefreshLease = async ({
     await writeUnderRefreshLease({
       safeDb,
       connectionId,
-      fence: { type: "claimable", organizationId, userId, now },
+      fence: {
+        type: "claimable",
+        accountRevision,
+        organizationId,
+        userId,
+        now,
+      },
       values: {
         refreshLeaseExpiresAt: new Date(now.getTime() + MCP_REFRESH_LEASE_MS),
       },
@@ -1216,6 +1254,7 @@ export const claimMcpRefreshLease = async ({
   ).map((rows) => rows.at(0)?.expiresAt ?? null);
 
 type ReleaseMcpRefreshLeaseOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   connectionId: SafeId<"mcpUserConnection">;
   leaseExpiresAt: Date;
@@ -1223,6 +1262,7 @@ type ReleaseMcpRefreshLeaseOptions = {
 };
 
 export const releaseMcpRefreshLease = async ({
+  accountRevision,
   safeDb,
   connectionId,
   leaseExpiresAt,
@@ -1231,11 +1271,12 @@ export const releaseMcpRefreshLease = async ({
   await writeUnderRefreshLease({
     safeDb,
     connectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: { type: "held", accountRevision, leaseExpiresAt },
     values: { refreshLeaseExpiresAt: null, refreshRetryAfter: retryAfter },
   });
 
 type DeferMcpRefreshOptions = {
+  accountRevision: number;
   safeDb: SafeDb;
   connectionId: SafeId<"mcpUserConnection">;
   leaseExpiresAt: Date;
@@ -1243,12 +1284,14 @@ type DeferMcpRefreshOptions = {
 };
 
 const deferMcpRefresh = async ({
+  accountRevision,
   safeDb,
   connectionId,
   leaseExpiresAt,
   now,
 }: DeferMcpRefreshOptions) => {
   const released = await releaseMcpRefreshLease({
+    accountRevision,
     safeDb,
     connectionId,
     leaseExpiresAt,
@@ -1269,7 +1312,8 @@ type ResolveAuthorizationTokenOptions = {
 };
 
 type ResolvedAuthorizationToken =
-  { type: "ok"; value: string | null } | { type: "skip" };
+  /** The token with the account it was stored for, both of one read. */
+  { type: "ok"; account: string; value: string | null } | { type: "skip" };
 
 const resolveAuthorizationToken = async ({
   dependencies,
@@ -1280,12 +1324,13 @@ const resolveAuthorizationToken = async ({
   userId,
 }: ResolveAuthorizationTokenOptions): Promise<ResolvedAuthorizationToken> => {
   if (row.type === "none") {
-    return { type: "ok", value: null };
+    return { type: "ok", account: row.account, value: null };
   }
 
   if (row.type === "bearer") {
     return {
       type: "ok",
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.staticTokenEncrypted,
         connectorId: row.connectorId,
@@ -1407,6 +1452,7 @@ const resolveMcpTokenDuringRefresh = async ({
   if (row.expiresAt && row.expiresAt.getTime() > now.getTime()) {
     return {
       type: "ok",
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1465,6 +1511,7 @@ const resolveMcpTokenDuringRefresh = async ({
     }
     return {
       type: "ok",
+      account: refreshedRow.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: refreshedRow.accessTokenEncrypted,
         connectorId: refreshedRow.connectorId,
@@ -1610,6 +1657,7 @@ const resolveOAuthAuthorizationToken = async ({
   ) {
     return {
       type: "ok",
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1632,6 +1680,7 @@ const resolveOAuthAuthorizationToken = async ({
   }
 
   const lease = await claimMcpRefreshLease({
+    accountRevision: row.accountRevision,
     safeDb,
     organizationId,
     userId,
@@ -1656,6 +1705,7 @@ const resolveOAuthAuthorizationToken = async ({
   const leaseExpiresAt = lease.value;
   const deferRefresh = async () =>
     await deferMcpRefresh({
+      accountRevision: row.accountRevision,
       safeDb,
       connectionId: row.userConnectionId,
       leaseExpiresAt,
@@ -1712,7 +1762,7 @@ const resolveOAuthAuthorizationToken = async ({
         organizationId,
         safeDb,
         userId,
-        leaseExpiresAt,
+        lease: { accountRevision: row.accountRevision, leaseExpiresAt },
       });
     } else {
       observeFailure(refreshed.error, { sink: TOKEN_REFRESH_FAILED });
@@ -1741,10 +1791,19 @@ const resolveOAuthAuthorizationToken = async ({
   const persistResult = await writeUnderRefreshLease({
     safeDb,
     connectionId: row.userConnectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: {
+      type: "held",
+      accountRevision: row.accountRevision,
+      leaseExpiresAt,
+    },
     values: {
       accessTokenEncrypted: encryptedAccess.ciphertext,
       accessTokenIv: encryptedAccess.iv,
+      accountCredentialIv: encryptedAccess.iv,
+      // The new token stays with the account only where the former one did.
+      ...(row.accountKnown
+        ? {}
+        : { accountRevision: nextMcpAccountRevision() }),
       refreshTokenEncrypted:
         encryptedRefresh?.ciphertext ?? row.refreshTokenEncrypted,
       refreshTokenIv: encryptedRefresh?.iv ?? row.refreshTokenIv,
@@ -1764,7 +1823,11 @@ const resolveOAuthAuthorizationToken = async ({
     return { type: "skip" };
   }
 
-  return { type: "ok", value: refreshed.value.access_token };
+  return {
+    type: "ok",
+    account: String(row.accountRevision + (row.accountKnown ? 0 : 1)),
+    value: refreshed.value.access_token,
+  };
 };
 
 /**
@@ -1791,6 +1854,8 @@ const normalizeMcpConnectionRow = (
     displayName: rawRow.displayName,
     slug: rawRow.slug,
     url: rawRow.url,
+    account: mcpAccountOf(rawRow),
+    accountRevision: rawRow.accountRevision,
     userConnectionId: rawRow.userConnectionId,
   } satisfies McpConnectionBase;
 
@@ -1830,6 +1895,7 @@ const normalizeMcpConnectionRow = (
       ...base,
       accessTokenEncrypted: rawRow.accessTokenEncrypted,
       accessTokenIv: rawRow.accessTokenIv,
+      accountKnown: holdsKnownMcpAccount(rawRow),
       expiresAt: rawRow.expiresAt,
       oauthAuthorizationServerUrl: rawRow.oauthAuthorizationServerUrl,
       oauthIssuerBinding: resolveMcpIssuerBinding({
@@ -1857,7 +1923,8 @@ type MarkNeedsReauthOptions = {
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   userId: SafeId<"user">;
-  leaseExpiresAt?: Date;
+  /** The refresh lease the caller holds, and for which account. */
+  lease?: { accountRevision: number; leaseExpiresAt: Date };
 };
 
 const markNeedsReauth = async ({
@@ -1865,9 +1932,9 @@ const markNeedsReauth = async ({
   organizationId,
   safeDb,
   userId,
-  leaseExpiresAt,
+  lease,
 }: MarkNeedsReauthOptions) => {
-  if (!leaseExpiresAt) {
+  if (!lease) {
     await markConnectionsStatus({
       connectionIds: [connectionId],
       organizationId,
@@ -1880,7 +1947,7 @@ const markNeedsReauth = async ({
   const result = await writeUnderRefreshLease({
     safeDb,
     connectionId,
-    fence: { type: "held", leaseExpiresAt },
+    fence: { type: "held", ...lease },
     values: {
       status: "needs_reauth",
       refreshLeaseExpiresAt: null,

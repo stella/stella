@@ -5,6 +5,7 @@ import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   timeApproval: "@core-time-approval",
+  invoiceInstructions: "@core-invoice-instructions",
   invoiceIssue: "@core-invoice-issue",
   invoicePayment: "@core-invoice-payment",
   invoiceCorrection: "@core-invoice-correction",
@@ -57,6 +58,11 @@ export const moneyArea = {
       "approve-time",
       "navigation",
       "time-entry",
+    ],
+    [tags.invoiceInstructions]: [
+      "save-instructed-invoice",
+      "navigation",
+      "invoice",
     ],
     // The issuing reply is lost on purpose, so no response can stand for it.
     // The journey reads the issued status and amounts back instead.
@@ -221,6 +227,20 @@ export const moneyArea = {
       pattern: /^POST \/v1\/time-entries\/approve$/u,
       domain: "time-entries",
       moves: { target: "timeEntryId", status: "approved" },
+    },
+    "save-instructed-invoice": {
+      pattern:
+        /^PUT \/v1\/invoices\/(?<workspaceId>[^/]+)\/payment-instructions$/u,
+      domain: "invoices",
+      creates: {
+        target: "invoiceId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<
+            "v1/invoices/:workspaceId/payment-instructions",
+            "put"
+          >,
+        ),
+      },
     },
     "create-invoice": {
       pattern: /^PUT \/v1\/invoices\/(?<workspaceId>[^/]+)$/u,

@@ -29,6 +29,7 @@ import type {
   DayCalendarGranularity,
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -2857,23 +2858,33 @@ export const MatterLearningNotice = ({
           matter: matter.name,
         })}
       </span>
-      <Button
-        size="sm"
-        onClick={() =>
-          update((current) =>
-            acceptProposal(current, proposal, crypto.randomUUID()),
-          )
-        }
-      >
-        {t("ruleProposalAccept")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => update((current) => declineProposal(current, proposal))}
-      >
-        {tOnboarding("notNow")}
-      </Button>
+      <div className="w-max max-w-full">
+        <DecisionBar
+          cancel={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                update((current) => declineProposal(current, proposal))
+              }
+            >
+              {tOnboarding("notNow")}
+            </Button>
+          }
+          main={
+            <Button
+              size="sm"
+              onClick={() =>
+                update((current) =>
+                  acceptProposal(current, proposal, crypto.randomUUID()),
+                )
+              }
+            >
+              {t("ruleProposalAccept")}
+            </Button>
+          }
+        />
+      </div>
     </div>
   );
 };

@@ -20,6 +20,7 @@ import {
   extractAskContents,
   type ReviewCitation,
 } from "@/api/lib/document-review/review-extract";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import {
   ChatToolError,
   DocumentTooLargeError,
@@ -98,6 +99,9 @@ const outputSchema = v.strictObject({
   documentsSkipped: v.array(skippedDocumentSchema),
   documentsNotChecked: v.array(reviewedDocumentSchema),
   documentsNotCheckedOmittedCount: v.number(),
+  /** Present when the open document was reviewed in another version than the
+   *  one on screen. */
+  versionRead: v.optional(v.string()),
   review: v.string(),
   citations: v.array(citationSchema),
 });
@@ -387,6 +391,18 @@ const mapCitation = ({
   }
 };
 
+/** A folder is reviewed in its documents' current versions. */
+const reviewedInAnotherVersion = (
+  documents: readonly ReviewDocument[],
+  shown: ShownVersion | undefined,
+): boolean =>
+  shown !== undefined &&
+  documents.some(
+    ({ entityId, entityVersionId }) =>
+      entityId === shown.entityId &&
+      (shown.type === "unavailable" || entityVersionId !== shown.versionId),
+  );
+
 type CreateFolderConsistencyReviewToolsProps = {
   createAbortSignal: () => AbortSignal;
   extractAskContentsFn?: typeof extractAskContents | undefined;
@@ -397,6 +413,7 @@ type CreateFolderConsistencyReviewToolsProps = {
   promptCachingEnabled: boolean;
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
+  shownVersion: ShownVersion | undefined;
   toolWorkspaceIds: AuthorizedToolWorkspaceIds;
   userId: SafeId<"user">;
   usageLane?: UsageEventLane | undefined;
@@ -412,6 +429,7 @@ export const createFolderConsistencyReviewTools = ({
   promptCachingEnabled,
   refRegistry,
   safeDb,
+  shownVersion,
   toolWorkspaceIds,
   userId,
   usageLane,
@@ -485,6 +503,12 @@ export const createFolderConsistencyReviewTools = ({
           snapshot.notCheckedDocuments.length -
             LIMITS.folderConsistencyCoverageDocumentsMax,
         ),
+        ...(reviewedInAnotherVersion(snapshot.reviewDocuments, shownVersion)
+          ? {
+              versionRead:
+                "The document on the user's screen was reviewed in its current version, not in the version on screen.",
+            }
+          : {}),
       };
 
       if (snapshot.reviewDocuments.length === 0) {

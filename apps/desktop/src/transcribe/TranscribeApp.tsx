@@ -643,7 +643,11 @@ const useLiveRecordingStart = ({
       }),
     );
     if (Result.isError(result)) {
-      desk.send({ type: "liveFailed" });
+      desk.send(
+        result.error.cause === "lidClosed"
+          ? { type: "liveFailed", reason: "lidClosed" }
+          : { type: "liveFailed" },
+      );
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -1029,6 +1033,7 @@ const ChooseScreen = ({
   liveStart: StartDeskState["live"];
 }) => {
   const t = useTranslations("transcribe");
+  const tDictationNotice = useTranslations("dictation.notice");
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [chooseFailed, setChooseFailed] = useState(false);
@@ -1167,12 +1172,14 @@ const ChooseScreen = ({
             </PopoverPopup>
           </Popover>
         </div>
-        {liveStart === "failed" ? (
+        {liveStart === "failed" || liveStart === "lidClosed" ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
             role="alert"
           >
-            {t("live.failed")}
+            {liveStart === "lidClosed"
+              ? tDictationNotice("lidClosedBody")
+              : t("live.failed")}
           </p>
         ) : null}
         {notice.type === "refused" ? (

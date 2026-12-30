@@ -13,17 +13,11 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useDebouncedValue } from "@stll/ui/effects";
-import {
-  ChevronDownIcon,
-  LinkIcon,
-  ListTreeIcon,
-  PlusIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { LinkIcon, ListTreeIcon, PlusIcon, XIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -96,9 +90,7 @@ export const TaskActionRow = ({
         onClick={() => toggle("details")}
       >
         {tCommon("details")}
-        <ChevronDownIcon
-          className={cn(section === "details" && "rotate-180")}
-        />
+        <DisclosureChevron open={section === "details"} />
       </Button>
     </div>
   );

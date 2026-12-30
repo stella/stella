@@ -24,6 +24,8 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -961,9 +963,7 @@ const PlaybookDetailsToggle = ({
         onClick={onToggle}
       >
         {t("common.details")}
-        <ChevronDownIcon
-          className={cn("size-3.5", detailsOpen && "rotate-180")}
-        />
+        <DisclosureChevron className="size-3.5" open={detailsOpen} />
       </Button>
     </>
   );
@@ -2161,19 +2161,26 @@ const PlaybookEditorForm = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={confirmConvertToExtract}
-                  variant="destructive"
-                />
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("knowledge.playbooks.convertToExtract")}
-            </AlertDialogClose>
+              main={
+                <AlertDialogClose
+                  render={
+                    <Button
+                      onClick={confirmConvertToExtract}
+                      variant="destructive"
+                    />
+                  }
+                >
+                  {t("knowledge.playbooks.convertToExtract")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

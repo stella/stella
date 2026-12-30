@@ -5,6 +5,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 
 export const clientInvoiceBody = v.object({
+  paymentInstruction: v.exactOptional(v.never()),
   ...v.omit(createInvoiceBodySchema, [
     "timeEntryIds",
     "expenseIds",

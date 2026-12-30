@@ -116,7 +116,8 @@ export const DesktopConnectionGroup = ({
       );
       return;
     }
-    notifyUserProblem("desktop-connect", t("errors.actionFailed"));
+    // The connection store owns the cause of this failure.
+    notifyUserProblem("reported", t("errors.actionFailed"));
   };
   const startConnect = (approval: DesktopLinkApproval) => {
     detached(

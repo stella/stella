@@ -376,6 +376,9 @@
     "lastPageReached": "To ostatnia strona.",
     "lastUpdated": "Ostatnia aktualizacja",
     "layoutResetAfterProblem": "Po wystąpieniu problemu przywrócono domyślny układ.",
+    "leaveUnsavedAction": "Wyjdź bez zapisywania",
+    "leaveUnsavedDescription": "Utracisz niezapisane zmiany.",
+    "leaveUnsavedTitle": "Wyjść bez zapisywania?",
     "legalDatabase": "Baza danych prawnych",
     "legislation": "Legislacja",
     "letterhead": {
@@ -1096,21 +1099,23 @@
     "endedDescription": "Po zalogowaniu wrócisz na tę stronę.",
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Nastąpiło wylogowanie. Twój tekst pozostaje tutaj.",
+    "leaveAction": "Mimo to wyjdź",
+    "leaveTitle": "Mimo to wyjść?",
     "noOrganization": {
-      "description": "Twój tekst nadal tu jest. Jeśli go potrzebujesz, skopiuj go, zanim przejdziesz dalej.",
-      "title": "Na tej stronie nie możesz już nic zapisać"
+      "description": "Twój tekst nadal tu jest. Skopiuj go, zanim przejdziesz dalej. Jeśli wolisz zapisać go tutaj, otwórz tę samą organizację w innej karcie.",
+      "title": "W tej przeglądarce nie jest otwarta żadna organizacja"
     },
     "otherOrganization": {
-      "continueIn": "Kontynuuj w kancelarii {organization}",
+      "continueIn": "Kontynuuj w organizacji {organization}",
       "notSent": "Nie wysłano. Twój tekst nadal tu jest.",
       "signInToSave": "Twój tekst należy do organizacji {organization}. Zaloguj się, otwórz organizację {organization}, wróć na tę kartę i zapisz tekst ponownie.",
       "signInToSaveUnnamed": "Twój tekst należy do innej organizacji. Zaloguj się, otwórz ją, wróć na tę kartę i zapisz tekst ponownie.",
-      "stillShown": "Aby wysłać lub zapisać, wróć do kancelarii {organization}.",
+      "stillShown": "Aby wysłać lub zapisać, wróć do organizacji {organization}.",
       "switchBack": "Przełącz z powrotem",
       "switchBackFailed": "Nie udało się przełączyć z powrotem",
       "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
       "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",
-      "unsavedUntilSwitchBack": "Nie zapisano. Wróć do kancelarii {organization} i spróbuj ponownie."
+      "unsavedUntilSwitchBack": "Nie zapisano. Wróć do organizacji {organization} i spróbuj ponownie."
     },
     "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
@@ -1125,7 +1130,7 @@
       "onlyOpen": "Po zalogowaniu przez organizację {organization} masz dostęp tylko do niej.",
       "openAnother": "Aby otworzyć inną organizację, zaloguj się {method} lub za pośrednictwem tej organizacji.",
       "openCreated": "Aby otworzyć organizację {organization}, zaloguj się {method}.",
-      "pageNotice": "Kancelaria prosi o zalogowanie się na konto służbowe.",
+      "pageNotice": "Twoja organizacja prosi o zalogowanie się na konto służbowe.",
       "passwordMethod": "za pomocą hasła",
       "providerMethod": "przez konto {provider}",
       "signInRequiredDescription": "Zaloguj się przez tę organizację, wróć na tę kartę i spróbuj ponownie.",
@@ -1133,7 +1138,7 @@
       "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },
     "twoFactor": {
-      "pageNotice": "Kancelaria wymaga drugiego kroku przy logowaniu.",
+      "pageNotice": "Twoja organizacja wymaga drugiego kroku przy logowaniu.",
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
       "setupRequiredDescription": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Aby kontynuować, skonfiguruj aplikację uwierzytelniającą. Nie dotyczy to Twoich pozostałych organizacji.",
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe",

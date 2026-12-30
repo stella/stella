@@ -3,6 +3,7 @@ import type {
   AnyServerTool,
   MCPToolSource,
   RunAgentResumeItem,
+  ToolExecutionContext,
 } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
@@ -18,6 +19,8 @@ import type {
   ChatSendMode,
   ChatTransportErrorCode,
 } from "@stll/anonymize-chat";
+import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTurns } from "@stll/concurrency/turns";
@@ -25,7 +28,7 @@ import type { RunInTurn } from "@stll/concurrency/turns";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { isUuid } from "@stll/uuid-codec";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import {
   refuseAnonymizedCrossing,
   TOOL_REQUIRES_ANONYMIZATION_CODE,
@@ -72,14 +75,22 @@ import {
   mappedValuesReplacer,
   replaceExactValues,
 } from "@/api/lib/chat/exact-values";
+import { readPlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
+import type {
+  ConnectorAccount,
+  PlaceholderOrigin,
+  ReturnedValues,
+} from "@/api/lib/chat/placeholder-origins";
 import {
   PLACEHOLDER_LABEL_LENGTH_MAX,
   storedOriginalOf,
   storeThreadPlaceholders,
 } from "@/api/lib/chat/thread-placeholders";
 import type { ThreadPlaceholder } from "@/api/lib/chat/thread-placeholders";
+import type { WaitingCallInputs } from "@/api/lib/chat/waiting-call-inputs";
 import { parseDataUrl, toDataUrl } from "@/api/lib/data-url";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
@@ -105,6 +116,8 @@ type PlaceholderKeeping =
       inTurn: RunInTurn;
       /** Placeholder → original of those not stored yet. */
       unstored: Map<string, string>;
+      /** What this request stored that services returned, by `originKeyOf`. */
+      returned: Set<string>;
     };
 
 export type ChatThirdPartyBoundary =
@@ -301,6 +314,7 @@ const startingPlaceholdersOf = (
     threadId: store.threadId,
     inTurn: createTurns(),
     unstored,
+    returned: new Set(),
   };
   return { ...maps, keeping };
 };
@@ -1208,6 +1222,21 @@ export const unreadablePlaceholdersRefusal = (): BoundaryRefusal => {
   return refusal;
 };
 
+type ThreadKeeping = Extract<PlaceholderKeeping, { type: "thread" }>;
+
+type BatchWriter = {
+  write: () => Result<void, BoundaryRefusal>;
+  /** What a connected service returned under the names `write` gave, where the
+   *  batch is its result and the thread does not have all of it yet. */
+  returnedIn?:
+    ((keeping: ThreadKeeping) => ReturnedValues | undefined) | undefined;
+};
+
+const originKeyOf = (
+  { sourceKey }: ConnectorAccount,
+  { label, number }: Pick<PlaceholderOrigin, "label" | "number">,
+): string => `${sourceKey}:${label}_${String(number)}`;
+
 /** How often one batch names its values again because other requests of the
  *  thread took the numbers first. */
 const NAMING_ATTEMPTS_MAX = 5;
@@ -1220,11 +1249,15 @@ const NAMING_ATTEMPTS_MAX = 5;
 const writeAndKeep = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   keeping: Extract<PlaceholderKeeping, { type: "thread" }>,
-  write: () => Result<void, BoundaryRefusal>,
+  { returnedIn, write }: BatchWriter,
 ): Promise<Result<void, BoundaryRefusal>> => {
   for (let attempt = 0; attempt < NAMING_ATTEMPTS_MAX; attempt += 1) {
     const written = write();
-    if (Result.isError(written) || keeping.unstored.size === 0) {
+    if (Result.isError(written)) {
+      return written;
+    }
+    const returned = returnedIn?.(keeping);
+    if (keeping.unstored.size === 0 && returned === undefined) {
       return written;
     }
     const kept = await storeThreadPlaceholders({
@@ -1237,6 +1270,7 @@ const writeAndKeep = async (
           panic("A placeholder to store has no number");
         return { label, number: index, original };
       }),
+      returned,
       safeDb: keeping.safeDb,
       threadId: keeping.threadId,
     });
@@ -1248,6 +1282,12 @@ const writeAndKeep = async (
         keeping.held.add(storedOriginalOf(original));
       }
       keeping.unstored.clear();
+      const { returned: stored } = kept.value;
+      if (stored !== undefined) {
+        for (const origin of stored.origins) {
+          keeping.returned.add(originKeyOf(stored.account, origin));
+        }
+      }
       return written;
     }
     if (kept.value.type === "limit") {
@@ -1258,7 +1298,7 @@ const writeAndKeep = async (
       return Result.err(threadPlaceholderLimitRefusal());
     }
     const { renamed } = adoptThreadPlaceholders(boundary, keeping, thread.rows);
-    if (!renamed && keeping.unstored.size === 0) {
+    if (!renamed && keeping.unstored.size === 0 && returned === undefined) {
       return written;
     }
   }
@@ -1273,14 +1313,14 @@ const writeAndKeep = async (
 /** One batch at a time: the next names its values once this one's are kept. */
 const inPlaceholderTurn = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  write: () => Result<void, BoundaryRefusal>,
+  writer: BatchWriter,
 ): Promise<Result<void, BoundaryRefusal>> => {
   const { keeping } = boundary;
   if (keeping.type === "request") {
-    return write();
+    return writer.write();
   }
   return await keeping.inTurn(
-    async () => await writeAndKeep(boundary, keeping, write),
+    async () => await writeAndKeep(boundary, keeping, writer),
   );
 };
 
@@ -1707,11 +1747,13 @@ const batchFieldsOf = ({
 
 type TextBatchOptions = {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  returnedIn?: BatchWriter["returnedIn"];
   sourceAlreadyEncoded?: boolean;
   steps: readonly BatchStep[];
 };
 
 const prepareTextBatchForThirdParty = async ({
+  returnedIn,
   steps,
   ...options
 }: TextBatchOptions): Promise<Result<void, BoundaryRefusal>> => {
@@ -1722,7 +1764,7 @@ const prepareTextBatchForThirdParty = async ({
   if (Result.isError(read)) {
     return Result.err(read.error);
   }
-  return await inPlaceholderTurn(options.boundary, () => {
+  const write = () => {
     const replaced = read.value.replace();
     if (Result.isError(replaced)) {
       return replaced;
@@ -1733,7 +1775,8 @@ const prepareTextBatchForThirdParty = async ({
       }
     }
     return replaced;
-  });
+  };
+  return await inPlaceholderTurn(options.boundary, { returnedIn, write });
 };
 
 /** Reads the texts of `replacements`; what comes back puts them in their
@@ -3036,26 +3079,160 @@ export const prepareToolsForThirdParty = ({
  * source contract can only reject the listing, which would end the turn
  * without the refusal's own code.
  */
-export const prepareMcpToolSourceForThirdParty = async ({
+export const prepareMcpToolSourceForThirdParty = async <
+  Source extends ConnectorToolSource,
+>({
   boundary,
   source,
+  waitingInputs,
 }: {
   boundary: ChatThirdPartyBoundary;
-  source: MCPToolSource;
-}): Promise<Result<MCPToolSource, BoundaryRefusal>> => {
+  source: Source;
+  waitingInputs: WaitingCallInputs;
+}): Promise<Result<PreparedConnectorTools<Source>, BoundaryRefusal>> => {
   if (boundary.type === "raw") {
-    return Result.ok(source);
+    return Result.ok({
+      calls: new Map(),
+      source: {
+        ...source,
+        tools: async (options: { lazy?: boolean } = {}) =>
+          (await source.tools(options)).map((tool) =>
+            withAnsweredInput({
+              account: calledAccountOf(source.accounts, tool),
+              tool,
+              waitingInputs,
+            }),
+          ),
+      },
+    });
   }
 
+  const calls = new Map<string, ConnectorCall>();
   const prepared = await prepareMcpServerToolsForThirdParty({
-    boundary,
+    context: {
+      accounts: source.accounts,
+      boundary,
+      calls,
+      waitingInputs,
+    },
     tools: await source.tools({ lazy: true }),
   });
   return prepared.map((tools) => ({
-    ...source,
-    tools: async ({ lazy = true } = {}) =>
-      await Promise.resolve(lazy ? tools : tools.map(stripLazyToolFlag)),
+    calls,
+    source: {
+      ...source,
+      tools: async ({ lazy = true }: { lazy?: boolean } = {}) =>
+        await Promise.resolve(lazy ? tools : tools.map(stripLazyToolFlag)),
+    },
   }));
+};
+
+/** Connector tools with the service each one calls, by the tool's name. */
+export type ConnectorToolSource = MCPToolSource & {
+  accounts: ReadonlyMap<string, ConnectorAccount>;
+};
+
+/** How one connector tool is called across an anonymized boundary. */
+export type ConnectorCall = {
+  account: ConnectorAccount;
+  /** The arguments the service receives for those the model wrote. */
+  sentInput: (input: unknown) => Promise<Result<unknown, BoundaryRefusal>>;
+};
+
+type PreparedConnectorTools<Source> = {
+  /** By the tool's name; empty where the arguments cross as they are. */
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: Source;
+};
+
+type ConnectorToolContext = {
+  accounts: ReadonlyMap<string, ConnectorAccount>;
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  /** Filled with every tool that can be called. */
+  calls: Map<string, ConnectorCall>;
+  waitingInputs: WaitingCallInputs;
+};
+
+const calledAccountOf = (
+  accounts: ReadonlyMap<string, ConnectorAccount>,
+  { name }: AnyServerTool,
+): ConnectorAccount =>
+  accounts.get(name) ??
+  panic("A connector's tool has no account it is called with");
+
+/** Each whole text of `value` that is one placeholder, as `replace` has it. */
+const mapWholePlaceholders = (
+  value: unknown,
+  replace: (placeholder: string) => string,
+): unknown => {
+  if (typeof value === "string") {
+    return parseIndexedPlaceholder(value) === null ? value : replace(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) => mapWholePlaceholders(item, replace));
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  return withRestoredKeys(
+    Object.entries(value).map(([key, nested]) => [
+      key,
+      mapWholePlaceholders(nested, replace),
+    ]),
+    (key) => key,
+  );
+};
+
+/**
+ * The arguments a service receives: a placeholder that is a whole argument
+ * becomes the value this same service returned under it in this chat. Every
+ * other one stays, also inside a longer text or a key: the service did not
+ * give us what it stands for.
+ */
+const withReturnedValues = async ({
+  account,
+  boundary: { keeping },
+  input,
+}: {
+  account: ConnectorAccount;
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  input: unknown;
+}): Promise<Result<unknown, BoundaryRefusal>> => {
+  const asked = new Map<string, { label: string; number: number }>();
+  mapWholePlaceholders(input, (placeholder) => {
+    const parsed = parseIndexedPlaceholder(placeholder);
+    if (
+      parsed !== null &&
+      asked.size < LIMITS.chatPlaceholderOriginsPerCallMax
+    ) {
+      asked.set(placeholder, { label: parsed.label, number: parsed.index });
+    }
+    return placeholder;
+  });
+  if (keeping.type === "request" || asked.size === 0) {
+    return Result.ok(input);
+  }
+  const read = await keeping.safeDb(
+    async (tx) =>
+      await readPlaceholderOriginsOnTx({
+        account,
+        placeholders: [...asked.values()],
+        threadId: keeping.threadId,
+        tx,
+      }),
+  );
+  if (Result.isError(read)) {
+    return Result.err(anonymizationFailure("placeholder_store", read.error));
+  }
+  const values = new Map(
+    read.value.map((origin) => [placeholderNameOf(origin), origin.value]),
+  );
+  return Result.ok(
+    mapWholePlaceholders(
+      input,
+      (placeholder) => values.get(placeholder) ?? placeholder,
+    ),
+  );
 };
 
 const MCP_PROVIDER_METADATA_FIELDS = [
@@ -3133,12 +3310,12 @@ const prepareMcpProviderMetadataForThirdParty = async ({
 };
 
 const prepareMcpServerToolsForThirdParty = async ({
-  boundary,
+  context,
   index = 0,
   prepared = [],
   tools,
 }: {
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  context: ConnectorToolContext;
   index?: number;
   prepared?: AnyServerTool[];
   tools: AnyServerTool[];
@@ -3148,21 +3325,38 @@ const prepareMcpServerToolsForThirdParty = async ({
     return Result.ok(prepared);
   }
 
-  const preparedTool = await prepareMcpServerToolForThirdParty(boundary, tool);
+  const preparedTool = await prepareMcpServerToolForThirdParty(context, tool);
   if (Result.isError(preparedTool)) {
     return Result.err(preparedTool.error);
   }
   prepared.push(preparedTool.value);
   return await prepareMcpServerToolsForThirdParty({
-    boundary,
+    context,
     index: index + 1,
     prepared,
     tools,
   });
 };
 
+/** A call as the tool runtime runs it: it reports a failed one by the error
+ *  its execute function throws. */
+const throwingFailedCall =
+  (
+    answerOf: (
+      input: unknown,
+      context?: ToolExecutionContext,
+    ) => Promise<Result<unknown, Error>>,
+  ) =>
+  async (input: unknown, context?: ToolExecutionContext): Promise<unknown> => {
+    const answered = await answerOf(input, context);
+    if (Result.isError(answered)) {
+      throw answered.error;
+    }
+    return answered.value;
+  };
+
 const prepareMcpServerToolForThirdParty = async (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  { accounts, boundary, calls, waitingInputs }: ConnectorToolContext,
   tool: AnyServerTool,
 ): Promise<Result<AnyServerTool, BoundaryRefusal>> => {
   reservePlaceholdersWithin(boundary, tool);
@@ -3192,36 +3386,243 @@ const prepareMcpServerToolForThirdParty = async (
     return Result.ok(prepared);
   }
 
-  return Result.ok({
-    ...prepared,
-    execute: async (input, context) => {
-      const outputValue: unknown = await execute(
-        restoreMcpInputSchemaKeys({
+  const account = calledAccountOf(accounts, tool);
+  const call: ConnectorCall = {
+    account,
+    sentInput: async (input) =>
+      await withReturnedValues({
+        account,
+        boundary,
+        input: restoreMcpInputSchemaKeys({
           restorations: inputKeyRestorations,
           value: input,
         }),
-        context,
-      );
-      const anonymized = await anonymizeToolOutputForThirdParty({
-        boundary,
-        outputValue,
-        places: [],
-      });
-      // The tool runtime reports a failed call by the error its execute
-      // function throws.
-      if (Result.isError(anonymized)) {
-        throw anonymized.error;
-      }
-      return anonymized.value;
-    },
+      }),
+  };
+  calls.set(tool.name, call);
+
+  const answerOf = async (input: unknown, context?: ToolExecutionContext) => {
+    // A tool that asks runs only once its member allowed what they saw.
+    const sent: Result<unknown, BoundaryRefusal | ChatToolError | SafeDbError> =
+      prepared.needsApproval === true
+        ? await answeredInputOf({
+            account,
+            asked: { type: "anonymized" },
+            toolCallId: context?.toolCallId,
+            waitingInputs,
+          })
+        : await call.sentInput(input);
+    if (Result.isError(sent)) {
+      return Result.err(sent.error);
+    }
+    const outputValue: unknown = await execute(sent.value, context);
+    return await anonymizeToolOutputForThirdParty({
+      account,
+      boundary,
+      outputValue,
+      places: [],
+    });
+  };
+
+  return Result.ok({
+    ...prepared,
+    execute: throwingFailedCall(answerOf),
   });
 };
 
+/**
+ * The arguments an allowed call was shown to send, whatever mode it was asked
+ * in. One kept for another service or account is not made; the model may make
+ * the call again. One answered before is not made again and may have been done.
+ * Where nothing was kept, the member saw what the conversation shows, which
+ * only a raw run sends.
+ */
+const answeredInputOf = async ({
+  account: { sourceKey },
+  asked,
+  toolCallId,
+  waitingInputs,
+}: {
+  account: ConnectorAccount;
+  /** The mode the call runs in, raw with what the conversation shows. */
+  asked: { type: "anonymized" } | { type: "raw"; input: unknown };
+  toolCallId: string | undefined;
+  waitingInputs: WaitingCallInputs;
+}): Promise<Result<unknown, ChatToolError | SafeDbError>> => {
+  const endsAs = <TError extends Error>(
+    ended: ApprovedCallStart,
+    error: TError,
+  ) => {
+    if (toolCallId !== undefined) {
+      waitingInputs.endings.set(toolCallId, { ended, error: error.message });
+    }
+    return Result.err(error);
+  };
+  const taken =
+    toolCallId === undefined
+      ? Result.ok({ type: "refused" } as const)
+      : await waitingInputs.take({ sourceKey, toolCallId });
+  if (Result.isError(taken)) {
+    return endsAs("not-started", taken.error);
+  }
+  if (taken.value.type === "kept") {
+    return Result.ok(taken.value.input);
+  }
+  if (taken.value.type === "none" && asked.type === "raw") {
+    return Result.ok(asked.input);
+  }
+  if (taken.value.type === "given-before") {
+    return endsAs(
+      "may-have-started",
+      new ChatToolError({
+        kind: "transient",
+        message: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"],
+      }),
+    );
+  }
+  return endsAs(
+    "not-started",
+    new ChatToolError({
+      kind: "transient",
+      message:
+        "This call was not made: what it would send is no longer what the user allowed. Make the call again if it is still needed.",
+    }),
+  );
+};
+
+/** `tool` in a raw run: a call its member was asked about sends what they
+ *  were shown, and every other one its own arguments. */
+const withAnsweredInput = ({
+  account,
+  tool,
+  waitingInputs,
+}: {
+  account: ConnectorAccount;
+  tool: AnyServerTool;
+  waitingInputs: WaitingCallInputs;
+}): AnyServerTool => {
+  const { execute } = tool;
+  if (tool.needsApproval !== true || execute === undefined) {
+    return tool;
+  }
+  return {
+    ...tool,
+    execute: throwingFailedCall(async (input, context) => {
+      const sent = await answeredInputOf({
+        account,
+        asked: { type: "raw", input },
+        toolCallId: context?.toolCallId,
+        waitingInputs,
+      });
+      if (Result.isError(sent)) {
+        return Result.err(sent.error);
+      }
+      const output: unknown = await execute(sent.value, context);
+      return Result.ok(output);
+    }),
+  };
+};
+
+/** The texts of a result before and after its values got their names. */
+type NamedText = { sent: string; source: string };
+
+/** `steps`, with each text it puts in its place also put in `texts`. */
+const withNamedTexts = (
+  steps: readonly BatchStep[],
+  texts: Map<BatchStep, NamedText>,
+): BatchStep[] =>
+  steps.map((step) =>
+    step.type === "replace"
+      ? {
+          ...step,
+          apply: (sent) => {
+            texts.set(step, { sent, source: step.text });
+            step.apply(sent);
+          },
+        }
+      : step,
+  );
+
+/**
+ * What a service returned under the names its result is sent with, in the
+ * service's own spelling: a text that is one value as a whole, and the value a
+ * name stands for where the text writes exactly that. A text the service only
+ * wrote like a placeholder got no name and is no value.
+ */
+const returnedOrigins = ({
+  account,
+  boundary,
+  keeping,
+  texts,
+}: {
+  account: ConnectorAccount;
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  keeping: ThreadKeeping;
+  texts: Iterable<NamedText>;
+}): ReturnedValues | undefined => {
+  const origins = new Map<string, PlaceholderOrigin>();
+  const originalOf = (placeholder: string): string | undefined =>
+    boundary.redactionMap.get(placeholder) ??
+    boundary.historicalRedactionMap.get(placeholder);
+  const add = (placeholder: string, value: string): void => {
+    const parsed = parseIndexedPlaceholder(placeholder);
+    if (
+      parsed === null ||
+      parsed.label === LITERAL_LABEL ||
+      origins.size >= LIMITS.chatPlaceholderOriginsPerResultMax ||
+      origins.has(placeholder) ||
+      // The service would not get back what it wrote.
+      storedOriginalOf(value) !== value
+    ) {
+      return;
+    }
+    const origin = { label: parsed.label, number: parsed.index, value };
+    if (!keeping.returned.has(originKeyOf(account, origin))) {
+      origins.set(placeholder, origin);
+    }
+  };
+  for (const { sent, source } of texts) {
+    if (parseIndexedPlaceholder(sent) !== null) {
+      if (sent !== source && originalOf(sent) !== undefined) {
+        add(sent, source);
+      }
+      continue;
+    }
+    const byValue = new Map<string, string>();
+    for (const { 0: placeholder } of sent.matchAll(EVERY_INDEXED_PLACEHOLDER)) {
+      const original = originalOf(placeholder);
+      if (original !== undefined) {
+        byValue.set(original, placeholder);
+      }
+    }
+    if (byValue.size > 0) {
+      replaceExactValues(source, {
+        exact: exactValuesOf(byValue.keys()),
+        replace: (value) => {
+          const placeholder = byValue.get(value);
+          if (placeholder !== undefined) {
+            add(placeholder, value);
+          }
+          return value;
+        },
+      });
+    }
+  }
+  return origins.size === 0
+    ? undefined
+    : { account, origins: [...origins.values()] };
+};
+
+const EVERY_INDEXED_PLACEHOLDER = /\[[A-Z][A-Z0-9_]*_\d+\]/gu;
+
 const anonymizeToolOutputForThirdParty = async ({
+  account,
   boundary,
   outputValue,
   places,
 }: {
+  /** The connected service whose result this is, if it is one's. */
+  account?: ConnectorAccount;
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   outputValue: unknown;
   places: readonly SchemaPlace[];
@@ -3244,10 +3645,22 @@ const anonymizeToolOutputForThirdParty = async ({
     return Result.err(anonymizedOutput.error);
   }
 
+  const texts = new Map<BatchStep, NamedText>();
   const anonymizedBatch = await prepareTextBatchForThirdParty({
     boundary,
     sourceAlreadyEncoded: true,
-    steps,
+    ...(account === undefined
+      ? { steps }
+      : {
+          returnedIn: (keeping) =>
+            returnedOrigins({
+              account,
+              boundary,
+              keeping,
+              texts: texts.values(),
+            }),
+          steps: withNamedTexts(steps, texts),
+        }),
   });
   if (Result.isError(anonymizedBatch)) {
     return Result.err(anonymizedBatch.error);

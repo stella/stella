@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -236,6 +236,7 @@ const ActiveMicrophoneChoice = ({
   devices,
 }: ChoiceProps & { devices: ReturnType<typeof useMicrophones> }) => {
   const t = useTranslations("dictation.microphone");
+  const tNotice = useTranslations("dictation.notice");
   const tResult = useTranslations("transcribe.result");
   const reportFailure = () => {
     reportChoiceFailure(telemetryWindow);
@@ -413,6 +414,21 @@ const ActiveMicrophoneChoice = ({
 
   const message = testMessage(level);
   const device = level?.device ?? defaultLabel;
+  const statusText = (() => {
+    switch (message) {
+      case "hearing":
+        return t("hearing");
+      case "lidClosed":
+        return tNotice("lidClosedBody");
+      case "noSound":
+        return t("noSound", { device });
+      case null:
+        return null;
+      default:
+        message satisfies never;
+        return panic("Unknown microphone test message.");
+    }
+  })();
 
   // A fragment, so the component returns an element whatever the layout
   // hands back.
@@ -420,7 +436,7 @@ const ActiveMicrophoneChoice = ({
     <>
       {layout({
         message:
-          message === null ? null : (
+          statusText === null ? null : (
             <p
               aria-live="polite"
               className={
@@ -429,7 +445,7 @@ const ActiveMicrophoneChoice = ({
                   : "text-destructive-foreground text-xs"
               }
             >
-              {message === "hearing" ? t("hearing") : t("noSound", { device })}
+              {statusText}
               {level?.status === "zeros" ? (
                 <>
                   {" "}

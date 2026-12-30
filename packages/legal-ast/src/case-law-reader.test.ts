@@ -97,11 +97,11 @@ const ast = astOf([
 describe("visibleReaderAnchorPiecesOf", () => {
   test("lists what the reader shows: headings, paragraphs and each cell of a shown table", () => {
     expect(visibleReaderAnchorPiecesOf(ast)).toEqual([
-      { anchorId: "docket", text: "23 Cdo 1192/2019" },
-      { anchorId: "h-1", text: "Odůvodnění" },
-      { anchorId: "p-1", text: "Viz 23 Cdo 1192/2019\ndále" },
-      { anchorId: "table:t:0:0", text: "A" },
-      { anchorId: "table:t:0:1", text: "B" },
+      { kind: "body", anchorId: "docket", text: "23 Cdo 1192/2019" },
+      { kind: "body", anchorId: "h-1", text: "Odůvodnění" },
+      { kind: "body", anchorId: "p-1", text: "Viz 23 Cdo 1192/2019\ndále" },
+      { kind: "body", anchorId: "table:t:0:0", text: "A" },
+      { kind: "body", anchorId: "table:t:0:1", text: "B" },
     ]);
   });
 
@@ -126,7 +126,11 @@ describe("visibleReaderAnchorPiecesOf", () => {
           metadata,
           blocks: [...blocks, table],
         }),
-      ).toContainEqual({ anchorId: "table:later:0:0", text: "Sum" });
+      ).toContainEqual({
+        kind: "body",
+        anchorId: "table:later:0:0",
+        text: "Sum",
+      });
     },
   );
 

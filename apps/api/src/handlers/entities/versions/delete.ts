@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
+import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
@@ -15,6 +16,7 @@ import {
   pdfSigningSessions,
   searchDocuments,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -25,6 +27,10 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import { endEditsKeepingText } from "@/api/lib/entities/end-edits";
+import {
+  confirmedUnsavedTextSchema,
+  refuseEndingText,
+} from "@/api/lib/entities/ending-text";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -60,6 +66,9 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "covered", by: "delete_document" },
   params: paramsSchema,
+  body: v.optional(
+    v.strictObject({ confirmedUnsavedText: confirmedUnsavedTextSchema }),
+  ),
 } satisfies WorkspaceHandlerConfig;
 
 type DeleteEntityVersionHandlerProps = {
@@ -68,6 +77,8 @@ type DeleteEntityVersionHandlerProps = {
   entityId: SafeId<"entity">;
   versionId: SafeId<"entityVersion">;
   deletedByUserId: SafeId<"user">;
+  /** The value of the question the person said yes to; without it, text asks. */
+  confirmedUnsavedText?: string | undefined;
   recordAuditEvent: AuditRecorder;
   processPromotedVersion?: typeof processExtraction;
 };
@@ -78,6 +89,7 @@ export const deleteEntityVersionHandler = async function* ({
   entityId,
   versionId,
   deletedByUserId,
+  confirmedUnsavedText,
   recordAuditEvent,
   processPromotedVersion = processExtraction,
 }: DeleteEntityVersionHandlerProps) {
@@ -97,7 +109,10 @@ export const deleteEntityVersionHandler = async function* ({
   // first join must therefore publish its room before this handler decides
   // whether the version can be tombstoned.
   const txOutcome = yield* Result.await(
-    safeDb(async (tx) => {
+    onMatter(
+      safeDb,
+      workspaceId,
+    )(async (tx) => {
       const workspace = await tx.query.workspaces.findFirst({
         where: { id: { eq: workspaceId } },
         columns: { organizationId: true },
@@ -302,6 +317,20 @@ export const deleteEntityVersionHandler = async function* ({
         };
       }
 
+      // Under the locks above: text saved since the person was asked is read
+      // here, before anything changes.
+      const endingText = await refuseEndingText({
+        tx,
+        organizationId: workspace.organizationId,
+        workspaceId,
+        userId: deletedByUserId,
+        ending: { type: "version", versionId: params.versionId },
+        confirmedUnsavedText,
+      });
+      if (endingText !== null) {
+        return { ok: false as const, refusal: endingText };
+      }
+
       const isDeletingCurrent =
         lockedEntity.currentVersionId === params.versionId;
 
@@ -477,6 +506,9 @@ export const deleteEntityVersionHandler = async function* ({
   );
 
   if (!txOutcome.ok) {
+    if ("refusal" in txOutcome) {
+      return Result.err(txOutcome.refusal);
+    }
     if ("error" in txOutcome) {
       return Result.err(legalHoldRefusal(txOutcome.error));
     }
@@ -520,13 +552,21 @@ export const deleteEntityVersionHandler = async function* ({
 
 export default createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params, user, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    workspaceId,
+    params,
+    body,
+    user,
+    recordAuditEvent,
+  }) {
     return yield* deleteEntityVersionHandler({
       safeDb,
       workspaceId,
       entityId: params.entityId,
       versionId: params.versionId,
       deletedByUserId: user.id,
+      confirmedUnsavedText: body?.confirmedUnsavedText,
       recordAuditEvent,
     });
   },

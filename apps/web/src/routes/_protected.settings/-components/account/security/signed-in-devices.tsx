@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { SESSION_SIGN_IN_REVIEW } from "@stll/api-contract/session-sign-ins";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -106,16 +107,23 @@ export const SignedInDevices = ({ current, others }: SignedInDevicesProps) => {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              loading={signOutOthers.isPending}
-              onClick={() => signOutOthers.mutate()}
-              variant="destructive"
-            >
-              {t("account.sessions.revokeOtherSessions")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  loading={signOutOthers.isPending}
+                  onClick={() => signOutOthers.mutate()}
+                  variant="destructive"
+                >
+                  {t("account.sessions.revokeOtherSessions")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>

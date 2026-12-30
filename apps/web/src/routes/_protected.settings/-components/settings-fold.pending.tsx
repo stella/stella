@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { SettingsPanel } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
@@ -24,10 +24,7 @@ export const SettingsFoldLine = ({
       {children}
     </span>
     {status}
-    <ChevronDownIcon
-      aria-hidden="true"
-      className="size-4 shrink-0 transition-transform group-data-panel-open/fold:rotate-180 motion-reduce:transition-none"
-    />
+    <DisclosureChevron className="size-4" />
   </span>
 );
 

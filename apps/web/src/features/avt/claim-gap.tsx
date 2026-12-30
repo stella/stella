@@ -24,6 +24,7 @@ import {
   CommandItem,
   CommandList,
 } from "@stll/ui/command";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -569,18 +570,25 @@ const AddFactForm = ({
         </div>
       </SheetPanel>
       <SheetFooter>
-        <Button
-          disabled={pending}
-          disabledReason={t("common.saving")}
-          onClick={onCancel}
-          type="button"
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button loading={pending} type="submit">
-          {t("avt.gap.sheet.submit")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              onClick={onCancel}
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+          }
+          main={
+            <Button loading={pending} type="submit">
+              {t("avt.gap.sheet.submit")}
+            </Button>
+          }
+        />
       </SheetFooter>
     </Form>
   );

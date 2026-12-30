@@ -414,14 +414,19 @@ const SourceCitationChip = ({
   target: ChatSourceCitationTarget;
 }) => {
   const tChat = useTranslations("chat");
+  const tCommon = useTranslations("common");
   const visibleText = getPlainText(children)?.trim();
-  const { fallbackLabel, tooltip } = sourceCitationLabels(target, tChat);
+  const { fallbackLabel, tooltip } = sourceCitationLabels({
+    target,
+    tChat,
+    tCommon,
+  });
 
   return (
     <InlinePill
       data-block-id={target.type === "docx-folio" ? target.blockId : undefined}
       leadingIcon={
-        <ReferenceFileTypeIcon mimeType={sourceCitationMimeType(target.type)} />
+        <ReferenceFileTypeIcon mimeType={sourceCitationMimeType(target)} />
       }
       onActivate={
         interactive
@@ -476,15 +481,25 @@ const SourceCitationChip = ({
   );
 };
 
+type SourceCitationLabelsOptions = {
+  target: ChatSourceCitationTarget;
+  tChat: ReturnType<typeof useTranslations<"chat">>;
+  tCommon: ReturnType<typeof useTranslations<"common">>;
+};
+
 /**
  * What a source chip says when the answer gave it no text, and what hovering
  * it says it opens. A quoted passage names the passage it opens; the locator
  * kinds name it in their own chip text already.
  */
-const sourceCitationLabels = (
-  target: ChatSourceCitationTarget,
-  tChat: ReturnType<typeof useTranslations<"chat">>,
-): { fallbackLabel: string; tooltip: string | undefined } => {
+const sourceCitationLabels = ({
+  target,
+  tChat,
+  tCommon,
+}: SourceCitationLabelsOptions): {
+  fallbackLabel: string;
+  tooltip: string | undefined;
+} => {
   switch (target.type) {
     case "docx-folio":
       return { fallbackLabel: target.blockId, tooltip: undefined };
@@ -494,6 +509,11 @@ const sourceCitationLabels = (
       return {
         fallbackLabel: target.text,
         tooltip: tChat("documentPassageCitation"),
+      };
+    case "document-version":
+      return {
+        fallbackLabel: tCommon("document"),
+        tooltip: undefined,
       };
     default:
       target satisfies never;

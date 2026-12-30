@@ -192,16 +192,21 @@ class InvoiceStatusServer {
   readable = true;
   /** Whether opening the page first reads the invoice, as the route does. */
   routeReads = false;
+  readonly original: Invoice;
   status: InvoiceStatus;
-  updatedAt = invoice.updatedAt;
-  buyerName: string = invoice.buyerName;
+  updatedAt: Invoice["updatedAt"];
+  buyerName: Invoice["buyerName"];
   /** Holds back the answer to every read until it settles. */
   held: Promise<undefined> | undefined;
   /** The version each transition was decided on. */
   readonly versions: unknown[] = [];
+  readonly requests: unknown[] = [];
 
-  constructor(status: InvoiceStatus) {
-    this.status = status;
+  constructor(original: Invoice) {
+    this.original = original;
+    this.status = original.status;
+    this.updatedAt = original.updatedAt;
+    this.buyerName = original.buyerName;
   }
 
   async answer(request: Request): Promise<Response> {
@@ -211,7 +216,7 @@ class InvoiceStatusServer {
       }
       await this.held;
       return Response.json({
-        ...invoice,
+        ...this.original,
         status: this.status,
         buyerName: this.buyerName,
         updatedAt: this.updatedAt,
@@ -223,6 +228,7 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    this.requests.push(body);
     const version =
       typeof body === "object" && body !== null && "expectedUpdatedAt" in body
         ? body.expectedUpdatedAt
@@ -234,7 +240,9 @@ class InvoiceStatusServer {
       return loseReply(this.lostAs);
     }
     const move =
-      API_TRANSITIONS[action] ?? panic("Unknown invoice action", action);
+      API_TRANSITIONS[
+        action === "finalize_with_payment_instruction" ? "finalize" : action
+      ] ?? panic("Unknown invoice action", action);
     if (!move.from.includes(this.status)) {
       return Response.json(
         {
@@ -786,14 +794,14 @@ const mountStatusActions = async (
   status: InvoiceStatus,
   { shown = {}, sending = false }: StatusPageOptions = {},
 ) => {
-  const server = new InvoiceStatusServer(status);
+  const server = new InvoiceStatusServer({ ...invoice, ...shown, status });
   const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
   const { client, view, history } = await mountInvoice(
     "member",
     sending,
     sending,
     sending ? [PAST_SEND] : [],
-    { ...invoice, ...shown, status },
+    server.original,
     server,
   );
   const findButton = async (name: string) =>
@@ -1195,6 +1203,105 @@ test("an action someone else already took shows the new status without a failure
 });
 
 const EDITED_AT = "2026-01-16T09:00:00.000Z";
+
+test("review the requested payment method and XML limitation before issuing", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { paymentInstruction: "card", currency: "CZK", finalizedAt: null },
+  });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const review = within(await page.view.findByRole("alertdialog"));
+    expect(
+      review.getByText(messages.billing.invoices.payments.methods.card),
+    ).toBeDefined();
+    expect(
+      review.queryByText(messages.billing.invoiceComposer.instructionNotice),
+    ).toBeNull();
+    expect(
+      review.getByText(messages.billing.invoiceComposer.instructionReview),
+    ).toBeDefined();
+    expect(page.server.requests).toEqual([]);
+    await act(async () => {
+      fireEvent.click(
+        review.getByRole("button", {
+          name: messages.billing.invoices.finalize,
+        }),
+      );
+    });
+    await page.findButton(messages.billing.invoices.markSent);
+    expect(page.server.requests).toEqual([
+      {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt: invoice.updatedAt,
+        confirmPaymentInstruction: { method: "card", xml: "unavailable" },
+      },
+    ]);
+  } finally {
+    page.close();
+  }
+});
+
+test("a cash draft edited after review opened needs a fresh confirmation", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { paymentInstruction: "cash", currency: "CZK", finalizedAt: null },
+  });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const review = within(await page.view.findByRole("alertdialog"));
+    expect(
+      review.getByText(messages.billing.invoices.payments.methods.cash),
+    ).toBeDefined();
+    expect(
+      review.getByText(messages.billing.invoiceComposer.instructionReview),
+    ).toBeDefined();
+    const answer = async (label: string) => {
+      const dialog = within(await page.view.findByRole("alertdialog"));
+      await act(async () => {
+        fireEvent.click(dialog.getByRole("button", { name: label }));
+      });
+    };
+    page.server.updatedAt = EDITED_AT;
+    page.server.buyerName = "Edited buyer";
+    await answer(messages.billing.invoices.finalize);
+    expect(
+      await review.findByText(messages.billing.invoices.changedMeanwhile),
+    ).toBeDefined();
+    expect(page.server.status).toBe("draft");
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Edited buyer"),
+    );
+    const request = {
+      action: "finalize_with_payment_instruction",
+      expectedUpdatedAt: invoice.updatedAt,
+      confirmPaymentInstruction: { method: "cash", xml: "unavailable" },
+    };
+    expect(page.server.requests).toEqual([request]);
+    await answer(messages.billing.invoices.finalize);
+    await page.settled();
+    expect(page.server.requests).toEqual([request, request]);
+    expect(page.server.status).toBe("draft");
+    expect(page.toast).not.toHaveBeenCalled();
+    await answer(messages.common.cancel);
+    await waitFor(() =>
+      expect(page.view.queryByRole("alertdialog") === null).toBe(true),
+    );
+    await page.press(messages.billing.invoices.finalize);
+    const reopened = within(await page.view.findByRole("alertdialog"));
+    expect(
+      reopened.getByText(messages.billing.invoices.payments.methods.cash),
+    ).toBeDefined();
+    await answer(messages.billing.invoices.finalize);
+    await page.findButton(messages.billing.invoices.markSent);
+    expect(page.server.status).toBe("finalized");
+    expect(page.server.requests).toEqual([
+      request,
+      request,
+      { ...request, expectedUpdatedAt: EDITED_AT },
+    ]);
+  } finally {
+    page.close();
+  }
+});
 
 test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
   const page = await mountStatusActions("draft");

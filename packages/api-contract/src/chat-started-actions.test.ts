@@ -30,6 +30,21 @@ const DELETE = "mcp__external__delete_file";
 
 describe("startedActionsText", () => {
   test.each([
+    [
+      "a service without an action name",
+      [call("mcp__calendar__", "complete", {})],
+      "done: Calendar",
+    ],
+    [
+      "an action without a service name",
+      [call("mcp____send", "complete", {})],
+      "done: Send",
+    ],
+    [
+      "a registered desktop tool",
+      [call("mcp__stella__copy_documents_to_folder", "complete", {})],
+      "done: copy_documents_to_folder",
+    ],
     ["nothing", [{ type: "text", content: "" }], null],
     [
       "reads only",

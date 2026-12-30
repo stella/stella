@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { documentReferenceBase, refiledStamp } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -199,24 +200,31 @@ const DocumentReferenceUploadDialogBody = ({
         </DialogPanel>
 
         <DialogFooter>
-          <Button
-            disabled={isSending}
-            disabledReason={t("workspaces.files.uploading")}
-            onClick={cancel}
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={isSending}
-            disabledReason={t("workspaces.files.uploading")}
-            loading={isSending}
-            onClick={() =>
-              detached(confirm(), "document-reference-upload.confirm")
+          <DecisionBar
+            footer
+            cancel={
+              <Button
+                disabled={isSending}
+                disabledReason={t("workspaces.files.uploading")}
+                onClick={cancel}
+                variant="outline"
+              >
+                {t("common.cancel")}
+              </Button>
             }
-          >
-            {t("common.uploadFiles")}
-          </Button>
+            main={
+              <Button
+                disabled={isSending}
+                disabledReason={t("workspaces.files.uploading")}
+                loading={isSending}
+                onClick={() =>
+                  detached(confirm(), "document-reference-upload.confirm")
+                }
+              >
+                {t("common.uploadFiles")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
