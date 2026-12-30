@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Discuter de {title} ou le modifier",
     "editableFilePlaceholderAction": "Discuter ou modifier",
     "editorLoading": "Chargement de l’éditeur…",
+    "emptyReply": {
+      "delegated": "Répartition du travail en sous-tâches",
+      "done": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Un nouvel essai peut le refaire.",
+      "mixed": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Peut-être déjà effectué : {unknown}. Vérifiez avant de réessayer, car ces actions peuvent se répéter.",
+      "more": "{action} et {count, plural, one {# autre} many {# autres} other {# autres}}",
+      "unknown": "Aucune réponse n’est arrivée. Peut-être déjà effectué : {unknown}. Vérifiez avant de réessayer."
+    },
     "emptyThreadDescription": "Posez une question sur ce dossier, rédigez du texte ou demandez une courte note de recherche.",
     "emptyThreadTitle": "Démarrer une conversation",
     "enterAuthorName": "Saisissez le nom à utiliser pour le suivi des modifications.",

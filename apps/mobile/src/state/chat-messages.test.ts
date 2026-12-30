@@ -85,38 +85,39 @@ const placeFrom = async (place: object) => {
 
 describe("what a thread shows of a stored message", () => {
   test("joins its text parts and sums up the steps before them by their titles", () => {
+    const parts = [
+      { type: "thinking", content: "Check the register first." },
+      {
+        type: "tool-call",
+        name: "discover_tools",
+        arguments: "{}",
+        state: "complete",
+        output: { tools: [] },
+      },
+      {
+        type: "tool-call",
+        name: "execute_typescript",
+        arguments: "{}",
+        state: "complete",
+        output: { success: true, result: [] },
+      },
+      { type: "tool-result", toolCallId: "c2", content: "{}" },
+      {
+        type: "tool-call",
+        name: "load-skill",
+        arguments: "{}",
+        state: "error",
+      },
+      { type: "text", content: "First.  " },
+      { type: "text", content: "Second." },
+      { type: "image", source: { type: "url", value: "x" } },
+    ];
     expect(
       toChatEntry({
         id: "m1",
         role: "assistant",
         createdAt: CREATED_AT,
-        parts: [
-          { type: "thinking", content: "Check the register first." },
-          {
-            type: "tool-call",
-            name: "discover_tools",
-            arguments: "{}",
-            state: "complete",
-            output: { tools: [] },
-          },
-          {
-            type: "tool-call",
-            name: "execute_typescript",
-            arguments: "{}",
-            state: "complete",
-            output: { success: true, result: [] },
-          },
-          { type: "tool-result", toolCallId: "c2", content: "{}" },
-          {
-            type: "tool-call",
-            name: "load-skill",
-            arguments: "{}",
-            state: "error",
-          },
-          { type: "text", content: "First.  " },
-          { type: "text", content: "Second." },
-          { type: "image", source: { type: "url", value: "x" } },
-        ],
+        parts,
       }),
     ).toEqual({
       id: "m1",
@@ -150,6 +151,7 @@ describe("what a thread shows of a stored message", () => {
       ],
       drafts: [],
       contextNotice: null,
+      answerParts: parts,
     });
   });
 

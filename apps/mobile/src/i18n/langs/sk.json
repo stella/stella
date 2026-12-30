@@ -151,6 +151,13 @@
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
     "elsewhereUnreadable": "Aplikácii sa nepodarilo načítať ďalší krok. Obnovte chat alebo ho otvorte na webe.",
     "emptyDescription": "Pýtajte sa na svoje spisy a dokumenty a ku každej odpovedi sa neskôr vráťte.",
+    "emptyReply": {
+      "delegated": "Rozdelenie práce na čiastkové úlohy",
+      "done": "Neprišla žiadna odpoveď. Už vykonané: {done}. Ďalší pokus to môže vykonať znova.",
+      "mixed": "Neprišla žiadna odpoveď. Už vykonané: {done}. Možno už vykonané: {unknown}. Skôr než to skúsite znova, overte to, inak sa kroky môžu zopakovať.",
+      "more": "{action} a {count, plural, one {# ďalší} few {# ďalšie} many {# ďalšieho} other {# ďalších}}",
+      "unknown": "Neprišla žiadna odpoveď. Možno už vykonané: {unknown}. Skôr než to skúsite znova, overte to."
+    },
     "failure": {
       "aiDeadlineExceeded": "AI neodpovedala včas. Skúste to o chvíľu znova.",
       "aiOutputInvalid": "Odpoveď AI mala neočakávaný formát. Skúste to znova.",

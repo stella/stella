@@ -151,6 +151,13 @@
     "elsewhereSecret": "Cette étape nécessite une clé. Par sécurité, les clés s’ajoutent dans stella sur votre ordinateur, pas dans l’app.",
     "elsewhereUnreadable": "L’application n’a pas pu charger l’étape suivante. Actualisez la conversation ou ouvrez-la sur le Web pour continuer.",
     "emptyDescription": "Posez vos questions sur vos dossiers et documents, et revenez plus tard à chaque réponse.",
+    "emptyReply": {
+      "delegated": "Répartition du travail en sous-tâches",
+      "done": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Un nouvel essai peut le refaire.",
+      "mixed": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Peut-être déjà effectué : {unknown}. Vérifiez avant de réessayer, car ces actions peuvent se répéter.",
+      "more": "{action} et {count, plural, one {# autre} many {# autres} other {# autres}}",
+      "unknown": "Aucune réponse n’est arrivée. Peut-être déjà effectué : {unknown}. Vérifiez avant de réessayer."
+    },
     "failure": {
       "aiDeadlineExceeded": "L’IA n’a pas répondu à temps. Réessayez dans un instant.",
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",

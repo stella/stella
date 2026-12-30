@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Chat about or edit {title}",
     "editableFilePlaceholderAction": "Chat about or edit",
     "editorLoading": "Loading editor…",
+    "emptyReply": {
+      "delegated": "Splitting the work into smaller tasks",
+      "done": "No answer came back. Already done: {done}. Trying again may do it again.",
+      "mixed": "No answer came back. Already done: {done}. May already have been done: {unknown}. Check before you try again, as it may repeat them.",
+      "more": "{action} and {count, plural, one {# more} other {# more}}",
+      "unknown": "No answer came back. May already have been done: {unknown}. Check before you try again."
+    },
     "emptyThreadDescription": "Ask about this matter, draft text, or request a short research note.",
     "emptyThreadTitle": "Start a chat",
     "enterAuthorName": "Enter the name to use for tracked changes.",

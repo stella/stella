@@ -66,6 +66,7 @@ import {
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
 import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+import { isUnaskedReadTool } from "@stll/api-contract/chat-unasked-read";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -1984,6 +1985,8 @@ type ChatAttemptState = {
   moderatedCompletion: ModelOutputModeratedError | null;
   /** Whether the attempt has streamed an answer (`chunkCarriesAnswer`). */
   producedAnswer: boolean;
+  /** The tools whose calls the attempt started, whatever became of them. */
+  startedTools: Set<string>;
 };
 
 export const createChatAttemptState = (): ChatAttemptState => ({
@@ -1991,6 +1994,7 @@ export const createChatAttemptState = (): ChatAttemptState => ({
   finalLoopDetection: null,
   moderatedCompletion: null,
   producedAnswer: false,
+  startedTools: new Set(),
 });
 
 type ChatAttemptModelInfo = Pick<
@@ -2067,18 +2071,25 @@ type ShouldAttemptChatFallbackInput = {
   hasNativeContinuation: boolean;
   primaryError: ChatAttemptTerminalError;
   runMode: ChatRunMode | undefined;
+  startedTools: ReadonlySet<string>;
 };
 
+/**
+ * A second model answers from the start of the turn, so it follows only an
+ * attempt that started no call, or none but reads that need no approval.
+ */
 export const shouldAttemptChatFallback = ({
   hasFallbackModel,
   hasNativeContinuation,
   primaryError,
   runMode,
+  startedTools,
 }: ShouldAttemptChatFallbackInput): boolean =>
   runMode !== CHAT_RUN_MODE.agent &&
   !hasNativeContinuation &&
   primaryError instanceof ChatEmptyCompletionError &&
-  hasFallbackModel;
+  hasFallbackModel &&
+  [...startedTools].every(isUnaskedReadTool);
 const projectServerToolsForProvider = ({
   provider,
   serverTools,
@@ -2745,6 +2756,7 @@ const runModelAttempts = async function* ({
       hasNativeContinuation: resume !== undefined,
       primaryError,
       runMode,
+      startedTools: primaryState.startedTools,
     })
   ) {
     // An explicit sandbox request must never cross execution or credential
@@ -3211,6 +3223,14 @@ const createChatRuntimeMiddleware = ({
     onChunk: (ctx, chunk) => {
       state.producedAnswer ||= chunkCarriesAnswer(chunk);
       return attachSnapshotMessageOwners(ctx, chunk);
+    },
+    // The engine's last hook before a call runs, also for the calls a
+    // continuation runs before its first model request. A call the page runs
+    // has no `execute` and starts nothing here.
+    onGuardToolCall: (_ctx, { tool, toolName }) => {
+      if (tool === undefined || tool.execute !== undefined) {
+        state.startedTools.add(toolName);
+      }
     },
     onConfig: async (ctx, config) => {
       if (ctx.phase !== "beforeModel") {

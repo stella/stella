@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Chat sobre {title} o editar",
     "editableFilePlaceholderAction": "Chat o editar",
     "editorLoading": "Cargando el editor…",
+    "emptyReply": {
+      "delegated": "División del trabajo en tareas parciales",
+      "done": "No llegó ninguna respuesta. Ya realizado: {done}. Si lo intenta de nuevo, puede repetirse.",
+      "mixed": "No llegó ninguna respuesta. Ya realizado: {done}. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo, porque puede repetirse.",
+      "more": "{action} y {count, plural, one {# más} many {# más} other {# más}}",
+      "unknown": "No llegó ninguna respuesta. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo."
+    },
     "emptyThreadDescription": "Pregunta sobre este asunto, redacta texto o pide una breve nota de investigación.",
     "emptyThreadTitle": "Iniciar chat",
     "enterAuthorName": "Introduzca el nombre que se usará en el control de cambios.",

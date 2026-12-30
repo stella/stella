@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Chatovať alebo upraviť {title}",
     "editableFilePlaceholderAction": "Chatovať alebo upraviť",
     "editorLoading": "Načítava sa editor…",
+    "emptyReply": {
+      "delegated": "Rozdelenie práce na čiastkové úlohy",
+      "done": "Neprišla žiadna odpoveď. Už vykonané: {done}. Ďalší pokus to môže vykonať znova.",
+      "mixed": "Neprišla žiadna odpoveď. Už vykonané: {done}. Možno už vykonané: {unknown}. Skôr než to skúsite znova, overte to, inak sa kroky môžu zopakovať.",
+      "more": "{action} a {count, plural, one {# ďalší} few {# ďalšie} many {# ďalšieho} other {# ďalších}}",
+      "unknown": "Neprišla žiadna odpoveď. Možno už vykonané: {unknown}. Skôr než to skúsite znova, overte to."
+    },
     "emptyThreadDescription": "Opýtajte sa na tento spis, pripravte text alebo požiadajte o krátku rešeršnú poznámku.",
     "emptyThreadTitle": "Začať chat",
     "enterAuthorName": "Zadajte meno pre sledované zmeny.",

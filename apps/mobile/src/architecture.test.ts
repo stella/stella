@@ -685,6 +685,18 @@ test("finds the app's modules to scan", () => {
   expect(appModules).toContain(path.join("state", "chat-threads.ts"));
 });
 
+// Hermes has no Intl.ListFormat. Without it use-intl answers with the names'
+// bare commas ("Ana,Petr"), so the app joins a list itself.
+test("no module formats a list through Intl", () => {
+  expect(
+    appModules.filter((name) =>
+      /ListFormat|\bformat\w*\.list\(/u.test(
+        readFileSync(path.join(SOURCE_ROOT, name), "utf-8"),
+      ),
+    ),
+  ).toEqual([]);
+});
+
 describe("the app's plurals", () => {
   // Hermes has no Intl.PluralRules either. Without it use-intl cannot format
   // an ICU plural and shows the message's key: a scan's page count read

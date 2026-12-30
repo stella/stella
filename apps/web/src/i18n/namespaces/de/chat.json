@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Chat über {title} oder bearbeiten",
     "editableFilePlaceholderAction": "Chatten oder bearbeiten",
     "editorLoading": "Editor wird geladen…",
+    "emptyReply": {
+      "delegated": "Aufteilen der Arbeit in Teilaufgaben",
+      "done": "Es kam keine Antwort. Bereits ausgeführt: {done}. Ein neuer Versuch kann dies wiederholen.",
+      "mixed": "Es kam keine Antwort. Bereits ausgeführt: {done}. Möglicherweise bereits ausgeführt: {unknown}. Prüfen Sie das, bevor Sie es erneut versuchen, da sich die Schritte wiederholen können.",
+      "more": "{action} und {count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
+      "unknown": "Es kam keine Antwort. Möglicherweise bereits ausgeführt: {unknown}. Prüfen Sie das, bevor Sie es erneut versuchen."
+    },
     "emptyThreadDescription": "Fragen Sie zu dieser Akte, entwerfen Sie Text oder bitten Sie um eine kurze Recherche.",
     "emptyThreadTitle": "Chat starten",
     "enterAuthorName": "Geben Sie den Namen für nachverfolgte Änderungen ein.",

@@ -430,6 +430,13 @@
     "editableFilePlaceholder": "Converse ou edite {title}",
     "editableFilePlaceholderAction": "Converse ou edite",
     "editorLoading": "Carregando editor…",
+    "emptyReply": {
+      "delegated": "Divisão do trabalho em subtarefas",
+      "done": "Nenhuma resposta chegou. Já feito: {done}. Tentar novamente pode repetir isso.",
+      "mixed": "Nenhuma resposta chegou. Já feito: {done}. Talvez já feito: {unknown}. Verifique antes de tentar novamente, pois as ações podem se repetir.",
+      "more": "{action} e mais {count, plural, one {#} many {#} other {#}}",
+      "unknown": "Nenhuma resposta chegou. Talvez já feito: {unknown}. Verifique antes de tentar novamente."
+    },
     "emptyThreadDescription": "Pergunte sobre este caso, redija um texto ou peça uma nota breve de pesquisa.",
     "emptyThreadTitle": "Iniciar chat",
     "enterAuthorName": "Insira o nome que será usado no controle de alterações.",

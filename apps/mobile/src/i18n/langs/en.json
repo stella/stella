@@ -151,6 +151,13 @@
     "elsewhereSecret": "This step needs a key. For safety, keys are added in stella on your computer, not in the app.",
     "elsewhereUnreadable": "The app couldn’t load the next step. Refresh the chat or open it on the web to continue.",
     "emptyDescription": "Ask about your matters and documents, and come back to each answer later.",
+    "emptyReply": {
+      "delegated": "Splitting the work into smaller tasks",
+      "done": "No answer came back. Already done: {done}. Trying again may do it again.",
+      "mixed": "No answer came back. Already done: {done}. May already have been done: {unknown}. Check before you try again, as it may repeat them.",
+      "more": "{action} and {count, plural, one {# more} other {# more}}",
+      "unknown": "No answer came back. May already have been done: {unknown}. Check before you try again."
+    },
     "failure": {
       "aiDeadlineExceeded": "The AI did not answer in time. Try again in a moment.",
       "aiOutputInvalid": "The AI answer had an unexpected format. Try again.",

@@ -280,6 +280,12 @@ const subagentLinkOf = (
     : { metadata: { [CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY]: parent } };
 };
 
+type ContinuedResult = {
+  readonly id: string;
+  readonly state: "complete" | "error";
+  readonly output: unknown;
+};
+
 /**
  * An answer as it arrives: its parts in order, where it stands, and what its
  * context left out.
@@ -287,6 +293,8 @@ const subagentLinkOf = (
 export type StreamedAnswer = {
   readonly messageId: string | undefined;
   readonly parts: readonly StreamedPart[];
+  /** Results of calls the paused message holds, which the turn continues. */
+  readonly continuedResults?: readonly ContinuedResult[];
   readonly status: AnswerStatus;
   readonly contextNotice: ChatContextNotice | null;
   /**
@@ -507,18 +515,26 @@ export const applyChatEvent = (
       };
     }
     case "TOOL_CALL_RESULT": {
-      return {
-        ...answer,
-        parts: answer.parts.map((part): StreamedPart =>
-          part.type === "tool-call" && part.id === event.toolCallId
-            ? {
-                ...part,
-                state: event.state === "output-error" ? "error" : "complete",
-                output: resultOutput(event.content),
-              }
-            : part,
-        ),
+      const result: ContinuedResult = {
+        id: event.toolCallId,
+        state: event.state === "output-error" ? "error" : "complete",
+        output: resultOutput(event.content),
       };
+      const isItsCall = (part: StreamedPart) =>
+        part.type === "tool-call" && part.id === result.id;
+      return answer.parts.some(isItsCall)
+        ? {
+            ...answer,
+            parts: answer.parts.map((part): StreamedPart =>
+              part.type === "tool-call" && part.id === result.id
+                ? { ...part, ...result }
+                : part,
+            ),
+          }
+        : {
+            ...answer,
+            continuedResults: [...(answer.continuedResults ?? []), result],
+          };
     }
     case "RUN_FINISHED": {
       return { ...answer, status: finishedStatus(event.outcome?.type) };
@@ -581,6 +597,29 @@ const endedParts = ({
           : part,
       )
     : parts;
+
+/**
+ * What a turn that ended did: the parts of the paused message it continues,
+ * with the results that came since, then its own.
+ */
+export const turnParts = (
+  answer: StreamedAnswer,
+  continued: ChatEntry["answerParts"] = [],
+): NonNullable<ChatEntry["answerParts"]> => {
+  const results = new Map(
+    (answer.continuedResults ?? []).map((result) => [result.id, result]),
+  );
+  return [
+    ...continued.map((part) => {
+      const result =
+        part.type === "tool-call" && typeof part.id === "string"
+          ? results.get(part.id)
+          : undefined;
+      return result === undefined ? part : { ...part, ...result };
+    }),
+    ...endedParts(answer),
+  ];
+};
 
 /** The answer drawn as a thread entry, so it renders like a stored one. */
 export const answerEntry = (

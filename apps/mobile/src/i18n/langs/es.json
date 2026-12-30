@@ -151,6 +151,13 @@
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
     "emptyDescription": "Pregunte sobre sus asuntos y documentos, y vuelva a cada respuesta más tarde.",
+    "emptyReply": {
+      "delegated": "División del trabajo en tareas parciales",
+      "done": "No llegó ninguna respuesta. Ya realizado: {done}. Si lo intenta de nuevo, puede repetirse.",
+      "mixed": "No llegó ninguna respuesta. Ya realizado: {done}. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo, porque puede repetirse.",
+      "more": "{action} y {count, plural, one {# más} many {# más} other {# más}}",
+      "unknown": "No llegó ninguna respuesta. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo."
+    },
     "failure": {
       "aiDeadlineExceeded": "La IA no respondió a tiempo. Inténtalo de nuevo en un momento.",
       "aiOutputInvalid": "La respuesta de IA tenía un formato inesperado. Inténtalo de nuevo.",

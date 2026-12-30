@@ -151,6 +151,13 @@
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereUnreadable": "Rakendus ei saanud järgmist sammu laadida. Jätkamiseks värskendage vestlust või avage see veebis.",
     "emptyDescription": "Küsige oma toimikute ja dokumentide kohta ning tulge iga vastuse juurde hiljem tagasi.",
+    "emptyReply": {
+      "delegated": "Töö jagamine alamülesanneteks",
+      "done": "Vastust ei tulnud. Juba tehtud: {done}. Uuesti proovimine võib seda korrata.",
+      "mixed": "Vastust ei tulnud. Juba tehtud: {done}. Võib-olla juba tehtud: {unknown}. Kontrollige seda enne uuesti proovimist, sest toimingud võivad korduda.",
+      "more": "{action} ja veel {count, plural, one {#} other {#}}",
+      "unknown": "Vastust ei tulnud. Võib-olla juba tehtud: {unknown}. Kontrollige seda enne uuesti proovimist."
+    },
     "failure": {
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
       "aiOutputInvalid": "Tehisintellekti vastus oli ootamatus vormingus. Proovige uuesti.",

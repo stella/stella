@@ -271,6 +271,7 @@ import {
   TurnSkills,
 } from "@/components/chat/turn-skill-actions";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
+import { useChatErrorText } from "@/components/chat/use-chat-error-text";
 import { useSteadyValue } from "@/components/chat/use-steady-value";
 import {
   EditableUserMessage,
@@ -302,7 +303,6 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
-  chatErrorTranslationKey,
   findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
@@ -1220,6 +1220,7 @@ export const ChatThreadMessages = ({
         })}
         {showThreadError(error) && (
           <ChatErrorMessage
+            answer={messages.at(-1)}
             error={error}
             isGenerating={generationActive}
             onResend={onResend}
@@ -2085,6 +2086,8 @@ const ScopeLockedWayOut = ({
   ) : null;
 
 type ChatErrorMessageProps = {
+  /** The answer that failed, for what its turn did before it ended. */
+  answer?: ChatUIMessage | undefined;
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2109,8 +2112,9 @@ const errorActions = (props: ChatErrorMessageProps) => {
 };
 
 export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
-  const { error, isGenerating, threadRef } = props;
+  const { answer, error, isGenerating, threadRef } = props;
   const t = useTranslations();
+  const errorText = useChatErrorText();
   const { onResend, onSendWithoutAnonymization, unconfirmed } =
     errorActions(props);
   const providerDiagnostic = providerDiagnosticFromThrown(error);
@@ -2129,7 +2133,7 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     (refusal.status === 400 || refusal.status === 422) &&
     !isDisplayableAPIError(refusal);
   let errorMessage =
-    settingsStep ?? refusal?.message ?? t(chatErrorTranslationKey(error));
+    settingsStep ?? refusal?.message ?? errorText({ answer, error });
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
