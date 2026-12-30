@@ -1173,14 +1173,29 @@ const ChooseScreen = ({
           </Popover>
         </div>
         {liveStart === "failed" || liveStart === "lidClosed" ? (
-          <p
-            className="text-destructive max-w-md text-xs text-pretty"
-            role="alert"
-          >
-            {liveStart === "lidClosed"
-              ? tDictationNotice("lidClosedBody")
-              : t("live.failed")}
-          </p>
+          <div className="flex max-w-md flex-col items-center gap-2">
+            <p className="text-destructive text-xs text-pretty" role="alert">
+              {liveStart === "lidClosed"
+                ? tDictationNotice("lidClosedBody")
+                : t("live.failed")}
+            </p>
+            {liveStart === "lidClosed" ? (
+              <Button
+                className="relative z-10"
+                onClick={() => {
+                  invoke("transcribe_open_settings", {
+                    target: "microphone",
+                  }).catch((error: unknown) => {
+                    report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, error);
+                  });
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {tDictationNotice("chooseMicrophone")}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {notice.type === "refused" ? (
           <p

@@ -47,7 +47,7 @@ type Variant = {
   /** Native code refuses the first start once the spec releases it. */
   firstStartHeld?: boolean;
   /** The microphone does not open the first time. */
-  firstLiveFails?: boolean;
+  firstLiveFails?: boolean | "lidClosed";
   /** Cleanup answers only once the spec releases it. */
   cleanupHeld?: boolean;
   /** The first cleanup request gets no answer. */
@@ -446,8 +446,13 @@ const open = async (
             autoCleanup: true,
           };
         },
-        transcribe_start_live: () => {
+        transcribe_start_live: async () => {
           liveStarts += 1;
+          if (firstLiveFails === "lidClosed" && liveStarts === 1) {
+            const rejected = Promise.withResolvers<never>();
+            rejected.reject("lidClosed");
+            return await rejected.promise;
+          }
           if (firstLiveFails === true && liveStarts === 1) {
             throw new Error("the microphone could not be opened");
           }
@@ -825,6 +830,9 @@ test("a failed microphone is not mentioned after a later transcription", async (
   await open(page, "light", { firstLiveFails: true });
   await page.getByRole("button", { name: en.transcribe.drop.record }).click();
   await expect(page.getByRole("alert")).toHaveText(en.transcribe.live.failed);
+  await expect(
+    page.getByRole("button", { name: en.dictation.notice.chooseMicrophone }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
   await expect.poll(async () => callCount(page, "transcribe_start")).toBe(1);
   await emitTauriEvent(page, "transcribe-finished", {
@@ -834,6 +842,30 @@ test("a failed microphone is not mentioned after a later transcription", async (
   await newTranscription(page).click();
   await expect(page.getByText(en.transcribe.drop.title)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a closed lid offers to choose another microphone", async ({ page }) => {
+  const { pageErrors } = await open(page, "light", {
+    firstLiveFails: "lidClosed",
+  });
+  await expect(
+    page.getByRole("button", { name: en.dictation.notice.chooseMicrophone }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    en.dictation.notice.lidClosedBody,
+  );
+  const chooseMicrophone = page.getByRole("button", {
+    name: en.dictation.notice.chooseMicrophone,
+  });
+  await expect(chooseMicrophone).toBeVisible();
+  await chooseMicrophone.click();
+  await expect
+    .poll(async () => lastCall(page, "transcribe_open_settings"))
+    .toEqual({ target: "microphone" });
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
 /** Chooses the recording, transcribes every piece and finishes. */
@@ -1774,7 +1806,9 @@ test("sidebar footer shows the signed-in user and opens settings", async ({
   await expect(footer.getByRole("button")).toHaveCount(1);
 
   await accountButton.click();
-  expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();
+  expect(await lastCall(page, "transcribe_open_settings")).toEqual({
+    target: "general",
+  });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

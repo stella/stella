@@ -278,7 +278,7 @@ impl LevelMeter {
   fn status(&self, now: Duration) -> TestStatus {
     if self.heard {
       TestStatus::Hearing
-    } else if now < SILENCE_LIMIT || self.any_sound {
+    } else if now < TEST_LIMIT && (now < SILENCE_LIMIT || self.any_sound) {
       TestStatus::Listening
     } else if self.any_signal {
       TestStatus::Silent
@@ -388,9 +388,10 @@ fn run_test(
           status: TestStatus::LidClosed,
           finished: true,
         },
-        crate::dictation_engine::OpenFailure::Microphone => {
-          LevelMeter::default().push(&[], SILENCE_LIMIT)
-        }
+        crate::dictation_engine::OpenFailure::Microphone => LevelReading {
+          finished: true,
+          ..LevelMeter::default().push(&[], SILENCE_LIMIT)
+        },
       };
       crate::logging::best_effort(
         app.emit_to(
@@ -697,5 +698,20 @@ mod tests {
     let mut meter = LevelMeter::default();
     assert!(!meter.push(&[0.0; 64], TEST_LIMIT - ms(1)).finished);
     assert!(meter.push(&[0.0; 64], TEST_LIMIT).finished);
+  }
+
+  #[test]
+  fn a_test_that_reaches_its_limit_without_speech_never_stays_listening() {
+    let mut meter = LevelMeter::default();
+    // Above SILENCE_DB (-54 dB) so it stays Listening past SILENCE_LIMIT,
+    // but below SPEECH_DB (-45 dB) so it never hears speech.
+    let quiet_noise = tone(0.004, 640);
+    let before_end = meter.push(&quiet_noise, TEST_LIMIT - ms(1));
+    assert!(!before_end.finished);
+    assert_eq!(before_end.status, TestStatus::Listening);
+
+    let at_end = meter.push(&quiet_noise, TEST_LIMIT);
+    assert!(at_end.finished);
+    assert_eq!(at_end.status, TestStatus::Silent);
   }
 }
