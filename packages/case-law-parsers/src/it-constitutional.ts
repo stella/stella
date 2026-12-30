@@ -106,50 +106,89 @@ const isText = (node: Node) =>
   node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE;
 
 const FIXED_WIDTH_LAST_YEAR = "2000";
+const DEFAULT_USUAL_WIDTH = 70;
 const MIN_WRAP_LINE_CHARS = 45;
-const SHORT_SENTENCE_END_CHARS = 55;
+const SHORT_LINE_RATIO = 0.78;
+const SENTENCE_END_RATIO = 0.88;
 const DEEP_INDENT = /^[ \t]{4,}/u;
 const HYPHENATED_WORD_END = /\p{L}-$/u;
+const SENTENCE_END = /[.?!;]$/u;
+const JOINED_SENTENCE_END = /[.;:?]$/u;
 const PRESERVED_LINE_START =
   /^(?:\d+(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|[«"“']|(?:presidente|giudic[ei]|il\s+(?:presidente|relatore|redattore|cancelliere|direttore\s+della\s+cancelleria)|depositata\s+in\s+cancelleria|cos[ìi]\s+deciso\s+in\s+roma|per\s+questi\s+motivi|sentenza|ordinanza|ritenuto\s+in\s+fatto|considerato\s+in\s+diritto|la\s+corte\s+costituzionale|repubblica\s+italiana|in\s+nome\s+del\s+popolo\s+italiano)\b)/iu;
+
+const usualPrintedWidth = (lines: readonly string[]) => {
+  const longLengths = lines
+    .map((line) => line.trimEnd().length)
+    .filter((length) => length >= MIN_WRAP_LINE_CHARS)
+    .toSorted((a, b) => a - b);
+  if (!longLengths.length) {
+    return DEFAULT_USUAL_WIDTH;
+  }
+  return (
+    longLengths.at(Math.floor((longLengths.length - 1) * 0.75)) ??
+    DEFAULT_USUAL_WIDTH
+  );
+};
 
 const unwrapFixedWidthRun = (run: string) => {
   const lines = run.split(/\r?\n/u);
   if (lines.length <= 1) {
-    return { text: run, hyphenatedLineBreaks: 0 };
+    return {
+      text: run,
+      hyphenatedLineBreaks: 0,
+      joinedSentenceEndBreaks: 0,
+    };
   }
-  const out: string[] = [];
+  const usualWidth = usualPrintedWidth(lines);
+  const shortLineCutoff = Math.max(
+    MIN_WRAP_LINE_CHARS,
+    Math.floor(usualWidth * SHORT_LINE_RATIO),
+  );
+  const sentenceEndCutoff = Math.max(
+    shortLineCutoff,
+    Math.floor(usualWidth * SENTENCE_END_RATIO),
+  );
+  const out: string[] = [lines[0] ?? ""];
   let hyphenatedLineBreaks = 0;
-  for (const line of lines) {
-    const prev = out.at(-1);
-    if (prev === undefined) {
-      out.push(line);
-      continue;
-    }
-    const prevTrimmedEnd = prev.trimEnd();
+  let joinedSentenceEndBreaks = 0;
+  for (let i = 1; i < lines.length; i++) {
+    // Inspect the last PRINTED line, never the already-joined paragraph text.
+    const prevPrinted = lines[i - 1] ?? "";
+    const line = lines[i] ?? "";
+    const prevTrimmedEnd = prevPrinted.trimEnd();
     const nextTrimmedStart = line.trimStart();
     if (HYPHENATED_WORD_END.test(prevTrimmedEnd) && nextTrimmedStart.length) {
       hyphenatedLineBreaks++;
       out.push(line);
       continue;
     }
+    // An indented first line joins with its flush-left continuation; a deeply
+    // indented next line marks a new paragraph start or signature block.
     const keepBreak =
       prevTrimmedEnd.trim().length === 0 ||
       nextTrimmedStart.trim().length === 0 ||
-      DEEP_INDENT.test(prev) ||
       DEEP_INDENT.test(line) ||
-      prevTrimmedEnd.length < MIN_WRAP_LINE_CHARS ||
+      prevTrimmedEnd.length < shortLineCutoff ||
       prevTrimmedEnd.endsWith(":") ||
-      (/[.?!;]$/u.test(prevTrimmedEnd) &&
-        prevTrimmedEnd.length < SHORT_SENTENCE_END_CHARS) ||
+      (SENTENCE_END.test(prevTrimmedEnd) &&
+        prevTrimmedEnd.length < sentenceEndCutoff) ||
       PRESERVED_LINE_START.test(nextTrimmedStart);
     if (keepBreak) {
       out.push(line);
     } else {
-      out[out.length - 1] = `${prevTrimmedEnd} ${nextTrimmedStart}`;
+      if (JOINED_SENTENCE_END.test(prevTrimmedEnd)) {
+        joinedSentenceEndBreaks++;
+      }
+      out[out.length - 1] =
+        `${(out.at(-1) ?? "").trimEnd()} ${nextTrimmedStart}`;
     }
   }
-  return { text: out.join("\n"), hyphenatedLineBreaks };
+  return {
+    text: out.join("\n"),
+    hyphenatedLineBreaks,
+    joinedSentenceEndBreaks,
+  };
 };
 
 // Boundaries belong to structural elements. Inline descendants, including
@@ -201,10 +240,12 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
   flush();
   const rawFullText = runs.join("\n");
   let hyphenatedLineBreaks = 0;
+  let joinedSentenceEndBreaks = 0;
   const finalRuns = unwrapFixedWidth
     ? runs.map((run) => {
         const unwrapped = unwrapFixedWidthRun(run);
         hyphenatedLineBreaks += unwrapped.hyphenatedLineBreaks;
+        joinedSentenceEndBreaks += unwrapped.joinedSentenceEndBreaks;
         return unwrapped.text;
       })
     : runs;
@@ -215,6 +256,7 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
     rawFullText,
     fullText,
     hyphenatedLineBreaks,
+    joinedSentenceEndBreaks,
     paragraphs: fullText
       .split(/\r?\n/u)
       .filter((line) => line.trim().length > 0),
@@ -310,6 +352,7 @@ export const parseItalianDecisions = (xml: string) =>
         fullText,
         paragraphs,
         hyphenatedLineBreaks,
+        joinedSentenceEndBreaks,
       } = yield* Result.try({
         try: () => bodyContent(body, unwrapFixedWidth),
         catch: (cause) =>
@@ -336,6 +379,7 @@ export const parseItalianDecisions = (xml: string) =>
         fullText,
         paragraphs,
         hyphenatedLineBreaks,
+        joinedSentenceEndBreaks,
         sourceXml: yield* serialize(entry),
       });
     }

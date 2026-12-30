@@ -1731,3 +1731,52 @@ test("1956-2000 fixed-width line wraps are joined safely while 2001+ stays byte-
     { numRuns: 50 },
   );
 });
+
+test("fixed-width unwrap keeps separate paragraphs ending on short lines and joins indented paragraph first lines", () => {
+  const makeXml = (bodyText: string) =>
+    `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1985</anno_pronuncia><numero_pronuncia>2</numero_pronuncia><ecli>ECLI:IT:COST:1985:2</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>10/03/1985</data_decisione><data_deposito>20/03/1985</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>${bodyText}</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const threeParagraphs = [
+    "La questione sollevata dal giudice rimettente riguarda la norma della legge",
+    "impugnata, che secondo il giudice viola il principio di eguaglianza e quello",
+    "di tutela della salute.",
+    "Il giudice osserva inoltre che la disposizione censurata non distingue tra",
+    "i diversi casi e che per questo non supera il controllo.",
+    "Nel giudizio si costituiva la parte privata, che chiedeva una pronuncia di",
+    "accoglimento.",
+  ].join("\n");
+
+  const parsedThree = parseItalianDecisions(makeXml(threeParagraphs)).unwrap();
+  const recThree = parsedThree[0] ?? panic("Missing three-paragraph decision");
+  expect(recThree.paragraphs.slice(1, -1)).toEqual([
+    "La questione sollevata dal giudice rimettente riguarda la norma della legge impugnata, che secondo il giudice viola il principio di eguaglianza e quello di tutela della salute.",
+    "Il giudice osserva inoltre che la disposizione censurata non distingue tra i diversi casi e che per questo non supera il controllo.",
+    "Nel giudizio si costituiva la parte privata, che chiedeva una pronuncia di accoglimento.",
+  ]);
+  expect(recThree.joinedSentenceEndBreaks).toBe(0);
+
+  const indentedStart = [
+    "     La questione sollevata dal giudice rimettente riguarda la norma della",
+    "legge impugnata, che secondo il giudice viola il principio di eguaglianza e",
+    "quello di tutela della salute.",
+  ].join("\n");
+  const parsedIndented = parseItalianDecisions(makeXml(indentedStart)).unwrap();
+  const recIndented = parsedIndented[0] ?? panic("Missing indented decision");
+  expect(recIndented.paragraphs.slice(1, -1)).toEqual([
+    "     La questione sollevata dal giudice rimettente riguarda la norma della legge impugnata, che secondo il giudice viola il principio di eguaglianza e quello di tutela della salute.",
+  ]);
+
+  // A short printed line without a full stop also ends its paragraph.
+  const shortWithoutStop = [
+    "La questione sollevata dal giudice rimettente riguarda la norma della legge",
+    "titolo breve senza punto",
+    "Il secondo paragrafo inizia qui e prosegue sulla riga successiva senza fondersi",
+    "con il titolo precedente.",
+  ].join("\n");
+  const parsedShort = parseItalianDecisions(makeXml(shortWithoutStop)).unwrap();
+  const recShort = parsedShort[0] ?? panic("Missing short-line decision");
+  expect(recShort.paragraphs.slice(1, -1)).toEqual([
+    "La questione sollevata dal giudice rimettente riguarda la norma della legge titolo breve senza punto",
+    "Il secondo paragrafo inizia qui e prosegue sulla riga successiva senza fondersi con il titolo precedente.",
+  ]);
+});
