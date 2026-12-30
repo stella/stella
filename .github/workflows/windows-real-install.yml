@@ -1,0 +1,34 @@
+name: Windows real install
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [proof/windows-real-install]
+
+permissions: {}
+
+jobs:
+  install:
+    name: Install the public CLI (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install and check
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          REAL_SHELL: ${{ matrix.shell }}
+          WANT_VERSION: 11.3.0
+        run: ./scripts/windows-real-install.ps1

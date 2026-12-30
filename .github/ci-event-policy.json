@@ -294,7 +294,8 @@
     "refresh-rust.yml/refresh": "main",
     "refresh-upstream-pins.yml/resolve": "pr-fast",
     "refresh-upstream-pins.yml/regenerate": "pr-fast",
-    "refresh-upstream-pins.yml/publish": "main"
+    "refresh-upstream-pins.yml/publish": "main",
+    "windows-real-install.yml/install": "main"
   },
   "pushMain": {
     "mirror-ci-service-images.yml": {
