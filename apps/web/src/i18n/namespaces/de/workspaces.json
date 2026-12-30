@@ -887,7 +887,6 @@
         "signReason": "Die Signatur verwendet das Zertifikat auf Ihrem Computer und läuft daher in stella desktop.",
         "update": "stella desktop aktualisieren"
       },
-      "docxInspection": "Prüfen Sie diese Kopie vor der Weitergabe. Ausgeblendete Formatierungen: {hidden}. Kommentare: {comments}. Metadatenfelder: {metadata}.",
       "docxInspectionUnavailable": "Diese Kopie konnte nicht überprüft werden. Prüfen Sie sie vor der Weitergabe.",
       "downloadAs": "Herunterladen als…",
       "downloadAsZip": "Als .zip herunterladen",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Hier als neues Dokument hochladen"
       },
       "versionUploadFailed": "Version-Upload fehlgeschlagen",
-      "versionUploaded": "Neue Version hochgeladen"
+      "versionUploaded": "Neue Version hochgeladen",
+      "wordDownload": {
+        "open": "In Word öffnen",
+        "places": {
+          "body": "Haupttext",
+          "comment": "Kommentar",
+          "endnote": "Endnote",
+          "equation": "Formel",
+          "footer": "Fußzeile",
+          "footnote": "Fußnote",
+          "header": "Kopfzeile",
+          "textBox": "Textfeld"
+        },
+        "recipient": "Alle, denen Sie die Datei schicken, können sie sehen.",
+        "recipientHidden": "Alle, denen Sie die Datei schicken, können ihn sehen.",
+        "title": {
+          "all": "Das Dokument enthält noch Änderungen, Kommentare und ausgeblendeten Text",
+          "changes": "Das Dokument enthält noch nachverfolgte Änderungen",
+          "changesComments": "Das Dokument enthält noch Änderungen und Kommentare",
+          "changesHidden": "Das Dokument enthält noch Änderungen und ausgeblendeten Text",
+          "comments": "Das Dokument enthält noch Kommentare",
+          "commentsHidden": "Das Dokument enthält noch Kommentare und ausgeblendeten Text",
+          "hidden": "Das Dokument enthält noch ausgeblendeten Text"
+        },
+        "where": {
+          "changes": "Änderungen: {places}",
+          "comments": "Kommentare: {places}",
+          "hidden": "Ausgeblendeter Text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Alle Ordner einklappen",

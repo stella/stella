@@ -63,6 +63,7 @@ export const downloadSkillArchive = async (
   downloadFile(
     result.value.blob,
     getExportFileName(result.value.contentDisposition) ?? "files.zip",
+    "archive",
   );
 };
 
@@ -92,6 +93,7 @@ export const downloadSkillFile = async (
   downloadFile(
     result.value.blob,
     getExportFileName(result.value.contentDisposition) ?? fileName,
+    "skill-resource",
   );
 };
 

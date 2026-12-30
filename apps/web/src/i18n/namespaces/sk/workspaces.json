@@ -887,7 +887,6 @@
         "signReason": "Podpis používa certifikát vo vašom počítači, preto prebieha v aplikácii stella desktop.",
         "update": "Aktualizovať stella desktop"
       },
-      "docxInspection": "Pred zdieľaním kópiu skontrolujte. Skryté formátovanie: {hidden}. Komentáre: {comments}. Polia metadát: {metadata}.",
       "docxInspectionUnavailable": "Kópiu sa nepodarilo preveriť. Pred zdieľaním ju skontrolujte.",
       "downloadAs": "Stiahnuť ako…",
       "downloadAsZip": "Stiahnuť .zip súbor",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Nahrať sem ako nový dokument"
       },
       "versionUploadFailed": "Nahratie verzie zlyhalo",
-      "versionUploaded": "Nová verzia nahraná"
+      "versionUploaded": "Nová verzia nahraná",
+      "wordDownload": {
+        "open": "Otvoriť vo Worde",
+        "places": {
+          "body": "hlavný text",
+          "comment": "komentár",
+          "endnote": "koncová poznámka",
+          "equation": "rovnica",
+          "footer": "päta",
+          "footnote": "poznámka pod čiarou",
+          "header": "hlavička",
+          "textBox": "textové pole"
+        },
+        "recipient": "Uvidí ich každý, komu súbor pošlete.",
+        "recipientHidden": "Uvidí ho každý, komu súbor pošlete.",
+        "title": {
+          "all": "V dokumente zostali zmeny, komentáre a skrytý text",
+          "changes": "V dokumente zostali sledované zmeny",
+          "changesComments": "V dokumente zostali zmeny a komentáre",
+          "changesHidden": "V dokumente zostali zmeny a skrytý text",
+          "comments": "V dokumente zostali komentáre",
+          "commentsHidden": "V dokumente zostali komentáre a skrytý text",
+          "hidden": "V dokumente zostal skrytý text"
+        },
+        "where": {
+          "changes": "Zmeny: {places}",
+          "comments": "Komentáre: {places}",
+          "hidden": "Skrytý text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Zbaliť všetky priečinky",

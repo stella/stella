@@ -659,7 +659,6 @@
     "directiveIf": "Se: {expression}",
     "discoveryFailed": "Impossibile analizzare il modello",
     "documentCreatedIncomplete": "Documento creato, ma la compilazione è incompleta",
-    "downloadAnyway": "Scarica comunque",
     "downloadDocx": "Scarica DOCX",
     "downloadPdf": "Scarica PDF",
     "dropToCreate": "Trascina un .docx per creare un modello",

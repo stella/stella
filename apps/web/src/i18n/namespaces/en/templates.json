@@ -659,7 +659,6 @@
     "directiveIf": "If: {expression}",
     "discoveryFailed": "Failed to analyze template",
     "documentCreatedIncomplete": "Document created, but the fill is incomplete",
-    "downloadAnyway": "Download anyway",
     "downloadDocx": "Download DOCX",
     "downloadPdf": "Download PDF",
     "dropToCreate": "Drop a .docx to create a template",

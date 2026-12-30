@@ -26,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 
 import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
@@ -1019,6 +1020,18 @@ const DraftConflictDialog = ({
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
   const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
+  const downloadAction = (
+    <Button
+      key="download"
+      variant="outline"
+      onClick={() => {
+        downloadFile(file, file.name, "recovery");
+        setDownloadRequested(true);
+      }}
+    >
+      {t("common.download")}
+    </Button>
+  );
   return (
     <AlertDialog
       open
@@ -1043,28 +1056,31 @@ const DraftConflictDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {textOnly ? t("onboarding.continue") : t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            variant="outline"
-            onClick={() => {
-              downloadFile(file, file.name);
-              setDownloadRequested(true);
-            }}
-          >
-            {t("common.download")}
-          </Button>
-          {!textOnly && (
-            <Button
-              variant="destructive"
-              disabled={!downloadRequested}
-              disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
-              onClick={() => resolve(true)}
-            >
-              {t("folio.discardChanges")}
-            </Button>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {textOnly ? t("onboarding.continue") : t("common.cancel")}
+              </AlertDialogClose>
+            }
+            others={[!textOnly && downloadAction]}
+            main={
+              textOnly ? (
+                downloadAction
+              ) : (
+                <Button
+                  variant="destructive"
+                  disabled={!downloadRequested}
+                  disabledReason={t(
+                    "workspaces.files.desktopEdit.draftConflict",
+                  )}
+                  onClick={() => resolve(true)}
+                >
+                  {t("folio.discardChanges")}
+                </Button>
+              )
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

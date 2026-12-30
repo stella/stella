@@ -887,7 +887,6 @@
         "signReason": "يستخدم التوقيع الشهادة الموجودة على حاسوبك، لذا يتم داخل stella desktop.",
         "update": "تحديث stella desktop"
       },
-      "docxInspection": "راجع هذه النسخة قبل مشاركتها. التنسيقات المخفية: {hidden}. التعليقات: {comments}. حقول البيانات الوصفية: {metadata}.",
       "docxInspectionUnavailable": "تعذّر فحص هذه النسخة. راجعها قبل مشاركتها.",
       "downloadAs": "تنزيل بصيغة…",
       "downloadAsZip": "تنزيل بصيغة ZIP",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "رفعه هنا كمستند جديد"
       },
       "versionUploadFailed": "فشل رفع الإصدار",
-      "versionUploaded": "تم رفع إصدار جديد"
+      "versionUploaded": "تم رفع إصدار جديد",
+      "wordDownload": {
+        "open": "فتح في Word",
+        "places": {
+          "body": "متن المستند",
+          "comment": "تعليق",
+          "endnote": "حاشية ختامية",
+          "equation": "معادلة",
+          "footer": "تذييل الصفحة",
+          "footnote": "حاشية سفلية",
+          "header": "رأس الصفحة",
+          "textBox": "مربع نص"
+        },
+        "recipient": "سيراها كل من ترسل إليه الملف.",
+        "recipientHidden": "سيراه كل من ترسل إليه الملف.",
+        "title": {
+          "all": "لا يزال المستند يحتوي على تغييرات وتعليقات ونص مخفي",
+          "changes": "لا يزال المستند يحتوي على تغييرات متعقبة",
+          "changesComments": "لا يزال المستند يحتوي على تغييرات وتعليقات",
+          "changesHidden": "لا يزال المستند يحتوي على تغييرات ونص مخفي",
+          "comments": "لا يزال المستند يحتوي على تعليقات",
+          "commentsHidden": "لا يزال المستند يحتوي على تعليقات ونص مخفي",
+          "hidden": "لا يزال المستند يحتوي على نص مخفي"
+        },
+        "where": {
+          "changes": "التغييرات: {places}",
+          "comments": "التعليقات: {places}",
+          "hidden": "النص المخفي: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "طي جميع المجلدات",

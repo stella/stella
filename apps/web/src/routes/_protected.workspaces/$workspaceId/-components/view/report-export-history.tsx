@@ -59,13 +59,11 @@ export const ReportExportHistory = ({
 
   const handleDownload = async (exportId: string) => {
     setActiveActionId(exportId);
-    const result = await Result.tryPromise(async () => {
-      await downloadReportExport({
-        exportId,
-        queryClient,
-        userId,
-        workspaceId,
-      });
+    const result = await downloadReportExport({
+      exportId,
+      queryClient,
+      userId,
+      workspaceId,
     });
     setActiveActionId(null);
     if (Result.isError(result)) {

@@ -32,6 +32,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
+import { WordDownloadHost } from "@/components/inspector/word-download-host";
 import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
@@ -312,6 +313,9 @@ const ProtectedAppFrameInner = ({
                 <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
                 <TabDraftLeaveConfirmation />
+                <WordDownloadHost
+                  key={JSON.stringify([user.id, user.activeOrganizationId])}
+                />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"

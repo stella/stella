@@ -682,7 +682,14 @@ export const RowActions = ({
     }
 
     if (file) {
-      await downloadSingleFile(workspaceId, file, variant);
+      await downloadSingleFile(
+        workspaceId,
+        file,
+        variant,
+        canOpenInDesktop && desktopEditFileType === "docx"
+          ? { entityId: file.entityId, propertyId: file.propertyId }
+          : null,
+      );
     }
   };
 
@@ -2163,7 +2170,7 @@ const downloadEntityAsZip = async (
   }
 
   stellaToast.close(toastId);
-  downloadFile(blobResult.value, `${name}.zip`);
+  downloadFile(blobResult.value, `${name}.zip`, "archive");
 };
 
 const downloadOcrExport = async ({
@@ -2186,7 +2193,11 @@ const downloadOcrExport = async ({
     notifyUserError(file.error, msg.failed);
     return;
   }
-  downloadFile(file.value, getOcrExportFileName(source.fileName, format));
+  downloadFile(
+    file.value,
+    getOcrExportFileName(source.fileName, format),
+    "non-word",
+  );
 };
 
 /**
@@ -2198,8 +2209,16 @@ const downloadSingleFile = async (
   workspaceId: string,
   file: FileRef,
   variant: DownloadVariant,
+  openWord?: { entityId: string; propertyId: string } | null,
 ) =>
   await downloadTabFile({
+    target: openWord
+      ? {
+          workspaceId,
+          ...openWord,
+          fileType: "docx",
+        }
+      : null,
     fieldId: file.fieldId,
     fileName: file.fileName,
     variant,

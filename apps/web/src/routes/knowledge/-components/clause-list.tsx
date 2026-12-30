@@ -156,6 +156,7 @@ export const ClauseList = ({
       downloadFile(
         exportBlob(format, response.data, 2),
         `clauses-export.${format}`,
+        "non-word",
       );
     });
 
