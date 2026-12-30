@@ -12,6 +12,7 @@ import {
   tableCellPieceId,
 } from "./document-ast.js";
 import { withDesignatorHeadingLevels } from "./heading-designator-levels.js";
+import type { ReaderTextPiece } from "./reader-text-quote.js";
 import { leadingSourceContentsBlockIds } from "./source-contents.js";
 
 /** Parse persisted case-law content and apply every read-time structural repair. */
@@ -27,14 +28,21 @@ type ReaderAnchorPiece = { anchorId: string; text: string };
  * The anchored pieces a reader selection can land in, each with the text
  * its offsets index. A table is anchored per cell, an image not at all.
  */
-export const readerAnchorPiecesOf = (block: Block): ReaderAnchorPiece[] => {
+export const readerAnchorPiecesOf = (block: Block): ReaderTextPiece[] => {
   switch (block.type) {
     case "heading":
     case "paragraph":
-      return [{ anchorId: block.anchorId, text: plainTextOf(block.inlines) }];
+      return [
+        {
+          kind: block.role === "unknown" ? "unknown" : "body",
+          anchorId: block.anchorId,
+          text: plainTextOf(block.inlines),
+        },
+      ];
     case "table":
       return block.rows.flatMap((row, rowIndex) =>
         row.map((cell, columnIndex) => ({
+          kind: "body" as const,
           anchorId: tableCellPieceId({
             blockId: block.id,
             columnIndex,
@@ -182,7 +190,7 @@ export const separateOpinionStartAnchorId = (
  */
 export const visibleReaderAnchorPiecesOf = (
   ast: DocumentAst | null,
-): ReaderAnchorPiece[] =>
+): ReaderTextPiece[] =>
   visibleDecisionBlocks(ast).flatMap(readerAnchorPiecesOf);
 
 /** One span of a selection, stored as offsets into one anchored piece. */

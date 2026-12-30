@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
@@ -8,6 +9,7 @@ import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-fi
 import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 
 import {
   decisionBodyContent,
@@ -93,6 +95,7 @@ test("publisher summaries remain top matter without claiming a judgment body", (
       textFields,
     });
     expect(pieces.at(-1)).toEqual({
+      kind: "body",
       anchorId: "fulltext:0",
       text: "Judgment body.",
     });
@@ -170,7 +173,13 @@ test("reserved host identities withhold plaintext without changing any publisher
         fulltext: "Judgment.",
       }),
     ).toEqual(
-      ast.blocks.map(({ anchorId, plainText }) => ({
+      ast.blocks.map(({ anchorId, plainText }, index) => ({
+        kind: {
+          fields:
+            index === 0
+              ? ["supplement-legal-sentence", "supplement-summary"]
+              : ["supplement-abstract"],
+        },
         anchorId,
         text: plainText,
       })),
@@ -218,11 +227,11 @@ test("plaintext that starts with the printed case number shows it once", () => {
   const shown = (fulltext: string) =>
     decisionReaderTextPieces({ documentAst: ast, fulltext, textFields });
   expect(shown(`1 As  1/2026\n\nReasons.\n\n${number}\n\nCosts.`)).toEqual([
-    { anchorId: "number", text: number },
-    { anchorId: "fulltext:1", text: "Reasons." },
+    { kind: "body", anchorId: "number", text: number },
+    { kind: "body", anchorId: "fulltext:1", text: "Reasons." },
     // Printed again inside the text, it is the text's own.
-    { anchorId: "fulltext:2", text: number },
-    { anchorId: "fulltext:3", text: "Costs." },
+    { kind: "body", anchorId: "fulltext:2", text: number },
+    { kind: "body", anchorId: "fulltext:3", text: "Costs." },
   ]);
   // Another number at the start is the text's own too.
   expect(shown("2 As 2/2026\n\nReasons.").map(({ text }) => text)).toEqual([
@@ -341,7 +350,9 @@ test("a printed case number is shown, and never stands for the judgment", () => 
   };
   expect(
     decisionBodyContent({ ast, fulltext: null, textFields }),
-  ).toMatchObject({ content: { type: "absent" } });
+  ).toMatchObject({
+    content: { type: "absent" },
+  });
   const fulltext = "Judgment body.";
   const withText = decisionBodyContent({ ast, fulltext, textFields });
   expect(withText.content).toEqual({ type: "fulltext", text: fulltext });
@@ -353,4 +364,40 @@ test("a printed case number is shown, and never stands for the judgment", () => 
       ({ anchorId }) => anchorId,
     ),
   ).toEqual(drawn);
+});
+
+test("a short publisher mark can follow its field into the matching section only", () => {
+  for (const field of ["legalSentence", "summary", "abstract"] as const) {
+    const [source] = decisionReaderTextPieces({
+      documentAst: null,
+      fulltext: null,
+      textFields: {
+        ...textFields,
+        [field]: { type: "present", text: "Publisher summary." },
+      },
+    });
+    if (!source) {
+      return panic("Missing publisher piece");
+    }
+    for (const role of PUBLISHER_SUMMARY_ROLES) {
+      const pieces = decisionReaderTextPieces({
+        documentAst: summaryAst([role]),
+        fulltext: null,
+        textFields,
+      });
+      const mark = {
+        blockAnchorId: source.anchorId,
+        quote: source.text,
+        startOffset: 0,
+        endOffset: source.text.length,
+        quotePrefix: "",
+        quoteSuffix: "",
+      };
+      const matches =
+        role === "headnotes" ? field !== "abstract" : field === "abstract";
+      expect(createReaderTextQuoteLocator(pieces)(mark).status).toBe(
+        matches ? "placed" : "orphaned",
+      );
+    }
+  }
 });

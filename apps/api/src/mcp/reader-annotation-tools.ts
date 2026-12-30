@@ -346,11 +346,8 @@ const handleListTool: TypedMcpToolHandler<
     );
   }
 
-  // A stored anchor names a position in the text the mark was made on; a
-  // re-parse since can have moved it onto other words. Each passage is
-  // placed by its quote in the text the reader draws marks in now (the
-  // publisher's headnote and abstract as well as the body), or reported
-  // orphaned, never handed back at a position that names other words.
+  // Use the reader's current text and placement rules. A matching quote
+  // alone need not identify a passage after a re-parse.
   const pieces = await Result.tryPromise(async () =>
     listed.value.items.length === 0 ? NO_PIECES : await target.loadTextPieces(),
   );

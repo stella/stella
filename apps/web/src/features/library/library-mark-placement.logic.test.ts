@@ -66,3 +66,14 @@ test("a section without text lists its marks, an unread one none", () => {
   expect(placeLibraryMarks(MARKS, []).orphaned).toHaveLength(MARKS.length);
   expect(placeLibraryMarks(MARKS, null)).toEqual({ orphaned: [], placed: [] });
 });
+
+test("the notice keeps the original short mark after its line joins another", () => {
+  const mark = {
+    ...markOf("joined", { status: "placed" }),
+    blockAnchorId: "old",
+  };
+  expect(placeLibraryMarks([mark], [block])).toEqual({
+    placed: [],
+    orphaned: [{ annotation: mark, reason: "quote_not_found" }],
+  });
+});

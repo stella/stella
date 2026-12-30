@@ -72,10 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { decisionBlockTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
 import { isFolioAIContentBlock } from "@stll/folio-core/server";
 import { load } from "@stll/html";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
   createReaderTextQuoteLocator,
@@ -3244,7 +3244,7 @@ const promptMarksHeading = (document: "decision" | "act"): string =>
 
 /** The anchored text a mark is placed in: what the prompt prints. */
 const promptTextPieces = (blocks: readonly Block[]) =>
-  blocks.flatMap(readerAnchorPiecesOf);
+  blocks.flatMap(decisionBlockTextPieces);
 
 /**
  * What the model reads of a highlight's look. The reader draws a style as
@@ -3287,10 +3287,8 @@ const describeAuthor = ({
  * about "what I highlighted" has something to answer from. A mark over
  * several paragraphs is several rows under one group and reads as one.
  *
- * A mark is tied to the anchor where its quote is in the text the prompt
- * prints, which a re-parse since the mark was made can have renumbered; a
- * passage with no place in that text is said to have none rather than
- * pinned to an anchor that now names other words.
+ * Use an anchor only when the reader can place the mark in the prompt's
+ * current text. Otherwise keep its words and say it has no place.
  */
 export const formatAnnotationsForPrompt = (
   marks: PromptMarks,

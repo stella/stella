@@ -279,7 +279,7 @@ describe("reader marks in the prompt", () => {
     expect(formatted).not.toContain("[stella: text missing here");
   });
 
-  test("names the anchor a re-parse moved the words to, never the stored one", () => {
+  test("gives a short line no place after a paragraph join", () => {
     // Made when "przepisy ustawy." was its own paragraph p-2; the re-parse
     // joined it to the paragraph before, so p-2 now names the next one.
     const formatted = formatAnnotationsForPrompt(
@@ -316,7 +316,9 @@ describe("reader marks in the prompt", () => {
       ],
     );
 
-    expect(formatted).toContain("at [p-1] (mark id annotation-moved)");
+    expect(formatted).toContain(
+      "with no place in the anchored document text above (mark id annotation-moved)",
+    );
     expect(formatted).toContain(
       "with no place in the anchored document text above (mark id annotation-gone)",
     );

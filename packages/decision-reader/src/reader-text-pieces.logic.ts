@@ -32,6 +32,11 @@ import type {
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
 import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
+import {
+  SUPPLEMENT_PIECE_IDS,
+  type SupplementField,
+  supplementFieldOf,
+} from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 /** What the projection reads of a decision, as the read route serves it. */
@@ -53,11 +58,6 @@ export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
   anchorId: string;
 };
 
-export const SUPPLEMENT_PIECE_IDS = {
-  legalSentence: "supplement-legal-sentence",
-  abstract: "supplement-abstract",
-  summary: "supplement-summary",
-} as const;
 /** An internal decision to retain the established reader output. */
 export type SupplementDiagnostic = {
   type: "withheld";
@@ -65,14 +65,7 @@ export type SupplementDiagnostic = {
 } | null;
 
 export const isReservedDecisionIdentity = (value: string): boolean =>
-  isFulltextParagraphIdentity(value) ||
-  Object.values(SUPPLEMENT_PIECE_IDS).some((pieceId) => {
-    const prefix = `${pieceId}:`;
-    return (
-      value.startsWith(prefix) &&
-      /^(?:0|[1-9]\d*)$/u.test(value.slice(prefix.length))
-    );
-  });
+  isFulltextParagraphIdentity(value) || supplementFieldOf(value) !== undefined;
 
 /** Container and selectable derived anchors share the actual render generator. */
 export const renderedDecisionIdentities = (blocks: readonly Block[]) => ({
@@ -213,7 +206,14 @@ const anchoredEditorialSupplementBlocks = (
   });
 
 /** The two named sections the reader opens a decision with. */
-type TopMatterSection = "abstract" | "legalSentence";
+const TOP_MATTER_FIELDS = {
+  legalSentence: [
+    DECISION_TEXT_FIELD.LEGAL_SENTENCE,
+    DECISION_TEXT_FIELD.SUMMARY,
+  ],
+  abstract: [DECISION_TEXT_FIELD.ABSTRACT],
+} as const;
+type TopMatterSection = keyof typeof TOP_MATTER_FIELDS;
 
 /**
  * Which section each publisher-summary role opens the decision in.
@@ -232,6 +232,24 @@ const TOP_MATTER_SECTION_BY_ROLE = {
   syllabus: "abstract",
 } as const satisfies Record<PublisherSummaryRole, TopMatterSection>;
 
+export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
+  const role =
+    block.type === "paragraph"
+      ? PUBLISHER_SUMMARY_ROLES.find((candidate) => candidate === block.role)
+      : undefined;
+  const pieces = readerAnchorPiecesOf(block);
+  if (role === undefined) {
+    return pieces;
+  }
+  const fields = TOP_MATTER_FIELDS[TOP_MATTER_SECTION_BY_ROLE[role]].map(
+    (field) => SUPPLEMENT_PIECE_IDS[field],
+  );
+  return pieces.map((piece) => ({
+    ...piece,
+    kind: { fields },
+  }));
+};
+
 const rolesForSection = (
   section: TopMatterSection,
 ): readonly PublisherSummaryRole[] =>
@@ -244,7 +262,7 @@ export type TopMatterSource =
   | { type: "blocks"; blocks: ParagraphBlock[] }
   | {
       type: "text";
-      pieceId: string;
+      pieceId: SupplementField;
       text: string;
       blocks: AnchoredEditorialSupplementBlock[];
     };
@@ -293,7 +311,7 @@ const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
   blocks.length === 0 ? null : { blocks, type: "blocks" };
 
 const textSource = (
-  pieceId: string,
+  pieceId: SupplementField,
   field: TextField,
 ): TopMatterSource | null => {
   const text = decisionTextFieldText(field);
@@ -329,24 +347,15 @@ export const decisionTopMatter = ({
   blocks: readonly Block[];
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
-  const legalSentence = firstAvailable([
-    blockSource(paragraphsWithRole(blocks, rolesForSection("legalSentence"))),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.legalSentence,
-      textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
-    ),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.summary,
-      textFields[DECISION_TEXT_FIELD.SUMMARY],
-    ),
-  ]);
-  const abstract = firstAvailable([
-    blockSource(paragraphsWithRole(blocks, rolesForSection("abstract"))),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.abstract,
-      textFields[DECISION_TEXT_FIELD.ABSTRACT],
-    ),
-  ]);
+  const sourceFor = (section: TopMatterSection) =>
+    firstAvailable([
+      blockSource(paragraphsWithRole(blocks, rolesForSection(section))),
+      ...TOP_MATTER_FIELDS[section].map((field) =>
+        textSource(SUPPLEMENT_PIECE_IDS[field], textFields[field]),
+      ),
+    ]);
+  const legalSentence = sourceFor("legalSentence");
+  const abstract = sourceFor("abstract");
 
   const liftedBlockIds = new Set<string>();
   for (const source of [legalSentence, abstract]) {
@@ -500,9 +509,7 @@ export const supplementBlockAnchorId = (
  * Every anchored run of text the decision reader draws marks in, in reading
  * order: the headnote and abstract where they come from a publisher field,
  * then the document's blocks, or its plain-text paragraphs when it has none.
- * A stored mark is placed by its words among these, so a run the reader
- * draws and this list misses is a mark reported as orphaned, never one drawn
- * elsewhere.
+ * Placement can only consider text included in this projection.
  */
 export const decisionReaderTextPieces = (
   decision: ReaderTextDecision,
@@ -527,6 +534,7 @@ export const decisionBodyTextPieces = ({
     (source) =>
       source?.type === "text"
         ? source.blocks.map((block) => ({
+            kind: source.pieceId,
             anchorId: block.anchorId,
             text: block.text,
           }))
@@ -535,7 +543,7 @@ export const decisionBodyTextPieces = ({
   return [
     ...supplements,
     // Existing saved selections use the publisher's original block order.
-    ...visibleBlocks.flatMap(readerAnchorPiecesOf),
+    ...visibleBlocks.flatMap(decisionBlockTextPieces),
     ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };

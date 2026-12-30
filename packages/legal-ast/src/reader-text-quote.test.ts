@@ -62,19 +62,35 @@ describe("reader marks across a re-parse", () => {
   // then, re-parsed, with the first two joined: `p-reasons-2` moves from
   // "przepisy ustawy." to "Skarga została oddalona."
   const before = [
-    { anchorId: "p-reasons-1", text: "Sąd rozważył" },
-    { anchorId: "p-reasons-2", text: "przepisy ustawy." },
-    { anchorId: "p-reasons-3", text: "Skarga została oddalona." },
+    { kind: "body" as const, anchorId: "p-reasons-1", text: "Sąd rozważył" },
+    {
+      kind: "body" as const,
+      anchorId: "p-reasons-2",
+      text: "przepisy ustawy.",
+    },
+    {
+      kind: "body" as const,
+      anchorId: "p-reasons-3",
+      text: "Skarga została oddalona.",
+    },
   ];
   const after = [
-    { anchorId: "p-reasons-1", text: "Sąd rozważył\nprzepisy ustawy." },
-    { anchorId: "p-reasons-2", text: "Skarga została oddalona." },
+    {
+      kind: "body" as const,
+      anchorId: "p-reasons-1",
+      text: "Sąd rozważył\nprzepisy ustawy.",
+    },
+    {
+      kind: "body" as const,
+      anchorId: "p-reasons-2",
+      text: "Skarga została oddalona.",
+    },
   ];
 
   test("a position from another revision cannot resolve duplicate quotes", () => {
     const pieces = [
-      { anchorId: "p-1", text: "Notice of appeal" },
-      { anchorId: "p-2", text: "Notice of appeal" },
+      { kind: "body" as const, anchorId: "p-1", text: "Notice of appeal" },
+      { kind: "body" as const, anchorId: "p-2", text: "Notice of appeal" },
     ];
     const selector = markOn(pieces, "p-1", "Notice");
     expect(createReaderTextQuoteLocator(pieces)(selector).status).toBe(
@@ -88,18 +104,12 @@ describe("reader marks across a re-parse", () => {
     expect(locate({ ...selector, quoteSuffix: "" }).status).toBe("orphaned");
   });
 
-  test("follows the words when joined paragraphs renumber the anchors", () => {
+  test("a join loses a short whole line but keeps a mark in the next paragraph", () => {
     const locate = createReaderTextQuoteLocator(after);
     const statute = locate(markOn(before, "p-reasons-2", "przepisy ustawy."));
     const ruling = locate(markOn(before, "p-reasons-3", "oddalona"));
 
-    expect(statute).toEqual({
-      status: "placed",
-      blockAnchorId: "p-reasons-1",
-      startOffset: 13,
-      endOffset: 29,
-    });
-    expect(wordsAt(after, statute)).toBe("przepisy ustawy.");
+    expect(statute.status).toBe("orphaned");
     expect(wordsAt(after, ruling)).toBe("oddalona");
   });
 
@@ -120,14 +130,22 @@ describe("reader marks across a re-parse", () => {
 
   test("follows the words when a split paragraph renumbers the anchors", () => {
     const split = [
-      { anchorId: "p-1", text: "Sąd rozważył" },
-      { anchorId: "p-2", text: "przepisy ustawy." },
-      { anchorId: "p-3", text: "Skarga została" },
-      { anchorId: "p-4", text: "oddalona." },
+      { kind: "body" as const, anchorId: "p-1", text: "Sąd rozważył" },
+      { kind: "body" as const, anchorId: "p-2", text: "przepisy ustawy." },
+      { kind: "body" as const, anchorId: "p-3", text: "Skarga została" },
+      { kind: "body" as const, anchorId: "p-4", text: "oddalona." },
     ];
     const joined = [
-      { anchorId: "p-1", text: "Sąd rozważył przepisy ustawy." },
-      { anchorId: "p-2", text: "Skarga została oddalona." },
+      {
+        kind: "body" as const,
+        anchorId: "p-1",
+        text: "Sąd rozważył przepisy ustawy.",
+      },
+      {
+        kind: "body" as const,
+        anchorId: "p-2",
+        text: "Skarga została oddalona.",
+      },
     ];
     const placement = createReaderTextQuoteLocator(split)(
       markOn(joined, "p-2", "oddalona"),
@@ -140,19 +158,21 @@ describe("reader marks across a re-parse", () => {
   test("tells a repeated quote apart by the words around it", () => {
     const original = [
       {
+        kind: "body" as const,
         anchorId: "p-1",
         text: "Na podstawie art. 5 ustawy sąd oddalił skargę.",
       },
       {
+        kind: "body" as const,
         anchorId: "p-2",
         text: "Na podstawie art. 5 ustawy organ umorzył postępowanie.",
       },
     ];
     // A heading parsed out of the text pushes both paragraphs down one.
     const reparsed = [
-      { anchorId: "p-1", text: "Uzasadnienie" },
-      { anchorId: "p-2", text: original[0]?.text ?? "" },
-      { anchorId: "p-3", text: original[1]?.text ?? "" },
+      { kind: "body" as const, anchorId: "p-1", text: "Uzasadnienie" },
+      { kind: "body" as const, anchorId: "p-2", text: original[0]?.text ?? "" },
+      { kind: "body" as const, anchorId: "p-3", text: original[1]?.text ?? "" },
     ];
     const mark = markOn(original, "p-2", "art. 5 ustawy");
     // The stored position holds the same words in the other paragraph.
@@ -168,13 +188,13 @@ describe("reader marks across a re-parse", () => {
 
   test("orphans a repeated quote nothing around it tells apart", () => {
     const original = [
-      { anchorId: "p-1", text: "Uzasadnienie" },
-      { anchorId: "p-2", text: "art. 5 ustawy" },
+      { kind: "body" as const, anchorId: "p-1", text: "Uzasadnienie" },
+      { kind: "body" as const, anchorId: "p-2", text: "art. 5 ustawy" },
     ];
     const reparsed = [
-      { anchorId: "p-1", text: "art. 5 ustawy" },
-      { anchorId: "p-2", text: "Uzasadnienie" },
-      { anchorId: "p-3", text: "art. 5 ustawy" },
+      { kind: "body" as const, anchorId: "p-1", text: "art. 5 ustawy" },
+      { kind: "body" as const, anchorId: "p-2", text: "Uzasadnienie" },
+      { kind: "body" as const, anchorId: "p-3", text: "art. 5 ustawy" },
     ];
 
     expect(
@@ -188,22 +208,28 @@ describe("reader marks across a re-parse", () => {
     // Made on "QUOTE" after "before"; the passage is gone and the document
     // keeps the words only at its very start, with nothing before them.
     const mark = markOn(
-      [{ anchorId: "p-1", text: "before QUOTE tail" }],
+      [{ kind: "body" as const, anchorId: "p-1", text: "before QUOTE tail" }],
       "p-1",
       "QUOTE",
     );
 
     expect(
-      createReaderTextQuoteLocator([{ anchorId: "p-1", text: "QUOTE tail" }])(
-        mark,
-      ),
+      createReaderTextQuoteLocator([
+        { kind: "body" as const, anchorId: "p-1", text: "QUOTE tail" },
+      ])(mark),
     ).toEqual({ status: "orphaned", reason: "quote_not_found" });
     expect(
       createReaderTextQuoteLocator([
-        { anchorId: "p-1", text: "other words" },
-        { anchorId: "p-2", text: "QUOTE tail" },
-      ])(markOn([{ anchorId: "p-1", text: "QUOTE" }], "p-1", "QUOTE")),
-    ).toMatchObject({ status: "placed", blockAnchorId: "p-2" });
+        { kind: "body" as const, anchorId: "p-1", text: "other words" },
+        { kind: "body" as const, anchorId: "p-2", text: "QUOTE tail" },
+      ])(
+        markOn(
+          [{ kind: "body" as const, anchorId: "p-1", text: "QUOTE" }],
+          "p-1",
+          "QUOTE",
+        ),
+      ),
+    ).toMatchObject({ status: "orphaned" });
   });
 
   test("a split that leaves the twin at a block edge is not ambiguous", () => {
@@ -211,14 +237,19 @@ describe("reader marks across a re-parse", () => {
     // at the start of the document, where its prefix has nothing to match.
     const original = [
       {
+        kind: "body" as const,
         anchorId: "p-1",
         text: "art. 5 ustawy oraz dalej, a także art. 5 ustawy",
       },
     ];
     const mark = markOn(original, "p-1", "art. 5 ustawy", 1);
     const split = [
-      { anchorId: "p-1", text: "art. 5 ustawy oraz dalej," },
-      { anchorId: "p-2", text: "a także art. 5 ustawy" },
+      {
+        kind: "body" as const,
+        anchorId: "p-1",
+        text: "art. 5 ustawy oraz dalej,",
+      },
+      { kind: "body" as const, anchorId: "p-2", text: "a także art. 5 ustawy" },
     ];
 
     expect(createReaderTextQuoteLocator(split)(mark)).toEqual({
@@ -238,6 +269,7 @@ describe("reader marks across a re-parse", () => {
     const text = words.join(" ");
     let reads = 0;
     const block = {
+      kind: "body" as const,
       anchorId: "p-1",
       get text() {
         reads += 1;
@@ -246,7 +278,13 @@ describe("reader marks across a re-parse", () => {
     };
     const marks = words
       .filter((_word, index) => index % 20 === 0)
-      .map((word) => markOn([{ anchorId: "p-1", text }], "p-1", `${word} `));
+      .map((word) =>
+        markOn(
+          [{ kind: "body" as const, anchorId: "p-1", text }],
+          "p-1",
+          `${word} `,
+        ),
+      );
     const locate = createReaderTextQuoteLocator([block]);
 
     for (const mark of marks) {
@@ -258,7 +296,7 @@ describe("reader marks across a re-parse", () => {
     // The other path, every mark searched for after a re-parse, shares it.
     reads = 0;
     const moved = createReaderTextQuoteLocator([
-      { anchorId: "p-0", text: "Nagłówek" },
+      { kind: "body" as const, anchorId: "p-0", text: "Nagłówek" },
       block,
     ]);
     for (const mark of marks) {
@@ -270,7 +308,11 @@ describe("reader marks across a re-parse", () => {
   test("orphans a mark whose words the text no longer has", () => {
     expect(
       createReaderTextQuoteLocator([
-        { anchorId: "p-reasons-1", text: "Sąd rozważył." },
+        {
+          kind: "body" as const,
+          anchorId: "p-reasons-1",
+          text: "Sąd rozważył.",
+        },
       ])(markOn(before, "p-reasons-3", "oddalona")),
     ).toEqual({ status: "orphaned", reason: "quote_not_found" });
   });
@@ -283,15 +325,15 @@ describe("reader marks across a re-parse", () => {
     const gone = { ...markOn(before, "p-reasons-1", "rozważył"), id: "gone" };
     const marks = [kept, gone];
     const result = placeReaderMarks(marks, [
-      { anchorId: "p-1", text: "Sąd przepisy ustawy. rozpatrzył" },
+      { kind: "body" as const, anchorId: "p-1", text: "przepisy ustawy." },
     ]);
 
     expect(result.placed).toEqual([
       {
         ...kept,
         blockAnchorId: "p-1",
-        startOffset: 4,
-        endOffset: 20,
+        startOffset: 0,
+        endOffset: 16,
       },
     ]);
     expect(result.orphaned).toEqual([
@@ -339,7 +381,10 @@ const reparseCase = fc
   .record({
     paragraphs: fc.array(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
-      { minLength: 1, maxLength: 5 },
+      {
+        minLength: 1,
+        maxLength: 5,
+      },
     ),
     cuts: fc.array(fc.boolean(), { maxLength: 80 }),
     inserts: fc.array(fc.nat({ max: 12 }), { maxLength: 3 }),
@@ -393,6 +438,7 @@ const piecesOf = (
   joiner: string,
 ): ReaderTextPiece[] =>
   paragraphs.map((tokens, index) => ({
+    kind: "body",
     anchorId: `p-${String(index + 1)}`,
     text: tokens.map((token) => token.text).join(joiner),
   }));
@@ -485,9 +531,9 @@ describe("reader marks over any re-segmentation", () => {
     );
   });
 
-  test("a re-segmented mark whose words occur once is placed", async () => {
+  test("a unique long passage survives re-segmentation", async () => {
     await assertProperty(
-      "a re-segmented mark whose words occur once is placed",
+      "a unique long passage survives re-segmentation",
       fc.property(reparseCase, (reparse) => {
         const { marked, quote, selector } = selectorFor(reparse);
         // Only the boundaries move: no new text next to the passage.
@@ -507,7 +553,14 @@ describe("reader marks over any re-segmentation", () => {
               readerTextQuoteOccurrences(candidate.text, quote).length,
           )
           .reduce((sum, count) => sum + count, 0);
-        if (!keptTogether || occurrences !== 1) {
+        if (
+          !keptTogether ||
+          occurrences !== 1 ||
+          (selector.quotePrefix + quote + selector.quoteSuffix).replace(
+            /\s/gu,
+            "",
+          ).length < 32
+        ) {
           return;
         }
 
@@ -517,4 +570,210 @@ describe("reader marks over any re-segmentation", () => {
       }),
     );
   });
+});
+
+const line = (
+  text: string,
+  kind: ReaderTextPiece["kind"] = "body",
+): ReaderTextPiece => ({
+  anchorId: "new",
+  text,
+  kind,
+});
+const whole = (quote: string, blockAnchorId = "old") => ({
+  quote,
+  blockAnchorId,
+  startOffset: 0,
+  endOffset: quote.length,
+  quotePrefix: "",
+  quoteSuffix: "",
+});
+const summary = "supplement-summary:0";
+
+test("a missing summary cannot move to the same words in the body", () => {
+  expect(
+    createReaderTextQuoteLocator([line("Dismissed")])(
+      whole("Dismissed", summary),
+    ).status,
+  ).toBe("orphaned");
+});
+
+test("a summary can move to the document's own summary section", () => {
+  expect(
+    createReaderTextQuoteLocator([
+      line("Dismissed", {
+        fields: ["supplement-legal-sentence", "supplement-summary"],
+      }),
+    ])(whole("Dismissed", summary)).status,
+  ).toBe("placed");
+});
+
+test("a plain text heading moves to a paragraph", () => {
+  expect(
+    createReaderTextQuoteLocator([line("Odůvodnění:")])(
+      whole("Odůvodnění:", "fulltext:0"),
+    ).status,
+  ).toBe("placed");
+});
+
+test("two body lines with the same words give no single place", () => {
+  expect(
+    createReaderTextQuoteLocator([
+      line("Dismissed"),
+      { ...line("Dismissed"), anchorId: "other" },
+    ])(whole("Dismissed")).status,
+  ).toBe("orphaned");
+});
+
+test("a whole line cannot move to the start of a longer line", () => {
+  expect(
+    createReaderTextQuoteLocator([line("Dismissed with costs")])(
+      whole("Dismissed"),
+    ).status,
+  ).toBe("orphaned");
+});
+
+test("a long summary moves to the document's own summary", () => {
+  const text = "The appeal was dismissed with costs in full.";
+  expect(
+    createReaderTextQuoteLocator([
+      line(text, { fields: ["supplement-abstract"] }),
+    ])(whole(text, summary)).status,
+  ).toBe("placed");
+});
+
+test("a reused anchor keeps a whole line mark whose words still start the block", () => {
+  expect(
+    createReaderTextQuoteLocator([line("Dismissed with costs")])(
+      whole("Dismissed", "new"),
+    ).status,
+  ).toBe("placed");
+});
+
+test("a short mark without stored context from the middle of a line goes to the notice", () => {
+  expect(
+    createReaderTextQuoteLocator([line("The rent fell.")])({
+      ...whole("rent"),
+      startOffset: 4,
+      endOffset: 8,
+    }).status,
+  ).toBe("orphaned");
+});
+
+test("an unknown kind gives a short mark no place", () => {
+  expect(
+    createReaderTextQuoteLocator([line("Dismissed", "unknown")])(
+      whole("Dismissed"),
+    ).status,
+  ).toBe("orphaned");
+});
+
+test("now here and nowhere have different word boundaries", () => {
+  for (const [from, to] of [
+    ["now here", "nowhere"],
+    ["nowhere", "now here"],
+  ] as const) {
+    expect(createReaderTextQuoteLocator([line(to)])(whole(from)).status).toBe(
+      "orphaned",
+    );
+  }
+});
+
+test("the context must keep its word breaks too", () => {
+  const selector = { ...whole("here"), quotePrefix: "now " };
+  expect(createReaderTextQuoteLocator([line("nowhere")])(selector).status).toBe(
+    "orphaned",
+  );
+  expect(
+    createReaderTextQuoteLocator([
+      line("now"),
+      { ...line("here"), anchorId: "rest" },
+    ])(selector).status,
+  ).toBe("placed");
+});
+
+test("short words repeated outside the stored context still have no single place", () => {
+  const selector = { ...whole("rent"), quotePrefix: "The " };
+  expect(
+    createReaderTextQuoteLocator([
+      line("The rent"),
+      { ...line("rent"), anchorId: "other" },
+    ])(selector).status,
+  ).toBe("orphaned");
+});
+
+test("a letter spaced heading keeps its mark", () => {
+  expect(
+    createReaderTextQuoteLocator([line("O d ů v o d n ě n í :")])(
+      whole("Odůvodnění:"),
+    ).status,
+  ).toBe("placed");
+});
+
+test("stored context counts toward the threshold but spaces do not", () => {
+  for (const length of [31, 32]) {
+    const quotePrefix = `${"a".repeat(length - 1)}   `;
+    const locate = createReaderTextQuoteLocator([line(`${quotePrefix}X more`)]);
+    expect(locate({ ...whole("X"), quotePrefix }).status).toBe(
+      length === 32 ? "placed" : "orphaned",
+    );
+  }
+});
+
+test("after removing, hiding, splitting, joining or moving blocks a short mark stays on its passage or in the notice", async () => {
+  await assertProperty(
+    "after removing, hiding, splitting, joining or moving blocks a short mark stays on its passage or in the notice",
+    fc.property(
+      fc
+        .array(fc.constantFrom("Appeal", "Costs", "Order", "Dismissed"), {
+          minLength: 2,
+          maxLength: 4,
+        })
+        .filter((parts) => parts.join("").length < 32),
+      fc.nat(),
+      (words, index) => {
+        // Fresh anchors exclude reused positions. Short lines exclude long twins.
+        // The other passage never becomes an identical whole body line (the hidden twin case).
+        const text = words.join(" ");
+        const own = { ...line(text), anchorId: "own" };
+        const other = line(`${text} upheld`);
+        const hidden = {
+          ...line(text, "supplement-abstract"),
+          anchorId: "abstract",
+        };
+        const original = { ...own, anchorId: "original" };
+        const mark = markOn([original, other, hidden], original.anchorId, text);
+        const cut = 1 + (index % (text.length - 1));
+        const edits = [
+          [other],
+          [hidden],
+          [
+            line(text.slice(0, cut)),
+            { ...line(text.slice(cut)), anchorId: "rest" },
+            other,
+          ],
+          [line(`Held ${text}`)],
+          [line("Other"), own],
+          [other, own],
+        ];
+        for (const pieces of edits) {
+          const result = placeReaderMarks([mark], pieces);
+          if (result.placed.length === 0) {
+            expect(result.orphaned.map((entry) => entry.mark)).toEqual([mark]);
+          } else {
+            expect(result.placed).toEqual([
+              { ...mark, blockAnchorId: own.anchorId },
+            ]);
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("a long line can still follow its only surviving copy", () => {
+  const text = "Dismissed Appeal Dismissed Dismissed";
+  expect(
+    createReaderTextQuoteLocator([line(`${text} upheld`)])(whole(text)).status,
+  ).toBe("placed");
 });

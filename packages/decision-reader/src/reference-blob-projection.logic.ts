@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import {
   DECISION_TEXT_FIELD_KEYS,
@@ -6,7 +6,6 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import {
   fulltextBlocksBelow,
-  readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
@@ -14,7 +13,6 @@ import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-ident
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 import {
@@ -22,7 +20,10 @@ import {
   ReferenceCoordinateError,
 } from "@stll/legal-atlas/reference-blob";
 
-import { decisionTopMatter } from "./reader-text-pieces.logic";
+import {
+  decisionBlockTextPieces,
+  decisionTopMatter,
+} from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 
 export { ReferenceCoordinateError } from "@stll/legal-atlas/reference-blob";
@@ -415,17 +416,12 @@ const bodyPieces = (blocks: readonly Block[]): ReferenceReaderPiece[] => {
       continue;
     }
     const type = block.type === "table" ? "table-cell" : block.type;
-    for (const piece of readerAnchorPiecesOf(block)) {
+    for (const piece of decisionBlockTextPieces(block)) {
       pieces.push({ ...piece, field: "body", blockId: block.id, type });
     }
   }
   return pieces;
 };
-
-const isSupplementField = (
-  field: string,
-): field is Exclude<ReaderTextField, "body"> =>
-  READER_TEXT_FIELDS.some((value) => value !== "body" && value === field);
 
 /**
  * Dark anchored-piece projection for reference-container APIs only. Existing
@@ -462,12 +458,10 @@ export const projectReferenceReaderPieces = (
           continue;
         }
         const field = source.pieceId;
-        if (!isSupplementField(field)) {
-          return panic(`Unknown publisher supplement field: ${field}`);
-        }
         for (const block of source.blocks) {
           pieces.push({
             field,
+            kind: field,
             anchorId: block.anchorId,
             sourceStart: block.start,
             type: block.type,
