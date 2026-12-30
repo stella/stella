@@ -1393,14 +1393,17 @@ const TAKES_ITS_OWN_THOUGHT = {
 } as const satisfies Record<TanStackAIProvider, boolean>;
 
 test.each(TANSTACK_AI_PROVIDERS)(
-  "a model is sent its own thinking alone, on %s",
+  "thinking is stored with the model that wrote it and sent to that model alone, on %s",
   async (provider) => {
-    const { callId, client, close, sentRequests } = await openSecondModelCall(
-      provider,
-      "reasoning-only",
-      "reasoning",
-    );
+    const { callId, client, close, harness, sentRequests, threadId } =
+      await openSecondModelCall(provider, "reasoning-only", "reasoning");
     try {
+      const { parts } = await harness.lastAssistant(threadId);
+      expect(
+        parts.flatMap((part) =>
+          part.type === "thinking" ? [part.provenance?.model] : [],
+        ),
+      ).toEqual([chatModelOf(cassettes, provider), otherModelOf(provider)]);
       const before = sentRequests().length;
       await client.approve(callId, true);
       expect(client.takeErrors()).toEqual([]);
