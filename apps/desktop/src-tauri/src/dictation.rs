@@ -479,6 +479,10 @@ struct Inner {
   fix_listening: ShortcutListening,
   /// Only in memory, and only while clipboard history holds it.
   last: Option<LastDictation>,
+  /// Bumped whenever temporary in-memory retention is invalidated (sign-out,
+  /// lock, quit, or next dictation start), so an in-flight delivery cannot
+  /// store text from an earlier account or session.
+  temporary_epoch: u64,
   /// Forgets the last dictation once clipboard history no longer holds it.
   history_listener: Option<EventId>,
   /// Counts listeners started, so a stopped one cannot report its state.
@@ -672,10 +676,60 @@ impl DictationState {
       fix_shortcut,
       fix_listening: ShortcutListening::None,
       last: None,
+      temporary_epoch: 0,
       history_listener: None,
       listener_generation: 0,
       commands: None,
     }))
+  }
+
+  pub(crate) fn temporary_epoch(&self) -> u64 {
+    self.update(|inner| inner.temporary_epoch)
+  }
+
+  pub(crate) fn store_temporary_last(
+    &self,
+    expected_epoch: u64,
+    generation: u64,
+    transcript: String,
+    cleaned: Option<Vec<Segment>>,
+  ) -> Option<(bool, std::time::Instant)> {
+    let expires_at = std::time::Instant::now() + dictation_retype::TEMPORARY_RETENTION;
+    self.update(|inner| {
+      if inner.temporary_epoch != expected_epoch {
+        return None;
+      }
+      let first = inner
+        .last
+        .replace(LastDictation {
+          source: LastSource::Temporary {
+            generation,
+            expires_at,
+          },
+          transcript,
+          cleaned,
+        })
+        .is_none();
+      Some((first, expires_at))
+    })
+  }
+
+  pub(crate) fn invalidate_temporary_last(&self) -> bool {
+    self.update(|inner| {
+      inner.temporary_epoch = inner.temporary_epoch.wrapping_add(1);
+      if matches!(
+        inner.last,
+        Some(LastDictation {
+          source: LastSource::Temporary { .. },
+          ..
+        })
+      ) {
+        inner.last = None;
+        true
+      } else {
+        false
+      }
+    })
   }
 
   fn snapshot(
@@ -1392,30 +1446,33 @@ pub fn remember_last(app: &AppHandle, last: LastDictation) {
   }
 }
 
+/// Current temporary-retention epoch, captured when a dictation starts and
+/// checked inside `store_temporary_last` so a sign-out, lock, quit, or newer
+/// dictation invalidates any pending temporary store.
+pub fn temporary_epoch(app: &AppHandle) -> u64 {
+  app.state::<DictationState>().temporary_epoch()
+}
+
 /// Remembers the whole dictation in memory ONLY when clipboard history was
 /// off, another copy replaced the board mid-dictation, and a non-password
 /// guard refused typing. Dropped at the next dictation start, quit, screen
-/// lock, or after `TEMPORARY_RETENTION` (10 minutes).
+/// lock, account change, or after `TEMPORARY_RETENTION` (10 minutes).
+/// Returns the stored generation if `expected_epoch` is still current.
 pub fn remember_temporary_last(
   app: &AppHandle,
+  expected_epoch: u64,
   transcript: String,
   cleaned: Option<Vec<Segment>>,
-) {
+) -> Option<u64> {
   use std::sync::atomic::{AtomicU64, Ordering};
   static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
   let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
-  let expires_at = std::time::Instant::now() + dictation_retype::TEMPORARY_RETENTION;
-  let last = LastDictation {
-    source: LastSource::Temporary {
-      generation,
-      expires_at,
-    },
+  let (first, expires_at) = app.state::<DictationState>().store_temporary_last(
+    expected_epoch,
+    generation,
     transcript,
     cleaned,
-  };
-  let first = app
-    .state::<DictationState>()
-    .update(|inner| inner.last.replace(last).is_none());
+  )?;
   if first {
     crate::activity::refresh_tray(app);
   }
@@ -1448,6 +1505,7 @@ pub fn remember_temporary_last(
       }
     }
   });
+  Some(generation)
 }
 
 fn drop_temporary_generation(app: &AppHandle, generation: u64) {
@@ -1475,22 +1533,11 @@ fn drop_temporary_generation(app: &AppHandle, generation: u64) {
   }
 }
 
-/// Drops any temporary in-memory `LastDictation` (next dictation start or quit).
+/// Drops any temporary in-memory `LastDictation` and invalidates any in-flight
+/// temporary store from an earlier account/session (sign-out, lock, quit, or
+/// next dictation start).
 pub fn drop_temporary_last(app: &AppHandle) {
-  let dropped = app.state::<DictationState>().update(|inner| {
-    if matches!(
-      inner.last,
-      Some(LastDictation {
-        source: LastSource::Temporary { .. },
-        ..
-      })
-    ) {
-      inner.last = None;
-      true
-    } else {
-      false
-    }
-  });
+  let dropped = app.state::<DictationState>().invalidate_temporary_last();
   if dropped {
     crate::activity::refresh_tray(app);
     crate::dictation_notice::refresh_panel(app);
@@ -1735,6 +1782,17 @@ pub fn report_input_failure(
   failed: impl Into<Failed>,
   input_device: Option<String>,
 ) {
+  report_input_failure_with_retype(app, failed, input_device, None);
+}
+
+/// `report_input_failure`, carrying the exact temporary recovery generation
+/// stored for this delivery (never whatever happens to be held later).
+pub fn report_input_failure_with_retype(
+  app: &AppHandle,
+  failed: impl Into<Failed>,
+  input_device: Option<String>,
+  retype_generation: Option<u64>,
+) {
   let failed = failed.into();
   change(app, |inner| {
     inner.failure = Some(ReportedFailure {
@@ -1742,11 +1800,6 @@ pub fn report_input_failure(
       input_device: input_device.clone(),
     });
   });
-  let retype_generation = if failed.failure == Failure::PasteReplaced {
-    temporary_last_generation(app)
-  } else {
-    None
-  };
   crate::dictation_notice::on_failure_with_retype(
     app,
     failed.failure,
@@ -3358,10 +3411,50 @@ mod tests {
       fix_shortcut: true,
       fix_listening: ShortcutListening::None,
       last: None,
+      temporary_epoch: 0,
       history_listener: None,
       listener_generation: 0,
       commands: None,
     }))
+  }
+
+  #[test]
+  fn temporary_last_is_not_stored_after_sign_out_or_lock_invalidation() {
+    // Sign-out between refusal and store leaves last empty.
+    let state = state(true);
+    let started_epoch = state.temporary_epoch();
+    state.invalidate_temporary_last();
+    let stored = state.store_temporary_last(
+      started_epoch,
+      1,
+      "previous account secret".to_string(),
+      None,
+    );
+    assert!(stored.is_none());
+    assert!(state.update(|inner| inner.last.is_none()));
+
+    // Screen lock between refusal and store also leaves last empty.
+    let locked_epoch = state.temporary_epoch();
+    state.invalidate_temporary_last();
+    let stored_after_lock = state.store_temporary_last(
+      locked_epoch,
+      2,
+      "pre-lock dictation".to_string(),
+      None,
+    );
+    assert!(stored_after_lock.is_none());
+    assert!(state.update(|inner| inner.last.is_none()));
+
+    // Without invalidation, storing succeeds.
+    let current_epoch = state.temporary_epoch();
+    let stored_ok = state.store_temporary_last(
+      current_epoch,
+      3,
+      "current dictation".to_string(),
+      None,
+    );
+    assert!(matches!(stored_ok, Some((true, _))));
+    assert!(state.update(|inner| inner.last.is_some()));
   }
 
   #[test]
