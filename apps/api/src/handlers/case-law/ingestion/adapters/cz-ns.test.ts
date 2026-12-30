@@ -634,6 +634,47 @@ describe("the judge a decision is signed by", () => {
       ).toMatchObject({ judge: "JUDr. Roman Fiala" });
     },
   );
+
+  test.each([
+    [
+      "the genitive on the name's line",
+      ["JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu"],
+    ],
+    [
+      "the genitive on its own line",
+      ["JUDr. Ing. Pavla Horáka, Ph.D.,", "předsedy senátu 23 Cdo"],
+    ],
+    [
+      "an office with its senate number",
+      ["JUDr. Jany Novákové, Ph.D.,", "předsedkyně senátu 23 Cdo"],
+    ],
+    [
+      "an office the sentence goes on behind",
+      ["JUDr. Jany Novákové, Ph.D.,", "předsedkyně senátu v tomto řízení."],
+    ],
+    [
+      "an office at the end of a sentence",
+      ["Námitku podjatosti soudkyně JUDr. Jany Novákové, předsedkyně senátu."],
+    ],
+  ])("is not read from %s", async (_layout, paragraphs) => {
+    expect((await metadataOf(await printOf(paragraphs))).judge).toBeUndefined();
+  });
+
+  test.each([
+    ["30. 4. 2024", ""],
+    ["30. dubna 2024", " Za správnost vyhotovení: Jana Nováková"],
+  ])(
+    "is read from a text without line breaks closed on %s",
+    async (date, after) => {
+      expect(
+        await metadataOf(
+          await printOf([
+            `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně dne ${date} JUDr. Roman Fiala předseda senátu${after}`,
+          ]),
+        ),
+      ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+    },
+  );
 });
 
 describe("a row the court lists without its stored identity is recaptured by docket", () => {
