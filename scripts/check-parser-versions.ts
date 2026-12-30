@@ -184,8 +184,10 @@ export const patchEditsOnlyDeclarations = (patch: string): boolean => {
     })
   );
 };
-export const PARSER_REPLAY_DECLARATIONS_PATH =
-  "apps/api/src/handlers/case-law/ingestion/replay-declarations.json";
+const REPLAY_DIRECTORY =
+  "apps/api/src/handlers/case-law/ingestion/replay-declarations";
+const LEGACY_REPLAY_FILE = `${REPLAY_DIRECTORY}.json`;
+const replayFile = (source: string) => `${REPLAY_DIRECTORY}/${source}.json`;
 const PARSER_FINGERPRINT_DIRECTORY =
   "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints";
 const FINGERPRINT_HEX = /^[a-f0-9]{64}$/u;
@@ -197,7 +199,7 @@ const FINGERPRINT_HEX = /^[a-f0-9]{64}$/u;
 export const PARSER_VERSION_HOOK_GLOBS = [
   `${PARSER_ENTRY_DIRECTORY}*.json`,
   PARSER_REGISTRY_OUTPUT,
-  PARSER_REPLAY_DECLARATIONS_PATH,
+  `${REPLAY_DIRECTORY}/*.json`,
   `${PARSER_FINGERPRINT_DIRECTORY}/*.json`,
   `${ADAPTER_DIRECTORY}import-parser-versions.ts`,
   `${ADAPTER_DIRECTORY}courtlistener/map.ts`,
@@ -308,50 +310,94 @@ const isParserReplayDeclaration = (
   }
 };
 
-type ReadReplayDeclarationsResult = {
-  declarations: readonly ParserReplayDeclaration[];
-  errors: string[];
-};
+// A comparison base can predate the split. Only heads enforce the current layout.
 const readReplayDeclarations = (
   tree: SourceTree,
-): ReadReplayDeclarationsResult => {
-  const source = tree.get(PARSER_REPLAY_DECLARATIONS_PATH);
-  // Existing parser versions are grandfathered; declarations are required at each later bump.
-  if (source === undefined) {
-    return { declarations: [], errors: [] };
-  }
-  // The guard imports no packages; it reads the registry with the JSON built-in.
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(source);
-  } catch {
-    return {
-      declarations: [],
-      errors: ["Replay declarations must be valid JSON"],
-    };
-  }
-  if (!Array.isArray(parsed)) {
-    return {
-      declarations: [],
-      errors: ["Replay declarations must be an array"],
-    };
-  }
-  const declarations = parsed.filter(isParserReplayDeclaration);
-  const errors =
-    declarations.length === parsed.length
-      ? []
-      : [
-          "Every replay declaration requires a source, positive parserVersion, and a pending enrolment wave or typed no-stored-row-effect reason with explanation",
-        ];
-  const identities = new Set<string>();
-  for (const declaration of declarations) {
-    const identity = `${declaration.source}:${declaration.parserVersion}`;
-    if (identities.has(identity)) {
-      errors.push(`Duplicate replay declaration for ${identity}`);
+  owners?: ReadonlyMap<string, SourceOwner>,
+) => {
+  const declarations = new Map<string, ParserReplayDeclaration>();
+  const errors: string[] = [];
+  for (const [file, contents] of tree) {
+    const legacy = file === LEGACY_REPLAY_FILE;
+    if (!legacy && !file.startsWith(`${REPLAY_DIRECTORY}/`)) {
+      continue;
     }
-    identities.add(identity);
+    if (legacy && owners !== undefined) {
+      errors.push(
+        `${file}: Remove this file and move entries to ${replayFile("<source>")}`,
+      );
+      continue;
+    }
+    const source = file.slice(REPLAY_DIRECTORY.length + 1, -".json".length);
+    if (
+      !legacy &&
+      (!file.endsWith(".json") || (owners !== undefined && !owners.has(source)))
+    ) {
+      errors.push(
+        `${file}: Replay file names an unregistered source, expected ${replayFile("<source>")}`,
+      );
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(contents);
+    } catch {
+      errors.push(`${file}: Replay declarations must be valid JSON`);
+      continue;
+    }
+    if (!Array.isArray(parsed)) {
+      errors.push(`${file}: Replay declarations must be an array`);
+      continue;
+    }
+    let previous = 0;
+    for (const entry of parsed) {
+      if (!isParserReplayDeclaration(entry)) {
+        errors.push(
+          `${file}: Every replay declaration requires a source, positive parserVersion, and a pending enrolment wave or typed no-stored-row-effect reason with explanation`,
+        );
+        continue;
+      }
+      if (!legacy && entry.source !== source) {
+        errors.push(
+          `${file}: Expected source ${source}, found ${entry.source}`,
+        );
+        continue;
+      }
+      const identity = `${entry.source}:${entry.parserVersion}`;
+      if (declarations.has(identity)) {
+        errors.push(`${file}: Duplicate replay declaration for ${identity}`);
+      } else if (!legacy && entry.parserVersion < previous) {
+        errors.push(`${file}: Sort declarations by ascending parserVersion`);
+      }
+      previous = entry.parserVersion;
+      declarations.set(identity, entry);
+    }
   }
   return { declarations, errors };
+};
+
+type CompareReplayDeclarationsOptions = {
+  base: SourceTree;
+  head: SourceTree;
+  owners: ReadonlyMap<string, SourceOwner>;
+};
+
+const compareReplayDeclarations = ({
+  base,
+  head,
+  owners,
+}: CompareReplayDeclarationsOptions) => {
+  const history = readReplayDeclarations(base);
+  const replay = readReplayDeclarations(head, owners);
+  const errors = [...history.errors, ...replay.errors];
+  for (const [identity, { source }] of history.declarations) {
+    if (!replay.declarations.has(identity)) {
+      errors.push(
+        `${replayFile(source)}: Removed replay declaration for ${identity}`,
+      );
+    }
+  }
+  return { declarations: replay.declarations, errors };
 };
 
 export const IDENTIFIER_RETYPES_PATH =
@@ -1906,18 +1952,6 @@ export const checkParserVersions = (
   options: CheckParserVersionsOptions,
 ): string[] => readParserVersionCheck(options).errors;
 
-/** Replay declarations naming a source the head does not register. */
-const unregisteredReplaySources = (
-  declarations: readonly ParserReplayDeclaration[],
-  owners: ReadonlyMap<string, SourceOwner>,
-): string[] =>
-  declarations
-    .filter((declaration) => !owners.has(declaration.source))
-    .map(
-      (declaration) =>
-        `Replay declaration names unregistered source ${declaration.source}`,
-    );
-
 /** Re-export-only modules the head deleted: their callers moved, not their output. */
 const deletedReexportModules = (
   base: SourceTree,
@@ -1948,7 +1982,11 @@ export const readParserVersionCheck = ({
     headTree,
     requireDerivedOutputs,
   });
-  const replay = readReplayDeclarations(head);
+  const replay = compareReplayDeclarations({
+    base,
+    head,
+    owners: after.owners,
+  });
   const hasNewUnchangedMarker = addedUnchangedMarker(base, head);
   const sharedRules = compareSharedTextRules({
     base: sharedRuleTree(baseTree, before.owners),
@@ -1969,7 +2007,6 @@ export const readParserVersionCheck = ({
     ...replay.errors,
     ...identifierRetypeErrors(base, head, before.owners, after.owners),
     ...sharedRules.errors,
-    ...unregisteredReplaySources(replay.declarations, after.owners),
     ...basePatches.errors,
     ...headPatches.errors,
   ];
@@ -2115,14 +2152,10 @@ export const readParserVersionCheck = ({
     // streams have no stored-row replay of their own.
     if (
       current.version > previous.version &&
-      !replay.declarations.some(
-        (declaration) =>
-          declaration.source === key &&
-          declaration.parserVersion === current.version,
-      )
+      !replay.declarations.has(`${key}:${current.version}`)
     ) {
       errors.push(
-        `${key}: parser version ${current.version} requires a replay declaration in ${PARSER_REPLAY_DECLARATIONS_PATH} (add {"source":"${key}","parserVersion":${current.version},"type":"pending-enrolment-wave","wave":"<wave>"} or {"source":"${key}","parserVersion":${current.version},"type":"no-stored-row-effect","reason":"<reason>","explanation":"..."})`,
+        `${key}: parser version ${current.version} requires a replay declaration in ${replayFile(key)} (add {"source":"${key}","parserVersion":${current.version},"type":"pending-enrolment-wave","wave":"<wave>"} or {"source":"${key}","parserVersion":${current.version},"type":"no-stored-row-effect","reason":"<reason>","explanation":"..."})`,
       );
     }
     if (fingerprintError !== null) {
@@ -2267,7 +2300,8 @@ export const readGitTree = (
       file.endsWith("/package.json") ||
       (file.startsWith(`${PATCH_DIRECTORY}/`) && file.endsWith(".patch")) ||
       file === ROOT_MANIFEST ||
-      file === PARSER_REPLAY_DECLARATIONS_PATH ||
+      file === LEGACY_REPLAY_FILE ||
+      file.startsWith(`${REPLAY_DIRECTORY}/`) ||
       (file.startsWith(`${PARSER_FINGERPRINT_DIRECTORY}/`) &&
         file.endsWith(".json")) ||
       file === IDENTIFIER_RETYPES_PATH ||
