@@ -13,6 +13,7 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import en from "@/i18n/langs/en.json";
 
@@ -240,17 +241,19 @@ const fixture =
 
 /** Presses the microphone and returns once it records, on a stopped clock. */
 const requestMic = async ({
+  client = new QueryClient(),
   editor = null,
   send = () => undefined,
   permission = "grant",
 }: {
+  client?: InstanceType<typeof QueryClient>;
   editor?: InstanceType<typeof Editor> | null;
   send?: () => void;
   permission?: "grant" | "cancel" | "deny";
 } = {}) => {
   asked = Promise.withResolvers<undefined>();
   granted = Promise.withResolvers<undefined>();
-  const renderTake = fixture(new QueryClient(), editor, send);
+  const renderTake = fixture(client, editor, send);
   const view = render(renderTake("first", "firm"));
   await act(async () => {
     const button = view.getByRole("button", { name: en.chat.dictate });
@@ -798,7 +801,7 @@ test.each(["no regional default", "no permission"])(
   },
 );
 
-test("a missing or failed check permits capture and another organization never inherits a refusal", async () => {
+test("another organization never inherits a refusal", async () => {
   const { client, MEMBER_SESSION, sessionOptions } = await signedIn();
   const { dictationUnavailable, warmDictation } =
     await import("./dictation-availability");
@@ -813,10 +816,26 @@ test("a missing or failed check permits capture and another organization never i
     session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
   });
   expect(dictationUnavailable(client)).toBe(false);
-  read.mockRejectedValueOnce(new TypeError("Offline"));
-  await warmDictation(client);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("an offline availability check rejects but a press records without a warning", async () => {
+  const { client } = await signedIn();
+  const { dictationUnavailable, warmDictation } =
+    await import("./dictation-availability");
+  const read = models(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  expect(await rejectionOf(warmDictation(client))).toMatchObject({
+    transportKind: "network",
+  });
   expect(dictationUnavailable(client)).toBe(false);
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
+  const { recorder, view } = await record({ client });
+  expect(recorder.state).toBe("recording");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
+  expect(told).toEqual([]);
 });
 
 test("a later press refreshes a stale refusal without waiting for the server", async () => {
