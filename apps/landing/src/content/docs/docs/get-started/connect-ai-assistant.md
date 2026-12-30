@@ -37,7 +37,9 @@ stella, and the app confirms once the sign-in succeeds. **Settings →
 Connections** in stella lists the connection afterwards, and you can
 disconnect it there.
 
-## Instructions for AI apps
+<!-- Keep the old link for at least two releases after the app starts copying the new one. -->
+
+## Instructions for AI apps<span id="instructions-for-ai-agents"></span>
 
 If your user asked you to connect them to stella, follow these steps. Use the
 server address they gave you; without one, use `https://api.stll.app/mcp`.

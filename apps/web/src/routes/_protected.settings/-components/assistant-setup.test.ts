@@ -9,14 +9,15 @@ import { GUIDE_HEADING, guideInstructions } from "./assistant-setup";
 
 const connection = guideInstructions("https://example.com/mcp");
 
-test("the setup link targets the instructions in the published guide", async () => {
+test("current and saved setup links target the same guide heading", async () => {
   const guide = await Bun.file(
     new URL(
       "../../../../../landing/src/content/docs/docs/get-started/connect-ai-assistant.md",
       import.meta.url,
     ),
   ).text();
-  expect(guide.split("\n")).toContain(`## ${GUIDE_HEADING}`);
+  const legacyAnchor = '<span id="instructions-for-ai-agents"></span>';
+  expect(guide.split("\n")).toContain(`## ${GUIDE_HEADING}${legacyAnchor}`);
   expect(new URL(connection.guideUrl).hash).toBe("#instructions-for-ai-apps");
 });
 
