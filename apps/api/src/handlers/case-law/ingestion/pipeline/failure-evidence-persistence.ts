@@ -127,16 +127,11 @@ export const clearUnreadDetailEvidenceTx = async (
   fence: UnreadDetailFence,
 ): Promise<void> => await deleteEvidenceTx(tx, unreadDetailAtIdentity(fence));
 
-/** A takedown serializes with the same decision lock before dropping evidence. */
-const protectFailureEvidenceTx = async (
+/** The decisions a publisher identity is linked to, by any of its three links. */
+const linkedDecisionsTx = async (
   tx: Transaction,
-  row: FailureEvidenceRow,
-): Promise<
-  Result<FailureEvidenceRow | null, IngestionFailureEvidenceError>
-> => {
-  if (row.sourceDocumentId === undefined || row.sourceDocumentId === null) {
-    return Result.ok(row);
-  }
+  row: FailureEvidenceIdentity,
+) => {
   const own = await tx
     .select({ id: caseLawDecisions.id })
     .from(caseLawDecisions)
@@ -176,9 +171,60 @@ const protectFailureEvidenceTx = async (
         isNotNull(caseLawHeldDecisionAttachments.hostDecisionId),
       ),
     );
-  const decisionIds = [
-    ...new Set([...own, ...identities, ...attached].map(({ id }) => id)),
-  ];
+  return {
+    attached,
+    decisionIds: [
+      ...new Set([...own, ...identities, ...attached].map(({ id }) => id)),
+    ],
+  };
+};
+
+type LockParkedDecisionOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  sourceDocumentId: string | undefined;
+  /** The decision the input is parked for. */
+  decisionId: SafeId<"caseLawDecision">;
+};
+
+/**
+ * Lock the decision an input is parked for together with those its publisher
+ * identity is linked to: one call sorts them, as every other writer of several
+ * decisions does, and the park then locks no further row. The identity's own
+ * lock keeps its links as they are read here.
+ */
+export const lockParkedDecisionTx = async (
+  tx: Transaction,
+  { sourceId, sourceDocumentId, decisionId }: LockParkedDecisionOptions,
+): Promise<void> => {
+  const linked = new Set([decisionId]);
+  if (sourceDocumentId !== undefined) {
+    await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
+    const { decisionIds } = await linkedDecisionsTx(tx, {
+      sourceId,
+      sourceDocumentId,
+    });
+    for (const id of decisionIds) {
+      linked.add(id);
+    }
+  }
+  await lockCaseLawDecisionRows({ tx, decisionIds: [...linked] });
+};
+
+/** A takedown serializes with the same decision lock before dropping evidence. */
+const protectFailureEvidenceTx = async (
+  tx: Transaction,
+  row: FailureEvidenceRow,
+): Promise<
+  Result<FailureEvidenceRow | null, IngestionFailureEvidenceError>
+> => {
+  const { sourceId, sourceDocumentId } = row;
+  if (sourceDocumentId === undefined || sourceDocumentId === null) {
+    return Result.ok(row);
+  }
+  const { attached, decisionIds } = await linkedDecisionsTx(tx, {
+    sourceId,
+    sourceDocumentId,
+  });
   if (decisionIds.length === 0) {
     return Result.ok(row);
   }
@@ -203,8 +249,8 @@ const protectFailureEvidenceTx = async (
       row.errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
       (await unreadDetailWasSupersededTx(
         tx,
-        row.sourceId,
-        row.sourceDocumentId,
+        sourceId,
+        sourceDocumentId,
         row.observationOrder,
       ))
     ) {
@@ -216,7 +262,7 @@ const protectFailureEvidenceTx = async (
     ...row,
     ...encodeIngestionFailureEvidence({
       type: "withdrawn",
-      sourceDocumentId: row.sourceDocumentId,
+      sourceDocumentId,
     }),
     refusedTextRule: null,
     refusedTextRuleVersion: null,

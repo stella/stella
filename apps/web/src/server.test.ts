@@ -13,7 +13,10 @@ import {
   ROUTE_CACHE_CLASSES,
   SSR_CACHE_CLASS_HEADER,
 } from "@/route-response-policy";
-import { SSR_STATUS_HEADER } from "@/ssr-response-status";
+import {
+  RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS,
+  SSR_STATUS_HEADER,
+} from "@/ssr-response-status";
 
 const PUBLIC_POLICY = "public, max-age=300";
 const DOCUMENT_POLICY = "private, no-store";
@@ -284,6 +287,9 @@ test("document status determines the final response policy", async () => {
     url.searchParams.set("documentStatus", "503");
     const response = await server.fetch(new Request(url));
     expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe(
+      String(RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS),
+    );
     expect(response.headers.get("Cache-Control")).toBe(DOCUMENT_POLICY);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(response.headers.get(SSR_STATUS_HEADER)).toBeNull();

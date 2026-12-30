@@ -21,6 +21,8 @@ use tauri::AppHandle;
 pub struct FocusTarget {
   pub identifier: Option<String>,
   pub name: String,
+  #[cfg(target_os = "macos")]
+  bundle_path: Option<String>,
   process_id: i64,
   window: Option<isize>,
 }
@@ -30,6 +32,19 @@ impl FocusTarget {
   /// `dictation_context`.
   pub const fn process_id(&self) -> i64 {
     self.process_id
+  }
+
+  /// Use the same app identity that delivery checks, even if another
+  /// process comes to the front while the preview is loading.
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  pub fn source_app(&self) -> Option<crate::foreground_app::ForegroundApp> {
+    Some(crate::foreground_app::ForegroundApp {
+      identifier: self.identifier.clone(),
+      name: self.name.clone(),
+      process_id: self.process_id.try_into().ok()?,
+      #[cfg(target_os = "macos")]
+      bundle_path: self.bundle_path.clone(),
+    })
   }
 
   /// A target as focus reads it, for other modules' tests.
@@ -42,6 +57,8 @@ impl FocusTarget {
     Self {
       identifier: Some(identifier.to_string()),
       name: identifier.to_string(),
+      #[cfg(target_os = "macos")]
+      bundle_path: None,
       process_id,
       window,
     }
@@ -132,6 +149,7 @@ pub fn current(app: &AppHandle) -> Option<FocusTarget> {
   Some(FocusTarget {
     identifier: foreground.identifier,
     name: foreground.name,
+    bundle_path: foreground.bundle_path,
     process_id: i64::from(foreground.process_id),
     window,
   })
@@ -170,6 +188,8 @@ mod tests {
     FocusTarget {
       identifier: Some(identifier.to_string()),
       name: identifier.to_string(),
+      #[cfg(target_os = "macos")]
+      bundle_path: None,
       process_id,
       window,
     }

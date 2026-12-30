@@ -879,6 +879,12 @@
     "webOrigin": "Site"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Flutuante",
+      "statusIconMac": "Abaixo do ícone na barra de menus",
+      "statusIconPc": "Junto ao ícone na barra de tarefas",
+      "title": "Barra de ditado"
+    },
     "citations": {
       "description": "Citações ditadas são escritas como na legislação: “artigo cinco parágrafo segundo inciso três” vira “art. 5º, § 2º, inciso III”.",
       "title": "Formatar citações legais"
@@ -1178,6 +1184,7 @@
       "openSettingsPc": "Abrir Configurações",
       "openSoundMac": "Abrir ajustes de Som",
       "openSoundPc": "Abrir configurações de som",
+      "silentBody": "Escolha outro microfone e tente novamente.",
       "title": "A stella não consegue ouvir seu microfone"
     },
     "perApp": {
@@ -1212,11 +1219,20 @@
     "preview": {
       "cancelAgain": "Pressione Esc novamente para descartar este ditado.",
       "cleaningUpHint": "Pressione Esc para digitar o texto como foi reconhecido.",
+      "discard": "Descartar",
+      "discardAgain": "Pressione novamente para descartar",
+      "finish": "Concluir ditado",
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
+      "listFailed": "Não foi possível carregar os microfones",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
       "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "noSound": "Nenhum som de <device></device>",
+      "pause": "Pausar ditado",
+      "paused": "Ditado pausado",
+      "resume": "Retomar ditado",
+      "switchFailed": "Falha ao trocar · <device></device>",
       "tapHint": "Pressione {key} duas vezes para ditar com as mãos livres"
     },
     "removeFailed": "Não foi possível remover o modelo de fala. Tente novamente.",

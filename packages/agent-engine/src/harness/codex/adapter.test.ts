@@ -122,7 +122,12 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+/** The turns the test started through `harnessFor`. */
+const startedTurns: HarnessTurn[] = [];
+afterEach(async () => {
+  // A process still settling writes its log into the folder removed below,
+  // and what it reports late belongs to this test, not to the next one.
+  await Promise.all(startedTurns.splice(0).map(async (turn) => turn.dispose()));
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -161,7 +166,7 @@ const harnessFor = (
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
   const deadlines = createHeldDeadlines();
-  const adapter = createCodexHarnessAdapter({
+  const plain = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
     codexHome,
@@ -181,6 +186,16 @@ const harnessFor = (
       backgroundErrors.push(error);
     },
   });
+  const adapter: typeof plain = {
+    ...plain,
+    startTurn: async (input) => {
+      const started = await plain.startTurn(input);
+      if (Result.isOk(started)) {
+        startedTurns.push(started.value);
+      }
+      return started;
+    },
+  };
   type ReceivedMessage = {
     method?: string;
     id?: unknown;
@@ -2739,6 +2754,7 @@ describe("the permissions Codex runs a session at", () => {
 
   test.each([
     "settings_widened",
+    "settings_folder_opened",
     "settings_network_opened",
     "settings_unreadable",
     "subagent_widened",

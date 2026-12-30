@@ -879,6 +879,12 @@
     "webOrigin": "Website"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Schwebend",
+      "statusIconMac": "Unter dem Symbol in der Menüleiste",
+      "statusIconPc": "Am Symbol in der Taskleiste",
+      "title": "Diktierleiste"
+    },
     "citations": {
       "description": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",
       "title": "Rechtszitate formatieren"
@@ -1178,6 +1184,7 @@
       "openSettingsPc": "Einstellungen öffnen",
       "openSoundMac": "Ton-Einstellungen öffnen",
       "openSoundPc": "Soundeinstellungen öffnen",
+      "silentBody": "Wählen Sie ein anderes Mikrofon und versuchen Sie es erneut.",
       "title": "stella kann Ihr Mikrofon nicht hören"
     },
     "perApp": {
@@ -1212,11 +1219,20 @@
     "preview": {
       "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
       "cleaningUpHint": "Drücken Sie Esc, um den Text so einzufügen, wie er erkannt wurde.",
+      "discard": "Verwerfen",
+      "discardAgain": "Zum Verwerfen erneut drücken",
+      "finish": "Diktat beenden",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
+      "listFailed": "Mikrofone konnten nicht geladen werden",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
       "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "noSound": "Kein Ton von <device></device>",
+      "pause": "Diktat pausieren",
+      "paused": "Diktat pausiert",
+      "resume": "Diktat fortsetzen",
+      "switchFailed": "Wechsel fehlgeschlagen · <device></device>",
       "tapHint": "Zum freihändigen Diktieren zweimal {key} drücken"
     },
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",

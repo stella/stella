@@ -498,7 +498,15 @@ const threadParams = (
       ...(input.browser === null ? {} : browserServers(input.browser)),
     },
   };
-  return Result.ok({ settings, asked: askedOf(settings, network) });
+  return Result.ok({
+    settings,
+    asked: askedOf(settings, {
+      networkAccess: network,
+      writableFolders: [input.workspaceDir, input.cacheDir],
+      // A profile leaves them out: scratch files go to the chat's cache.
+      temporaryFolders: profile === null,
+    }),
+  });
 };
 
 /** A thread's settings, and what Codex's report of it is compared with. */
@@ -509,12 +517,15 @@ type ThreadAsk = {
 
 const askedOf = (
   settings: CodexThreadSettings,
-  networkAccess: boolean,
+  opened: Pick<
+    CodexPermissionsAsked,
+    "networkAccess" | "temporaryFolders" | "writableFolders"
+  >,
 ): CodexPermissionsAsked => ({
   approvalPolicy: settings.approvalPolicy,
   sandbox: settings.sandbox ?? null,
   permissions: settings.permissions ?? null,
-  networkAccess,
+  ...opened,
 });
 
 export const permissionsNotKept = () =>
@@ -664,7 +675,14 @@ const completionThreadParams = (
     developerInstructions: input.instructions,
     config: { projects, web_search: WEB_SEARCH_MODE.off },
   };
-  return { settings, asked: askedOf(settings, false) };
+  return {
+    settings,
+    asked: askedOf(settings, {
+      networkAccess: false,
+      writableFolders: [],
+      temporaryFolders: false,
+    }),
+  };
 };
 
 /** Open a fresh thread for a completion. */

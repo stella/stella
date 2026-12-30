@@ -1,0 +1,9 @@
+[
+  {
+    "source": "es-tc-boe",
+    "parserVersion": 2,
+    "type": "no-stored-row-effect",
+    "reason": "newly-captured-raw-only",
+    "explanation": "Title parsing changes alter derived fields on replay; safe without backfill because es-tc-boe has zero stored rows."
+  }
+]

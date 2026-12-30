@@ -66,6 +66,12 @@ const FIRST_UPLOAD_MILLIS: usize = 3_000;
 /// fewer requests than one per this much recording, the first one aside,
 /// so pausing often never spends more than fifteen requests a minute.
 const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
+/// Uploads forced per minute of recording to keep audio from before a resume
+/// apart from the speech after it. Two adjacent windows put at most ten into
+/// any minute; with the sixteen of the pause budget that leaves room for the
+/// last upload and its retries within thirty requests a minute.
+const RESUME_UPLOADS_PER_MINUTE: usize = 5;
+const RESUME_WINDOW: Duration = Duration::from_secs(60);
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
@@ -259,11 +265,17 @@ impl Transcripts {
   /// Every text in recording order, single spaces between, empty ones left
   /// out.
   pub fn joined(&self) -> String {
+    self.joined_from(0)
+  }
+
+  /// Every text from `from_index` on in recording order, single spaces
+  /// between, empty ones left out.
+  fn joined_from(&self, from_index: usize) -> String {
     self
       .0
-      .values()
+      .range(from_index..)
+      .map(|(_, text)| text.as_str())
       .filter(|text| !text.is_empty())
-      .map(String::as_str)
       .collect::<Vec<_>>()
       .join(" ")
   }
@@ -381,6 +393,15 @@ pub struct Transcription<T> {
   previewed: String,
   /// The stop phrases a pause looks for; none outside hands-free use.
   stop_phrases: Vec<String>,
+  /// Earliest stretch index whose text may match a stop phrase.
+  stop_phrase_from: usize,
+  /// Cloud uploads forced to separate pre-resume audio from post-resume speech;
+  /// excluded from the pause-upload budget.
+  resume_uploads: usize,
+  /// Recording time when the current 60 s forced-upload window began.
+  resume_window_start: Duration,
+  /// Forced cloud uploads used within the current 60 s window.
+  resume_window_uploads: usize,
 }
 
 impl<T: Transcribe> Transcription<T> {
@@ -409,6 +430,10 @@ impl<T: Transcribe> Transcription<T> {
       speech_samples: 0,
       previewed: String::new(),
       stop_phrases: Vec::new(),
+      stop_phrase_from: 0,
+      resume_uploads: 0,
+      resume_window_start: Duration::ZERO,
+      resume_window_uploads: 0,
     }
   }
 
@@ -426,21 +451,37 @@ impl<T: Transcribe> Transcription<T> {
     self
   }
 
+  /// Marks stretches before `from_index` as predating a pause/resume: stop
+  /// phrases are matched only against text from `from_index` on.
+  pub fn resume(&mut self, from_index: usize, recorded: Duration) {
+    self.stop_phrase_from = self.stop_phrase_from.max(from_index);
+    if recorded.saturating_sub(self.resume_window_start) >= RESUME_WINDOW {
+      self.resume_window_start = recorded;
+      self.resume_window_uploads = 0;
+    }
+  }
+
   /// The speaker paused after `recorded` of recording: sends stella AI
-  /// what waits while the request budget allows, then whether the text so
-  /// far, with nothing left waiting, ends with a stop phrase.
+  /// what waits while the request budget allows, then whether the text from
+  /// the last resume on, with nothing left waiting, ends with a stop phrase.
   pub fn pause(&mut self, recorded: Duration) -> bool {
     if self.stop_phrases.is_empty() || !self.wants_audio() {
       return false;
     }
     let budget = 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS;
-    if self.waiting.is_some() && (self.tally.requests as u128) < budget {
+    let pause_requests = self.tally.requests.saturating_sub(self.resume_uploads);
+    if self
+      .waiting
+      .as_ref()
+      .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
+      && (pause_requests as u128) < budget
+    {
       self.upload();
     }
     self.waiting.is_none()
       && self.wants_audio()
       && dictation_voice_commands::ends_with_phrase(
-        &self.texts.joined(),
+        &self.texts.joined_from(self.stop_phrase_from),
         &self.stop_phrases,
       )
   }
@@ -463,6 +504,19 @@ impl<T: Transcribe> Transcription<T> {
       speech == Speech::Gated && !holds_speech(&samples, Speech::Sustained);
     self.tally.stretches += 1;
     self.speech_samples += samples.len();
+    if self.attempt == Attempt::Cloud
+      && self.resume_window_uploads < RESUME_UPLOADS_PER_MINUTE
+      && self.waiting.as_ref().is_some_and(|waiting| {
+        waiting.index < self.stop_phrase_from && index >= self.stop_phrase_from
+      })
+    {
+      self.resume_uploads += 1;
+      self.resume_window_uploads += 1;
+      self.upload();
+      if !self.wants_audio() {
+        return;
+      }
+    }
     match self.attempt {
       Attempt::Cloud => match self.waiting.as_mut() {
         Some(waiting) => {
@@ -642,6 +696,15 @@ impl<T: Transcribe> Transcription<T> {
   /// gap again once the entry after it has text. A question may have been cut
   /// short, so the window runs on through it, as a question seam's does.
   fn recover_gaps(&mut self, index: usize, samples: &[f32]) {
+    if index >= self.stop_phrase_from
+      && self
+        .gap_window
+        .iter()
+        .any(|span| span.index < self.stop_phrase_from)
+    {
+      self.repair_gaps();
+      self.gap_window.clear();
+    }
     if !self.gap_window_fits(samples) {
       // The entry before a gap may already span several chunks; the gap then
       // goes with the entry after it alone.
@@ -937,12 +1000,18 @@ enum Input {
   Stretch(usize, Vec<f32>, Speech),
   /// The speaker paused after this much recording.
   Pause(Duration),
+  /// The recording resumed; stretches before this index cannot trigger a stop phrase.
+  Resume(usize, Duration),
+  #[cfg(test)]
+  Sync(Sender<()>),
 }
 
 /// The background thread of one dictation.
 pub struct Live<T> {
   inputs: Sender<Input>,
   next: usize,
+  /// Earliest stretch index that may satisfy a stop-phrase answer.
+  stop_phrase_from: usize,
   cancelled: Arc<AtomicBool>,
   /// How many stretches the text ended with a stop phrase after, answered
   /// at a pause.
@@ -991,6 +1060,15 @@ impl<T: Transcribe + Send + 'static> Live<T> {
                   tracing::debug!("dictation ended before its stop phrase was heard");
                 }
               }
+              Input::Resume(from_index, recorded) => {
+                transcription.resume(from_index, recorded);
+              }
+              #[cfg(test)]
+              Input::Sync(done) => {
+                if done.send(()).is_err() {
+                  tracing::debug!("dictation sync receiver dropped");
+                }
+              }
             }
           }
           if discarded() {
@@ -1016,6 +1094,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     Ok(Self {
       inputs,
       next: 0,
+      stop_phrase_from: 0,
       cancelled,
       heard,
       thread,
@@ -1045,6 +1124,19 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     self.next += 1;
   }
 
+  /// Marks that recording resumed at the next stretch index so pre-pause
+  /// text or late answers cannot finish the resumed dictation.
+  pub fn resume(&mut self, recorded: Duration) {
+    self.stop_phrase_from = self.next;
+    if self
+      .inputs
+      .send(Input::Resume(self.next, recorded))
+      .is_err()
+    {
+      tracing::warn!("dictation transcription stopped early");
+    }
+  }
+
   /// Tells the thread the speaker paused after `recorded` of recording.
   pub fn pause(&self, recorded: Duration) {
     if self.inputs.send(Input::Pause(recorded)).is_err() {
@@ -1052,14 +1144,24 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     }
   }
 
+  /// Waits until the background thread has processed every input queued so far.
+  #[cfg(test)]
+  pub(crate) fn sync(&self) {
+    let (tx, rx) = mpsc::channel();
+    if self.inputs.send(Input::Sync(tx)).is_ok() && rx.recv().is_err() {
+      tracing::debug!("dictation sync thread exited");
+    }
+  }
+
   /// Whether the text ended with a stop phrase at the latest pause the
-  /// thread answered, with no stretch queued since.
+  /// thread answered, with no stretch queued since and at least one stretch
+  /// queued since the last resume.
   pub fn stop_heard(&self) -> bool {
     self
       .heard
       .try_iter()
       .last()
-      .is_some_and(|taken| taken == self.next)
+      .is_some_and(|taken| taken == self.next && taken > self.stop_phrase_from)
   }
 
   /// [`Self::finish_tallied`] without the tally.
@@ -1856,6 +1958,145 @@ mod tests {
     assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
     assert_eq!(ended, Ended::Text("Děkuji, konec diktatu".to_string()));
+  }
+
+  #[test]
+  fn fallback_replay_keeps_pre_pause_gap_separate_from_post_resume_stop_phrase() {
+    struct FallbackReplay {
+      cloud_replies: VecDeque<Option<&'static str>>,
+      local_replies: VecDeque<&'static str>,
+      cloud_calls: usize,
+    }
+    impl Transcribe for FallbackReplay {
+      fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
+        self.cloud_calls += 1;
+        self.cloud_replies.pop_front().flatten().map(str::to_string)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some(
+          self
+            .local_replies
+            .pop_front()
+            .unwrap_or_default()
+            .to_string(),
+        )
+      }
+    }
+
+    // Cloud transcribes kept 0 and 1, then fails on post-resume waiting 2;
+    // local fallback replays 0, 1 (gap!), then decodes 2 ("konec diktátu").
+    let transcriber = FallbackReplay {
+      cloud_replies: VecDeque::from([Some("first"), Some("second"), None]),
+      local_replies: VecDeque::from([
+        // Replayed kept 0.
+        "first",
+        // Replayed kept 1: local gap.
+        "",
+        // Post-resume stretch 2: stop phrase under index 2 >= 2.
+        "konec diktátu",
+        // Repair of pre-pause [0, 1] triggered when post-resume 2 enters gap_window.
+        "first second",
+      ]),
+      cloud_calls: 0,
+    };
+    let mut transcription = Transcription::new(transcriber, Destination::Cloud, true)
+      .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    transcription.add(1, long(2), Speech::Sustained);
+    transcription.upload_due();
+    transcription.resume(2, Duration::from_secs(8));
+    transcription.add(2, stretch(3), Speech::Sustained);
+    assert!(transcription.pause(Duration::from_secs(10)));
+    let (result, fake) = transcription.finish();
+    assert_eq!(fake.cloud_calls, 3);
+    assert_eq!(result, Ok("first second konec diktátu".to_string()));
+  }
+
+  #[test]
+  fn cloud_resume_costs_no_request_without_speech_and_keeps_pause_budget() {
+    // "hello", pause, resume, 1 s silence (pause check): zero cloud requests;
+    // then the stop phrase finishes after the normal quiet time.
+    let mut transcription = listening(
+      saying(vec![(1, "hello"), (2, "konec diktátu")]),
+      Destination::Cloud,
+    );
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.resume(1, Duration::from_millis(1_500));
+    assert!(!transcription.pause(Duration::from_millis(2_500)));
+    assert_eq!(transcription.tally.requests, 0);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    assert_eq!(transcription.tally.requests, 1);
+    assert_eq!(transcription.resume_uploads, 1);
+    assert!(transcription.pause(Duration::from_millis(3_500)));
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("hello konec diktátu".to_string()));
+  }
+
+  #[test]
+  fn quick_pause_resume_cycles_stay_within_thirty_requests_per_minute() {
+    struct CountingCloud {
+      words: Vec<String>,
+      at: Vec<Duration>,
+      now: Duration,
+    }
+    impl Transcribe for CountingCloud {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self.at.push(self.now);
+        // Each 1 s stretch in `samples` contributes one word.
+        let count = (samples.len() / SECOND).max(1);
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+          let next = self.words.len() + 1;
+          let word = format!("w{next}");
+          self.words.push(word.clone());
+          out.push(word);
+        }
+        Some(out.join(" "))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("no local model installed")
+      }
+    }
+
+    let mut transcription = Transcription::new(
+      CountingCloud {
+        words: Vec::new(),
+        at: Vec::new(),
+        now: Duration::ZERO,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()]);
+    // One word a second, each followed by a pause, over several windows: every
+    // resume asks for an upload of its own.
+    const CYCLES: usize = 150;
+    for cycle in 0..CYCLES {
+      let recorded = Duration::from_secs(cycle as u64 + 1);
+      transcription.transcriber.now = recorded;
+      transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
+      transcription.upload_due();
+      assert!(!transcription.pause(recorded));
+      transcription.resume(cycle + 1, recorded);
+    }
+    let (result, cloud) = transcription.finish();
+    let every_word = (1..=CYCLES)
+      .map(|index| format!("w{index}"))
+      .collect::<Vec<_>>()
+      .join(" ");
+    assert_eq!(result, Ok(every_word));
+    // In any 60 s sliding window, cloud requests never exceed 30.
+    for (i, &start) in cloud.at.iter().enumerate() {
+      let in_minute = cloud.at[i..]
+        .iter()
+        .take_while(|&&t| t < start + Duration::from_secs(60))
+        .count();
+      assert!(
+        in_minute <= 30,
+        "exceeded 30 requests/min: {in_minute} starting at {start:?}"
+      );
+    }
   }
 
   /// Records speech, a pause on a quiet microphone and then `after` at a

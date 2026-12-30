@@ -42,7 +42,6 @@ import {
 import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
 import { getApprovalInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
-import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -57,9 +56,14 @@ import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
+import {
+  useWaitingCallRead,
+  WAITING_CALL_RETRY_LIMIT_MS,
+  type WaitingCallRead,
+} from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
+import { platformTimer, type Timer } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
-import { useSession } from "@/connection/session-provider";
 import { SquareCheckIcon, SquareIcon } from "@/icons.gen";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
@@ -81,7 +85,6 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { cancelChatTurn } from "@/state/chat-stream";
-import { readWaitingCallInput } from "@/state/chat-waiting-call-input";
 import { useUiColors } from "@/theme";
 
 /**
@@ -258,23 +261,126 @@ const ELSEWHERE_NOTES = {
  * as soon as the card shows it, as the web settles one; anything else goes
  * with Submit once every step has its answer.
  */
-const StepsCard = ({
-  busy,
-  onAnswer,
-  pending,
-  source,
-  threadId,
-}: {
+export const StepsCard = ({
+  timer = platformTimer,
+  ...props
+}: StepsCardProps & { timer?: Timer }) => {
+  const { approvals } = props.pending;
+  const { readInTime } = useWaitingCallRead(props);
+  const [reads] = useState(async () =>
+    Object.fromEntries(
+      await Promise.all(
+        approvals
+          .filter(isServiceCall)
+          .map(
+            async ({ call, interruptId, toolName }) =>
+              [
+                interruptId,
+                await readInTime({ toolCallId: call.id, toolName }, timer),
+              ] as const,
+          ),
+      ),
+    ),
+  );
+  return approvals.some(isServiceCall) ? (
+    <Suspense fallback={<StepsWaiting approvals={approvals} />}>
+      <ReadSteps {...props} reads={reads} timer={timer} />
+    </Suspense>
+  ) : (
+    <StepsForm {...props} firstReads={{}} timer={timer} />
+  );
+};
+
+type StepsCardProps = {
   busy: boolean;
   onAnswer: AnswerPendingInput;
   pending: Extract<PendingInput, { type: "steps" }>;
   source: AccessTokenSource;
   threadId: string;
-}) => {
+};
+
+const isServiceCall = ({ toolName }: PendingApproval) =>
+  externalMcpConnectorSlugOf(toolName) !== null;
+
+/** What the card asks, before it can say what each answer does. */
+const StepsWaiting = ({
+  approvals,
+}: {
+  approvals: readonly PendingApproval[];
+}) => (
+  <View className="gap-4">
+    {approvals.map((approval) => (
+      <ApprovalHeading approval={approval} key={approval.interruptId} />
+    ))}
+    <Loader size="sm" />
+  </View>
+);
+
+type WaitingCallReads = Readonly<Record<string, WaitingCallRead>>;
+
+type StepsReading = {
+  reads: WaitingCallReads;
+  /** The person's newest try to have a call read again, while it runs. */
+  retry: symbol | null;
+};
+
+const ReadSteps = ({
+  reads,
+  ...props
+}: StepsCardProps & { reads: Promise<WaitingCallReads>; timer: Timer }) => (
+  <StepsForm {...props} firstReads={use(reads)} />
+);
+
+/**
+ * The card once it knows what to offer. Its buttons then stay in place: while
+ * the person has a call read again the whole card waits without a button, and
+ * then draws them all at once. What was answered and typed is kept.
+ */
+const StepsForm = ({
+  busy,
+  firstReads,
+  onAnswer,
+  pending,
+  source,
+  threadId,
+  timer,
+}: StepsCardProps & { firstReads: WaitingCallReads; timer: Timer }) => {
   const t = useTranslations("chat");
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
-  const [shown, setShown] = useState<readonly string[]>([]);
+  const { readInTime } = useWaitingCallRead({ source, threadId });
+  const [{ reads, retry }, setReading] = useState<StepsReading>({
+    reads: firstReads,
+    retry: null,
+  });
+  const waiting = retry !== null;
+  const readAgain = async ({
+    call,
+    interruptId,
+    toolName,
+  }: PendingApproval) => {
+    const started = Symbol("retry");
+    setReading((current) => ({ ...current, retry: started }));
+    const read = await readInTime(
+      { toolCallId: call.id, toolName },
+      timer,
+      WAITING_CALL_RETRY_LIMIT_MS,
+    );
+    setReading((current) =>
+      current.retry === started
+        ? { reads: { ...current.reads, [interruptId]: read }, retry: null }
+        : current,
+    );
+  };
+  const shown = Object.entries(reads).flatMap(([id, read]) =>
+    read?.type === "kept" ? [id] : [],
+  );
+  const coverable = approvals.flatMap((approval) =>
+    isServiceCall(approval) &&
+    offersGrant(approval, reads[approval.interruptId])
+      ? [approval.interruptId]
+      : [],
+  );
   const [drafts, setDrafts] = useState<AskDrafts>(() =>
     Object.fromEntries(
       asks.map(({ interruptId, questions }) => [
@@ -364,6 +470,7 @@ const StepsCard = ({
                 approvals,
                 { ...current, [approval.interruptId]: true },
                 approval.toolName,
+                coverable,
               );
             if (loneApproval) {
               send(granted({}));
@@ -371,17 +478,20 @@ const StepsCard = ({
             }
             setAllowed(granted);
           }}
-          onShown={() => {
-            setShown((current) => [...current, approval.interruptId]);
+          onReadAgain={() => {
+            void readAgain(approval);
           }}
+          read={reads[approval.interruptId] ?? null}
           source={source}
           threadId={threadId}
+          waiting={waiting}
         />
       ))}
-      {asks.length === 0 ? null : (
+      {waiting ? <Loader size="sm" /> : null}
+      {waiting || asks.length === 0 ? null : (
         <Text variant="label">{t("questionTitle")}</Text>
       )}
-      {asks.flatMap(({ interruptId, questions }) =>
+      {(waiting ? [] : asks).flatMap(({ interruptId, questions }) =>
         questions.map((question, index) => (
           <AskUserField
             busy={busy}
@@ -411,7 +521,7 @@ const StepsCard = ({
       ))}
       {/* A lone approval is answered with its buttons; drafts alone are sent
           as the card shows, and Submit sends them again after a failure. */}
-      {loneApproval ? null : (
+      {waiting || loneApproval ? null : (
         <Button
           className="self-start"
           disabled={busy || !complete}
@@ -546,17 +656,36 @@ type ApprovalRowProps = {
   decision: boolean | undefined;
   onDecide: (approved: boolean) => void;
   onGranted: () => void;
-  /** The row shows what the server keeps for the call to send. */
-  onShown: () => void;
+  onReadAgain: () => void;
+  /** What the server says of a call to a connected service. */
+  read: WaitingCallRead;
   source: AccessTokenSource;
   threadId: string;
+  /** The card waits: only what the call is stays on screen. */
+  waiting: boolean;
 };
 
-/** What an allowed call sends, `none` being what the conversation shows. */
-type SentInput =
-  | ChatWaitingCallInput
-  | { type: "loading" }
-  | { type: "unread"; readAgain: () => void; reading: boolean };
+/** Whether a stored approval may answer the call: a connected service's only
+ *  where the server says it would store one. */
+const offersGrant = (
+  approval: PendingApproval,
+  read: WaitingCallRead | undefined,
+): boolean =>
+  grantableApproval(approval.toolName) &&
+  (!isServiceCall(approval) || (read?.grantCovers ?? "nothing") !== "nothing");
+
+const ApprovalHeading = ({ approval }: { approval: PendingApproval }) => {
+  const t = useTranslations("chat");
+  const askedToolTitle = useAskedToolTitle();
+  return (
+    <View className="gap-0.5">
+      <Text variant="label">{t("approvalTitle")}</Text>
+      <Text variant="caption">
+        {askedToolTitle({ name: approval.toolName, input: approval.input })}
+      </Text>
+    </View>
+  );
+};
 
 /**
  * One call to allow or deny: what it is, what it was given, and the
@@ -564,19 +693,19 @@ type SentInput =
  * for the conversation or always; the grant is stored first, and the call
  * is allowed once the server has it. A browser command says where it runs.
  */
-const ApprovalAnswers = ({
+const ApprovalRow = ({
   approval,
   busy,
   decision,
   onDecide,
   onGranted,
-  onShown,
-  sends,
+  onReadAgain,
+  read,
   source,
   threadId,
-}: ApprovalRowProps & { sends: SentInput }) => {
+  waiting,
+}: ApprovalRowProps) => {
   const t = useTranslations("chat");
-  const askedToolTitle = useAskedToolTitle();
   const localRunSubtitleText = useLocalRunSubtitleText();
   const { failure, grant, granting } = useToolGrant({
     onGranted,
@@ -585,7 +714,7 @@ const ApprovalAnswers = ({
   });
   const rowOptions = {
     emptyLabel: t("inputEmpty"),
-    input: sends.type === "kept" ? sends.input : approval.input,
+    input: read?.type === "kept" ? read.input : approval.input,
     requestLabel: t("inputRequest"),
     toolName: approval.toolName,
   };
@@ -603,61 +732,38 @@ const ApprovalAnswers = ({
           name: approval.toolName,
           input: approval.input,
         }) ?? localRunSubtitleText(local.subtitle));
-  const title = askedToolTitle({
-    name: approval.toolName,
-    input: approval.input,
-  });
   // A credential-backed call sends exactly these arguments once approved, so
   // the phone shows every one in full, as the web does. A coding agent's
   // step that names what it is about needs no rows; one that names nothing
   // (a subagent without a description) still shows what it was given.
   const rows = (() => {
-    if (
-      sends.type === "loading" ||
-      (local !== null && localAbout !== null && localAbout !== "")
-    ) {
+    if (local !== null && localAbout !== null && localAbout !== "") {
       return [];
     }
     return getApprovalInputRows(rowOptions);
   })();
-  const showsKept = sends.type === "kept";
-  const reportShown = useLatestCallback(onShown);
-  useExternalSyncEffect(() => {
-    if (showsKept) {
-      reportShown();
-    }
-  }, [reportShown, showsKept]);
-  const held = busy || granting !== undefined;
   // A call is allowed only once the card shows what it sends.
-  const allowHeld = held || sends.type === "loading" || sends.type === "unread";
+  const unread = isServiceCall(approval) && read === null;
+  const held = busy || granting !== undefined;
+  const allowHeld = held || unread;
 
+  // The row stays mounted, so a choice on its way to the server goes on.
+  if (waiting) {
+    return <ApprovalHeading approval={approval} />;
+  }
   return (
     <View className="gap-2">
-      <View className="gap-0.5">
-        <Text variant="label">{t("approvalTitle")}</Text>
-        <Text variant="caption">{title}</Text>
-      </View>
+      <ApprovalHeading approval={approval} />
       {localAbout === null || localAbout === "" ? null : (
         <Text selectable>{localAbout}</Text>
       )}
-      {sends.type === "kept" && sends.placeholders === "some" ? (
+      {read?.type === "kept" && read.placeholders === "some" ? (
         <Text variant="caption">
           {t("approvalPlaceholders", { placeholder: "[PERSON_1]" })}
         </Text>
       ) : null}
-      {sends.type === "loading" ? <Loader size="sm" /> : null}
-      {sends.type === "unread" ? (
-        <View className="flex-row items-center gap-2">
-          <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
-          <Button
-            loading={sends.reading}
-            onPress={sends.readAgain}
-            size="sm"
-            variant="ghost"
-          >
-            {t("retry")}
-          </Button>
-        </View>
+      {unread ? (
+        <ReadAgain onReadAgain={onReadAgain} />
       ) : (
         rows.map((row) => (
           <View className="gap-0.5" key={row.key}>
@@ -681,7 +787,7 @@ const ApprovalAnswers = ({
         >
           {t("approvalAllowOnce")}
         </Button>
-        {grantableApproval(approval.toolName) ? (
+        {offersGrant(approval, read) ? (
           <>
             <Button
               disabled={allowHeld}
@@ -725,66 +831,21 @@ const ApprovalAnswers = ({
 };
 
 /**
- * A call the turn asks to run. What one to a connected service sends is not
- * always what the conversation shows, so it is read before it can be allowed.
+ * What a call to a connected service sends is not always what the
+ * conversation shows, so one that could not be read is read again before it
+ * can be allowed.
  */
-export const ApprovalRow = (props: ApprovalRowProps) =>
-  externalMcpConnectorSlugOf(props.approval.toolName) === null ? (
-    <ApprovalAnswers {...props} sends={{ type: "none" }} />
-  ) : (
-    <ConnectorApprovalRow {...props} />
-  );
-
-const ConnectorApprovalRow = (props: ApprovalRowProps) => {
-  const { approval, source, threadId } = props;
-  const { end } = useSession();
-  const read = async () => {
-    const sent = await readWaitingCallInput({
-      fetch,
-      source,
-      threadId,
-      toolCallId: approval.call.id,
-    });
-    if (Result.isError(sent) && sent.error._tag === "SignedOutError") {
-      end(source);
-    }
-    return sent.unwrapOr(null);
-  };
-  const [load, setLoad] = useState(read);
-  const [reading, startReading] = useTransition();
+const ReadAgain = ({ onReadAgain }: Pick<ApprovalRowProps, "onReadAgain">) => {
+  const t = useTranslations("chat");
   return (
-    <Suspense
-      fallback={<ApprovalAnswers {...props} sends={{ type: "loading" }} />}
-    >
-      <ReadConnectorApproval
-        {...props}
-        load={load}
-        readAgain={() => {
-          startReading(() => {
-            setLoad(read());
-          });
-        }}
-        reading={reading}
-      />
-    </Suspense>
+    <View className="flex-row items-center gap-2">
+      <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
+      <Button onPress={onReadAgain} size="sm" variant="ghost">
+        {t("retry")}
+      </Button>
+    </View>
   );
 };
-
-const ReadConnectorApproval = ({
-  load,
-  readAgain,
-  reading,
-  ...props
-}: ApprovalRowProps & {
-  load: Promise<ChatWaitingCallInput | null>;
-  readAgain: () => void;
-  reading: boolean;
-}) => (
-  <ApprovalAnswers
-    {...props}
-    sends={use(load) ?? { type: "unread", readAgain, reading }}
-  />
-);
 
 /**
  * Keeps words typed into a card that closes without the turn taking them (it

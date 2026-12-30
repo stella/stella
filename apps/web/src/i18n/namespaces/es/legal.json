@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Ondulado",
       "styleStrikethrough": "Tachado",
       "visibilityShared": "Compartido con la organización",
-      "visibilitySharedWithMatter": "Compartido con el asunto"
+      "visibilitySharedWithMatter": "Compartido con el asunto",
+      "wordsUnavailable": "Los resaltados y comentarios no se pueden mostrar en el texto en este momento. Están guardados y volverán a aparecer."
     },
     "contents": {
       "aiSection": "{section} (sección generada por IA)",

@@ -879,6 +879,12 @@
     "webOrigin": "Veebisait"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Ujuv",
+      "statusIconMac": "Menüüriba ikooni all",
+      "statusIconPc": "Tegumiriba ikooni juures",
+      "title": "Dikteerimisriba"
+    },
     "citations": {
       "description": "Dikteeritud viited kirjutatakse nagu õigusaktides: „paragrahvi kaks lõike üks punkt kolm“ asemel tuleb „§ 2 lõike 1 punkt 3“.",
       "title": "Õigusviidete vormindamine"
@@ -1178,6 +1184,7 @@
       "openSettingsPc": "Ava sätted",
       "openSoundMac": "Ava heliseaded",
       "openSoundPc": "Ava heliseaded",
+      "silentBody": "Vali teine mikrofon ja proovi uuesti.",
       "title": "stella ei kuule teie mikrofoni"
     },
     "perApp": {
@@ -1212,11 +1219,20 @@
     "preview": {
       "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
       "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage Esc.",
+      "discard": "Loobu",
+      "discardAgain": "Loobumiseks vajutage uuesti",
+      "finish": "Lõpeta dikteerimine",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
+      "listFailed": "Mikrofone ei saanud laadida",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
       "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "noSound": "Seadmest <device></device> ei tule heli",
+      "pause": "Peata dikteerimine",
+      "paused": "Dikteerimine on peatatud",
+      "resume": "Jätka dikteerimist",
+      "switchFailed": "Vahetamine nurjus · <device></device>",
       "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",

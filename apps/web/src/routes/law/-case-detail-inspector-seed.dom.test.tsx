@@ -56,7 +56,12 @@ globalThis.fetch = Object.assign(
       path.endsWith("/reader/annotations") ||
       path.endsWith("/citations")
     ) {
-      return Response.json({ items: [], nextCursor: null, limit: 50 });
+      return Response.json({
+        items: [],
+        unavailableItems: [],
+        nextCursor: null,
+        limit: 50,
+      });
     }
     return Response.json({ message: "Not found" }, { status: 404 });
   },

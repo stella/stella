@@ -502,6 +502,23 @@ test("reopening the same cited query scrolls back to its first match while Find 
   }
 });
 
+test("repeated Escape leaves the find bar open while a single Escape closes it", async () => {
+  const screen = renderReaders([
+    { initialQuery: "odpovědnost", name: "decision" },
+  ]);
+  await waitFor(() => expect(highlights.size).toBe(2));
+  const input = screen.getByRole("searchbox");
+  fireEvent.keyDown(input, { key: "Escape", repeat: true });
+  expect(screen.queryByRole("searchbox")).not.toBeNull();
+  expect(highlights.has("stella-inspector-find-decision")).toBe(true);
+
+  fireEvent.keyDown(input, { key: "Escape", repeat: false });
+  await waitFor(() =>
+    expect(screen.queryByRole("searchbox") === null).toBe(true),
+  );
+  expect(highlights.has("stella-inspector-find-decision")).toBe(false);
+});
+
 test("Escape inside one pane leaves its neighbor's find bar and highlights intact", async () => {
   const screen = renderReaders([
     { initialQuery: "odpovědnost", name: "decision" },

@@ -11,7 +11,8 @@ import type { AccessTokenSource } from "@/connection/session";
 import { type ApiError, requestApi } from "@/state/api-request";
 
 /**
- * What a call to a connected service will send once it is allowed. A server
+ * What a call to a connected service will send once it is allowed, and what a
+ * standing approval of its tool would cover of the service. A server
  * that keeps nothing for a waiting call has no such answer and says so in its
  * capabilities: there the call sends what the conversation shows.
  */
@@ -20,15 +21,17 @@ export const readWaitingCallInput = async ({
   source,
   threadId,
   toolCallId,
+  toolName,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
   readonly threadId: string;
   readonly toolCallId: string;
+  readonly toolName: string;
 }): Promise<Result<ChatWaitingCallInput, ApiError>> => {
   const read = await requestApi({
     fetch,
-    path: `/v1/chat/threads/${encodeURIComponent(threadId)}/waiting-calls/${encodeURIComponent(toolCallId)}/input`,
+    path: `/v1/chat/threads/${encodeURIComponent(threadId)}/waiting-calls/${encodeURIComponent(toolCallId)}/input?toolName=${encodeURIComponent(toolName)}`,
     schema: chatWaitingCallInputSchema,
     source,
   });

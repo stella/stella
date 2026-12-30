@@ -7,6 +7,7 @@ import { isShownStage, STAGE_LABELS } from "../../src/dictation/preview-stages";
 import type { PreviewStage } from "../../src/dictation/preview-stages";
 import { messageIn } from "../catalog-messages";
 import { bubbleFaults } from "./dictation-bubble";
+import { MICROPHONES } from "./fixtures/desktop-window-snapshots";
 import {
   emitTauriEvent,
   installTauriIpc,
@@ -19,8 +20,22 @@ const PANEL = { width: 380, height: 176 } as const;
 const CHANGED_EVENT = "dictation-preview-changed";
 /** Where a spec puts the snapshot the native side answers with next. */
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
+const INPUTS_GLOBAL = "__dictationPreviewInputs";
+const INPUTS = {
+  ...MICROPHONES,
+  chosen: "coreaudio:AA-BB-CC:input",
+  defaultName: "Built-in Microphone",
+};
 
 type Snapshot = {
+  floating?: boolean;
+  id?: number;
+  paused?: boolean;
+  menuOpen?: boolean;
+  switchFailure?: "lidClosed" | "microphone" | null;
+  activeChoice?: string;
+  icon?: string;
+  noSoundDevice?: string;
   stage: PreviewStage;
   text: string;
   anchor: "top" | "bottom";
@@ -37,6 +52,14 @@ const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 /** The snapshot as the native side answers it: every field set. */
 const answered = (snapshot: Snapshot) => ({
   finishKey: null,
+  floating: false,
+  paused: false,
+  menuOpen: false,
+  switchFailure: null,
+  activeChoice: null,
+  icon: null,
+  id: null,
+  noSoundDevice: null,
   cancel: "hidden",
   skipKey: "notTaken",
   ...snapshot,
@@ -64,13 +87,28 @@ const openPanel = async (
   await installTauriIpc(page, {
     windowLabel: "dictation-preview",
     unhandled: "rejectAsUnexpected",
-    arg: { global: SNAPSHOT_GLOBAL, initial: answered(snapshot), language },
+    arg: {
+      global: SNAPSHOT_GLOBAL,
+      initial: answered(snapshot),
+      language,
+      inputsGlobal: INPUTS_GLOBAL,
+      inputs: INPUTS,
+    },
     handlers: (data) => ({
       account_record_use: () => null,
       desktop_report_error: () => null,
       get_desktop_appearance: () => "system",
       get_desktop_language: () => data.language,
       set_desktop_language: () => null,
+      dictation_get_microphones: () => {
+        const next: unknown = Reflect.get(globalThis, data.inputsGlobal);
+        return next ?? data.inputs;
+      },
+      dictation_preview_menu: () => null,
+      dictation_preview_switch: () => null,
+      dictation_preview_control: () => null,
+      dictation_preview_drag: () => null,
+      dictation_preview_regions: () => null,
       dictation_preview_get_snapshot: () => {
         const next: unknown = Reflect.get(globalThis, data.global);
         return next ?? data.initial;
@@ -364,3 +402,531 @@ test("under a taskbar icon the card sits on the bottom edge", async ({
     "false",
   );
 });
+
+const floating = {
+  anchor: "bottom",
+  stage: "locked",
+  text: "",
+  floating: true,
+  id: 17,
+} as const satisfies Snapshot;
+
+test("the floating bar keeps its place through speech, silence and private fields", async ({
+  page,
+}) => {
+  await openPanel(page, "light", { ...floating, stage: "listening" });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe(
+    "none",
+  );
+  const rest = await bar.boundingBox();
+  await answer(page, {
+    ...floating,
+    text: "Please send the updated draft to both parties by Friday.",
+  });
+  const words = page.locator(".dictation-preview-text");
+  await expect(words).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await words.evaluate((box) => {
+          const range = document.createRange();
+          range.selectNodeContents(box);
+          const lines = [...range.getClientRects()].filter(
+            (rect) => rect.height < box.clientHeight,
+          );
+          const widest = Math.max(...lines.map((rect) => rect.width));
+          return lines.length === 2 && Math.abs(box.clientWidth - widest) < 1;
+        }),
+    )
+    .toBe(true);
+  await answer(page, {
+    ...floating,
+    text: `${"The parties agree. ".repeat(30)}By Friday.`,
+  });
+  await expect(words).toContainText("By Friday.");
+  expect(await bar.boundingBox()).toEqual(rest);
+  expect(
+    await words.evaluate((box) => {
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      const last = [...range.getClientRects()].at(-1);
+      const rect = box.getBoundingClientRect();
+      return (
+        rect.height === 54 &&
+        last !== undefined &&
+        last.top >= rect.top &&
+        last.bottom <= rect.bottom + 1
+      );
+    }),
+  ).toBe(true);
+  await answer(page, { ...floating, noSoundDevice: "AirPods Max" });
+  await expect(bar).toContainText("AirPods Max");
+  expect((await bar.boundingBox())?.y).toBe(rest?.y);
+  await expect(
+    bar.locator('[data-slot="dictation-wave"] span').first(),
+  ).toHaveCSS("height", "3px");
+  await answer(page, {
+    ...floating,
+    stage: "hidden",
+    text: "private",
+    cancel: "pressAgain",
+  });
+  await expect(page.getByText(/Press Esc again/u)).toBeVisible();
+  await expect(page.getByText("private")).toHaveCount(0);
+});
+
+test("only hands-free hover exposes controls, and a double click sends one discard", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await bar.hover();
+  const button = (action: string) =>
+    page.getByRole("button", {
+      name: messageIn("en", `dictation.preview.${action}`),
+      exact: true,
+    });
+  await button("pause").hover();
+  await expect(
+    page.locator('[data-slot="tooltip-popup"][data-open]'),
+  ).toHaveText(messageIn("en", "dictation.preview.pause"));
+  await button("pause").click();
+  await answer(page, { ...floating, paused: true });
+  await button("resume").click();
+  await answer(page, floating);
+  await button("discard").dblclick();
+  await answer(page, { ...floating, cancel: "pressAgain" });
+  await expect(page.getByText("Press again to discard")).toBeVisible();
+  await button("finish").click();
+  expect(
+    (await tauriInvocations(page))
+      .filter(
+        ({ command }) =>
+          command.startsWith("dictation_preview_") &&
+          command !== "dictation_preview_get_snapshot" &&
+          command !== "dictation_preview_regions",
+      )
+      .map(({ command, args }) => ({ command, args })),
+  ).toEqual(
+    ["pause", "resume", "discard", "finish"].map((action) => ({
+      command: "dictation_preview_control",
+      args: { id: floating.id, action },
+    })),
+  );
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+const latestRegions = async (page: Page) =>
+  (await tauriInvocations(page)).findLast(
+    ({ command }) => command === "dictation_preview_regions",
+  )?.args;
+
+test("native hit regions follow hover and contract on a native exit without pointerleave", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", {
+    ...floating,
+    text: "A noninteractive transcript",
+  });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  const rest = await bar.boundingBox();
+  const expectCapsule = async () => {
+    const bounds = await bar.boundingBox();
+    await expect
+      .poll(async () => await latestRegions(page))
+      .toEqual({
+        id: floating.id,
+        dragging: false,
+        regions: [{ ...bounds, radius: 22 }],
+      });
+  };
+  await expectCapsule();
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  expect(await bar.boundingBox()).not.toEqual(rest);
+  await expectCapsule();
+  await emitTauriEvent(page, "dictation-preview-pointer-left");
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  expect(await bar.boundingBox()).toEqual(rest);
+  await expectCapsule();
+  await page.mouse.move(1, 1);
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  await expectCapsule();
+});
+
+test("dragging from the waveform reports screen deltas and releases capture in RTL", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating, "ar");
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await bar.hover();
+  await expect(bar).toHaveCSS("direction", "rtl");
+  const wave = await bar.locator('[data-slot="dictation-wave"]').boundingBox();
+  if (!wave) {
+    throw new TypeError("Expected the microphone waveform");
+  }
+  await page.mouse.move(wave.x + 3, wave.y + 3);
+  // The listener is in place before the press, which must not outrun it.
+  const pressed = await page.evaluateHandle(() => {
+    const start = { id: 0, x: 0, y: 0 };
+    document.addEventListener(
+      "pointerdown",
+      ({ pointerId, screenX, screenY }) => {
+        Object.assign(start, { id: pointerId, x: screenX, y: screenY });
+      },
+      { capture: true, once: true },
+    );
+    return start;
+  });
+  await page.mouse.down();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: true });
+  // WebKit's test driver reports no usable screen position for its moves, so
+  // the captured pointer is moved with one of its own.
+  await bar.evaluate(
+    (element, start) => {
+      element.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: start.id,
+          screenX: start.x + 12,
+          screenY: start.y - 11,
+        }),
+      );
+    },
+    await pressed.jsonValue(),
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: false });
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter(({ command }) => command === "dictation_preview_drag")
+        .map(({ args }) => args),
+    )
+    .toEqual([
+      { id: floating.id, dx: 12, dy: -11, end: false },
+      { id: floating.id, dx: 0, dy: 0, end: true },
+    ]);
+});
+
+const silentHold = {
+  ...floating,
+  stage: "listening",
+  activeChoice: INPUTS.chosen,
+  noSoundDevice: "AirPods Pro 3",
+} as const satisfies Snapshot;
+
+const microphoneActions = async (page: Page) =>
+  (await tauriInvocations(page))
+    .filter(
+      ({ command }) =>
+        command === "dictation_preview_menu" ||
+        command === "dictation_preview_switch",
+    )
+    .map(({ command, args }) => ({ command, args }));
+
+test("a held warning accepts microphone clicks and returns to click-through after recovery", async ({
+  page,
+}) => {
+  await openPanel(page, "light", silentHold);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toHaveCSS("pointer-events", "auto");
+  const trigger = bar.getByRole("button", { name: /AirPods Pro 3/u });
+  await trigger.click();
+  const open = {
+    command: "dictation_preview_menu",
+    args: { id: silentHold.id, open: true },
+  };
+  await expect.poll(async () => await microphoneActions(page)).toEqual([open]);
+  await page.setViewportSize({ ...PANEL, height: 280 });
+  await answer(page, { ...silentHold, menuOpen: true });
+  const menu = page.locator('[data-slot="microphone-menu"]');
+  await expect(menu.getByRole("button", { pressed: true })).toContainText(
+    "AirPods Pro 3",
+  );
+  const system = menu.getByRole("button", {
+    name: /System default.*Built-in Microphone/u,
+  });
+  await system.click();
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
+    ]);
+  await answer(page, { ...silentHold, switchFailure: "lidClosed" });
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('[data-slot="dictation-speech"]')).toContainText(
+    /The built-in microphone hears nothing while the lid is closed\./u,
+  );
+  await expect(bar).not.toContainText(/Couldn’t switch/u);
+  await answer(page, { ...silentHold, switchFailure: "microphone" });
+  await expect(bar).toContainText(/Couldn’t switch/u);
+  await trigger.click();
+  await answer(page, { ...silentHold, menuOpen: true });
+  const usb = {
+    id: "usb:desk",
+    name: "Conference Room USB Audio Interface with Beamforming Microphone Array",
+    bluetooth: false,
+  };
+  await page.evaluate(
+    ({ global, inputs }) => {
+      Reflect.set(globalThis, global, inputs);
+    },
+    {
+      global: INPUTS_GLOBAL,
+      inputs: {
+        ...INPUTS,
+        chosen: null,
+        defaultName: usb.name,
+        devices: [
+          ...INPUTS.devices.filter(({ id }) => id === INPUTS.chosen),
+          usb,
+        ],
+      },
+    },
+  );
+  const connected = menu.getByRole("button", { name: usb.name, exact: true });
+  await expect(connected).toBeVisible();
+  await expect(menu.getByRole("button", { pressed: true })).toContainText(
+    "AirPods Pro 3",
+  );
+  await expect(menu.getByText("Built-in Microphone")).toHaveCount(0);
+  await connected.hover();
+  await expect(
+    page.locator('[data-slot="tooltip-popup"][data-open]'),
+  ).toHaveText(usb.name);
+  await connected.click();
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: usb.id },
+      },
+    ]);
+  await answer(page, { ...floating, stage: "listening" });
+  await expect(menu).toHaveCount(0);
+  await expect(bar).toHaveCSS("pointer-events", "none");
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+test("pressing outside the RTL microphone menu closes it without changing the input", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", { ...silentHold, menuOpen: true }, "ar");
+  await page.setViewportSize({ ...PANEL, height: 280 });
+  const menu = page.locator('[data-slot="microphone-menu"]');
+  await expect(menu).toHaveCSS("direction", "rtl");
+  await expect(menu.getByRole("button")).toHaveCount(INPUTS.devices.length + 1);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const capsule = { ...(await bar.boundingBox()), radius: 22 };
+  const dropdown = { ...(await menu.boundingBox()), radius: 16 };
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toEqual({
+      id: silentHold.id,
+      dragging: false,
+      regions: [capsule, dropdown],
+    });
+  await page.mouse.click(1, 1);
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      {
+        command: "dictation_preview_menu",
+        args: { id: silentHold.id, open: false },
+      },
+    ]);
+  await answer(page, silentHold);
+  await expect(menu).toHaveCount(0);
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({
+      regions: [capsule],
+    });
+  await answer(page, { ...silentHold, menuOpen: true });
+  await expect(menu).toBeVisible();
+  await answer(page, HIDDEN);
+  await expect(menu).toHaveCount(0);
+});
+
+test("stays empty and quiet while mounted idle ahead of a dictation", async ({
+  page,
+}) => {
+  for (const idle of [HIDDEN, { ...HIDDEN, floating: true }]) {
+    await openPanel(page, "dark", idle);
+    const main = page.locator("main.dictation-preview-window");
+    await expect(main).toBeAttached();
+    await expect(main).toHaveText("");
+    await expect(page.locator('[data-slot="dictation-capsule"]')).toHaveCount(
+      0,
+    );
+    await expect(page.locator('[data-slot="dictation-speech"]')).toHaveCount(0);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[aria-live]")).toHaveText("");
+
+    const snapshotCount = async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "dictation_preview_get_snapshot",
+      ).length;
+    const initialSnapshots = await snapshotCount();
+    expect(initialSnapshots).toBeGreaterThanOrEqual(1);
+    expect(initialSnapshots).toBeLessThanOrEqual(2);
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    expect(await snapshotCount()).toBe(initialSnapshots);
+    const commands = (await tauriInvocations(page)).map(
+      ({ command }) => command,
+    );
+    expect(commands).not.toContain("dictation_preview_regions");
+    expect(commands).not.toContain("dictation_get_microphones");
+    expect(commands).not.toContain("dictation_preview_control");
+  }
+});
+
+for (const language of ["cs", "de", "pl"] as const) {
+  test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
+    page,
+  }) => {
+    const shortDevice = "AirPods Pro 3";
+    const longDevice =
+      "Conference Room USB Audio Interface with Beamforming Microphone Array";
+    for (const noSoundDevice of [shortDevice, longDevice]) {
+      const lockedSilent = {
+        ...silentHold,
+        stage: "locked",
+        noSoundDevice,
+      } as const satisfies Snapshot;
+      await openPanel(page, "dark", lockedSilent, language);
+      const bar = page.locator('[data-slot="dictation-capsule"]');
+      const noSound = bar.locator('[data-slot="dictation-no-sound"]');
+      const trigger = bar.locator("[data-microphone-trigger]");
+      const buttons = bar.locator('[data-slot="dictation-buttons"]');
+      await expect(noSound).toBeVisible();
+      await expect(buttons).toBeHidden();
+
+      const measure = async () =>
+        await bar.evaluate((capsule) => {
+          const sentence = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-no-sound"]',
+          );
+          const chooser = capsule.querySelector<HTMLElement>(
+            "[data-microphone-trigger]",
+          );
+          const chevron = chooser?.querySelector("svg");
+          const controls = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-buttons"]',
+          );
+          if (!sentence || !chooser) {
+            return null;
+          }
+          const sentenceRect = sentence.getBoundingClientRect();
+          let contentRight = sentenceRect.left;
+          let surroundingTextWidth = 0;
+          for (const child of sentence.childNodes) {
+            if (child instanceof HTMLElement) {
+              contentRight = Math.max(
+                contentRight,
+                child.getBoundingClientRect().right,
+              );
+            } else if (
+              child.nodeType === Node.TEXT_NODE &&
+              child.textContent?.trim()
+            ) {
+              const range = document.createRange();
+              range.selectNodeContents(child);
+              const rect = range.getBoundingClientRect();
+              surroundingTextWidth += rect.width;
+              contentRight = Math.max(contentRight, rect.right);
+            }
+          }
+          const chooserRect = chooser.getBoundingClientRect();
+          return {
+            capsuleRight: capsule.getBoundingClientRect().right,
+            sentenceRight: sentenceRect.right,
+            contentRight,
+            surroundingTextWidth,
+            textContent: sentence.textContent,
+            chooserRight: chooserRect.right,
+            chooserWidth: chooserRect.width,
+            chevronRight: chevron?.getBoundingClientRect().right ?? 0,
+            controlsLeft: controls?.getBoundingClientRect().left ?? 0,
+          };
+        });
+
+      const rest = await measure();
+      expect(rest).not.toBeNull();
+      expect(rest!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(rest!.contentRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
+      expect(rest!.surroundingTextWidth).toBeGreaterThan(20);
+      expect(rest!.chevronRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
+
+      await bar.hover();
+      await expect(buttons).toBeVisible();
+
+      const hovered = await measure();
+      expect(hovered).not.toBeNull();
+      expect(hovered!.controlsLeft).toBeGreaterThan(0);
+      expect(hovered!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(hovered!.surroundingTextWidth).toBe(0);
+      expect(hovered!.textContent).toContain(noSoundDevice);
+      expect(hovered!.contentRight).toBeLessThanOrEqual(
+        hovered!.controlsLeft + 0.5,
+      );
+      expect(hovered!.chooserRight).toBeLessThanOrEqual(
+        hovered!.controlsLeft + 0.5,
+      );
+      expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
+      expect(hovered!.chevronRight).toBeLessThanOrEqual(
+        hovered!.controlsLeft + 0.5,
+      );
+
+      await trigger.click();
+      await expect
+        .poll(async () => await microphoneActions(page))
+        .toEqual([
+          {
+            command: "dictation_preview_menu",
+            args: { id: lockedSilent.id, open: true },
+          },
+        ]);
+    }
+  });
+}

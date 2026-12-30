@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Laineline joon",
       "styleStrikethrough": "Läbikriipsutus",
       "visibilityShared": "Jagatud organisatsiooniga",
-      "visibilitySharedWithMatter": "Jagatud toimikuga"
+      "visibilitySharedWithMatter": "Jagatud toimikuga",
+      "wordsUnavailable": "Esiletõste ja kommentaare ei saa praegu tekstis kuvada. Need on salvestatud ja ilmuvad uuesti."
     },
     "contents": {
       "aiSection": "{section} (tehisintellektiga loodud osa)",

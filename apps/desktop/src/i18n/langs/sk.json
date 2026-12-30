@@ -879,6 +879,12 @@
     "webOrigin": "Web"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Plávajúca",
+      "statusIconMac": "Pod ikonou v lište menu",
+      "statusIconPc": "Pri ikone na paneli úloh",
+      "title": "Lišta diktovania"
+    },
     "citations": {
       "description": "Nadiktované citácie sa zapíšu ako v právnych predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
       "title": "Formátovať právne citácie"
@@ -1178,6 +1184,7 @@
       "openSettingsPc": "Otvoriť Nastavenia",
       "openSoundMac": "Otvoriť nastavenia Zvuku",
       "openSoundPc": "Otvoriť nastavenia zvuku",
+      "silentBody": "Vyberte iný mikrofón a skúste to znova.",
       "title": "stella nepočuje váš mikrofón"
     },
     "perApp": {
@@ -1212,11 +1219,20 @@
     "preview": {
       "cancelAgain": "Ďalším stlačením Esc tento diktát zahodíte.",
       "cleaningUpHint": "Stlačením Esc vložíte text tak, ako bol rozpoznaný.",
+      "discard": "Zahodiť",
+      "discardAgain": "Ďalším stlačením diktát zahodíte",
+      "finish": "Dokončiť diktovanie",
       "finishing": "Dokončujem…",
       "label": "Čo ste zatiaľ nadiktovali",
+      "listFailed": "Nepodarilo sa načítať mikrofóny",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
       "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte.",
+      "noSound": "Zo zariadenia <device></device> nejde žiadny zvuk",
+      "pause": "Pozastaviť diktovanie",
+      "paused": "Diktovanie pozastavené",
+      "resume": "Pokračovať v diktovaní",
+      "switchFailed": "Nedá sa prepnúť · <device></device>",
       "tapHint": "Ak chcete diktovať bez držania klávesu, stlačte dvakrát {key}"
     },
     "removeFailed": "Model reči sa nepodarilo odstrániť. Skúste to znova.",

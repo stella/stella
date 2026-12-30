@@ -879,6 +879,12 @@
     "webOrigin": "Site web"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Flottante",
+      "statusIconMac": "Sous l’icône de la barre des menus",
+      "statusIconPc": "Près de l’icône de la barre des tâches",
+      "title": "Barre de dictée"
+    },
     "citations": {
       "description": "Les citations dictées s’écrivent comme dans les textes de loi : « article trois paragraphe deux point a » devient « article 3, paragraphe 2, point a) ».",
       "title": "Mettre en forme les citations juridiques"
@@ -1178,6 +1184,7 @@
       "openSettingsPc": "Ouvrir les Paramètres",
       "openSoundMac": "Ouvrir les réglages Son",
       "openSoundPc": "Ouvrir les paramètres de son",
+      "silentBody": "Choisissez un autre micro, puis réessayez.",
       "title": "stella n'entend pas votre micro"
     },
     "perApp": {
@@ -1212,11 +1219,20 @@
     "preview": {
       "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
       "cleaningUpHint": "Appuyez sur Échap pour saisir le texte tel qu’il a été reconnu.",
+      "discard": "Abandonner",
+      "discardAgain": "Appuyez à nouveau pour abandonner",
+      "finish": "Terminer la dictée",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
+      "listFailed": "Impossible de charger les microphones",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
       "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "noSound": "Aucun son de <device></device>",
+      "pause": "Mettre la dictée en pause",
+      "paused": "Dictée en pause",
+      "resume": "Reprendre la dictée",
+      "switchFailed": "Changement impossible · <device></device>",
       "tapHint": "Appuyez deux fois sur {key} pour dicter en mode mains libres"
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
