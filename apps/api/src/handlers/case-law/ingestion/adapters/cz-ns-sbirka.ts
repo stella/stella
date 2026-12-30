@@ -292,36 +292,31 @@ const decisionTypeOfTitle = (head: string | undefined): string | undefined =>
 const CITATION =
   /^\((?<head>[^()]+?) (?:ze dne|z) (?<date>\d{1,2}\. ?\d{1,2}\. ?\d{4}), ?(?<docket>[^()]+)\)\.?$/u;
 
-const namedCourt = (head: string) => {
-  const words = head.split(" ");
-  const noun = words.lastIndexOf("soudu");
-  if (noun < 1 || words.indexOf("soudu") !== noun) {
-    return undefined;
-  }
-  const [court, ...others] = directoryCourtsNamed(
-    "CZE",
-    words
-      .slice(words[noun - 1] === "správního" ? noun - 2 : noun - 1)
-      .join(" "),
-  );
+const uniqueCourt = (name: string) => {
+  const [court, ...others] = directoryCourtsNamed("CZE", name);
   return others.length === 0 ? court : undefined;
 };
 
-// Branches without their own code publish under the parent court's ECLI.
-const acceptsEcli = (court: DirectoryCourt, ecli: string) => {
-  const issuer = czCourtFromEcli(ecli);
-  if (issuer.type !== "named") {
-    return false;
-  }
-  if (court.ecliCodes.length > 0 || court.branch === undefined) {
-    return court.ecliCodes.includes(issuer.code);
+const historicalSupreme =
+  /^Nejvyšší(?:ho soudu| soud) (?:ČSR|ČSSR|SSR|České soc\. rep\.)$/u;
+
+const headingName = (head: string) =>
+  /(?:^| )(?<court>[^ ]+ (?:správního )?soudu(?: .*)?)$/u.exec(head)?.groups?.[
+    "court"
+  ];
+
+// A branch may publish under its parent's ECLI.
+const acceptsEcli = (court: DirectoryCourt, code: string) => {
+  const direct = court.ecliCodes.includes(code);
+  if (direct || !court.branch) {
+    return direct;
   }
   return courtCitationGrammarOf("CZE")?.courts.some(
     (parent) =>
       parent.branch === undefined &&
       parent.head === court.head &&
       parent.seat?.nominative === court.seat?.nominative &&
-      parent.ecliCodes.includes(issuer.code),
+      parent.ecliCodes.includes(code),
   );
 };
 
@@ -339,13 +334,7 @@ const ownCitationHead = (
   const head = groups?.["head"];
   const date = groups?.["date"];
   const docket = groups?.["docket"];
-  if (
-    !head ||
-    !date ||
-    !docket ||
-    !decisionDate ||
-    !decisionTypeOfTitle(head)
-  ) {
+  if (!date || !docket || !decisionDate || !decisionTypeOfTitle(head)) {
     return undefined;
   }
   return parseCeDate(date) === decisionDate &&
@@ -355,17 +344,29 @@ const ownCitationHead = (
     : undefined;
 };
 
-// Admit known Supreme Court registers only. An unfamiliar register waits for review.
-const SUPREME_DOCKET =
-  /^\d* *(?:Cdo|Cdon|ICdo|NSČR|NSCR|Odo|Cz|Cpj|Cpjn|Cpn|Tdo|Tz|Tpj|Tpjn|Ts|Tcu|Tvo|Td|Ncu|Nd|S) \d+\/\d{2}(?:\d{2})?$/iu;
+// The docket grammar recognizes marks, not jurisdiction. Only a recorded
+// lower-court register invalidates NS evidence. Unknown marks stay neutral.
+const supremeRegisters = new Set(["CDO", "CPJN", "CZ", "TDO"]);
+const lowerRegisters = new Set(["CO", "TO", "TMO", "CMO"]);
 
-// An empty printed name triggers court_unrecognized before host matching.
+const registerOf = (docket: string) => {
+  const mark = /^\d* *(?<mark>\p{L}+)\.? \d+\//u
+    .exec(docket)
+    ?.groups?.["mark"]?.toUpperCase();
+  if (mark && supremeRegisters.has(mark)) {
+    return "supreme";
+  }
+  return mark && lowerRegisters.has(mark) ? "lower" : "unknown";
+};
+
+// undefined means no own citation, null means the citations forbid a match.
 const citedCourt = (
   html: string | undefined,
   identity: CitationIdentity,
-): string => {
+  supremeEcli: boolean,
+) => {
   if (!html) {
-    return "";
+    return undefined;
   }
   const $ = load(html);
   let court: DirectoryCourt | undefined;
@@ -375,26 +376,52 @@ const citedCourt = (
     if (head === undefined) {
       continue;
     }
-    const candidate = namedCourt(head);
+    const name = headingName(head);
+    const candidate =
+      name &&
+      uniqueCourt(
+        supremeEcli && historicalSupreme.test(name) ? "Nejvyšší soud" : name,
+      );
     if (!candidate || (court && court.id !== candidate.id)) {
-      return "";
+      return null;
     }
     court = candidate;
   }
-  if (!court) {
-    return "";
-  }
+  return court;
+};
+
+// An empty court triggers court_unrecognized before host matching.
+const courtEvidence = (page: CzNsSbirkaPage, identity: CitationIdentity) => {
   const { title, caseNumber } = identity;
-  if (title.ecli && !acceptsEcli(court, title.ecli)) {
-    return "";
+  const lower = registerOf(caseNumber) === "lower";
+  const issuer = czCourtFromEcli(title.ecli);
+  const supreme = issuer.type === "named" && issuer.code === "NS";
+  const ecli = lower && supreme ? undefined : title.ecli;
+  const cited = citedCourt(page.textHtml, identity, supreme);
+  if (cited !== undefined) {
+    const valid =
+      cited &&
+      !(lower && cited.id === "NS") &&
+      (!ecli || (issuer.type === "named" && acceptsEcli(cited, issuer.code)));
+    return { court: valid ? cited.name : "", ecli };
   }
-  if (
-    (court.id === "NS" || namedCourt(title.head ?? "")?.id === "NS") &&
-    !SUPREME_DOCKET.test(caseNumber)
-  ) {
-    return "";
+
+  const courts = new Set<string>();
+  for (const name of [headingName(title.head ?? ""), rowText(page, "Soud")]) {
+    if (!name || (historicalSupreme.test(name) && (lower || supreme))) {
+      continue;
+    }
+    const candidate = uniqueCourt(name);
+    if (lower && candidate?.id === "NS") {
+      continue;
+    }
+    courts.add(candidate?.name ?? "");
   }
-  return court.name;
+  if (ecli) {
+    courts.add(issuer.type === "named" ? issuer.court : "");
+  }
+  const [court] = courts;
+  return { court: courts.size === 1 && court ? court : "", ecli };
 };
 
 /** "Rok 1971" and "Sešit č. 1/1971" in the breadcrumb. */
@@ -651,13 +678,12 @@ export const buildCzNsSbirkaDecision = ({
   }
   const dockets = docketsOf(page, title, postId);
   const sourceUrl = czNsSbirkaEntryUrl(postId);
-  const ecli = title.ecli;
   const decisionDateText = rowText(page, "Datum rozhodnutí") ?? title.date;
   const decisionDate =
     decisionDateText === undefined ? undefined : parseCeDate(decisionDateText);
   const decisionType = decisionTypeOf(page, title);
   const statedCourt = rowText(page, "Soud");
-  const court = citedCourt(page.textHtml, {
+  const { court, ecli } = courtEvidence(page, {
     caseNumber: dockets.caseNumber,
     decisionDate,
     title,
