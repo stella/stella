@@ -227,6 +227,52 @@ describe("AcpTurnSession background work, stderr classification, and late update
       },
     });
   });
+
+  test("classifies refusal stopReason as usage_limit only with quota stderr and as refusal otherwise", async () => {
+    const runRefusal = async (stderr: string) => {
+      const { client } = createFakeClient(stderr);
+      const session = new AcpTurnSession({
+        gracePeriodMs: 200,
+        detached: () => undefined,
+        displayName: "Antigravity",
+        mcpNames: { stella: "stella", others: [] },
+        policy: { approvals: "auto", network: "open", fs: "workspace" },
+        workspaceDir: "/tmp/chat",
+        unreadablePaths: [],
+        onPromptError: () => undefined,
+        classifyErrorOutput: classifyAntigravityError,
+      });
+      session.attach(client);
+      session.begin("sess-refusal", { type: "fresh" });
+
+      const turn = session.turn();
+      const collected = collectEvents(turn);
+      session.prompted(Promise.resolve(Result.ok({ stopReason: "refusal" })));
+      return await collected;
+    };
+
+    const quotaEvents = await runRefusal(
+      "Error 429, Message: Quota exceeded reason:QUOTA_EXHAUSTED quotaResetTimeStamp:2026-11-22T10:00:00Z, Status: RESOURCE_EXHAUSTED",
+    );
+    expect(quotaEvents.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
+        resetsAt: "2026-11-22T10:00:00Z",
+      },
+    });
+
+    const refusalEvents = await runRefusal("");
+    expect(refusalEvents.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "provider_error",
+        code: "refusal",
+        message: "The agent refused to continue this request.",
+      },
+    });
+  });
   test("an error written while a held turn's background work runs fails the turn", async () => {
     const { client } = createFakeClient();
     const stderr = { text: "" };
