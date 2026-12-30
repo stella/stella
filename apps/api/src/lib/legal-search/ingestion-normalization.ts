@@ -245,13 +245,16 @@ const decisionReferenceOf = (result: RawIngestionResult) => {
 
 // A later spread can supply a value after the parser refuted it. Resolve
 // both instructions before identity planning and protected replacement.
-const detailRefutations = (
-  result: RawIngestionResult,
+const withDetailRefutations = (
+  { refutedFields, ...result }: RawIngestionResult,
   detail: PartialObservation["detail"],
-) =>
-  detail === OBSERVATION_DETAIL.LISTING_ONLY
-    ? undefined
-    : result.refutedFields?.filter((key) => result[key] === undefined);
+): RawIngestionResult => {
+  const open =
+    detail === OBSERVATION_DETAIL.LISTING_ONLY
+      ? []
+      : (refutedFields ?? []).filter((key) => result[key] === undefined);
+  return open.length === 0 ? result : { ...result, refutedFields: open };
+};
 
 /**
  * Sanitize text fields before DB insertion. Postgres rejects null bytes in
@@ -444,8 +447,7 @@ export const sanitizeResult = (
   return Result.ok(
     plainTextIngestionResult(
       {
-        ...result,
-        refutedFields: detailRefutations(result, observationDetail),
+        ...withDetailRefutations(result, observationDetail),
         observationDetail,
         caseNumber,
         court,
