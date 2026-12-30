@@ -674,6 +674,7 @@ test.each([
         { preconnect: originalFetch.preconnect },
       ),
     );
+    const logs = installRecordingLogger();
     const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
     const resolution = corpusIndexReadTarget({
       manifest,
@@ -728,8 +729,12 @@ test.each([
       ),
     ).finally(() => {
       testFetchState.restore();
+      logs.restore();
     });
 
     expect(resolveHandlerError(refusal)).toMatchObject(expected);
+    expect(logs.records.map(({ message }) => message)).not.toContain(
+      "legal_search.index_unavailable",
+    );
   },
 );

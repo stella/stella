@@ -4242,7 +4242,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable"; error: unknown }
+  | { status: "unavailable"; error: Error }
 > => {
   if (
     queryFor === null ||
@@ -5821,8 +5821,7 @@ const answerCorpusIndexSearch = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
-      const cause =
-        outcome.error instanceof Error ? outcome.error.cause : undefined;
+      const { cause } = outcome.error;
       // A read the request itself ended says nothing of the index.
       if (
         CorpusIndexError.is(cause) &&
