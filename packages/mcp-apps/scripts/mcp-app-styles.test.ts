@@ -1,4 +1,4 @@
-import tailwindcss from "@tailwindcss/postcss";
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -10,7 +10,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import postcss from "postcss";
 
 import { MCP_APPS } from "../src/manifest";
 import { withStyleSources } from "./style-sources";
@@ -49,9 +48,20 @@ test("MCP styles ignore utilities in generated bundles and non-production source
       .replace('@import "@stll/ui/theme.css";', "");
     const input = withStyleSources(scanPolicy, ["packages/ui/src/badge.tsx"]);
     writeFileSync(stylePath, input);
-    const compile = async () =>
-      (await postcss([tailwindcss()]).process(input, { from: stylePath })).css;
-    const clean = await compile();
+    const compile = () => {
+      const result = Bun.spawnSync([
+        "bun",
+        "--bun",
+        "tailwindcss",
+        "-i",
+        stylePath,
+      ]);
+      if (!result.success) {
+        return panic(result.stderr.toString());
+      }
+      return result.stdout.toString();
+    };
+    const clean = compile();
     expect(clean).toContain(".leading-3\\.5");
     expect(clean).toContain(".px-1");
     expect(clean).not.toContain(".leading-3 {");
@@ -83,7 +93,7 @@ test("MCP styles ignore utilities in generated bundles and non-production source
       );
     }
 
-    expect(await compile()).toBe(clean);
+    expect(compile()).toBe(clean);
 
     for (const { directory } of MCP_APPS) {
       const generated = path.join(appsRoot, directory, "generated");
@@ -94,7 +104,7 @@ test("MCP styles ignore utilities in generated bundles and non-production source
       );
     }
 
-    expect(await compile()).toBe(clean);
+    expect(compile()).toBe(clean);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

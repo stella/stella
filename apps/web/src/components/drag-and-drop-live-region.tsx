@@ -1,9 +1,5 @@
 import { useRef } from "react";
 
-import {
-  announce,
-  cleanup,
-} from "@atlaskit/pragmatic-drag-and-drop-live-region";
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,6 +16,39 @@ import {
   getDragAnnouncementSubject,
   getDropAnnouncementDestination,
 } from "./drag-and-drop-live-region.logic";
+
+let liveRegionNode: HTMLDivElement | null = null;
+
+const announce = (message: string): void => {
+  if (typeof document === "undefined") {
+    return;
+  }
+  if (!liveRegionNode || !liveRegionNode.isConnected) {
+    const node = document.createElement("div");
+    node.setAttribute("role", "alert");
+    node.setAttribute("aria-live", "assertive");
+    node.setAttribute("aria-atomic", "true");
+    Object.assign(node.style, {
+      border: "0",
+      clip: "rect(0, 0, 0, 0)",
+      height: "1px",
+      margin: "-1px",
+      overflow: "hidden",
+      padding: "0",
+      position: "fixed",
+      whiteSpace: "nowrap",
+      width: "1px",
+    });
+    document.body.append(node);
+    liveRegionNode = node;
+  }
+  liveRegionNode.textContent = message;
+};
+
+const cleanup = (): void => {
+  liveRegionNode?.remove();
+  liveRegionNode = null;
+};
 
 type MovedItem = { name: string; index: number; total: number };
 

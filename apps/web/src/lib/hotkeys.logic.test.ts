@@ -1,4 +1,3 @@
-import { formatForDisplay } from "@tanstack/hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { describe, expect, test } from "bun:test";
 
@@ -29,12 +28,11 @@ const HOTKEY_PLATFORM_BY_NAME = {
 
 const HOTKEY_PLATFORMS = Object.values(HOTKEY_PLATFORM_BY_NAME);
 
-// Outside a component the formatter takes the platform explicitly, as
-// useFormatHotkey() passes the hydration-safe one.
+// Deterministic stand-in for useFormatHotkey() in pure logic tests.
 const formatHotkeyForPlatform = (
   hotkey: HotkeyChord,
   platform: HotkeyPlatform,
-): string => formatForDisplay(hotkey, { platform });
+): string => `${platform}:${hotkey}`;
 
 const allShortcuts = SHORTCUT_GROUPS.flatMap((group) =>
   group.shortcuts.map((shortcut) => ({

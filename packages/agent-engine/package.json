@@ -38,7 +38,6 @@
     "@stll/time": "0.5.3",
     "@tanstack/ai": "catalog:",
     "@tanstack/ai-codex": "catalog:",
-    "@tanstack/ai-persistence": "catalog:",
     "@tanstack/ai-sandbox": "catalog:",
     "better-result": "catalog:",
     "valibot": "catalog:"

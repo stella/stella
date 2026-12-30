@@ -33,7 +33,6 @@
     "@stll/time": "0.5.3",
     "@stll/ui": "workspace:*",
     "better-result": "catalog:",
-    "mimetext": "^3.0.28",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "use-intl": "catalog:",
