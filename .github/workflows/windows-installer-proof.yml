@@ -1,0 +1,38 @@
+name: Windows installer proof
+
+on:
+  push:
+    branches: [proof/windows-installer]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  install:
+    name: Run install.ps1 (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/landing/public/install.ps1
+            scripts/windows-installer-proof.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Run every installer case
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          PROOF_SHELL: ${{ matrix.shell }}
+        run: ./scripts/windows-installer-proof.ps1
