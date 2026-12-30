@@ -1,15 +1,16 @@
 /** A chat that meets more than one version of a document, and its links. */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { parseCanonicalChatSourceCitationHref } from "@stll/api-contract";
 import { createTestState } from "@stll/test-state";
 
-import { chatMessages } from "@/api/db/schema";
+import { chatMessages, entityVersions } from "@/api/db/schema";
 import { env } from "@/api/env";
 import resolveFileThread from "@/api/handlers/chat/resolve-file-thread";
+import { describeVersionRead } from "@/api/handlers/chat/tools/registry-adapter/version-read-note";
 import { CHAT_UNRESOLVED_REF_HREF } from "@/api/lib/chat/ref-registry";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
@@ -163,6 +164,26 @@ describe("a version the member asks for by name", () => {
       expect(read).not.toContain("tenant");
     },
   );
+
+  test("a withdrawn version is not named", async () => {
+    const { entityId, versionIds } = await seedDocument("word");
+    const noteOnVersionOne = async () =>
+      Result.unwrap(
+        await describeVersionRead({
+          args: { document_id: entityId, version_id: versionIds.earlier },
+          context: { scopedDb: scopes().scopedDb },
+          toolName: "read_document",
+        }),
+      );
+    expect(await noteOnVersionOne()).toContain("Read as asked: version 1");
+
+    await fixture()
+      .testDb.update(entityVersions)
+      .set({ deletedAt: sql`now()` })
+      .where(eq(entityVersions.id, versionIds.earlier));
+
+    expect(await noteOnVersionOne()).toBeUndefined();
+  });
 });
 
 describe("a link to the document in an answer", () => {
