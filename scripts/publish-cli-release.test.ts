@@ -98,6 +98,8 @@ type World = {
   missing?: string;
   failOn?: string;
   tagTarget?: string;
+  /** HTTP status of the version on npm. */
+  npm?: string;
 };
 
 const run = (command: "state" | "publish", world: World = {}) => {
@@ -131,6 +133,9 @@ const run = (command: "state" | "publish", world: World = {}) => {
     `#!/usr/bin/env bash\nexec "${process.execPath}" "${path.join(root, "github.mjs")}" "$@"\n`,
   );
   chmodSync(gh, 0o755);
+  const curl = path.join(root, "curl");
+  writeFileSync(curl, `#!/usr/bin/env bash\nprintf '${world.npm ?? "404"}'\n`);
+  chmodSync(curl, 0o755);
   const result = Bun.spawnSync(
     [
       "bash",
@@ -138,11 +143,13 @@ const run = (command: "state" | "publish", world: World = {}) => {
       command,
       "stella/stella",
       TAG,
-      ...(command === "publish" ? [SHA, built] : []),
+      SHA,
+      ...(command === "publish" ? [built] : []),
     ],
     {
       env: {
         ...process.env,
+        PATH: `${root}:${process.env["PATH"] ?? ""}`,
         GH_RETRY_SCRIPT: gh,
       },
     },
@@ -221,6 +228,7 @@ test("a public release without every verified file is refused, not repaired", ()
 for (const [name, world] of [
   ["a missing platform", { missing: "stella-windows-x64.exe" }],
   ["an unreadable release list", { failOn: "releases?per_page" }],
+  ["an unreadable npm", { npm: "503" }],
   ["a tag on another commit", { tagTarget: "b".repeat(40) }],
 ] satisfies [string, World][]) {
   test(`${name} stops before any write`, () => {
@@ -229,6 +237,28 @@ for (const [name, world] of [
     expect(result.writes).toEqual([]);
   });
 }
+
+test("a version npm serves without a release never gets files", () => {
+  for (const world of [
+    { npm: "200" },
+    { npm: "200", releases: [release(true, old)], served: old },
+    { npm: "200", tagTarget: "b".repeat(40) },
+  ]) {
+    expect(run("state", world).stdout).toBe("none");
+    const result = run("publish", world);
+    expect(result.exitCode).toBe(0);
+    expect(result.writes).toEqual([]);
+  }
+});
+
+test("a version npm lacks is only taken from the commit of its tag", () => {
+  const releases = [release(false, old)];
+  const later = { releases, served: old, tagTarget: "b".repeat(40) };
+  expect(run("state", later).stderr).toContain("publish a new CLI version");
+  expect(run("state", { ...later, tagTarget: SHA }).stdout).toBe("published");
+  // A later stella release may carry a CLI version that npm serves.
+  expect(run("state", { ...later, npm: "200" }).stdout).toBe("published");
+});
 
 test("a failed upload leaves the version unpublished", () => {
   const result = run("publish", { failOn: "stella-windows-x64.exe" });

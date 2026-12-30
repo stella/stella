@@ -844,6 +844,7 @@ test("native release provenance covers final binaries and checksums before publi
     ["failure", "pending", false],
     ["cancelled", "pending", false],
     ["skipped", "published", true],
+    ["skipped", "none", true],
     // A dry run publishes nothing.
     ["skipped", "", false],
   ] as const) {
