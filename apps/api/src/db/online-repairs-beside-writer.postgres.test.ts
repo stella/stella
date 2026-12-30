@@ -58,6 +58,7 @@ import { waitForBlockedPid } from "../tests/helpers/wait-for-blocked-pid";
 import { EARLIER_NOT_VALID_CONSTRAINTS } from "./earlier-not-valid-constraint-validation";
 import type { EarlierNotValidConstraintTable } from "./earlier-not-valid-constraint-validation";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import { createLibraryUsageAllTimeCarry } from "./library-usage-all-time-carry";
 import {
   LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
   LIBRARY_USAGE_ORGANIZATION_KEYS,
@@ -3232,21 +3233,53 @@ type TimedRepairOptions = {
   connection: OnlineMigrationConnection;
   repair: OnlineRepair;
   session: ReservedSQL;
+  /** Told of each lost lock wait, before the repair runs again. */
+  onLostWait?: () => Promise<void>;
+};
+
+/**
+ * The repair as the migration runner runs it: a batch that lost its lock wait
+ * behind a durable checkpoint reads pending, and the next run resumes there.
+ * Any other failure, and a lost wait nothing can resume, fails at once.
+ */
+const runUntilSettled = async ({
+  connection,
+  repair,
+  onLostWait,
+}: Required<Omit<TimedRepairOptions, "session">>): ReturnType<
+  OnlineRepair["repair"]
+> => {
+  const attempt = await Result.tryPromise({
+    try: async () =>
+      await repair.repair(
+        connection,
+        createUngatedTableGateForTests(connection),
+      ),
+    catch: (cause: unknown) => cause,
+  });
+  if (attempt.isOk()) {
+    return attempt.value;
+  }
+  if (
+    getPgErrorCode(attempt.error) !== PG_ERROR.LOCK_NOT_AVAILABLE ||
+    (await repair.readCompletion(connection)).type !== "pending"
+  ) {
+    throw attempt.error;
+  }
+  await onLostWait();
+  return await runUntilSettled({ connection, repair, onLostWait });
 };
 
 const runTimedRepair = async ({
   connection,
   repair,
   session,
+  onLostWait = async () => undefined,
 }: TimedRepairOptions) => {
   const result = await Result.tryPromise(
     async () =>
       await withTimeout(
-        async () =>
-          await repair.repair(
-            connection,
-            createUngatedTableGateForTests(connection),
-          ),
+        async () => await runUntilSettled({ connection, repair, onLostWait }),
         { timeoutMs: DEADLINE_MS, label: "Online repair beside a writer" },
       ),
   );
@@ -3985,6 +4018,85 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
         await writer`ROLLBACK`;
         await writer.release();
         await laterWriter.release();
+        await repairSession.release();
+      }
+    });
+  });
+
+  test("a repair that loses its lock wait resumes from its checkpoint", async () => {
+    const repair =
+      createLibraryUsageAllTimeCarry({ batchSize: 1 }).find(
+        ({ name }) => name === "library-usage-all-time-template-counters",
+      ) ?? panic("The template counter carry is registered");
+    const ids = [ID, ID_2, ID_3].toSorted();
+    const heldId = ids[2] ?? panic("Three templates are seeded");
+    await withScratch("lost_wait_resumes", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await exec(owner, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        ...ids.map(
+          (id) =>
+            `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by, use_count) VALUES ('${id}', 'org', 'Template', 'template.docx', 'org/templates/${id}.docx', 1, 'user', 3)`,
+        ),
+      ]);
+      const readRows = async () =>
+        await owner.unsafe<{ id: string; version: string; uses: number }[]>(
+          "SELECT template.id::text AS id, template.xmin::text AS version, item.all_time_uses::int AS uses FROM templates AS template JOIN library_usage_items AS item ON item.item_id = template.id WHERE template.use_count = 0 ORDER BY template.id",
+        );
+      const writer = await openClient().sql.reserve();
+      const repairSession = await openClient().sql.reserve();
+      try {
+        const connection = adapter(repairSession);
+        /** The id each page read after, in the order the pages were read. */
+        const readAfter: unknown[] = [];
+        const lost: {
+          pagesRead: number;
+          rows: Awaited<ReturnType<typeof readRows>>;
+        }[] = [];
+        await writer`BEGIN`;
+        await writer`SELECT id FROM templates WHERE id = ${heldId} FOR UPDATE`;
+
+        const outcome = await runTimedRepair({
+          connection: {
+            ...connection,
+            query: async (statement, parameters = []) => {
+              if (statement.includes("ORDER BY templates.id")) {
+                readAfter.push(parameters[1] ?? null);
+              }
+              return await connection.query(statement, parameters);
+            },
+          },
+          repair,
+          session: repairSession,
+          onLostWait: async () => {
+            lost.push({ pagesRead: readAfter.length, rows: await readRows() });
+            await writer`ROLLBACK`;
+          },
+        });
+
+        expect(outcome.type).toBe("complete");
+        const [stop] = lost;
+        if (lost.length !== 1 || stop === undefined) {
+          panic("The repair is expected to lose exactly one lock wait");
+        }
+        expect(stop.rows.map(({ id }) => id)).toEqual(ids.slice(0, 2));
+        // Resumed behind the second template, not from the first again.
+        expect(readAfter.slice(0, stop.pagesRead)).toEqual([
+          null,
+          ids[0],
+          ids[1],
+        ]);
+        expect(readAfter.at(stop.pagesRead)).toBe(ids[1]);
+        const rows = await readRows();
+        expect(rows.map(({ id, uses }) => ({ id, uses }))).toEqual(
+          ids.map((id) => ({ id, uses: 3 })),
+        );
+        expect(rows.slice(0, 2)).toEqual([...stop.rows]);
+        expect((await repair.readCompletion(connection)).type).toBe("complete");
+      } finally {
+        await writer`ROLLBACK`;
+        await writer.release();
         await repairSession.release();
       }
     });

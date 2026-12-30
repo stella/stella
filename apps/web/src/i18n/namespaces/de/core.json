@@ -1102,8 +1102,8 @@
     "leaveAction": "Trotzdem verlassen",
     "leaveTitle": "Trotzdem verlassen?",
     "noOrganization": {
-      "description": "Ihr Text ist noch da. Wenn Sie ihn brauchen, kopieren Sie ihn, bevor Sie fortfahren.",
-      "title": "Auf dieser Seite können Sie nicht mehr speichern"
+      "description": "Ihr Text ist noch da. Kopieren Sie ihn, bevor Sie fortfahren. Wenn Sie ihn stattdessen hier speichern möchten, öffnen Sie dieselbe Organisation in einem anderen Tab.",
+      "title": "In diesem Browser ist keine Organisation geöffnet"
     },
     "otherOrganization": {
       "continueIn": "Weiter bei {organization}",
