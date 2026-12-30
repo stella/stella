@@ -3,6 +3,7 @@ import { Result } from "better-result";
 
 import { isDocxFile } from "@/lib/consts";
 import { APIError } from "@/lib/errors/api";
+import { openDownload } from "@/lib/files/open-download";
 import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
 import { prepareDelivery } from "@/lib/files/word-download";
 import {
@@ -57,12 +58,7 @@ export const prepareReportDownload = (exportId: string) => {
       return Result.ok(undefined);
     }
     if (!isDocxFile({ name: download.fileName, type: download.contentType })) {
-      const link = document.createElement("a");
-      link.href = download.downloadUrl;
-      link.rel = "noopener";
-      document.body.append(link);
-      link.click();
-      link.remove();
+      openDownload(download.downloadUrl);
       return Result.ok(undefined);
     }
     const file = await fetchDeliveredFile(download.downloadUrl);

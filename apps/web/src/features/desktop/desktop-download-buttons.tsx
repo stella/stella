@@ -9,6 +9,7 @@ import {
   DESKTOP_INSTALLERS,
   type DesktopPlatform,
 } from "@/lib/desktop-downloads";
+import { pageStays } from "@/lib/page-stays";
 
 export const DesktopDownloadButtons = ({
   platform,
@@ -27,6 +28,7 @@ export const DesktopDownloadButtons = ({
       <a
         className={cn(buttonVariants(), "w-full sm:w-fit")}
         href={sanitizeHref(primary.href)}
+        onClick={() => pageStays("download")}
       >
         <DownloadIcon />
         {platform === "mac"
@@ -40,6 +42,7 @@ export const DesktopDownloadButtons = ({
             "w-full sm:w-fit",
           )}
           href={sanitizeHref(secondary.href)}
+          onClick={() => pageStays("download")}
         >
           <DownloadIcon />
           {t("settings.account.desktopDownloadMac")}
@@ -48,6 +51,7 @@ export const DesktopDownloadButtons = ({
         <a
           className="text-muted-foreground hover:text-foreground w-fit text-sm underline-offset-2 hover:underline"
           href={sanitizeHref(secondary.href)}
+          onClick={() => pageStays("download")}
         >
           {platform === "mac"
             ? t("settings.account.desktopDownloadOtherMac")

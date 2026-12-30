@@ -11,6 +11,7 @@ import {
 } from "@/components/inspector/pdf-signing.logic";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { pageStays } from "@/lib/page-stays";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 
@@ -80,6 +81,7 @@ export const createPdfSigningHandoff = async ({
  * expires unredeemed.
  */
 export const launchPdfSigningDeepLink = (deepLinkUrl: string) => {
+  pageStays("other-app");
   window.location.href = deepLinkUrl;
 };
 

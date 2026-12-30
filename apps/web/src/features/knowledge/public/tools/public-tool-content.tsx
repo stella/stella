@@ -17,6 +17,7 @@ import {
   githubSkillTreeUrl,
 } from "@/features/knowledge/public/tools/tool-detail.logic";
 import { publicToolDownloadPath } from "@/lib/knowledge/public-tools-path";
+import { pageStays } from "@/lib/page-stays";
 
 const ToolMarkdown = lazy(async () => ({
   default: (await import("@/features/knowledge/public/tools/tool-markdown"))
@@ -54,6 +55,7 @@ export const DownloadAffordance = ({
           <a
             aria-label={t("common.download")}
             href={sanitizeHref(publicToolDownloadPath(entry.slug))}
+            onClick={() => pageStays("download")}
           />
         }
         variant="outline"

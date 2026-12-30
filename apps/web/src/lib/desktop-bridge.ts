@@ -39,6 +39,7 @@ import { api } from "@/lib/api";
 import { getFreshLinkedAccount } from "@/lib/auth-session";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { pageStays } from "@/lib/page-stays";
 import { toSafeId } from "@/lib/safe-id";
 import { readStoredJson } from "@/lib/stored-json";
 
@@ -371,6 +372,7 @@ const readDesktopEditHandoffStatus = async ({
 
 /** Hands a `stella://` link to the operating system. */
 export const openDesktopUrl = (desktopUrl: string) => {
+  pageStays("other-app");
   window.location.href = desktopUrl;
 };
 

@@ -11,6 +11,7 @@ import {
   MACOS_DMG_URL,
   WINDOWS_EXE_URL,
 } from "@/lib/desktop-downloads";
+import { pageStays } from "@/lib/page-stays";
 
 type DesktopHandoffFailureMessages = {
   accountRequiredTitle: string;
@@ -30,6 +31,7 @@ export const desktopHandoffFailureToastOptions = (
           href={sanitizeHref(
             detectDesktopPlatform() === "mac" ? MACOS_DMG_URL : WINDOWS_EXE_URL,
           )}
+          onClick={() => pageStays("download")}
         >
           {messages.updateRequiredTitle}
         </a>

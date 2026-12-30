@@ -11,6 +11,7 @@ import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { useFormatter } from "@/i18n/formatting-context";
 import { apiUrl } from "@/lib/api-url";
 import type { OrganizationAuditExportStatus } from "@/lib/organization/audit-export-queries";
+import { pageStays } from "@/lib/page-stays";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 
 import { OrganizationAuditArchiveFrame } from "./organization-audit-archive.pending";
@@ -93,6 +94,7 @@ export const OrganizationAuditArchive = ({
                         `/me/data-exports/${encodeURIComponent(status.id)}/download`,
                       ),
                     )}
+                    onClick={() => pageStays("download")}
                   />
                 }
                 variant="outline"

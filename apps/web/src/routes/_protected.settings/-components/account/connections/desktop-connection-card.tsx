@@ -36,6 +36,7 @@ import {
 import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { pageStays } from "@/lib/page-stays";
 import { queryView } from "@/lib/query-view.logic";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
@@ -266,8 +267,18 @@ export const DesktopConnectionGroup = ({
         <ItemRow
           title={t("common.download")}
           actions={[
-            { kind: "link", icon: DownloadIcon, ...primary },
-            { kind: "link", icon: DownloadIcon, ...secondary },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...primary,
+            },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...secondary,
+            },
           ]}
         />
       ) : null}

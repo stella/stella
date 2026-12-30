@@ -18,6 +18,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { pageStays } from "@/lib/page-stays";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -121,6 +122,7 @@ export const PersonalDataExportCard = () => {
                 `/me/data-exports/${encodeURIComponent(state.id)}/download`,
               ),
             ) ?? panic("Invalid export download URL"),
+          onClick: () => pageStays("download"),
           label: t("common.download"),
           icon: DownloadIcon,
         };

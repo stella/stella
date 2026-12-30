@@ -14,6 +14,7 @@ import { toBrowserApiUrl } from "@/lib/api-origins";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { openDownload } from "@/lib/files/open-download";
 import { toSafeId } from "@/lib/safe-id";
 
 /** The package formats the export endpoint accepts. */
@@ -49,12 +50,7 @@ export const exportSkillPackage = async ({
     notifyUserError(toAPIError(response.error), failedMessage);
     return;
   }
-  const link = document.createElement("a");
-  link.href = toBrowserApiUrl(response.data.download.downloadUrl);
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
+  openDownload(toBrowserApiUrl(response.data.download.downloadUrl));
 };
 
 type SkillExportMenuProps = {

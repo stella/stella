@@ -38,6 +38,7 @@ import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { useKeyboardShortcutsDialogStore } from "@/lib/keyboard-shortcuts-dialog-store";
+import { pageStays } from "@/lib/page-stays";
 import { CONTACT_EMAIL } from "@/lib/platform/contact";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -311,6 +312,7 @@ const GuideSupportLinks = ({ onLeave }: GuideSupportFooterProps) => {
             <a
               aria-label={t("guides.community.personalSupport")}
               href={`mailto:${CONTACT_EMAIL}`}
+              onClick={() => pageStays("other-app")}
             />
           }
           size="sm"

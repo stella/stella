@@ -83,6 +83,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
+import { pageStays } from "@/lib/page-stays";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
@@ -624,7 +625,10 @@ const ContactCell = ({
         <a
           className="text-muted-foreground hover:text-foreground inline-block max-w-xs align-middle hover:underline"
           href={`mailto:${primaryEmail.address}`}
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            pageStays("other-app");
+          }}
         >
           <TruncatedText>{primaryEmail.address}</TruncatedText>
         </a>

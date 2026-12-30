@@ -27,6 +27,7 @@ import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { pageStays } from "@/lib/page-stays";
 import { queryView } from "@/lib/query-view.logic";
 
 type SetupMember = { organizationId: string; userId: string };
@@ -123,6 +124,7 @@ export const DownloadStep = ({
               : {
                   label: t("workspaces.files.desktopGate.download"),
                   onAct: () => {
+                    pageStays("download");
                     window.location.assign(
                       DESKTOP_INSTALLERS[platform][0].href,
                     );
