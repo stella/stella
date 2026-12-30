@@ -289,7 +289,13 @@ test.describe("lockless DOCX collaboration", () => {
         ]);
         return response;
       };
+      const checkpointEcho =
+        /^console\.error: \[action-failure\] reported \(http:\/\/localhost:\d+\/@vite\/client\)$/u;
+      const echoCount = () =>
+        browserErrors.entries().filter((entry) => checkpointEcho.test(entry))
+          .length;
       const publish = async (texts: string[], alreadyRetried: boolean) => {
+        expect(echoCount()).toBe(alreadyRetried ? 1 : 0);
         const first = await clickPublish();
         if (!first.url().endsWith("/folio-collab-rooms/checkpoint")) {
           return { response: first, retried: false };
@@ -309,6 +315,8 @@ test.describe("lockless DOCX collaboration", () => {
         }
         const notice = page.getByText("Could not create version").first();
         await expect(notice).toBeVisible();
+        await expect.poll(echoCount).toBe(1);
+        browserErrors.expectCaptured(checkpointEcho);
         // The next failure in the interrupted-reply step must show its own notice.
         await closeNotice(page, notice, {
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
@@ -638,6 +646,9 @@ test.describe("lockless DOCX collaboration", () => {
           { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
         )
         .toEqual([secondPublication, secondPublication]);
+      expect(echoCount()).toBe(
+        publication.retried || interrupted.retried ? 1 : 0,
+      );
     } finally {
       stopTrackingCollaborator();
     }
