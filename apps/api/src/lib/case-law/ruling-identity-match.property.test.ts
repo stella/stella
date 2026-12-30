@@ -568,3 +568,42 @@ test("filing year, spacing, prefix and omitted part preserve a ruling", async ()
     ),
   );
 });
+
+test.each(["6 Tdo 1/21, 6 Tdo 2/2021", "6 Tdo 1, 2/21"])(
+  "only the incomplete docket set is unread for a court correction (%s)",
+  (joined) => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const stored = ruling("6 Tdo 1/2021");
+      const incoming = {
+        ...stored,
+        court: "Vrchní soud v Praze",
+        caseNumber: joined,
+      };
+      expect(keepsRulingIdentity(stored, incoming, { mode: "own-court" })).toBe(
+        false,
+      );
+      expect(warn.mock.calls).toEqual([
+        [
+          "case_law.ingestion.unread_ruling_evidence",
+          { sourceId: undefined, kind: "docket", count: 1 },
+        ],
+      ]);
+      expect(
+        keepsRulingIdentity(stored, { ...stored, caseNumber: joined }),
+      ).toBe(true);
+      expect(
+        keepsRulingIdentity(
+          { ...stored, caseNumber: joined },
+          {
+            ...incoming,
+            caseNumber: "6 Tdo 2/21, 6 Tdo 1/2021",
+          },
+          { mode: "own-court" },
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);

@@ -3238,6 +3238,8 @@ test("a stored correction cannot rewrite a withdrawn decision", async () => {
   expect(after.textWithdrawnAt).not.toBeNull();
 });
 
+const courtCorrections = ["14085", "14095", "14098", "14102"] as const;
+
 test.each(CZ_NS_SBIRKA_RECORDINGS)(
   "fresh collection read of %s over v4",
   async (postId) => {
@@ -3279,6 +3281,9 @@ test.each(CZ_NS_SBIRKA_RECORDINGS)(
     expect(after.id).toBe(before.id);
     expect(after.court).toBe(input.court);
     expect(after.ecli).toBe(input.ecli ?? null);
+    if (courtCorrections.some((id) => id === postId)) {
+      expect(old.court).not.toBe(input.court);
+    }
     if (old.court !== input.court) {
       expect(
         (
@@ -3300,31 +3305,56 @@ test.each(CZ_NS_SBIRKA_RECORDINGS)(
   },
 );
 
-const courtCorrections = ["14085", "14095", "14098", "14102"] as const;
-test.each([
-  ...courtCorrections.map((postId) => ({ postId, kind: "foreign" })),
-  ...[
-    "other-document",
-    "rename",
-    "docket",
-    "unread",
-    "unread-date",
-    "date",
-    "host",
-    "erased",
-  ].map((kind) => ({ kind, postId: "14098" as const })),
-])(
-  "collection correction $postId stays closed ($kind)",
-  async ({ postId, kind }) => {
+test.each(
+  [
+    ...courtCorrections.map((postId) => ({ postId, kind: "foreign" })),
+    ...[
+      "other-document",
+      "rename",
+      "docket",
+      "unread",
+      "incoming-joined",
+      "identifier",
+      "metadata",
+      "joined",
+      "unread-refuted-date",
+      "unread-date",
+      "unknown-host",
+      "date",
+      "host",
+      "erased",
+    ].map((kind) => ({ kind, postId: "14098" as const })),
+  ].flatMap((entry) => ["fresh", "replay"].map((path) => ({ ...entry, path }))),
+)(
+  "collection correction $postId ($kind, $path)",
+  async ({ postId, kind, path }) => {
     const { old, input } = await collectionInputs(postId);
     const { id: sourceId } = await createSource(
       "closed",
       await collectionContract(),
     );
     const options = collectionWrite(sourceId);
+    const second = "8 To 91/03";
+    const joined = "8 To 90/03, 8 To 91/03";
+    const initial = plainTextIngestionResult({
+      ...old,
+      ...(kind === "joined" && { caseNumber: joined }),
+      ...(kind === "metadata" && {
+        metadata: { ...old.metadata, caseNumber: second },
+      }),
+      ...(kind === "identifier" && {
+        identifiers: [
+          ...(old.identifiers ?? []),
+          { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: second },
+        ],
+      }),
+    });
     expect(
       (
-        await processDecision({ ...options, input: old }, collectionContract)
+        await processDecision(
+          { ...options, input: initial },
+          collectionContract,
+        )
       ).unwrap().inserted,
     ).toBe(true);
     const row = await onlyRow(sourceId);
@@ -3356,7 +3386,13 @@ test.each([
         observationOrder: 1n,
       });
     }
-    const host = kind === "host" ? await createSource("competitor") : undefined;
+    const host =
+      kind === "host" || kind === "unknown-host"
+        ? await createSource(
+            "competitor",
+            kind === "host" ? await courtContract() : undefined,
+          )
+        : undefined;
     if (host) {
       await store({
         sourceId: host.id,
@@ -3380,38 +3416,55 @@ test.each([
           sourceDocumentIdAliases: [postId],
         }),
         ...(kind === "docket" && { caseNumber: "8 To 91/03" }),
+        ...(kind === "incoming-joined" && { caseNumber: joined }),
+        ...(kind === "joined" && { caseNumber: "8 To 91/2003, 8 To 90/03" }),
         ...(kind === "unread" && { caseNumber: "???" }),
         ...(kind === "date" && { decisionDate: "2003-08-07" }),
         // The collection requires an ECLI when the date cannot form a tuple.
-        ...(kind === "unread-date" && {
+        ...((kind === "unread-date" || kind === "unread-refuted-date") && {
           decisionDate: "2003-02-31",
           ecli: "ECLI:CZ:VSPH:2003:8.TO.90.2003.1",
-          refutedFields: input.refutedFields?.filter(
-            (field) => field !== "ecli",
-          ),
+          refutedFields: [
+            ...(input.refutedFields ?? []).filter((field) => field !== "ecli"),
+            ...(kind === "unread-refuted-date"
+              ? ["decisionDate" as const]
+              : []),
+          ],
         }),
       }),
     };
-    expect(
-      (await processDecision(next, collectionContract)).unwrap().status,
-    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
-    expect(await onlyRow(sourceId)).toEqual(before);
+    if (kind === "unread-refuted-date") {
+      const read = observeDecision({ sourceId, input: next.input }).unwrap();
+      expect(read.persistedDecisionDate).toBeNull();
+      expect(read.observed.refutedFields ?? []).not.toContain("decisionDate");
+    }
+    expect(await failureKindsOf(sourceId)).toEqual([]);
+    const outcome =
+      path === "fresh"
+        ? await processDecision(next, collectionContract)
+        : await processStoredDecision(
+            { ...next, decisionId: row.id, sourceRawS3Key },
+            collectionContract,
+          );
+    const parked = kind !== "erased" && kind !== "joined";
+    expect(outcome.unwrap().status).toBe(
+      path === "replay" && parked
+        ? PROCESS_DECISION_STATUS.IDENTITY_CONFLICT
+        : PROCESS_DECISION_STATUS.COMPLETE,
+    );
+    expect(await failureKindsOf(sourceId)).toEqual(
+      parked ? [INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT] : [],
+    );
+    const after = await onlyRow(sourceId);
+    if (kind === "joined") {
+      expect(after.court).toBe(input.court);
+      expect(after.id).toBe(before.id);
+    } else {
+      expect(after).toEqual(before);
+    }
     if (kind === "erased") {
       expect(await evidenceOrdersOf(sourceId)).toEqual([]);
-      expect(await failureKindsOf(sourceId)).toEqual([]);
-      return;
     }
-    expect(await failureKindsOf(sourceId)).toEqual([
-      INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-    ]);
-    const replay = await processStoredDecision(
-      { ...next, decisionId: row.id, sourceRawS3Key },
-      collectionContract,
-    );
-    expect(replay.unwrap().status).toBe(
-      PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
-    );
-    expect(await onlyRow(sourceId)).toEqual(before);
     if (host) {
       await db.delete(caseLawSources).where(eq(caseLawSources.id, host.id));
     }
