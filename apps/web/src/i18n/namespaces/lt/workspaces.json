@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Patvirtinimas suteiktas",
-          "notRequired": "Nereikalinga",
           "pending": "Laukiama patvirtinimo",
           "rejected": "Patvirtinimas atmestas"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Ištrintas naudotojas",
         "details": {
-          "approval": "Patvirtinimas",
-          "approvedBy": "Patvirtino",
-          "dateTime": "Data ir laikas",
           "notAvailable": "Nėra",
-          "openTarget": "Atidaryti elementą",
-          "runId": "Vykdymo ID",
           "system": "Sistemos veikla",
-          "title": "Veiklos informacija",
-          "trigger": "Inicijavo",
           "webhook": "Saityno jungtis"
         },
         "documentReview": {

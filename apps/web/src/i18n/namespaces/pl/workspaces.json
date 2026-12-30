@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Zatwierdzenie udzielone",
-          "notRequired": "Niewymagane",
           "pending": "Zatwierdzenie oczekuje",
           "rejected": "Zatwierdzenie odrzucone"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Usunięty użytkownik",
         "details": {
-          "approval": "Zatwierdzenie",
-          "approvedBy": "Zatwierdził(a)",
-          "dateTime": "Data i godzina",
           "notAvailable": "Niedostępne",
-          "openTarget": "Otwórz element",
-          "runId": "ID uruchomienia",
           "system": "Aktywność systemowa",
-          "title": "Szczegóły aktywności",
-          "trigger": "Zainicjował(a)",
           "webhook": "Wywołanie sieciowe"
         },
         "documentReview": {

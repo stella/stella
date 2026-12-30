@@ -6,9 +6,9 @@ import type { MatterActivityItem } from "@/lib/workspaces/queries";
 
 import {
   activityDayKey,
+  activityPlace,
   CHANGED_FIELD_LABEL_KEYS,
   groupActivityItems,
-  resolveSelectedActivityGroup,
   resolveVisibleActivityTriggerType,
   ROW_ACTION_LABEL_KEYS,
   TARGET_LABEL_KEYS,
@@ -321,18 +321,6 @@ describe("groupActivityItems", () => {
     ]);
 
     expect(groups).toHaveLength(2);
-  });
-
-  test("resolves an individual event inside an automation run", () => {
-    const groups = groupActivityItems([
-      item("1", { runId: "run-a" }),
-      item("2", { runId: "run-a" }),
-    ]);
-
-    const selectedGroup = resolveSelectedActivityGroup(groups, "item:2");
-
-    expect(selectedGroup?.type).toBe("single");
-    expect(selectedGroup?.items[0].id).toBe(toSafeId<"auditLog">("2"));
   });
 
   test("folds a folder's immediate renames into its create entry", () => {
@@ -681,4 +669,53 @@ describe("feed labels", () => {
       );
     }
   });
+});
+
+const PLACE_OF_KIND = {
+  automation: { kind: "automation", place: null },
+  correspondence: {
+    kind: "correspondence",
+    place: { type: "correspondence", correspondenceId: "target-1" },
+  },
+  court: { kind: "court", place: null },
+  document: {
+    kind: "document",
+    place: { type: "files", entityId: "entity-1" },
+  },
+  documentReviewRun: {
+    kind: "documentReviewRun",
+    place: { type: "files", entityId: "entity-1" },
+  },
+  folder: { kind: "folder", place: { type: "files", entityId: "entity-1" } },
+  link: { kind: "link", place: { type: "files", entityId: "entity-1" } },
+  matter: { kind: "matter", place: null },
+  message: { kind: "message", place: { type: "files", entityId: "entity-1" } },
+  playbook: { kind: "playbook", place: null },
+  task: { kind: "task", place: { type: "task", taskId: "entity-1" } },
+  team: { kind: "team", place: null },
+  translationRun: {
+    kind: "translationRun",
+    place: { type: "files", entityId: "entity-1" },
+  },
+} as const satisfies {
+  [TKind in MatterActivityItem["target"]["kind"]]: {
+    kind: TKind;
+    place: ReturnType<typeof activityPlace>;
+  };
+};
+
+describe("activityPlace", () => {
+  test.each(Object.values(PLACE_OF_KIND))(
+    "a $kind is shown where it lives, and nowhere once deleted",
+    ({ kind, place }) => {
+      // A run carries its own id; the row to show is its document's.
+      const target = { entityId: "entity-1", id: "target-1", kind };
+      expect(activityPlace(item("1", { runId: null, target }))).toEqual(place);
+      expect(
+        activityPlace(
+          item("1", { runId: null, target: { ...target, deleted: true } }),
+        ),
+      ).toBeNull();
+    },
+  );
 });

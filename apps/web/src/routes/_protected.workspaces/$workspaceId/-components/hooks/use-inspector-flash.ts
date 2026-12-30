@@ -21,8 +21,8 @@ export const inspectorTabForEntity = (
 
 /**
  * Scrolls an element into view and flashes a 2px primary outline on it
- * (inset box-shadow, 500ms). Table rows get the outline on their cells,
- * since `<tr>` does not render box-shadow. Reduced motion jumps instead of
+ * (inset box-shadow, 500ms), above any pinned cells it has. Table rows get
+ * the outline on their cells, since `<tr>` does not render box-shadow. Reduced motion jumps instead of
  * scrolling smoothly; the outline fade is a color change, not motion.
  */
 export const flashElement = (el: HTMLElement) => {
@@ -63,15 +63,29 @@ export const flashElement = (el: HTMLElement) => {
         cell.animate([{ boxShadow: on }, { boxShadow: off }], options);
       }
     }
-  } else {
-    el.animate(
-      [
-        { boxShadow: `inset 0 0 0 2px ${c}` },
-        { boxShadow: `inset 0 0 0 2px ${t}` },
-      ],
-      options,
-    );
+    return;
   }
+
+  const frames = [
+    { boxShadow: `inset 0 0 0 2px ${c}` },
+    { boxShadow: `inset 0 0 0 2px ${t}` },
+  ];
+  if (getComputedStyle(el).position === "static") {
+    el.animate(frames, options);
+    return;
+  }
+  // The element's own shadow would paint under its pinned cells.
+  const ring = document.createElement("span");
+  ring.ariaHidden = "true";
+  ring.className = "pointer-events-none absolute inset-0 z-[22]";
+  ring.style.borderRadius = "inherit";
+  el.append(ring);
+  const removeRing = () => {
+    ring.remove();
+  };
+  const animation = ring.animate(frames, options);
+  animation.addEventListener("finish", removeRing);
+  animation.addEventListener("cancel", removeRing);
 };
 
 /**

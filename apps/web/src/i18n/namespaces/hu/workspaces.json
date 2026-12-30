@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Jóváhagyás megadva",
-          "notRequired": "Nem szükséges",
           "pending": "Jóváhagyás függőben",
           "rejected": "Jóváhagyás elutasítva"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Törölt felhasználó",
         "details": {
-          "approval": "Jóváhagyás",
-          "approvedBy": "Jóváhagyta",
-          "dateTime": "Dátum és idő",
           "notAvailable": "Nem érhető el",
-          "openTarget": "Elem megnyitása",
-          "runId": "Futásazonosító",
           "system": "Rendszertevékenység",
-          "title": "Tevékenység részletei",
-          "trigger": "Kezdeményezte",
           "webhook": "Webes esemény"
         },
         "documentReview": {

@@ -70,12 +70,17 @@ type NavigateToWorkspaceRevealOptions = RevealTargetInput & {
   router: Pick<RegisteredRouter, "state" | "history" | "buildLocation">;
 };
 
+/** The reveal asked for last; an earlier one still loading gives way to it. */
+let latestReveal: symbol | null = null;
+
 export const navigateToWorkspaceReveal = async ({
   navigate,
   queryClient,
   router,
   ...target
 }: NavigateToWorkspaceRevealOptions): Promise<"opened" | "superseded"> => {
+  const reveal = Symbol(target.entityId);
+  latestReveal = reveal;
   const origin = router.history.location;
   // A failed views lookup must not swallow the click: record it and fall
   // back to the folder-scoped target, which needs no view list.
@@ -94,7 +99,7 @@ export const navigateToWorkspaceReveal = async ({
   });
   // History changes before route loaders finish. A later click owns both
   // the destination and any inspector opened over it.
-  if (router.history.location !== origin) {
+  if (latestReveal !== reveal || router.history.location !== origin) {
     return "superseded";
   }
   const destination = getWorkspaceRevealTarget({
