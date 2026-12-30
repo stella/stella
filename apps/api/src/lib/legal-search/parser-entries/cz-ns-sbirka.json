@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS_SBIRKA",
   "key": "cz-ns-sbirka",
-  "parserVersion": 4,
+  "parserVersion": 5,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read the collection page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."
+    "reason": "Identify the deciding court from citations matching the entry’s docket and date. Stored metadata does not distinguish entries with conflicting or missing evidence."
   }
 }

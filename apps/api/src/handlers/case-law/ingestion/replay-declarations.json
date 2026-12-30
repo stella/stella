@@ -2135,5 +2135,11 @@
     "parserVersion": 19,
     "type": "pending-enrolment-wave",
     "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 5,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-collection-court-evidence"
   }
 ]
