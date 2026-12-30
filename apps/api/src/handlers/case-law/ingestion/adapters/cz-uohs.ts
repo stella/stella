@@ -1197,7 +1197,7 @@ const readCzUohsDocument = async ({
  * file it lists is in a format no reader in the repository reads (the file
  * itself is stored, so a later reader selects exactly these rows).
  */
-const CZ_UOHS_DOCUMENT_ABSENCE = {
+export const CZ_UOHS_DOCUMENT_ABSENCE = {
   NO_DOCUMENT_PUBLISHED: "no-document-published",
   UNSUPPORTED_FORMAT: "unsupported-format",
 } as const;
@@ -2072,10 +2072,19 @@ export const czUohsAdapter = defineSourceAdapter({
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,
     },
-    // A row that holds no text is owed again on every walk, whether its
-    // documents were not read, are unreadable, or are none. A row that holds
-    // text is owed again only when the documents its record lists changed.
+    // A row without text is owed again on every walk, unless it states why it
+    // has none for good: its record lists no document, or only ones no reader
+    // reads. That row, like one that holds text, is owed again when the
+    // documents its record lists change.
     heldRequiresDetail: true,
+    // parser-output-unchanged: [cz-uohs] Declare which stored absence reasons complete a record; parsed output is unchanged.
+    heldWithoutDocument: {
+      metadataKey: CZ_UOHS_DOCUMENT_ABSENCE_KEY,
+      reasons: [
+        CZ_UOHS_DOCUMENT_ABSENCE.NO_DOCUMENT_PUBLISHED,
+        CZ_UOHS_DOCUMENT_ABSENCE.UNSUPPORTED_FORMAT,
+      ],
+    },
     revisionOf: (payload) => payload,
     storedListingRevisionKey: "documents",
     storedListingRevisionOf: czUohsStoredDocumentsOf,

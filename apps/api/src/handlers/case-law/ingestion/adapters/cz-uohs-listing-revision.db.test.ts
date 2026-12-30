@@ -5,7 +5,9 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  mock,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -76,6 +78,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // The crawl's pause after a page; no test here is about pace.
+  spyOn(Bun, "sleep").mockResolvedValue(undefined);
   fakeS3 = startFakeS3();
   office.files.clear();
   office.records = [];
@@ -89,6 +93,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  mock.restore();
   setSystemTime();
   fakeS3.stop();
   await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
@@ -243,6 +248,106 @@ test("a readable document added to a record stored with an unreadable one is fet
   expect((await storedRow(before.iri)).fulltext).toContain("The late document");
 });
 
+test.each([
+  ["no-document-published", null],
+  ["unsupported-format", [listedFile("scan.bin")]],
+])(
+  "a textless row stating %s is held while its record lists the same documents",
+  async (documentAbsence, dokument) => {
+    serveUnreadable("scan.bin");
+    const before = recordWith(dokument);
+    office.records = [before];
+    await runDay(0);
+    expect(await storedRow(before.iri)).toMatchObject({
+      fulltext: null,
+      metadata: { documents: dokument ?? [], documentAbsence },
+    });
+    expect(await runDay(1)).toEqual({ crawled: [], reconciled: [] });
+    expect(await owedItems()).toEqual([]);
+  },
+);
+
+test.each([
+  ["no-document-published", null],
+  ["unsupported-format", [listedFile("scan.bin")]],
+])(
+  "a textless row stating %s without its document list stays owed",
+  async (_reason, dokument) => {
+    serveUnreadable("scan.bin");
+    const before = recordWith(dokument);
+    office.records = [before];
+    await runDay(0);
+    await db
+      .update(caseLawDecisions)
+      .set({ metadata: sql`${caseLawDecisions.metadata} - 'documents'` })
+      .where(eq(caseLawDecisions.sourceDocumentId, before.iri));
+    await runDay(1);
+
+    serveText("late.rtf", "The late document");
+    office.records = [
+      recordWith([...(dokument ?? []), listedFile("late.rtf")]),
+    ];
+    expect((await runDay(2)).reconciled).toContain(fileUrl("late.rtf"));
+    expect((await storedRow(before.iri)).fulltext).toContain(
+      "The late document",
+    );
+  },
+);
+
+test("a record without a document that gains an unreadable one is read once", async () => {
+  const before = recordWith(null);
+  office.records = [before];
+  await runDay(0);
+  expect((await storedRow(before.iri)).metadata).toMatchObject({
+    documents: [],
+    documentAbsence: "no-document-published",
+  });
+
+  serveUnreadable("scan.bin");
+  office.records = [recordWith([listedFile("scan.bin")])];
+  expect((await runDay(1)).reconciled).toEqual([fileUrl("scan.bin")]);
+  expect((await storedRow(before.iri)).metadata).toMatchObject({
+    documents: [listedFile("scan.bin")],
+    documentAbsence: "unsupported-format",
+  });
+  expect((await runDay(2)).reconciled).toEqual([]);
+  expect(await owedItems()).toEqual([]);
+});
+
+test.each([
+  ["refused", 403],
+  ["missing", 404],
+])(
+  "a row stored without text over a %s document is asked for on every walk",
+  async (_name, status) => {
+    office.files.set(
+      fileUrl("first.rtf"),
+      () => new Response("no document", { status }),
+    );
+    const before = recordWith([listedFile("first.rtf")]);
+    office.records = [before];
+    await runDay(0);
+    const stored = await storedRow(before.iri);
+    expect(stored.fulltext).toBeNull();
+    expect(stored.metadata).not.toHaveProperty("documentAbsence");
+    expect((await runDay(1)).reconciled).toContain(fileUrl("first.rtf"));
+    expect((await runDay(2)).reconciled).toContain(fileUrl("first.rtf"));
+  },
+);
+
+test("a row stored without text or a reason is owed on every walk", async () => {
+  serveUnreadable("scan.bin");
+  const before = recordWith([listedFile("scan.bin")]);
+  office.records = [before];
+  await runDay(0);
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: sql`${caseLawDecisions.metadata} - 'documentAbsence'` })
+    .where(eq(caseLawDecisions.sourceDocumentId, before.iri));
+  expect((await runDay(1)).reconciled).toEqual([fileUrl("scan.bin")]);
+  expect((await runDay(2)).reconciled).toEqual([fileUrl("scan.bin")]);
+});
+
 test("a record stored with text whose document address changed is read again", async () => {
   serveText("first.rtf", "The first wording");
   const before = recordWith([listedFile("first.rtf")]);
@@ -352,6 +457,42 @@ test.each([
   },
 );
 
+test.each([403, 404])(
+  "a new document that answers %d for good is asked for weekly and stays listed as owed",
+  async (status) => {
+    serveText("first.rtf", "The first wording");
+    const before = recordWith([listedFile("first.rtf")]);
+    office.records = [before];
+    await runDay(0);
+    office.files.set(
+      fileUrl("second.rtf"),
+      () => new Response("no document", { status }),
+    );
+    office.records = [recordWith([listedFile("second.rtf")])];
+    const askedOn: number[] = [];
+    // Each day a retry falls due, and the day before it.
+    for (const day of [1, 2, 3, 4, 6, 7, 13, 14, 20, 21]) {
+      // db-await-in-loop: each day continues from what the last one stored
+      if ((await runDay(day)).reconciled.length > 0) {
+        askedOn.push(day);
+      }
+    }
+    expect(askedOn).toEqual([1, 2, 3, 4, 7, 14, 21]);
+    expect(await owedItems()).toMatchObject([
+      {
+        status: "parked",
+        attempts: askedOn.length,
+        lastError: "listing-revision-unread",
+      },
+    ]);
+    const stored = await storedRow(before.iri);
+    expect(stored.fulltext).toContain("The first wording");
+    expect(stored.metadata).toMatchObject({
+      documents: [listedFile("first.rtf")],
+    });
+  },
+);
+
 test("a refused document does not let the text of another one mark the record read", async () => {
   serveText("first.rtf", "The first wording");
   const before = recordWith([listedFile("first.rtf")]);
@@ -380,12 +521,13 @@ test("a refused document does not let the text of another one mark the record re
   expect(stored.metadata).toMatchObject({ documents: files });
 });
 
-test("a redacted row and an absorbed row are left alone when their listing changes", async () => {
+test("a redacted, an absorbed and a withdrawn row are left alone when their listing changes", async () => {
   serveText("first.rtf", "The first wording");
   const redacted = recordWith([listedFile("first.rtf")], 90_001);
   const absorbed = recordWith([listedFile("first.rtf")], 90_002);
   const judgment = recordWith([listedFile("first.rtf")], 90_003);
-  office.records = [redacted, absorbed, judgment];
+  const withdrawn = recordWith([listedFile("first.rtf")], 90_004);
+  office.records = [redacted, absorbed, judgment, withdrawn];
   await runDay(0);
   const judgmentId = (await storedRow(judgment.iri)).id;
   await db
@@ -412,18 +554,26 @@ test("a redacted row and an absorbed row are left alone when their listing chang
       ),
     })
     .where(eq(caseLawDecisions.sourceDocumentId, absorbed.iri));
-  const before = [await storedRow(redacted.iri), await storedRow(absorbed.iri)];
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: FIRST_DAY })
+    .where(eq(caseLawDecisions.sourceDocumentId, withdrawn.iri));
+  const settled = async () =>
+    await Promise.all(
+      [redacted, absorbed, withdrawn].map(
+        async ({ iri }) => await storedRow(iri),
+      ),
+    );
+  const before = await settled();
 
   office.records = [
     recordWith([listedFile("second.rtf")], 90_001),
     recordWith([listedFile("second.rtf")], 90_002),
     judgment,
+    recordWith([listedFile("second.rtf")], 90_004),
   ];
   expect((await runDay(1)).reconciled).toEqual([]);
-  expect([
-    await storedRow(redacted.iri),
-    await storedRow(absorbed.iri),
-  ]).toEqual(before);
+  expect(await settled()).toEqual(before);
 });
 
 test("the first walk over rows an earlier crawl stored asks for no unchanged record", async () => {
@@ -469,34 +619,16 @@ test("the first walk over rows an earlier crawl stored asks for no unchanged rec
   expect(await owedItems()).toEqual([]);
 });
 
-/** Rows with text and no stored document list: no walk can compare them. */
-const ROWS_WITHOUT_DOCUMENT_LIST = sql`
-  SELECT count(*)::int AS rows
-  FROM case_law_decisions AS decision
-  JOIN case_law_sources AS source ON source.id = decision.source_id
-  WHERE source.adapter_key = 'cz-uohs'
-    AND decision.source_document_id IS NOT NULL
-    AND decision.redacted_at IS NULL
-    AND decision.fulltext IS NOT NULL
-    AND jsonb_typeof(decision.metadata -> 'documents') IS DISTINCT FROM 'array'
-`;
-
 test("a row stored without its document list is not asked for on every walk", async () => {
   serveText("first.rtf", "The first wording");
   serveText("other.rtf", "Another decision");
   const bare = recordWith([listedFile("first.rtf")], 90_001);
   office.records = [bare, recordWith([listedFile("other.rtf")], 90_002)];
   await runDay(0);
-  expect((await db.execute(ROWS_WITHOUT_DOCUMENT_LIST)).rows).toEqual([
-    { rows: 0 },
-  ]);
   await db
     .update(caseLawDecisions)
     .set({ metadata: sql`${caseLawDecisions.metadata} - 'documents'` })
     .where(eq(caseLawDecisions.sourceDocumentId, bare.iri));
-  expect((await db.execute(ROWS_WITHOUT_DOCUMENT_LIST)).rows).toEqual([
-    { rows: 1 },
-  ]);
 
   expect((await runDay(1)).reconciled).toEqual([]);
   expect(await owedItems()).toEqual([]);

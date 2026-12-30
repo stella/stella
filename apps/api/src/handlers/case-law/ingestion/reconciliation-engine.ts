@@ -3564,6 +3564,7 @@ const selectHeldListingItems = async (
           .select({
             sourceDocumentId: caseLawDecisions.sourceDocumentId,
             revision: sql<unknown>`jsonb_extract_path(${caseLawDecisions.metadata}, ${revisionKey})`,
+            holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
           })
           .from(caseLawDecisions)
           .where(
@@ -3571,12 +3572,13 @@ const selectHeldListingItems = async (
               eq(caseLawDecisions.sourceId, sourceId),
               inArray(caseLawDecisions.sourceDocumentId, ids),
               isNull(caseLawDecisions.redactedAt),
+              isNull(caseLawDecisions.textWithdrawnAt),
               sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} is null`,
             ),
           )
           .limit(ids.length),
     );
-    for (const { sourceDocumentId, revision } of stored) {
+    for (const { sourceDocumentId, revision, holdsDocument } of stored) {
       const item =
         sourceDocumentId === null
           ? undefined
@@ -3585,9 +3587,11 @@ const selectHeldListingItems = async (
         panic("Held listing revision does not match its document batch");
       }
       // Reading an unchanged source rewrites no row, so a row without the
-      // field would be owed again on every walk.
+      // field would be owed again on every walk. One that holds its document
+      // can wait; one that does not stays owed, or a later document is missed.
       if (
         revision === null &&
+        holdsDocument &&
         reconciliation.storedListingRevisionOf !== undefined
       ) {
         continue;

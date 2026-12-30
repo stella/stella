@@ -1883,7 +1883,8 @@ export type SourceReconciliation = SourceSliceWalk & {
    * The value a listed payload stores under `storedListingRevisionKey`, for a
    * source whose rows keep only part of what `revisionOf` signs. Parked and
    * owed items stay signed by `revisionOf`.
-   * A row without the field states nothing to compare and stays held.
+   * A row without the field stays held while it holds its document, and is
+   * owed otherwise.
    */
   storedListingRevisionOf?: ((payload: unknown) => unknown) | undefined;
   /**
