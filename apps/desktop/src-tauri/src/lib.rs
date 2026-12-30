@@ -89,6 +89,8 @@ mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
+#[cfg(dictation)]
+mod dictation_live_input;
 mod dictation_local_cleanup;
 mod dictation_media;
 mod dictation_microphone;
@@ -715,6 +717,7 @@ pub fn run() {
       }
 
       tracing::info!("stella desktop started");
+      dictation::started(&handle);
       Ok(())
     })
     .on_page_load(app_window::page_loading)

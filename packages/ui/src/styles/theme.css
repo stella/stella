@@ -343,6 +343,24 @@
 }
 
 :root {
+  /* The floating dictation surface stays dark over any destination app. */
+  --dictation-surface: #0c0c0e;
+  --dictation-text: #f2f2f3;
+  --dictation-finish: #ff6961;
+  --dictation-silent: #77777c;
+  --dictation-edge: #ffffff2e;
+  --dictation-shadow: #0007;
+  --dictation-menu-hover: #ffffff1a;
+  --dictation-wave-1: #8f7f78;
+  --dictation-wave-2: #b58d78;
+  --dictation-wave-3: #c79a86;
+  --dictation-wave-4: #a9a08f;
+  --dictation-wave-5: #86a594;
+  --dictation-wave-6: #7fa79f;
+  --dictation-wave-7: #8a9cae;
+  --dictation-wave-8: #9c93b0;
+  --dictation-wave-9: #a98ba0;
+
   /* Charts take the palette in its own order: neighbours stay apart for
      colour-blind readers, so a chart never picks a colour out of turn. */
   --chart-1: var(--sky-day-main);

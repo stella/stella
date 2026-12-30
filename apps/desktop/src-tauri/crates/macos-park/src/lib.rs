@@ -196,7 +196,9 @@ pub use windows_languages::{keyboard_languages, preferred_languages};
 #[cfg(target_os = "macos")]
 mod window_bounds;
 #[cfg(target_os = "macos")]
-pub use window_bounds::{WindowBounds, frontmost_window_number, largest_window_bounds};
+pub use window_bounds::{
+  WindowBounds, frontmost_window_bounds, frontmost_window_number, largest_window_bounds,
+};
 
 #[cfg_attr(
   not(target_os = "windows"),
@@ -274,10 +276,22 @@ mod windows_selection;
 #[cfg(target_os = "windows")]
 pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 
+#[cfg_attr(
+  not(target_os = "windows"),
+  allow(
+    dead_code,
+    reason = "the Windows panel style helper is tested everywhere, used on Windows"
+  )
+)]
+mod panel_style;
+
 #[cfg(target_os = "windows")]
 mod windows_window;
 #[cfg(target_os = "windows")]
-pub use windows_window::focused_window_title;
+pub use windows_window::{
+  focused_window_title, hide_dictation_panel, place_dictation_panel,
+  present_dictation_panel, set_dictation_panel_ignore_cursor_events,
+};
 #[cfg(target_os = "windows")]
 mod windows_browser_page;
 
@@ -316,7 +330,7 @@ mod park;
 #[cfg(target_os = "macos")]
 pub use park::{
   disable_occlusion_detection, editing_window_activation, is_panel_presented,
-  observe_panel_deactivation, park_unshown_window, park_window,
-  prepare_transient_overlay, present_activating_window, present_key_panel,
-  present_passive_overlay,
+  observe_panel_deactivation, panel_pointer, park_unshown_window, park_window,
+  prepare_transient_overlay, present_activating_window, present_dictation_panel,
+  present_key_panel,
 };

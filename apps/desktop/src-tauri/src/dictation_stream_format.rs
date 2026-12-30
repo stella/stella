@@ -18,7 +18,7 @@ use cpal::{SampleFormat, SupportedStreamConfig, SupportedStreamConfigRange};
 
 /// Most formats tried for one stream, the system's own counted: a microphone
 /// silent in all of them delays its recording by about this many seconds.
-const MOST_TRIED: usize = 4;
+pub(crate) const MOST_TRIED: usize = 4;
 /// The rate a format is opened at when the device's range allows it and the
 /// system names no rate of its own.
 const PREFERRED_RATE: u32 = 48_000;
@@ -341,6 +341,14 @@ pub(crate) fn remembered(device: &str) -> Option<Format> {
     .unwrap_or_else(|error| error.into_inner())
     .get(device)
     .copied()
+}
+
+/// A format that worked earlier can go silent after a profile change.
+pub(crate) fn forget(device: &str) {
+  proven()
+    .lock()
+    .unwrap_or_else(|error| error.into_inner())
+    .remove(device);
 }
 
 /// Opens `device` in `format` from now on, this session.

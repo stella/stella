@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import type { MicrophoneLevel } from "../../src/mainview/dictation-microphone";
 import {
   openSettingsWindow,
   unexpectedNativeCalls,
@@ -27,7 +28,7 @@ const testId = async (page: Page, index = 0) => {
 
 const level = async (
   page: Page,
-  status: "hearing" | "listening" | "silent" | "zeros",
+  status: MicrophoneLevel["status"],
   levelDb: number,
 ) => ({
   testId: await testId(page),
@@ -104,7 +105,7 @@ test("the microphone test shows the level and says when it hears speech", async 
   ).toBeVisible();
 });
 
-test("exact zeros say no sound and lead to Microphone access", async ({
+test("denied microphone access offers the privacy settings", async ({
   page,
 }) => {
   const row = await openDictation(page);
@@ -114,32 +115,34 @@ test("exact zeros say no sound and lead to Microphone access", async ({
   await emitTauriEvent(
     page,
     "dictation-microphone-level",
-    await level(page, "zeros", -90),
+    await level(page, "accessNeeded", -90),
   );
 
   await expect(row).toContainText("No sound from AirPods Pro 3.");
   await row.getByRole("button", { name: "Check Microphone access" }).click();
   await expect
-    .poll(async () => calls(page, "permissions_open_settings"))
+    .poll(async () => calls(page, "permissions_request"))
     .toEqual([{ permission: "microphone" }]);
 });
 
-test("near silence says no sound without the access link", async ({ page }) => {
-  const row = await openDictation(page);
-  await row.getByRole("button", { name: "Test microphone" }).click();
-  await expect(row.getByRole("meter")).toBeVisible();
+for (const status of ["silent", "zeros"] as const) {
+  test(`${status} says no sound without the access link`, async ({ page }) => {
+    const row = await openDictation(page);
+    await row.getByRole("button", { name: "Test microphone" }).click();
+    await expect(row.getByRole("meter")).toBeVisible();
 
-  await emitTauriEvent(
-    page,
-    "dictation-microphone-level",
-    await level(page, "silent", -70),
-  );
+    await emitTauriEvent(
+      page,
+      "dictation-microphone-level",
+      await level(page, status, -70),
+    );
 
-  await expect(row).toContainText("No sound from AirPods Pro 3.");
-  await expect(
-    row.getByRole("button", { name: "Check Microphone access" }),
-  ).toHaveCount(0);
-});
+    await expect(row).toContainText("No sound from AirPods Pro 3.");
+    await expect(
+      row.getByRole("button", { name: "Check Microphone access" }),
+    ).toHaveCount(0);
+  });
+}
 
 test("a changed motion preference leaves the running test alone", async ({
   page,
