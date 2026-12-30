@@ -153,7 +153,9 @@ const MicrophoneScreen = ({
             {dictationT(dictationFailureText(failure))}
           </p>
         )}
-        {failure === "microphone" || failure === "nothingHeard" ? (
+        {failure === "microphone" ||
+        failure === "nothingHeard" ||
+        failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by
           // the failure, so a new one reads its action afresh.
           <DictationInputFix key={failure} />
@@ -196,7 +198,7 @@ const MicrophoneRow = ({
               {outcome === "hearing" ? message : null}
             </div>
           )}
-          {outcome === "noSound" ? message : null}
+          {outcome === "noSound" || outcome === "lidClosed" ? message : null}
         </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
