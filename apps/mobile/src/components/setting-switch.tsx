@@ -6,6 +6,9 @@ import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
+import { SettingsLine } from "@/components/picker-row";
+import { SettingsLabel } from "@/components/settings-card";
+
 type SettingSwitchProps = Pick<
   ComponentProps<typeof Switch>,
   "checked" | "disabled" | "onCheckedChange"
@@ -15,10 +18,15 @@ type SettingSwitchProps = Pick<
   label?: string;
   faded?: boolean;
   last?: boolean;
-};
+} & (
+    | { variant: "settings"; hint?: string | undefined }
+    | { variant?: "default"; hint?: never }
+  );
 
 export const SettingSwitch = ({
   title,
+  variant,
+  hint,
   detail,
   label,
   faded,
@@ -30,6 +38,25 @@ export const SettingSwitch = ({
       <Switch accessibilityLabel={label ?? title} {...props} />
     </View>
   );
+  if (variant === "settings") {
+    return (
+      <SettingsLine hasDetail={Boolean(detail)} last={last ?? false}>
+        <SettingsLabel
+          title={
+            detail ? (
+              <DottedDetail size="settings" title={title} detail={detail}>
+                {title}
+              </DottedDetail>
+            ) : (
+              title
+            )
+          }
+          hint={hint}
+        />
+        {control}
+      </SettingsLine>
+    );
+  }
   return (
     <View
       className={

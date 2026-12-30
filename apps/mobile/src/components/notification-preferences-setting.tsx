@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 
-import { Linking, ScrollView, View } from "react-native";
+import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import {
@@ -15,7 +15,9 @@ import { Text } from "@stll/ui/text";
 
 import { LoadFailedCard } from "@/components/load-failure";
 import { PushOffer } from "@/components/push-offer";
+import { SettingSegments } from "@/components/setting-segments";
 import { SettingSwitch } from "@/components/setting-switch";
+import { SettingsCard } from "@/components/settings-card";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import { notificationCell } from "@/state/notification-preferences";
 import type {
@@ -49,6 +51,8 @@ export const NotificationPreferencesSetting = ({
   const [channel, setChannel] = useState<NotificationChannel>(
     NOTIFICATION_CHANNEL.IN_APP,
   );
+  const { fontScale, height } = useWindowDimensions();
+  const scrollTabs = fontScale > 1.3 || height < 480;
   const view = useSyncExternalStore(store.subscribe, store.read);
   const phone = useSyncExternalStore(phonePush.subscribe, phonePush.read);
 
@@ -75,40 +79,27 @@ export const NotificationPreferencesSetting = ({
   });
   const pushClosed =
     channel === NOTIFICATION_CHANNEL.PUSH && push.switches === "closed";
+  const tabs = (
+    <SettingSegments
+      role="tablist"
+      selected={channel}
+      onSelect={setChannel}
+      items={NOTIFICATION_CHANNELS.map((value) => ({
+        value,
+        label: t(CHANNEL_LABEL_KEYS[value]),
+      }))}
+    />
+  );
   return (
-    <View className="shrink gap-3">
-      <View
-        accessibilityRole="tablist"
-        className="bg-muted flex-row flex-wrap gap-1 rounded-xl p-1"
-      >
-        {NOTIFICATION_CHANNELS.map((option) => (
-          <Button
-            key={option}
-            variant="plain"
-            accessibilityRole="tab"
-            accessibilityState={{ selected: option === channel }}
-            className={
-              option === channel
-                ? "bg-background min-h-11 min-w-20 flex-1 items-center justify-center rounded-lg px-2"
-                : "min-h-11 min-w-20 flex-1 items-center justify-center px-2"
-            }
-            onPress={() => setChannel(option)}
-          >
-            <Text
-              className="text-center"
-              variant={option === channel ? "rowTitle" : "body"}
-            >
-              {t(CHANNEL_LABEL_KEYS[option])}
-            </Text>
-          </Button>
-        ))}
-      </View>
+    <View className="flex-1 gap-3">
+      {scrollTabs ? null : tabs}
       <ScrollView
         key={channel}
         alwaysBounceVertical={false}
         contentContainerStyle={{ paddingBottom: 24 }}
         showsVerticalScrollIndicator={false}
       >
+        {scrollTabs ? <View className="pb-3">{tabs}</View> : null}
         {channel === NOTIFICATION_CHANNEL.PUSH &&
         push.guidance === "undecided" ? (
           <PushOffer phonePush={phonePush} />
@@ -152,33 +143,36 @@ export const NotificationPreferencesSetting = ({
             />
           </View>
         ))}
-        {view.rows.map((row, index) => {
-          const key = NOTIFICATION_KIND_MESSAGE_KEY[row.kind];
-          const title = t(`kinds.${key}.title`);
-          const cell = notificationCell(row.kind, channel);
-          const detail =
-            key === "comment" ||
-            key === "chatComment" ||
-            key === "chatShared" ||
-            key === "localRunLimitReset"
-              ? t(`kinds.${key}.description`)
-              : undefined;
-          return (
-            <SettingSwitch
-              key={row.kind}
-              title={title}
-              detail={detail}
-              label={`${title}, ${t(CHANNEL_LABEL_KEYS[channel])}`}
-              checked={row.channels[channel]}
-              faded={pushClosed || view.unconfirmed.has(cell)}
-              disabled={view.saving.has(cell) || pushClosed}
-              last={index === view.rows.length - 1}
-              onCheckedChange={(enabled) => {
-                void store.toggle(row.kind, channel, enabled);
-              }}
-            />
-          );
-        })}
+        <SettingsCard>
+          {view.rows.map((row, index) => {
+            const key = NOTIFICATION_KIND_MESSAGE_KEY[row.kind];
+            const title = t(`kinds.${key}.title`);
+            const cell = notificationCell(row.kind, channel);
+            const detail =
+              key === "comment" ||
+              key === "chatComment" ||
+              key === "chatShared" ||
+              key === "localRunLimitReset"
+                ? t(`kinds.${key}.description`)
+                : undefined;
+            return (
+              <SettingSwitch
+                variant="settings"
+                key={row.kind}
+                title={title}
+                detail={detail}
+                label={`${title}, ${t(CHANNEL_LABEL_KEYS[channel])}`}
+                checked={row.channels[channel]}
+                faded={pushClosed || view.unconfirmed.has(cell)}
+                disabled={view.saving.has(cell) || pushClosed}
+                last={index === view.rows.length - 1}
+                onCheckedChange={(enabled) => {
+                  void store.toggle(row.kind, channel, enabled);
+                }}
+              />
+            );
+          })}
+        </SettingsCard>
       </ScrollView>
     </View>
   );

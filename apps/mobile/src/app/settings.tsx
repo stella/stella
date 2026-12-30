@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, PropsWithChildren } from "react";
 import { Suspense, use, useState, useTransition } from "react";
 
 import { useRouter } from "expo-router";
@@ -8,16 +8,10 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import {
-  ListItem,
-  ListItemContent,
-  ListItemMedia,
-  ListSurface,
-} from "@stll/ui/list";
-import type { ListPlace } from "@stll/ui/list";
-import {
   Sheet,
   SheetClose,
   SheetHeader,
+  SheetPanel,
   SheetPopup,
   SheetTitle,
 } from "@stll/ui/sheet";
@@ -28,11 +22,21 @@ import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
 import { OnwardIcon } from "@/components/direction-icons";
-import { screenStyles } from "@/components/empty-state-screen";
 import { LawSuggestionsOnComputerSetting } from "@/components/law-suggestions-on-computer-setting";
 import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
+import {
+  PickerRow,
+  SettingsLine,
+  useSettingsBackground,
+} from "@/components/picker-row";
 import { useCurrentUser } from "@/components/role";
-import { LIST_PADDING_TOP } from "@/components/screen-content";
+import {
+  SettingsCard,
+  settingsContent,
+  SettingsLabel,
+  SettingsNote,
+  SettingsTitle,
+} from "@/components/settings-card";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
@@ -70,6 +74,7 @@ const SettingsScreen = () => {
   const t = useTranslations();
   const ui = useUiColors();
   const router = useRouter();
+  const background = useSettingsBackground();
   const currentUser = useCurrentUser();
   const { signOut, state } = useSession();
   const [pending, startTransition] = useTransition();
@@ -87,37 +92,29 @@ const SettingsScreen = () => {
     <>
       <ScrollView
         alwaysBounceVertical={false}
-        className="bg-background flex-1"
-        contentContainerStyle={[
-          screenStyles.content,
-          { gap: 24, paddingTop: LIST_PADDING_TOP },
-        ]}
+        className={`flex-1 ${background}`}
+        contentContainerStyle={settingsContent}
         contentInsetAdjustmentBehavior="automatic"
       >
         <AppUpdateBanner />
         {session === null ? null : (
-          <ListSurface place="only">
-            <ListItem
-              media={<UserAvatar size={32} user={currentUser} />}
-              onPress={() => {
-                setAccountOpen(true);
-              }}
-            >
-              <ListItemContent
-                description={currentUser?.email?.trim() || serverHost}
+          <SettingsCard>
+            <PickerRow last onPress={() => setAccountOpen(true)}>
+              <UserAvatar size={40} user={currentUser} />
+              <SettingsLabel
+                hint={currentUser?.email?.trim() || serverHost}
                 title={currentUser?.name?.trim() || t("settings.accountTitle")}
-                end={<OnwardIcon color={ui.mutedForeground} size={18} />}
               />
-            </ListItem>
-          </ListSurface>
+              <OnwardIcon color={ui.mutedForeground} size={18} />
+            </PickerRow>
+          </SettingsCard>
         )}
 
         {session !== null && state.status === "signed-in" ? (
-          <View>
+          <SettingsCard>
             <SettingsDisclosureRow
               Icon={BellIcon}
               label={t("notifications.title")}
-              place="first"
               onPress={() => {
                 // Each opening reads what other devices saved; a save still
                 // on its way keeps the value it shows.
@@ -129,7 +126,7 @@ const SettingsScreen = () => {
             <SettingsDisclosureRow
               Icon={DictateIcon}
               label={t("settings.dictationTitle")}
-              place={showKeyboard ? "middle" : "last"}
+              last={!showKeyboard}
               onPress={() => {
                 setDictationOpen(true);
               }}
@@ -138,13 +135,13 @@ const SettingsScreen = () => {
               <SettingsDisclosureRow
                 Icon={KeyboardIcon}
                 label={t("keyboardDictation.title")}
-                place="last"
+                last
                 onPress={() => {
                   router.push("/keyboard/setup");
                 }}
               />
             ) : null}
-          </View>
+          </SettingsCard>
         ) : null}
 
         {session === null ? null : (
@@ -166,9 +163,9 @@ const SettingsScreen = () => {
         ) : null}
 
         <View className="gap-2">
-          <View className="border-border bg-background overflow-hidden rounded-xl border">
+          <SettingsCard>
             <Button
-              className="active:bg-accent/60 min-h-13 w-full items-center justify-center rounded-none border-0 px-4"
+              className="active:bg-accent/60 min-h-[54px] w-full items-center justify-center rounded-none border-0 px-4"
               disabled={pending}
               loading={pending}
               onPress={() => {
@@ -181,7 +178,7 @@ const SettingsScreen = () => {
             >
               {t("settings.signOut")}
             </Button>
-          </View>
+          </SettingsCard>
           {signOutFailed ? (
             <View className="px-2">
               <Text variant="error">{t("settings.signOutFailed")}</Text>
@@ -223,30 +220,30 @@ const SettingsDisclosureRow = ({
   Icon,
   label,
   onPress,
-  place,
+  last = false,
 }: {
   readonly Icon: ComponentType<{ color: string; size: number }>;
   readonly label: string;
   readonly onPress: () => void;
-  readonly place: ListPlace;
+  readonly last?: boolean;
 }) => {
   const ui = useUiColors();
   return (
-    <ListSurface place={place}>
-      <ListItem
-        media={
-          <ListItemMedia>
-            <Icon color={ui.mutedForeground} size={16} />
-          </ListItemMedia>
-        }
-        onPress={onPress}
-      >
-        <ListItemContent
-          title={label}
-          end={<OnwardIcon color={ui.mutedForeground} size={18} />}
-        />
-      </ListItem>
-    </ListSurface>
+    <PickerRow last={last} leadingIcon onPress={onPress}>
+      <Icon color={ui.mutedForeground} size={20} />
+      <SettingsLabel title={label} />
+      <OnwardIcon color={ui.mutedForeground} size={18} />
+    </PickerRow>
+  );
+};
+
+// The light settings tint is translucent, so give each modal its own base.
+const SettingsPopup = ({ children }: PropsWithChildren) => {
+  const background = useSettingsBackground();
+  return (
+    <View className="bg-background flex-1">
+      <SheetPopup className={`${background} px-4`}>{children}</SheetPopup>
+    </View>
   );
 };
 
@@ -268,39 +265,45 @@ const AccountSheet = ({
   };
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup>
-        <SheetHeader>
-          <SheetTitle>{t("settings.accountTitle")}</SheetTitle>
+      <SettingsPopup>
+        <SheetHeader className="flex-wrap gap-y-1">
+          <SheetTitle className="max-w-full">
+            {t("settings.accountTitle")}
+          </SheetTitle>
           <SheetClose>{t("signIn.done")}</SheetClose>
         </SheetHeader>
-        <View className="gap-5">
-          <View className="border-border bg-background gap-1 rounded-xl border p-4">
-            <Text variant="caption">{t("settings.server")}</Text>
-            <Text selectable>{serverUrl}</Text>
-          </View>
-          <Button
-            icon={<ExternalLinkIcon color={ui.foreground} size={16} />}
-            onPress={openProfile}
-            variant="outline"
-          >
-            {t("settings.manageProfile")}
-          </Button>
+        <SheetPanel contentContainerClassName="gap-5">
+          <SettingsCard>
+            <View className="gap-1 px-4 py-3.5">
+              <SettingsNote>{t("settings.server")}</SettingsNote>
+              <SettingsTitle selectable>{serverUrl}</SettingsTitle>
+            </View>
+          </SettingsCard>
+          <SettingsCard>
+            <PickerRow last onPress={openProfile}>
+              <SettingsLabel title={t("settings.manageProfile")} />
+              <ExternalLinkIcon color={ui.mutedForeground} size={18} />
+            </PickerRow>
+          </SettingsCard>
           <View className="gap-2">
-            <Button
-              icon={
-                <ExternalLinkIcon color={ui.destructiveForeground} size={16} />
-              }
-              onPress={openProfile}
-              variant="destructive-outline"
-            >
-              {t("settings.deleteAccount")}
-            </Button>
-            <View className="px-1">
-              <Text variant="caption">{t("settings.deleteAccountHint")}</Text>
+            <SettingsCard>
+              <PickerRow last onPress={openProfile}>
+                <SettingsLabel
+                  title={
+                    <SettingsTitle danger>
+                      {t("settings.deleteAccount")}
+                    </SettingsTitle>
+                  }
+                />
+                <ExternalLinkIcon color={ui.destructiveForeground} size={18} />
+              </PickerRow>
+            </SettingsCard>
+            <View className="px-4">
+              <SettingsNote>{t("settings.deleteAccountHint")}</SettingsNote>
             </View>
           </View>
-        </View>
-      </SheetPopup>
+        </SheetPanel>
+      </SettingsPopup>
     </Sheet>
   );
 };
@@ -357,9 +360,11 @@ const NotificationsSheet = ({
   const t = useTranslations();
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup>
-        <SheetHeader>
-          <SheetTitle>{t("notifications.title")}</SheetTitle>
+      <SettingsPopup>
+        <SheetHeader className="flex-wrap gap-y-1">
+          <SheetTitle className="max-w-full">
+            {t("notifications.title")}
+          </SheetTitle>
           <SheetClose
             variant="plain"
             className="min-h-11 min-w-11 items-end justify-center"
@@ -371,7 +376,7 @@ const NotificationsSheet = ({
           phonePush={getPhonePush()}
           store={store}
         />
-      </SheetPopup>
+      </SettingsPopup>
     </Sheet>
   );
 };
@@ -390,35 +395,30 @@ const TimerDetailsSetting = ({ session }: { session: StoredSession }) => {
 
   return (
     <View className="gap-2">
-      <View className="px-1">
-        <Text accessibilityRole="header" variant="section">
-          {t("lockScreenTitle")}
-        </Text>
-      </View>
-      <View className="border-border bg-background min-h-14 flex-row items-center gap-3 rounded-xl border px-4 py-3">
-        <Text className="flex-1" variant="rowTitle">
-          {t("timerDetails")}
-        </Text>
-        <Suspense fallback={null}>
-          <StoredSwitch
-            disabled={saving}
-            label={t("timerDetails")}
-            onChange={(next) => {
-              startSaving(async () => {
-                await writeTimerActivityDetails(session, next).catch(
-                  () => undefined,
-                );
-                const kept = read();
-                await kept;
-                setStored(kept);
-              });
-            }}
-            stored={stored}
-          />
-        </Suspense>
-      </View>
-      <View className="px-1">
-        <Text variant="caption">{t("timerDetailsHint")}</Text>
+      <SettingsCard title={t("lockScreenTitle")}>
+        <SettingsLine last>
+          <SettingsLabel title={t("timerDetails")} />
+          <Suspense fallback={null}>
+            <StoredSwitch
+              disabled={saving}
+              label={t("timerDetails")}
+              onChange={(next) => {
+                startSaving(async () => {
+                  await writeTimerActivityDetails(session, next).catch(
+                    () => undefined,
+                  );
+                  const kept = read();
+                  await kept;
+                  setStored(kept);
+                });
+              }}
+              stored={stored}
+            />
+          </Suspense>
+        </SettingsLine>
+      </SettingsCard>
+      <View className="px-4">
+        <SettingsNote>{t("timerDetailsHint")}</SettingsNote>
       </View>
     </View>
   );

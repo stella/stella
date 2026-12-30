@@ -8,11 +8,16 @@ import { useTranslations } from "use-intl";
 import { lawSuggestionSwitchNote } from "@stll/api-contract/law-suggestion-computer";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
-import { Switch } from "@stll/ui/switch";
-import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
 import { LoadFailedCard } from "@/components/load-failure";
+import { SettingsLine } from "@/components/picker-row";
+import { SettingSwitch } from "@/components/setting-switch";
+import {
+  SettingsCard,
+  SettingsLabel,
+  SettingsNote,
+} from "@/components/settings-card";
 import { useNow } from "@/components/use-now";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type {
@@ -91,28 +96,21 @@ const ReadySetting = ({
   const title = t("lawSuggestionsOnComputer.title");
   return (
     <View className="gap-2">
-      <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
-        <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
-          <View className="flex-1 gap-0.5">
-            <Text variant="rowTitle">{title}</Text>
-            {note === null ? null : (
-              <Text variant="caption">{noteText(note, t)}</Text>
-            )}
-          </View>
-          <Switch
-            accessibilityLabel={title}
-            checked={agreed}
-            disabled={busy || (!agreed && note !== null)}
-            onCheckedChange={(checked) => {
-              void store.change(checked ? "agree" : "decline");
-            }}
-          />
-        </View>
+      <SettingsCard>
+        <SettingSwitch
+          variant="settings"
+          last={state.running !== "running"}
+          title={title}
+          hint={note === null ? undefined : noteText(note, t)}
+          checked={agreed}
+          disabled={busy || (!agreed && note !== null)}
+          onCheckedChange={(checked) => {
+            void store.change(checked ? "agree" : "decline");
+          }}
+        />
         {state.running === "running" ? (
-          <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-t px-4 py-3">
-            <Text className="flex-1">
-              {t("lawSuggestionsOnComputer.running")}
-            </Text>
+          <SettingsLine last>
+            <SettingsLabel title={t("lawSuggestionsOnComputer.running")} />
             <Button
               disabled={busy}
               onPress={() => {
@@ -122,13 +120,11 @@ const ReadySetting = ({
             >
               {t("chat.stop")}
             </Button>
-          </View>
+          </SettingsLine>
         ) : null}
-      </View>
-      <View className="gap-2 px-1">
-        <Text variant="caption">
-          {t("lawSuggestionsOnComputer.description")}
-        </Text>
+      </SettingsCard>
+      <View className="gap-2 px-4">
+        <SettingsNote>{t("lawSuggestionsOnComputer.description")}</SettingsNote>
         <WriteFailureNotice
           failure={refusal === null ? null : writeFailure(refusal)}
           message={t("notifications.preferences.saveFailed")}

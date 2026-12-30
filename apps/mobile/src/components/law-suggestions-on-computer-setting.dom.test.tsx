@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
+import { plugin } from "bun";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
@@ -26,6 +28,21 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const unused = async () => await Promise.reject(new TypeError("unused"));
 
+// Read the same text roles as the phone, including its settings sizes.
+plugin({
+  name: "settings-native-text",
+  setup(build) {
+    build.onResolve({ filter: /^@stll\/ui\/text$/u }, () => ({
+      path: fileURLToPath(
+        new URL(
+          "../../../../packages/ui/src/components/text.native.tsx",
+          import.meta.url,
+        ),
+      ),
+    }));
+  },
+});
+
 // The device's own modules, which only a phone has; the setting, its store and
 // its changes are the app's. Tests load the web build of the shared parts,
 // whose button takes no press, so a button's work is asked of the store.
@@ -36,6 +53,7 @@ void mock.module("react-native", () => ({
   },
   Platform: { OS: "ios" },
   ScrollView: Shown,
+  Text: Shown,
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: Shown,
   useColorScheme: () => "light",
