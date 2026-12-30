@@ -419,10 +419,17 @@ export const createReaderTextQuoteLocator = (
     if (quote.needle.length === 0) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
+    const storedPiece =
+      positionPolicy === "prefer-stored"
+        ? byAnchor.get(selector.blockAnchorId)
+        : undefined;
     const needsWholeBlock =
       quote.prefix === "" &&
       quote.suffix === "" &&
-      quote.needle.length < SHORT_QUOTE_LIMIT;
+      quote.needle.length < SHORT_QUOTE_LIMIT &&
+      // A block that is still exactly the quote was not replaced or extended.
+      (storedPiece === undefined ||
+        compactOf(storedPiece).text !== quote.needle);
     const stayed =
       positionPolicy === "prefer-stored"
         ? inPlace(selector, quote, needsWholeBlock)

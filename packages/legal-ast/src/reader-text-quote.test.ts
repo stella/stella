@@ -718,6 +718,23 @@ test("a matching start cannot retain a short mark after its stored span changes"
   }
 });
 
+test("a repeated heading keeps its mark in place when only its spacing changes", () => {
+  for (const text of ["Costs\u00a0order", "C o s t s  o r d e r"]) {
+    const pieces = [
+      { ...line(text), anchorId: "p-1" },
+      { ...line(text), anchorId: "p-2" },
+    ];
+    const mark = whole("Costs order", "p-2");
+    expect(createReaderTextQuoteLocator(pieces)(mark)).toMatchObject({
+      status: "placed",
+      blockAnchorId: "p-2",
+    });
+    expect(
+      createReaderTextQuoteLocator(pieces, "require-unique")(mark),
+    ).toEqual({ status: "orphaned", reason: "quote_ambiguous" });
+  }
+});
+
 test("stored context still matches across blocks, inside words and beside other occurrences", () => {
   for (const [quote, quotePrefix, quoteSuffix, blocks] of [
     ["dismissed", "Appeal ", "", ["Appeal", "dismissed"]],
