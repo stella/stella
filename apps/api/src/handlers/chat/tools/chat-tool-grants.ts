@@ -43,19 +43,86 @@ import {
  */
 const CHAT_TOOL_GRANTS_MAX = 500;
 
-export type StoredChatToolGrant = {
+type StoredGrantScope = {
   id: SafeId<"chatToolGrant">;
   scope: ChatToolGrantScope;
   chatThreadId: SafeId<"chatThread"> | null;
+};
+
+/** A grant on one of stella's own steps, by its name. */
+type StoredStepGrant = StoredGrantScope & {
+  toolName: string;
+  mcpConnectorId: null;
+  mcpConnectorToolNamespace: null;
+  mcpConnectorName: null;
+  mcpConnectorCovers: null;
+};
+
+/** A grant on the tools of one connected service. */
+type StoredConnectorGrant = StoredGrantScope & {
+  toolName: null;
+  mcpConnectorId: SafeId<"mcpConnector">;
+  /** Sanitized connector slug its tool names carry. */
+  mcpConnectorToolNamespace: string;
+  /** The connector's name as people read it. */
+  mcpConnectorName: string;
+  /** What the grant covers of the connector while the user's connection keeps
+   *  its present setting; null without a connection. */
+  mcpConnectorCovers: Exclude<ConnectorGrantCoverage, "nothing"> | null;
+};
+
+export type StoredChatToolGrant = StoredStepGrant | StoredConnectorGrant;
+
+type StoredGrantRow = StoredGrantScope & {
   toolName: string | null;
   mcpConnectorId: SafeId<"mcpConnector"> | null;
-  /** Sanitized connector slug its tool names carry; null for a tool grant. */
-  mcpConnectorToolNamespace: string | null;
-  /** The connector's name as people read it; null for a tool grant. */
+  mcpConnectorSlug: string | null;
   mcpConnectorName: string | null;
-  /** What the grant covers of the connector while the user's connection keeps
-   *  its present setting; null for a tool grant or without a connection. */
-  mcpConnectorCovers: Exclude<ConnectorGrantCoverage, "nothing"> | null;
+  writePolicy: McpConnectionWritePolicy | null;
+};
+
+/** The row's one subject: the table's check allows a step or a connector,
+ *  never both, and a connector takes its grants along when it is deleted. */
+const storedGrantOf = ({
+  id,
+  scope,
+  chatThreadId,
+  toolName,
+  mcpConnectorId,
+  mcpConnectorSlug,
+  mcpConnectorName,
+  writePolicy,
+}: StoredGrantRow): StoredChatToolGrant => {
+  if (toolName !== null) {
+    return {
+      id,
+      scope,
+      chatThreadId,
+      toolName,
+      mcpConnectorId: null,
+      mcpConnectorToolNamespace: null,
+      mcpConnectorName: null,
+      mcpConnectorCovers: null,
+    };
+  }
+  if (
+    mcpConnectorId === null ||
+    mcpConnectorSlug === null ||
+    mcpConnectorName === null
+  ) {
+    return panic("A stored chat tool grant names neither a step nor a service");
+  }
+  return {
+    id,
+    scope,
+    chatThreadId,
+    toolName: null,
+    mcpConnectorId,
+    mcpConnectorToolNamespace: sanitizeToolNamePart(mcpConnectorSlug),
+    mcpConnectorName,
+    mcpConnectorCovers:
+      writePolicy === null ? null : storedConnectorCoverage(writePolicy),
+  };
 };
 
 /** What a stored grant covers of a service, by the connection's setting. */
@@ -124,15 +191,7 @@ export const loadChatToolGrants = async ({
         "Stored chat tool grants exceed their per-conversation bound",
       );
     }
-    return read.rows.map(({ mcpConnectorSlug, writePolicy, ...grant }) => ({
-      ...grant,
-      mcpConnectorCovers:
-        writePolicy === null ? null : storedConnectorCoverage(writePolicy),
-      mcpConnectorToolNamespace:
-        mcpConnectorSlug === null
-          ? null
-          : sanitizeToolNamePart(mcpConnectorSlug),
-    }));
+    return read.rows.map(storedGrantOf);
   });
 
 export type ChatToolGrantSubjectResolution =
@@ -174,10 +233,8 @@ const connectorGrantCoverage = ({
   toolIsReadOnly: boolean;
   writePolicy: McpConnectionWritePolicy;
 }): ConnectorGrantCoverage => {
-  if (writePolicy === MCP_CONNECTION_WRITE_POLICY.allowWrites) {
-    return "everything";
-  }
-  return toolIsReadOnly ? "reading" : "nothing";
+  const covers = storedConnectorCoverage(writePolicy);
+  return covers === "reading" && !toolIsReadOnly ? "nothing" : covers;
 };
 
 /**

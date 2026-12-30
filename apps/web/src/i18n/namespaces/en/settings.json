@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Server URL",
       "permissions": {
         "description": "If you remove a permission, AI starts asking again from your next message.",
-        "limited": "These permissions are not in use.",
+        "limited": "Permissions marked “{label}” don’t apply right now.",
         "loadFailed": "Couldn’t load permissions.",
         "more": "{count, plural, one {+ # more} other {+ # more}}",
         "open": "Search the web and open the pages it finds",
@@ -737,7 +737,8 @@
         "removeFailed": "Couldn’t remove the permission. Try again.",
         "search": "Search the web",
         "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceReading": "Only what the service marks as reading",
+        "unknown": "Unknown permission"
       },
       "privateCredentialOnly": "Private credential only",
       "restricted": "Your firm lets only chosen members connect apps. Ask an admin.",

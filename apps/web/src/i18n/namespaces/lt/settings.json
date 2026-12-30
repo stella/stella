@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Serverio URL",
       "permissions": {
         "description": "Panaikinus leidimą, DI vėl atsiklaus nuo kitos jūsų žinutės.",
-        "limited": "Šie leidimai šiuo metu negalioja.",
+        "limited": "Leidimai, pažymėti „{label}“, šiuo metu negalioja.",
         "loadFailed": "Nepavyko įkelti leidimų.",
         "more": "{count, plural, one {+ dar #} few {+ dar #} many {+ dar #} other {+ dar #}}",
         "open": "Ieškoti internete ir atverti rastus puslapius",
@@ -737,7 +737,8 @@
         "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
         "search": "Ieškoti internete",
         "serviceEverything": "Viską, taip pat siųsti ir trinti",
-        "serviceReading": "Tik tai, ką paslauga pažymi kaip skaitymą"
+        "serviceReading": "Tik tai, ką paslauga pažymi kaip skaitymą",
+        "unknown": "Nežinomas leidimas"
       },
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "restricted": "Jūsų kontoroje programas gali prijungti tik pasirinkti nariai. Kreipkitės į administratorių.",

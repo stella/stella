@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { CappedItems } from "@stll/ui/capped-items";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { GlobeIcon, PencilIcon, PlugIcon } from "@stll/ui/icons";
 import { ItemRow, RowsPanel, RowsSection } from "@stll/ui/rows";
 
@@ -18,7 +19,12 @@ import {
   type StandingToolGrant,
 } from "@/features/chat/chat-tool-grants";
 import { useStandingPermissions } from "@/features/chat/standing-permissions";
-import type { StandingPermissions } from "@/features/chat/standing-permissions.logic";
+import {
+  failedStandingReads,
+  type ProgramPermission,
+  type StandingPermissions,
+} from "@/features/chat/standing-permissions.logic";
+import { captureUnknownPermission } from "@/features/chat/unknown-permission-telemetry";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
@@ -94,13 +100,7 @@ const actionKey = (permission: StandingPermission) =>
     : "settings.connections.permissions.search";
 
 /** What a program on the user's computer may do. */
-const ProgramRow = ({
-  permission,
-  limited,
-}: {
-  permission: StandingPermission;
-  limited: boolean;
-}) => {
+const ProgramRow = ({ permission, offByOrganization }: ProgramPermission) => {
   const t = useTranslations();
   const remove = useResourceMutation({
     resource: {
@@ -117,7 +117,7 @@ const ProgramRow = ({
       title={t(actionKey(permission))}
       detail={program}
       name={program}
-      limited={limited}
+      limited={offByOrganization}
       remove={remove}
       onRemove={() => remove.mutate(permission.id)}
     />
@@ -135,16 +135,19 @@ const SERVICE_REACH_KEYS = {
 /** The step or the connected service a grant covers, and how far. */
 const useGrantWords = () => {
   const t = useTranslations();
-  return ({
-    mcpConnectorCovers: covers,
-    mcpConnectorName,
-    toolName,
-  }: StandingToolGrant) => {
-    if (toolName !== null) {
-      return { title: t(stepPermissionNameKey(toolName)), detail: undefined };
+  return (grant: StandingToolGrant) => {
+    if (grant.toolName !== null) {
+      return {
+        title: t(
+          stepPermissionNameKey(grant.toolName) ??
+            "settings.connections.permissions.unknown",
+        ),
+        detail: undefined,
+      };
     }
+    const covers = grant.mcpConnectorCovers;
     return {
-      title: mcpConnectorName ?? "",
+      title: grant.mcpConnectorName,
       detail: covers === null ? undefined : t(SERVICE_REACH_KEYS[covers]),
     };
   };
@@ -160,6 +163,13 @@ const grantIcon = ({ toolName }: StandingToolGrant) => {
 /** What stella's own AI may do: one of its steps, or a connected service. */
 const GrantRow = ({ grant }: { grant: StandingToolGrant }) => {
   const { title, detail } = useGrantWords()(grant);
+  const unknown =
+    grant.toolName !== null && stepPermissionNameKey(grant.toolName) === null;
+  useExternalSyncEffect(() => {
+    if (unknown) {
+      captureUnknownPermission();
+    }
+  }, [unknown]);
   const remove = useResourceMutation({
     resource: {
       mutation: "removeStandingToolGrant",
@@ -174,7 +184,7 @@ const GrantRow = ({ grant }: { grant: StandingToolGrant }) => {
       title={title}
       detail={detail}
       name={title}
-      limited={false}
+      limited={grant.offByOrganization}
       remove={remove}
       onRemove={() => remove.mutate(grant.id)}
     />
@@ -192,7 +202,7 @@ export const useAlwaysAllowed = ({
   const t = useTranslations();
   const grantWords = useGrantWords();
   const list = useStandingPermissions({ read });
-  if (list.type !== "known") {
+  if (list.type === "unknown") {
     return list;
   }
   const listNames = [
@@ -201,48 +211,106 @@ export const useAlwaysAllowed = ({
   ];
   return {
     ...list,
-    grants: list.grants.filter((grant) => {
-      const { title, detail } = grantWords(grant);
-      return matchesConnectionQuery(query, [
-        ...listNames,
-        title,
-        ...(detail === undefined ? [] : [detail]),
-      ]);
-    }),
-    permissions: list.permissions.filter((permission) =>
-      matchesConnectionQuery(query, [
-        ...listNames,
-        t("catalogue.toolNames.webSearch"),
-        CHAT_LOCAL_HARNESS_NAMES[permission.harness],
-        t(actionKey(permission)),
-      ]),
-    ),
+    steps: {
+      ...list.steps,
+      rows: list.steps.rows.filter((grant) => {
+        const { title, detail } = grantWords(grant);
+        return matchesConnectionQuery(query, [
+          ...listNames,
+          title,
+          ...(detail === undefined ? [] : [detail]),
+        ]);
+      }),
+    },
+    programs: {
+      ...list.programs,
+      rows: list.programs.rows.filter(({ permission }) =>
+        matchesConnectionQuery(query, [
+          ...listNames,
+          t("catalogue.toolNames.webSearch"),
+          CHAT_LOCAL_HARNESS_NAMES[permission.harness],
+          t(actionKey(permission)),
+        ]),
+      ),
+    },
   };
 };
 
 /**
  * What AI may do without asking, where each permission is taken back. Hidden
- * while nothing is allowed; a list that could not be read says so.
+ * while nothing is allowed; what could not be read says so under the rows
+ * that were.
  */
 export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
   const t = useTranslations();
-  const title = t("settings.connections.browserSiteAllowed");
   if (list.type === "unknown") {
     return null;
   }
-  if (list.type === "failed") {
-    return (
-      <RowsSection title={title}>
+  const failed = failedStandingReads(list);
+  const rows = [
+    ...list.steps.rows.map((grant) => ({
+      id: grant.id,
+      row: <GrantRow key={grant.id} grant={grant} />,
+    })),
+    ...list.programs.rows.map(({ permission, offByOrganization }) => ({
+      id: permission.id,
+      row: (
+        <ProgramRow
+          key={permission.id}
+          offByOrganization={offByOrganization}
+          permission={permission}
+        />
+      ),
+    })),
+  ];
+  if (rows.length === 0 && failed === undefined) {
+    return null;
+  }
+  const someOff = [...list.steps.rows, ...list.programs.rows].some(
+    ({ offByOrganization }) => offByOrganization,
+  );
+  return (
+    <RowsSection
+      title={t("settings.connections.browserSiteAllowed")}
+      description={
+        rows.length > 0
+          ? t("settings.connections.permissions.description")
+          : undefined
+      }
+      footnote={
+        someOff
+          ? t("settings.connections.permissions.limited", {
+              label: t("admin.toolHints.setByOrganization"),
+            })
+          : undefined
+      }
+    >
+      {rows.length > 0 && (
+        <CappedItems
+          items={rows}
+          limit={ROWS_SHOWN}
+          placement="list"
+          labels={{
+            showLess: t("common.showLess"),
+            showMore: (count) =>
+              t("settings.connections.permissions.more", { count }),
+          }}
+        >
+          {({ row }) => row}
+        </CappedItems>
+      )}
+      {failed !== undefined && (
         <RowsPanel>
           <RecoverableErrorStatus
             className="flex items-center justify-between gap-2 text-sm"
             message={t("settings.connections.permissions.loadFailed")}
             actions={
               <Button
+                loading={failed.retrying}
                 variant="outline"
                 size="sm"
                 onClick={() =>
-                  detached(list.retry(), "chat-agent-permissions.retry")
+                  detached(failed.retry(), "chat-agent-permissions.retry")
                 }
               >
                 {t("common.tryAgain")}
@@ -250,51 +318,7 @@ export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
             }
           />
         </RowsPanel>
-      </RowsSection>
-    );
-  }
-  const { programsLimited } = list;
-  const rows = [
-    ...list.grants.map((grant) => ({
-      id: grant.id,
-      row: <GrantRow key={grant.id} grant={grant} />,
-    })),
-    ...list.permissions.map((permission) => ({
-      id: permission.id,
-      row: (
-        <ProgramRow
-          key={permission.id}
-          limited={programsLimited}
-          permission={permission}
-        />
-      ),
-    })),
-  ];
-  if (rows.length === 0) {
-    return null;
-  }
-  return (
-    <RowsSection
-      title={title}
-      description={t("settings.connections.permissions.description")}
-      footnote={
-        programsLimited && list.permissions.length > 0
-          ? `${t("admin.toolHints.setByOrganization")} · ${t("settings.connections.permissions.limited")}`
-          : undefined
-      }
-    >
-      <CappedItems
-        items={rows}
-        limit={ROWS_SHOWN}
-        placement="list"
-        labels={{
-          showLess: t("common.showLess"),
-          showMore: (count) =>
-            t("settings.connections.permissions.more", { count }),
-        }}
-      >
-        {({ row }) => row}
-      </CappedItems>
+      )}
     </RowsSection>
   );
 };

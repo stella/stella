@@ -19,13 +19,30 @@ export const useStandingPermissions = ({
 }): StandingPermissions => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const owner = { activeOrganizationId, userId };
-  const programs = queryView(
-    useQuery({ ...agentPermissionsOptions(owner), enabled: read }),
-  );
-  const steps = queryView(
-    useQuery({ ...standingToolGrantsOptions(owner), enabled: read }),
-  );
+  const programsQuery = useQuery({
+    ...agentPermissionsOptions(owner),
+    enabled: read,
+  });
+  const stepsQuery = useQuery({
+    ...standingToolGrantsOptions(owner),
+    enabled: read,
+  });
+  const programs = queryView(programsQuery);
+  const steps = queryView(stepsQuery);
   useQueryViewError(programs, "PermissionList:query");
   useQueryViewError(steps, "PermissionList:query");
-  return standingPermissions({ programs, steps });
+  return standingPermissions({
+    programs: {
+      view: programs,
+      fetching: programsQuery.isFetching,
+      failedBefore: programsQuery.errorUpdateCount > 0,
+      retry: programsQuery.refetch,
+    },
+    steps: {
+      view: steps,
+      fetching: stepsQuery.isFetching,
+      failedBefore: stepsQuery.errorUpdateCount > 0,
+      retry: stepsQuery.refetch,
+    },
+  });
 };

@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Adresa URL servera",
       "permissions": {
         "description": "Keď povolenie odoberiete, AI sa od vašej ďalšej správy začne znova pýtať.",
-        "limited": "Tieto povolenia teraz neplatia.",
+        "limited": "Povolenia označené „{label}“ teraz neplatia.",
         "loadFailed": "Povolenia sa nepodarilo načítať.",
         "more": "{count, plural, one {+ # ďalšie} few {+ # ďalšie} many {+ # ďalšieho} other {+ # ďalších}}",
         "open": "Hľadať na webe a otvárať nájdené stránky",
@@ -737,7 +737,8 @@
         "removeFailed": "Povolenie sa nepodarilo odobrať. Skúste to znova.",
         "search": "Hľadať na webe",
         "serviceEverything": "Čokoľvek, aj odosielať a mazať",
-        "serviceReading": "Len to, čo služba označuje ako čítanie"
+        "serviceReading": "Len to, čo služba označuje ako čítanie",
+        "unknown": "Neznáme povolenie"
       },
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "restricted": "Vaša kancelária umožňuje pripojiť aplikácie len vybraným členom. Požiadajte správcu.",

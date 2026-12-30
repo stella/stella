@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Server-URL",
       "permissions": {
         "description": "Wenn Sie eine Berechtigung entfernen, fragt die KI ab Ihrer nächsten Nachricht wieder nach.",
-        "limited": "Diese Berechtigungen gelten derzeit nicht.",
+        "limited": "Berechtigungen mit dem Hinweis „{label}“ gelten derzeit nicht.",
         "loadFailed": "Berechtigungen konnten nicht geladen werden.",
         "more": "{count, plural, one {+ # weitere} other {+ # weitere}}",
         "open": "Im Web suchen und gefundene Seiten öffnen",
@@ -737,7 +737,8 @@
         "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
         "search": "Im Web suchen",
         "serviceEverything": "Alles, auch senden und löschen",
-        "serviceReading": "Nur das, was der Dienst als Lesen kennzeichnet"
+        "serviceReading": "Nur das, was der Dienst als Lesen kennzeichnet",
+        "unknown": "Unbekannte Berechtigung"
       },
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "restricted": "In Ihrer Kanzlei können nur ausgewählte Mitglieder Apps verbinden. Fragen Sie einen Administrator.",

@@ -916,22 +916,32 @@ const storedToolGrant = ({
   scope: StoredToolGrant["scope"];
 }): StoredToolGrant => {
   const connector = externalMcpConnectorSlugOf(toolName);
-  return {
+  const stored = {
     id: toSafeId<"chatToolGrant">(
       `00000000-0000-7000-8000-${String((storedToolGrantCount += 1)).padStart(12, "0")}`,
     ),
     scope,
     chatThreadId:
       scope === "conversation" ? toSafeId<"chatThread">(threadId) : null,
-    toolName: connector === null ? toolName : null,
-    mcpConnectorId:
-      connector !== null
-        ? toSafeId<"mcpConnector">(EXTERNAL_CONNECTOR_ID)
-        : null,
-    mcpConnectorToolNamespace: connector,
-    mcpConnectorName: connector,
-    mcpConnectorCovers: connector === null ? null : "everything",
+    offByOrganization: false,
   };
+  return connector === null
+    ? {
+        ...stored,
+        toolName,
+        mcpConnectorId: null,
+        mcpConnectorToolNamespace: null,
+        mcpConnectorName: null,
+        mcpConnectorCovers: null,
+      }
+    : {
+        ...stored,
+        toolName: null,
+        mcpConnectorId: toSafeId<"mcpConnector">(EXTERNAL_CONNECTOR_ID),
+        mcpConnectorToolNamespace: connector,
+        mcpConnectorName: connector,
+        mcpConnectorCovers: "everything",
+      };
 };
 
 type SettledScreenOptions = {

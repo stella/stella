@@ -15,8 +15,10 @@ import {
   chatThreads,
   chatToolGrants,
   MCP_CONNECTION_WRITE_POLICY,
+  mcpConnectorAuthorizationReviews,
   mcpConnectors,
   mcpUserConnections,
+  organizationSettings,
 } from "@/api/db/schema";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -253,6 +255,64 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
         .where(eq(mcpUserConnections.userId, userAId));
       expect(await coversNow()).toEqual([covers]);
     }
+
+    // What the organization turned off, or holds for approval, says so.
+    await db.insert(chatToolGrants).values([
+      { ...everyChat, userId: userAId, toolName: "calendar_free_busy" },
+      { ...everyChat, userId: userAId, toolName: "add_comment" },
+      { ...everyChat, userId: userAId, toolName: "step_taken_out" },
+    ]);
+    const offNow = async () =>
+      new Set(
+        v
+          .parse(
+            v.object({
+              grants: v.array(
+                v.object({
+                  toolName: v.nullable(v.string()),
+                  mcpConnectorName: v.nullable(v.string()),
+                  offByOrganization: v.boolean(),
+                }),
+              ),
+            }),
+            await listEveryChat(ownerA.cookieHeader),
+          )
+          .grants.flatMap((row) =>
+            row.offByOrganization ? [row.toolName ?? row.mcpConnectorName] : [],
+          ),
+      );
+    // Calendar reading needs the organization's own opt-in.
+    expect(await offNow()).toEqual(new Set(["calendar_free_busy"]));
+    const setSettings = async (
+      values: Partial<typeof organizationSettings.$inferInsert>,
+    ) =>
+      await db
+        .insert(organizationSettings)
+        .values({
+          id: createSafeId<"organizationSettings">(),
+          organizationId: orgAId,
+          ...values,
+        })
+        .onConflictDoUpdate({
+          target: organizationSettings.organizationId,
+          set: values,
+        });
+    await setSettings({ microsoft365CalendarReadEnabled: true });
+    expect(await offNow()).toEqual(new Set());
+    await setSettings({ nativeToolOverrides: { "web-search": false } });
+    await db
+      .insert(mcpConnectorAuthorizationReviews)
+      .values({ organizationId: orgAId, connectorId });
+    expect(await offNow()).toEqual(new Set(["Example Notes", "web_search"]));
+    await db
+      .update(mcpConnectorAuthorizationReviews)
+      .set({
+        status: "approved",
+        approvedIssuer: "https://auth.example.test",
+        approvedEndpointOrigins: [],
+      })
+      .where(eq(mcpConnectorAuthorizationReviews.connectorId, connectorId));
+    expect(await offNow()).toEqual(new Set(["web_search"]));
 
     // 5. Cross-tenant delete is a no-op (grant survives); owner delete removes the row.
     const crossTenantDelete = await api.fetch(

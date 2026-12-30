@@ -1,7 +1,6 @@
 import type { GrantableBuiltInChatToolName } from "@stll/api-contract/chat-tool-grants";
 import { isOwnKey } from "@stll/api-contract/own-key";
 
-import { getChatToolTitleKey } from "@/components/chat/chat-ui-tools";
 import type { TranslationKey } from "@/i18n/types";
 
 /** What a permission for one of stella's steps lets AI do, as people read it.
@@ -42,7 +41,9 @@ const STEP_PERMISSION_NAME_KEYS = {
   web_search: "settings.connections.permissions.search",
 } as const satisfies Record<GrantableBuiltInChatToolName, TranslationKey>;
 
+/** Null for a stored name that is no step a permission can cover: one renamed
+ *  or taken out since, or one this page is too old to know. */
 export const stepPermissionNameKey = (toolName: string) =>
   isOwnKey(STEP_PERMISSION_NAME_KEYS, toolName)
     ? STEP_PERMISSION_NAME_KEYS[toolName]
-    : getChatToolTitleKey(toolName);
+    : null;

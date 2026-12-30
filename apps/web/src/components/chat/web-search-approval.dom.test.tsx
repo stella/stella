@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permissions";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
@@ -28,6 +28,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { chatToolGrantsOptions } =
   await import("@/features/chat/chat-tool-grants");
 const { resourceMutation } = await import("@/lib/workspace-realtime");
+const { getAnalytics } = await import("@/lib/analytics/provider");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const {
@@ -73,6 +74,7 @@ const stepGrant = {
   mcpConnectorToolNamespace: null,
   mcpConnectorName: null,
   mcpConnectorCovers: null,
+  offByOrganization: false,
 };
 const serviceGrant = {
   ...stepGrant,
@@ -138,6 +140,12 @@ const fixture = (
 /** The list as the Connections page draws it, filtered by its search. */
 const PermissionList = ({ query = "" }: { query?: string }) => (
   <AlwaysAllowedGroup list={useAlwaysAllowed({ query, read: true })} />
+);
+const setByOrganization = messages.admin.toolHints.setByOrganization;
+/** Under the list when it holds a row the organization has turned off. */
+const offLine = messages.settings.connections.permissions.limited.replace(
+  "{label}",
+  () => setByOrganization,
 );
 const listTitle = messages.settings.connections.browserSiteAllowed;
 const nothingAllowed = () =>
@@ -480,7 +488,7 @@ test("steps and services stand without any program's permission, and search find
   const view = render(results("example notes"));
   await view.findByText("Example Notes");
   expect(view.queryByText(steps.createDocument)).toBeNull();
-  expect(view.queryByText(words.limited, { exact: false })).toBeNull();
+  expect(view.queryByText(offLine)).toBeNull();
   view.rerender(results("new documents"));
   await view.findByText(steps.createDocument);
   expect(view.queryByText("Example Notes")).toBeNull();
@@ -505,6 +513,163 @@ test("steps that could not be read are a failure, never an empty list", async ()
   unavailable = false;
   fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
   await view.findByText(steps.createDocument);
+});
+
+const refused = () => Response.json({}, { status: 503 });
+
+test("programs that could not be read leave the steps in place, and only they are read again", async () => {
+  let programs: () => Promise<Response> | Response = refused;
+  let grants: (typeof stepGrant | typeof serviceGrant)[] = [
+    stepGrant,
+    serviceGrant,
+  ];
+  const { wrap, calls, grantCalls } = fixture(
+    async () => await programs(),
+    (request) => {
+      if (request.method === "DELETE") {
+        grants = [serviceGrant];
+        return Response.json({ deleted: true });
+      }
+      return Response.json({ grants });
+    },
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.loadFailed);
+  expect(view.getByText(steps.createDocument)).toBeTruthy();
+  expect(view.getByText("Example Notes")).toBeTruthy();
+  const again = Promise.withResolvers<Response>();
+  programs = async () => await again.promise;
+  fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  // The rows and the pressed button stay while the answer is on its way.
+  expect(view.getByText(steps.createDocument)).toBeTruthy();
+  expect(
+    view
+      .getByRole("button", { name: messages.common.tryAgain })
+      .getAttribute("aria-busy"),
+  ).toBe("true");
+  expect(grantCalls).toEqual([`GET ${grantsPath}`]);
+  again.resolve(
+    Response.json({ permissions: [stored], organizationLimit: "none" }),
+  );
+  await view.findByText(/Antigravity/u);
+  expect(view.queryByText(words.loadFailed)).toBeNull();
+  expect(grantCalls).toEqual([`GET ${grantsPath}`]);
+  fireEvent.click(
+    view.getByRole("button", {
+      name: words.remove.replace("{name}", () => steps.createDocument),
+    }),
+  );
+  await waitFor(() =>
+    expect(view.container.textContent).not.toContain(steps.createDocument),
+  );
+});
+
+test("steps that could not be read leave the programs in place, each removable", async () => {
+  let removed = false;
+  const { wrap, calls, grantCalls } = fixture((request) => {
+    if (request.method === "DELETE") {
+      removed = true;
+      return Response.json({ deleted: true });
+    }
+    return Response.json({
+      permissions: removed ? [] : [stored],
+      organizationLimit: "none",
+    });
+  }, refused);
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.loadFailed);
+  fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
+  await waitFor(() => expect(grantCalls).toHaveLength(2));
+  expect(calls).toEqual([`GET ${path}`]);
+  fireEvent.click(view.getByRole("button", { name: /Remove.*Antigravity/u }));
+  await waitFor(() =>
+    expect(view.container.textContent).not.toContain("Antigravity"),
+  );
+  // Still a failure, not an empty list.
+  expect(view.getByText(listTitle)).toBeTruthy();
+  await view.findByText(words.loadFailed);
+});
+
+test("two failed reads say it once and one press reads both again", async () => {
+  let available = false;
+  const { wrap, calls, grantCalls } = fixture(
+    () => (available ? nothingAllowed() : refused()),
+    () => (available ? Response.json({ grants: [stepGrant] }) : refused()),
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.loadFailed);
+  expect(view.queryByText(words.description)).toBeNull();
+  available = true;
+  fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
+  await view.findByText(steps.createDocument);
+  expect(view.queryByText(words.loadFailed)).toBeNull();
+  expect([calls.length, grantCalls.length]).toEqual([2, 2]);
+});
+
+test("rows already read stay when reading them again fails", async () => {
+  let available = true;
+  const { wrap, client } = fixture(
+    () =>
+      available
+        ? Response.json({ permissions: [stored], organizationLimit: "none" })
+        : refused(),
+    () => (available ? Response.json({ grants: [stepGrant] }) : refused()),
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(steps.createDocument);
+  available = false;
+  await act(async () => await client.invalidateQueries());
+  await view.findByText(words.loadFailed);
+  expect(view.getByText(steps.createDocument)).toBeTruthy();
+  expect(view.getByText(/Antigravity/u)).toBeTruthy();
+  expect(
+    view.getAllByRole("button", { name: /^Remove permission/u }),
+  ).toHaveLength(2);
+});
+
+test("a permission for a step nobody knows has a readable row, is counted and can be removed", async () => {
+  const captured = spyOn(getAnalytics(), "captureError");
+  try {
+    let grants = [{ ...stepGrant, toolName: "step_taken_out" }];
+    const { wrap } = fixture(nothingAllowed, (request) => {
+      if (request.method === "DELETE") {
+        grants = [];
+        return Response.json({ deleted: true });
+      }
+      return Response.json({ grants });
+    });
+    const view = render(wrap(<PermissionList />));
+    await view.findByText(words.unknown);
+    expect(view.container.innerHTML).not.toContain("step_taken_out");
+    expect(captured).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(captured.mock.calls)).not.toContain("step_taken_out");
+    fireEvent.click(
+      view.getByRole("button", {
+        name: words.remove.replace("{name}", () => words.unknown),
+      }),
+    );
+    await waitFor(() => expect(view.container.textContent).toBe(""));
+  } finally {
+    captured.mockRestore();
+  }
+});
+
+test("only the rows the organization turned off are marked, and each can be removed", async () => {
+  const { wrap } = fixture(nothingAllowed, () =>
+    Response.json({
+      grants: [stepGrant, { ...serviceGrant, offByOrganization: true }],
+    }),
+  );
+  const view = render(wrap(<PermissionList />));
+  const service = (await view.findByText("Example Notes")).closest("li");
+  const step = view.getByText(steps.createDocument).closest("li");
+  expect(service?.textContent).toContain(setByOrganization);
+  expect(step?.textContent).not.toContain(setByOrganization);
+  expect(view.getByText(offLine)).toBeTruthy();
+  expect(
+    view.getAllByRole("button", { name: /^Remove permission/u }),
+  ).toHaveLength(2);
 });
 
 test("a link lands on the title once the list is read", async () => {
@@ -635,7 +800,7 @@ test.each(["network", "approvals"])(
     });
     const view = render(wrap(<PermissionList />));
     await view.findByText(/Antigravity/u);
-    expect(view.container.textContent).toContain(words.limited);
+    expect(view.getByText(offLine)).toBeTruthy();
     expect(
       view.getByText(messages.admin.toolHints.setByOrganization),
     ).toBeTruthy();

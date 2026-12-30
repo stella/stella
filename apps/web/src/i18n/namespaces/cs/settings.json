@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Adresa URL serveru",
       "permissions": {
         "description": "Když povolení odeberete, AI se začne znovu ptát od vaší další zprávy.",
-        "limited": "Tato povolení teď neplatí.",
+        "limited": "Povolení označená „{label}“ teď neplatí.",
         "loadFailed": "Povolení se nepodařilo načíst.",
         "more": "{count, plural, one {+ # další} few {+ # další} many {+ # dalšího} other {+ # dalších}}",
         "open": "Hledat na webu a otevírat nalezené stránky",
@@ -737,7 +737,8 @@
         "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
         "search": "Hledat na webu",
         "serviceEverything": "Cokoli, i odesílat a mazat",
-        "serviceReading": "Jen to, co služba označuje jako čtení"
+        "serviceReading": "Jen to, co služba označuje jako čtení",
+        "unknown": "Neznámé povolení"
       },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "restricted": "Vaše kancelář umožňuje připojit aplikace jen vybraným členům. Požádejte správce.",

@@ -729,7 +729,7 @@
       "mcpUrlLabel": "URL del servidor",
       "permissions": {
         "description": "Si quitas un permiso, la IA volverá a preguntarte a partir de tu próximo mensaje.",
-        "limited": "Estos permisos no están activos.",
+        "limited": "Los permisos marcados con «{label}» no están activos ahora.",
         "loadFailed": "No se pudieron cargar los permisos.",
         "more": "{count, plural, one {+ # más} many {+ # más} other {+ # más}}",
         "open": "Buscar en Internet y abrir las páginas encontradas",
@@ -737,7 +737,8 @@
         "removeFailed": "No se pudo quitar el permiso. Inténtalo de nuevo.",
         "search": "Buscar en Internet",
         "serviceEverything": "Cualquier cosa, incluso enviar y eliminar",
-        "serviceReading": "Solo lo que el servicio marca como lectura"
+        "serviceReading": "Solo lo que el servicio marca como lectura",
+        "unknown": "Permiso desconocido"
       },
       "privateCredentialOnly": "Solo credencial privada",
       "restricted": "Tu despacho solo permite conectar aplicaciones a determinados miembros. Consulta con un administrador.",
