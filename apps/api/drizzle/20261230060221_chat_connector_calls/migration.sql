@@ -7,8 +7,6 @@
 -- a row. Every lock is awaited no longer than the lock timeout.
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
-ALTER TABLE "mcp_user_connections" ADD COLUMN "account_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
-ALTER TABLE "mcp_user_connections" ADD COLUMN "account_credential_iv" bytea;--> statement-breakpoint
 CREATE TABLE "chat_placeholder_origins" (
 	"thread_id" uuid NOT NULL,
 	"label" varchar(64) NOT NULL,
@@ -19,8 +17,6 @@ CREATE TABLE "chat_placeholder_origins" (
 	"created_at" timestamptz DEFAULT now() NOT NULL,
 	CONSTRAINT "chat_placeholder_origins_pkey" PRIMARY KEY ("thread_id", "label", "number", "source_key")
 );--> statement-breakpoint
-ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_placeholder_fkey" FOREIGN KEY ("thread_id", "label", "number") REFERENCES "chat_thread_placeholders"("thread_id", "label", "number") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_connection_id_fkey" FOREIGN KEY ("connection_id") REFERENCES "mcp_user_connections"("id") ON DELETE SET NULL;--> statement-breakpoint
 CREATE INDEX "chat_placeholder_origins_connection_id_idx" ON "chat_placeholder_origins" ("connection_id");--> statement-breakpoint
 -- Not forced: a function below deletes as the table's owner.
 ALTER TABLE "chat_placeholder_origins" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -151,7 +147,6 @@ CREATE TABLE "chat_waiting_call_inputs" (
 	CONSTRAINT "chat_waiting_call_inputs_state_check" CHECK ("state" IN ('waiting', 'taken', 'withdrawn')),
 	CONSTRAINT "chat_waiting_call_inputs_waiting_check" CHECK ("state" <> 'waiting' OR "input_json" IS NOT NULL)
 );--> statement-breakpoint
-ALTER TABLE "chat_waiting_call_inputs" ADD CONSTRAINT "chat_waiting_call_inputs_thread_id_chat_threads_id_fkey" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE;--> statement-breakpoint
 CREATE UNIQUE INDEX "chat_waiting_call_inputs_call_uidx" ON "chat_waiting_call_inputs" ("turn_id", "tool_call_id") WHERE "state" <> 'withdrawn';--> statement-breakpoint
 CREATE INDEX "chat_waiting_call_inputs_thread_id_idx" ON "chat_waiting_call_inputs" ("thread_id", "turn_id", "tool_call_id");--> statement-breakpoint
 -- Not forced: a function below deletes as the table's owner.
@@ -393,17 +388,6 @@ BEGIN
 END;
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public."stella_end_chat_waiting_call_inputs"() FROM PUBLIC;--> statement-breakpoint
-CREATE TRIGGER "chat_turns_end_waiting_call_inputs"
-AFTER UPDATE OF "settled_at"
-ON public."chat_turns"
-FOR EACH ROW
-WHEN (OLD."settled_at" IS NULL AND NEW."settled_at" IS NOT NULL)
-EXECUTE FUNCTION public."stella_end_chat_waiting_call_inputs"();--> statement-breakpoint
-CREATE TRIGGER "chat_turns_delete_waiting_call_inputs"
-AFTER DELETE
-ON public."chat_turns"
-FOR EACH ROW
-EXECUTE FUNCTION public."stella_end_chat_waiting_call_inputs"();--> statement-breakpoint
 -- What a service returned goes with the connection it came through.
 -- stella-migration-safety: reviewed security-definer - deletes only the rows of OLD.id, the connection the caller itself deletes; search_path is pinned to pg_catalog, pg_temp and execute is revoked from PUBLIC
 CREATE FUNCTION public."stella_end_chat_placeholder_origins"()
@@ -427,6 +411,25 @@ BEGIN
 END;
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public."stella_end_chat_placeholder_origins"() FROM PUBLIC;--> statement-breakpoint
+-- From here on tables that chats use are locked, in the order their writers
+-- take them: the chat, its turns, its placeholders. A connection goes last: the
+-- columns keep its readers out too, so its lock is held the shortest.
+ALTER TABLE "chat_waiting_call_inputs" ADD CONSTRAINT "chat_waiting_call_inputs_thread_id_chat_threads_id_fkey" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE;--> statement-breakpoint
+CREATE TRIGGER "chat_turns_end_waiting_call_inputs"
+AFTER UPDATE OF "settled_at"
+ON public."chat_turns"
+FOR EACH ROW
+WHEN (OLD."settled_at" IS NULL AND NEW."settled_at" IS NOT NULL)
+EXECUTE FUNCTION public."stella_end_chat_waiting_call_inputs"();--> statement-breakpoint
+CREATE TRIGGER "chat_turns_delete_waiting_call_inputs"
+AFTER DELETE
+ON public."chat_turns"
+FOR EACH ROW
+EXECUTE FUNCTION public."stella_end_chat_waiting_call_inputs"();--> statement-breakpoint
+ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_placeholder_fkey" FOREIGN KEY ("thread_id", "label", "number") REFERENCES "chat_thread_placeholders"("thread_id", "label", "number") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "mcp_user_connections" ADD COLUMN "account_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_user_connections" ADD COLUMN "account_credential_iv" bytea;--> statement-breakpoint
+ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_connection_id_fkey" FOREIGN KEY ("connection_id") REFERENCES "mcp_user_connections"("id") ON DELETE SET NULL;--> statement-breakpoint
 CREATE TRIGGER "mcp_user_connections_end_placeholder_origins"
 BEFORE DELETE
 ON public."mcp_user_connections"
