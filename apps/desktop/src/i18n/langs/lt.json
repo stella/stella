@@ -1302,7 +1302,7 @@
     "activityDescription": "Jūsų prijungtos programos gali skaityti įrašytas dienas, langų pavadinimus ir bylas. Pavadinimuose gali būti klientų vardų.",
     "activityTitle": "Bendrinti Veiklos laiko juostą",
     "configCopied": "Konfigūracija nukopijuota",
-    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code, Codex arba Cursor, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
+    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code arba Codex, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
     "configTitle": "Programos konfigūracija",
     "copyConfig": "Kopijuoti konfigūraciją",
     "description": "Leidžia šiame kompiuteryje jūsų nustatytoms DI programoms skaityti čia įjungtus duomenis. Tai, ką jos perskaito, gali būti siunčiama jų DI teikėjui.",

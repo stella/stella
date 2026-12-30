@@ -1302,7 +1302,7 @@
     "activityDescription": "Teie ühendatud rakendused saavad lugeda salvestatud päevi, akende pealkirju ja toimikuid. Pealkirjades võib olla klientide nimesid.",
     "activityTitle": "Jaga Tegevuse ajajoont",
     "configCopied": "Seadistus kopeeritud",
-    "configDescription": "Lisage see Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et see saaks lugeda siin jagatud andmeid.",
+    "configDescription": "Lisage see Claude Desktopi, Claude Code'i või Codexisse, et see saaks lugeda siin jagatud andmeid.",
     "configTitle": "Rakenduse seadistus",
     "copyConfig": "Kopeeri seadistus",
     "description": "Võimaldab selles arvutis seadistatud tehisintellekti rakendustel lugeda andmeid, mille siin sisse lülitate. Loetu võidakse saata nende tehisintellekti teenusepakkujale.",

@@ -1145,7 +1145,7 @@
   "localMcp.activityDescription": "Apps you connect can read recorded days, window titles and matters. Titles can name clients.",
   "localMcp.activityTitle": "Share Activity timeline",
   "localMcp.configCopied": "Config copied",
-  "localMcp.configDescription": "Add this to Claude Desktop, Claude Code, Codex or Cursor so it can read the data you share here.",
+  "localMcp.configDescription": "Add this to Claude Desktop, Claude Code or Codex so it can read the data you share here.",
   "localMcp.configTitle": "App configuration",
   "localMcp.copyConfig": "Copy config",
   "localMcp.description": "Lets AI apps you set up on this computer read the data you turn on here. What they read may be sent to their AI provider.",

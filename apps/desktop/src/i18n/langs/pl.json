@@ -1302,7 +1302,7 @@
     "activityDescription": "Połączone aplikacje mogą odczytywać zapisane dni, tytuły okien i sprawy. W tytułach mogą pojawić się nazwy klientów.",
     "activityTitle": "Udostępnij oś czasu Aktywności",
     "configCopied": "Konfiguracja skopiowana",
-    "configDescription": "Dodaj tę konfigurację w Claude Desktop, Claude Code, Codex lub Cursor, aby aplikacja mogła odczytywać dane, które tu udostępniasz.",
+    "configDescription": "Dodaj tę konfigurację w Claude Desktop, Claude Code lub Codex, aby aplikacja mogła odczytywać dane, które tu udostępniasz.",
     "configTitle": "Konfiguracja aplikacji",
     "copyConfig": "Kopiuj konfigurację",
     "description": "Pozwala aplikacjom AI skonfigurowanym na tym komputerze odczytywać dane, które tu włączysz. Odczytane dane mogą trafić do ich dostawcy AI.",

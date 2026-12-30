@@ -1302,7 +1302,7 @@
     "activityDescription": "A csatlakoztatott alkalmazások olvashatják a rögzített napokat, az ablakcímeket és az ügyeket. A címek ügyfeleket nevezhetnek meg.",
     "activityTitle": "Tevékenység idővonal megosztása",
     "configCopied": "Konfiguráció másolva",
-    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
+    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code vagy Codex alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
     "configTitle": "Alkalmazás konfigurációja",
     "copyConfig": "Konfiguráció másolása",
     "description": "Lehetővé teszi, hogy az ezen a számítógépen beállított AI-alkalmazások olvassák az itt bekapcsolt adatokat. Amit elolvasnak, az eljuthat az AI-szolgáltatójukhoz.",

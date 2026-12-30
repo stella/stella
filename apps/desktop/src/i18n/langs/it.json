@@ -1302,7 +1302,7 @@
     "activityDescription": "Le app che colleghi possono leggere i giorni registrati, i titoli delle finestre e le pratiche. I titoli possono contenere nomi di clienti.",
     "activityTitle": "Condividi la cronologia di Activity",
     "configCopied": "Configurazione copiata",
-    "configDescription": "Aggiungi questo a Claude Desktop, Claude Code, Codex o Cursor perché possa leggere i dati che condividi qui.",
+    "configDescription": "Aggiungi questo a Claude Desktop, Claude Code o Codex perché possa leggere i dati che condividi qui.",
     "configTitle": "Configurazione dell’app",
     "copyConfig": "Copia configurazione",
     "description": "Consente alle app di AI che configuri su questo computer di leggere i dati che attivi qui. Ciò che leggono può essere inviato al loro fornitore di AI.",

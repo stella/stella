@@ -1302,7 +1302,7 @@
     "activityDescription": "Aplikácie, ktoré pripojíte, môžu čítať zaznamenané dni, názvy okien a spisy. V názvoch sa môžu objaviť mená klientov.",
     "activityTitle": "Zdieľať časovú os Aktivity",
     "configCopied": "Konfigurácia skopírovaná",
-    "configDescription": "Pridajte túto konfiguráciu do Claude Desktop, Claude Code, Codex alebo Cursor, aby aplikácia mohla čítať údaje, ktoré tu zdieľate.",
+    "configDescription": "Pridajte túto konfiguráciu do Claude Desktop, Claude Code alebo Codex, aby aplikácia mohla čítať údaje, ktoré tu zdieľate.",
     "configTitle": "Konfigurácia aplikácie",
     "copyConfig": "Kopírovať konfiguráciu",
     "description": "Umožní AI aplikáciám, ktoré nastavíte v tomto počítači, čítať údaje, ktoré tu zapnete. Čo prečítajú, môžu odoslať svojmu poskytovateľovi AI.",

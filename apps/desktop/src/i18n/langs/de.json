@@ -1302,7 +1302,7 @@
     "activityDescription": "Verbundene Apps können aufgezeichnete Tage, Fenstertitel und Akten lesen. Titel können Mandanten nennen.",
     "activityTitle": "Aktivitätsverlauf teilen",
     "configCopied": "Konfiguration kopiert",
-    "configDescription": "Fügen Sie dies in Claude Desktop, Claude Code, Codex oder Cursor hinzu, damit die App die hier freigegebenen Daten lesen kann.",
+    "configDescription": "Fügen Sie dies in Claude Desktop, Claude Code oder Codex hinzu, damit die App die hier freigegebenen Daten lesen kann.",
     "configTitle": "App-Konfiguration",
     "copyConfig": "Konfiguration kopieren",
     "description": "Ermöglicht KI-Apps, die Sie auf diesem Computer einrichten, die Daten zu lesen, die Sie hier einschalten. Was sie lesen, kann an ihren KI-Anbieter gesendet werden.",

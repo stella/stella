@@ -1302,7 +1302,7 @@
     "activityDescription": "Os aplicativos que você conectar podem ler os dias registrados, os títulos de janelas e os casos. Os títulos podem citar clientes.",
     "activityTitle": "Compartilhar linha do tempo de Atividade",
     "configCopied": "Configuração copiada",
-    "configDescription": "Adicione isto no Claude Desktop, Claude Code, Codex ou Cursor para que ele possa ler os dados que você compartilhar aqui.",
+    "configDescription": "Adicione isto no Claude Desktop, Claude Code ou Codex para que ele possa ler os dados que você compartilhar aqui.",
     "configTitle": "Configuração do aplicativo",
     "copyConfig": "Copiar configuração",
     "description": "Permite que os aplicativos de IA que você configurar neste computador leiam os dados que você ativar aqui. O que eles lerem pode ser enviado ao provedor de IA deles.",

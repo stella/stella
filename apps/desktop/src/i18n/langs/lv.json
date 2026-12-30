@@ -1302,7 +1302,7 @@
     "activityDescription": "Jūsu pievienotās lietotnes var lasīt ierakstītās dienas, logu nosaukumus un lietas. Nosaukumos var būt klientu vārdi.",
     "activityTitle": "Kopīgot Aktivitātes laika joslu",
     "configCopied": "Konfigurācija nokopēta",
-    "configDescription": "Pievienojiet to Claude Desktop, Claude Code, Codex vai Cursor, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
+    "configDescription": "Pievienojiet to Claude Desktop, Claude Code vai Codex, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
     "configTitle": "Lietotnes konfigurācija",
     "copyConfig": "Kopēt konfigurāciju",
     "description": "Ļauj AI lietotnēm, ko iestatāt šajā datorā, lasīt datus, kurus šeit ieslēdzat. Izlasītais var tikt nosūtīts to AI pakalpojumu sniedzējam.",

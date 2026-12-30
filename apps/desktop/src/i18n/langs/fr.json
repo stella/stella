@@ -1302,7 +1302,7 @@
     "activityDescription": "Les applications que vous connectez peuvent lire les journées enregistrées, les titres de fenêtres et les dossiers. Les titres peuvent nommer des clients.",
     "activityTitle": "Partager la chronologie d'Activité",
     "configCopied": "Configuration copiée",
-    "configDescription": "Ajoutez ceci dans Claude Desktop, Claude Code, Codex ou Cursor pour qu’il puisse lire les données que vous partagez ici.",
+    "configDescription": "Ajoutez ceci dans Claude Desktop, Claude Code ou Codex pour qu’il puisse lire les données que vous partagez ici.",
     "configTitle": "Configuration de l’application",
     "copyConfig": "Copier la configuration",
     "description": "Permet aux applications d’IA que vous configurez sur cet ordinateur de lire les données que vous activez ici. Ce qu’elles lisent peut être envoyé à leur fournisseur d’IA.",
