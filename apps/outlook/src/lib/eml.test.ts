@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
-import PostalMime from "postal-mime";
+import PostalMime, { type Address } from "postal-mime";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,23 +52,21 @@ const EXPECTED_MEDIA_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u;
 
 const FALLBACK_SENDER = "unknown@sender.invalid";
 
-/** What a reader sees of an address: no control characters, gaps or brackets. */
-const legible = (value: string): string => value.replace(/[\p{Cc}\s<>]+/gu, "");
-
 const ORDINARY_ADDRESS = /^[a-z0-9._-]{1,64}@[a-z0-9.-]{1,64}$/u;
 
 const expectMailbox = (
-  actual: { address?: string; name: string } | undefined,
+  actual: Address | undefined,
   { email, name }: MailAddress,
 ): void => {
   const address = actual?.address ?? "";
   const displayName = actual?.name ?? "";
-  // The source address is never lost, whatever the header can carry.
-  expect(
-    [address, displayName].some((text) =>
-      legible(text).includes(legible(email)),
-    ),
-  ).toBe(true);
+  // The source address is never lost or altered: it is the address, or it
+  // stands in the name beside the placeholder.
+  if (address === FALLBACK_SENDER && email !== FALLBACK_SENDER) {
+    expect(displayName).toContain(sanitizeExpectedHeader(email));
+  } else {
+    expect([address, `<${address}>`]).toContain(email.trim());
+  }
   expect(displayName).toContain(sanitizeExpectedHeader(name));
   if (ORDINARY_ADDRESS.test(email)) {
     expect(actual).toEqual({
@@ -76,7 +74,6 @@ const expectMailbox = (
       name: sanitizeExpectedHeader(name),
     });
   }
-  expect([legible(email), FALLBACK_SENDER]).toContain(address);
 };
 
 const expectedMediaType = (value: string): string => {
@@ -246,6 +243,11 @@ const emailArb = fc.oneof(
     "",
     "   ",
     "bad\x07@example.com",
+    "first\r\nsecond@example.com",
+    'a"b@example.com',
+    "a(b)@example.com",
+    "a@b@example.com",
+    "=?UTF-8?B?SGVsbG8=?=@example.com",
     "český@example.com",
     "no-at-sign",
     "jiří@příklad.example",
