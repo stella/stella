@@ -190,7 +190,9 @@ export const choosePreview = ({
   const newest = newestEligible(live.commit, main);
   const wait = `Preview waits for server changes after ${live.tag}.`;
   if (!newest) {
-    return { status: "settled", reason: wait };
+    // A requested commit did fit when it was planned, so the server changed
+    // since and this preview is unsent.
+    return { status: requested ? "blocked" : "settled", reason: wait };
   }
   const candidate = requested ?? newest;
   if (

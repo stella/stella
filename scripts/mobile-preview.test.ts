@@ -268,6 +268,12 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
     });
     const live = { tag: "v1.0.0", commit: base };
     const promoted = { tag: "v1.0.1", commit: main };
+    git("checkout", "-qb", "beside", base);
+    const beside = {
+      tag: "v1.0.2",
+      commit: commit({ [cli]: "export const mode = true;" }),
+    };
+    git("checkout", "-q", "main");
     const outcomes = {
       outstanding: choosePreview({ main, live, delivered: [base] }),
       "waits for server changes": choosePreview({
@@ -301,6 +307,12 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
         requested: main,
         delivered: [base],
       }),
+      "no commit fits the server": choosePreview({
+        main,
+        live: beside,
+        requested: ready,
+        delivered: [base],
+      }),
       "newer delivery": choosePreview({ main, live, delivered: [main] }),
     };
     const green = (stage: string) =>
@@ -316,6 +328,10 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
     expect(green("checkout")).toEqual(["outstanding"]);
     expect(green("upload")).toEqual(["outstanding"]);
     expect(green("plan")).toEqual(Object.keys(outcomes));
+    expect(choosePreview({ main, live: beside, delivered: [base] })).toEqual({
+      status: "settled",
+      reason: "Preview waits for server changes after v1.0.2.",
+    });
   }));
 
 test("a dispatch fails while the live server answers but is not ready", () =>
