@@ -1909,6 +1909,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "cz-ns",
+    "parserVersion": 42,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-nss",
     "parserVersion": 56,
     "type": "pending-enrolment-wave",
