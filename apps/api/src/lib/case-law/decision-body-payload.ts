@@ -4,6 +4,7 @@ import {
   decisionBodyWithFulltext,
   decisionRenderedBlocks,
   decisionSupplementDiagnostic,
+  decisionTopMatter,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
 import { printedCaseNumber } from "@stll/legal-ast/case-law-reader";
@@ -130,6 +131,89 @@ const repeatsCaseNumberLine = (line: Block, block: Block): boolean =>
 
 const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim();
 
+type TopMatter = ResolvedBody["projection"]["topMatter"];
+
+const TOP_MATTER_SECTIONS = ["legalSentence", "abstract"] as const;
+
+/** The words each section already shows, from a field or marked paragraphs. */
+const sectionWordsOf = (matter: TopMatter) => {
+  const words = {
+    legalSentence: new Set<string>(),
+    abstract: new Set<string>(),
+  };
+  for (const section of TOP_MATTER_SECTIONS) {
+    const source = matter[section];
+    if (source?.type === "text") {
+      words[section].add(comparableWords(source.text));
+      for (const block of source.blocks) {
+        words[section].add(comparableWords(block.text));
+      }
+    }
+  }
+  for (const [block, section] of matter.sectionByBlock) {
+    words[section].add(comparableWords(block.plainText));
+  }
+  return words;
+};
+
+/**
+ * A collection block beside a host that serves its section: repeated words go,
+ * a distinct comment stays where it was printed without claiming the section.
+ */
+const besideHostSections = (
+  block: Block,
+  {
+    collectionMatter,
+    hostWords,
+  }: {
+    collectionMatter: TopMatter;
+    hostWords: ReturnType<typeof sectionWordsOf>;
+  },
+): Block[] => {
+  const section = collectionMatter.sectionByBlock.get(block);
+  if (
+    section === undefined ||
+    hostWords[section].size === 0 ||
+    block.type !== "paragraph"
+  ) {
+    return [block];
+  }
+  if (hostWords[section].has(comparableWords(block.plainText))) {
+    return [];
+  }
+  const { role: _role, ...paragraph } = block;
+  return [paragraph];
+};
+
+/**
+ * A collection document that becomes the whole body. Its leading marked
+ * paragraphs serve their section; late ones never replace the host's field.
+ */
+export const collectionAstBesideHostFields = (
+  ast: DocumentAst,
+  textFields: ReadDecisionTextFields,
+): DocumentAst => {
+  const { topMatter: collectionMatter } = decisionBodyContent({
+    ast,
+    textFields,
+    fulltext: null,
+  });
+  const hostWords = sectionWordsOf(
+    decisionTopMatter({ primary: [], textFields }),
+  );
+  for (const section of TOP_MATTER_SECTIONS) {
+    if (collectionMatter[section]?.type === "blocks") {
+      hostWords[section].clear();
+    }
+  }
+  return {
+    ...ast,
+    blocks: ast.blocks.flatMap((block) =>
+      besideHostSections(block, { collectionMatter, hostWords }),
+    ),
+  };
+};
+
 /**
  * The host's document with the collection's judgment below it. The host keeps
  * every identity; a collection block that shares one gets its own, so a shared
@@ -141,24 +225,8 @@ export const preserveHostTopMatter = (
   textFields: ReadDecisionTextFields,
 ): ResolvedBody => {
   const hostBlocks = host.ast?.blocks ?? host.projection.visibleBlocks;
-  const hostMatter = host.projection.topMatter;
   const collectionMatter = fallback.projection.topMatter;
-  const hostWords = {
-    legalSentence: new Set<string>(),
-    abstract: new Set<string>(),
-  };
-  for (const section of ["legalSentence", "abstract"] as const) {
-    const source = hostMatter[section];
-    if (source?.type === "text") {
-      hostWords[section].add(comparableWords(source.text));
-      for (const block of source.blocks) {
-        hostWords[section].add(comparableWords(block.text));
-      }
-    }
-  }
-  for (const [block, section] of hostMatter.sectionByBlock) {
-    hostWords[section].add(comparableWords(block.plainText));
-  }
+  const hostWords = sectionWordsOf(host.projection.topMatter);
   // The collection's copy of a case number line the host already prints goes;
   // a line with other words or another anchor is the publisher's own text.
   // Further editions stay separate on the wire and never supply primary fields.
@@ -182,20 +250,7 @@ export const preserveHostTopMatter = (
       ) {
         return [];
       }
-      const section = collectionMatter.sectionByBlock.get(block);
-      if (
-        section === undefined ||
-        hostWords[section].size === 0 ||
-        block.type !== "paragraph"
-      ) {
-        return [block];
-      }
-      if (hostWords[section].has(comparableWords(block.plainText))) {
-        return [];
-      }
-      // A late comment stays where it was printed, without claiming the host field.
-      const { role: _role, ...paragraph } = block;
-      return [paragraph];
+      return besideHostSections(block, { collectionMatter, hostWords });
     }),
   };
   const addedBlocks = [...added.topMatter, ...added.body, ...editionBlocks];

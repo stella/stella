@@ -21,6 +21,7 @@ import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  collectionAstBesideHostFields,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
 } from "./decision-body-payload";
@@ -329,6 +330,35 @@ test("the host field keeps its marks and only distinct late commentary stays in 
     { anchorId: "other", kind: "body", text: "Commentary." },
   ]);
   expect(merged.ast?.blocks.at(-1)).not.toHaveProperty("role");
+});
+
+test("a collection that is the whole body keeps the host field over late headnotes only", () => {
+  const textFields = { ...fields, legalSentence: hostField };
+  const late = [
+    ruling,
+    { anchorId: "same", role: "headnotes", text: hostField.text },
+    { anchorId: "other", role: "headnotes", text: "Commentary." },
+  ] as const;
+  const drawn = (ast: DocumentAst) =>
+    decisionBodyTextPieces(
+      decisionBodyContent({
+        ast: collectionAstBesideHostFields(ast, textFields),
+        textFields,
+        fulltext: null,
+      }),
+    ).map(({ text }) => text);
+  expect(drawn(documentOf(late))).toEqual([
+    hostField.text,
+    judgment,
+    "Commentary.",
+  ]);
+  const leading = documentOf([
+    { anchorId: "leading", role: "headnotes", text: "Collection note." },
+    ...late,
+  ]);
+  expect(collectionAstBesideHostFields(leading, textFields)).toEqual(leading);
+  const unfiled = documentOf(late);
+  expect(collectionAstBesideHostFields(unfiled, fields)).toEqual(unfiled);
 });
 
 test("a hidden host table stays ahead of a collection headnote and plaintext judgment", async () => {

@@ -71,6 +71,7 @@ import {
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import {
+  collectionAstBesideHostFields,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
   selectedDecisionBodyPayload,
@@ -741,7 +742,7 @@ const resolveDecisionBodyBaseline = async ({
         bodySource = collection.bodySource;
         fulltext = collection.fulltext;
         const usableAst = hasReadableAst(collection.documentAst)
-          ? collection.documentAst
+          ? collectionAstBesideHostFields(collection.documentAst, textFields)
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
           ast: usableAst,

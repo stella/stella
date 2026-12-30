@@ -660,19 +660,21 @@ test("retained Polish publication parts compose through public readers and yield
   expect(store.requests.length).toBe(requestsBeforeHost);
 });
 
-const attachPlaintext = async ({
+const attachCollection = async ({
   id,
   text,
   legalSentence,
+  ast = null,
 }: {
   id: typeof decisionId;
   text: string;
   legalSentence: string | null;
+  ast?: DocumentAst | null;
 }) => {
   const encoded = encodeCollectionDocumentBody({
     text,
     sections: [],
-    ast: null,
+    ast,
   });
   if (Result.isError(encoded)) {
     panic("Expected bounded related fixture");
@@ -732,7 +734,7 @@ test("legacy collection-owned rows retain their observed time or explicit unknow
       updatedAt: new Date("2026-10-20T12:00:00.000Z"),
       fulltext: "Retained legacy publication text",
     });
-    await attachPlaintext({
+    await attachCollection({
       id,
       text: "Unclassified related publication text",
       legalSentence: "Actual related headnote",
@@ -1159,7 +1161,7 @@ test("a collection repeating only the host headnote leaves the baseline response
     },
   });
   const baseline = await readApi(id);
-  await attachPlaintext({ id, text: note, legalSentence: null });
+  await attachCollection({ id, text: note, legalSentence: null });
   const result = await readApi(id);
   expect(result.bodySource).toEqual({ textSource: "host" });
   expect(result.fulltext).toEqual(baseline.fulltext);
@@ -1168,4 +1170,70 @@ test("a collection repeating only the host headnote leaves the baseline response
   expect(result.bodyUnavailableReason).toBe(baseline.bodyUnavailableReason);
   expect(result.documentUnavailable).toEqual(baseline.documentUnavailable);
   expect(result.documentAst).toEqual(baseline.documentAst);
+});
+
+test("a host without text keeps its field over a late collection headnote", async () => {
+  const field = "The notice was timely.";
+  const ruling = "The appeal is dismissed.";
+  const comment = "The collection adds a comment.";
+  for (const { late, shown } of [
+    { late: comment, shown: [field, ruling, comment] },
+    { late: field, shown: [field, ruling] },
+  ]) {
+    const id = createSafeId<"caseLawDecision">();
+    const caseNumber = "3 Cdo 3/2026";
+    const court = "Nejvyšší soud";
+    await fixture.db.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      sourceDocumentId: `host-field-${id}`,
+      caseNumber,
+      court,
+      country: "CZE",
+      language: "cs",
+      fulltext: "",
+      metadata: { legalSentence: field },
+    });
+    await attachCollection({
+      id,
+      text: `${ruling}\n\n${late}`,
+      legalSentence: null,
+      ast: {
+        version: 1,
+        source: { system: "fixture", documentId: id, webUrl: "", printUrl: "" },
+        metadata: {
+          caseNumber,
+          court,
+          ecli: null,
+          decisionDate: null,
+          decisionType: null,
+          keywords: [],
+          statutes: [],
+        },
+        blocks: [
+          {
+            type: "paragraph",
+            role: "argumentation",
+            id: "ruling",
+            anchorId: "ruling",
+            plainText: ruling,
+            inlines: [{ type: "text", text: ruling }],
+          },
+          {
+            type: "paragraph",
+            role: "headnotes",
+            id: "late",
+            anchorId: "late",
+            plainText: late,
+            inlines: [{ type: "text", text: late }],
+          },
+        ],
+      },
+    });
+    const result = await readApi(id);
+    expect(result.bodySource.textSource).toBe("collection");
+    expect(decisionReaderTextPieces(result).map(({ text }) => text)).toEqual(
+      shown,
+    );
+  }
 });
