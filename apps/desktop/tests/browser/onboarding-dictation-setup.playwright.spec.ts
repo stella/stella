@@ -362,15 +362,47 @@ test("a model whose provider keeps the audio is used only once it is picked", as
   await expect(
     page.getByText(en.dictation.destination.retainsData, { exact: true }),
   ).toHaveCount(0);
+  const summary = en.dictation.destination.retentionSummary.replace(
+    "{provider}",
+    () => LABELLED_MODEL.provider,
+  );
+  const warning = page.getByRole("alert").filter({ hasText: summary });
+  const line = warning.getByRole("button", { name: summary });
+  await expect(line).toBeVisible();
+  await expectFits(page);
+
+  const appearance = await warning.evaluate((root) => {
+    const style = getComputedStyle(root);
+    const dot = root.querySelector('[aria-hidden="true"]');
+    const range = document.createRange();
+    range.selectNodeContents(root.querySelector("button") ?? root);
+    return {
+      background: style.backgroundColor,
+      border: style.borderWidth,
+      dot: dot?.matches(".bg-warning.rounded-full"),
+      lines: range.getClientRects().length,
+      tag: root.querySelector('[data-slot="badge"]') !== null,
+      text: root.textContent,
+    };
+  });
+  expect(appearance).toEqual({
+    background: "rgba(0, 0, 0, 0)",
+    border: "0px",
+    dot: true,
+    lines: 1,
+    tag: false,
+    text: summary,
+  });
+  await line.click();
   await expect(
     page.getByText(
-      en.dictation.destination.retentionSummary.replace(
+      en.dictation.destination.retainsDataWarning.replace(
         "{provider}",
         () => LABELLED_MODEL.provider,
       ),
+      { exact: true },
     ),
   ).toBeVisible();
-  await expectFits(page);
 });
 
 test("without stella AI for the account the transcription screen offers this computer alone", async ({

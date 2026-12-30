@@ -459,6 +459,38 @@ describe("DayCalendar", () => {
     await cleanup();
   });
 
+  test("saved time entries use their matter colour or neutral grey without a matter", async () => {
+    const entry = { ...entriesColumn.blocks[0], state: "final" } as const;
+    const { cleanup, container } = await renderCalendar({
+      columns: [
+        {
+          ...entriesColumn,
+          blocks: [
+            entry,
+            {
+              ...entry,
+              id: "administration",
+              accessibleLabel: "Administration",
+              title: "Administration",
+              startMs: at(13),
+              endMs: at(14),
+              tone: { type: "neutral" },
+            },
+          ],
+        },
+      ],
+    });
+    const tone = (id: string) =>
+      container
+        .querySelector<HTMLElement>(`[data-block-id="${id}"]`)
+        ?.style.getPropertyValue("--day-calendar-tone");
+    expect([tone(entry.id), tone("administration")]).toEqual([
+      "var(--option-violet)",
+      "var(--foreground)",
+    ]);
+    await cleanup();
+  });
+
   test("a matter block uses its tile colour and switching stays neutral", async () => {
     const block = (
       id: string,
