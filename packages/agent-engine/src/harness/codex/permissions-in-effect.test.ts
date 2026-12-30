@@ -179,14 +179,12 @@ describe("what Codex reports", () => {
     }
   });
 
-  test("a session that may write to another folder is refused, on Windows not yet", () => {
+  test("a session that may write to another folder is refused", () => {
     for (const elsewhere of [
       writing({ writableRoots: [CACHE, OTHER] }),
       writing({}, OTHER),
     ]) {
-      expect(keepsPermissions(reported(elsewhere), ASK)).toBe(
-        process.platform === "win32",
-      );
+      expect(keepsPermissions(reported(elsewhere), ASK)).toBe(false);
     }
   });
 

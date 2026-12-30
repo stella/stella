@@ -120,13 +120,6 @@ export const keepsFolders = (
   );
 };
 
-/**
- * On Windows a wider list does not refuse a run until
- * `permissions-in-effect.real.test.ts`, which reads how Codex spells folders,
- * has passed there.
- */
-const REFUSES_OTHER_FOLDERS = process.platform !== "win32";
-
 /** Anything missing, or that stella does not know, does not count as kept. */
 export const keepsPermissions = (
   reported: CodexReportedPermissions,
@@ -146,9 +139,7 @@ export const keepsPermissions = (
       (sandboxType) => sandboxType === type,
     ) &&
     (asked.networkAccess || !networkAccess) &&
-    (type === "readOnly" ||
-      !REFUSES_OTHER_FOLDERS ||
-      keepsFolders(reported, asked)) &&
+    (type === "readOnly" || keepsFolders(reported, asked)) &&
     keepsProfile(reported.activePermissionProfile, asked.permissions)
   );
 };
