@@ -430,7 +430,6 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
-  recorded: Duration,
 ) {
   if !listening {
     return;
@@ -438,7 +437,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   if let Some(rest) = segmenter.cut_for_resume() {
     live.send_rest(rest);
   }
-  live.resume(recorded);
+  live.resume();
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
@@ -448,7 +447,6 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
-  recorded: Duration,
 ) -> bool {
   // Drain any outstanding answer even when paused. The next stream must
   // not act on a stop phrase heard before the microphone closed.
@@ -465,7 +463,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
       if let Some(stretch) = segmenter.cut_at_pause() {
         live.send(stretch);
       }
-      live.pause(recorded);
+      live.pause();
       false
     }
     StopStep::Finish => true,
@@ -927,21 +925,15 @@ impl Capture {
     }
   }
 
-  fn recorded_duration(&self) -> Duration {
-    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
-  }
-
   /// Drains any pre-pause samples on the closed microphone's tape, flushes
   /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    let recorded = self.recorded_duration();
     resume_stop_phrases(
       &mut self.segmenter,
       &mut self.live,
       !self.stop_phrases.is_empty(),
-      recorded,
     );
   }
 
@@ -949,13 +941,11 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
-    let recorded = self.recorded_duration();
     check_stop_phrase(
       &mut self.segmenter,
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
-      recorded,
     )
   }
 
@@ -4245,29 +4235,17 @@ mod tests {
       false
     }
 
-    fn recorded_duration(&self) -> Duration {
-      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
-    }
-
     fn tick(&mut self) -> bool {
-      let recorded = self.recorded_duration();
       check_stop_phrase(
         &mut self.segmenter,
         &mut self.live,
         self.keying,
         self.listening,
-        recorded,
       )
     }
 
     fn resume_cut(&mut self) {
-      let recorded = self.recorded_duration();
-      resume_stop_phrases(
-        &mut self.segmenter,
-        &mut self.live,
-        self.listening,
-        recorded,
-      );
+      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
     }
 
     fn pause_and_resume(&mut self) {
