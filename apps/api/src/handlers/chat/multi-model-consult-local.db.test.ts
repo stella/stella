@@ -49,6 +49,7 @@ import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import { runConsultChatAttempt } from "@/api/handlers/chat/stream-chat";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { ChatSafePromptLayers } from "@/api/lib/chat/chat-prompt-layers";
 import {
   guardModelSystemPrompt,
   guardModelToolSchemas,
@@ -835,8 +836,10 @@ describe("local multi-model consult DB integration", () => {
       sessionRow?.sessionId ?? panic("expected connected desktop sessionId");
 
     const db = asTestRaw<DesktopRunnerDb>(testDb);
-    const safeDb: SafeDb = async (fn) =>
-      Result.ok(await fn(asTestRaw<Parameters<typeof fn>[0]>(testDb)));
+    const safeDb = asTestRaw<SafeDb>(
+      async (fn: (tx: TestDatabase) => Promise<unknown>) =>
+        Result.ok(await fn(testDb)),
+    );
     const allAccessibleMatters: readonly SafeId<"workspace">[] = [
       matterA,
       matterB,
@@ -931,14 +934,20 @@ describe("local multi-model consult DB integration", () => {
           system: "Consult system prompt",
           workspaceIds: [],
         }),
-        systemLayers: { stable: "Consult system prompt", dynamic: "" },
+        systemLayers: asTestRaw<ChatSafePromptLayers>({
+          organization: "",
+          static: "Consult system prompt",
+        }),
         tenantWorkspaceIds: allAccessibleMatters,
         tools: guardModelToolSchemas({ tools: [], workspaceIds: [] }),
       },
-      thirdPartyBoundary: { type: "none" as const },
+      thirdPartyBoundary: { type: "raw" as const },
       threadId,
-      toolCallIds: new ToolCallIdLedger(),
-      turnBudget: createChatTurnBudget(CHAT_TURN_BUDGET),
+      toolCallIds: new ToolCallIdLedger([]),
+      turnBudget: createChatTurnBudget({
+        budget: CHAT_TURN_BUDGET,
+        owningMessage: undefined,
+      }),
       userId: ids.userA1,
       workspaceId,
     });
