@@ -119,6 +119,7 @@ jobs:
         run: |
           echo '{"bundle":{"createUpdaterArtifacts":false,"windows":{"signCommand":null}},"plugins":{"updater":{"endpoints":["https://127.0.0.1:9/latest.json"]}}}' \
             > "$RUNNER_TEMP/no-updates.json"
+          rm -rf "src-tauri/target/$TARGET/release/bundle"
           bun --bun tauri build --target "$TARGET" --bundles nsis \
             --features proof-windows-dictation \
             --config "$RUNNER_TEMP/no-updates.json"

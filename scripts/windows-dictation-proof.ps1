@@ -285,8 +285,7 @@ public sealed class FocusWatcher {
 $script:stepResults = [System.Collections.Generic.List[object]]::new()
 $script:shotIndex = 0
 $script:focusLogPath = Join-Path $OutDir 'focus.log'
-# The app writes only below plain directories, which the runner's temporary
-# folder need not be; the user's own data folder is.
+# In the user's own data folder, beside the app's other files.
 $script:proofLogDir = Join-Path $env:LOCALAPPDATA 'dictation-proof'
 New-Item -ItemType Directory -Path $script:proofLogDir -Force | Out-Null
 $script:proofLogPath = Join-Path $script:proofLogDir 'dictation-proof.log'
@@ -602,7 +601,9 @@ function Point-InRect([int]$X, [int]$Y, [int]$L, [int]$T, [int]$R, [int]$B) {
 try {
   # Step 1: Install the built NSIS package and launch the app
   $nsisDir = Join-Path $PSScriptRoot '..\apps\desktop\src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis'
-  $installer = Get-ChildItem -Path $nsisDir -Filter '*-setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  # By its exact name: a restored build cache can hold another build's installer.
+  $config = Get-Content (Join-Path $PSScriptRoot '..\apps\desktop\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
+  $installer = Get-Item -Path (Join-Path $nsisDir "$($config.productName)_$($config.version)_x64-setup.exe") -ErrorAction SilentlyContinue
   if ($null -eq $installer) {
     Record-Step 'install' 'FAIL' "No NSIS installer found in $nsisDir"
     throw 'missing installer'
