@@ -380,12 +380,15 @@ type PublicationDecisionOptions = {
   condition: string;
   selected: readonly string[];
   results: Record<string, string>;
+  /** The result of the job that publishes the standalone executables. */
+  executables?: string;
   cancelled?: boolean;
 };
 const publicationDecision = ({
   condition,
   selected,
   results,
+  executables = "success",
   cancelled = false,
 }: PublicationDecisionOptions) =>
   evaluate(condition, {
@@ -396,6 +399,7 @@ const publicationDecision = ({
       "github.event_name": "workflow_dispatch",
       "github.ref": "refs/heads/main",
       "inputs.publish": true,
+      "needs.cli-native-upload.result": executables,
       ...Object.fromEntries(
         Object.entries(results).map(([directory, result]) => [
           `needs.${npmReleaseJobId(directory)}.result`,
@@ -442,6 +446,22 @@ describe("package selection and dependency failures", () => {
           }),
         ).toBe(candidate === directory);
       }
+    }
+  });
+
+  test("the CLI is published only after its standalone executables", () => {
+    const jobs = generatedJobs(fixtureGraph());
+    const decide = (directory: string, executables: string) =>
+      publicationDecision({
+        condition: jobs[npmReleaseJobId(directory)]?.if ?? "false",
+        selected: ["cli", "independent"],
+        results: {},
+        executables,
+      });
+    expect(decide("cli", "success")).toBe(true);
+    for (const executables of ["failure", "skipped", "cancelled"]) {
+      expect(decide("cli", executables)).toBe(false);
+      expect(decide("independent", executables)).toBe(true);
     }
   });
 

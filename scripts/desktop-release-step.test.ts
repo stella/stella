@@ -836,7 +836,11 @@ test("native release provenance covers final binaries and checksums before publi
   if (!record(upload) || !Array.isArray(upload["steps"])) {
     throw new TypeError("Expected native release upload job");
   }
-  expect(upload["needs"]).toEqual(["pack", "release-cli", "cli-native-smoke"]);
+  expect(upload["needs"]).toEqual(["pack", "cli-native-smoke"]);
+  expect(readNativeReleaseJobs()["release-cli"]).toMatchObject({
+    needs: expect.arrayContaining(["cli-native-upload"]),
+    if: expect.stringContaining("needs.cli-native-upload.result == 'success'"),
+  });
   expect(upload["permissions"]).toEqual({
     actions: "read",
     contents: "write",
@@ -861,7 +865,7 @@ test("native release provenance covers final binaries and checksums before publi
       record(step) &&
       typeof step["run"] === "string" &&
       step["run"].includes(
-        'bash scripts/upload-release-assets.sh "$GITHUB_REPOSITORY" "$CLI_RELEASE_REF" native-cli/*',
+        'bash scripts/publish-cli-release.sh publish "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA" native-cli',
       ),
   );
   expect(hashIndex).toBeGreaterThanOrEqual(0);
