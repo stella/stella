@@ -147,6 +147,7 @@ final class KeyboardDictationSession {
 
   func endPractice() {
     queue.sync {
+      store?.clearInsertion()
       guard practiceUntil != 0 else { return }
       practiceUntil = 0
       if practiceOnly || (audioState.phase == .ready && warmUntil <= KeyboardDictationBridge.now()) {
@@ -271,6 +272,7 @@ final class KeyboardDictationSession {
   }
 
   func endSession() {
+    store?.clearInsertion()
     guard active else {
       return
     }

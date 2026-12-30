@@ -101,8 +101,9 @@ class StellaInputMethodService :
   private var lastText: String? = null
   private var lastTextAtMs: Long = 0L
 
-  /** Whether a piece of `lastText` is missing, which its paste says too. */
   private var lastTextJobId: String? = null
+
+  /** Whether a piece of `lastText` is missing, which its paste says too. */
   private var lastTextPartial = false
   private var lastInsertedText: String? = null
   private var lastInsertedSessionId: Long? = null

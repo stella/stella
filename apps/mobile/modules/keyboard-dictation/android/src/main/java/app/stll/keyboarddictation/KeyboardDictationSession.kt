@@ -306,7 +306,13 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
+  fun endPractice() {
+    insertion = null
+  }
+
+  @Synchronized
   fun end() {
+    insertion = null
     if (phase == "recording") {
       cancelCaptureLocked()
     }

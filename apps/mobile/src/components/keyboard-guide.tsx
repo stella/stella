@@ -25,6 +25,7 @@ import { PickerCard, PickerRow } from "@/components/picker-row";
 import { CheckIcon, DictateIcon, KeyboardIcon, LockIcon } from "@/icons.gen";
 import {
   keyboardInstallation,
+  keyboardPracticeAvailable,
   onKeyboardDictation,
   openKeyboardInputMethodSettings,
   showKeyboardInputMethodPicker,
@@ -68,7 +69,12 @@ export const KeyboardGuide = ({
   const { motion, known } = useGuideMotion();
   const microphone = permission === null ? null : permission === "allowed";
   const missing = missingStep({ ...installation, microphone, android, seen });
-  const showGuide = missing === null || (!seen && installation.added !== true);
+  const practice = keyboardPracticeAvailable();
+  const afterSetup = practice ? "practice" : "settings";
+  const showGuide =
+    missing === null ||
+    (!practice && missing === "practice") ||
+    (!seen && installation.added !== true);
   const finish = () => go("settings");
   useMountEffect(() => {
     let active = true;
@@ -109,9 +115,9 @@ export const KeyboardGuide = ({
     if (page !== "setup" || !done) {
       return undefined;
     }
-    const timer = setTimeout(() => go("practice"), 650);
+    const timer = setTimeout(() => go(afterSetup), 650);
     return () => clearTimeout(timer);
-  }, [done, page]);
+  }, [done, afterSetup, page]);
   const request = () => {
     if (permission === "denied") {
       void Linking.openSettings();
@@ -138,7 +144,7 @@ export const KeyboardGuide = ({
         }
         break;
       case "practice":
-        go("practice");
+        go(afterSetup);
         break;
     }
   };
@@ -168,7 +174,7 @@ export const KeyboardGuide = ({
                 if (showGuide) {
                   go("demo");
                 } else if (missing === "practice") {
-                  go("practice");
+                  go(afterSetup);
                 } else {
                   go("setup");
                   if (missing !== "keyboard") {
@@ -298,6 +304,7 @@ export const KeyboardGuide = ({
                 <Text variant="caption">{t("guideDetail")}</Text>
                 {android ? null : (
                   <>
+                    <Text variant="caption">{t("guideStandby")}</Text>
                     <Text variant="caption">{t("guideTyping")}</Text>
                     <Text variant="caption">{t("fullAccessBody")}</Text>
                     <Text variant="caption">{t("fullAccessMicOff")}</Text>
@@ -305,7 +312,7 @@ export const KeyboardGuide = ({
                 )}
               </Fold>
             </Arrive>
-            <Button onPress={() => go("practice")}>{t("guideNext")}</Button>
+            <Button onPress={() => go(afterSetup)}>{t("guideNext")}</Button>
           </View>
         </>
       ) : null}

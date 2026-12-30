@@ -235,8 +235,13 @@ export const KeyboardPractice = ({
         </Arrive>
         {complete ? <Button onPress={finish}>{edit("done")}</Button> : null}
         {state === "guide" ? (
-          <View className="flex-1 justify-center">
+          <View className="flex-1 justify-center gap-3">
             <KeyboardCoach motion={motion} visible={visible} />
+            {Platform.OS === "ios" && focused ? (
+              <Text variant="caption" className="text-center">
+                {t("guideStandby")}
+              </Text>
+            ) : null}
           </View>
         ) : null}
         {state === "access" || state === "denied" ? (

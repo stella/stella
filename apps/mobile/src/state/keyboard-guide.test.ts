@@ -83,6 +83,17 @@ describe("keyboard trial", () => {
       expect(events).not.toContain("complete");
     });
   }
+  test("a receipt cannot complete a new trial after the session ends", () => {
+    const { trial, events } = practice();
+    trial.result(result);
+    trial.inserted(receipt);
+    trial.leave();
+    trial.open("");
+    trial.recording(jobId);
+    trial.result(result);
+    trial.change(words);
+    expect(events).not.toContain("complete");
+  });
   test("typing, a stale insertion and a different job do not count", () => {
     const { trial, events } = practice();
     trial.change(words);

@@ -141,6 +141,8 @@ class KeyboardDictationModule : Module() {
         )
       }
 
+      Function("endPractice") { KeyboardDictationSession.endPractice() }
+
       Function("end") {
         KeyboardDictationSession.end()
       }

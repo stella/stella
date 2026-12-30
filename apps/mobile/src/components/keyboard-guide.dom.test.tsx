@@ -40,6 +40,7 @@ const status = new Set<() => void>();
 let added: boolean | undefined = false;
 let recording = false;
 let ready = false;
+let olderBuild = false;
 let permissionFails = false;
 const openSettings = mock(async () => undefined);
 void mock.module("expo-linking", () => ({ openSettings }));
@@ -51,6 +52,7 @@ let focus: () => void = idle;
 const jobId = "9a00900e-26ea-40a8-88e6-d54075884e02";
 const answer = "The meeting starts at ten.";
 const close = mock(() => {
+  confirmed = false;
   ready = false;
 });
 class Still {
@@ -116,11 +118,17 @@ void mock.module("expo", () => ({
             }
             return { remove: () => status.delete(cb) };
           },
-          startPractice: () => {
-            ready = true;
-            return true;
+          get startPractice() {
+            if (olderBuild) {
+              return undefined;
+            }
+            return () => {
+              ready = true;
+              return true;
+            };
           },
           endPractice: close,
+          end: close,
           cancelCapture: idle,
           status: () => ({
             active: recording,
@@ -136,6 +144,8 @@ void mock.module("expo", () => ({
       : null,
 }));
 const { KeyboardGuide } = await import("./keyboard-guide");
+const { endKeyboardSession, readKeyboardStatus } =
+  await import("@/native/keyboard-dictation");
 const container = document.createElement("div");
 let cleanup = idle;
 const mount = async (seen = false) => {
@@ -170,6 +180,7 @@ const ring = async () =>
 afterEach(async () => {
   await act(async () => cleanup());
   close.mockClear();
+  olderBuild = false;
   permissionFails = false;
   openSettings.mockClear();
   added = false;
@@ -185,6 +196,22 @@ test("an existing keyboard goes to settings even without the new status", async 
   expect(container.textContent).not.toContain("Ready");
   expect(container.textContent).toContain("QWERTZ");
   expect(container.textContent).not.toContain("Set up");
+});
+test("a build without practice returns to settings instead of retrying", async () => {
+  olderBuild = true;
+  await mount();
+  await press("Set up");
+  await press("Next");
+  expect(container.textContent).toContain("QWERTZ");
+  expect(container.textContent).not.toContain("Try again");
+  expect(ready).toBe(false);
+});
+test("sign-out closes the native session even with only an insertion receipt left", () => {
+  confirmed = true;
+  expect(readKeyboardStatus()?.inserted?.jobId).toBe(jobId);
+  endKeyboardSession();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(readKeyboardStatus()?.inserted).toBeUndefined();
 });
 test("a removed keyboard shows the settings path before opening the phone settings", async () => {
   await mount(true);
@@ -222,11 +249,18 @@ test("Not now, Next and Skip work without a keyboard tick", async () => {
   await press("Not now");
   await press("Show guide");
   await press("Set up");
+  await press("What can the keyboard see?");
+  expect(container.textContent).toContain(
+    "Keeping the microphone ready does not send audio.",
+  );
   await press("Don’t see Keyboards?");
   expect(container.textContent).toContain("Add New Keyboard");
   await press("Next");
   await act(async () => focus());
   expect(ready).toBe(true);
+  expect(container.textContent).toContain(
+    "Keeping the microphone ready does not send audio.",
+  );
   expect(container.textContent).toContain("Choose stella");
   await press("Skip");
   expect(ready).toBe(false);

@@ -145,6 +145,14 @@ export const keyboardInstallation = () => {
   return parseGuideStatus({ added: added ?? undefined });
 };
 
+// An update can reach a build whose keyboard cannot acknowledge practice.
+export const keyboardPracticeAvailable = () => {
+  const native = keyboardDictation();
+  return Platform.OS === "android"
+    ? native?.inputMethodState !== undefined
+    : native?.startPractice !== undefined && native.endPractice !== undefined;
+};
+
 export const openTrialMicrophone = (seconds: number) =>
   Platform.OS === "android" ||
   keyboardDictation()?.startPractice?.(chunkRules, seconds) === true;

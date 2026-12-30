@@ -278,6 +278,11 @@ struct KeyboardDictationStore {
     read([KeyboardResult].self, KeyboardDictationBridge.resultsKey) ?? []
   }
 
+  /// Practice receipts are independent from the keyboard's list of consumed results.
+  func clearInsertion() {
+    remove(KeyboardDictationBridge.insertionKey)
+  }
+
   var inserted: [String] {
     read([String].self, KeyboardDictationBridge.insertedKey) ?? []
   }
