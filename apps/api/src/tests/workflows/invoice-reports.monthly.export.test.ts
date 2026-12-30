@@ -5,6 +5,7 @@ import * as v from "valibot";
 import {
   INVOICE_REPORT_FORMATS,
   INVOICE_REPORT_SCHEMA,
+  INVOICE_XML_REVIEW_ACCEPT,
   type InvoiceReportFormat,
 } from "@stll/api-contract/invoice-report";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -186,7 +187,7 @@ testWriteWorkflow(
           route: "/v1/invoice-reports/monthly/export",
           request: new Request(
             "https://example.test/v1/invoice-reports/monthly/export",
-            { method: "POST" },
+            { method: "POST", headers: { Accept: INVOICE_XML_REVIEW_ACCEPT } },
           ),
           body: { month, basis: "issue", format, revision },
         });
@@ -334,6 +335,12 @@ testWriteWorkflow(
         .set({ paymentInstruction: "cash" })
         .where(eq(invoices.id, target));
       const instructed = await preview("issue");
+      const previous = request(instructed.revision, "pohoda");
+      previous.request.headers.set("Accept", "application/json");
+      const numbers = await exportMonthly.handler(previous);
+      ok("code" in numbers && numbers.code === 409);
+      deepStrictEqual(numbers.response.blockedInvoiceNumbers, ["RE-2026-01"]);
+      ok(!("blockedInvoiceDocuments" in numbers.response));
       const xmlFormats = INVOICE_REPORT_FORMATS.filter(
         (format) => format !== "none",
       );
@@ -344,6 +351,15 @@ testWriteWorkflow(
         ok("code" in blocked && blocked.code === 409);
         ok(blocked.response.code === "invoice_report_import_unsupported");
         deepStrictEqual(blocked.response.blockedInvoiceNumbers, ["RE-2026-01"]);
+        deepStrictEqual(blocked.response.blockedInvoiceDocuments, [
+          {
+            invoiceId: target,
+            workspaceId,
+            documentType: "invoice",
+            number: "RE-2026-01",
+            sellerName: instructed.groups.at(0)?.sellerName,
+          },
+        ]);
       }
       // The request still has its original role, but the live membership changed.
       await testDb
@@ -355,6 +371,7 @@ testWriteWorkflow(
           request(instructed.revision, format),
         );
         ok("code" in deniedXml && deniedXml.code === 404);
+        ok(!JSON.stringify(deniedXml).includes("blockedInvoiceDocuments"));
         ok(!JSON.stringify(deniedXml).includes("RE-2026-01"));
       }
       ok(store.objects.size === 1);

@@ -117,6 +117,8 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             async (tx) =>
               await invoiceXmlRefusal(tx, {
                 conflicts,
+                sellers: loaded.sellers,
+                request,
                 organizationId,
                 userId: user.id,
                 memberRole,

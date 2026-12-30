@@ -1,5 +1,6 @@
 import {
   INVOICE_XML_FORMAT,
+  INVOICE_XML_REVIEW_ACCEPT,
   type InvoiceDownloadFormat,
 } from "@stll/api-contract/invoice-report";
 
@@ -56,6 +57,9 @@ true satisfies Exclude<
 > extends never
   ? true
   : never;
+
+export const invoiceExportAccept = (format: keyof typeof INVOICE_XML_FORMAT) =>
+  INVOICE_XML_FORMAT[format] ? INVOICE_XML_REVIEW_ACCEPT : "application/json";
 
 export const XML_LABELS = FORMAT_GROUPS.flatMap(({ formats }) =>
   formats

@@ -312,13 +312,19 @@ export const parseApiErrorValue = (input: unknown): ApiErrorValue => {
   return result;
 };
 
-const ERROR_TEXT_KEYS = new Set(["code", "message"]);
+// Refusal details belong to the authorized billing dialog, never diagnostics.
+const NON_DETAIL_KEYS = new Set([
+  "code",
+  "message",
+  "blockedInvoiceNumbers",
+  "blockedInvoiceDocuments",
+]);
 
 const pickErrorDetails = (
   value: ApiErrorObjectValue,
 ): Record<string, unknown> | undefined => {
   const entries = Object.entries(value).filter(
-    ([key]) => !ERROR_TEXT_KEYS.has(key),
+    ([key]) => !NON_DETAIL_KEYS.has(key),
   );
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 };
