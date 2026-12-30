@@ -1099,6 +1099,8 @@
     "endedDescription": "Après la connexion, vous reviendrez à cette page.",
     "expired": "Votre session a expiré",
     "expiredDescription": "Vous avez été déconnecté. Votre texte reste ici.",
+    "leaveAction": "Quitter quand même",
+    "leaveTitle": "Quitter quand même ?",
     "noOrganization": {
       "description": "Votre texte est toujours là. Si vous en avez besoin, copiez-le avant de continuer.",
       "title": "Vous ne pouvez plus enregistrer sur cette page"

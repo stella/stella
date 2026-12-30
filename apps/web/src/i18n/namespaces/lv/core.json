@@ -1099,6 +1099,8 @@
     "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Jūs izrakstījāties. Teksts paliek šeit.",
+    "leaveAction": "Tomēr iziet",
+    "leaveTitle": "Tomēr iziet?",
     "noOrganization": {
       "description": "Jūsu teksts joprojām ir šeit. Ja tas jums ir vajadzīgs, nokopējiet to, pirms turpināt.",
       "title": "Šajā lapā jūs vairs nevarat neko saglabāt"

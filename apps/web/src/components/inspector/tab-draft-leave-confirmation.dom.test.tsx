@@ -102,7 +102,7 @@ test.each([390, 1280])(
     const original = window.innerWidth;
     try {
       browser.setViewport({ width });
-      const view = await mount();
+      const view = await mount(PageWithInspector);
       act(() => keepMarkdownDraft("first", "Typed"));
       act(() => store().closeTab("first"));
       const back = await view.findByRole("button", { name: STAY });
@@ -113,6 +113,30 @@ test.each([390, 1280])(
       );
       expect(markdownDraft("first")).toBe("Typed");
       expect(openTabs()).toContain("first");
+
+      const file = Promise.withResolvers<boolean>();
+      const upload = duringPageWork("upload", async () => await file.promise, {
+        isDone: (stored) => stored,
+      });
+      const outcome = settleBeforeSessionChange(
+        async () => await Promise.resolve("changed"),
+      );
+      await view.findByText(englishMessages.common.uploading);
+      await act(async () => {
+        file.resolve(false);
+        await upload;
+      });
+      await view.findByText(englishMessages.session.unfinishedWork);
+      expect(
+        view.getByRole("alertdialog", {
+          name: englishMessages.session.leaveTitle,
+        }),
+      ).toBeDefined();
+      const stay = view.getByRole("button", { name: STAY });
+      await waitFor(() => expect(document.activeElement === stay).toBe(true));
+      fireEvent.keyDown(stay, { key: "Escape", code: "Escape" });
+      expect(await outcome).toEqual({ type: "stayed" });
+      expect(markdownDraft("first")).toBe("Typed");
     } finally {
       act(() => browser.setViewport({ width: original }));
     }

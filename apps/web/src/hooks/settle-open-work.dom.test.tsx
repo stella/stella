@@ -48,7 +48,8 @@ const { createUnconfirmedEdits } =
   await import("@/components/docx/unconfirmed-edits");
 
 const messages = await loadLocaleMessages("en");
-const { confirm: LEAVE, goBackToEditing: STAY } = messages.common;
+const LEAVE = messages.session.leaveAction;
+const { goBackToEditing: STAY } = messages.common;
 
 const histories: ReturnType<typeof createBrowserHistory>[] = [];
 afterEach(async () => {

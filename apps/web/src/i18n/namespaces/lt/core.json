@@ -1099,6 +1099,8 @@
     "endedDescription": "Prisijungę grįšite į šį puslapį.",
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Jūs atjungti. Jūsų tekstas lieka čia.",
+    "leaveAction": "Vis tiek išeiti",
+    "leaveTitle": "Vis tiek išeiti?",
     "noOrganization": {
       "description": "Jūsų tekstas vis dar čia. Jei jo reikia, nukopijuokite jį prieš tęsdami.",
       "title": "Šiame puslapyje nebegalite nieko išsaugoti"

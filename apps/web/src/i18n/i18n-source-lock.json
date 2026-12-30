@@ -6841,6 +6841,8 @@
   "session.endedDescription": "After signing in, you return to this page.",
   "session.expired": "Session expired",
   "session.expiredDescription": "You have been signed out. Your text stays here.",
+  "session.leaveAction": "Leave anyway",
+  "session.leaveTitle": "Leave anyway?",
   "session.noOrganization.description": "Your text is still here. If you need it, copy it before you continue.",
   "session.noOrganization.title": "You can no longer save on this page",
   "session.otherOrganization.continueIn": "Continue in {organization}",

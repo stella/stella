@@ -40,12 +40,10 @@ export const UnsavedWorkDialog = ({
         }
       }}
     >
-      <AlertDialogPopup initialFocus={losesChanges ? backRef : undefined}>
+      <AlertDialogPopup initialFocus={backRef}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {losesChanges
-              ? common("leaveUnsavedTitle")
-              : common("confirmAction")}
+            {losesChanges ? common("leaveUnsavedTitle") : session("leaveTitle")}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {losesChanges
@@ -75,7 +73,7 @@ export const UnsavedWorkDialog = ({
               >
                 {losesChanges
                   ? common("leaveUnsavedAction")
-                  : common("confirm")}
+                  : session("leaveAction")}
               </Button>
             }
           />

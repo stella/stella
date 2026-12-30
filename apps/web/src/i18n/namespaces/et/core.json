@@ -1099,6 +1099,8 @@
     "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Teid logiti välja. Teie tekst jääb siia.",
+    "leaveAction": "Lahku sellegipoolest",
+    "leaveTitle": "Kas lahkuda sellegipoolest?",
     "noOrganization": {
       "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
       "title": "Sellel lehel ei saa te enam salvestada"

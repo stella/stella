@@ -1099,6 +1099,8 @@
     "endedDescription": "Dopo l’accesso tornerai a questa pagina.",
     "expired": "Sessione scaduta",
     "expiredDescription": "La sessione è terminata. Il testo resta qui.",
+    "leaveAction": "Uscire comunque",
+    "leaveTitle": "Uscire comunque?",
     "noOrganization": {
       "description": "Il tuo testo è ancora qui. Se ti serve, copialo prima di continuare.",
       "title": "Non puoi più salvare in questa pagina"

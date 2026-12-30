@@ -1099,6 +1099,8 @@
     "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Kijelentkeztettük. A szövege itt marad.",
+    "leaveAction": "Kilépés mégis",
+    "leaveTitle": "Mégis kilép?",
     "noOrganization": {
       "description": "A szövege továbbra is itt van. Ha szüksége van rá, másolja ki, mielőtt folytatja.",
       "title": "Ezen az oldalon már nem tud menteni"

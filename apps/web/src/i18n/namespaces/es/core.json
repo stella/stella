@@ -1099,6 +1099,8 @@
     "endedDescription": "Después de iniciar sesión, volverás a esta página.",
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Se ha cerrado tu sesión. Tu texto sigue aquí.",
+    "leaveAction": "Salir de todos modos",
+    "leaveTitle": "¿Salir de todos modos?",
     "noOrganization": {
       "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
       "title": "Ya no puede guardar en esta página"

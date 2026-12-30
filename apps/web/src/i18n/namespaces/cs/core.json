@@ -1099,6 +1099,8 @@
     "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlášení vypršelo. Váš text tu zůstává.",
+    "leaveAction": "Přesto odejít",
+    "leaveTitle": "Přesto odejít?",
     "noOrganization": {
       "description": "Váš text tu zůstal. Pokud ho potřebujete, zkopírujte si ho, než budete pokračovat.",
       "title": "Na této stránce už nejde nic uložit"
