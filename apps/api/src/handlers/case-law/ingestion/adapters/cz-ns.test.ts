@@ -684,7 +684,7 @@ describe("the judge a decision is signed by", () => {
     ],
     [
       "a wide gap before the name",
-      `30. 4. 2024${" ".repeat(40)}JUDr. Roman Fiala${" ".repeat(40)}předseda senátu`,
+      `30. 4. 2024${"\u00a0".repeat(40)}JUDr. Roman Fiala${"\u00a0".repeat(40)}předseda senátu`,
     ],
     [
       "the docket repeated below",
