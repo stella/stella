@@ -212,7 +212,7 @@ const CorrespondenceDetailPendingView = () => {
           <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52" />
           {canUpdate && (
             <ButtonFace
-              size="default"
+              size="sm"
               variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
             >
               {summary === null ? (
