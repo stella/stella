@@ -801,6 +801,7 @@
       "noResults": "Žiadne zhodné zručnosti",
       "tryOne": "Začni s jedným z týchto"
     },
+    "questionAt": "Otázka {number}: {preview}",
     "queue": {
       "actions": "Akcie správy vo fronte",
       "editNeedsComposer": "Správu vo fronte upravíte, keď otvoríte tento chat.",

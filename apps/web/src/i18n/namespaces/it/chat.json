@@ -801,6 +801,7 @@
       "noResults": "Nessuna skill corrispondente",
       "tryOne": "Provane una per iniziare"
     },
+    "questionAt": "Domanda {number}: {preview}",
     "queue": {
       "actions": "Azioni sul messaggio in coda",
       "editNeedsComposer": "Apri questa chat per modificare un messaggio in coda.",

@@ -801,6 +801,7 @@
       "noResults": "Nav atbilstošu prasmju",
       "tryOne": "Izmēģini vienu no tiem"
     },
+    "questionAt": "{number}. jautājums: {preview}",
     "queue": {
       "actions": "Rindā esošās ziņas darbības",
       "editNeedsComposer": "Atveriet šo tērzēšanu, lai rediģētu rindā esošu ziņu.",

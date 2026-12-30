@@ -351,36 +351,74 @@ const REASONING = {
   content: "The question is when the time limit for an appeal starts.",
 } satisfies Part;
 
-test("the plan written before the steps reads as quiet prose above them, not as the answer", () => {
-  const view = render(
-    <Thread locale="cs" parts={[REASONING, PLAN, ...LEGAL_RUN, ANSWER]} />,
-  );
-  const intents = view.container.querySelectorAll(
-    "[data-chat-narrated-intent]",
-  );
-  expect(intents).toHaveLength(1);
-  const intent = intents.item(0);
-  expect(intent.textContent).toBe(PLAN.content);
-  // Muted, unboxed, cut at three lines, and inside the run it introduces,
-  // above the run's line.
-  expect(intent.className).toContain("text-muted-foreground");
-  expect(intent.className).toContain("line-clamp-3");
-  expect(intent.className).not.toMatch(/(?:^|\s)border(?:\s|$)/u);
-  const list = intent.closest('[data-slot="chat-step-list"]');
-  expect(list).not.toBeNull();
-  expect(list?.querySelector("[data-chat-narrated-intent], button")).toBe(
-    intent,
-  );
-  // One run: the reasoning before the plan stays one of its steps, and the
-  // plan is neither a step nor counted as one.
-  expect(
-    view.container.querySelectorAll('[data-slot="chat-step-list"]'),
-  ).toHaveLength(1);
-  expect(stepTrigger(view.container).textContent).toBe(
-    "Prohledány předpisy a judikatura · 5 dotazů",
-  );
-  // The answer is the text after the steps, once.
+test("the opening is spoken once, then lives inside the steps on completion and reload", () => {
+  const run = [REASONING, PLAN, ...LEGAL_RUN];
+  const view = render(<Thread locale="cs" isGenerating parts={run} />);
+  const trigger = stepTrigger(view.container);
+  expect(trigger.textContent).toBe(PLAN.content);
   expect(view.container.textContent.split(PLAN.content)).toHaveLength(2);
+  trigger.focus();
+  const finished = <Thread locale="cs" parts={[...run, ANSWER]} />;
+  view.rerender(finished);
+  expect(stepTrigger(view.container)).toBe(trigger);
+  expect(document.activeElement).toBe(trigger);
+  for (const result of [view, render(finished)]) {
+    const button = stepTrigger(result.container);
+    expect(button.textContent).toBe(
+      "Prohledány předpisy a judikatura · 5 dotazů",
+    );
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      result.container
+        .querySelector("[data-chat-narrated-intent]")
+        ?.closest("[hidden]"),
+    ).toBeTruthy();
+    fireEvent.click(button);
+    expect(result.container.textContent.split(PLAN.content)).toHaveLength(2);
+    expect(
+      result.container.querySelector('[data-slot="chat-step-list"]')
+        ?.textContent,
+    ).toContain(PLAN.content);
+  }
+});
+
+test.each(["Should I proceed?", "هل أتابع؟", "继续吗？", "**Important**"])(
+  "an opening that needs an answer stays outside the steps: %s",
+  (content) => {
+    const { container } = render(
+      <Thread parts={[{ type: "text", content }, ...LEGAL_RUN, ANSWER]} />,
+    );
+    expect(container.textContent).toContain(content.replaceAll("*", ""));
+    expect(
+      container.querySelector('[data-slot="chat-step-list"]')?.textContent,
+    ).not.toContain(content);
+  },
+);
+
+test("a stopped turn keeps the whole opening visible, and text between runs stays prose", () => {
+  const view = render(<Thread parts={[PLAN, ...LEGAL_RUN]} />);
+  expect(view.container.textContent).toContain(PLAN.content);
+  expect(
+    view.container.querySelector('[data-slot="chat-step-list"]')?.textContent,
+  ).not.toContain(PLAN.content);
+  const middle = "The notice took effect in June.";
+  view.rerender(
+    <Thread
+      parts={[
+        PLAN,
+        ...LEGAL_RUN,
+        { type: "text", content: middle },
+        codeStep("next", ["search_case_law"]),
+        ANSWER,
+      ]}
+    />,
+  );
+  expect(view.container.textContent).toContain(middle);
+  expect(
+    view.container
+      .querySelector("[data-chat-narrated-intent]")
+      ?.closest("[hidden]"),
+  ).toBeTruthy();
 });
 
 test("text before the steps that reads as an answer stays the answer", () => {
@@ -408,10 +446,7 @@ test("a plan still streaming with no step after it reads as text until a step fo
       parts={[PLAN, codeStep("search", ["search_case_law"], "input-complete")]}
     />,
   );
-  expect(
-    next.container.querySelector("[data-chat-narrated-intent]")?.textContent,
-  ).toBe(PLAN.content);
-  // While it runs, the run still reads one live line under its plan.
+  expect(stepTrigger(next.container).textContent).toBe(PLAN.content);
   expect(
     next.container.querySelectorAll("[data-turn-live-status]"),
   ).toHaveLength(1);

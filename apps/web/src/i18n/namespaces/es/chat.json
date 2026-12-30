@@ -801,6 +801,7 @@
       "noResults": "Sin habilidades coincidentes",
       "tryOne": "Prueba uno de estos para empezar"
     },
+    "questionAt": "Pregunta {number}: {preview}",
     "queue": {
       "actions": "Acciones del mensaje en cola",
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",

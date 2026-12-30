@@ -801,6 +801,7 @@
       "noResults": "No matching skills",
       "tryOne": "Try one of these to start"
     },
+    "questionAt": "Question {number}: {preview}",
     "queue": {
       "actions": "Queued message actions",
       "editNeedsComposer": "Open this chat to edit a queued message.",

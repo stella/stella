@@ -801,6 +801,7 @@
       "noResults": "Brak pasujących umiejętności",
       "tryOne": "Zacznij od jednego z tych"
     },
+    "questionAt": "Pytanie {number}: {preview}",
     "queue": {
       "actions": "Akcje wiadomości w kolejce",
       "editNeedsComposer": "Otwórz ten czat, aby edytować wiadomość w kolejce.",
