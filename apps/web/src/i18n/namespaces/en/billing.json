@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Advance invoices",
       "changed": "The figures changed. Check the refreshed report before downloading.",
+      "currentExcess": "Current excess payments",
       "download": "Download ZIP",
       "fallback": "Documents without a supply date use the invoice date.",
       "large": "This report is too large. Export individual matters instead.",

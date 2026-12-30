@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Anzahlungsrechnungen",
       "changed": "Die Beträge haben sich geändert. Prüfen Sie vor dem Download den aktualisierten Bericht.",
+      "currentExcess": "Aktuelle Überzahlungen",
       "download": "ZIP herunterladen",
       "fallback": "Ohne Leistungsdatum gilt das Rechnungsdatum.",
       "large": "Der Bericht ist zu groß. Exportieren Sie die Akten einzeln.",

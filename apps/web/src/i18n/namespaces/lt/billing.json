@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Išankstinės sąskaitos",
       "changed": "Sumos pasikeitė. Prieš atsisiųsdami patikrinkite atnaujintą ataskaitą.",
+      "currentExcess": "Dabartinės permokos",
       "download": "Atsisiųsti ZIP",
       "fallback": "Jei tiekimo data nenurodyta, naudojama sąskaitos data.",
       "large": "Ataskaita per didelė. Eksportuokite kiekvieną bylą atskirai.",

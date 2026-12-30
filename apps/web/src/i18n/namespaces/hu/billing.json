@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Előlegszámlák",
       "changed": "Az összegek megváltoztak. Letöltés előtt ellenőrizze a frissített kimutatást.",
+      "currentExcess": "Jelenlegi túlfizetések",
       "download": "ZIP letöltése",
       "fallback": "Ha nincs teljesítési dátum, a számla kelte számít.",
       "large": "A kimutatás túl nagy. Exportálja az ügyeket egyenként.",

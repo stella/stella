@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Facturas de anticipo",
       "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "currentExcess": "Pagos en exceso actuales",
       "download": "Descargar ZIP",
       "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
       "large": "El informe es demasiado grande. Exporta los asuntos por separado.",

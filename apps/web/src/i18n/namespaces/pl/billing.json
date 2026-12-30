@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faktury zaliczkowe",
       "changed": "Kwoty uległy zmianie. Sprawdź zaktualizowany raport przed pobraniem.",
+      "currentExcess": "Bieżące nadpłaty",
       "download": "Pobierz ZIP",
       "fallback": "W razie braku daty sprzedaży stosowana jest data faktury.",
       "large": "Raport jest za duży. Wyeksportuj każdą sprawę osobno.",

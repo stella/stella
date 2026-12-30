@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Avansa rēķini",
       "changed": "Summas ir mainījušās. Pirms lejupielādes pārbaudiet atjaunināto pārskatu.",
+      "currentExcess": "Pašreizējās pārmaksas",
       "download": "Lejupielādēt ZIP",
       "fallback": "Ja piegādes datums nav norādīts, izmanto rēķina datumu.",
       "large": "Pārskats ir pārāk liels. Eksportējiet katru lietu atsevišķi.",

@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Zálohové faktúry",
       "changed": "Sumy sa zmenili. Pred stiahnutím skontrolujte aktualizovaný prehľad.",
+      "currentExcess": "Aktuálne preplatky",
       "download": "Stiahnuť ZIP",
       "fallback": "Pri dokladoch bez dátumu dodania sa použije dátum vystavenia.",
       "large": "Prehľad je príliš veľký. Exportujte jednotlivé spisy zvlášť.",
