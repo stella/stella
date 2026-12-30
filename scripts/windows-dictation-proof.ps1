@@ -2718,16 +2718,21 @@ try {
     }
 
     function Get-ShellExperienceHostPids {
-      $ids = New-Object System.Collections.Generic.List[int]
-      foreach ($p in (Get-Process -Name 'ShellExperienceHost' -ErrorAction SilentlyContinue)) {
-        $ids.Add([int]$p.Id)
-      }
-      return @($ids)
+      $ids = [System.Collections.Generic.List[int]]::new()
+      try {
+        $procs = @(Get-Process -Name 'ShellExperienceHost' -ErrorAction SilentlyContinue)
+        foreach ($p in $procs) {
+          if ($null -ne $p) {
+            $ids.Add([int]$p.Id)
+          }
+        }
+      } catch {}
+      return ,$ids.ToArray()
     }
 
     function Get-NotificationHostWindows([bool]$IncludeShellCenter) {
-      $shellPids = Get-ShellExperienceHostPids
-      $list = New-Object System.Collections.Generic.List[object]
+      $shellPids = @(Get-ShellExperienceHostPids)
+      $list = [System.Collections.Generic.List[object]]::new()
       try {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $children = $root.FindAll(
@@ -2755,12 +2760,17 @@ try {
           } catch {}
         }
       } catch {}
-      return @($list)
+      return ,$list.ToArray()
     }
 
     function Find-NotificationEntryByText([string]$TitleNeedle, [string]$BodyNeedle, [bool]$IncludeShellCenter) {
-      $hosts = Get-NotificationHostWindows $IncludeShellCenter
+      $hosts = @(Get-NotificationHostWindows $IncludeShellCenter)
+      $listItemId = [System.Windows.Automation.ControlType]::ListItem.Id
+      $buttonId = [System.Windows.Automation.ControlType]::Button.Id
+      $groupId = [System.Windows.Automation.ControlType]::Group.Id
+      $customId = [System.Windows.Automation.ControlType]::Custom.Id
       foreach ($h in $hosts) {
+        if ($null -eq $h -or $null -eq $h.Element) { continue }
         $win = $h.Element
         try {
           if (-not (Test-WindowContainsText $win $TitleNeedle)) { continue }
@@ -2771,7 +2781,7 @@ try {
           try {
             $wRect = $win.Current.BoundingRectangle
             if (-not $wRect.IsEmpty -and $wRect.Width -gt 4 -and $wRect.Height -gt 4) {
-              $bestArea = $wRect.Width * $wRect.Height
+              $bestArea = [double]($wRect.Width * $wRect.Height)
             }
           } catch {}
           $desc = $win.FindAll(
@@ -2784,17 +2794,17 @@ try {
               if ($null -eq $titleEl -and (-not [string]::IsNullOrEmpty($n)) -and $n.Contains($TitleNeedle)) {
                 $titleEl = $el
               }
-              $ct = $el.Current.ControlType
+              $ctId = $el.Current.ControlType.Id
               $isContainer = (
-                $ct -eq [System.Windows.Automation.ControlType]::ListItem -or
-                $ct -eq [System.Windows.Automation.ControlType]::Button -or
-                $ct -eq [System.Windows.Automation.ControlType]::Group -or
-                $ct -eq [System.Windows.Automation.ControlType]::Custom
+                $ctId -eq $listItemId -or
+                $ctId -eq $buttonId -or
+                $ctId -eq $groupId -or
+                $ctId -eq $customId
               )
               if (-not $isContainer) { continue }
               $r = $el.Current.BoundingRectangle
               if ($r.IsEmpty -or $r.Width -le 4 -or $r.Height -le 4) { continue }
-              $area = $r.Width * $r.Height
+              $area = [double]($r.Width * $r.Height)
               if ($area -ge $bestArea) { continue }
               if ((Test-WindowContainsText $el $TitleNeedle) -and (Test-WindowContainsText $el $BodyNeedle)) {
                 $bestEl = $el
@@ -2802,7 +2812,7 @@ try {
               }
             } catch {}
           }
-          if ($bestEl -eq $win -and $null -ne $titleEl) {
+          if ([object]::ReferenceEquals($bestEl, $win) -and $null -ne $titleEl) {
             try {
               $tr = $titleEl.Current.BoundingRectangle
               if (-not $tr.IsEmpty -and $tr.Width -gt 4 -and $tr.Height -gt 4) {
@@ -2825,180 +2835,205 @@ try {
       [WinProofNative]::PressWinN()
       $script:notifCenterEl = $null
       Wait-Until 2500 'setup-open-notif-center' {
-        $hosts = Get-NotificationHostWindows $true
-        foreach ($h in $hosts) {
-          if ($h.IsShell -or ($h.Name -like '*Notification Center*') -or ($h.Name -like '*Notification*')) {
-            try {
-              $r = $h.Element.Current.BoundingRectangle
-              if (-not $r.IsEmpty -and $r.Width -gt 100 -and $r.Height -gt 100) {
-                $script:notifCenterEl = $h.Element
-                return $true
-              }
-            } catch {}
+        try {
+          $hosts = @(Get-NotificationHostWindows $true)
+          foreach ($h in $hosts) {
+            if ($null -eq $h -or $null -eq $h.Element) { continue }
+            if ($h.IsShell -or ($h.Name -like '*Notification Center*') -or ($h.Name -like '*Notification*')) {
+              try {
+                $r = $h.Element.Current.BoundingRectangle
+                if (-not $r.IsEmpty -and $r.Width -gt 100 -and $r.Height -gt 100) {
+                  $script:notifCenterEl = $h.Element
+                  return $true
+                }
+              } catch {}
+            }
           }
-        }
+        } catch {}
         return $false
       } | Out-Null
       return $script:notifCenterEl
     }
 
     function Close-NotificationCenter {
-      [WinProofNative]::PressEscape()
-      Start-Sleep -Milliseconds 350
+      try {
+        [WinProofNative]::PressEscape()
+        Start-Sleep -Milliseconds 350
+      } catch {}
     }
 
     function Disable-DoNotDisturbIfPossible {
-      $panel = Open-NotificationCenter
-      if ($null -eq $panel) { return 'panel-not-opened' }
-      $result = 'button-not-found'
       try {
-        $desc = $panel.FindAll(
-          [System.Windows.Automation.TreeScope]::Descendants,
-          [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($el in $desc) {
-          try {
-            $n = [string]$el.Current.Name
-            $aid = [string]$el.Current.AutomationId
-            $ct = $el.Current.ControlType
-            if ($ct -ne [System.Windows.Automation.ControlType]::Button -and
-                $ct -ne [System.Windows.Automation.ControlType]::CheckBox) { continue }
-            $isDnd = ($n -match '(?i)do not disturb') -or ($aid -match '(?i)DoNotDisturb|QuietHours')
-            if (-not $isDnd) { continue }
-            $tp = $null
-            if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) {
-              if ($tp.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
-                $tp.Toggle()
+        $panel = Open-NotificationCenter
+        if ($null -eq $panel) { return 'panel-not-opened' }
+        $result = 'button-not-found'
+        $buttonId = [System.Windows.Automation.ControlType]::Button.Id
+        $checkBoxId = [System.Windows.Automation.ControlType]::CheckBox.Id
+        try {
+          $desc = $panel.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+          foreach ($el in $desc) {
+            try {
+              $n = [string]$el.Current.Name
+              $aid = [string]$el.Current.AutomationId
+              $ctId = $el.Current.ControlType.Id
+              if ($ctId -ne $buttonId -and $ctId -ne $checkBoxId) { continue }
+              $isDnd = ($n -match '(?i)do not disturb') -or ($aid -match '(?i)DoNotDisturb|QuietHours')
+              if (-not $isDnd) { continue }
+              $tp = $null
+              if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) {
+                if ($tp.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
+                  $tp.Toggle()
+                  Start-Sleep -Milliseconds 400
+                  $result = 'turned-off'
+                } else {
+                  $result = 'already-off'
+                }
+              } elseif ($n -match '(?i)\bon\b|turn off') {
+                Click-WindowsToast $el 'setup-dnd-off' | Out-Null
                 Start-Sleep -Milliseconds 400
-                $result = 'turned-off'
+                $result = 'clicked-off'
               } else {
-                $result = 'already-off'
+                $result = "seen-unchecked($n)"
               }
-            } elseif ($n -match '(?i)\bon\b|turn off') {
-              Click-WindowsToast $el 'setup-dnd-off' | Out-Null
-              Start-Sleep -Milliseconds 400
-              $result = 'clicked-off'
-            } else {
-              $result = "seen-unchecked($n)"
-            }
-            break
-          } catch {}
-        }
-      } catch {}
-      Close-NotificationCenter
-      return $result
+              break
+            } catch {}
+          }
+        } catch {}
+        Close-NotificationCenter
+        return $result
+      } catch {
+        Close-NotificationCenter
+        return "error($($_.Exception.Message)@L$($_.InvocationInfo.ScriptLineNumber))"
+      }
     }
 
     function Clear-NotificationCenterEntries {
-      $panel = Open-NotificationCenter
-      if ($null -eq $panel) { return }
       try {
-        $desc = $panel.FindAll(
-          [System.Windows.Automation.TreeScope]::Descendants,
-          [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($el in $desc) {
-          try {
-            $ct = $el.Current.ControlType
-            if ($ct -ne [System.Windows.Automation.ControlType]::Button) { continue }
-            $n = [string]$el.Current.Name
-            $aid = [string]$el.Current.AutomationId
-            if (($n -match '(?i)^clear all') -or ($aid -match '(?i)ClearAll')) {
-              $ip = $null
-              if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) {
-                $ip.Invoke()
-              } else {
-                Click-WindowsToast $el 'setup-clear-notifs' | Out-Null
+        $panel = Open-NotificationCenter
+        if ($null -eq $panel) { return }
+        $buttonId = [System.Windows.Automation.ControlType]::Button.Id
+        try {
+          $desc = $panel.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+          foreach ($el in $desc) {
+            try {
+              if ($el.Current.ControlType.Id -ne $buttonId) { continue }
+              $n = [string]$el.Current.Name
+              $aid = [string]$el.Current.AutomationId
+              if (($n -match '(?i)^clear all') -or ($aid -match '(?i)ClearAll')) {
+                $ip = $null
+                if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) {
+                  $ip.Invoke()
+                } else {
+                  Click-WindowsToast $el 'setup-clear-notifs' | Out-Null
+                }
+                Start-Sleep -Milliseconds 500
+                break
               }
-              Start-Sleep -Milliseconds 500
-              break
-            }
-          } catch {}
-        }
-      } catch {}
-      Close-NotificationCenter
+            } catch {}
+          }
+        } catch {}
+        Close-NotificationCenter
+      } catch {
+        Close-NotificationCenter
+      }
     }
 
     function Dump-NotificationDiagnostics([string]$Tag) {
       $diagPath = Join-Path $OutDir "notification-diag-$Tag.txt"
-      $lines = New-Object System.Collections.Generic.List[string]
-      $lines.Add("=== Notification Diagnostics ($Tag) $(Get-Date -Format o) ===")
-      $shellPids = Get-ShellExperienceHostPids
-      $lines.Add("ShellExperienceHost PIDs: $($shellPids -join ', ')")
-      $hosts = Get-NotificationHostWindows $true
-      $lines.Add("Matching notification host windows: $($hosts.Count)")
-      foreach ($h in $hosts) {
-        $lines.Add("--- Window Name='$($h.Name)' Class='$($h.ClassName)' PID=$($h.ProcessId) IsShell=$($h.IsShell) IsCenter=$($h.IsCenter) ---")
-        try {
-          $desc = $h.Element.FindAll(
-            [System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition)
-          $lines.Add("  Descendants: $($desc.Count)")
-          $limit = [Math]::Min($desc.Count, 400)
-          for ($i = 0; $i -lt $limit; $i++) {
-            $el = $desc[$i]
-            try {
-              $ct = $el.Current.ControlType.ProgrammaticName
-              $aid = [string]$el.Current.AutomationId
-              $cls = [string]$el.Current.ClassName
-              $nm = [string]$el.Current.Name
-              $rc = $el.Current.BoundingRectangle
-              $rStr = if ($rc.IsEmpty) { 'empty' } else { "$([int]$rc.Left),$([int]$rc.Top),$([int]$rc.Width)x$([int]$rc.Height)" }
-              $ts = ''
-              $tp = $null
-              if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) {
-                $ts = " Toggle=$($tp.Current.ToggleState)"
-              }
-              $lines.Add("  [$i] $ct aid='$aid' cls='$cls' rect=$rStr$ts name='$nm'")
-            } catch {}
+      $lines = [System.Collections.Generic.List[string]]::new()
+      try {
+        $lines.Add("=== Notification Diagnostics ($Tag) $(Get-Date -Format o) ===")
+        $shellPids = @(Get-ShellExperienceHostPids)
+        $lines.Add("ShellExperienceHost PIDs: $($shellPids -join ', ')")
+        $hosts = @(Get-NotificationHostWindows $true)
+        $lines.Add("Matching notification host windows: $($hosts.Count)")
+        foreach ($h in $hosts) {
+          if ($null -eq $h) { continue }
+          $lines.Add("--- Window Name='$($h.Name)' Class='$($h.ClassName)' PID=$($h.ProcessId) IsShell=$($h.IsShell) IsCenter=$($h.IsCenter) ---")
+          try {
+            $desc = $h.Element.FindAll(
+              [System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            $lines.Add("  Descendants: $($desc.Count)")
+            $limit = [Math]::Min($desc.Count, 400)
+            for ($i = 0; $i -lt $limit; $i++) {
+              $el = $desc[$i]
+              try {
+                $ct = $el.Current.ControlType.ProgrammaticName
+                $aid = [string]$el.Current.AutomationId
+                $cls = [string]$el.Current.ClassName
+                $nm = [string]$el.Current.Name
+                $rc = $el.Current.BoundingRectangle
+                $rStr = if ($rc.IsEmpty) { 'empty' } else { "$([int]$rc.Left),$([int]$rc.Top),$([int]$rc.Width)x$([int]$rc.Height)" }
+                $ts = ''
+                $tp = $null
+                if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) {
+                  $ts = " Toggle=$($tp.Current.ToggleState)"
+                }
+                $lines.Add("  [$i] $ct aid='$aid' cls='$cls' rect=$rStr$ts name='$nm'")
+              } catch {}
+            }
+          } catch {
+            $lines.Add("  Error reading descendants: $_")
           }
-        } catch {
-          $lines.Add("  Error reading descendants: $_")
         }
-      }
-      $lines.Add("=== Registry: PushNotifications ===")
-      foreach ($regPath in @(
-        'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications',
-        'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications',
-        'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications'
-      )) {
-        if (Test-Path $regPath) {
-          $props = Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue
-          $lines.Add("  ${regPath}: $($props | Out-String)")
-        } else {
-          $lines.Add("  ${regPath}: (absent)")
+        $lines.Add("=== Registry: PushNotifications ===")
+        foreach ($regPath in @(
+          'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications',
+          'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications',
+          'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications'
+        )) {
+          if (Test-Path $regPath) {
+            $props = Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue
+            $lines.Add("  ${regPath}: $($props | Out-String)")
+          } else {
+            $lines.Add("  ${regPath}: (absent)")
+          }
         }
-      }
-      $lines.Add("=== Registry: Notifications\Settings app IDs ===")
-      $settingsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
-      if (Test-Path $settingsKey) {
-        foreach ($sub in (Get-ChildItem -Path $settingsKey -ErrorAction SilentlyContinue)) {
-          $p = Get-ItemProperty -Path $sub.PSPath -ErrorAction SilentlyContinue
-          $lines.Add("  $($sub.PSChildName): Enabled=$($p.Enabled) ShowInActionCenter=$($p.ShowInActionCenter)")
-        }
-      } else {
-        $lines.Add("  (absent)")
-      }
-      $lines.Add("=== Registry: AppUserModelId (*stella*) ===")
-      $aumidKey = 'HKCU:\Software\Classes\AppUserModelId'
-      if (Test-Path $aumidKey) {
-        foreach ($sub in (Get-ChildItem -Path $aumidKey -ErrorAction SilentlyContinue)) {
-          if ($sub.PSChildName -like '*stella*') {
+        $lines.Add("=== Registry: Notifications\Settings app IDs ===")
+        $settingsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+        if (Test-Path $settingsKey) {
+          foreach ($sub in @(Get-ChildItem -Path $settingsKey -ErrorAction SilentlyContinue)) {
+            if ($null -eq $sub) { continue }
             $p = Get-ItemProperty -Path $sub.PSPath -ErrorAction SilentlyContinue
-            $lines.Add("  $($sub.PSChildName): DisplayName=$($p.DisplayName)")
+            $lines.Add("  $($sub.PSChildName): Enabled=$($p.Enabled) ShowInActionCenter=$($p.ShowInActionCenter)")
+          }
+        } else {
+          $lines.Add("  (absent)")
+        }
+        $lines.Add("=== Registry: AppUserModelId (*stella*) ===")
+        $aumidKey = 'HKCU:\Software\Classes\AppUserModelId'
+        if (Test-Path $aumidKey) {
+          foreach ($sub in @(Get-ChildItem -Path $aumidKey -ErrorAction SilentlyContinue)) {
+            if ($null -ne $sub -and $sub.PSChildName -like '*stella*') {
+              $p = Get-ItemProperty -Path $sub.PSPath -ErrorAction SilentlyContinue
+              $lines.Add("  $($sub.PSChildName): DisplayName=$($p.DisplayName)")
+            }
           }
         }
+      } catch {
+        $lines.Add("Diagnostics error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)")
       }
-      Set-Content -Path $diagPath -Value ($lines -join "`r`n") -Encoding UTF8
+      try {
+        Set-Content -Path $diagPath -Value ($lines.ToArray() -join "`r`n") -Encoding UTF8
+      } catch {}
       return $diagPath
     }
 
     function Wait-NotificationBannerOrCenter([string]$TitleNeedle, [string]$BodyNeedle, [int]$BannerTimeoutMs, [int]$CenterTimeoutMs) {
       $script:foundNotif = $null
       Wait-Until $BannerTimeoutMs 'setup-wait-banner' {
-        $hit = Find-NotificationEntryByText $TitleNeedle $BodyNeedle $false
-        if ($null -ne $hit) {
-          $script:foundNotif = $hit
-          return $true
-        }
+        try {
+          $hit = Find-NotificationEntryByText $TitleNeedle $BodyNeedle $false
+          if ($null -ne $hit) {
+            $script:foundNotif = $hit
+            return $true
+          }
+        } catch {}
         return $false
       } | Out-Null
       if ($null -ne $script:foundNotif) {
@@ -3006,11 +3041,13 @@ try {
       }
       Open-NotificationCenter | Out-Null
       Wait-Until $CenterTimeoutMs 'setup-wait-center' {
-        $hit = Find-NotificationEntryByText $TitleNeedle $BodyNeedle $true
-        if ($null -ne $hit) {
-          $script:foundNotif = $hit
-          return $true
-        }
+        try {
+          $hit = Find-NotificationEntryByText $TitleNeedle $BodyNeedle $true
+          if ($null -ne $hit) {
+            $script:foundNotif = $hit
+            return $true
+          }
+        } catch {}
         return $false
       } | Out-Null
       return $script:foundNotif
@@ -3039,13 +3076,16 @@ try {
 
     function Get-BrowserOrLoginProcessIds {
       $names = @('msedge', 'chrome', 'firefox', 'brave', 'iexplore', 'claude', 'codex')
-      $ids = New-Object System.Collections.Generic.List[int]
-      foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
-        if ($names -contains $p.ProcessName.ToLowerInvariant()) {
-          $ids.Add([int]$p.Id)
+      $ids = [System.Collections.Generic.List[int]]::new()
+      try {
+        foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+          if ($null -ne $p -and ($names -contains $p.ProcessName.ToLowerInvariant())) {
+            $ids.Add([int]$p.Id)
+          }
         }
-      }
-      return @($ids | Sort-Object -Unique)
+      } catch {}
+      $sorted = @($ids.ToArray() | Sort-Object -Unique)
+      return ,$sorted
     }
 
     $onbHwnd = Find-LargeStellaDesktopWindow $script:appProc.Id 8000 $true
@@ -3237,11 +3277,14 @@ try {
     # ai_sign_in_notice::observe_proof_not_signed_in(ChatGpt) so the seeded ai-sign-in-notice-v1.json
     # drives the real NoticeStore, Windows toast, and click handler.
     $dndResult = Disable-DoNotDisturbIfPossible
-    Clear-NotificationCenterEntries
     $noticeFile = Join-Path $appData 'ai-sign-in-notice-v1.json'
-    Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 600
-    $seedJson = @'
+    $signinShownRecorded = $false
+    $signinClickRecorded = $false
+    try {
+      Clear-NotificationCenterEntries
+      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 600
+      $seedJson = @'
 {
   "tools": {
     "chat_gpt": {
@@ -3251,122 +3294,153 @@ try {
   }
 }
 '@
-    Set-Content -Path $noticeFile -Value $seedJson -Encoding UTF8
-    $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
-    $signinLogStart = @(Get-DesktopLogLines).Count
-    $script:appProc = Start-Process -FilePath $exe -PassThru
-    $signinBoot = Wait-AppStartedAndMinimized $signinLogStart
-    $signinTitle = 'Sign in to ChatGPT again'
-    $signinBody = 'stella can use it again once you sign in.'
-    $signinHit = $null
-    if ($signinBoot.Ok) {
-      $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
-      $signinHit = Wait-NotificationBannerOrCenter $signinTitle $signinBody $bannerWait 8000
-    }
-    Save-Screenshot 'setup-signin-notice-shown'
-    if ($null -ne $signinHit) {
-      Record-Step 'signin-notice-shown' 'PASS' "Found in $($signinHit.Source) (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
-      $beforeProcs = Get-BrowserOrLoginProcessIds
-      $clickedToast = Click-WindowsToast $signinHit.Element 'setup-click-signin-toast'
-      $script:aiSettingsHwnd = [IntPtr]::Zero
-      $aiSettingsOpened = if ($clickedToast) {
-        Wait-Until 10000 'setup-signin-toast-settings' {
-          $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
-          foreach ($w in $wins) {
-            if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
-            $r = [WinProofNative+RECT]::new()
-            if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
-            if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
-              try {
-                $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
-                if ((Test-WindowContainsText $el 'AI subscriptions') -and (Test-WindowContainsText $el 'ChatGPT')) {
-                  $script:aiSettingsHwnd = $w
-                  return $true
-                }
-              } catch {}
-            }
-          }
-          return $false
-        }
-      } else { $false }
-      Start-Sleep -Seconds 2
-      $afterProcs = Get-BrowserOrLoginProcessIds
-      $newProcs = @($afterProcs | Where-Object { $beforeProcs -notcontains $_ })
-      Save-Screenshot 'setup-signin-notice-click'
-      if ($clickedToast -and $aiSettingsOpened -and ($newProcs.Count -eq 0)) {
-        Record-Step 'signin-notice-click' 'PASS' "Clicked $($signinHit.Source) entry (dnd=$dndResult); Settings opened at AI with ChatGPT row (hwnd=$($script:aiSettingsHwnd)) and no browser/login process started"
-      } else {
-        $diag = Dump-NotificationDiagnostics 'signin-notice-click-fail'
-        Log-CandidateWindows $script:appProc.Id 'signin-notice-click-fail'
-        Record-Step 'signin-notice-click' 'FAIL' "source=$($signinHit.Source) clicked=$clickedToast ai_settings_opened=$aiSettingsOpened new_browser_or_login_pids=$($newProcs -join ',') diag=$diag"
+      Set-Content -Path $noticeFile -Value $seedJson -Encoding UTF8
+      $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
+      $signinLogStart = @(Get-DesktopLogLines).Count
+      $script:appProc = Start-Process -FilePath $exe -PassThru
+      $signinBoot = Wait-AppStartedAndMinimized $signinLogStart
+      $signinTitle = 'Sign in to ChatGPT again'
+      $signinBody = 'stella can use it again once you sign in.'
+      $signinHit = $null
+      if ($signinBoot.Ok) {
+        $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
+        $signinHit = Wait-NotificationBannerOrCenter $signinTitle $signinBody $bannerWait 8000
       }
-    } else {
-      $diag = Dump-NotificationDiagnostics 'signin-notice-shown-fail'
+      Save-Screenshot 'setup-signin-notice-shown'
+      if ($null -ne $signinHit) {
+        Record-Step 'signin-notice-shown' 'PASS' "Found in $($signinHit.Source) (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
+        $signinShownRecorded = $true
+        $beforeProcs = @(Get-BrowserOrLoginProcessIds)
+        $clickedToast = Click-WindowsToast $signinHit.Element 'setup-click-signin-toast'
+        $script:aiSettingsHwnd = [IntPtr]::Zero
+        $aiSettingsOpened = if ($clickedToast) {
+          Wait-Until 10000 'setup-signin-toast-settings' {
+            $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+            foreach ($w in $wins) {
+              if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+              $r = [WinProofNative+RECT]::new()
+              if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+              if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+                try {
+                  $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+                  if ((Test-WindowContainsText $el 'AI subscriptions') -and (Test-WindowContainsText $el 'ChatGPT')) {
+                    $script:aiSettingsHwnd = $w
+                    return $true
+                  }
+                } catch {}
+              }
+            }
+            return $false
+          }
+        } else { $false }
+        Start-Sleep -Seconds 2
+        $afterProcs = @(Get-BrowserOrLoginProcessIds)
+        $newProcs = @($afterProcs | Where-Object { $beforeProcs -notcontains $_ })
+        Save-Screenshot 'setup-signin-notice-click'
+        if ($clickedToast -and $aiSettingsOpened -and ($newProcs.Count -eq 0)) {
+          Record-Step 'signin-notice-click' 'PASS' "Clicked $($signinHit.Source) entry (dnd=$dndResult); Settings opened at AI with ChatGPT row (hwnd=$($script:aiSettingsHwnd)) and no browser/login process started"
+        } else {
+          $diag = Dump-NotificationDiagnostics 'signin-notice-click-fail'
+          Log-CandidateWindows $script:appProc.Id 'signin-notice-click-fail'
+          Record-Step 'signin-notice-click' 'FAIL' "source=$($signinHit.Source) clicked=$clickedToast ai_settings_opened=$aiSettingsOpened new_browser_or_login_pids=$($newProcs -join ',') diag=$diag"
+        }
+        $signinClickRecorded = $true
+      } else {
+        $diag = Dump-NotificationDiagnostics 'signin-notice-shown-fail'
+        Close-NotificationCenter
+        Log-CandidateWindows $script:appProc.Id 'signin-notice-shown-fail'
+        Record-Step 'signin-notice-shown' 'FAIL' "Notification with title='$signinTitle' and body='$signinBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($signinBoot.Ok) diag=$diag)"
+        $signinShownRecorded = $true
+        Record-Step 'signin-notice-click' 'NOT RUN' 'sign-in notice was not shown'
+        $signinClickRecorded = $true
+      }
+    } catch {
+      $errMsg = $_.Exception.Message
+      $errLine = $_.InvocationInfo.ScriptLineNumber
+      $diag = Dump-NotificationDiagnostics 'signin-notice-exception'
       Close-NotificationCenter
-      Log-CandidateWindows $script:appProc.Id 'signin-notice-shown-fail'
-      Record-Step 'signin-notice-shown' 'FAIL' "Notification with title='$signinTitle' and body='$signinBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($signinBoot.Ok) diag=$diag)"
-      Record-Step 'signin-notice-click' 'NOT RUN' 'sign-in notice was not shown'
+      if (-not $signinShownRecorded) {
+        Record-Step 'signin-notice-shown' 'FAIL' "Exception at line ${errLine}: $errMsg (dnd=$dndResult diag=$diag)"
+      }
+      if (-not $signinClickRecorded) {
+        Record-Step 'signin-notice-click' 'FAIL' "Exception at line ${errLine}: $errMsg (dnd=$dndResult diag=$diag)"
+      }
+    } finally {
+      Remove-Item Env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED -ErrorAction SilentlyContinue
+      Remove-Item $noticeFile -Force -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED -ErrorAction SilentlyContinue
-    Remove-Item $noticeFile -Force -ErrorAction SilentlyContinue
 
     # Case 7: Dictation notice click still opens Settings > Dictation
     # Proof-only seed STELLA_SETUP_PROOF_DICTATION_NOTICE=1 invokes dictation_notice::on_failure(NothingHeard)
     # so the real Windows toast and click-to-Settings handler run end to end.
-    Clear-NotificationCenterEntries
-    Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 600
-    $env:STELLA_SETUP_PROOF_DICTATION_NOTICE = '1'
-    $dictNoticeLogStart = @(Get-DesktopLogLines).Count
-    $script:appProc = Start-Process -FilePath $exe -PassThru
-    $dictNoticeBoot = Wait-AppStartedAndMinimized $dictNoticeLogStart
-    $dictTitle = 'stella did not hear any speech'
-    $dictBody = 'Speak while you hold the key, or choose another input in Sound settings.'
-    $dictHit = $null
-    if ($dictNoticeBoot.Ok) {
-      $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
-      $dictHit = Wait-NotificationBannerOrCenter $dictTitle $dictBody $bannerWait 8000
-    }
-    Save-Screenshot 'setup-dictation-notice-shown'
-    if ($null -ne $dictHit) {
-      $clickedDictToast = Click-WindowsToast $dictHit.Element 'setup-click-dictation-toast'
-      $script:dictSettingsHwnd = [IntPtr]::Zero
-      $dictSettingsOpened = if ($clickedDictToast) {
-        Wait-Until 10000 'setup-dictation-toast-settings' {
-          $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
-          foreach ($w in $wins) {
-            if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
-            $r = [WinProofNative+RECT]::new()
-            if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
-            if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
-              try {
-                $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
-                if (($null -ne (Find-SettingsControlByKind $el 'tab' 'Basics')) -or (Test-WindowContainsText $el 'Microphone')) {
-                  $script:dictSettingsHwnd = $w
-                  return $true
-                }
-              } catch {}
-            }
-          }
-          return $false
-        }
-      } else { $false }
-      Save-Screenshot 'setup-dictation-notice-click'
-      if ($clickedDictToast -and $dictSettingsOpened) {
-        $script:setupSettingsHwnd = $script:dictSettingsHwnd
-        Record-Step 'dictation-notice-click' 'PASS' "Clicked $($dictHit.Source) dictation entry (dnd=$dndResult); Settings opened at Dictation (hwnd=$($script:dictSettingsHwnd))"
-      } else {
-        $diag = Dump-NotificationDiagnostics 'dictation-notice-click-fail'
-        Log-CandidateWindows $script:appProc.Id 'dictation-notice-click-fail'
-        Record-Step 'dictation-notice-click' 'FAIL' "source=$($dictHit.Source) clicked=$clickedDictToast dictation_settings_opened=$dictSettingsOpened diag=$diag"
+    $dictRecorded = $false
+    try {
+      Clear-NotificationCenterEntries
+      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 600
+      $env:STELLA_SETUP_PROOF_DICTATION_NOTICE = '1'
+      $dictNoticeLogStart = @(Get-DesktopLogLines).Count
+      $script:appProc = Start-Process -FilePath $exe -PassThru
+      $dictNoticeBoot = Wait-AppStartedAndMinimized $dictNoticeLogStart
+      $dictTitle = 'stella did not hear any speech'
+      $dictBody = 'Speak while you hold the key, or choose another input in Sound settings.'
+      $dictHit = $null
+      if ($dictNoticeBoot.Ok) {
+        $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
+        $dictHit = Wait-NotificationBannerOrCenter $dictTitle $dictBody $bannerWait 8000
       }
-    } else {
-      $diag = Dump-NotificationDiagnostics 'dictation-notice-shown-fail'
+      Save-Screenshot 'setup-dictation-notice-shown'
+      if ($null -ne $dictHit) {
+        $clickedDictToast = Click-WindowsToast $dictHit.Element 'setup-click-dictation-toast'
+        $script:dictSettingsHwnd = [IntPtr]::Zero
+        $dictSettingsOpened = if ($clickedDictToast) {
+          Wait-Until 10000 'setup-dictation-toast-settings' {
+            $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+            foreach ($w in $wins) {
+              if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+              $r = [WinProofNative+RECT]::new()
+              if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+              if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+                try {
+                  $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+                  if (($null -ne (Find-SettingsControlByKind $el 'tab' 'Basics')) -or (Test-WindowContainsText $el 'Microphone')) {
+                    $script:dictSettingsHwnd = $w
+                    return $true
+                  }
+                } catch {}
+              }
+            }
+            return $false
+          }
+        } else { $false }
+        Save-Screenshot 'setup-dictation-notice-click'
+        if ($clickedDictToast -and $dictSettingsOpened) {
+          $script:setupSettingsHwnd = $script:dictSettingsHwnd
+          Record-Step 'dictation-notice-click' 'PASS' "Clicked $($dictHit.Source) dictation entry (dnd=$dndResult); Settings opened at Dictation (hwnd=$($script:dictSettingsHwnd))"
+        } else {
+          $diag = Dump-NotificationDiagnostics 'dictation-notice-click-fail'
+          Log-CandidateWindows $script:appProc.Id 'dictation-notice-click-fail'
+          Record-Step 'dictation-notice-click' 'FAIL' "source=$($dictHit.Source) clicked=$clickedDictToast dictation_settings_opened=$dictSettingsOpened diag=$diag"
+        }
+        $dictRecorded = $true
+      } else {
+        $diag = Dump-NotificationDiagnostics 'dictation-notice-shown-fail'
+        Close-NotificationCenter
+        Log-CandidateWindows $script:appProc.Id 'dictation-notice-shown-fail'
+        Record-Step 'dictation-notice-click' 'FAIL' "Dictation notification with title='$dictTitle' and body='$dictBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($dictNoticeBoot.Ok) diag=$diag)"
+        $dictRecorded = $true
+      }
+    } catch {
+      $errMsg = $_.Exception.Message
+      $errLine = $_.InvocationInfo.ScriptLineNumber
+      $diag = Dump-NotificationDiagnostics 'dictation-notice-exception'
       Close-NotificationCenter
-      Log-CandidateWindows $script:appProc.Id 'dictation-notice-shown-fail'
-      Record-Step 'dictation-notice-click' 'FAIL' "Dictation notification with title='$dictTitle' and body='$dictBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($dictNoticeBoot.Ok) diag=$diag)"
+      if (-not $dictRecorded) {
+        Record-Step 'dictation-notice-click' 'FAIL' "Exception at line ${errLine}: $errMsg (dnd=$dndResult diag=$diag)"
+      }
+    } finally {
+      Remove-Item Env:STELLA_SETUP_PROOF_DICTATION_NOTICE -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:STELLA_SETUP_PROOF_DICTATION_NOTICE -ErrorAction SilentlyContinue
   }
 
   # Batched settings proof (9 dictation settings + Activity browser question):
