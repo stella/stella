@@ -1185,6 +1185,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "PUT /v1/entity-views": "crud",
   "PUT /v1/expenses/:workspaceId": "crud",
   "PUT /v1/invoices/:workspaceId": "crud",
+  "PUT /v1/invoices/:workspaceId/payment-instructions": "crud",
   "PUT /v1/lists/:workspaceId": "crud",
   "PUT /v1/lists/:workspaceId/item-fact-details": "crud",
   "PUT /v1/me/push-devices": "crud",

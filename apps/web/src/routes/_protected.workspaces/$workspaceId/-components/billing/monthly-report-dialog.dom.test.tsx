@@ -60,7 +60,10 @@ const failures = [
   { title: "wrong basis", basis: "supply" as const },
 ];
 
-async function checkReport(failure: (typeof failures)[number]) {
+async function checkReport(
+  failure: (typeof failures)[number],
+  confirmXml = false,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -77,6 +80,16 @@ async function checkReport(failure: (typeof failures)[number]) {
           "invoice-reports.monthly.export",
         );
         exports.push(await request.json());
+        if (confirmXml && exports.length === 1) {
+          return Response.json(
+            {
+              code: "invoice_report_import_unsupported",
+              blockedInvoiceNumbers: ["INV-C", "INV-T"],
+              message: "XML unavailable",
+            },
+            { status: 409 },
+          );
+        }
         return Response.json({
           downloadUrl: "https://download.example.test/report.zip",
         });
@@ -302,6 +315,39 @@ async function checkReport(failure: (typeof failures)[number]) {
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     ).toEqual(["INV-LEGACY", date("03"), formatCurrencyAmount(1250, "CZK")]);
+    if (confirmXml) {
+      const select = screen.getByRole("combobox", {
+        name: messages.billing.invoices.export.accounting,
+      });
+      await act(async () => {
+        fireEvent.mouseDown(select, { button: 0 });
+      });
+      const option = await screen.findByRole("option", { name: /pohoda/iu });
+      await act(async () => {
+        fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+        fireEvent.click(option, { button: 0, detail: 1 });
+      });
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages.billing.accountant.download,
+        }),
+      );
+      const refusal = await screen.findByRole("dialog", {
+        name: messages.billing.invoiceComposer.xmlBlocked,
+      });
+      expect(refusal.textContent).toContain("INV-C");
+      expect(refusal.textContent).toContain("INV-T");
+      expect(click).not.toHaveBeenCalled();
+      expect(exports).toEqual([
+        {
+          month: selected,
+          revision: selected,
+          basis: "issue",
+          format: "pohoda",
+        },
+      ]);
+      return;
+    }
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -343,3 +389,7 @@ for (const failure of failures) {
     await checkReport(failure);
   });
 }
+
+test("a refused XML archive shows every affected invoice without a download", async () => {
+  await checkReport({ title: "wrong month", priorMonth: true }, true);
+});
