@@ -770,7 +770,7 @@ export const installPgliteConnectorCallsEnd = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261230060221_chat_connector_calls",
+      "20261230095303_chat_connector_calls",
       "migration.sql",
     ),
   ).filter((statement) =>
