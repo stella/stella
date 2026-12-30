@@ -45,7 +45,7 @@ export const MatterDeletionDialog = ({
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
   const isMounted = useIsMounted();
-  const deleteWorkspace = useDeleteWorkspace();
+  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   // Each opening and each refusal is a question of its own.
   const [question, setQuestion] = useState({ number: 0, askedAgain: false });
   const endingText = useEndingText({

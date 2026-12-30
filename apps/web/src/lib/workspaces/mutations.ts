@@ -399,8 +399,12 @@ type DeleteWorkspaceVars = {
   confirmedUnsavedText: string | undefined;
 };
 
-/** The dialog that asks shows a failure itself. */
-export const useDeleteWorkspace = () => {
+/** `errorOwner` is `dialog` where a confirmation shows the failure itself. */
+export const useDeleteWorkspace = ({
+  errorOwner,
+}: {
+  errorOwner: "toast" | "dialog";
+}) => {
   const analytics = useAnalytics();
 
   return useResourceMutation({
@@ -429,14 +433,16 @@ export const useDeleteWorkspace = () => {
       useTableStore.getState().dropMatter(workspaceId);
     },
     onError: (error) => {
-      // An answer the dialog expects: it asks again.
-      if (isUnsavedTextRefusal(error)) {
-        return;
+      // An expected answer: the dialog asks again.
+      if (!isUnsavedTextRefusal(error)) {
+        analytics.captureError(error, {
+          fingerprintKey: "useDeleteWorkspace:failure",
+          scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
+        });
       }
-      analytics.captureError(error, {
-        fingerprintKey: "useDeleteWorkspace:failure",
-        scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
-      });
+      if (errorOwner === "toast") {
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      }
     },
   });
 };
