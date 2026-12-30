@@ -314,6 +314,20 @@ const visualLoaders = {
       };
     },
   },
+  "chat-version-change": {
+    load: async () => {
+      const [{ ChatCitationsPlayground }, { CHAT_VERSION_CHANGE_CASSETTE }] =
+        await Promise.all([
+          import("./-components/chat-citations-playground"),
+          import("./-components/chat-version-change-cassette"),
+        ]);
+      return {
+        default: () => (
+          <ChatCitationsPlayground cassette={CHAT_VERSION_CHANGE_CASSETTE} />
+        ),
+      };
+    },
+  },
   "chat-matter-reads": {
     load: async () => {
       const { ChatMatterReadsPlayground } =

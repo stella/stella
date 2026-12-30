@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "Neizdevās apstrādāt failu",
     "usageFallbackNotice": "Dienas AI apjoms izlietots; atbildes turpinās ar standarta modeli.",
+    "versionFromHere": "Dokumenta {version}. versija",
     "videoContent": "Ģenerēts video",
     "webSearch": {
       "answer": "Tīmekļa meklēšanas kopsavilkums",

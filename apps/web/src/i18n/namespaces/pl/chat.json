@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "Przetwarzanie pliku nie powiodło się",
     "usageFallbackNotice": "Dzienny limit AI wyczerpany; odpowiedzi działają dalej na modelu standardowym.",
+    "versionFromHere": "Wersja {version} dokumentu",
     "videoContent": "Wygenerowane wideo",
     "webSearch": {
       "answer": "Podsumowanie wyszukiwania w internecie",

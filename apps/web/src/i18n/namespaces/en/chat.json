@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "Failed to process file",
     "usageFallbackNotice": "Daily AI allowance used; replies continue on the standard model.",
+    "versionFromHere": "Document version {version}",
     "videoContent": "Generated video",
     "webSearch": {
       "answer": "Web search summary",

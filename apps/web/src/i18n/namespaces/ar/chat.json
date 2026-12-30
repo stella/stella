@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "تعذّرت معالجة الملف",
     "usageFallbackNotice": "استُنفدت الحصة اليومية للذكاء الاصطناعي؛ تستمر الردود على النموذج القياسي.",
+    "versionFromHere": "الإصدار {version} من المستند",
     "videoContent": "فيديو مُنشأ",
     "webSearch": {
       "answer": "ملخّص البحث على الويب",

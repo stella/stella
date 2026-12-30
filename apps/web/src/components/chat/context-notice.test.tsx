@@ -8,6 +8,7 @@ import {
   AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunNotices,
+  VersionChangeNotice,
 } from "@/components/chat/context-notice";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -65,6 +66,18 @@ describe("the earlier version an answer went by", () => {
     expect(renderVersion(undefined)).toBe("");
     expect(renderVersion({})).toBe("");
   });
+});
+
+test("the version a chat goes on with is named only where it changes", () => {
+  const renderChange = (version: number | undefined) =>
+    renderToStaticMarkup(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <VersionChangeNotice version={version} />
+      </IntlProvider>,
+    );
+
+  expect(renderChange(3)).toContain(">Document version 3<");
+  expect(renderChange(undefined)).toBe("");
 });
 
 const renderNotices = (

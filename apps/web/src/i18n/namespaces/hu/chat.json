@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "A fájl feldolgozása sikertelen",
     "usageFallbackNotice": "A napi AI-keret elfogyott; a válaszok a normál modellen folytatódnak.",
+    "versionFromHere": "A dokumentum {version}. verziója",
     "videoContent": "Generált videó",
     "webSearch": {
       "answer": "Webes keresés összefoglalója",

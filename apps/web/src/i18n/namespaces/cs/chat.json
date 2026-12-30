@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "Zpracování souboru selhalo",
     "usageFallbackNotice": "Denní příděl AI je vyčerpán; odpovědi pokračují na standardním modelu.",
+    "versionFromHere": "Verze {version} dokumentu",
     "videoContent": "Vygenerované video",
     "webSearch": {
       "answer": "Shrnutí webového vyhledávání",

@@ -2898,6 +2898,7 @@
   "chat.turnStatus.writing": "Writing",
   "chat.uploadFailed": "Failed to process file",
   "chat.usageFallbackNotice": "Daily AI allowance used; replies continue on the standard model.",
+  "chat.versionFromHere": "Document version {version}",
   "chat.videoContent": "Generated video",
   "chat.webSearch.answer": "Web search summary",
   "chat.webSearch.answerDisclaimer": "Synthesized from public web results below. Verify against the linked sources.",

@@ -223,6 +223,7 @@ import {
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
+  VersionChangeNotice,
 } from "@/components/chat/context-notice";
 import { GeneratedFilesCard } from "@/components/chat/generated-files-card";
 import { LocalRunLimitReminder } from "@/components/chat/local-run-limit-reminder";
@@ -281,6 +282,7 @@ import {
   useUserMessageEdit,
 } from "@/components/chat/user-message-edit";
 import type { UserMessageEditActions } from "@/components/chat/user-message-edit";
+import { versionChanges } from "@/components/chat/version-change.logic";
 import { WebSearchSources } from "@/components/chat/web-search-sources";
 import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
@@ -939,6 +941,20 @@ const showThreadError = (error: Error | undefined): error is Error => {
   return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
 };
 
+/** A consult starts as a standalone message and becomes the first part of the
+ *  stored answer. Drawn once per turn, its DOM target lasts through pointer-up. */
+const openingConsult = (
+  first: ChatUIMessage | undefined,
+): ChatActivityPartProps["part"] | undefined => {
+  const part = first?.parts.at(0);
+  return part?.type === "activity" &&
+    part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
+    (first?.role === "assistant" ||
+      (first?.role === "activity" && first.parts.length === 1))
+    ? part
+    : undefined;
+};
+
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
@@ -1010,6 +1026,7 @@ export const ChatThreadMessages = ({
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
+  const changedVersions = versionChanges(messages);
   const activeTurnMessageIds = activeTurnMessageIdsOf(turns, generationActive);
   // Null when this list renders outside a `Conversation` (the file-chat
   // overlay uses its own scroll container and never wires load-older).
@@ -1139,17 +1156,8 @@ export const ChatThreadMessages = ({
             latestAssistantId: retryableAssistantMessageId,
             sentAt: turnSentAt,
           });
-          // A consult starts as a standalone message and becomes the first
-          // part of the stored answer. Keep its DOM target through pointer-up.
           const first = turn.body.at(0)?.message;
-          const part = first?.parts.at(0);
-          const turnConsult =
-            part?.type === "activity" &&
-            part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
-            (first?.role === "assistant" ||
-              (first?.role === "activity" && first.parts.length === 1))
-              ? part
-              : undefined;
+          const turnConsult = openingConsult(first);
           const body = live.body(
             <TurnSkills
               activeSkillId={activeSkill?.skillId}
@@ -1206,6 +1214,9 @@ export const ChatThreadMessages = ({
           if (!stickyUserMessages) {
             return (
               <ConsultDisclosureScope key={turn.header.id}>
+                <VersionChangeNotice
+                  version={changedVersions.get(turn.header.id)}
+                />
                 {renderMessageNode(turn.header, turn.index)}
                 {body}
                 {live.afterTurn}
@@ -1215,6 +1226,9 @@ export const ChatThreadMessages = ({
           const headerAuthor = authorOf(turn.header);
           return (
             <ConsultDisclosureScope key={turn.header.id}>
+              <VersionChangeNotice
+                version={changedVersions.get(turn.header.id)}
+              />
               <StickyUserTurn
                 textDensity={textDensity}
                 authorName={rewrites.othersName(headerAuthor)}

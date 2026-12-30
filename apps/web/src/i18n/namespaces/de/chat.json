@@ -1355,6 +1355,7 @@
     },
     "uploadFailed": "Datei konnte nicht verarbeitet werden",
     "usageFallbackNotice": "Tägliches KI-Kontingent aufgebraucht; Antworten laufen weiter über das Standardmodell.",
+    "versionFromHere": "Version {version} des Dokuments",
     "videoContent": "Generiertes Video",
     "webSearch": {
       "answer": "Zusammenfassung der Websuche",
