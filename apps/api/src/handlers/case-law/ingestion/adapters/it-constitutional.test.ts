@@ -1980,3 +1980,71 @@ test("walk rests at the end without refetching, stops on broken archives with cu
     },
   );
 });
+
+test.failing(
+  "headnotes with double angle brackets keep their words (1984:136:S and 1989:311:O — shared plain-text.ts defect)",
+  () => {
+    const built1984 = buildItalianDecision({
+      period: "1981_2000",
+      asOf: "2026-12-30",
+      archiveYear: 1984,
+      decisionXml: `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><ecli>ECLI:IT:COST:1984:136</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>Testo</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`,
+      massimeXml: `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito><tipologia_giudizio/></pronuncia_testata><massime><massima><numero>1</numero><titolo>ALTERAZIONE &lt;&lt;IN MISURA RILEVANTE&gt;&gt;</titolo><testo>La &lt;&lt;Cassa per il trattamento di richiamo alle armi&gt;&gt; è tenuta.</testo></massima></massime></pronuncia></corte_costituzionale_archiviomassime>`,
+      retrieval: {
+        retrievedAt: "2026-12-30T00:00:00Z",
+        pronunceSha256: "a".repeat(64),
+        massimeSha256: "b".repeat(64),
+      },
+    }).unwrap();
+    const first = built1984.linkedMassime?.[0] as
+      { titolo?: { text?: string }; testo?: { text?: string } } | undefined;
+    expect(first?.titolo?.text).toContain("IN MISURA RILEVANTE");
+    expect(first?.testo?.text).toContain(
+      "Cassa per il trattamento di richiamo alle armi",
+    );
+  },
+);
+
+test("long unwrapped lines in short runs, centered headings, signatures and recitals stay separate while mid-sentence wraps join", () => {
+  const longLine =
+    "nel giudizio di legittimità costituzionale promosso con ordinanza del Pretore di Roma iscritta al n. 123 del registro ordinanze 1980 e pubblicata nella Gazzetta Ufficiale della Repubblica n. 45 dell'anno 1980;";
+  const body = [
+    longLine,
+    "Visto l'atto di intervento del Presidente del Consiglio dei Ministri;",
+    "                         LA CORTE COSTITUZIONALE",
+    "ordina la restituzione degli atti al giudice a quo per un nuovo esame.",
+    "   1. - Nel giudizio di legittimità costituzionale promosso davanti con",
+    " ordinanza emessa il 17 maggio 1994 dal Tribunale in relazione alla",
+    " «questione di legittimità» della legge regionale n. 12 del",
+    " 1984. Come ha osservato il giudice rimettente anche per",
+    " il Presidente del Consiglio dei Ministri, il ricorso va respinto.",
+    "  Nuovo paragrafo rientrato di due spazi dopo la fine del periodo.",
+    "                                   GIOVANNI CONSO.",
+    "                                   GIOVANNI VITALE - Cancelliere",
+  ].join("\n");
+  const xml = `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1987</anno_pronuncia><numero_pronuncia>209</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>${body}</testo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const [parsed] = parseItalianDecisions(xml).unwrap();
+  const lines = parsed?.fullText.split("\n") ?? [];
+  expect(lines[0]).toBe(longLine);
+  expect(lines[1]).toBe(
+    "Visto l'atto di intervento del Presidente del Consiglio dei Ministri;",
+  );
+  expect(lines[2]?.trim()).toBe("LA CORTE COSTITUZIONALE");
+  expect(lines[3]).toBe(
+    "ordina la restituzione degli atti al giudice a quo per un nuovo esame.",
+  );
+  expect(lines[4]).toContain(
+    "promosso davanti con ordinanza emessa il 17 maggio 1994",
+  );
+  expect(lines[4]).toContain("alla «questione di legittimità»");
+  expect(lines[4]).toContain("n. 12 del 1984. Come ha osservato");
+  expect(lines[4]).toContain(
+    "anche per il Presidente del Consiglio dei Ministri",
+  );
+  expect(lines[5]?.trim()).toBe(
+    "Nuovo paragrafo rientrato di due spazi dopo la fine del periodo.",
+  );
+  expect(lines[6]?.trim()).toBe("GIOVANNI CONSO.");
+  expect(lines[7]?.trim()).toBe("GIOVANNI VITALE - Cancelliere");
+});

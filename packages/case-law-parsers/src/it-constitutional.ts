@@ -112,11 +112,16 @@ const MIN_WRAP_LINE_CHARS = 45;
 const SHORT_LINE_RATIO = 0.78;
 const SENTENCE_END_RATIO = 0.88;
 const DEEP_INDENT = /^(?:[ ]{3,}|\t)/u;
+const TWO_SPACE_INDENT = /^[ ]{2,}\S/u;
+const CENTERED_OR_COLUMN_INDENT = /^[ ]{8,}\S/u;
 const HYPHENATED_WORD_END = /\p{L}-$/u;
 const SENTENCE_END = /[.?!;]$/u;
+const CLAUSE_END = /[.;:?!]$/u;
 const JOINED_SENTENCE_END = /[.;:?]$/u;
-const PRESERVED_LINE_START =
-  /^(?:\d+(?:\.\d+)*(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|-|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|[«"“']|(?:(?:presidente|giudic[ei])\s*:|f\.to\b|il\s+(?:presidente|relatore|redattore|cancelliere|direttore\s+(?:della|di)\s+cancelleria)\b|depositat[ao]\s+in\s+cancelleria\b|cos[ìi]\s+deciso\s+in\s+roma\b|per\s+questi\s+motivi\b|sentenza\b|ordinanza\b|ritenuto\s+in\s+fatto\b|considerato\s+in\s+diritto\b|la\s+corte\s+costituzionale\b|repubblica\s+italiana\b|in\s+nome\s+del\s+popolo\s+italiano\b))/iu;
+const STRUCTURAL_LINE_START =
+  /^(?:(?:SENTENZA|ORDINANZA|Sentenza|Ordinanza)\s*$|(?:(?:Presidente|Giudic[ei]|Il\s+(?:Presidente|relatore|redattore|cancelliere|direttore\s+(?:della|di)\s+cancelleria))\s*:)|F\.to\b|Depositat[ao]\s+in\s+[Cc]ancelleria\b|Cos[ìi]\s+deciso\s+in\s+Roma\b|PER\s+QUESTI\s+MOTIVI\b|Ritenuto\s+in\s+fatto\b|RITENUTO\s+IN\s+FATTO\b|Considerato\s+in\s+diritto\b|CONSIDERATO\s+IN\s+DIRITTO\b|LA\s+CORTE\s+COSTITUZIONALE\b|REPUBBLICA\s+ITALIANA\b|IN\s+NOME\s+DEL\s+POPOLO\s+ITALIANO\b)/u;
+const CLAUSE_LINE_START =
+  /^(?:\d+(?:\.\d+)*(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|-|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|(?:vist[oiae]|udit[oiae]|ritenuto|considerato|ordina|dichiara)\b)/iu;
 
 const usualPrintedWidth = (lines: readonly string[]) => {
   const longLengths = lines
@@ -132,17 +137,17 @@ const usualPrintedWidth = (lines: readonly string[]) => {
   );
 };
 
-const unwrapFixedWidthRun = (run: string) => {
+const unwrapFixedWidthRun = (run: string, decisionUsualWidth: number) => {
   const lines = run.split(/\r?\n/u);
-  if (lines.length <= 1) {
+  if (lines.length <= 1 || decisionUsualWidth > MAX_FIXED_WIDTH) {
     return {
       text: run,
       hyphenatedLineBreaks: 0,
       joinedSentenceEndBreaks: 0,
     };
   }
-  const usualWidth = usualPrintedWidth(lines);
-  if (usualWidth > MAX_FIXED_WIDTH) {
+  const runUsualWidth = usualPrintedWidth(lines);
+  if (runUsualWidth > MAX_FIXED_WIDTH) {
     return {
       text: run,
       hyphenatedLineBreaks: 0,
@@ -151,11 +156,11 @@ const unwrapFixedWidthRun = (run: string) => {
   }
   const shortLineCutoff = Math.max(
     MIN_WRAP_LINE_CHARS,
-    Math.floor(usualWidth * SHORT_LINE_RATIO),
+    Math.floor(decisionUsualWidth * SHORT_LINE_RATIO),
   );
   const sentenceEndCutoff = Math.max(
     shortLineCutoff,
-    Math.floor(usualWidth * SENTENCE_END_RATIO),
+    Math.floor(decisionUsualWidth * SENTENCE_END_RATIO),
   );
   const out: string[] = [lines[0] ?? ""];
   let hyphenatedLineBreaks = 0;
@@ -171,17 +176,24 @@ const unwrapFixedWidthRun = (run: string) => {
       out.push(line);
       continue;
     }
+    const prevEndsClause = CLAUSE_END.test(prevTrimmedEnd);
     // An indented first line joins with its flush-left continuation; a deeply
     // indented next line marks a new paragraph start or signature block.
+    // Centered headings and right-column signatures (>=8 leading spaces) and
+    // already-unwrapped long lines (>100 chars) never join to the next line.
     const keepBreak =
       prevTrimmedEnd.trim().length === 0 ||
       nextTrimmedStart.trim().length === 0 ||
+      prevTrimmedEnd.length > MAX_FIXED_WIDTH ||
+      CENTERED_OR_COLUMN_INDENT.test(prevPrinted) ||
       DEEP_INDENT.test(line) ||
       prevTrimmedEnd.length < shortLineCutoff ||
       prevTrimmedEnd.endsWith(":") ||
       (SENTENCE_END.test(prevTrimmedEnd) &&
-        prevTrimmedEnd.length < sentenceEndCutoff) ||
-      PRESERVED_LINE_START.test(nextTrimmedStart);
+        (prevTrimmedEnd.length < sentenceEndCutoff ||
+          TWO_SPACE_INDENT.test(line))) ||
+      STRUCTURAL_LINE_START.test(nextTrimmedStart) ||
+      (prevEndsClause && CLAUSE_LINE_START.test(nextTrimmedStart));
     if (keepBreak) {
       out.push(line);
     } else {
@@ -247,11 +259,14 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
   }
   flush();
   const rawFullText = runs.join("\n");
+  const decisionUsualWidth = unwrapFixedWidth
+    ? usualPrintedWidth(rawFullText.split(/\r?\n/u))
+    : DEFAULT_USUAL_WIDTH;
   let hyphenatedLineBreaks = 0;
   let joinedSentenceEndBreaks = 0;
   const finalRuns = unwrapFixedWidth
     ? runs.map((run) => {
-        const unwrapped = unwrapFixedWidthRun(run);
+        const unwrapped = unwrapFixedWidthRun(run, decisionUsualWidth);
         hyphenatedLineBreaks += unwrapped.hyphenatedLineBreaks;
         joinedSentenceEndBreaks += unwrapped.joinedSentenceEndBreaks;
         return unwrapped.text;
