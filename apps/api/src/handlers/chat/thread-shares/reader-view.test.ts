@@ -194,6 +194,43 @@ describe("what a reader of a shared thread receives", () => {
     );
   });
 
+  test("a reader learns the number of the version an answer rests on, not the version a question was asked on", async () => {
+    const versionId = createSafeId<"entityVersion">();
+    const question = {
+      id: createSafeId<"chatMessage">(),
+      role: "user",
+      metadata: { askedOnVersion: { versionId, versionNumber: 2 } },
+      parts: [{ type: "text", content: "Kdo opravuje střechu?" }],
+    };
+    const answer = {
+      id: createSafeId<"chatMessage">(),
+      role: "assistant",
+      metadata: { answeredFromVersion: 2 },
+      parts: [{ type: "text", content: "Nájemce." }],
+    };
+    const seen = readerVisibleMessages([
+      asTestRaw<ClientMessage>(question),
+      asTestRaw<ClientMessage>(answer),
+    ]);
+    expect(seen.map(({ metadata }) => metadata)).toEqual([
+      {},
+      { answeredFromVersion: 2 },
+    ]);
+
+    const live = asTestRaw<StreamChunk>({
+      type: EventType.TEXT_MESSAGE_END,
+      messageId: answer.id,
+      metadata: { ...answer.metadata, ...question.metadata },
+    });
+    expect(await readerReplayChunk(live, async () => [])).toEqual(
+      asTestRaw<StreamChunk>({
+        type: EventType.TEXT_MESSAGE_END,
+        messageId: answer.id,
+        metadata: answer.metadata,
+      }),
+    );
+  });
+
   test("in a shared thread a turn's approval prompt reaches only its sender, the owner included among the others", () => {
     const answerTo = (sender: string) => ({
       createdAt: "2026-11-02T08:31:00.000Z",

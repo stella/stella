@@ -16,6 +16,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DialogClose,
   DialogDescription,
@@ -102,27 +103,37 @@ const OrganizationComposer = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          {failed && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  detached(
-                    Promise.all([catalog.retry(), styles.refetch()]),
-                    "document-design.retry",
-                  )
-                }
-              >
-                {t("common.retry")}
-              </Button>
-              <Button onClick={() => setWithoutDesign(true)}>
-                {t("styleSets.compose.withoutDesign")}
-              </Button>
-            </>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            others={[
+              failed && (
+                <Button
+                  key="retry"
+                  variant="outline"
+                  onClick={() =>
+                    detached(
+                      Promise.all([catalog.retry(), styles.refetch()]),
+                      "document-design.retry",
+                    )
+                  }
+                >
+                  {t("common.retry")}
+                </Button>
+              ),
+            ]}
+            main={
+              failed && (
+                <Button onClick={() => setWithoutDesign(true)}>
+                  {t("styleSets.compose.withoutDesign")}
+                </Button>
+              )
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     );
@@ -364,27 +375,34 @@ const CompositionForm = ({
         </BlockingFields>
       </DialogPanel>
       <DialogFooter>
-        {savingDesign ? (
-          <Button
-            variant="outline"
-            onClick={closeSave}
-            disabled={submission.pending}
-            disabledReason={t("common.saving")}
-          >
-            {t("common.cancel")}
-          </Button>
-        ) : (
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-        )}
-        <Button
-          disabled={disabled || submission.pending}
-          disabledReason={submission.pending ? t("common.saving") : reason}
-          onClick={submission.submit}
-        >
-          {savingDesign ? t("common.save") : t("styleSets.create")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            savingDesign ? (
+              <Button
+                variant="outline"
+                onClick={closeSave}
+                disabled={submission.pending}
+                disabledReason={t("common.saving")}
+              >
+                {t("common.cancel")}
+              </Button>
+            ) : (
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            )
+          }
+          main={
+            <Button
+              disabled={disabled || submission.pending}
+              disabledReason={submission.pending ? t("common.saving") : reason}
+              onClick={submission.submit}
+            >
+              {savingDesign ? t("common.save") : t("styleSets.create")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

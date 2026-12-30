@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -109,20 +110,27 @@ export const AssistantRow = ({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.close")}
-          </DialogClose>
-          <Button
-            render={
-              <a
-                href={sanitizeHref(`${GUIDE_URL}${guide}`)}
-                rel="noreferrer"
-                target="_blank"
-              />
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.close")}
+              </DialogClose>
             }
-          >
-            {t("agentSetup.openGuide", { assistant: name })}
-          </Button>
+            main={
+              <Button
+                render={
+                  <a
+                    href={sanitizeHref(`${GUIDE_URL}${guide}`)}
+                    rel="noreferrer"
+                    target="_blank"
+                  />
+                }
+              >
+                {t("agentSetup.openGuide", { assistant: name })}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

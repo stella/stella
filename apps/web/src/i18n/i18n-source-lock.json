@@ -1847,6 +1847,7 @@
   "chat.answerTable.size": "{rows, plural, one {# row} other {# rows}} · {columns, plural, one {# column} other {# columns}}",
   "chat.answerTable.textMode": "Cell text",
   "chat.answerTable.wrap": "Wrap text",
+  "chat.answeredFromVersion": "Based on version {version}",
   "chat.applyMode.description": "Word stores who made each change. We'll remember your choice.",
   "chat.applyMode.direct": "No, apply directly",
   "chat.applyMode.title": "Apply edits with tracked changes?",

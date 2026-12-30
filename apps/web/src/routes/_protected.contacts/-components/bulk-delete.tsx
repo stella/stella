@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Trash2Icon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -197,28 +198,35 @@ export function BulkDeleteContacts({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={exceedsLimit}
-              disabledReason={t("contacts.deleteSelectedLimit", {
-                limit: String(CONTACT_BULK_DELETE_LIMIT),
-              })}
-              loading={pending}
-              onClick={() => {
-                detached(
-                  handleDelete().catch((error: unknown) => {
-                    setPending(false);
-                    notifyUserError(error, t("errors.actionFailed"));
-                  }),
-                  "contacts.bulk-delete",
-                );
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  disabled={exceedsLimit}
+                  disabledReason={t("contacts.deleteSelectedLimit", {
+                    limit: String(CONTACT_BULK_DELETE_LIMIT),
+                  })}
+                  loading={pending}
+                  onClick={() => {
+                    detached(
+                      handleDelete().catch((error: unknown) => {
+                        setPending(false);
+                        notifyUserError(error, t("errors.actionFailed"));
+                      }),
+                      "contacts.bulk-delete",
+                    );
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

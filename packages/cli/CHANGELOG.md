@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 11.4.0
+
+### Minor Changes
+
+- [#13654](https://github.com/stella/stella/pull/13654) [`1e297d6`](https://github.com/stella/stella/commit/1e297d64a173b0601ad00bcb59a17abd44a8b10e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Monthly invoice reports show current excess payments on the selected documents separately from outstanding balances and refunds recorded in the month. When present, the ZIP lists these amounts in `current-excess.csv`.
+
+- [#13651](https://github.com/stella/stella/pull/13651) [`2cd7f10`](https://github.com/stella/stella/commit/2cd7f102f6fdb35cfb4e7939a4582ef301857db4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` reports `unreservedLineNet` on lines with linked credits, including draft reservations. The total including VAT still applies separately.
+
+- [#13673](https://github.com/stella/stella/pull/13673) [`330e081`](https://github.com/stella/stella/commit/330e081ed5788cf4b93395527412876add118eba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella document delete` takes `--confirmed-unsaved-text`. When people have unpublished changes in the document or version, the command deletes nothing and answers `unsaved_text_would_end` with their names, what becomes of the changes, and the value that confirms the deletion.
+
+- [#13677](https://github.com/stella/stella/pull/13677) [`df985b5`](https://github.com/stella/stella/commit/df985b59a2e5de3398a79c950c58699934017b9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a draft command for domestic CZK invoices requesting cash or card when enabled. Finalizing such a draft requires confirming the payment instruction and the absence of XML export.
+
+- [#13643](https://github.com/stella/stella/pull/13643) [`9027147`](https://github.com/stella/stella/commit/902714791d5c8020b8d8de9418b5e5cdeaf8e782) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Standalone executables are released under `cli-v<version>`, and `stella update` installs from there. An executable installed earlier cannot update itself to this version: install it again, for example with `npm install -g @stll/cli`.
+
+### Patch Changes
+
+- [#13578](https://github.com/stella/stella/pull/13578) [`4c28aee`](https://github.com/stella/stella/commit/4c28aeec538ae517964638df8987d15166ad42a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let the audit log filter take `chat_agent_permission`, the kind for what members let AI do without asking.
+
 ## 11.3.0
 
 ### Minor Changes

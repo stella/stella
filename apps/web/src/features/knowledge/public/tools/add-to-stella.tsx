@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { PlusIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -324,17 +325,24 @@ const InstallConfirmDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            disabled={isPending}
-            disabledReason={t("common.installing")}
-            onClick={onConfirm}
-            type="button"
-          >
-            {t("publicTools.addToStella")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                disabled={isPending}
+                disabledReason={t("common.installing")}
+                onClick={onConfirm}
+                type="button"
+              >
+                {t("publicTools.addToStella")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

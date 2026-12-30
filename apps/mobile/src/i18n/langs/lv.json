@@ -50,6 +50,7 @@
     "answerSendFailed": "Atbildi neizdevās nosūtīt. Mēģiniet vēlreiz.",
     "answerStopped": "Apturēts.",
     "answerWorking": "Strādāju…",
+    "answeredFromVersion": "Balstīta uz {version}. versiju",
     "approvalAllowInConversation": "Atļaut šajā tērzēšanā",
     "approvalAllowOnce": "Atļaut vienreiz",
     "approvalAlwaysAllow": "Vienmēr atļaut",

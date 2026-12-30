@@ -50,6 +50,7 @@
     "answerSendFailed": "تعذّر إرسال إجابتك. حاول مرة أخرى.",
     "answerStopped": "تم الإيقاف.",
     "answerWorking": "جارٍ العمل…",
+    "answeredFromVersion": "تستند إلى الإصدار {version}",
     "approvalAllowInConversation": "السماح في هذه الدردشة",
     "approvalAllowOnce": "السماح مرة واحدة",
     "approvalAlwaysAllow": "السماح دائماً",

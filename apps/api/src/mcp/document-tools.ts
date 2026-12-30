@@ -76,6 +76,7 @@ import {
 } from "@/api/lib/entities/list-cursor";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { versionForRead } from "@/api/lib/entity-versions/shown-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
@@ -143,6 +144,7 @@ import {
   UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA,
   uploadRemoteDocumentVersion,
 } from "@/api/mcp/document-file-upload";
+import { shownVersionGoneResult } from "@/api/mcp/document-version-text";
 import {
   hasEffectiveAuthority,
   mcpMemberAuthority,
@@ -1258,26 +1260,25 @@ type ReadDocumentVersion = v.InferInput<
   typeof READ_DOCUMENT_VERSION_PROJECTION
 >;
 
-const readSpecificDocumentVersion = async ({
-  context,
-  workspaceId,
-  entityId,
-  ownerName,
-  versionIdInput,
-}: {
+type LoadLiveVersionOptions = {
   context: AuthorizedMcpRequestContext;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
-  ownerName: string;
-  versionIdInput: string;
-}) => {
-  const versionId = brandPersistedEntityVersionId(versionIdInput);
+  versionId: SafeId<"entityVersion">;
+};
+
+const loadLiveVersion = async ({
+  context,
+  workspaceId,
+  entityId,
+  versionId,
+}: LoadLiveVersionOptions) =>
   // Read the version metadata and its fields in one tombstone-checked query.
   // Loading the fields separately (keyed only by entityVersionId) after the
   // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
   // landing between the two reads would still hand a withdrawn version's
   // field content back through the tool.
-  const versionRow = await context.scopedDb((tx) =>
+  await context.scopedDb((tx) =>
     tx.query.entityVersions.findFirst({
       where: {
         id: { eq: versionId },
@@ -1300,8 +1301,19 @@ const readSpecificDocumentVersion = async ({
       },
     }),
   );
+
+const readSpecificDocumentVersion = async ({
+  ownerName,
+  notFound,
+  ...version
+}: LoadLiveVersionOptions & {
+  ownerName: string;
+  notFound: () => ReturnType<typeof notFoundResult>;
+}) => {
+  const { entityId, workspaceId } = version;
+  const versionRow = await loadLiveVersion(version);
   if (!versionRow) {
-    return notFoundResult("Version not found");
+    return notFound();
   }
   const { fields: versionFields, ...versionMeta } = versionRow;
 
@@ -1325,6 +1337,87 @@ const readSpecificDocumentVersion = async ({
     payload,
     textFields,
     redactInAnonymized: () => redactFieldContents(payload.version.fields),
+  });
+};
+
+const compareDocumentVersions = async ({
+  baseVersionId,
+  context,
+  entityId,
+  ownerName,
+  versionId: targetVersionId,
+  workspaceId,
+}: LoadLiveVersionOptions & {
+  baseVersionId: SafeId<"entityVersion">;
+  ownerName: string;
+}) => {
+  const document = {
+    safeDb: context.safeDb,
+    workspaceId,
+    organizationId: context.organizationId,
+    entityId,
+  };
+  const baseResult = await Result.gen(() =>
+    loadEntityVersionDocxText({ ...document, versionId: baseVersionId }),
+  );
+  if (Result.isError(baseResult)) {
+    return internalFailureResult(
+      baseResult.error,
+      "mcp.handleReadDocumentTool.baseResult_error",
+    );
+  }
+  const targetResult = await Result.gen(() =>
+    loadEntityVersionDocxText({ ...document, versionId: targetVersionId }),
+  );
+  if (Result.isError(targetResult)) {
+    return internalFailureResult(
+      targetResult.error,
+      "mcp.handleReadDocumentTool.targetResult_error",
+    );
+  }
+
+  const segments = buildLineDiffSegments(baseResult.value, targetResult.value);
+  const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
+    documentId: entityId,
+    name: ownerName,
+    diff: { baseVersionId, targetVersionId, segments },
+  });
+  const textFields = runTextFieldSpecs(
+    readDocumentDiffTextFieldSpecs(workspaceId),
+    payload,
+  );
+  return structuredEgressPlan<
+    v.InferInput<typeof READ_DOCUMENT_DIFF_PROJECTION>,
+    typeof payload
+  >({ payload, textFields });
+};
+
+const readCurrentVersion = async ({
+  context,
+  entityId,
+  includeCitations,
+  workspaceId,
+}: {
+  context: AuthorizedMcpRequestContext;
+  entityId: SafeId<"entity">;
+  includeCitations: boolean;
+  workspaceId: SafeId<"workspace">;
+}) => {
+  const read = await Result.gen(() =>
+    readEntityByIdHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      includeCitations,
+    }),
+  );
+  return read.map((current) => {
+    context.onCurrentVersionRead?.({
+      entityId,
+      versionId: current.currentVersionId,
+      versionNumber: current.currentVersionNumber,
+    });
+    return current;
   });
 };
 
@@ -1357,79 +1450,74 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     const targetVersion =
       parsed.output.version_id ??
       panic("compare_with_version_id passed schema check without version_id");
-    const targetVersionId = brandPersistedEntityVersionId(targetVersion);
-    const baseVersionId = brandPersistedEntityVersionId(
-      parsed.output.compare_with_version_id,
-    );
-    const baseResult = await Result.gen(() =>
-      loadEntityVersionDocxText({
-        safeDb: context.safeDb,
-        workspaceId,
-        organizationId: context.organizationId,
-        entityId,
-        versionId: baseVersionId,
-      }),
-    );
-    if (Result.isError(baseResult)) {
-      return internalFailureResult(
-        baseResult.error,
-        "mcp.handleReadDocumentTool.baseResult_error",
-      );
-    }
-    const targetResult = await Result.gen(() =>
-      loadEntityVersionDocxText({
-        safeDb: context.safeDb,
-        workspaceId,
-        organizationId: context.organizationId,
-        entityId,
-        versionId: targetVersionId,
-      }),
-    );
-    if (Result.isError(targetResult)) {
-      return internalFailureResult(
-        targetResult.error,
-        "mcp.handleReadDocumentTool.targetResult_error",
-      );
-    }
-
-    const segments = buildLineDiffSegments(
-      baseResult.value,
-      targetResult.value,
-    );
-    const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
-      documentId: entityId,
-      name: owner.name,
-      diff: { baseVersionId, targetVersionId, segments },
+    return await compareDocumentVersions({
+      context,
+      workspaceId,
+      entityId,
+      ownerName: owner.name,
+      baseVersionId: brandPersistedEntityVersionId(
+        parsed.output.compare_with_version_id,
+      ),
+      versionId: brandPersistedEntityVersionId(targetVersion),
     });
-
-    const textFields = runTextFieldSpecs(
-      readDocumentDiffTextFieldSpecs(workspaceId),
-      payload,
-    );
-
-    return structuredEgressPlan({ payload, textFields });
   }
 
   // Specific version metadata + field values.
-  if (parsed.output.version_id !== undefined) {
+  const asked = versionForRead({
+    entityId,
+    namedVersionId: parsed.output.version_id,
+    shownVersion: context.shownVersion,
+  });
+  if (asked.type === "named") {
     return await readSpecificDocumentVersion({
       context,
       workspaceId,
       entityId,
       ownerName: owner.name,
-      versionIdInput: parsed.output.version_id,
+      versionId: brandPersistedEntityVersionId(asked.versionId),
+      notFound: () => notFoundResult("Version not found"),
     });
   }
 
-  // Default: current version metadata + field values.
-  const currentResult = await Result.gen(() =>
-    readEntityByIdHandler({
-      safeDb: context.safeDb,
+  // The version list of a document shown in an earlier version comes with
+  // that version's fields; every other read of it is the version alone.
+  let shownFields:
+    | NonNullable<Awaited<ReturnType<typeof loadLiveVersion>>>["fields"]
+    | undefined;
+  if (asked.type === "shown") {
+    if (asked.version.type === "unavailable") {
+      return shownVersionGoneResult();
+    }
+    const { versionId } = asked.version;
+    if (parsed.output.include_versions !== true) {
+      return await readSpecificDocumentVersion({
+        context,
+        workspaceId,
+        entityId,
+        ownerName: owner.name,
+        versionId,
+        notFound: shownVersionGoneResult,
+      });
+    }
+    const shown = await loadLiveVersion({
+      context,
       workspaceId,
       entityId,
-      includeCitations: parsed.output.citations_cursor === undefined,
-    }),
-  );
+      versionId,
+    });
+    if (shown === undefined) {
+      return shownVersionGoneResult();
+    }
+    shownFields = shown.fields;
+  }
+
+  // Default: current version metadata + field values.
+  const currentResult = await readCurrentVersion({
+    context,
+    workspaceId,
+    entityId,
+    includeCitations: parsed.output.citations_cursor === undefined,
+  });
   if (Result.isError(currentResult)) {
     return internalFailureResult(
       currentResult.error,
@@ -1485,14 +1573,15 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     documentId: current.entityId,
     kind: current.kind,
     name: current.name,
-    fields: current.fields.map((field) => ({
+    fields: (shownFields ?? current.fields).map((field) => ({
       ...field,
       content: documentFieldContent(field.content),
     })),
-    ...(effectiveCitationsStatus === undefined
+    // Citations are read from the current version's text only.
+    ...(effectiveCitationsStatus === undefined || shownFields !== undefined
       ? {}
       : { citationsStatus: effectiveCitationsStatus }),
-    ...(effectiveCitations
+    ...(effectiveCitations && shownFields === undefined
       ? {
           citations: projectMcpDocumentCitations(effectiveCitations),
           hasMoreCitations: effectiveHasMoreCitations,

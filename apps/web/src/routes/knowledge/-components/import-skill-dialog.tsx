@@ -7,6 +7,7 @@ import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -658,41 +659,51 @@ const ImportSkillDialogBody = ({
       </FileDropZone>
 
       <DialogFooter>
-        <DialogClose
-          render={
-            <Button
-              disabled={busy}
-              disabledReason={t("common.loading")}
-              variant="ghost"
-            />
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose
+              render={
+                <Button
+                  disabled={busy}
+                  disabledReason={t("common.loading")}
+                  variant="outline"
+                />
+              }
+            >
+              {skippedFiles.length > 0 && discovery === null
+                ? t("common.done")
+                : t("common.cancel")}
+            </DialogClose>
           }
-        >
-          {skippedFiles.length > 0 && discovery === null
-            ? t("common.done")
-            : t("common.cancel")}
-        </DialogClose>
-        {discovery && discovery.skills.length > 0 && (
-          <Button
-            aria-busy={importSkills.isPending || undefined}
-            disabled={selected.size === 0 || busy}
-            disabledReason={
-              busy
-                ? t("common.loading")
-                : t("knowledge.agentSkills.selectSkillToImport")
-            }
-            onClick={() => importSkills.mutate(discovery)}
-            type="button"
-          >
-            {importSkills.isPending && (
-              <Loader
-                className="size-4"
-                label={t("common.loading")}
-                size="sm"
-              />
-            )}
-            {tSkills("importSelected", { count: format.number(selected.size) })}
-          </Button>
-        )}
+          main={
+            discovery &&
+            discovery.skills.length > 0 && (
+              <Button
+                aria-busy={importSkills.isPending || undefined}
+                disabled={selected.size === 0 || busy}
+                disabledReason={
+                  busy
+                    ? t("common.loading")
+                    : t("knowledge.agentSkills.selectSkillToImport")
+                }
+                onClick={() => importSkills.mutate(discovery)}
+                type="button"
+              >
+                {importSkills.isPending && (
+                  <Loader
+                    className="size-4"
+                    label={t("common.loading")}
+                    size="sm"
+                  />
+                )}
+                {tSkills("importSelected", {
+                  count: format.number(selected.size),
+                })}
+              </Button>
+            )
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

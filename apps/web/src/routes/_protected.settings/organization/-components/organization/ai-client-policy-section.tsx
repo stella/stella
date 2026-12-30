@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   Select,
@@ -135,21 +136,30 @@ export const AiClientPolicySection = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("settings.organization.aiClientsLimitGoBack")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={() => applyMode("allowed_members")}
-                  variant={
-                    settings.membersToDisconnect > 0 ? "destructive" : "default"
-                  }
-                />
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("settings.organization.aiClientsLimitGoBack")}
+                </AlertDialogClose>
               }
-            >
-              {t("settings.organization.aiClientsLimitConfirm")}
-            </AlertDialogClose>
+              main={
+                <AlertDialogClose
+                  render={
+                    <Button
+                      onClick={() => applyMode("allowed_members")}
+                      variant={
+                        settings.membersToDisconnect > 0
+                          ? "destructive"
+                          : "default"
+                      }
+                    />
+                  }
+                >
+                  {t("settings.organization.aiClientsLimitConfirm")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -248,20 +249,27 @@ const SharepointConnectionRowContent = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            loading={disconnect.isPending}
-            onClick={() => {
-              disconnect.mutate(undefined, {
-                onSuccess: () => setOpen(false),
-              });
-            }}
-            variant="destructive"
-          >
-            {t("common.disconnect")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                loading={disconnect.isPending}
+                onClick={() => {
+                  disconnect.mutate(undefined, {
+                    onSuccess: () => setOpen(false),
+                  });
+                }}
+                variant="destructive"
+              >
+                {t("common.disconnect")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

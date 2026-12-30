@@ -336,6 +336,21 @@ describe("what a thread shows of a stored message", () => {
     expect(answer(undefined)).toBeNull();
   });
 
+  test("names the earlier version an answer went by, and never on a question", () => {
+    const entry = (role: "assistant" | "user", metadata: unknown) =>
+      toChatEntry({
+        id: "m7",
+        role,
+        createdAt: "2026-10-20T10:00:00.000Z",
+        parts: [{ type: "text", content: "Done." }],
+        metadata,
+      });
+    const read = { answeredFromVersion: 2 };
+    expect(entry("assistant", read)?.answeredFromVersion).toBe(2);
+    expect(entry("assistant", {})).not.toHaveProperty("answeredFromVersion");
+    expect(entry("user", read)).not.toHaveProperty("answeredFromVersion");
+  });
+
   test("names the model an answer ran on only when the harness rerouted it", () => {
     const answer = (metadata: unknown) =>
       toChatEntry({

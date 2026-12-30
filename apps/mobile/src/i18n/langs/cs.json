@@ -50,6 +50,7 @@
     "answerSendFailed": "Odpověď se nepodařilo odeslat. Zkuste to znovu.",
     "answerStopped": "Zastaveno.",
     "answerWorking": "Pracuje se…",
+    "answeredFromVersion": "Vychází z verze {version}",
     "approvalAllowInConversation": "Povolit v tomto chatu",
     "approvalAllowOnce": "Povolit jednou",
     "approvalAlwaysAllow": "Vždy povolit",

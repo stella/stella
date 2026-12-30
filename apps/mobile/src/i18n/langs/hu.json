@@ -50,6 +50,7 @@
     "answerSendFailed": "A választ nem sikerült elküldeni. Próbálja újra.",
     "answerStopped": "Leállítva.",
     "answerWorking": "Dolgozom…",
+    "answeredFromVersion": "Alapja a(z) {version}. verzió",
     "approvalAllowInConversation": "Engedélyezés ebben a csevegésben",
     "approvalAllowOnce": "Engedélyezés egyszer",
     "approvalAlwaysAllow": "Mindig engedélyezés",

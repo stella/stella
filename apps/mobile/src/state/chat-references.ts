@@ -64,6 +64,11 @@ export const chatTextReference = (
   matterId: string | undefined,
 ): ChatTextReference | "unresolved" | undefined => {
   const citation = parseCanonicalChatSourceCitationHref(href);
+  // The phone opens a document in its current version only, and a link that
+  // names another version must not open that one in its place.
+  if (citation?.type === "document-version") {
+    return "unresolved";
+  }
   if (citation !== null) {
     return {
       kind: "entity",
@@ -86,7 +91,7 @@ export const chatTextReference = (
 };
 
 const sourceCitationMimeType = (
-  citation: ChatSourceCitationTarget,
+  citation: Exclude<ChatSourceCitationTarget, { type: "document-version" }>,
 ): typeof DOCX_MIME_TYPE | typeof PDF_MIME_TYPE => {
   switch (citation.type) {
     case "docx-folio":

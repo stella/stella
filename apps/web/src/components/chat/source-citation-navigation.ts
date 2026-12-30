@@ -69,6 +69,9 @@ export const activateSourceCitation = async ({
     case "pdf-passage":
       deps.requestPdfPassage({ tabId: target.fieldId, text: target.text });
       break;
+    case "document-version":
+      // Opening the version is all there is to show.
+      break;
     default:
       target satisfies never;
       panic(`Unhandled target: ${String(target)}`);

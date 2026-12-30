@@ -21,6 +21,9 @@ const Fixture=()=>{
  const [extra,setExtra]=useState(false);
  const [saved,setSaved]=useState(false);
  return <TooltipProvider><main data-testid="panel" className="flex flex-col gap-5">
+ {new URLSearchParams(location.search).has("optional")&&<section data-testid="optional">
+ <DialogFooter><DecisionBar footer cancel={<Button variant="outline" onClick={()=>setExtra(value=>!value)}>Cancel</Button>} main={extra&&<Button>Save</Button>}/></DialogFooter>
+ </section>}
  {new URLSearchParams(location.search).has("back")&&<section data-testid="choices">
  <DialogFooter><Button>Done</Button></DialogFooter>
  <DialogFooter><DecisionBar footer start={<Button>Undo</Button>} cancel={<Button>Cancel</Button>} others={[<Button key="all">Apply all</Button>]} main={<Button>Apply</Button>}/></DialogFooter>

@@ -1,5 +1,27 @@
 # @stll/ui
 
+## 0.143.0
+
+### Minor Changes
+
+- [#13680](https://github.com/stella/stella/pull/13680) [`e1a902b`](https://github.com/stella/stella/commit/e1a902be32700f4c2cafb26a785b434de3a6fd7a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share microphone level adjustment and speech meter colors across recording controls.
+
+- [#13498](https://github.com/stella/stella/pull/13498) [`0c48a39`](https://github.com/stella/stella/commit/0c48a392ba86f01d2e2c849502cd8d8e1bfd76a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Provide a notice target above the footer of the active dialog or sheet. Remove the toast options `data.actionPlacement` and `action.alternative`. Use the page notice for session choices.
+
+- [#13695](https://github.com/stella/stella/pull/13695) [`e7e2b7f`](https://github.com/stella/stella/commit/e7e2b7ff30850692da4720b2c9aeb540181a9869) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A sheet without a footer shows the page notice below its header, and content as tall as the sheet makes room for it. `useDialogNoticePlace` says where the notice stands.
+
+### Patch Changes
+
+- [#13670](https://github.com/stella/stella/pull/13670) [`4f0bcd9`](https://github.com/stella/stella/commit/4f0bcd92271423e15c72fc6943738690bc2df1bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep tooltips closed when a pointer action moves focus. Keyboard navigation and hover still show the label.
+
+- [#13659](https://github.com/stella/stella/pull/13659) [`67eba44`](https://github.com/stella/stella/commit/67eba446ce31d2175e5b2ffbebb790fc2ca8d9a2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep toast messages readable by placing longer actions below the text when space is limited.
+
+- [#13706](https://github.com/stella/stella/pull/13706) [`baa2c03`](https://github.com/stella/stella/commit/baa2c030243b8789e5c559834e5656125eb40602) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add Disclosure for a single expandable section with a native summary.
+
+- [#13671](https://github.com/stella/stella/pull/13671) [`20b5b1e`](https://github.com/stella/stella/commit/20b5b1e243784afdf8d4dc6810265b8d1a22a2ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Deletion confirmations accept names copied with directional formatting controls. The name must remain nonempty and match exactly, including case and spaces.
+
+- [#13687](https://github.com/stella/stella/pull/13687) [`e14a3c0`](https://github.com/stella/stella/commit/e14a3c00dfd1a51c2a60350557d815049e934ee6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text cut with an ellipsis keeps the start of a name that reads in the other direction than the page.
+
 ## 0.142.0
 
 ### Minor Changes

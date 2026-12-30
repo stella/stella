@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { type EntityAction, EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
@@ -282,19 +283,26 @@ export function SkillResourceRow({
               </AlertDialogTitle>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <Button
-                disabled={replacing}
-                disabledReason={t("common.saving")}
-                onClick={() => {
-                  replace(path, candidate);
-                  setCandidate(null);
-                }}
-              >
-                {t("fileDetail.uploadNewVersion")}
-              </Button>
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </AlertDialogClose>
+                }
+                main={
+                  <Button
+                    disabled={replacing}
+                    disabledReason={t("common.saving")}
+                    onClick={() => {
+                      replace(path, candidate);
+                      setCandidate(null);
+                    }}
+                  >
+                    {t("fileDetail.uploadNewVersion")}
+                  </Button>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

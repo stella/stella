@@ -14,6 +14,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -793,28 +794,35 @@ const TranslationSession = (
         </DialogPanel>
 
         <DialogFooter>
-          <DialogClose
-            render={
-              <Button
-                disabled={isStarting}
-                disabledReason={t("bilingualTranslate.review.starting")}
-                variant="ghost"
-              />
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose
+                render={
+                  <Button
+                    disabled={isStarting}
+                    disabledReason={t("bilingualTranslate.review.starting")}
+                    variant="outline"
+                  />
+                }
+              >
+                {t("common.close")}
+              </DialogClose>
             }
-          >
-            {t("common.close")}
-          </DialogClose>
-          {!run || (!isRunning && run.status !== "completed") ? (
-            <Button
-              disabled={!canStart}
-              disabledReason={startDisabledReason}
-              onClick={() => translateMutation.mutate()}
-            >
-              {isStarting
-                ? t("bilingualTranslate.review.starting")
-                : t("common.translate")}
-            </Button>
-          ) : null}
+            main={
+              !run || (!isRunning && run.status !== "completed") ? (
+                <Button
+                  disabled={!canStart}
+                  disabledReason={startDisabledReason}
+                  onClick={() => translateMutation.mutate()}
+                >
+                  {isStarting
+                    ? t("bilingualTranslate.review.starting")
+                    : t("common.translate")}
+                </Button>
+              ) : null
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
