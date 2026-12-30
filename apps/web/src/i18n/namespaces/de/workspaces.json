@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
     "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
     "displayTextPending": "Text wird gelesen…",
     "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
     "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",

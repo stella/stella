@@ -801,6 +801,7 @@
       "noResults": "Sem habilidades correspondentes",
       "tryOne": "Experimente um destes para começar"
     },
+    "questionAt": "Pergunta {number}: {preview}",
     "queue": {
       "actions": "Ações da mensagem na fila",
       "editNeedsComposer": "Abra este chat para editar uma mensagem na fila.",

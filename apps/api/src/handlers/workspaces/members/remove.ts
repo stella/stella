@@ -389,21 +389,6 @@ export const removeWorkspaceMemberHandler = async function* ({
         recordAuditEvent,
       });
 
-      const deleteResult = await tx
-        .delete(workspaceMembers)
-        .where(
-          and(
-            eq(workspaceMembers.workspaceId, workspaceId),
-            eq(workspaceMembers.userId, userId),
-          ),
-        )
-        .returning({ id: workspaceMembers.id });
-      const deleted = deleteResult.at(0);
-
-      if (!deleted) {
-        return memberNotFound;
-      }
-
       const unassignedCorrespondence = await tx
         .update(correspondence)
         .set({ assigneeId: null, updatedAt: new Date() })
@@ -483,6 +468,23 @@ export const removeWorkspaceMemberHandler = async function* ({
         )
         .returning(closure.columns);
       await closure.scheduleCleanup(closedSessions);
+
+      // Last of the matter's rows: a person who leaves by themselves may see
+      // the matter only through this one.
+      const deleteResult = await tx
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, workspaceId),
+            eq(workspaceMembers.userId, userId),
+          ),
+        )
+        .returning({ id: workspaceMembers.id });
+      const deleted = deleteResult.at(0);
+
+      if (!deleted) {
+        return memberNotFound;
+      }
 
       await recordAuditEvent(
         tx,

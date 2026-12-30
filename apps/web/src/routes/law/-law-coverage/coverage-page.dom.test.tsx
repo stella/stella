@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,12 +11,16 @@ import {
   RouterContextProvider,
 } from "@tanstack/react-router";
 import { getAllByRole, getByRole } from "@testing-library/dom";
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { caseLawCoverageAnchor } from "@/features/case-law/case-law-jurisdiction";
+import {
+  caseLawCorpusStatusOptions,
+  caseLawCoverageOptions,
+} from "@/features/case-law/queries/decisions";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { CaseLawCoveragePage } from "@/routes/law/-law-coverage/coverage.page";
@@ -71,6 +76,70 @@ const render = (node: ReactNode, locale = "en"): string =>
 const withoutHiddenInputClip = (markup: string): string =>
   markup.replaceAll("clip-path:inset(50%)", "");
 
+test("new page + old server", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const requests: URL[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL) => {
+        requests.push(new URL(new Request(input).url));
+        const manual = {
+          ...NEVER_MEASURED,
+          adapterKey: "cz-ns-sbirka",
+          health: { state: "current", lastSyncAt: NEVER_MEASURED.lastSyncAt },
+        };
+        if (requests.at(-1)?.pathname.endsWith("/decisions/status")) {
+          return Response.json({
+            decisions: 10,
+            updatedAt: manual.lastSyncAt,
+            ingestionRun: { state: "running" },
+            health: "current",
+            latestSourceSyncAt: manual.lastSyncAt,
+            sourcesBehind: 0,
+            sources: [manual],
+          });
+        }
+        return Response.json({
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              health: "current",
+              sourcesBehind: 0,
+              sources: [manual],
+            },
+          ],
+        });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  try {
+    const coverage = await client.query(caseLawCoverageOptions());
+    const status = await client.query(caseLawCorpusStatusOptions("CZE"));
+    expect(requests.map((url) => url.searchParams.get("sourceHealth"))).toEqual(
+      ["schedule", "schedule"],
+    );
+    expect(status).toMatchObject({
+      health: "unknown",
+      sources: [],
+      latestSourceSyncAt: null,
+    });
+    const markup = render(<CaseLawCoveragePage coverage={coverage} />);
+    expect(markup).toContain("Checked on request");
+    expect(markup).not.toContain(messages.caseLaw.coverage.allCurrent);
+    expect(markup).not.toContain(
+      `>${messages.caseLaw.coverage.healthCurrent}<`,
+    );
+    expect(markup).not.toContain("1 of 1");
+  } finally {
+    fetchSpy.mockRestore();
+    client.clear();
+  }
+});
+
 describe("the coverage page states what it counts", () => {
   test("the hero labels searchable decisions, the server week and current sources", () => {
     const markup = render(
@@ -86,10 +155,85 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain("decisions across 1 jurisdiction");
     expect(markup).toContain("+567");
     expect(markup).toContain("2 of 3");
-    expect(markup).toContain("Sources checked recently");
+    expect(markup).toContain("Regularly updated sources checked recently");
     // Stored completeness counts stay separate from the searchable total.
     expect(markup).not.toContain("4,500,000");
     expect(markup).not.toContain("8,700,000");
+  });
+
+  test.each([null, { since: "2026-09-11T00:00:00.000Z", failedAttempts: 3 }])(
+    "an on-request source keeps its date and failures outside the recent checks count (%j)",
+    (failure) => {
+      const lastSyncAt = "2026-09-05T00:00:00.000Z";
+      const markup = render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                health: "current",
+                sourcesBehind: 0,
+                sources: [
+                  NEARLY_COMPLETE,
+                  {
+                    ...NEVER_MEASURED,
+                    adapterKey: "cz-ns-sbirka",
+                    lastSyncAt,
+                    health: { state: "on-request", lastSyncAt, failure },
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+
+      expect(markup).toContain("1 of 1");
+      expect(markup).toContain(
+        messages.caseLaw.freshness.regularSourcesCurrent,
+      );
+      expect(markup).toContain("Checked on request");
+      expect(markup.includes("bg-destructive")).toBe(failure !== null);
+      expect(markup).toContain("Sep 5, 2026");
+      expect(markup.includes("Updates failing since Sep 11, 2026")).toBe(
+        failure !== null,
+      );
+    },
+  );
+
+  test("an on-request source alone has no recent checks tally or invented date", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              health: "unknown",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+              sources: [
+                {
+                  ...NEVER_MEASURED,
+                  lastSyncAt: null,
+                  health: {
+                    state: "on-request",
+                    lastSyncAt: null,
+                    failure: null,
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain("Checked on request");
+    expect(markup).not.toContain(messages.caseLaw.coverage.lastSync);
+    expect(markup).not.toContain(messages.caseLaw.coverage.allCurrent);
+    expect(markup).not.toContain(messages.caseLaw.coverage.sourcesCurrent);
   });
 
   test("unknown hero totals render as unknown rather than zero", () => {
@@ -384,7 +528,7 @@ describe("the coverage page states what it counts", () => {
     }
   });
 
-  test("the country headline covers regular updates while the page counts every source", () => {
+  test("the page lists fixed and disabled sources but counts only regular checks", () => {
     const markup = render(
       <CaseLawCoveragePage
         coverage={{
@@ -413,8 +557,8 @@ describe("the coverage page states what it counts", () => {
     ).toHaveLength(1);
     expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
-    expect(markup).toContain("Sources checked recently");
-    expect(markup).toContain("1 of 3");
+    expect(markup).toContain("Regularly updated sources checked recently");
+    expect(markup).toContain("1 of 1");
   });
 
   test("a source with no total yet still says since when its publisher cannot be read", () => {
@@ -481,7 +625,9 @@ describe("the coverage page states what it counts", () => {
     );
 
     expect(markup).toContain("Updates failing since Sep 12, 2026");
-    expect(markup).toContain("Updates have not run since Sep 15, 2026.");
+    expect(markup).toContain(
+      "Scheduled updates have not run since Sep 15, 2026.",
+    );
   });
 
   test("a source nobody has measured is stated, not folded into the ratio", () => {

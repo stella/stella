@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Dodaj notatkę o tej wersji…",
     "displayFailed": "Nie udało się wyświetlić tego pliku.",
     "displayProtected": "Dokument jest chroniony hasłem. Usuń hasło w programie Word i prześlij plik ponownie.",
+    "displayTextPartial": "stella odczytała tylko część tekstu. Odpowiedzi mogą być niepełne.",
     "displayTextPending": "Odczytywanie tekstu…",
     "displayTooLarge": "Ten dokument jest za duży, aby go tu wyświetlić.",
     "displayUnavailable": "Nie można tu wyświetlić tego dokumentu. Plik pozostał bez zmian.",

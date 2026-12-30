@@ -1,3 +1,4 @@
+import { TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
@@ -12,10 +13,30 @@ import {
 } from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
+const MEMORY_REFRESH = v.parse(
+  v.object({
+    jobs: v.object({
+      refresh: v.object({
+        env: v.object({
+          PEAK_RSS_TABLE: v.string(),
+          REFRESH_BRANCH: v.string(),
+        }),
+      }),
+    }),
+  }),
+  Bun.YAML.parse(
+    readFileSync(
+      new URL("../.github/workflows/api-test-memory.yml", import.meta.url),
+      "utf-8",
+    ),
+  ),
+).jobs.refresh.env;
+
 const BRANCHES = [
   "chore/provenance-update",
   "bot/model-catalog-refresh",
   "bot/upstream-pins-refresh",
+  MEMORY_REFRESH.REFRESH_BRANCH,
 ];
 
 const workflow = v.parse(
@@ -71,6 +92,7 @@ const fixture = (branch = "chore/provenance-update") => {
         "chore/provenance-update": "provenance/projects/root/sbom.cdx.json",
         "bot/model-catalog-refresh":
           "packages/ai-catalog/src/model-rates.gen.ts",
+        [MEMORY_REFRESH.REFRESH_BRANCH]: MEMORY_REFRESH.PEAK_RSS_TABLE,
       }[branch] ?? "packages/api-contract/src/us-reporters.LICENSE",
     status: "modified",
   };
@@ -82,13 +104,21 @@ const fixture = (branch = "chore/provenance-update") => {
     pulls: [summary],
     latest: structuredClone(pull),
     files: [file],
+    timelinePages: [
+      [{ event: "committed" }, { event: "added_to_merge_queue" }],
+    ] as { event: string }[][],
+    timelineFailure: null as TimelineReadFailure | null,
   };
 };
+class TimelineReadFailure extends TaggedError("TimelineReadFailure")<{
+  message: string;
+}> {}
 const select = async (input: ReturnType<typeof fixture>) => {
   const outputs: Record<string, string> = {};
   const routes: string[] = [];
+  const summary: string[] = [];
   let detailReads = 0;
-  await script.runInNewContext({
+  const run: unknown = script.runInNewContext({
     context: {
       repo: { owner: "stella", repo: "stella" },
       payload: { workflow_run: input.run },
@@ -97,14 +127,34 @@ const select = async (input: ReturnType<typeof fixture>) => {
       setOutput: (name: string, value: string) => {
         outputs[name] = value;
       },
+      summary: {
+        addRaw: (text: string) => ({
+          write: async () => {
+            summary.push(text);
+          },
+        }),
+      },
     },
     github: {
       paginate: async (route: string, params: Record<string, unknown>) => {
         routes.push(route);
         expect(params["per_page"]).toBe(100);
+        if (route.endsWith("/timeline")) {
+          expect(params["issue_number"]).toBe(input.pull.number);
+          if (input.timelineFailure) {
+            throw input.timelineFailure;
+          }
+          return input.timelinePages.flat();
+        }
         return route.endsWith("/pulls") ? input.pulls : input.files;
       },
       rest: {
+        // A single request answers with the first page alone.
+        issues: {
+          listEventsForTimeline: async () => ({
+            data: input.timelinePages.at(0),
+          }),
+        },
         pulls: {
           get: async ({ pull_number }: { pull_number: number }) => {
             expect(pull_number).toBe(input.pull.number);
@@ -116,7 +166,11 @@ const select = async (input: ReturnType<typeof fixture>) => {
       },
     },
   });
-  return { outputs, routes };
+  const failure = await Promise.resolve(run).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  return { failure, outputs, routes, summary };
 };
 
 for (const branch of BRANCHES) {
@@ -125,13 +179,58 @@ for (const branch of BRANCHES) {
     expect(input.summary).not.toHaveProperty("changed_files");
     expect(input.pull.changed_files).toBe(1);
     const result = await select(input);
+    expect(result.failure).toBeNull();
     expect(result.outputs).toEqual({ number: "42", head: "current-head" });
+    expect(result.summary).toEqual([]);
     expect(result.routes).toEqual([
       "GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls",
       "GET /repos/{owner}/{repo}/pulls/{pull_number}",
       "GET /repos/{owner}/{repo}/pulls/{pull_number}/files",
       "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/timeline",
     ]);
+  });
+
+  const queued = { event: "added_to_merge_queue" };
+  const removed = { event: "removed_from_merge_queue" };
+  for (const { name, pages } of [
+    { name: "removed once", pages: [[queued, removed]] },
+    {
+      name: "removed, then a new head",
+      pages: [[queued, removed, { event: "committed" }]],
+    },
+    {
+      name: "removed, then queued again by hand",
+      pages: [[queued, removed, queued]],
+    },
+    {
+      name: "removal on the second page",
+      pages: [
+        Array.from({ length: 100 }, () => ({ event: "labeled" })),
+        [removed],
+      ],
+    },
+  ]) {
+    test(`a refresh that left the queue waits for a person: ${branch}, ${name}`, async () => {
+      const input = fixture(branch);
+      input.timelinePages = pages;
+      const result = await select(input);
+      expect(result.failure).toBeNull();
+      expect(result.outputs).toEqual({});
+      expect(result.summary).toEqual([
+        "Pull request #42 left the queue before, a person has to look.",
+      ]);
+    });
+  }
+
+  test(`a refresh with an unreadable timeline is not armed: ${branch}`, async () => {
+    const input = fixture(branch);
+    input.timelineFailure = new TimelineReadFailure({
+      message: "timeline unavailable",
+    });
+    const result = await select(input);
+    expect(result.failure).toBe(input.timelineFailure);
+    expect(result.outputs).toEqual({});
   });
 }
 
@@ -282,6 +381,20 @@ for (const branch of BRANCHES) {
     });
   }
 }
+
+test("a memory refresh may only modify the table", async () => {
+  for (const change of [
+    { status: "added" },
+    { status: "changed" },
+    { filename: "apps/api/scripts/test-batch-plan.ts" },
+    { filename: `${MEMORY_REFRESH.PEAK_RSS_TABLE}.ts` },
+    { filename: `other/${MEMORY_REFRESH.PEAK_RSS_TABLE}` },
+  ]) {
+    const input = fixture(MEMORY_REFRESH.REFRESH_BRANCH);
+    Object.assign(input.file, change);
+    expect((await select(input)).outputs).toEqual({});
+  }
+});
 
 const pinPatch = (...lines: string[]) =>
   [

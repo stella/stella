@@ -191,11 +191,11 @@
         },
         "1": {
           "answer": "Über Skills (wiederverwendbare Anweisungen und Werkzeuge) und externe Konnektoren, die MCP-kompatibel sind. Beides erweitert die Reichweite der KI, ohne den Chat selbst zu verändern.",
-          "question": "Wie erweitere ich seine Fähigkeiten?"
+          "question": "Wie kann ich neue Fähigkeiten hinzufügen?"
         },
         "2": {
           "answer": "Aus Ihren Akten, Dateien, Registern und angebundenen Tools. KI-Funktionen laufen über Ihre eigenen Anbieter-Schlüssel, und jede Antwort ist mit Fundstellen zur Quelle belegt.",
-          "question": "Woher stammen seine Antworten?"
+          "question": "Woher stammen die Antworten?"
         }
       },
       "metaDescription": "Chatten Sie mit Ihren Akten, Dokumenten, Registern und Tools. Die KI handelt mit Freigaben, belegt Antworten mit Fundstellen und wächst mit Skills.",

@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
     "displayProtected": "Este documento está protegido con contraseña. Quita la contraseña en Word y vuelve a subir el archivo.",
+    "displayTextPartial": "stella solo pudo leer una parte del texto. Las respuestas podrían ser incompletas.",
     "displayTextPending": "Leyendo el texto…",
     "displayTooLarge": "Este documento es demasiado grande para mostrarlo aquí.",
     "displayUnavailable": "No se puede mostrar este documento aquí. El archivo no ha cambiado.",

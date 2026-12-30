@@ -195,7 +195,7 @@
         },
         "2": {
           "answer": "Sinu toimikutest, failidest, registritest ja ühendatud tööriistadest. Tehisintellekti funktsioonid kasutavad sinu enda teenusepakkuja võtmeid ja vastused toetuvad allikaviidetele.",
-          "question": "Kust tema vastused pärinevad?"
+          "question": "Kust vastused pärinevad?"
         }
       },
       "metaDescription": "Vestle toimikute, dokumentide, registrite ja ühendatud tööriistadega. Tehisintellekt tegutseb kinnitustega, viitab allikatele ja laieneb oskustega.",

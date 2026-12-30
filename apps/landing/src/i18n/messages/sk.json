@@ -195,7 +195,7 @@
         },
         "2": {
           "answer": "Z vašich spisov, súborov, registrov a pripojených nástrojov. AI funkcie bežia na vašich vlastných kľúčoch od poskytovateľov a odpovede sú podložené citáciami zdroja.",
-          "question": "Odkiaľ jeho odpovede pochádzajú?"
+          "question": "Odkiaľ pochádzajú odpovede?"
         }
       },
       "metaDescription": "Pýtajte sa svojich spisov, dokumentov aj registrov. AI koná so schválením, opiera odpovede o citácie a rozširuje sa o zručnosti aj externé konektory.",

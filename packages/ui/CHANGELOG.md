@@ -1,5 +1,63 @@
 # @stll/ui
 
+## 0.142.0
+
+### Minor Changes
+
+- [#13585](https://github.com/stella/stella/pull/13585) [`011dac8`](https://github.com/stella/stella/commit/011dac8ed06e1626a09dcaea8ac2940eacdbe8ca) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SkillMark` and `Avatar` (including `ReviewAuthorAvatar`) accept `size="prose"` to scale with the running text around them.
+
+- [#13316](https://github.com/stella/stella/pull/13316) [`e6f441f`](https://github.com/stella/stella/commit/e6f441f3aa131049f58bd8b618b9c67d905cce0b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a horizontal day calendar timeline with independent overlapping ranges and pointer and keyboard editing.
+
+- [#13486](https://github.com/stella/stella/pull/13486) [`9cbe1c7`](https://github.com/stella/stella/commit/9cbe1c7da949a57359c54cb99b799d92fc020d97) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/icons` no longer exports `AlarmClockIcon`, which nothing in the workspace draws any more.
+
+- [#13296](https://github.com/stella/stella/pull/13296) [`ec9f45d`](https://github.com/stella/stella/commit/ec9f45dd92b3cdce21282995b4850109c369a0c0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a trailing control beside a native dotted label while its explanation opens below the row.
+
+- [#13511](https://github.com/stella/stella/pull/13511) [`742c0eb`](https://github.com/stella/stella/commit/742c0ebcb7a1dfa967f7283ae79db10db55f179c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let a landing row turn off its built-in text hint.
+
+- [#13305](https://github.com/stella/stella/pull/13305) [`77ad62c`](https://github.com/stella/stella/commit/77ad62c57ae0a9be04330164fe8ecd61356d0894) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The single-line class in `TRUNCATED_TEXT_LINES_CLASS` now includes `leading-normal` to leave room for accents and descenders in tables, lists and toolbars.
+
+- [#13272](https://github.com/stella/stella/pull/13272) [`522fc6e`](https://github.com/stella/stella/commit/522fc6e0806e8e8e0f7c3f678699c71410a82f7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `Quote` from `@stll/ui/prose` and show matter icons and solid fills on day calendar entries.
+
+- [#13284](https://github.com/stella/stella/pull/13284) [`217111f`](https://github.com/stella/stella/commit/217111ff605ef5efb4dd5bb6fd7b7caea14925d1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Replace the single `@stll/ui/dotted-detail` entry with default and React Native exports at the same import path. The default export condition still provides `DottedDetail` and `DOTTED_DETAIL_RULE_CLASS`. React Native provides `DottedDetail` with a tap to reveal or hide the explanation in place.
+
+- [#13486](https://github.com/stella/stella/pull/13486) [`9cbe1c7`](https://github.com/stella/stella/commit/9cbe1c7da949a57359c54cb99b799d92fc020d97) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Date fields can hand their unaccepted text to the host with `onDraftTextChange` and open with it again through `draftText`.
+
+- [#13479](https://github.com/stella/stella/pull/13479) [`c753190`](https://github.com/stella/stella/commit/c753190e5eb6d3296db8fc71678a401f9e7e58de) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose the sign-in methods available on an installation. The CLI explains when signing in through an organization limits the permissions an app can request and how to connect again.
+
+  DialogProvider now accepts an optional holdDirtyForm callback so an app can keep a dialog open while it contains unsaved changes.
+
+- [#13248](https://github.com/stella/stella/pull/13248) [`d0d10d4`](https://github.com/stella/stella/commit/d0d10d4a7f7fd11639904e90214be41372db1917) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a structured option to DottedDetail so readers can navigate lists item by item. Plain text continues to describe the card when it opens.
+
+- [#13630](https://github.com/stella/stella/pull/13630) [`c9424a5`](https://github.com/stella/stella/commit/c9424a5714a38dbd55aa671992f943bda43a7a4d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `BidiText` covers names rendered as elements. `isolateText`, for a name inside one plain string, is not part of `@stll/ui`, `@stll/ui/bidi-text` or `@stll/ui/components/bidi-text`.
+
+- [#13542](https://github.com/stella/stella/pull/13542) [`c236e37`](https://github.com/stella/stella/commit/c236e37adbb0a776b34f4015425340b2c1518ba7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ListItemTitle` has a `control` variant for a name that is a control of its own, such as a dotted detail. The control cuts its own text, and its focus ring stays whole. The card of `DottedDetail` wraps a long name without spaces.
+
+### Patch Changes
+
+- [#13512](https://github.com/stella/stella/pull/13512) [`77b61a0`](https://github.com/stella/stella/commit/77b61a094970e7b82d911df088ccef0d4f50201f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an action beside a short title as the title is edited.
+
+- [#13606](https://github.com/stella/stella/pull/13606) [`e4bd590`](https://github.com/stella/stella/commit/e4bd59066ef46c3958aa8a63d390575ed07d26e7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Dialogs load the scrollable notification stack with the viewport. Pages without an open dialog skip its size and scroll listeners.
+
+- [#13543](https://github.com/stella/stella/pull/13543) [`7b4ae9a`](https://github.com/stella/stella/commit/7b4ae9a1d12c1e83b477c2c795e430879303ea84) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align truncated titles containing an isolated label with the start of right-to-left rows.
+
+- [#13575](https://github.com/stella/stella/pull/13575) [`cac90de`](https://github.com/stella/stella/commit/cac90de2ba03776a08dfbea2ff1295497fd7a0a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Phone lists keep their rounded corners around filled rows, and a group's control stays on the heading's line.
+
+- [#13502](https://github.com/stella/stella/pull/13502) [`52b9269`](https://github.com/stella/stella/commit/52b92697605c7cf0b56e9c468167c9889b9a179f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the end of long account labels visible in older WebViews.
+
+- [#13577](https://github.com/stella/stella/pull/13577) [`9cf87bd`](https://github.com/stella/stella/commit/9cf87bdec8e497833c62c20627a6e9fc166323f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A small `Select` shows its value at the text size of the other small fields, and a `Textarea` placeholder has the colour of an `Input` placeholder.
+
+- [#13493](https://github.com/stella/stella/pull/13493) [`1da1447`](https://github.com/stella/stella/commit/1da14475ead2042b9515da6563b250362f421d91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give short settings labels with supporting text more room for their selected value on narrow screens.
+
+- [#13525](https://github.com/stella/stella/pull/13525) [`58bb270`](https://github.com/stella/stella/commit/58bb2709fefad17b266a07b3c4bf37183424e900) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show a draft notice above the web composer and share the outline treatment with the anonymized state.
+
+- [#13536](https://github.com/stella/stella/pull/13536) [`f0cb714`](https://github.com/stella/stella/commit/f0cb714a934207f45eaede313082961cc90f729e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep decision buttons together and put the primary action first when the controls stack.
+
+- [#13614](https://github.com/stella/stella/pull/13614) [`66bfa0d`](https://github.com/stella/stella/commit/66bfa0d516401f434d3bd611b4288b7cd4a15069) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a notice to place its action below the text while a second choice loads.
+
+- [#13534](https://github.com/stella/stella/pull/13534) [`efd8d8c`](https://github.com/stella/stella/commit/efd8d8c9e457424d4f24f2ad2eed705b9964b8fe) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A sidebar row's action stands beside its badge, and a long name truncates before both.
+
+- [#13509](https://github.com/stella/stella/pull/13509) [`785316a`](https://github.com/stella/stella/commit/785316a3358c67b331a4fe2aa0aedd4cf66b7f48) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A native `Button`'s own `className` replaces the shared classes it conflicts with, as on the web.
+
 ## 0.141.0
 
 ### Minor Changes
