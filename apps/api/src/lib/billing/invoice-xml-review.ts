@@ -9,6 +9,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import type { Transaction } from "@/api/db/types";
 import {
+  exportOriginalOf,
   invoiceExportWorkspaceId,
   type LoadedExport,
 } from "@/api/lib/billing/invoice-export-records";
@@ -24,7 +25,7 @@ type Selection = LoadedExport["invoices"][number];
 export const invoiceXmlConflicts = (
   format: keyof typeof INVOICE_XML_FORMAT,
   selection: readonly Selection[],
-  sellers: LoadedExport["sellers"],
+  loaded: Pick<LoadedExport, "sellers" | "originals">,
 ) => {
   if (!isInvoiceXmlFormat(format)) {
     return [];
@@ -36,10 +37,12 @@ export const invoiceXmlConflicts = (
       lines: format === "ubl" ? readInvoiceSourceLines(invoice) : invoice.lines,
       seller: {
         registrationNumber: invoice.sellerProfileId
-          ? (sellers.get(invoice.sellerProfileId)?.registrationId ?? null)
+          ? (loaded.sellers.get(invoice.sellerProfileId)?.registrationId ??
+            null)
           : null,
       },
       number: invoice.invoiceNumber ?? "",
+      originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
       reference: invoice.reference,
       paymentInstruction: invoice.paymentInstruction,
     })),

@@ -19,7 +19,6 @@ import {
   invoiceDescriptionOf,
   type InvoiceExportLine,
   type InvoiceExportRecord,
-  POHODA_DOCUMENT_NUMBER_LIMIT,
   quantityText,
   splitCzechAccountNumber,
   streetOf,
@@ -130,21 +129,12 @@ const invoice = (record: InvoiceExportRecord): string => {
     [
       el("inv:invoiceHeader", [
         text("inv:invoiceType", INVOICE_TYPE[record.documentType]),
-        el(
-          "inv:number",
-          text(
-            "typ:numberRequested",
-            clip(record.number, POHODA_DOCUMENT_NUMBER_LIMIT),
-          ),
-        ),
+        el("inv:number", text("typ:numberRequested", record.number)),
         text(
           "inv:symVar",
           record.paymentInstruction ? null : variableSymbolOf(record),
         ),
-        text(
-          "inv:originalDocument",
-          record.originalNumber && clip(record.originalNumber, 32),
-        ),
+        text("inv:originalDocument", record.originalNumber),
         text("inv:date", record.issueDate),
         text(
           "inv:dateTax",
@@ -218,11 +208,6 @@ export const buildPohodaXml = (
   records: readonly InvoiceExportRecord[],
   packageId: string,
 ): InvoiceExportResult<string> => {
-  const batch = checkXmlInvoices("pohoda", records);
-  if (batch.isErr()) {
-    return Result.err(batch.error);
-  }
-  const first = batch.value;
   const deducting = refuseAdvanceDeductions({
     records,
     format: "pohoda",
@@ -231,6 +216,11 @@ export const buildPohodaXml = (
   if (deducting !== null) {
     return deducting;
   }
+  const batch = checkXmlInvoices("pohoda", records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
+  }
+  const first = batch.value;
   const sellerIds = new Set(
     records.map((record) => record.seller.registrationNumber ?? ""),
   );
@@ -242,7 +232,7 @@ export const buildPohodaXml = (
   }
   const items = records.map((record) =>
     el("dat:dataPackItem", invoice(record), {
-      id: clip(record.number, 64),
+      id: record.number,
       version: "2.0",
     }),
   );

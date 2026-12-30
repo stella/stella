@@ -8,6 +8,7 @@ import {
   tryToExactMinorUnits,
 } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { allocateAdvanceDeduction } from "../advance-deduction";
 import {
@@ -260,6 +261,57 @@ describe("export record helpers", () => {
     });
     expect(splitCzechAccountNumber("CZ6508000000192000145399")).toBeNull();
   });
+});
+
+describe("accounting document numbers", () => {
+  // The receiving schemas count Unicode code points. Preserve the bytes of
+  // a complete invoice and credit note at both limits.
+  const atLimit = (limit: number) => `${"7".repeat(limit - 1)}𐐀`;
+  for (const [format, limit, originalLimit, digest] of [
+    [
+      "pohoda",
+      32,
+      32,
+      "2c1adefb27c0069c68db17a1be68b9a29d1e3eb151ae429e2e042463cd5fa250",
+    ],
+    [
+      "money_s3",
+      10,
+      50,
+      "6be86593951e0280a9fa0fa168c8bcc53077436d69af5ec3a99e44e67a6e58de",
+    ],
+  ] as const) {
+    test(`${format} keeps complete identifiers or lists the affected documents`, () => {
+      const printed = atLimit(limit);
+      const original = atLimit(originalLimit);
+      const invoice = { ...DOMESTIC_INVOICE, number: printed };
+      const credit = { ...CREDIT_NOTE, originalNumber: original };
+      const build = (records: readonly InvoiceExportRecord[]) =>
+        format === "pohoda"
+          ? buildPohodaXml(records, "ids")
+          : buildMoneyS3Xml(records);
+      const xml = build([invoice, credit]).unwrap();
+      expect(xml).toContain(`>${printed}<`);
+      expect(xml).toContain(`>${original}<`);
+      expect(sha256Hex(xml)).toBe(digest);
+      for (const method of [null, ...INVOICE_PAYMENT_INSTRUCTIONS]) {
+        const exact = { ...invoice, paymentInstruction: method };
+        const longer = { ...invoice, number: `${printed}1` };
+        const longerOriginal = { ...credit, originalNumber: `${original}1` };
+        for (const items of [
+          [longer, longerOriginal],
+          [longerOriginal, longer],
+        ] as const) {
+          const selected = [items[0], exact, items[1]];
+          expect(invoiceXmlExportConflicts(format, selected)).toEqual(
+            items.map((document) => ({ document, reason: "number" })),
+          );
+          expect(build(selected).isErr()).toBe(true);
+        }
+        expect(build([exact]).isOk()).toBe(true);
+      }
+    });
+  }
 });
 
 describe("POHODA XML", () => {

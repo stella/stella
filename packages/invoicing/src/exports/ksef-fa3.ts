@@ -429,13 +429,13 @@ const buyerIdentification = (
   }
 };
 
-/** Polish accounts as the 26-digit NRB; foreign ones as the full IBAN. */
 // FA(3) TFormaPlatnosci.
 const PAYMENT_TYPE = { cash: "1", card: "2" } as const satisfies Record<
   InvoicePaymentInstruction,
   string
 >;
 
+/** Polish accounts use the 26-digit NRB. Foreign accounts use the full IBAN. */
 const accountNumberOf = (iban: string): string =>
   iban.startsWith("PL") ? iban.slice(2) : iban;
 

@@ -113,8 +113,12 @@ export const PAYMENT_REQUEST_CODE = {
   card: "48",
 } as const satisfies Record<InvoicePaymentInstruction, string>;
 
-export const MONEY_DOCUMENT_NUMBER_LIMIT = 10;
-export const POHODA_DOCUMENT_NUMBER_LIMIT = 32;
+const POHODA_NUMBER_LENGTH = 32;
+const MONEY_NUMBER_LENGTH = 10;
+const MONEY_ORIGINAL_NUMBER_LENGTH = 50;
+
+const fitsNumber = (number: string, limit: number) =>
+  xmlIdentifierFits(number) && Array.from(number).length <= limit;
 
 const refusalMessage = {
   company_method:
@@ -132,7 +136,7 @@ const refusalMessage = {
 
 type XmlDocument = Pick<
   InvoiceExportRecord,
-  "paymentInstruction" | "number" | "reference"
+  "paymentInstruction" | "number" | "originalNumber" | "reference"
 > & {
   lines: readonly Pick<InvoiceExportLine, "vatTreatment" | "vatRateBps">[];
   seller: { registrationNumber?: string | null };
@@ -148,6 +152,7 @@ const conflictOf = (
     paymentInstruction: request,
     reference,
     number,
+    originalNumber,
     lines,
     seller,
   }: XmlDocument,
@@ -162,6 +167,24 @@ const conflictOf = (
       return "seller_registration";
     }
   }
+  // A truncated number can identify a different invoice in the same file.
+  // Check ordinary documents and the original named by a credit note too.
+  if (format === "pohoda" || format === "money_s3") {
+    const pohoda = format === "pohoda";
+    if (
+      !fitsNumber(
+        number,
+        pohoda ? POHODA_NUMBER_LENGTH : MONEY_NUMBER_LENGTH,
+      ) ||
+      (originalNumber !== null &&
+        !fitsNumber(
+          originalNumber,
+          pohoda ? POHODA_NUMBER_LENGTH : MONEY_ORIGINAL_NUMBER_LENGTH,
+        ))
+    ) {
+      return "number";
+    }
+  }
   if (!request) {
     return null;
   }
@@ -171,11 +194,7 @@ const conflictOf = (
   }
   if (
     !xmlIdentifierFits(number) ||
-    (format === "ksef_fa3" && !fitsKsefToken(number)) ||
-    (format === "pohoda" &&
-      Array.from(number).length > POHODA_DOCUMENT_NUMBER_LIMIT) ||
-    (format === "money_s3" &&
-      Array.from(number).length > MONEY_DOCUMENT_NUMBER_LIMIT)
+    (format === "ksef_fa3" && !fitsKsefToken(number))
   ) {
     return "number";
   }

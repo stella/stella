@@ -17,6 +17,7 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { buildAccountantArchive } from "@/api/lib/billing/accountant-archive";
 import {
+  exportOriginalOf,
   invoiceAccountingRecords,
   invoiceExportWorkspaceId,
 } from "@/api/lib/billing/invoice-export-records";
@@ -124,7 +125,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     const conflicts = invoiceXmlConflicts(
       body.format,
       [...documents.values()],
-      loaded.sellers,
+      loaded,
     );
     if (conflicts.length > 0) {
       const refusal = yield* Result.await(
@@ -177,11 +178,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
               invoice.sellerProfileId === null
                 ? null
                 : (loaded.sellers.get(invoice.sellerProfileId) ?? null),
-            originalNumber:
-              invoice.originalInvoiceId === null
-                ? null
-                : (loaded.originals.get(invoice.originalInvoiceId)?.number ??
-                  null),
+            originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
           };
           const error = invoiceDocumentError(source);
           if (error) {

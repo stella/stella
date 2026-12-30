@@ -18,7 +18,6 @@ import {
   exportMattersOf,
   invoiceDescriptionOf,
   type InvoiceExportRecord,
-  MONEY_DOCUMENT_NUMBER_LIMIT,
   quantityText,
   streetOf,
   variableSymbolOf,
@@ -100,7 +99,7 @@ const invoice = (record: InvoiceExportRecord): string => {
       "VarSymbol",
       record.paymentInstruction ? null : variableSymbolOf(record),
     ),
-    text("PuvDoklad", record.originalNumber && clip(record.originalNumber, 50)),
+    text("PuvDoklad", record.originalNumber),
     text("Druh", record.documentType === "advance" ? "L" : "N"),
     text("Dobropis", record.documentType === "credit_note" ? "1" : "0"),
     text(
@@ -175,10 +174,6 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildMoneyS3Xml = (
   records: readonly InvoiceExportRecord[],
 ): InvoiceExportResult<string> => {
-  const batch = checkXmlInvoices("money_s3", records);
-  if (batch.isErr()) {
-    return Result.err(batch.error);
-  }
   const deducting = refuseAdvanceDeductions({
     records,
     format: "money_s3",
@@ -187,15 +182,14 @@ export const buildMoneyS3Xml = (
   if (deducting !== null) {
     return deducting;
   }
+  const batch = checkXmlInvoices("money_s3", records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
+  }
   for (const record of records) {
     if (record.currency !== record.seller.homeCurrency) {
       return invalidInput(
         `Invoice ${record.number} is in ${record.currency}; Money S3 needs home-currency (${record.seller.homeCurrency}) amounts and an exchange rate`,
-      );
-    }
-    if (Array.from(record.number).length > MONEY_DOCUMENT_NUMBER_LIMIT) {
-      return invalidInput(
-        `Invoice number ${record.number} is longer than the ${MONEY_DOCUMENT_NUMBER_LIMIT} characters Money S3 accepts`,
       );
     }
   }

@@ -113,7 +113,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       const conflicts = invoiceXmlConflicts(
         body.format,
         selected.invoices,
-        selected.sellers,
+        selected,
       );
       if (conflicts.length > 0) {
         const refusal = yield* Result.await(
