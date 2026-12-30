@@ -11929,14 +11929,6 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/dictation/desktop-transcript.test.ts": {
-      "peakMb": 368,
-      "baselineMb": 231,
-      "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
-    },
     "src/handlers/dictation/desktop-transcription.test.ts": {
       "peakMb": 362,
       "baselineMb": 229,
