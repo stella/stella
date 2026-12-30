@@ -315,11 +315,6 @@ type CachedBoeRobots = {
 
 let cachedBoeRobots: CachedBoeRobots | null = null;
 
-/** Clear the process-local BOE robots.txt cache between isolated test runs. */
-export const resetBoeRobotsCacheForTesting = (): void => {
-  cachedBoeRobots = null;
-};
-
 async function inspectNonSuccessChallenge({
   page,
   cursor,
