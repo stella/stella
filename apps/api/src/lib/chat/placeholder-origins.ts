@@ -1,11 +1,12 @@
 import { panic } from "better-result";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { chatPlaceholderOrigins } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { holdMcpUserConnectionsOnTx } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -44,7 +45,8 @@ export type ReturnedValues = {
   origins: readonly PlaceholderOrigin[];
 };
 
-/** Appends what a service returned. The first spelling it used stays. */
+/** Appends what a service returned, and gives back what is stored: nothing
+ *  where its connection was removed. The first spelling it used stays. */
 export const storePlaceholderOriginsOnTx = async ({
   account,
   origins,
@@ -52,13 +54,21 @@ export const storePlaceholderOriginsOnTx = async ({
   tx,
 }: ReturnedValues & {
   threadId: SafeId<"chatThread">;
-  tx: Pick<Transaction, "insert">;
-}): Promise<void> => {
+  tx: Pick<Transaction, "insert" | "select">;
+}): Promise<ReturnedValues | undefined> => {
+  const [connectionId] = await holdMcpUserConnectionsOnTx({
+    connectionIds: [account.connectionId],
+    tx,
+  });
+  if (connectionId === undefined) {
+    return undefined;
+  }
   // audit: skip — part of the turn that sends the text, which records its own event.
   await tx
     .insert(chatPlaceholderOrigins)
     .values(origins.map((origin) => ({ ...origin, ...account, threadId })))
     .onConflictDoNothing();
+  return { account, origins };
 };
 
 /** Which of `placeholders` stand for a value that `account` returned. */
@@ -114,6 +124,17 @@ export const copyPlaceholderOriginsOnTx = async ({
   to: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
+  const named = await tx
+    .selectDistinct({ id: chatPlaceholderOrigins.connectionId })
+    .from(chatPlaceholderOrigins)
+    .where(eq(chatPlaceholderOrigins.threadId, from));
+  const connectionIds = await holdMcpUserConnectionsOnTx({
+    connectionIds: named.flatMap(({ id }) => id ?? []),
+    tx,
+  });
+  if (connectionIds.length === 0) {
+    return;
+  }
   // audit: skip — part of the fork, which records its own event.
   await tx.insert(chatPlaceholderOrigins).select(
     tx
@@ -130,7 +151,7 @@ export const copyPlaceholderOriginsOnTx = async ({
       .where(
         and(
           eq(chatPlaceholderOrigins.threadId, from),
-          isNotNull(chatPlaceholderOrigins.connectionId),
+          inArray(chatPlaceholderOrigins.connectionId, connectionIds),
         ),
       ),
   );

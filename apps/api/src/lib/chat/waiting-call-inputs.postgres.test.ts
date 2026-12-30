@@ -27,7 +27,15 @@ import deleteThread from "@/api/handlers/chat/threads/delete";
 import { deleteChatThreadsAndFileLinks } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
-import { readPlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
+import {
+  copyPlaceholderOriginsOnTx,
+  readPlaceholderOriginsOnTx,
+  storePlaceholderOriginsOnTx,
+} from "@/api/lib/chat/placeholder-origins";
+import {
+  copyThreadPlaceholdersOnTx,
+  storeThreadPlaceholders,
+} from "@/api/lib/chat/thread-placeholders";
 import {
   createWaitingCallInputs,
   readWaitingCallInput,
@@ -48,6 +56,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import {
+  holdOpen,
   isWaiting,
   openWork,
   someoneWaitsFor,
@@ -205,6 +214,7 @@ const seedChat = async (db: GatedTestDb, runningIn: GatedTestDb) => {
     (await placeLegalHold({ ...holdOf, tx })).unwrap();
   return {
     connectionId,
+    connectorId,
     endTurn: async (tx: Pick<GatedTestTransaction, "update">) => {
       await tx
         .update(chatTurns)
@@ -674,6 +684,225 @@ describe.skipIf(!runPostgresTests)("what a connected service returned", () => {
       }
     });
   });
+
+  const RETURNED = "Osoba 2";
+  const NAME = { label: "PERSON", number: 2 };
+  const returnedBy = (chat: Chat) => ({
+    account: { connectionId: chat.connectionId, sourceKey: CALL.sourceKey },
+    origins: [{ ...NAME, value: RETURNED }],
+  });
+  /** Stores a result of the service, as the turn that called it does. */
+  const storeResult = async (chat: Chat) =>
+    (
+      await storeThreadPlaceholders({
+        addsValues: true,
+        placeholders: [{ ...NAME, original: RETURNED }],
+        returned: returnedBy(chat),
+        safeDb: chat.safeDb,
+        threadId: chat.threadId,
+      })
+    ).unwrap();
+  /** The names a thread of the member has. Its owner alone reads them. */
+  const namesOf = async (chat: Chat, threadId = chat.threadId) =>
+    (
+      await chat.safeDb(
+        async (tx) =>
+          await tx
+            .select({ number: chatThreadPlaceholders.number })
+            .from(chatThreadPlaceholders)
+            .where(eq(chatThreadPlaceholders.threadId, threadId))
+            .orderBy(chatThreadPlaceholders.number)
+            .limit(10),
+      )
+    )
+      .unwrap()
+      .map(({ number }) => number);
+  const originsOf = async (db: GatedTestDb, threadId: Chat["threadId"]) =>
+    await db
+      .select({
+        connectionId: chatPlaceholderOrigins.connectionId,
+        value: chatPlaceholderOrigins.value,
+      })
+      .from(chatPlaceholderOrigins)
+      .where(eq(chatPlaceholderOrigins.threadId, threadId));
+
+  /** Does `work` once it waits for a removal of the connection, which then
+   *  ends as `removal` says. */
+  const duringRemoval = async <T>(
+    chat: Chat,
+    { db, other }: { db: GatedTestDb; other: GatedTestDb },
+    {
+      removal,
+      work,
+    }: { removal: "commits" | "is undone"; work: () => Promise<T> },
+  ): Promise<T> => {
+    const { opened, within } = holdOpen();
+    const removing = opened(
+      other.transaction(async (tx) => {
+        await within(
+          tx,
+          async () =>
+            await tx
+              .delete(mcpUserConnections)
+              .where(eq(mcpUserConnections.id, chat.connectionId)),
+        );
+        if (removal === "is undone") {
+          tx.rollback();
+        }
+      }),
+    );
+    await removing.worked;
+    const working = work();
+    try {
+      await waitUntilWaitingOrSettled(db, {
+        waits: someoneWaitsFor(await removing.pid),
+        settles: working,
+      });
+      expect(Bun.peek.status(working)).toBe("pending");
+    } finally {
+      await removing.finish();
+    }
+    return await working;
+  };
+
+  test("is not kept where its connection was removed; its names are", async () => {
+    await withChat(async (chat, { db }) => {
+      await disconnect(chat, db);
+      expect(await storeResult(chat)).toEqual({
+        returned: undefined,
+        type: "stored",
+      });
+      expect(await namesOf(chat)).toEqual([1, 2]);
+      expect(await chat.origins()).toEqual([]);
+    });
+  });
+
+  test("is not kept where its connection is removed first; its names are", async () => {
+    await withChat(async (chat, dbs) => {
+      expect(
+        await duringRemoval(chat, dbs, {
+          removal: "commits",
+          work: async () => await storeResult(chat),
+        }),
+      ).toEqual({ returned: undefined, type: "stored" });
+      expect(await namesOf(chat)).toEqual([1, 2]);
+      expect(await chat.origins()).toEqual([]);
+    });
+  });
+
+  test("is kept where the removal of its connection is undone", async () => {
+    await withChat(async (chat, dbs) => {
+      expect(
+        await duringRemoval(chat, dbs, {
+          removal: "is undone",
+          work: async () => await storeResult(chat),
+        }),
+      ).toEqual({ returned: returnedBy(chat), type: "stored" });
+      expect(await chat.origins()).toHaveLength(2);
+    });
+  });
+
+  test("goes with a connection whose removal waits for it, as a member's own role stores it", async () => {
+    await withChat(async (chat, { db, other }) => {
+      const { opened, within } = holdOpen();
+      const storing = opened(
+        chat.safeDb(
+          async (tx) =>
+            await within(tx, async () => {
+              await tx.insert(chatThreadPlaceholders).values({
+                ...NAME,
+                original: RETURNED,
+                threadId: chat.threadId,
+              });
+              const stored = await storePlaceholderOriginsOnTx({
+                ...returnedBy(chat),
+                threadId: chat.threadId,
+                tx,
+              });
+              const [role] = await tx.execute(
+                sql`SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
+              );
+              return { role, stored };
+            }),
+        ),
+      );
+      await storing.worked;
+      const removing = disconnect(chat, other);
+      try {
+        await waitUntilWaitingOrSettled(db, {
+          waits: someoneWaitsFor(await storing.pid),
+          settles: removing,
+        });
+        expect(Bun.peek.status(removing)).toBe("pending");
+      } finally {
+        await storing.finish();
+      }
+      expect(await storing.done).toMatchObject({
+        status: "ok",
+        value: {
+          role: { rolbypassrls: false, rolname: "stella" },
+          stored: returnedBy(chat),
+        },
+      });
+      await removing;
+      expect(await namesOf(chat)).toEqual([1, 2]);
+      expect(await chat.origins()).toEqual([]);
+    });
+  });
+
+  test("is not given to a connection that replaced its own", async () => {
+    await withChat(async (chat, { db }) => {
+      await disconnect(chat, db);
+      await db.insert(mcpUserConnections).values({
+        connectorId: chat.connectorId,
+        id: createSafeId<"mcpUserConnection">(),
+        organizationId: chat.organizationId,
+        status: "connected",
+        userId: chat.userId,
+      });
+      expect(await storeResult(chat)).toMatchObject({ returned: undefined });
+      expect(await chat.origins()).toEqual([]);
+    });
+  });
+
+  test.each([
+    { copied: 0, removal: "commits" },
+    { copied: 1, removal: "is undone" },
+  ] as const)(
+    "is copied $copied times where a removal of its connection $removal meanwhile; its names are",
+    async ({ copied, removal }) => {
+      await withChat(async (chat, dbs) => {
+        const to = createSafeId<"chatThread">();
+        const copy = await duringRemoval(chat, dbs, {
+          removal,
+          work: async () =>
+            await chat.safeDb(async (tx) => {
+              await tx.insert(chatThreads).values({
+                id: to,
+                organizationId: chat.organizationId,
+                title: "Copy",
+                userId: chat.userId,
+              });
+              const threads = { from: chat.threadId, to, tx };
+              await copyThreadPlaceholdersOnTx(threads);
+              await copyPlaceholderOriginsOnTx(threads);
+            }),
+        });
+        try {
+          expect(copy).toMatchObject({ status: "ok" });
+          expect(await namesOf(chat, to)).toEqual([1]);
+          expect(await originsOf(dbs.db, to)).toEqual(
+            Array.from({ length: copied }, () => ({
+              connectionId: chat.connectionId,
+              value: SENT.query,
+            })),
+          );
+        } finally {
+          await dbs.db.delete(chatThreads).where(eq(chatThreads.id, to));
+        }
+      });
+    },
+  );
 });
 
 const REMOVALS = {

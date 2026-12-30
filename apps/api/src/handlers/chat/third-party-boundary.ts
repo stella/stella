@@ -1282,9 +1282,10 @@ const writeAndKeep = async (
         keeping.held.add(storedOriginalOf(original));
       }
       keeping.unstored.clear();
-      if (returned !== undefined) {
-        for (const origin of returned.origins) {
-          keeping.returned.add(originKeyOf(returned.account, origin));
+      const { returned: stored } = kept.value;
+      if (stored !== undefined) {
+        for (const origin of stored.origins) {
+          keeping.returned.add(originKeyOf(stored.account, origin));
         }
       }
       return written;

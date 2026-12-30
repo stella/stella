@@ -95,9 +95,15 @@ type StoreThreadPlaceholdersOptions = {
   threadId: SafeId<"chatThread">;
 };
 
+type StoredPlaceholders = {
+  type: "stored";
+  /** What is stored of `returned`: nothing where its connection was removed. */
+  returned: ReturnedValues | undefined;
+};
+
 type StoreThreadPlaceholdersResult = Result<
   | { type: "limit" }
-  | { type: "stored" }
+  | StoredPlaceholders
   | { type: "taken"; thread: BoundedReadResult<ThreadPlaceholder> },
   HandlerError | PlaceholderThreadGoneError | SafeDbError
 >;
@@ -152,11 +158,15 @@ export const storeThreadPlaceholders = async ({
           new PlaceholderTakenError({ message: "A number was taken" }),
         );
       }
-      if (returned !== undefined) {
-        await storePlaceholderOriginsOnTx({ ...returned, threadId, tx });
-      }
+      const result: StoredPlaceholders = {
+        returned:
+          returned === undefined
+            ? undefined
+            : await storePlaceholderOriginsOnTx({ ...returned, threadId, tx }),
+        type: "stored",
+      };
       if (!addsValues) {
-        return Result.ok({ type: "stored" } as const);
+        return Result.ok(result);
       }
       const count = await tx.$count(
         chatThreadPlaceholders,
@@ -168,7 +178,7 @@ export const storeThreadPlaceholders = async ({
               message: "The thread is at its limit",
             }),
           )
-        : Result.ok({ type: "stored" } as const);
+        : Result.ok(result);
     },
     defaultDatabaseRetry,
   );

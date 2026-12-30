@@ -389,6 +389,45 @@ describe("a value a connected service returned", () => {
   });
 });
 
+test("a result reaches the model under its names where the connection is removed while the call runs", async () => {
+  const connection = await seedConnection();
+  const { allow, call, harness, received, threadId } = createThread(
+    connection,
+    async () => {
+      await fixture.testDb
+        .delete(mcpUserConnections)
+        .where(eq(mcpUserConnections.id, connection.userConnectionId));
+      return { person: RETURNED };
+    },
+  );
+  const page = await harness.openWebClient(threadId);
+  const write = call(WRITE, { query: "register" });
+  harness.script(threadId, [write]);
+  await page.sendUserMessage(Bun.randomUUIDv7(), "Enter it", anonymized);
+  await allow(page, write, done);
+
+  expect(received).toEqual([{ query: "register" }]);
+  const sent = (harness.promptsOf(threadId).at(-1) ?? []).join("\n");
+  expect(sent).toContain("[PERSON_2]");
+  expect(sent).not.toContain(RETURNED);
+  expect(sent).not.toContain("Failed to anonymize");
+  const answer = await harness.lastAssistant(threadId);
+  expect(answer.metadata?.turnOutcome).toEqual({ type: "completed" });
+  expect(
+    answer.parts.find(
+      (part) => part.type === "tool-call" && part.id === write.toolCallId,
+    ),
+  ).toMatchObject({ state: "complete" });
+  expect(
+    await fixture.testDb.$count(
+      chatPlaceholderOrigins,
+      eq(chatPlaceholderOrigins.threadId, threadId),
+    ),
+  ).toBe(0);
+  page.dispose();
+  await harness.close();
+});
+
 describe("a text that is no value of a connected service", () => {
   test("a text written like a placeholder is none, also one the chat has", async () => {
     const { allow, call, harness, received, threadId } = createThread(

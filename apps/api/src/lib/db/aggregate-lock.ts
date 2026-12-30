@@ -114,6 +114,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  mcpUserConnections,
   numberSeries,
   numberSeriesCounters,
   organizationDataExports,
@@ -6007,6 +6008,30 @@ export const lockChatThreadAgainstDeletionOnTx = async ({
     .where(eq(chatThreads.id, threadId))
     .for("key share");
   return rows.length === 1;
+};
+
+/**
+ * Hold those of the connections that still exist until the transaction ends,
+ * and answer with them. A removal that comes later waits, then takes what the
+ * transaction stored for its connection. One that came first is waited for,
+ * and its connection is not in the answer. Taken after a chat's row and its
+ * placeholders.
+ */
+export const holdMcpUserConnectionsOnTx = async ({
+  connectionIds,
+  tx,
+}: {
+  connectionIds: readonly SafeId<"mcpUserConnection">[];
+  tx: Pick<Transaction, "select">;
+}): Promise<SafeId<"mcpUserConnection">[]> => {
+  const held = await tx
+    .select({ id: mcpUserConnections.id })
+    .from(mcpUserConnections)
+    .where(inArray(mcpUserConnections.id, connectionIds))
+    .orderBy(asc(mcpUserConnections.id))
+    .limit(connectionIds.length)
+    .for("key share");
+  return held.map(({ id }) => id);
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
