@@ -1183,6 +1183,7 @@
       "Checkout workflow actions",
       "Configure flaky-test quarantine",
       "Install scripts workspace dependencies",
+      "Read the served desktop version as a release does",
       "Retry checkout",
       "Retry checkout of workflow actions",
       "Setup Bun",

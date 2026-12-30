@@ -1820,7 +1820,7 @@ describe("desktop recovery", () => {
         },
       }),
     );
-    writeFileSync(path.join(root, "retry.sh"), "cat feed\necho\nprintf 200\n");
+    writeFileSync(path.join(root, "retry.sh"), "cat feed\nprintf ' 200'\n");
     writeFileSync(path.join(root, "latest"), previous);
     writeFileSync(
       path.join(root, "latest.json"),
