@@ -96,46 +96,54 @@ const lockedTables = (
   });
 };
 
-const WORD = "'(?<word>(?:[^']|'')*)'(?:::[\\w\\s\".()]+?)?";
-const WRITTEN_WORD = new RegExp(
-  `(?:\\bset|,)\\s+(?<column>"[^"]+"|\\w+)\\s*=\\s*\\(?${WORD}\\)?(?=\\s*(?:,|$))`,
-  "giu",
+const IDENTIFIER = '(?:"[^"]+"|\\w+)';
+const WORD = "'(?:[^']|'')*'";
+const ASSIGNMENT = `(?<column>${IDENTIFIER})\\s*=\\s*(?<word>${WORD})`;
+const CONDITION = `(?:(?<of>${IDENTIFIER})\\.)?(?<column>${IDENTIFIER})\\s*=\\s*(?:(?<word>${WORD})|(?:${IDENTIFIER}\\.)?${IDENTIFIER})`;
+const unnamed = (pattern: string) => pattern.replaceAll(/\?<\w+>/gu, "?:");
+const listOf = (item: string, separator: string) =>
+  `${unnamed(item)}(?:${separator}${unnamed(item)})*`;
+/** A whole statement, from where a block starts it to its end. */
+const PLAIN_UPDATE = new RegExp(
+  `^(?:[\\s\\S]*\\b(?:begin|then|else|loop)\\b)?\\s*update\\s+(?:only\\s+)?(?:"?public"?\\.)?(?<table>${IDENTIFIER})(?:\\s+(?:as\\s+)?(?!set\\b)(?<alias>${IDENTIFIER}))?\\s+set\\s+(?<written>${listOf(ASSIGNMENT, "\\s*,\\s*")})\\s*\\bwhere\\s+(?<sought>${listOf(CONDITION, "\\s*\\band\\s+")})\\s*$`,
+  "iu",
 );
-const SOUGHT_WORD = new RegExp(
-  `\\b(?:where|and)\\s+\\(*(?:(?<of>"[^"]+"|\\w+)\\.)?\\(?(?<column>"[^"]+"|\\w+)\\)?(?:::\\w+)?\\s*=\\s*${WORD}(?=[\\s)]*(?:\\band\\b|\\breturning\\b|$))`,
-  "giu",
-);
-const NEXT_WRITE = /\b(?:update|insert\s+into|delete\s+from)\s/iu;
 
 /**
- * The columns an update moves from one word to another, by its own text:
- * `SET state = 'done' WHERE state = 'open'`. A policy may admit only that
- * step. A step this reads no words from is probed like any other update.
+ * The columns an update moves from one word to another: a policy may admit
+ * only that step. It is read from one closed form, matched as a whole:
+ * `UPDATE t [AS a] SET c = 'done', … WHERE a.c = 'open' AND a.id = given …`.
+ * An update of any other form is probed without a step.
  */
-const wordChangesOf = (update: string, names: readonly string[]) => {
-  const end = update.search(NEXT_WRITE);
-  const own = end === -1 ? update : update.slice(0, end);
-  const [assigned = "", ...conditions] = own.split(/(?=\bwhere\b)/iu);
-  const [set = ""] = assigned.split(/\bfrom\b/iu);
-  const sought = new Map(
-    [...conditions.join("").matchAll(SOUGHT_WORD)]
-      .filter(
-        ({ groups }) =>
-          groups?.["of"] === undefined ||
-          names.includes(foldName(groups["of"])),
-      )
-      .map(({ groups }) => [
-        foldName(groups?.["column"] ?? panic("A sought word has a column")),
-        groups?.["word"] ?? panic("A column is compared with a word"),
-      ]),
-  );
-  return [...set.matchAll(WRITTEN_WORD)].flatMap(({ groups }) => {
-    const column = foldName(
-      groups?.["column"] ?? panic("A written word has a column"),
-    );
-    const to = groups?.["word"] ?? panic("A column is set to a word");
-    const from = sought.get(column);
-    return from === undefined ? [] : [{ column, from, to }];
+const wordChangesOf = (statement: string): readonly WordChange[] => {
+  const update = PLAIN_UPDATE.exec(statement)?.groups;
+  if (update === undefined) {
+    return [];
+  }
+  const { alias, sought = "", table = "", written = "" } = update;
+  const itemsOf = (list: string, item: string) =>
+    [...list.matchAll(new RegExp(item, "giu"))].map(({ groups }) => ({
+      column: foldName(groups?.["column"] ?? panic("An item has a column")),
+      of: groups?.["of"],
+      word: groups?.["word"]?.slice(1, -1),
+    }));
+  const conditions = itemsOf(sought, CONDITION);
+  const assignments = itemsOf(written, ASSIGNMENT);
+  const only = <Item extends { column: string }>(
+    items: readonly Item[],
+    column: string,
+  ) => {
+    const [item, ...others] = items.filter((one) => one.column === column);
+    return others.length === 0 ? item : undefined;
+  };
+  return assignments.flatMap(({ column }) => {
+    const to = only(assignments, column)?.word;
+    const from = only(conditions, column);
+    return to === undefined ||
+      from?.word === undefined ||
+      (from.of !== undefined && foldName(from.of) !== foldName(alias ?? table))
+      ? []
+      : [{ column, from: from.word, to }];
   });
 };
 
@@ -145,7 +153,6 @@ const statementUses = (statement: string): TableUse[] => {
     [...statement.matchAll(new RegExp(`\\b${keyword}\\s+${TABLE}`, "giu"))].map(
       (match) => ({
         alias: match[2]?.toLowerCase() ?? "",
-        after: statement.slice(match.index + match[0].length),
         kind,
         table: foldName(match[1] ?? panic("A named table was matched")),
       }),
@@ -155,10 +162,9 @@ const statementUses = (statement: string): TableUse[] => {
   const rewrites = answersConflict && /\bdo\s+update\b/iu.test(statement);
   const readsBack = answersConflict || /\breturning\b/iu.test(statement);
   return [
-    ...matches.flatMap(({ after, alias, kind, table }) => [
+    ...matches.flatMap(({ kind, table }) => [
       {
-        changes:
-          kind === STATEMENT.update ? wordChangesOf(after, [alias, table]) : [],
+        changes: kind === STATEMENT.update ? wordChangesOf(statement) : [],
         statement: kind,
         table,
       },
