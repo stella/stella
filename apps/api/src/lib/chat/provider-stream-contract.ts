@@ -343,17 +343,18 @@ type ChatStreamOptions = Parameters<AnyTextAdapter["chatStream"]>[0];
 
 // A run is named by the id its request gives it: some adapters name every
 // request on their own, and a reader pairs a run's start, its end and what it
-// waits for by that id.
+// waits for by that id. A failure may name no run, and then ends the stream
+// whole, so it is left as it is.
 async function* withRequestedRunId(
   chunks: AsyncIterable<StreamChunk>,
   { runId }: ChatStreamOptions,
 ): AsyncIterable<StreamChunk> {
   for await (const chunk of chunks) {
-    yield runId !== undefined &&
-    (chunk.type === EventType.RUN_STARTED ||
-      chunk.type === EventType.RUN_FINISHED)
-      ? { ...chunk, runId }
-      : chunk;
+    const namesRun =
+      chunk.type === EventType.RUN_STARTED ||
+      chunk.type === EventType.RUN_FINISHED ||
+      (chunk.type === EventType.RUN_ERROR && chunk.runId !== undefined);
+    yield runId !== undefined && namesRun ? { ...chunk, runId } : chunk;
   }
 }
 
