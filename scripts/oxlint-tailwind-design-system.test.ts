@@ -310,6 +310,60 @@ const lintFixture = async ({
   }
 };
 
+// timeout: Two file lints can compile their own design systems concurrently.
+test("positional file lints agree with the full cache on valid and duplicate classes", async () => {
+  const root = await mkdtemp(
+    path.join(repositoryRoot, "apps/playground/src/lint-"),
+  );
+  const empty = await mkdtemp(path.join(tmpdir(), "empty-tailwind-"));
+  try {
+    const lint = async (input: string, cache: string) => {
+      const child = Bun.spawn(
+        ["bun", "scripts/lint.ts", "--config=tailwind", "--format=json", input],
+        {
+          cwd: repositoryRoot,
+          env: { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: cache },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(stdout, stderr).not.toBe("");
+      return { ...v.parse(report, JSON.parse(stdout)), exitCode };
+    };
+    const good = path.join(root, "good.tsx");
+    const bad = path.join(root, "bad.tsx");
+    await writeFile(
+      good,
+      'export const Good = () => <div className="flex" />;\n',
+    );
+    await writeFile(
+      bad,
+      'export const Bad = () => <div className="flex flex" />;\n',
+    );
+    const full = await Promise.all([
+      lint(good, generatedCache),
+      lint(bad, generatedCache),
+    ]);
+    expect(full[0]).toEqual({ diagnostics: [], exitCode: 0 });
+    expect(full[1].exitCode).toBe(1);
+    expect(full[1].diagnostics.map((d) => d.code)).toEqual([
+      "tailwindcss(no-duplicate-classes)",
+    ]);
+    expect(await Promise.all([lint(good, empty), lint(bad, empty)])).toEqual(
+      full,
+    );
+    expect(await readdir(empty)).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(empty, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("read-only lint uses the complete generated cache for all Tailwind rules", async () => {
   const result = await lintFixture({
     cache: generatedCache,
