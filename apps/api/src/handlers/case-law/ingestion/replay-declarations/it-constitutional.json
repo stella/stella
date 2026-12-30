@@ -4,6 +4,6 @@
     "parserVersion": 2,
     "type": "no-stored-row-effect",
     "reason": "newly-captured-raw-only",
-    "explanation": "Accept empty headnote groups as publisher-states-none with headnotesAvailability metadata; safe without backfill because it-constitutional is not live and has zero stored rows."
+    "explanation": "Accept empty headnote groups as publisher-states-none and preserve cross-year archive records under their own identity with archiveYear provenance; safe without backfill because it-constitutional is not live and has zero stored rows."
   }
 ]

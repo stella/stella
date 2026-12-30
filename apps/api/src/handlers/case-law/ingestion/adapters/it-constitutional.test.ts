@@ -1316,3 +1316,156 @@ test("empty headnote group is accepted as publisher-states-none, counted, and up
     },
   });
 });
+
+test("a cross-year record in an annual file is taken under its own year, counted, deduplicated, and compared for differences", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const makeEntry = (yr: string, num: string, bodyText: string) =>
+    `<pronuncia><pronuncia_testata><anno_pronuncia>${yr}</anno_pronuncia><numero_pronuncia>${num}</numero_pronuncia><ecli>ECLI:IT:COST:${yr}:${num}</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>10/03/${yr}</data_decisione><data_deposito>20/03/${yr}</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>LA CORTE COSTITUZIONALE</titolo></collegio><epigrafe><titolo>SENTENZA</titolo></epigrafe><testo>${bodyText}</testo><dispositivo>PER QUESTI MOTIVI</dispositivo></pronuncia_testo></pronuncia>`;
+  const makeMassima = (yr: string, num: string, notaText: string) =>
+    `<pronuncia><pronuncia_testata><anno_pronuncia>${yr}</anno_pronuncia><numero_pronuncia>${num}</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>10/03/${yr}</data_decisione><data_deposito>20/03/${yr}</data_deposito><tipologia_giudizio/></pronuncia_testata><massime><massima><numero>1</numero><titolo>TITOLO</titolo><testo>${notaText}</testo></massima></massime></pronuncia>`;
+
+  const entry1980 = makeEntry("1980", "1", "Testo del 1980");
+  const misfiled1982 = makeEntry("1982", "69", "Testo del 1982 in file 1980");
+  const massime1980 = `<corte_costituzionale_archiviomassime>${makeMassima("1980", "1", "Nota 1980")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`;
+  const pronunce1980 = `<elenco_pronunce>${entry1980}${misfiled1982}</elenco_pronunce>`;
+
+  const buildPeriod = async (
+    first: number,
+    last: number,
+    overrideYear: number,
+    pXml: string,
+    mXml: string,
+  ) => {
+    const pOuter = new ZipArchive();
+    const mOuter = new ZipArchive();
+    for (let y = first; y <= last; y++) {
+      const pInner = new ZipArchive();
+      const mInner = new ZipArchive();
+      pInner.set(
+        `Cc_Opendata_Pronunce_${y}.xml`,
+        y === overrideYear
+          ? pXml
+          : `<elenco_pronunce>${makeEntry(String(y), "1", `Testo ${y}`)}</elenco_pronunce>`,
+      );
+      mInner.set(
+        `Cc_Opendata_Massime_${y}.xml`,
+        y === overrideYear
+          ? mXml
+          : `<corte_costituzionale_archiviomassime>${makeMassima(String(y), "1", `Nota ${y}`)}</corte_costituzionale_archiviomassime>`,
+      );
+      pOuter.set(`Cc_Opendata_Pronunce_${y}.zip`, await pInner.generate());
+      mOuter.set(`Cc_Opendata_Massime_${y}.zip`, await mInner.generate());
+    }
+    return {
+      pronunce: await pOuter.generate(),
+      massime: await mOuter.generate(),
+    };
+  };
+
+  const p1956 = await buildPeriod(1956, 1980, 1980, pronunce1980, massime1980);
+  const opened1980 = openItalianArchive({
+    period: "1956_1980",
+    asOf: "1980-12-31",
+    ...p1956,
+  }).unwrap();
+  const snap1980 = (await opened1980.read(1980)).unwrap();
+  expect(snap1980.fileEntryCount).toBe(2);
+  expect(snap1980.inYearCount).toBe(1);
+  expect(snap1980.misfiledRecords).toEqual([
+    { decisionId: "1982:69:S", decisionYear: "1982", archiveYear: 1980 },
+  ]);
+  expect(snap1980.inYearCount + snap1980.misfiledRecords.length).toBe(
+    snap1980.fileEntryCount,
+  );
+  const misfiledRecord =
+    snap1980.decisions.find((d) => d.decisionId === "1982:69:S") ??
+    panic("Missing misfiled 1982:69:S");
+  expect(misfiledRecord.year).toBe("1982");
+  expect(misfiledRecord.archiveYear).toBe(1980);
+  expect(misfiledRecord.filedOutOfYear).toBe(true);
+
+  const builtMisfiled = buildItalianDecision({
+    period: "1956_1980",
+    asOf: "1980-12-31",
+    archiveYear: 1980,
+    decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
+    massimeXml: misfiledRecord.massimeXml,
+  }).unwrap();
+  expect(builtMisfiled.sourceDocumentId).toBe("1982:69:S");
+  expect(builtMisfiled.caseNumber).toBe("S 69/1982");
+  expect(builtMisfiled.metadata).toMatchObject({
+    italianArchive: {
+      decision: {
+        year: "1982",
+        archiveYear: 1980,
+        filedOutOfYear: true,
+      },
+    },
+  });
+  expect(await reparse(storedInput(builtMisfiled))).toMatchObject({
+    type: "parsed",
+    result: {
+      sourceDocumentId: "1982:69:S",
+      rawHash: builtMisfiled.rawHash,
+      metadata: builtMisfiled.metadata,
+    },
+  });
+
+  // Same decision also in 1982 file: one identity, identical vs differing comparison reported.
+  const builtOwnSame = buildItalianDecision({
+    period: "1981_2000",
+    asOf: "2000-12-31",
+    archiveYear: 1982,
+    decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
+    massimeXml: misfiledRecord.massimeXml,
+  }).unwrap();
+  expect(builtOwnSame.sourceDocumentId).toBe(builtMisfiled.sourceDocumentId);
+
+  const differingEntry = makeEntry(
+    "1982",
+    "69",
+    "Testo del 1982 rivisto nel file 1982",
+  );
+  const { compareCrossYearDecisions } = await import("./it-constitutional");
+  expect(
+    compareCrossYearDecisions(
+      {
+        decisionId: "1982:69:S",
+        archiveYear: 1982,
+        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
+        massimeXml: misfiledRecord.massimeXml,
+      },
+      {
+        decisionId: "1982:69:S",
+        archiveYear: 1980,
+        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
+        massimeXml: misfiledRecord.massimeXml,
+      },
+    ),
+  ).toEqual({ status: "identical", decisionId: "1982:69:S" });
+
+  expect(
+    compareCrossYearDecisions(
+      {
+        decisionId: "1982:69:S",
+        archiveYear: 1982,
+        decisionXml: `<elenco_pronunce>${differingEntry}</elenco_pronunce>`,
+        massimeXml: misfiledRecord.massimeXml,
+      },
+      {
+        decisionId: "1982:69:S",
+        archiveYear: 1980,
+        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
+        massimeXml: misfiledRecord.massimeXml,
+      },
+    ),
+  ).toMatchObject({
+    status: "differs",
+    decisionId: "1982:69:S",
+    primaryArchiveYear: 1982,
+    misfiledArchiveYear: 1980,
+    decisionXmlDiffers: true,
+    massimeXmlDiffers: false,
+  });
+});

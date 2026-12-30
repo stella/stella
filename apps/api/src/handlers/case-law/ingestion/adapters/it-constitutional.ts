@@ -241,14 +241,13 @@ export const openItalianArchive = ({
           const records = yield* parseItalianDecisions(texts.xml);
           const notes = yield* Result.await(readYear(m));
           const annotations = yield* parseItalianMassime(notes.xml);
-          if (
-            records.some((record) => record.year !== String(year)) ||
-            annotations.headers.some(
-              ({ fields }) => fields.year !== String(year),
-            )
-          ) {
-            return Result.err(invalid("Misfiled annual record"));
-          }
+          const misfiledRecords = records
+            .filter((record) => record.year !== String(year))
+            .map((record) => ({
+              decisionId: record.decisionId,
+              decisionYear: record.year,
+              archiveYear: year,
+            }));
           const groups = new Map<string, string[]>();
           for (const {
             fields: { decisionId },
@@ -270,10 +269,15 @@ export const openItalianArchive = ({
             year,
             asOf,
             publisherCount: census.publisherCount,
+            fileEntryCount: records.length,
+            inYearCount: records.length - misfiledRecords.length,
+            misfiledRecords,
             decisions: records.map((record) => {
               const linkedGroups = groups.get(record.decisionId);
               return {
                 ...record,
+                archiveYear: year,
+                filedOutOfYear: record.year !== String(year),
                 source: source("Pronunce", texts.path),
                 massimeXml: linkedGroups
                   ? `<corte_costituzionale_archiviomassime>${linkedGroups.join("")}</corte_costituzionale_archiviomassime>`
@@ -370,10 +374,64 @@ const payloadSchema = v.object({
   retrieval: v.optional(retrievalSchema),
   period: v.picklist(["1956_1980", "1981_2000", "2001_oggi"]),
   asOf: v.string(),
+  archiveYear: v.optional(
+    v.pipe(v.number(), v.safeInteger(), v.minValue(1956)),
+  ),
   decisionXml: v.string(),
   massimeXml: v.string(),
 });
 type ItalianPayload = v.InferOutput<typeof payloadSchema>;
+
+type CrossYearObservation = {
+  decisionId: string;
+  archiveYear: number;
+  decisionXml: string;
+  massimeXml: string;
+};
+
+type CrossYearComparison =
+  | { status: "identical"; decisionId: string }
+  | {
+      status: "differs";
+      decisionId: string;
+      primaryArchiveYear: number;
+      misfiledArchiveYear: number;
+      decisionXmlDiffers: boolean;
+      massimeXmlDiffers: boolean;
+      primaryDigest: string;
+      misfiledDigest: string;
+    };
+
+export const compareCrossYearDecisions = (
+  primary: CrossYearObservation,
+  misfiled: CrossYearObservation,
+): CrossYearComparison => {
+  const decisionXmlDiffers = primary.decisionXml !== misfiled.decisionXml;
+  const massimeXmlDiffers = primary.massimeXml !== misfiled.massimeXml;
+  if (!decisionXmlDiffers && !massimeXmlDiffers) {
+    return { status: "identical", decisionId: primary.decisionId };
+  }
+  return {
+    status: "differs",
+    decisionId: primary.decisionId,
+    primaryArchiveYear: primary.archiveYear,
+    misfiledArchiveYear: misfiled.archiveYear,
+    decisionXmlDiffers,
+    massimeXmlDiffers,
+    primaryDigest: sha256Hex(
+      JSON.stringify({
+        decisionXml: primary.decisionXml,
+        massimeXml: primary.massimeXml,
+      }),
+    ),
+    misfiledDigest: sha256Hex(
+      JSON.stringify({
+        decisionXml: misfiled.decisionXml,
+        massimeXml: misfiled.massimeXml,
+      }),
+    ),
+  };
+};
 
 const censusMatch = ({ period, asOf, retrieval }: ItalianPayload) => {
   if (!retrieval || asOf !== INVENTORY.asOf) {
@@ -475,7 +533,8 @@ const withProvisionSpans = (row: IngestionResult) =>
 
 export const buildItalianDecision = (payload: ItalianPayload) =>
   Result.gen(function* () {
-    const { period, asOf, decisionXml, massimeXml, retrieval } = payload;
+    const { period, asOf, archiveYear, decisionXml, massimeXml, retrieval } =
+      payload;
     const records = yield* parseItalianDecisions(decisionXml);
     const decision = records.at(0);
     if (
@@ -483,9 +542,10 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
       records.length !== 1 ||
       !parsePlainDate(asOf) ||
       periodFor(
-        parseIntegerToken(decision.year).unwrap(
-          "The parsed decision year has four digits",
-        ),
+        archiveYear ??
+          parseIntegerToken(decision.year).unwrap(
+            "The parsed decision year has four digits",
+          ),
       ) !== period
     ) {
       return Result.err(
@@ -526,6 +586,7 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
         decisionId,
         period,
         asOf,
+        ...(archiveYear === undefined ? {} : { archiveYear }),
         decisionXml,
         massimeXml,
       }),
@@ -567,6 +628,12 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
                 number,
                 type,
                 decisionId,
+                ...(archiveYear === undefined
+                  ? {}
+                  : {
+                      archiveYear,
+                      filedOutOfYear: String(archiveYear) !== year,
+                    }),
                 printedDate,
                 data_deposito: decision.data_deposito,
                 presidente: decision.presidente,
@@ -784,6 +851,7 @@ const archiveReader = () => {
         ({ decisionId, sourceXml, massimeXml }) => ({
           period,
           asOf: snapshot.asOf,
+          archiveYear: year,
           retrieval,
           decisionId,
           decisionXml: `<elenco_pronunce>${sourceXml}</elenco_pronunce>`,
