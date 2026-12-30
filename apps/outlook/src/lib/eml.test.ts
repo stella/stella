@@ -247,6 +247,8 @@ const emailArb = fc.oneof(
     'a"b@example.com',
     "a(b)@example.com",
     "a@b@example.com",
+    "first..last@example.com",
+    "first.last.@example.com",
     "=?UTF-8?B?SGVsbG8=?=@example.com",
     "český@example.com",
     "no-at-sign",

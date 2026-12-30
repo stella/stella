@@ -70,10 +70,12 @@ const escapeQuotedString = (value: string): string =>
 const MAX_EMAIL_LENGTH = 254;
 const MAX_MEDIA_TYPE_LENGTH = 255;
 
-// An RFC 5322 dot-atom address, optionally in its angle brackets. Anything else
-// is kept in the display name rather than repaired into another address.
+// An unquoted address, optionally in its angle brackets. Some providers issue
+// addresses with repeated or trailing dots, so those are carried as they are.
+// Anything else is kept in the display name, never repaired into another
+// address.
 const HEADER_ADDRESS = /^(?:<(?<wrapped>[^<>]+)>|(?<bare>[^<>]+))$/u;
-const DOT_ATOM_ADDRESS = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9._-]+$/u;
+const UNQUOTED_ADDRESS = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9._-]+$/u;
 
 const parseEmailAddress = (
   value: string,
@@ -83,7 +85,7 @@ const parseEmailAddress = (
   if (
     address.length > MAX_EMAIL_LENGTH ||
     address.includes("=?") ||
-    !DOT_ATOM_ADDRESS.test(address)
+    !UNQUOTED_ADDRESS.test(address)
   ) {
     return { address: FALLBACK_SENDER, fellBack: true };
   }
