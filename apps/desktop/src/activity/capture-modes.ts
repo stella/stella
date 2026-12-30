@@ -91,12 +91,8 @@ export const effectiveCaptureMode = (
     : "appOnly";
 };
 
-/** One existing native settings command and its arguments. */
-export type CaptureModeCommand =
-  | {
-      command: "activity_remove_app_exclusion";
-      args: { identifier: string };
-    }
+/** A command that moves an app that is not excluded, with its arguments. */
+export type TitleChoiceCommand =
   | {
       command: "activity_set_app_detail_capture";
       args: {
@@ -110,23 +106,28 @@ export type CaptureModeCommand =
       args: { identifier: string; name: string; enabled: boolean };
     };
 
+/** One existing native settings command and its arguments. */
+export type CaptureModeCommand =
+  | TitleChoiceCommand
+  | {
+      command: "activity_remove_app_exclusion";
+      args: { identifier: string };
+    };
+
 /**
- * The commands that move one app to `target`, narrowing before widening:
- * titles stop and the name-only choice lands before an exclusion is lifted,
- * so a command that fails halfway never leaves more recorded than either
- * the old or the new mode would. Excluding is not here: it first asks
- * whether to keep the app's history.
+ * The commands that choose between an app's titles and its name only. They
+ * never lift an exclusion, which only the Settings window may do.
  */
-export const captureModeCommands = (
+export const titleChoiceCommands = (
   lists: CaptureLists,
   app: ActivityAppExclusion,
   target: Exclude<CaptureMode, "nothing">,
-): CaptureModeCommand[] => {
+): TitleChoiceCommand[] => {
   const { identifier, name } = app;
   const browser = isListed(lists.browserApps, identifier);
   const titles = isListed(lists.browserTitleApps, identifier);
   const nameOnly = isListed(lists.appNameOnlyApps, identifier);
-  const commands: CaptureModeCommand[] = [];
+  const commands: TitleChoiceCommand[] = [];
   if (target === "appOnly") {
     if (browser && titles) {
       commands.push({
@@ -156,10 +157,30 @@ export const captureModeCommands = (
       });
     }
   }
-  if (isListed(lists.excludedApps, identifier)) {
+  return commands;
+};
+
+/**
+ * The commands that move one app to `target`, narrowing before widening:
+ * titles stop and the name-only choice lands before an exclusion is lifted,
+ * so a command that fails halfway never leaves more recorded than either
+ * the old or the new mode would. Excluding is not here: it first asks
+ * whether to keep the app's history.
+ */
+export const captureModeCommands = (
+  lists: CaptureLists,
+  app: ActivityAppExclusion,
+  target: Exclude<CaptureMode, "nothing">,
+): CaptureModeCommand[] => {
+  const commands: CaptureModeCommand[] = titleChoiceCommands(
+    lists,
+    app,
+    target,
+  );
+  if (isListed(lists.excludedApps, app.identifier)) {
     commands.push({
       command: "activity_remove_app_exclusion",
-      args: { identifier },
+      args: { identifier: app.identifier },
     });
   }
   return commands;

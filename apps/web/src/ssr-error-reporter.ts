@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { redactedStackOrigin } from "@/lib/analytics/stack-redaction";
 import { APIError } from "@/lib/errors/api";
+import type { documentStatus } from "@/ssr-response-status";
 
 type SsrErrorReporterOptions = {
   captureError: (error: unknown) => void;
@@ -64,11 +65,20 @@ type SsrRouteFailure = {
   /** The matched route's template, never the requested path. */
   route: string;
   status: number;
-  error: string;
-  /** What the API read answered, when the failure is a refused API read. */
-  upstreamStatus?: number;
-  upstreamTransport?: string;
-};
+} & (
+  | {
+      severity: "WARNING";
+      message: "ssr.route_degraded";
+    }
+  | {
+      severity: "ERROR";
+      message: "ssr.route_failed";
+      error: string;
+      /** What the API read answered, when the failure is a refused API read. */
+      upstreamStatus?: number;
+      upstreamTransport?: string;
+    }
+);
 
 /**
  * Why a rendered document left with a server-error status, or null when it did
@@ -79,17 +89,28 @@ type SsrRouteFailure = {
 export const describeSsrRouteFailure = ({
   matches,
   status,
+  source,
 }: {
   matches: readonly SsrRouteMatch[];
-  status: number;
-}): SsrRouteFailure | null => {
+} & ReturnType<typeof documentStatus>): SsrRouteFailure | null => {
   if (status < SERVER_ERROR_STATUS) {
     return null;
   }
   const failed = matches.find((match) => match.status === "error");
+  const route = routeTemplate(failed ?? matches.at(-1));
+  if (failed === undefined && source === "header") {
+    return {
+      severity: "WARNING",
+      message: "ssr.route_degraded",
+      route,
+      status,
+    };
+  }
   const error = failed?.error;
   return {
-    route: routeTemplate(failed ?? matches.at(-1)),
+    severity: "ERROR",
+    message: "ssr.route_failed",
+    route,
     status,
     error: failed === undefined ? "UnknownError" : telemetryErrorType(error),
     ...(APIError.is(error) && {
@@ -109,11 +130,5 @@ export const createSsrRouteFailureReporter =
     if (failure === null) {
       return;
     }
-    writeDiagnostic(
-      `${JSON.stringify({
-        severity: "ERROR",
-        message: "ssr.route_failed",
-        ...failure,
-      })}\n`,
-    );
+    writeDiagnostic(`${JSON.stringify(failure)}\n`);
   };

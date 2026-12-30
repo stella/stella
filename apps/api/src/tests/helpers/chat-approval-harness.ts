@@ -1052,6 +1052,7 @@ export const createApprovalHarness = ({
       asTestRaw<Parameters<typeof getWaitingCallInput.handler>[0]>({
         memberRole: sessionMemberRole("owner"),
         params: { threadId: toSafeId<"chatThread">(threadId), toolCallId },
+        query: {},
         request: new Request(
           `http://localhost/v1/chat/threads/${threadId}/waiting-calls/${toolCallId}/input`,
         ),

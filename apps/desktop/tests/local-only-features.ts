@@ -21,27 +21,6 @@ export const LOCAL_ONLY_FEATURES = [
      */
     telemetry: "classifications",
     nativeModules: [],
-    /** Capability file → the modules `main.tsx` renders in that window. */
-    windowModules: {
-      "src-tauri/capabilities/clipboard-editor.json": [
-        "src/clipboard/ClipboardEditor.tsx",
-        "src/clipboard/ClipboardGroupFields.tsx",
-        "src/clipboard/ClipboardImagePreview.tsx",
-        "src/clipboard/clips-copy-routing.ts",
-      ],
-      "src-tauri/capabilities/clipboard.json": [
-        "src/clipboard/ClipboardApp.tsx",
-        "src/clipboard/clipboard-startup-timing.ts",
-        "src/clipboard/ClipboardPinDialog.tsx",
-        "src/clipboard/ClipboardGroupFields.tsx",
-        "src/clipboard/ClipboardImagePreview.tsx",
-        "src/clipboard/clips-copy-routing.ts",
-        "src/registry/RegistrySearch.tsx",
-        "src/shared/DisconnectDialog.tsx",
-        "src/shared/use-clipboard-shortcut.ts",
-        "src/shared/use-dictation-availability.ts",
-      ],
-    },
     windows: ["clipboard", "clipboard-editor"],
   },
   {
@@ -55,6 +34,11 @@ export const LOCAL_ONLY_FEATURES = [
     id: "clipboard_settings",
     telemetry: "fixedCodes",
     nativeModules: [],
+    /**
+     * Capability file → the modules that report failures in that window,
+     * which the fixed-codes guard reads. `window-capabilities.test.ts` follows
+     * the imports instead.
+     */
     windowModules: {
       "src-tauri/capabilities/clipboard.json": [
         "src/clipboard/clipboard-settings.ts",

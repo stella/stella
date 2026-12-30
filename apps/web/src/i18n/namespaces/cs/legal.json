@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Vlnovka",
       "styleStrikethrough": "Přeškrtnutí",
       "visibilityShared": "Sdíleno s organizací",
-      "visibilitySharedWithMatter": "Sdíleno se spisem"
+      "visibilitySharedWithMatter": "Sdíleno se spisem",
+      "wordsUnavailable": "Zvýraznění a komentáře teď nelze v textu zobrazit. Jsou uložené a znovu se objeví."
     },
     "contents": {
       "aiSection": "{section} (část vygenerovaná AI)",

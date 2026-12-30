@@ -1,0 +1,87 @@
+[
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 21,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Dependency patch tracking advances for @tanstack/ai. The only value-import path reaches EventType in the desktop runner wire schema through the database schema and transaction timeout infrastructure; no parser invokes the patched chat, message, stream or error code. Parser content and derived fields are unchanged; no stored-row replay is needed."
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 22,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 23,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 24,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 25,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 26,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 27,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 28,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 29,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 30,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 31,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 32,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 33,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 35,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  }
+]

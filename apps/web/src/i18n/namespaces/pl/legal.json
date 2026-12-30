@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Falista linia",
       "styleStrikethrough": "Przekreślenie",
       "visibilityShared": "Udostępnione organizacji",
-      "visibilitySharedWithMatter": "Udostępnione w sprawie"
+      "visibilitySharedWithMatter": "Udostępnione w sprawie",
+      "wordsUnavailable": "Wyróżnień i komentarzy nie można teraz pokazać w tekście. Są zapisane i pojawią się ponownie."
     },
     "contents": {
       "aiSection": "{section} (część wygenerowana przez AI)",

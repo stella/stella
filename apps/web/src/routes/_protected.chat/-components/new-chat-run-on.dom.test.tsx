@@ -72,7 +72,13 @@ const { chatThreadOptions } = await import("@/features/chat/queries");
 const { useChatWebSearchPreferenceStore } =
   await import("@/lib/chat-web-search-store");
 const { browserStorage } = await import("@/lib/account/browser-storage");
-const { userStorageKey } = await import("@/lib/account/user-scoped-storage");
+const { releaseUserStorage, userStorageKey } =
+  await import("@/lib/account/user-scoped-storage");
+const { installUserScopedStorage } =
+  await import("@/lib/account/install-user-scoped-storage");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { memberSessionFor } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
@@ -551,8 +557,11 @@ const serve = ({
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 let restoreMic: (() => void) | undefined;
+/** Whom the pages of `openNewChat` are opened for, read on each navigation. */
+let signedIn = user;
 
 afterEach(async () => {
+  signedIn = user;
   await testing.act(async () => stellaToast.dismiss());
   testing.cleanup();
   restoreMic?.();
@@ -615,14 +624,15 @@ const openNewChat = async (
   } = {},
 ) => {
   const NewChat = ChatIndexRoute.options.component;
-  if (NewChat === undefined) {
-    throw new Error("The new-chat route renders no component");
+  const NewChatUrl = NewChatRoute.options.component;
+  if (NewChat === undefined || NewChatUrl === undefined) {
+    throw new Error("A new-chat route renders no component");
   }
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
     getParentRoute: () => root,
     id: "_protected",
-    beforeLoad: () => ({ user }),
+    beforeLoad: () => ({ user: signedIn }),
     // Above the pages, as the app mounts it.
     component: () => (
       <ToastProvider closeLabel="Close notification">
@@ -688,10 +698,18 @@ const openNewChat = async (
     path: "/elsewhere",
     component: () => null,
   });
+  const newChatUrl = router.createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/chat/new",
+    validateSearch: newChatSearch,
+    beforeLoad: loadLinkedChat,
+    component: NewChatUrl,
+  });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([
       protectedRoute.addChildren([
         layout.addChildren([index, thread, matterNew, matterThread]),
+        newChatUrl,
         elsewhere,
       ]),
     ]),
@@ -1979,6 +1997,395 @@ test("an accepted first message leaves no matters waiting with the draft", async
   await testing.waitFor(() =>
     expect(readDraftMatters(threadKey)).toBeUndefined(),
   );
+});
+
+const composerText = (ui: ReturnType<typeof testing.render>) =>
+  ui.getByRole("textbox").textContent;
+
+type AppRouter = Awaited<ReturnType<typeof openNewChat>>["appRouter"];
+
+const openElsewhere = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/elsewhere" });
+  });
+  expect(testing.screen.queryByRole("textbox")).toBeNull();
+};
+
+const goBack = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    appRouter.history.back();
+    await appRouter.load();
+  });
+};
+
+const pressNewChat = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/chat" });
+  });
+  await testing.screen.findByRole("textbox");
+};
+
+/** Adds a file to a chat's typed draft. */
+const attachAnnex = (threadId: string) => {
+  const threadKey = getChatThreadKey({
+    scope: "global",
+    threadId: toChatThreadId(threadId),
+  });
+  testing.act(() => {
+    const { getDraft, setDraft } = useChatDraftStore.getState();
+    const draft = getDraft(threadKey);
+    if (draft === null) {
+      throw new Error("Expected the typed draft to be stored");
+    }
+    setDraft(threadKey, {
+      ...draft,
+      attachments: [
+        {
+          type: "file",
+          file: new File(["Annex"], "annex.txt", { type: "text/plain" }),
+          filename: "annex.txt",
+          id: "file-1",
+          mimeType: "text/plain",
+        },
+      ],
+    });
+  });
+};
+
+test("the unsent new chat is there on every way back to it: its text, file and matters", async () => {
+  const [matter] = MATTERS;
+  if (matter === undefined) {
+    throw new Error("Expected a matter fixture");
+  }
+  const server = serve();
+  const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  typeDraft(server, "Return the signed annex");
+  attachAnnex([...server.threadIds].join(","));
+
+  for (const comeBack of [goBack, pressNewChat, goBack]) {
+    await openElsewhere(appRouter);
+    await comeBack(appRouter);
+
+    await testing.waitFor(() =>
+      expect(composerText(ui)).toBe("Return the signed annex"),
+    );
+    expect(await ui.findByText("annex.txt", { exact: false })).toBeTruthy();
+    expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+  }
+  // The same chat, so what the server keeps for it (its model) is there too.
+  expect(server.threadIds.size).toBe(1);
+
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { contextMatterIds: [matter.id] },
+  });
+});
+
+test("going straight from one entry of the new chat to another keeps its text", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+
+  // Past the page between them, so the new-chat page is never left.
+  for (const entries of [-2, 2, -2]) {
+    await testing.act(async () => {
+      appRouter.history.go(entries);
+      await appRouter.load();
+    });
+    expect(composerText(ui)).toBe("Return the signed annex");
+  }
+  expect(server.threadIds.size).toBe(1);
+});
+
+/** Opens `/chat/new` and waits for the page of the chat it leads to. */
+const openAtNewChatUrl = async (appRouter: AppRouter, search = "") => {
+  await testing.act(async () => {
+    appRouter.history.push(`/chat/new${search}`);
+    await appRouter.load();
+  });
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(
+      /^\/chat\/[0-9a-f-]{36}$/u,
+    ),
+  );
+  await testing.screen.findByRole("textbox");
+  return appRouter.state.location.pathname.split("/").at(-1) ?? "";
+};
+
+test("New chat at its own address and the new-chat page open one unsent chat, with the matter picked there", async () => {
+  const [matter] = MATTERS;
+  if (matter === undefined) {
+    throw new Error("Expected a matter fixture");
+  }
+  const server = serve();
+  const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  const threadId = await openAtNewChatUrl(appRouter);
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  typeInto(threadId, "Return the signed annex");
+
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+  expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+
+  await openElsewhere(appRouter);
+  expect(await openAtNewChatUrl(appRouter)).toBe(threadId);
+  expect(composerText(ui)).toBe("Return the signed annex");
+  expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { contextMatterIds: [matter.id] },
+  });
+});
+
+test("New chat at its own address with nothing written there is another chat each time", async () => {
+  serve();
+  const { appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  const first = await openAtNewChatUrl(appRouter);
+  await openElsewhere(appRouter);
+
+  expect(await openAtNewChatUrl(appRouter)).not.toBe(first);
+});
+
+test("a link that starts a chat with a skill leaves the unsent new chat alone", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+
+  await openAtNewChatUrl(appRouter, `?skill=${"a".repeat(64)}`);
+  expect(composerText(ui)).toBe("");
+
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+});
+
+test.each(["sent", "cleared"])(
+  "the chat left by /new does not come back once the one after it is %s",
+  async (end) => {
+    const [matter] = MATTERS;
+    if (matter === undefined) {
+      throw new Error("Expected a matter fixture");
+    }
+    const server = serve();
+    const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+    await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+    typeDraft(server, "/new");
+    const pressSend = async () =>
+      await pressWhenEnabled(() =>
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    await pressSend();
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    if (end === "sent") {
+      typeInto([...server.threadIds].at(-1) ?? "", "Return the signed annex");
+      await pressSend();
+      await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    } else {
+      // The list stays open after a choice; a second press takes it back.
+      const picked = await ui.findByRole("menuitemcheckbox", {
+        name: matter.name,
+      });
+      await testing.act(async () => {
+        testing.fireEvent.click(picked);
+      });
+    }
+
+    await openElsewhere(appRouter);
+    await pressNewChat(appRouter);
+
+    expect(
+      await ui.findByRole("button", {
+        name: messages.inspector.matterPicker.noMatter,
+      }),
+    ).toBeTruthy();
+    expect(composerText(ui)).toBe("");
+  },
+);
+
+test.each(["a matter", "a matter and a file"])(
+  "/new on the page of an unsent chat with %s opens an empty chat",
+  async (holds) => {
+    const [matter] = MATTERS;
+    if (matter === undefined) {
+      throw new Error("Expected a matter fixture");
+    }
+    serve();
+    const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+    const threadId = await openAtNewChatUrl(appRouter);
+    await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+    typeInto(threadId, "/new");
+    if (holds === "a matter and a file") {
+      attachAnnex(threadId);
+      expect(await ui.findByText("annex.txt", { exact: false })).toBeTruthy();
+    }
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+
+    await testing.waitFor(() =>
+      expect(appRouter.state.location.pathname).toMatch(
+        /^\/chat\/[0-9a-f-]{36}$/u,
+      ),
+    );
+    await testing.waitFor(() =>
+      expect(appRouter.state.location.pathname).not.toBe(`/chat/${threadId}`),
+    );
+    expect(
+      await ui.findByRole("button", {
+        name: messages.inspector.matterPicker.noMatter,
+      }),
+    ).toBeTruthy();
+    expect(composerText(ui)).toBe("");
+    expect(ui.queryByText("annex.txt", { exact: false })).toBeNull();
+  },
+);
+
+test("the open new-chat page shows another person nothing of the unsent chat", async () => {
+  const server = serve();
+  const client = createClient();
+  const stop = installUserScopedStorage(client);
+  const signIn = (userId: string) =>
+    client.setQueryData(
+      sessionOptions.queryKey,
+      memberSessionFor({ userId, locale: "en", sessionId: `s_${userId}` }),
+    );
+  try {
+    signIn(user.id);
+    const { ui, appRouter } = await openNewChat(client);
+    typeDraft(server, "Return the signed annex");
+    await testing.waitFor(() =>
+      expect(composerText(ui)).toBe("Return the signed annex"),
+    );
+
+    signedIn = { ...user, id: "00000000-0000-7000-8000-00000000ff02" };
+    await testing.act(async () => {
+      signIn(signedIn.id);
+      await appRouter.invalidate();
+    });
+
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    expect(composerText(ui)).toBe("");
+  } finally {
+    stop();
+    releaseUserStorage();
+  }
+});
+
+test("the open new-chat page shows each organization its own unsent chat", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  const switchTo = async (activeOrganizationId: string) => {
+    signedIn = { ...user, activeOrganizationId };
+    await testing.act(async () => {
+      await appRouter.invalidate();
+    });
+  };
+
+  await switchTo("00000000-0000-7000-8000-00000000ff01");
+  await testing.waitFor(() => expect(composerText(ui)).toBe(""));
+
+  await switchTo(user.activeOrganizationId);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+});
+
+test("web search left off in the unsent new chat stays off, whatever is chosen elsewhere since", async () => {
+  const server = serve({ webSearchAvailable: true });
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+  useChatWebSearchPreferenceStore.setState({ enabledPreference: true });
+
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+  // The first send waits for a setting still being stored.
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.webSearchEnabled).toBe(false);
+});
+
+test("a sent new chat is not the new chat any more", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+
+  await goBack(appRouter);
+
+  await ui.findByRole("textbox");
+  expect(composerText(ui)).toBe("");
+  await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+});
+
+test("while a first message is on its way, its chat is not the new chat, whatever is typed there", async () => {
+  const server = serve({ holdTurns: true, refusesTurns: true });
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  const threadId = appRouter.state.location.pathname.split("/").at(-1) ?? "";
+  await ui.findByRole("textbox");
+  typeInto(threadId, "Then list the deadlines");
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Then list the deadlines"),
+  );
+
+  await goBack(appRouter);
+
+  await testing.waitFor(() => expect(composerText(ui)).toBe(""));
+  server.finishTurns();
+});
+
+test("a first message the server refused is in the new chat again", async () => {
+  const server = serve({ holdTurns: true, refusesTurns: true });
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  await ui.findByRole("textbox");
+  await testing.act(async () => server.finishTurns());
+  await testing.waitFor(() => expect(composerText(ui)).toBe("Run the tests"));
+
+  for (const comeBack of [goBack, pressNewChat]) {
+    await openElsewhere(appRouter);
+    await comeBack(appRouter);
+    await testing.waitFor(() => expect(composerText(ui)).toBe("Run the tests"));
+  }
+  expect(appRouter.state.location.pathname).toBe("/chat");
 });
 
 test("the thread page reads the first send's target while the turn runs", async () => {

@@ -3614,13 +3614,31 @@ mod tests {
       "Use British spelling.\nNever use emoji."
     );
     assert_eq!(set["cleanupModel"], "anthropic::claude-sonnet-4-5");
-    // What a restart reads is what was set.
+    // What a restart reads is what was set, and reaches the cleanup request body.
+    let reloaded = stored_cleanup_preferences(&instructions, &model);
     assert_eq!(
-      stored_cleanup_preferences(&instructions, &model),
+      reloaded,
       state.update(|inner| inner.cleanup_preferences.clone())
     );
+    let context = crate::dictation_context::CleanupContext {
+      app_kind: crate::dictation_context::AppKind::Email,
+      window_title: None,
+      text_before_cursor: None,
+    };
+    let body_for = |prefs: &CleanupPreferences| {
+      let asked = dictation_cleanup::Asked::from_preferences(
+        None,
+        &[],
+        &[],
+        &context,
+        CleanupForm::default(),
+        prefs,
+      );
+      dictation_cleanup::request_json("send the draft", &asked).unwrap()
+    };
+    assert_eq!(body_for(&reloaded)["model"], "anthropic::claude-sonnet-4-5");
 
-    // Cleared, both files read as nothing: automatic, no instructions.
+    // Cleared, both files read as nothing: automatic, no instructions, no model field.
     state
       .store(&instructions, "", |inner| {
         inner.cleanup_preferences.custom_instructions = None;
@@ -3629,10 +3647,9 @@ mod tests {
     state
       .store(&model, "", |inner| inner.cleanup_preferences.model = None)
       .unwrap();
-    assert_eq!(
-      stored_cleanup_preferences(&instructions, &model),
-      CleanupPreferences::default()
-    );
+    let cleared = stored_cleanup_preferences(&instructions, &model);
+    assert_eq!(cleared, CleanupPreferences::default());
+    assert!(body_for(&cleared).get("model").is_none());
 
     // A file beyond the contract's bound reads as none, never cut.
     let too_long = "x".repeat(5000);
@@ -3642,6 +3659,38 @@ mod tests {
       stored_cleanup_preferences(&instructions, &model).custom_instructions,
       None
     );
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn stored_cleanup_place_and_model_reach_local_cleanup_choice() {
+    let dir =
+      std::env::temp_dir().join(format!("stella-dictation-{}", uuid::Uuid::new_v4()));
+    let place_pref = DevicePreference::at(dir.join(CLEANUP_PLACE_PREFERENCE_FILE_NAME));
+    let state = state(true);
+    for (stored, chosen_model, expected) in [
+      ("cloud", None, Err(LocalSkip::NotChosen)),
+      ("computer", None, Ok(())),
+      ("automatic", None, Ok(())),
+      (
+        "automatic",
+        Some("anthropic::claude-sonnet-4-5"),
+        Err(LocalSkip::NotChosen),
+      ),
+    ] {
+      place_pref.write(stored).unwrap();
+      let parsed = CleanupPlace::parse(place_pref.read().as_deref().unwrap()).unwrap();
+      let settings = state.update(|inner| {
+        inner.cleanup_place = parsed;
+        inner.cleanup_preferences.model = chosen_model.map(str::to_owned);
+        inner.local_cleanup()
+      });
+      assert_eq!(
+        dictation_local_cleanup::choose(&settings, Ok(())),
+        expected,
+        "place={stored} model={chosen_model:?}"
+      );
+    }
     std::fs::remove_dir_all(dir).unwrap();
   }
 

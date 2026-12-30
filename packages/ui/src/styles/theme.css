@@ -17,7 +17,9 @@
 @import "./inline-rename.css";
 @import "./collapsible.css";
 @import "./matter-tile.css";
+/* `soft-surface.css` imports `shadows.css`, so every shadow token loads once. */
 @import "./soft-surface.css";
+@import "./shadows-theme.css";
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
@@ -38,11 +40,6 @@
      security read at 13px, not 12px (`@stll/ui/rows`). */
   --text-desc: 0.8125rem;
   --text-desc--line-height: 1.125rem;
-  /* Floating surfaces (cards, previews, docked bars) share one elevation. */
-  --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
-  --shadow-floating-ring:
-    0 0 0 1px rgb(0 0 0 / 0.02), 0 1px 2px rgb(0 0 0 / 0.03),
-    0 8px 20px rgb(0 0 0 / 0.05);
   /* A small tile that stands on the page by itself (OutcomeScreen): a hairline
      ring, a contact shadow and a soft drop, each light enough to read as
      one crisp edge; the dark scheme swaps in a faint top highlight. */

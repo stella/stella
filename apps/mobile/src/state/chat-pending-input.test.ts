@@ -425,6 +425,15 @@ describe("an answer the server refuses", () => {
     );
     expect(pendingInputKey(other)).not.toBe(pendingInputKey(asked));
   });
+
+  test("is a new card once a step is added to the same pause", () => {
+    const asked = answerable(
+      pendingOfPage(exchange(recorded("approvals-in-one-step"), 0)),
+    );
+    expect(asked.approvals.length).toBeGreaterThan(1);
+    const before = { ...asked, approvals: asked.approvals.slice(0, -1) };
+    expect(pendingInputKey(asked)).not.toBe(pendingInputKey(before));
+  });
 });
 
 describe("a turn waiting for the model's questions", () => {
@@ -982,6 +991,8 @@ describe("a step with an approval and the model's questions", () => {
 });
 
 describe("a standing grant given from an approval", () => {
+  /** The calls to services that the server says a grant may cover. */
+  const COVERABLE = ["approval_call-1", "approval_call-2", "approval_call-3"];
   const step = pausedStep({
     interrupts: [
       approvalInterrupt("call-1"),
@@ -1006,12 +1017,27 @@ describe("a standing grant given from an approval", () => {
         pending.approvals,
         { "approval_call-1": true, "approval_call-4": false },
         "mcp__acme__send",
+        COVERABLE,
       ),
     ).toEqual({
       "approval_call-1": true,
       "approval_call-2": true,
       "approval_call-4": false,
     });
+  });
+
+  test("allows no other call to the service that the server does not name as covered", () => {
+    const pending = answerable(
+      pendingInputOf({ message: step, runTarget: null }),
+    );
+    expect(
+      allowedWithGrant(
+        pending.approvals,
+        { "approval_call-1": true },
+        "mcp__acme__send",
+        ["approval_call-1"],
+      ),
+    ).toEqual({ "approval_call-1": true });
   });
 
   test("is offered only for a tool a stored grant may cover", () => {

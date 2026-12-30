@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Wellenlinie",
       "styleStrikethrough": "Durchstreichung",
       "visibilityShared": "Mit der Organisation geteilt",
-      "visibilitySharedWithMatter": "Mit der Akte geteilt"
+      "visibilitySharedWithMatter": "Mit der Akte geteilt",
+      "wordsUnavailable": "Hervorhebungen und Kommentare können im Text gerade nicht angezeigt werden. Sie sind gespeichert und erscheinen wieder."
     },
     "contents": {
       "aiSection": "{section} (KI-generierter Abschnitt)",
