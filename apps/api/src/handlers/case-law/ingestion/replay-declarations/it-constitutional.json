@@ -5,5 +5,12 @@
     "type": "no-stored-row-effect",
     "reason": "newly-captured-raw-only",
     "explanation": "Accept empty headnote groups as publisher-states-none and preserve cross-year archive records under their own identity with archiveYear provenance; safe without backfill because it-constitutional is not live and has zero stored rows."
+  },
+  {
+    "source": "it-constitutional",
+    "parserVersion": 3,
+    "type": "no-stored-row-effect",
+    "reason": "newly-captured-raw-only",
+    "explanation": "Join fixed-width line wraps in 1956-2000 decisions while preserving non-whitespace text, hyphenated line ends, and structural line starts (2001+ unchanged); safe without backfill because it-constitutional is not live and has zero stored rows."
   }
 ]

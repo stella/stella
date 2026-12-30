@@ -105,9 +105,56 @@ const BLOCK_NAMES = new Set([
 const isText = (node: Node) =>
   node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE;
 
+const FIXED_WIDTH_LAST_YEAR = "2000";
+const MIN_WRAP_LINE_CHARS = 45;
+const SHORT_SENTENCE_END_CHARS = 55;
+const DEEP_INDENT = /^[ \t]{4,}/u;
+const HYPHENATED_WORD_END = /\p{L}-$/u;
+const PRESERVED_LINE_START =
+  /^(?:\d+(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|[«"“']|(?:presidente|giudic[ei]|il\s+(?:presidente|relatore|redattore|cancelliere|direttore\s+della\s+cancelleria)|depositata\s+in\s+cancelleria|cos[ìi]\s+deciso\s+in\s+roma|per\s+questi\s+motivi|sentenza|ordinanza|ritenuto\s+in\s+fatto|considerato\s+in\s+diritto|la\s+corte\s+costituzionale|repubblica\s+italiana|in\s+nome\s+del\s+popolo\s+italiano)\b)/iu;
+
+const unwrapFixedWidthRun = (run: string) => {
+  const lines = run.split(/\r?\n/u);
+  if (lines.length <= 1) {
+    return { text: run, hyphenatedLineBreaks: 0 };
+  }
+  const out: string[] = [];
+  let hyphenatedLineBreaks = 0;
+  for (const line of lines) {
+    const prev = out.at(-1);
+    if (prev === undefined) {
+      out.push(line);
+      continue;
+    }
+    const prevTrimmedEnd = prev.trimEnd();
+    const nextTrimmedStart = line.trimStart();
+    if (HYPHENATED_WORD_END.test(prevTrimmedEnd) && nextTrimmedStart.length) {
+      hyphenatedLineBreaks++;
+      out.push(line);
+      continue;
+    }
+    const keepBreak =
+      prevTrimmedEnd.trim().length === 0 ||
+      nextTrimmedStart.trim().length === 0 ||
+      DEEP_INDENT.test(prev) ||
+      DEEP_INDENT.test(line) ||
+      prevTrimmedEnd.length < MIN_WRAP_LINE_CHARS ||
+      prevTrimmedEnd.endsWith(":") ||
+      (/[.?!;]$/u.test(prevTrimmedEnd) &&
+        prevTrimmedEnd.length < SHORT_SENTENCE_END_CHARS) ||
+      PRESERVED_LINE_START.test(nextTrimmedStart);
+    if (keepBreak) {
+      out.push(line);
+    } else {
+      out[out.length - 1] = `${prevTrimmedEnd} ${nextTrimmedStart}`;
+    }
+  }
+  return { text: out.join("\n"), hyphenatedLineBreaks };
+};
+
 // Boundaries belong to structural elements. Inline descendants, including
 // their surrounding text nodes, contribute to the same run of prose.
-const bodyContent = (body: Element) => {
+const bodyContent = (body: Element, unwrapFixedWidth = false) => {
   const sections = [];
   const runs: string[] = [];
   let pending = "";
@@ -152,11 +199,22 @@ const bodyContent = (body: Element) => {
     }
   }
   flush();
-  const fullText = runs.join("\n");
+  const rawFullText = runs.join("\n");
+  let hyphenatedLineBreaks = 0;
+  const finalRuns = unwrapFixedWidth
+    ? runs.map((run) => {
+        const unwrapped = unwrapFixedWidthRun(run);
+        hyphenatedLineBreaks += unwrapped.hyphenatedLineBreaks;
+        return unwrapped.text;
+      })
+    : runs;
+  const fullText = finalRuns.join("\n");
   return {
     sections,
-    runs,
+    runs: finalRuns,
+    rawFullText,
     fullText,
+    hyphenatedLineBreaks,
     paragraphs: fullText
       .split(/\r?\n/u)
       .filter((line) => line.trim().length > 0),
@@ -245,11 +303,24 @@ export const parseItalianDecisions = (xml: string) =>
         }
         mappings.add(ecli.value);
       }
-      const { sections, fullText, paragraphs } = yield* Result.try({
-        try: () => bodyContent(body),
+      const unwrapFixedWidth = identity.year <= FIXED_WIDTH_LAST_YEAR;
+      const {
+        sections,
+        rawFullText,
+        fullText,
+        paragraphs,
+        hyphenatedLineBreaks,
+      } = yield* Result.try({
+        try: () => bodyContent(body, unwrapFixedWidth),
         catch: (cause) =>
           new ParseXmlError({ message: "Invalid decision body", cause }),
       });
+      if (
+        unwrapFixedWidth &&
+        fullText.replace(/\s+/gu, "") !== rawFullText.replace(/\s+/gu, "")
+      ) {
+        return invalid("Fixed-width unwrap altered non-whitespace text");
+      }
       const missing = ["collegio", "epigrafe", "testo", "dispositivo"].filter(
         (name) => !one(body, name),
       );
@@ -264,6 +335,7 @@ export const parseItalianDecisions = (xml: string) =>
         missing,
         fullText,
         paragraphs,
+        hyphenatedLineBreaks,
         sourceXml: yield* serialize(entry),
       });
     }

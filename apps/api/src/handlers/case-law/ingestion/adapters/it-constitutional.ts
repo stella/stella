@@ -880,6 +880,10 @@ const archiveReader = () => {
         });
       }
 
+      const hyphenatedLineBreaks = snapshot.decisions.reduce(
+        (sum, decision) => sum + decision.hyphenatedLineBreaks,
+        0,
+      );
       getIngestionDiagnosticsSink().info(ANNUAL_ARCHIVE_SUMMARY_EVENT, {
         source: KEY,
         year,
@@ -887,6 +891,7 @@ const archiveReader = () => {
         takenHere: rows.length,
         leftToOwnYear,
         emptyHeadnoteGroups: snapshot.emptyMassimeGroupCount,
+        hyphenatedLineBreaks,
       });
 
       const revision = sha256Hex(

@@ -1603,3 +1603,117 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     ]);
   });
 });
+
+test("1956-2000 fixed-width line wraps are joined safely while 2001+ stays byte-for-byte unchanged", async () => {
+  const makeFixedWidthXml = (yr: string, bodyInner: string) =>
+    `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>${yr}</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><ecli>ECLI:IT:COST:${yr}:1</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>10/03/${yr}</data_decisione><data_deposito>20/03/${yr}</data_deposito></pronuncia_testata><pronuncia_testo>${bodyInner}</pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const wrappedProse = [
+    "Nel giudizio di legittimità costituzionale dell'art. 1 della legge",
+    "promosso con ordinanza emessa dal Tribunale di prova in data 10 gennaio.",
+    "",
+    "1. - La questione è stata sollevata con riferimento al principio",
+    "di eguaglianza e alla tutela della libertà personale nel procedimento.",
+    "Presidente: prof. Nome Uno;",
+    "Giudici: avv. Nome Due, dott. Nome Tre, prof. Nome Quattro, avv. Nome",
+    "Cinque.",
+    "«Il testo citato resta su riga separata»",
+    "La parola spezzata dal trattino costi-",
+    "tuzionale non viene mai riunita.",
+    "                    Firma Uno - Firma Due",
+    "                    Firma Tre - Cancelliere",
+    "COSTITUZIONALEcomposta resta senza spazio inventato dentro la riga.",
+  ].join("\r\n");
+
+  const body1985 = `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori</collegio><epigrafe><titolo>SENTENZA</titolo></epigrafe><testo>${wrappedProse}</testo><dispositivo>PER QUESTI MOTIVI</dispositivo>`;
+  const parsed1985 = parseItalianDecisions(
+    makeFixedWidthXml("1985", body1985),
+  ).unwrap();
+  const rec1985 = parsed1985[0] ?? panic("Missing 1985 decision");
+
+  // 1. Non-whitespace characters are identical before and after.
+  const rawJoined = `LA CORTE COSTITUZIONALEcomposta dai signoriSENTENZA${wrappedProse}PER QUESTI MOTIVI`;
+  expect(rec1985.fullText.replace(/\s+/gu, "")).toBe(
+    rawJoined.replace(/\s+/gu, ""),
+  );
+  // 2. Adjacent XML elements (<titolo> + text) keep their boundary; internal missing space stays untouched.
+  expect(rec1985.paragraphs[0]).toBe("LA CORTE COSTITUZIONALE");
+  expect(rec1985.paragraphs[1]).toBe("composta dai signori");
+  expect(rec1985.fullText).toContain(
+    "COSTITUZIONALEcomposta resta senza spazio",
+  );
+  // 3. Fixed-width prose lines join into one paragraph.
+  expect(rec1985.paragraphs).toContain(
+    "Nel giudizio di legittimità costituzionale dell'art. 1 della legge promosso con ordinanza emessa dal Tribunale di prova in data 10 gennaio.",
+  );
+  // 4. Numbered point, Presidente:, Giudici:, quoted list, and signature blocks keep their starts.
+  expect(rec1985.paragraphs).toContain(
+    "1. - La questione è stata sollevata con riferimento al principio di eguaglianza e alla tutela della libertà personale nel procedimento.",
+  );
+  expect(rec1985.paragraphs).toContain("Presidente: prof. Nome Uno;");
+  expect(rec1985.paragraphs).toContain(
+    "Giudici: avv. Nome Due, dott. Nome Tre, prof. Nome Quattro, avv. Nome Cinque.",
+  );
+  expect(rec1985.paragraphs).toContain(
+    "«Il testo citato resta su riga separata»",
+  );
+  expect(rec1985.paragraphs).toContain(
+    "                    Firma Uno - Firma Due",
+  );
+  expect(rec1985.paragraphs).toContain(
+    "                    Firma Tre - Cancelliere",
+  );
+  // 5. Word divided by a hyphen at line end is NOT joined and is counted.
+  expect(rec1985.paragraphs).toContain(
+    "La parola spezzata dal trattino costi-",
+  );
+  expect(rec1985.paragraphs).toContain("tuzionale non viene mai riunita.");
+  expect(rec1985.hyphenatedLineBreaks).toBe(1);
+
+  // 6. From 2001 onward: byte-for-byte unchanged (no lines joined, hyphenatedLineBreaks = 0).
+  const parsed2001 = parseItalianDecisions(
+    makeFixedWidthXml("2001", body1985),
+  ).unwrap();
+  const rec2001 = parsed2001[0] ?? panic("Missing 2001 decision");
+  expect(rec2001.paragraphs).toContain(
+    "Nel giudizio di legittimità costituzionale dell'art. 1 della legge",
+  );
+  expect(rec2001.paragraphs).toContain(
+    "promosso con ordinanza emessa dal Tribunale di prova in data 10 gennaio.",
+  );
+  expect(rec2001.hyphenatedLineBreaks).toBe(0);
+
+  // 7. Property: non-whitespace characters are always preserved identically for 1956-2000.
+  await assertProperty(
+    "ita-constitutional-unwrap-non-whitespace-identity",
+    fc.property(
+      fc.array(
+        fc.constantFrom(
+          "Nel giudizio di legittimità costituzionale dell'articolo 3 della Costituzione",
+          "promosso con ordinanza del tribunale di esempio nel procedimento pendente.",
+          "1. - Primo motivo di ricorso formulato dalla parte ricorrente in udienza.",
+          "Presidente: prof. Alfa;",
+          "Giudici: dott. Beta, avv. Gamma, prof. Delta, dott. Epsilon, avv. Zeta",
+          "parola spezzata costi-",
+          "tuzionale nel testo.",
+          "                    Firma Alfa - Firma Beta",
+          "«Testo citato tra virgolette»",
+          "",
+        ),
+        { minLength: 1, maxLength: 15 },
+      ),
+      (lines) => {
+        const text = lines.join("\r\n");
+        const xml = makeFixedWidthXml(
+          "1975",
+          `<collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>${text}</testo><dispositivo>FINE</dispositivo>`,
+        );
+        const rec = parseItalianDecisions(xml).unwrap()[0] ?? panic("Missing");
+        expect(rec.fullText.replace(/\s+/gu, "")).toBe(
+          `CORTE${text}FINE`.replace(/\s+/gu, ""),
+        );
+      },
+    ),
+    { numRuns: 50 },
+  );
+});
