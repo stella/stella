@@ -141,7 +141,7 @@ const [DRAWN_ANSWER = panic("The answer draws")] = toPersistedChatMessages([
   STORED_ANSWER,
 ]);
 
-const transcript = (answer: PersistedChatMessage) => (
+const transcript = (answer: PersistedChatMessage, isGenerating = false) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -156,6 +156,7 @@ const transcript = (answer: PersistedChatMessage) => (
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}
+                  isGenerating={isGenerating}
                   messages={projectCanonicalChatUIMessages([answer])}
                   onAskUserSubmit={() => {}}
                   onCreateDocumentResolve={() => {}}
@@ -245,12 +246,39 @@ test("a run the member opened while it was reasoning stays open when its first c
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
 });
 
+const checkOpenRun = (
+  view: ReturnType<typeof render>,
+  beforeCall: PersistedChatMessage["parts"],
+  intro: string,
+) => {
+  const running = [...beforeCall, READ_ANNEX];
+  view.rerender(transcript(answerOf(running), true));
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+  expect(stepsTrigger(view).textContent).toBe(intro);
+  expect(view.container.textContent.split(intro)).toHaveLength(2);
+
+  const answer = "The cap applies per claim.";
+  const answered = answerOf([...running, { type: "text", content: answer }]);
+  for (const generating of [true, false]) {
+    view.rerender(transcript(answered, generating));
+    expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+    expect(
+      Object.hasOwn(view.getByText(intro).dataset, "chatNarratedIntent"),
+    ).toBe(true);
+    expect(view.container.textContent.split(intro)).toHaveLength(2);
+    expect(
+      view.getByText(answer).closest('[data-slot="chat-step-list"]'),
+    ).toBeNull();
+  }
+};
+
 test("a run opened after an opening text stays open when its first call makes that text the run's intent", async () => {
   const intro = "I will read the annex.";
-  const view = render(
-    transcript(answerOf([{ type: "text", content: intro }, REASONING])),
-  );
-  // Before any call the text is the answer's own, outside the run.
+  const parts: PersistedChatMessage["parts"] = [
+    { type: "text", content: intro },
+    REASONING,
+  ];
+  const view = render(transcript(answerOf(parts), true));
   expect(
     view.getByText(intro).closest('[data-slot="chat-step-list"]'),
   ).toBeNull();
@@ -258,31 +286,17 @@ test("a run opened after an opening text stays open when its first call makes th
     fireEvent.click(stepsTrigger(view));
   });
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
-
-  view.rerender(
-    transcript(
-      answerOf([{ type: "text", content: intro }, REASONING, READ_ANNEX]),
-    ),
-  );
-  // The call makes the text the run's narrated intent: the run now starts
-  // at it.
-  expect(
-    view.getByText(intro).closest('[data-slot="chat-step-list"]'),
-  ).not.toBeNull();
-  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+  checkOpenRun(view, parts, intro);
 });
 
-test("the second of two runs a text parts stays open when a call makes that text their joint intent", async () => {
+test("the second of two runs stays open when a call makes the text between them their joint intent", async () => {
   const between = "Now the annex.";
-  const later = {
-    type: "thinking",
-    content: "The annex lists the cap per claim.",
-  } satisfies PersistedChatMessage["parts"][number];
-  const view = render(
-    transcript(
-      answerOf([REASONING, { type: "text", content: between }, later]),
-    ),
-  );
+  const parts: PersistedChatMessage["parts"] = [
+    REASONING,
+    { type: "text", content: between },
+    { type: "thinking", content: "The annex lists the cap per claim." },
+  ];
+  const view = render(transcript(answerOf(parts), true));
   const runs = () =>
     view.container.querySelectorAll(
       '[data-slot="chat-step-list"] > [data-slot="collapsible"] > [data-slot="collapsible-trigger"]',
@@ -295,16 +309,31 @@ test("the second of two runs a text parts stays open when a call makes that text
   });
   expect(runs()[1]?.getAttribute("aria-expanded")).toBe("true");
 
-  view.rerender(
-    transcript(
-      answerOf([
-        REASONING,
-        { type: "text", content: between },
-        later,
-        READ_ANNEX,
-      ]),
-    ),
-  );
-  // The text is now the intent of one run holding both.
-  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
+  checkOpenRun(view, parts, between);
 });
+
+test.each([true, false])(
+  "stopping without an answer leaves the opening in prose (steps open: %s)",
+  async (open) => {
+    const intro = "I will read the annex.";
+    const turn = answerOf([
+      { type: "text", content: intro },
+      REASONING,
+      READ_ANNEX,
+    ]);
+    const view = render(transcript(turn, true));
+    expect(stepsTrigger(view).textContent).toBe(intro);
+    if (open) {
+      await act(async () => {
+        fireEvent.click(stepsTrigger(view));
+      });
+    }
+    expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe(String(open));
+    view.rerender(transcript(turn));
+    expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe(String(open));
+    expect(
+      view.getByText(intro).closest('[hidden], [data-slot="chat-step-list"]'),
+    ).toBeNull();
+    expect(view.container.textContent.split(intro)).toHaveLength(2);
+  },
+);

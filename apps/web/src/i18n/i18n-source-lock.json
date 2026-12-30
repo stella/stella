@@ -2375,6 +2375,7 @@
   "chat.promptImprovementStrategies.verify.label": "Add verification criteria",
   "chat.prompts.noResults": "No matching skills",
   "chat.prompts.tryOne": "Try one of these to start",
+  "chat.questionAt": "Question {number}: {preview}",
   "chat.queue.actions": "Queued message actions",
   "chat.queue.editNeedsComposer": "Open this chat to edit a queued message.",
   "chat.queue.heldByMember": "Queue paused.",

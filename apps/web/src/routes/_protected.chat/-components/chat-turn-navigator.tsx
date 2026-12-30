@@ -10,18 +10,23 @@ import { userMessageFallbackText } from "@/components/chat/chat-thread-messages.
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import Tooltip from "@/components/tooltip";
 import { useStickToBottomContext } from "@/hooks/use-stick-to-bottom";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { dedupeById } from "@/lib/dedupe-by-id";
 import { buildChatTurnNavigationItems } from "@/routes/_protected.chat/-components/chat-turn-navigator.logic";
 
 type ChatTurnNavigatorProps = {
   messages: PersistedChatMessage[];
+  hasOlder: boolean;
 };
 
-export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
+export const ChatTurnNavigator = ({
+  messages,
+  hasOlder,
+}: ChatTurnNavigatorProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
+  const format = useFormatter();
   const lang = useI18nStore(selectLang);
   const { scrollElementRef } = useStickToBottomContext();
   const navigationItems = buildChatTurnNavigationItems({
@@ -143,6 +148,11 @@ export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
               })
             : t("chat.noPromptPresetOnly"));
 
+        // An older page can prepend questions. Until the first is loaded
+        // there is no absolute number to announce.
+        const number = hasOlder
+          ? null
+          : format.number(item.questionNumber, { useGrouping: false });
         return (
           <Tooltip
             align="center"
@@ -173,7 +183,11 @@ export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
             key={item.id}
             render={
               <Button
-                aria-label={`${t("chat.jumpToMessage")} ${userPreview}`}
+                aria-label={
+                  number === null
+                    ? `${t("chat.jumpToMessage")} ${userPreview}`
+                    : t("chat.questionAt", { number, preview: userPreview })
+                }
                 aria-current={
                   (active ?? last) === item.id ? "location" : undefined
                 }
@@ -185,14 +199,25 @@ export const ChatTurnNavigator = ({ messages }: ChatTurnNavigatorProps) => {
             }
             side={getLangDir(lang) === "rtl" ? "left" : "right"}
           >
-            <span
-              aria-hidden="true"
-              className="bg-muted-foreground/35 group-aria-[current=location]:bg-foreground h-0.5 w-7 rounded-full @min-[1140px]:hidden"
-            />
-            <span
-              aria-hidden="true"
-              className="bg-foreground absolute h-0.5 w-10 rounded-full opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 @min-[1140px]:hidden"
-            />
+            {number === null ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="bg-muted-foreground/35 group-aria-[current=location]:bg-foreground h-0.5 w-7 rounded-full @min-[1140px]:hidden"
+                />
+                <span
+                  aria-hidden="true"
+                  className="bg-foreground absolute h-0.5 w-10 rounded-full opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 @min-[1140px]:hidden"
+                />
+              </>
+            ) : (
+              <span
+                aria-hidden="true"
+                className="text-muted-foreground group-aria-[current=location]:bg-muted group-aria-[current=location]:text-foreground group-hover:text-foreground group-focus-visible:text-foreground me-2 inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md px-1 text-sm tabular-nums group-aria-[current=location]:font-semibold"
+              >
+                {number}
+              </span>
+            )}
             <span className="hidden min-w-0 @min-[1140px]:block">
               <TruncatedText
                 className="text-muted-foreground group-aria-[current=location]:text-foreground group-hover:text-foreground group-focus-visible:text-foreground my-2 text-start text-sm leading-5 group-aria-[current=location]:font-semibold"

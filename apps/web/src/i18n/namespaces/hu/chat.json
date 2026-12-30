@@ -801,6 +801,7 @@
       "noResults": "Nincs egyező készség",
       "tryOne": "Kezdésként próbálja ki valamelyiket"
     },
+    "questionAt": "{number}. kérdés: {preview}",
     "queue": {
       "actions": "A sorban álló üzenet műveletei",
       "editNeedsComposer": "Nyissa meg ezt a csevegést a sorban álló üzenet szerkesztéséhez.",

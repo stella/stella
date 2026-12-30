@@ -801,6 +801,7 @@
       "noResults": "Aucune compétence correspondante",
       "tryOne": "Essayez l’une d’entre elles pour commencer"
     },
+    "questionAt": "Question {number} : {preview}",
     "queue": {
       "actions": "Actions du message en file d’attente",
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
