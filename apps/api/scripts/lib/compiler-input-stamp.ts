@@ -22,7 +22,11 @@ import type {
 import { serverFS } from "tsrs/fs";
 import * as v from "valibot";
 
-import { portablePath, repoRelativePath } from "@stll/portable-path";
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 const pathListSchema = v.array(v.string());
@@ -207,7 +211,7 @@ const toPortablePath = (value: string, base: string, token: string) => {
   if (relative === "") {
     return token;
   }
-  if (relative !== ".." && !relative.startsWith("../")) {
+  if (isPathInside(base, value)) {
     return `${token}/${relative}`;
   }
   const fromAncestor = relative.replace(/^(?:\.\.(?:\/|$))+/u, "");
