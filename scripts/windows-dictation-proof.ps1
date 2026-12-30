@@ -395,6 +395,30 @@ public static class WinProofNative {
     SendInput(2, up, Marshal.SizeOf(typeof(INPUT)));
   }
 
+  public static void PressCtrlShiftV() {
+    const ushort VK_CONTROL = 0x11;
+    const ushort VK_SHIFT = 0x10;
+    const ushort VK_V = 0x56;
+    var down = new INPUT[3];
+    down[0].type = INPUT_KEYBOARD; down[0].U.ki.wVk = VK_CONTROL;
+    down[1].type = INPUT_KEYBOARD; down[1].U.ki.wVk = VK_SHIFT;
+    down[2].type = INPUT_KEYBOARD; down[2].U.ki.wVk = VK_V;
+    SendInput(3, down, Marshal.SizeOf(typeof(INPUT)));
+    Thread.Sleep(50);
+    var up = new INPUT[3];
+    up[0].type = INPUT_KEYBOARD; up[0].U.ki.wVk = VK_V; up[0].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    up[1].type = INPUT_KEYBOARD; up[1].U.ki.wVk = VK_SHIFT; up[1].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    up[2].type = INPUT_KEYBOARD; up[2].U.ki.wVk = VK_CONTROL; up[2].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(3, up, Marshal.SizeOf(typeof(INPUT)));
+  }
+
+  public static void PressVirtualKey(ushort vk) {
+    var inputs = new INPUT[2];
+    inputs[0].type = INPUT_KEYBOARD; inputs[0].U.ki.wVk = vk;
+    inputs[1].type = INPUT_KEYBOARD; inputs[1].U.ki.wVk = vk; inputs[1].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
+  }
+
   public static string ReadClassicEditText(IntPtr notepadHwnd) {
     IntPtr edit = FindWindowEx(notepadHwnd, IntPtr.Zero, "Edit", null);
     if (edit == IntPtr.Zero) {
@@ -2636,21 +2660,118 @@ try {
   }
   }
 
-  # First-run setup: complete onboarding as a person without an account (Skip -> Continue -> Open settings)
-  # so onboarding-v1.json persists Completed across restarts and Settings -> Dictation opens cleanly.
+  # First-run setup: verify practice clipboard shortcut capture, selection, release on next step,
+  # completion (Skip -> Continue -> Open settings), AI sign-in expiry toast + click, and dictation notice click.
   if (-not (Test-PassEnabled 'setup')) {
-    Record-Step 'setup-finished' 'NOT RUN' 'left out on purpose'
+    foreach ($s in @(
+      'practice-clipboard-captured', 'practice-clipboard-select', 'practice-clipboard-released',
+      'setup-finished', 'signin-notice-shown', 'signin-notice-click', 'dictation-notice-click'
+    )) {
+      Record-Step $s 'NOT RUN' 'left out on purpose'
+    }
   } else {
     Close-TrackedNotepad
+
+    function Find-StellaClipboardWindow([int]$TargetPid) {
+      $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$TargetPid))
+      foreach ($w in $wins) {
+        if ([WinProofNative]::GetTitle($w) -ceq 'stella clipboard') {
+          return $w
+        }
+      }
+      return [IntPtr]::Zero
+    }
+
+    function Test-WindowContainsText([System.Windows.Automation.AutomationElement]$Root, [string]$Needle) {
+      if ($null -eq $Root) { return $false }
+      try {
+        $all = $Root.FindAll(
+          [System.Windows.Automation.TreeScope]::Descendants,
+          [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($el in $all) {
+          try {
+            $n = [string]$el.Current.Name
+            if (-not [string]::IsNullOrEmpty($n) -and $n.Contains($Needle)) { return $true }
+            $vp = $null
+            if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {
+              $v = [string]$vp.Current.Value
+              if (-not [string]::IsNullOrEmpty($v) -and $v.Contains($Needle)) { return $true }
+            }
+          } catch {}
+        }
+      } catch {}
+      return $false
+    }
+
+    function Find-WindowsToastByText([string]$TitleNeedle, [string]$BodyNeedle) {
+      try {
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $children = $root.FindAll(
+          [System.Windows.Automation.TreeScope]::Children,
+          [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($win in $children) {
+          try {
+            $cls = [string]$win.Current.ClassName
+            $wname = [string]$win.Current.Name
+            if (($cls -ne 'Windows.UI.Core.CoreWindow') -and ($wname -notlike '*notification*') -and ($wname -notlike '*Toast*')) {
+              continue
+            }
+            $hasTitle = Test-WindowContainsText $win $TitleNeedle
+            $hasBody = Test-WindowContainsText $win $BodyNeedle
+            if ($hasTitle -and $hasBody) {
+              return $win
+            }
+          } catch {}
+        }
+      } catch {}
+      return $null
+    }
+
+    function Click-WindowsToast([System.Windows.Automation.AutomationElement]$ToastEl, [string]$StepLabel) {
+      if ($null -eq $ToastEl) { return $false }
+      try {
+        $rect = $ToastEl.Current.BoundingRectangle
+        if (-not $rect.IsEmpty -and $rect.Width -gt 4 -and $rect.Height -gt 4) {
+          $cx = [int][Math]::Round($rect.Left + ($rect.Width / 2.0))
+          $cy = [int][Math]::Round($rect.Top + ($rect.Height / 2.0))
+          Click-ScreenPoint $cx $cy $StepLabel
+          return $true
+        }
+      } catch {}
+      try {
+        $ip = $null
+        if ($ToastEl.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) {
+          $ip.Invoke()
+          return $true
+        }
+      } catch {}
+      return $false
+    }
+
+    function Get-BrowserOrLoginProcessIds {
+      $names = @('msedge', 'chrome', 'firefox', 'brave', 'iexplore', 'claude', 'codex')
+      $ids = New-Object System.Collections.Generic.List[int]
+      foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
+        if ($names -contains $p.ProcessName.ToLowerInvariant()) {
+          $ids.Add([int]$p.Id)
+        }
+      }
+      return @($ids | Sort-Object -Unique)
+    }
+
     $onbHwnd = Find-LargeStellaDesktopWindow $script:appProc.Id 8000 $true
     if ($onbHwnd -eq [IntPtr]::Zero) {
       Save-Screenshot 'setup-finished-no-window'
-      Record-Step 'setup-finished' 'FAIL' 'Onboarding window did not open or restore from minimized state'
+      foreach ($s in @('practice-clipboard-captured', 'practice-clipboard-select', 'practice-clipboard-released', 'setup-finished')) {
+        Record-Step $s 'FAIL' 'Onboarding window did not open or restore from minimized state'
+      }
     } elseif (-not (Ensure-ForegroundWindow $onbHwnd 'setup-bring-front')) {
       Save-Screenshot 'setup-finished-not-in-front'
       Log-CandidateWindows $script:appProc.Id 'setup-finished-not-in-front'
       $frontTitle = Get-WindowDescription ([WinProofNative]::GetForegroundWindow())
-      Record-Step 'setup-finished' 'FAIL' "window not in front: $frontTitle"
+      foreach ($s in @('practice-clipboard-captured', 'practice-clipboard-select', 'practice-clipboard-released', 'setup-finished')) {
+        Record-Step $s 'FAIL' "window not in front: $frontTitle"
+      }
     } else {
       $onbWin = [System.Windows.Automation.AutomationElement]::FromHandle($onbHwnd)
       $setupClickErr = ''
@@ -2664,8 +2785,65 @@ try {
           $setupClickErr = $script:lastClickError
         }
       }
-      # TryIt step: immediately wait for Continue (TryItStep.tsx:109, en.json:1456).
+      # TryIt step: wait for Continue (TryItStep.tsx, en.json).
       $contBtn = if ($clickedSkip) { Wait-SettingsControlByKind $onbWin 'button' 'Continue' 8000 'setup-wait-continue' } else { $null }
+
+      # Case 1: practice-clipboard-captured
+      # Press real Ctrl+Shift+V on Try it; practice clips must open in setup AND real clipboard window must stay closed for 2 s.
+      $practiceOpened = $false
+      $realClipOpenedDuringPractice = $false
+      if ($null -ne $contBtn -and (Ensure-ForegroundWindow $onbHwnd 'setup-try-focus')) {
+        Start-Sleep -Milliseconds 300
+        [WinProofNative]::PressCtrlShiftV()
+        $practiceOpened = Wait-Until 4000 'setup-practice-open' {
+          (Test-WindowContainsText $onbWin 'Choose with') -or (Test-WindowContainsText $onbWin 'Sample clipboard')
+        }
+        $checkEnd = [DateTime]::UtcNow.AddMilliseconds(2000)
+        while ([DateTime]::UtcNow -lt $checkEnd) {
+          if ((Find-StellaClipboardWindow $script:appProc.Id) -ne [IntPtr]::Zero) {
+            $realClipOpenedDuringPractice = $true
+            break
+          }
+          Start-Sleep -Milliseconds 150
+        }
+        Save-Screenshot 'setup-practice-clipboard-captured'
+        if ($practiceOpened -and (-not $realClipOpenedDuringPractice)) {
+          Record-Step 'practice-clipboard-captured' 'PASS' 'Ctrl+Shift+V on Try it opened practice clips inside setup and kept real clipboard window closed for 2 s'
+        } else {
+          Dump-WindowControls $onbWin 'practice-clipboard-captured-fail'
+          Log-CandidateWindows $script:appProc.Id 'practice-clipboard-captured-fail'
+          Record-Step 'practice-clipboard-captured' 'FAIL' "practice_opened=$practiceOpened real_clipboard_opened=$realClipOpenedDuringPractice"
+        }
+      } else {
+        Save-Screenshot 'practice-clipboard-captured-no-tryit'
+        Record-Step 'practice-clipboard-captured' 'FAIL' "Try it step not ready (clicked_skip=$clickedSkip continue_found=$($null -ne $contBtn))"
+      }
+
+      # Case 2: practice-clipboard-select
+      # Press Right, Left, Enter: chosen clip (index 0) lands in the practice document.
+      if ($practiceOpened -and (-not $realClipOpenedDuringPractice)) {
+        Ensure-ForegroundWindow $onbHwnd 'setup-try-select-focus' | Out-Null
+        [WinProofNative]::PressVirtualKey(0x27) # VK_RIGHT
+        Start-Sleep -Milliseconds 200
+        [WinProofNative]::PressVirtualKey(0x25) # VK_LEFT
+        Start-Sleep -Milliseconds 200
+        [WinProofNative]::PressVirtualKey(0x0D) # VK_RETURN
+        $pastedMsg = Wait-Until 4000 'setup-practice-pasted' {
+          Test-WindowContainsText $onbWin 'Pasted into the document.'
+        }
+        $pastedClip = Test-WindowContainsText $onbWin 'The landlord shall return the deposit within 30 days.'
+        Save-Screenshot 'setup-practice-clipboard-select'
+        if ($pastedMsg -and $pastedClip) {
+          Record-Step 'practice-clipboard-select' 'PASS' 'Right, Left, Enter pasted the chosen sample clip into the practice document'
+        } else {
+          Dump-WindowControls $onbWin 'practice-clipboard-select-fail'
+          Record-Step 'practice-clipboard-select' 'FAIL' "pasted_msg=$pastedMsg pasted_clip=$pastedClip"
+        }
+      } else {
+        Record-Step 'practice-clipboard-select' 'FAIL' 'practice clips were not open after Ctrl+Shift+V'
+      }
+
+      # Move to next step (Done) and verify real clipboard window opens on same shortcut (Cases 3 & 4)
       $clickedCont = $false
       if ($null -ne $contBtn) {
         if (Click-AutomationControl $contBtn 'setup-click-continue' $onbHwnd) {
@@ -2674,10 +2852,42 @@ try {
           $setupClickErr = $script:lastClickError
         }
       }
-      # Done step: immediately wait for Open settings (DoneStep.tsx:159, en.json:1519) -> onboarding_open_settings + onboarding_complete.
+      # Done step: wait for Open settings (DoneStep.tsx, en.json).
       $openSetBtn = if ($clickedCont) { Wait-SettingsControlByKind $onbWin 'button' 'Open settings' 8000 'setup-wait-open-settings' } else { $null }
+
+      # Case 3 & counter-check for 1: practice-clipboard-released
+      if ($null -ne $openSetBtn) {
+        Ensure-ForegroundWindow $onbHwnd 'setup-released-focus' | Out-Null
+        Start-Sleep -Milliseconds 300
+        [WinProofNative]::PressCtrlShiftV()
+        $script:releasedClipHwnd = [IntPtr]::Zero
+        $realClipOpened = Wait-Until 5000 'setup-practice-released' {
+          $h = Find-StellaClipboardWindow $script:appProc.Id
+          if ($h -ne [IntPtr]::Zero) {
+            $script:releasedClipHwnd = $h
+            return $true
+          }
+          return $false
+        }
+        Save-Screenshot 'setup-practice-clipboard-released'
+        if ($realClipOpened) {
+          Record-Step 'practice-clipboard-released' 'PASS' "Same Ctrl+Shift+V after leaving Try it opened real clipboard window hwnd=$($script:releasedClipHwnd) (counter-check for case 1)"
+          [WinProofNative]::PressEscape()
+          Wait-Until 3000 'setup-close-released-clipboard' {
+            (Find-StellaClipboardWindow $script:appProc.Id) -eq [IntPtr]::Zero
+          } | Out-Null
+        } else {
+          Log-CandidateWindows $script:appProc.Id 'practice-clipboard-released-fail'
+          Record-Step 'practice-clipboard-released' 'FAIL' 'Real clipboard window did not open on Ctrl+Shift+V after leaving Try it'
+        }
+      } else {
+        Record-Step 'practice-clipboard-released' 'FAIL' "Did not reach next step after Try it (clicked_continue=$clickedCont)"
+      }
+
+      # Finish setup: click Open settings -> onboarding-v1.json saved + Settings window opens
       $clickedOpenSet = $false
       if ($null -ne $openSetBtn) {
+        Ensure-ForegroundWindow $onbHwnd 'setup-open-settings-focus' | Out-Null
         if (Click-AutomationControl $openSetBtn 'setup-click-open-settings' $onbHwnd) {
           $clickedOpenSet = $true
         } else {
@@ -2722,6 +2932,145 @@ try {
         Record-Step 'setup-finished' 'FAIL' "${errPrefix}skip=$clickedSkip continue=$clickedCont open_settings=$clickedOpenSet saved_completed=$onbSaved settings_opened=$settingsOpened"
       }
     }
+
+    # Cases 5 & 6: AI sign-in expiry toast shown + clicked -> Settings > AI (ChatGPT row), no browser/login process
+    # Proof-only seed STELLA_SETUP_PROOF_SIGNIN_EXPIRED=1 enables LocalAgents and invokes
+    # ai_sign_in_notice::observe_proof_not_signed_in(ChatGpt) so the seeded ai-sign-in-notice-v1.json
+    # drives the real NoticeStore, Windows toast, and click handler.
+    $noticeFile = Join-Path $appData 'ai-sign-in-notice-v1.json'
+    Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 600
+    $seedJson = @'
+{
+  "tools": {
+    "chat_gpt": {
+      "wasSignedIn": true,
+      "lastNotifiedAtSecs": null
+    }
+  }
+}
+'@
+    Set-Content -Path $noticeFile -Value $seedJson -Encoding UTF8
+    $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
+    $signinLogStart = @(Get-DesktopLogLines).Count
+    $script:appProc = Start-Process -FilePath $exe -PassThru
+    $signinBoot = Wait-AppStartedAndMinimized $signinLogStart
+    $signinTitle = 'Sign in to ChatGPT again'
+    $signinBody = 'stella can use it again once you sign in.'
+    $script:signinToast = $null
+    if ($signinBoot.Ok) {
+      Wait-Until 15000 'setup-signin-toast' {
+        $found = Find-WindowsToastByText $signinTitle $signinBody
+        if ($null -ne $found) {
+          $script:signinToast = $found
+          return $true
+        }
+        return $false
+      } | Out-Null
+    }
+    Save-Screenshot 'setup-signin-notice-shown'
+    if ($null -ne $script:signinToast) {
+      Record-Step 'signin-notice-shown' 'PASS' "Windows toast found with title='$signinTitle' and body='$signinBody'"
+      $beforeProcs = Get-BrowserOrLoginProcessIds
+      $clickedToast = Click-WindowsToast $script:signinToast 'setup-click-signin-toast'
+      $script:aiSettingsHwnd = [IntPtr]::Zero
+      $aiSettingsOpened = if ($clickedToast) {
+        Wait-Until 10000 'setup-signin-toast-settings' {
+          $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+          foreach ($w in $wins) {
+            if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+            $r = [WinProofNative+RECT]::new()
+            if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+            if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+              try {
+                $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+                if ((Test-WindowContainsText $el 'AI subscriptions') -and (Test-WindowContainsText $el 'ChatGPT')) {
+                  $script:aiSettingsHwnd = $w
+                  return $true
+                }
+              } catch {}
+            }
+          }
+          return $false
+        }
+      } else { $false }
+      Start-Sleep -Seconds 2
+      $afterProcs = Get-BrowserOrLoginProcessIds
+      $newProcs = @($afterProcs | Where-Object { $beforeProcs -notcontains $_ })
+      Save-Screenshot 'setup-signin-notice-click'
+      if ($clickedToast -and $aiSettingsOpened -and ($newProcs.Count -eq 0)) {
+        Record-Step 'signin-notice-click' 'PASS' "Clicked toast; Settings opened at AI with ChatGPT row (hwnd=$($script:aiSettingsHwnd)) and no browser/login process started"
+      } else {
+        Log-CandidateWindows $script:appProc.Id 'signin-notice-click-fail'
+        Record-Step 'signin-notice-click' 'FAIL' "clicked=$clickedToast ai_settings_opened=$aiSettingsOpened new_browser_or_login_pids=$($newProcs -join ',')"
+      }
+    } else {
+      Log-CandidateWindows $script:appProc.Id 'signin-notice-shown-fail'
+      Record-Step 'signin-notice-shown' 'FAIL' "Toast with title='$signinTitle' and body='$signinBody' not found (boot_ok=$($signinBoot.Ok))"
+      Record-Step 'signin-notice-click' 'NOT RUN' 'sign-in notice toast was not shown'
+    }
+    Remove-Item Env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED -ErrorAction SilentlyContinue
+    Remove-Item $noticeFile -Force -ErrorAction SilentlyContinue
+
+    # Case 7: Dictation notice click still opens Settings > Dictation
+    # Proof-only seed STELLA_SETUP_PROOF_DICTATION_NOTICE=1 invokes dictation_notice::on_failure(NothingHeard)
+    # so the real Windows toast and click-to-Settings handler run end to end.
+    Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 600
+    $env:STELLA_SETUP_PROOF_DICTATION_NOTICE = '1'
+    $dictNoticeLogStart = @(Get-DesktopLogLines).Count
+    $script:appProc = Start-Process -FilePath $exe -PassThru
+    $dictNoticeBoot = Wait-AppStartedAndMinimized $dictNoticeLogStart
+    $dictTitle = 'stella did not hear any speech'
+    $dictBody = 'Speak while you hold the key, or choose another input in Sound settings.'
+    $script:dictToast = $null
+    if ($dictNoticeBoot.Ok) {
+      Wait-Until 15000 'setup-dictation-toast' {
+        $found = Find-WindowsToastByText $dictTitle $dictBody
+        if ($null -ne $found) {
+          $script:dictToast = $found
+          return $true
+        }
+        return $false
+      } | Out-Null
+    }
+    Save-Screenshot 'setup-dictation-notice-shown'
+    if ($null -ne $script:dictToast) {
+      $clickedDictToast = Click-WindowsToast $script:dictToast 'setup-click-dictation-toast'
+      $script:dictSettingsHwnd = [IntPtr]::Zero
+      $dictSettingsOpened = if ($clickedDictToast) {
+        Wait-Until 10000 'setup-dictation-toast-settings' {
+          $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+          foreach ($w in $wins) {
+            if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+            $r = [WinProofNative+RECT]::new()
+            if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+            if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+              try {
+                $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+                if (($null -ne (Find-SettingsControlByKind $el 'tab' 'Basics')) -or (Test-WindowContainsText $el 'Microphone')) {
+                  $script:dictSettingsHwnd = $w
+                  return $true
+                }
+              } catch {}
+            }
+          }
+          return $false
+        }
+      } else { $false }
+      Save-Screenshot 'setup-dictation-notice-click'
+      if ($clickedDictToast -and $dictSettingsOpened) {
+        $script:setupSettingsHwnd = $script:dictSettingsHwnd
+        Record-Step 'dictation-notice-click' 'PASS' "Clicked dictation toast; Settings opened at Dictation (hwnd=$($script:dictSettingsHwnd))"
+      } else {
+        Log-CandidateWindows $script:appProc.Id 'dictation-notice-click-fail'
+        Record-Step 'dictation-notice-click' 'FAIL' "clicked=$clickedDictToast dictation_settings_opened=$dictSettingsOpened"
+      }
+    } else {
+      Log-CandidateWindows $script:appProc.Id 'dictation-notice-shown-fail'
+      Record-Step 'dictation-notice-click' 'FAIL' "Dictation toast with title='$dictTitle' and body='$dictBody' not found (boot_ok=$($dictNoticeBoot.Ok))"
+    }
+    Remove-Item Env:STELLA_SETUP_PROOF_DICTATION_NOTICE -ErrorAction SilentlyContinue
   }
 
   # Batched settings proof (9 dictation settings + Activity browser question):

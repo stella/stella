@@ -466,6 +466,23 @@ impl FeatureGates {
     self.install_read((generation, self.read_version()?.1), decision)
   }
 
+  /// Proof-only stand-in for a runner without a signed-in Stella account.
+  /// Enables the named features as an answered account decision so feature-gated
+  /// desktop flows (such as AI sign-in expiry notices) can run through their
+  /// real code paths during Windows proof runs.
+  #[cfg(feature = "proof-windows-dictation")]
+  pub(crate) fn enable_for_proof(&self, features: HashSet<DesktopFeature>) {
+    if let Ok(mut state) = self.0.write() {
+      state.decision = Decision::Read(AccountDecision::Answered {
+        namespace: "proof".to_owned(),
+        expires_at: Utc::now() + chrono::Duration::hours(1),
+        enabled: features,
+        ai_use: AiUse::Permitted,
+      });
+      state.phase = AccountPhase::Ready;
+    }
+  }
+
   /// A decision can be installed only in the generation that requested it.
   /// An unconfirmed account never replaces an answer: the last decision
   /// stands while the server cannot be reached. Returns the features that

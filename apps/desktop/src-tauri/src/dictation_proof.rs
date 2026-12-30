@@ -33,6 +33,43 @@ pub fn enable_for_proof(app: &AppHandle) {
     log_line("proof_enabled");
     crate::dictation::apply_feature_gate(app, true);
   }
+  // Proof-only seed for Windows setup proof cases 5 & 6: replaces a signed-in
+  // Stella account (LocalAgents gate) and an expired provider session probe so
+  // the real NoticeStore (loaded from ai-sign-in-notice-v1.json), toast
+  // notification, and notification click handler run end to end.
+  if std::env::var_os("STELLA_SETUP_PROOF_SIGNIN_EXPIRED").is_some() {
+    use std::collections::HashSet;
+    use tauri::Manager;
+    if let Some(gates) = app.try_state::<crate::feature_gate::FeatureGates>() {
+      gates.enable_for_proof(HashSet::from([
+        crate::feature_gate::DesktopFeature::LocalAgents,
+      ]));
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+      tokio::time::sleep(Duration::from_secs(2)).await;
+      log_line("setup_proof_signin_expired");
+      crate::ai_sign_in_notice::observe_proof_not_signed_in(
+        &handle,
+        crate::ai_sign_in_notice::AiTool::ChatGpt,
+      );
+    });
+  }
+  // Proof-only seed for Windows setup proof case 7: replaces a real microphone
+  // silence failure by entering `dictation_notice::on_failure` directly so the
+  // real Windows toast notification and click-to-Settings handler run end to end.
+  if std::env::var_os("STELLA_SETUP_PROOF_DICTATION_NOTICE").is_some() {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+      tokio::time::sleep(Duration::from_secs(2)).await;
+      log_line("setup_proof_dictation_notice");
+      crate::dictation_notice::on_failure(
+        &handle,
+        crate::dictation::Failure::NothingHeard,
+        None,
+      );
+    });
+  }
 }
 
 pub fn model_path() -> Option<PathBuf> {

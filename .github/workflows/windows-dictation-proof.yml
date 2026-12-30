@@ -6,7 +6,7 @@ defaults:
 
 on:
   push:
-    branches: [proof/windows-dictation]
+    branches: [proof/windows-dictation, proof/windows-setup]
 
 permissions: {}
 

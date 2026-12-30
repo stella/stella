@@ -542,6 +542,21 @@ fn local_agents_enabled(app: &AppHandle) -> bool {
     .is_some_and(|gates| gates.is_enabled(DesktopFeature::LocalAgents))
 }
 
+/// Proof-only entry point for a runner without a real provider session.
+/// Enters immediately before `apply_observation` with `NotSignedIn` so the
+/// seeded `ai-sign-in-notice-v1.json`, `NoticeStore`, `show_notification`,
+/// and click-to-Settings handler all run through the real code path.
+#[cfg(feature = "proof-windows-dictation")]
+pub(crate) fn observe_proof_not_signed_in(app: &AppHandle, tool: AiTool) {
+  if !local_agents_enabled(app) {
+    return;
+  }
+  let Some(generation) = current_generation(app, tool) else {
+    return;
+  };
+  apply_observation(app, tool, generation, ObservedSignIn::NotSignedIn);
+}
+
 async fn check_all(app: &AppHandle, kind: CheckKind) {
   if !local_agents_enabled(app) {
     return;
