@@ -76,7 +76,7 @@ const downloadInvoiceFile = async (
     async () => await invoiceLinkDownload.open({ token, file }),
   );
   if (opened.isOk()) {
-    downloadFile(opened.value, fileName);
+    downloadFile(opened.value, fileName, "non-word");
   }
   return opened;
 };

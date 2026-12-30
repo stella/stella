@@ -21,7 +21,8 @@ const LABEL_SIZE = 14;
 
 /**
  * The choice beside a list's heading on an iPhone: its words are drawn here,
- * and the menu they open is the system's own, the current choice ticked.
+ * and the menu they open is the system's own, the current choice ticked. Its
+ * mark points both ways: one that points down folds a group (`DisclosureIcon`).
  */
 export const ChoiceMenu = <Value extends string>({
   action,
@@ -53,7 +54,7 @@ export const ChoiceMenu = <Value extends string>({
             <Image
               color={ui.mutedForeground}
               size={11}
-              systemName="chevron.down"
+              systemName="chevron.up.chevron.down"
             />
           </HStack>
         }

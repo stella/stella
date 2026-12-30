@@ -111,7 +111,6 @@
       "supreme": "Najvyššie súdy"
     },
     "coverage": {
-      "allCurrent": "Všetky priebežne aktualizované zdroje boli nedávno skontrolované",
       "censusComparison": "{stored} uložených / {publisher} zverejnených · {withText} s textom",
       "censusComplete": "Úplné",
       "censusIncomplete": "Neúplné",
@@ -120,6 +119,7 @@
       "completenessHelp": "Počet uložených rozhodnutí voči počtu uvedenému vydavateľom, jeho zoznamu alebo ručne zaznamenanému údaju. Rozhodnutia zo zoznamu vydavateľa, ktorých chýbanie zistilo porovnanie, sa nezapočítavajú.",
       "councilOfEurope": "Rada Európy",
       "countryNavigation": "Prejsť na krajinu",
+      "countsAgree": "Počty súhlasia",
       "countsMatch": "Náš počet k {storedDate} sa zhoduje s celkovým počtom vydavateľa k {reportedDate}",
       "courtsHeading": "Podľa súdu",
       "decisionYears": "Roky rozhodnutí",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Vyhľadávanie radí výsledky podľa relevantnosti alebo od najnovších. Ak chcete zobraziť najskôr najstaršie rozhodnutia, vymažte vyhľadávanie.",
       "relevance": "Najrelevantnejšie"
     },
+    "textTemporarilyUnavailable": "Text rozhodnutia je dočasne nedostupný",
     "viewer": {
       "abstract": "Abstrakt",
       "abstractAndTopics": "Abstrakt a témy",
@@ -1861,7 +1862,6 @@
     "importFailed": "Miestnu históriu sa nepodarilo importovať. Stále je uložená v tomto zariadení.",
     "inForceFrom": "Účinné od {date}",
     "newAndChangedLaws": "Nové a zmenené zákony",
-    "newFromHighestCourts": "Najnovšie rozhodnutia najvyšších súdov",
     "noRecent": "Zatiaľ žiadna nedávna aktivita",
     "recent": "Nedávne",
     "recentCasesFilter": "Rozhodnutia",

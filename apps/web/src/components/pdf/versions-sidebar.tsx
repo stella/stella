@@ -36,6 +36,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { downloadTabFile } from "@/components/inspector/file-download-service";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
@@ -52,14 +53,12 @@ import { ConfirmDeletion } from "@/components/workspaces/row-delete-dialog";
 import { useTextSubmission } from "@/hooks/use-text-submission";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic";
 import {
@@ -298,14 +297,16 @@ export const VersionsSidebar = ({
     await invalidateVersions();
   };
 
-  const handleDownload = async (fieldId: string) => {
-    const response = await api
-      .files({ workspaceId: toSafeId<"workspace">(workspaceId) })
-      .url({ fieldId: toSafeId<"field">(fieldId) })
-      .get({ query: { purpose: "download" } });
-    if (!response.error) {
-      openIsolatedWindow(toBrowserApiUrl(response.data.presignedUrl));
-    }
+  const handleDownload = async (fieldId: string, fileName: string) => {
+    await downloadTabFile({
+      workspaceId,
+      fieldId,
+      fileName,
+      variant: "original",
+      onError: (message, error) => {
+        notifyUserError(error, message);
+      },
+    });
   };
 
   // Diff + AI summary loaders for the shared VersionRow. Only DOCX
@@ -364,7 +365,14 @@ export const VersionsSidebar = ({
                 workspaceId={workspaceId}
                 onDelete={handleDeleteVersion}
                 onDownload={(fid) => {
-                  detached(handleDownload(fid), "versions-sidebar.download");
+                  const file = version.file;
+                  if (!file) {
+                    return;
+                  }
+                  detached(
+                    handleDownload(fid, file.uploadedFileName ?? file.fileName),
+                    "versions-sidebar.download",
+                  );
                 }}
                 onRestore={(vid) => {
                   detached(handleRestore(vid), "versions-sidebar.restore");

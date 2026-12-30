@@ -240,6 +240,7 @@ const useContactExport = (selectedIds: readonly string[]) => {
     downloadFile(
       result.value,
       selectedIds.length ? "contacts-selected.csv" : "contacts-export.csv",
+      "non-word",
     );
   };
 

@@ -151,6 +151,13 @@ export const fileTabHeaderActions = ({
   const startDownload = (variant: DownloadVariant) => {
     detached(
       downloadTabFile({
+        target: desktopEditTarget
+          ? {
+              ...desktopEditTarget,
+              entityId: tab.entityId,
+              workspaceId: tab.workspaceId,
+            }
+          : null,
         fieldId: tab.id,
         fileName: tab.fileName,
         variant,

@@ -15,7 +15,7 @@ import {
 } from "@stll/api-contract/provision-wording-on-day";
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
-import { documentAstSchema } from "@stll/legal-ast/document-ast";
+import { documentAstAnyOrderSchema } from "@stll/legal-ast/document-ast";
 import {
   DECISION_SECTION_TYPES,
   emptyAstSchema,
@@ -576,7 +576,10 @@ export const statuteReaderSuccessResponseSchema = v.object({
   documentAst: v.pipe(
     v.unknown(),
     v.transform((value) =>
-      v.parse(v.nullable(v.union([documentAstSchema, emptyAstSchema])), value),
+      v.parse(
+        v.nullable(v.union([documentAstAnyOrderSchema, emptyAstSchema])),
+        value,
+      ),
     ),
   ),
   fulltext: v.union([v.string(), v.null()]),

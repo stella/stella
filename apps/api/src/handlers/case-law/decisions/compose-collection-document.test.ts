@@ -126,6 +126,54 @@ const listOpening = [
   { type: "text", text: "2. Next item" },
 ] satisfies Inline[];
 
+test("a complete retained edition can consist solely of blocks with a late caption", () => {
+  const { ast } = body(["Judgment", "Publisher caption"], "4912");
+  const payload = {
+    text: null,
+    sections: null,
+    ast: {
+      ...ast,
+      blocks: ast.blocks.map((block, index) =>
+        index === 1 ? { ...block, role: "apparatus" as const } : block,
+      ),
+    },
+  };
+  const result = compose([
+    {
+      publication: publication("4912", {
+        extent: "complete",
+        legalSentence: null,
+        keywords: [],
+      }),
+      payload,
+    },
+  ]).unwrap();
+  expect(result.payload).toBe(payload);
+});
+
+test("a retained collection keeps the caption following its numbered section", () => {
+  const part = section(1);
+  const { ast } = part.payload;
+  const result = compose([
+    {
+      publication: part.publication,
+      payload: {
+        ...part.payload,
+        ast: {
+          ...ast,
+          blocks: ast.blocks.map((block, index) =>
+            index === 2 ? { ...block, role: "apparatus" } : block,
+          ),
+        },
+      },
+    },
+  ]).unwrap();
+  expect(result.payload.ast?.blocks.at(-1)).toMatchObject({
+    role: "apparatus",
+    plainText: "Common closing",
+  });
+});
+
 test("list wrapping retains an original layout and attributes both variants", () => {
   const first = withOpening(section(1), listOpening);
   const second = withOpening(section(2), [

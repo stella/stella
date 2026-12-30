@@ -715,6 +715,7 @@ review(
   "apps/api/scripts/seed-seal.ts",
   "apps/api/scripts/seed-legal-lists.ts",
   "apps/api/scripts/seed-legislation.ts",
+  "apps/api/scripts/seed-search-index.ts",
 );
 review(
   "Development stack provisions the seed account",

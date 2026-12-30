@@ -659,7 +659,6 @@
     "directiveIf": "Ha: {expression}",
     "discoveryFailed": "Nem sikerült elemezni a sablont",
     "documentCreatedIncomplete": "A dokumentum létrejött, de a kitöltés hiányos",
-    "downloadAnyway": "Letöltés így is",
     "downloadDocx": "Letöltés DOCX-ként",
     "downloadPdf": "Letöltés PDF-ként",
     "dropToCreate": "Húzzon ide egy .docx fájlt sablon létrehozásához",

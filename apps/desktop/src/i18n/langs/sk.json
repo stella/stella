@@ -1135,6 +1135,7 @@
       "checkAccess": "Skontrolovať prístup k mikrofónu",
       "hearing": "Počujeme vás.",
       "hint": "Bluetooth slúchadlá chvíľu prepínajú na mikrofón a nahrávajú v nižšej kvalite. Vstavaný mikrofón býva zreteľnejší.",
+      "interrupted": "Test sa predčasne ukončil. Skúste to znova.",
       "level": "Úroveň vstupu",
       "noSound": "Zo zariadenia {device} nejde žiadny zvuk.",
       "notConnected": "{name} (nepripojené)",

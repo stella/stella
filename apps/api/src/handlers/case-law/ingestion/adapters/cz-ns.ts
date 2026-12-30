@@ -470,6 +470,13 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  *
  * `kyně` is included because decisions signed by a `předsedkyně
  * senátu` otherwise lose their judge entirely.
+ *
+ * The same words run inside sentences too ("námitku podjatosti soudce
+ * JUDr. X, předsedy senátu 23 Cdo"), and the name before such a label
+ * is whoever the sentence is about. So a label signs only where it opens
+ * its line or shares it with nothing but the signer's name ("Mgr. X,
+ * Ph.D.\tpředseda senátu"), never in the genitive "předsedy", and the
+ * last such label wins: the signature stands below every sentence.
  */
 const PRESIDING_LABEL_RE = /předsed(?:a|y|kyně)\s+senátu/giu;
 const JUDGE_TITLE_RE = /(?:JUDr|Mgr|doc|prof)\./giu;
@@ -480,28 +487,91 @@ const JUDGE_LOOKBACK_CHARS = 200;
 /** Guards the window against picking up unrelated preceding text. */
 const JUDGE_NAME_RE = /^(?:JUDr|Mgr|doc|prof)\.[\p{L}\s,.-]{1,80}$/u;
 
-const extractJudge = (text: string): string | undefined => {
-  // Every label, not just the first. NS decisions routinely open with
-  // "složeném z předsedy senátu JUDr. …" and sign off with the real
-  // signature block far below; stopping at the first occurrence loses
-  // the judge whenever the opening window does not parse as a name.
-  for (const label of text.matchAll(PRESIDING_LABEL_RE)) {
-    // Trim before windowing: the label is often separated from the
-    // signature by a long run of layout whitespace, which would
-    // otherwise fill the window and push the name out of it.
-    const prefix = text.slice(0, label.index).trimEnd();
-    const window = prefix.slice(
-      Math.max(0, prefix.length - JUDGE_LOOKBACK_CHARS),
-    );
+/** What the label's own line holds before and after the label. */
+const labelLine = (text: string, start: number, end: number) => {
+  const lineEnd = text.indexOf("\n", end);
+  return {
+    before: text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim(),
+    after: text.slice(end, lineEnd === -1 ? text.length : lineEnd).trim(),
+  };
+};
 
-    // Earliest title first, so a stacked one ("doc. JUDr. …") is kept
-    // whole. A candidate that fails the name check is skipped rather
-    // than returned: the text between it and the label is not a name.
-    for (const title of window.matchAll(JUDGE_TITLE_RE)) {
-      const name = window.slice(title.index).trim();
-      if (JUDGE_NAME_RE.test(name)) {
-        return normalizeCzechJudgeName(name);
-      }
+const GENITIVE_LABEL_RE = /^předsedy/iu;
+/** Degrees that may stand before the first title a judge's name opens with. */
+const LEADING_DEGREES_RE = /^(?:\p{L}{1,6}\.\s?){0,4}$/u;
+/**
+ * The closing ("V Brně dne 30. 4. 2024") and any degrees before the name, as
+ * they run into the signature in a text without line breaks.
+ */
+const CLOSING_DATE_RE =
+  /\s(?:dne|Brně) \d{1,2}\. ?(?:\d{1,2}\.|\p{L}{4,10}) ?\d{4} (?:\p{L}{1,6}\. ?){0,4}$/u;
+/** A sentence going on behind the office: a senate number, a lower-case word. */
+const SENTENCE_GOES_ON_RE = /^(?:\d|(?!v\.\s?r)\p{Ll})/u;
+/** The signature mark and punctuation a print sets behind the office. */
+const SIGNATURE_TAIL_RE =
+  /^[\s,.:()–—-]{0,10}(?:v\.\s?r\.?)?[\s,.:()–—-]{0,10}$/iu;
+/** Punctuation between the name and the office. */
+const NAME_TAIL_RE = /[\s,–—-]{1,10}$/u;
+
+type SignerInOptions = {
+  printed: string;
+  /** Whether the text before the name's first title may stand there. */
+  mayPrecede: (lead: string) => boolean;
+};
+
+const signerIn = ({
+  printed,
+  mayPrecede,
+}: SignerInOptions): string | undefined => {
+  const text = printed.replace(NAME_TAIL_RE, "");
+  // Earliest title first, so a stacked one ("doc. JUDr. …") is kept
+  // whole. A candidate that fails the name check is skipped rather
+  // than returned: the text between it and the label is not a name.
+  for (const title of text.matchAll(JUDGE_TITLE_RE)) {
+    const name = text.slice(title.index);
+    if (JUDGE_NAME_RE.test(name) && mayPrecede(text.slice(0, title.index))) {
+      return normalizeCzechJudgeName(name);
+    }
+  }
+  return undefined;
+};
+
+const extractJudge = (text: string): string | undefined => {
+  // Every label from the end, not just the last: one may stand under
+  // text that is not a name.
+  for (const label of [...text.matchAll(PRESIDING_LABEL_RE)].toReversed()) {
+    if (GENITIVE_LABEL_RE.test(label[0])) {
+      continue;
+    }
+    const { before, after } = labelLine(
+      text,
+      label.index,
+      label.index + label[0].length,
+    );
+    if (before === "" && SENTENCE_GOES_ON_RE.test(after)) {
+      continue;
+    }
+    const signer =
+      before === ""
+        ? signerIn({
+            // Trim before windowing: the label is often separated from the
+            // signature by a long run of layout whitespace, which would
+            // otherwise fill the window and push the name out of it.
+            printed: text
+              .slice(0, label.index)
+              .trimEnd()
+              .slice(-JUDGE_LOOKBACK_CHARS),
+            mayPrecede: () => true,
+          })
+        : signerIn({
+            printed: before.slice(-JUDGE_LOOKBACK_CHARS),
+            mayPrecede: (lead) =>
+              // The print sets the signature apart with runs of spaces.
+              CLOSING_DATE_RE.test(lead.replaceAll(/\s+/gu, " ")) ||
+              (LEADING_DEGREES_RE.test(lead) && SIGNATURE_TAIL_RE.test(after)),
+          });
+    if (signer !== undefined) {
+      return signer;
     }
   }
 

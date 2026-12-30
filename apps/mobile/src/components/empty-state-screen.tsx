@@ -9,7 +9,7 @@ import {
   screenContentStyle,
 } from "@/components/screen-content";
 
-/** What a list shows when it has nothing, centred in a quiet card: one line,
+/** What a page shows when it has nothing, centred in a quiet card: one line,
  *  and either what will appear here or the action that fills it. Children say
  *  more, such as why the list could not load. */
 export const EmptyCard = ({
@@ -36,6 +36,14 @@ export const EmptyCard = ({
       // As far from the words as on a page before its first entry.
       <View className="pt-4">{action}</View>
     )}
+  </View>
+);
+
+/** What one section among others shows when it has nothing: a row's height,
+ *  so the sections after it stay in view. */
+export const EmptySection = ({ title }: { title: string }) => (
+  <View className="border-border bg-card min-h-12 justify-center rounded-xl border px-4 py-3">
+    <Text variant="caption">{title}</Text>
   </View>
 );
 

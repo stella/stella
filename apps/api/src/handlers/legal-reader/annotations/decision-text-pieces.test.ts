@@ -38,7 +38,7 @@ const BODY = "The court dismissed the appeal in its entirety.";
 
 /** A mark as the reader stores it: a position and the words around it. */
 const markOn = (
-  piece: ReaderTextPiece,
+  piece: Pick<ReaderTextPiece, "anchorId" | "text">,
   quote: string,
 ): ReaderTextQuoteSelector => {
   const startOffset = piece.text.indexOf(quote);
@@ -77,6 +77,59 @@ const piecesOf = async (
 };
 
 describe("decisionAnnotationTextPieces", () => {
+  test("saved headnote marks follow the printed quote when a supplement disappears", async () => {
+    const shortNote = "Written notice is required.";
+    const printed = { anchorId: "late", text: shortNote };
+    for (const legalSentence of [shortNote, "The order stands."]) {
+      const pieces = await piecesOf({
+        ast: astOf([
+          paragraph("body", BODY),
+          {
+            type: "paragraph",
+            id: "note",
+            anchorId: printed.anchorId,
+            role: "headnotes",
+            plainText: shortNote,
+            inlines: [{ type: "text", text: shortNote }],
+          },
+        ]),
+        fulltext: null,
+        metadata: { legalSentence },
+      });
+      const locate = createReaderTextQuoteLocator(pieces);
+      const placed = { status: "placed", blockAnchorId: printed.anchorId };
+      expect(locate(markOn(printed, shortNote))).toMatchObject(placed);
+      const old = {
+        anchorId: "supplement-legal-sentence:0",
+        text: legalSentence,
+      };
+      expect(locate(markOn(old, legalSentence))).toMatchObject(
+        legalSentence === shortNote
+          ? placed
+          : { status: "orphaned", reason: "quote_not_found" },
+      );
+    }
+  });
+
+  test("a late summary stays anchored after the ruling without plaintext", async () => {
+    const pieces = await piecesOf({
+      ast: astOf([
+        paragraph("body", BODY),
+        {
+          type: "paragraph",
+          id: "summary",
+          anchorId: "late",
+          role: "summary",
+          plainText: SUMMARY,
+          inlines: [{ type: "text", text: SUMMARY }],
+        },
+      ]),
+      fulltext: null,
+      metadata: null,
+    });
+    expect(pieces.map((piece) => piece.anchorId)).toEqual(["body", "late"]);
+  });
+
   // The decision's blocks carry no marked-up headnote, so the reader draws
   // the publisher's summary field above the body, and a mark made there is
   // stored against that supplement's anchor.

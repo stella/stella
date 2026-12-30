@@ -19,6 +19,7 @@ import { Text } from "@stll/ui/text";
 import { DisclosureIcon } from "@/components/direction-icons";
 import { EntityKindIcon } from "@/components/entity-kind-icon";
 import type { FileAction } from "@/components/file-action-sheet";
+import { FileName } from "@/components/file-name";
 import { isKnownEntityKind } from "@/state/matter-entities";
 import type { MatterEntity } from "@/state/matter-entities";
 import { useUiColors } from "@/theme";
@@ -134,7 +135,7 @@ export const EntityRow = ({
           entity.kind === "task" ? (
             <TaskName name={entity.name} numberOfLines={2} variant="rowTitle" />
           ) : (
-            entity.name || t("untitled")
+            <EntityName kind={entity.kind} name={entity.name} />
           )
         }
         trailing={
@@ -178,6 +179,19 @@ export const EntityRow = ({
         </Link.Menu>
       </Link>
     </ListSurface>
+  );
+};
+
+/** Only a document's name ends in an extension. */
+const EntityName = ({ kind, name }: Pick<MatterEntity, "kind" | "name">) => {
+  const t = useTranslations("matter");
+  if (kind === "document" && name !== null && name !== "") {
+    return <FileName name={name} variant="rowTitle" />;
+  }
+  return (
+    <Text numberOfLines={2} variant="rowTitle">
+      {name || t("untitled")}
+    </Text>
   );
 };
 

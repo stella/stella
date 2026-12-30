@@ -198,6 +198,12 @@ const enforcementCell = (enforcement: OwnershipEnforcement): string => {
       );
       return `write \`${columns.join("`, `")}\` in an insert, update or conflict set`;
     }
+    case "table-column-update": {
+      const columns = enforcement.columns.map(
+        (column) => `${enforcement.table}.${column}`,
+      );
+      return `change \`${columns.join("`, `")}\` in an update or conflict set`;
+    }
     case "table-delete": {
       return `delete rows of \`${enforcement.table}\``;
     }

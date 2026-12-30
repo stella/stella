@@ -52,6 +52,7 @@ import {
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   chatLocalRunReroutedModel,
@@ -8054,6 +8055,59 @@ test("provider diagnostic matches the wire and persisted terminal outcome", asyn
   );
   expect(reloaded.metadata.turnOutcome).toEqual(response.metadata.turnOutcome);
 });
+
+test.each([
+  ["local_runner_permissions_not_kept", "codex"],
+  ["local_runner_permissions_changed", undefined],
+] as const)(
+  "%s is streamed, stored and reloaded with the harness it names and what the answer did",
+  async (kind, harness) => {
+    const metadata =
+      harness === undefined
+        ? {}
+        : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness };
+    const chunks = async function* (): AsyncIterable<StreamChunk> {
+      yield {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId: "answer",
+        role: "assistant",
+      };
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId: "answer",
+        delta: "I found one lease.",
+      };
+      yield { type: EventType.TEXT_MESSAGE_END, messageId: "answer" };
+      yield {
+        type: EventType.RUN_ERROR,
+        message: "The run did not keep to its permissions.",
+        code: AI_FAILURE_CODES[kind],
+        metadata,
+      };
+    };
+    const result = await persistNativeInterruptTurn(chunks());
+    const response =
+      result.finish?.responseMessage ?? panic("Expected terminal response");
+    const reloaded = normalizePersistedChatMessageContent(
+      toPersistedChatMessageContentV3({
+        data: response.parts,
+        metadata: response.metadata,
+      }),
+    );
+    expect(
+      result.emitted.find((chunk) => chunk.type === EventType.RUN_ERROR),
+    ).toMatchObject({
+      message: kind,
+      ...(harness === undefined ? {} : { metadata }),
+    });
+    expect(reloaded.metadata.turnOutcome).toEqual({
+      type: "failed",
+      error: kind,
+      ...(harness === undefined ? {} : { harness }),
+    });
+    expect(JSON.stringify(reloaded.parts)).toContain("I found one lease.");
+  },
+);
 
 test("a local run's usage limit reset is streamed, stored and reloaded, and only for that failure", async () => {
   const limit = { resetsAt: "2026-11-08T09:30:00.000Z" };

@@ -249,6 +249,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
+import { prepareDownload } from "@/lib/files/word-download";
 import {
   isPlaybookDraftViewPayload,
   PLAYBOOK_DRAFT_VIEW,
@@ -259,7 +260,6 @@ import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import {
   workspacesKeys,
@@ -483,6 +483,7 @@ const downloadCreateDocumentDraft = async (
   letterhead: DraftLetterhead,
 ) =>
   Result.tryPromise(async () => {
+    const offer = prepareDownload({ kind: "chat", id: toolCallId });
     const draft = await prepareCreateDocumentDraft(
       toolCallId,
       input,
@@ -491,10 +492,14 @@ const downloadCreateDocumentDraft = async (
     if (draft === null) {
       return { status: "invalid-source" } as const;
     }
-    downloadFile(
-      new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
-      draft.fileName,
-    );
+    if (
+      !(await offer(
+        new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
+        draft.fileName,
+      ))
+    ) {
+      return { status: "cancelled" } as const;
+    }
     return { status: "downloaded", fileName: draft.fileName } as const;
   });
 

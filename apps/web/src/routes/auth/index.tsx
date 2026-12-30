@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
 import { SSO_PROVIDER_START_VALUE } from "@stll/api-contract/sso-entry";
 
 import { SIGN_IN_ENTRY_METHOD } from "@/components/auth/sign-in-panel.logic";
@@ -29,8 +30,8 @@ const searchSchema = routeSearchSchema({
   // Set by the assertion consumer when the identity provider started the
   // sign-in: the page starts that provider's sign-in without a click.
   ssoStart: v.optional(v.literal(SSO_PROVIDER_START_VALUE)),
-  // Pre-selected sign-in provider forwarded from native client sign-in buttons.
-  provider: v.optional(v.picklist(["apple", "google", "microsoft", "sso"])),
+  // What was chosen on a native client's own sign-in screen.
+  provider: v.optional(v.picklist(SIGN_IN_OPTIONS)),
   // Error code returned by the SSO callback redirect.
   error: v.optional(v.string()),
 });

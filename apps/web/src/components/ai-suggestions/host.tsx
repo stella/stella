@@ -419,7 +419,7 @@ export const ChatThreadCard = ({
         className={cn(
           "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
           FLOATING_SURFACE_CLASS,
-          "before:bg-foreground/[0.06] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
+          "soft-solid",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
         ref={watchOutsidePresses}
@@ -493,7 +493,7 @@ export const SuggestionStepper = ({
         // Centred on the host and shrink-to-fit, so in a 320px pane a verbose
         // locale's labels would spill past both edges: the row wraps and the
         // counter gives up its floor instead.
-        "border-foreground/15 shadow-floating-ring absolute start-1/2 bottom-26 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-full border px-1.5 py-1",
+        "absolute start-1/2 bottom-26 flex max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-full px-1.5 py-1",
       )}
     >
       <Button
@@ -797,7 +797,7 @@ export const PromptBar = (props: PromptBarProps) => {
                 <span
                   className={cn(
                     DOC_FLOAT_SURFACE_CLASS,
-                    "border-foreground/15 shadow-floating inline-flex items-center gap-1.5 rounded-full border py-1 ps-3 pe-1",
+                    "inline-flex items-center gap-1.5 rounded-full py-1 ps-3 pe-1",
                   )}
                 >
                   <span className="text-muted-foreground text-xs font-medium">
@@ -834,7 +834,7 @@ export const PromptBar = (props: PromptBarProps) => {
                 <span
                   className={cn(
                     DOC_FLOAT_SURFACE_CLASS,
-                    "border-foreground/15 shadow-floating inline-flex rounded-full border",
+                    "inline-flex rounded-full",
                   )}
                   key={preset.id}
                 >

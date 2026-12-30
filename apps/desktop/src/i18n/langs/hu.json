@@ -1135,6 +1135,7 @@
       "checkAccess": "Mikrofon-hozzáférés ellenőrzése",
       "hearing": "Halljuk Önt.",
       "hint": "A Bluetooth-headsetek egy pillanat alatt váltanak a mikrofonjukra, és gyengébb minőségben rögzítenek. A beépített mikrofon általában tisztább.",
+      "interrupted": "A teszt idő előtt leállt. Próbálja újra.",
       "level": "Bemeneti szint",
       "noSound": "Nem jön hang innen: {device}.",
       "notConnected": "{name} (nincs csatlakoztatva)",

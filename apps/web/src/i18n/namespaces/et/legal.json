@@ -111,7 +111,6 @@
       "supreme": "Riigikohtud"
     },
     "coverage": {
-      "allCurrent": "Kõiki regulaarselt uuendatavaid allikaid on hiljuti kontrollitud",
       "censusComparison": "{stored} salvestatud / {publisher} avaldatud · {withText} tekstiga",
       "censusComplete": "Täielik",
       "censusIncomplete": "Mittetäielik",
@@ -120,6 +119,7 @@
       "completenessHelp": "Salvestatud lahendite arv võrrelduna avaldaja koguarvu, tema loendi või registreeritud koguarvuga. Avaldaja loendis olevaid lahendeid, mis võrdlemisel puudu leiti, ei arvestata.",
       "councilOfEurope": "Euroopa Nõukogu",
       "countryNavigation": "Vali riik",
+      "countsAgree": "Arvud ühtivad",
       "countsMatch": "Meie loendus seisuga {storedDate} ühtib avaldaja koguarvuga seisuga {reportedDate}",
       "courtsHeading": "Kohtute kaupa",
       "decisionYears": "Lahendite aastad",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Otsingu tulemused järjestatakse asjakohasuse järgi või uuemad enne. Vanimate lahendite esmalt nägemiseks tühjendage otsing.",
       "relevance": "Asjakohaseimad"
     },
+    "textTemporarilyUnavailable": "Lahendi tekst pole ajutiselt saadaval",
     "viewer": {
       "abstract": "Kokkuvõte",
       "abstractAndTopics": "Kokkuvõte ja teemad",
@@ -1861,7 +1862,6 @@
     "importFailed": "Kohalikku ajalugu ei saanud importida. See on endiselt selles seadmes alles.",
     "inForceFrom": "Jõustub {date}",
     "newAndChangedLaws": "Uued ja muudetud seadused",
-    "newFromHighestCourts": "Kõrgeimate kohtute uusimad lahendid",
     "noRecent": "Hiljutisi tegevusi pole",
     "recent": "Hiljutised",
     "recentCasesFilter": "Kohtulahendid",

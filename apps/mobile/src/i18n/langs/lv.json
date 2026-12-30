@@ -175,6 +175,9 @@
       "errorNeedsLogin": "AI jūsu datorā prasa pieteikties vēlreiz. Piesakieties lietotnē stella desktop un mēģiniet vēlreiz.",
       "errorNetworkPolicyUnavailable": "Jūsu organizācija ierobežo, kam AI drīkst piekļūt internetā, un AI jūsu datorā nevar ievērot šo ierobežojumu, tāpēc tas netika palaists. Atjauniniet Claude Code Mac datorā un izvēlieties to šai tērzēšanai vai jautājiet administratoram par ierobežojumu, un nosūtiet vēlreiz.",
       "errorNotReached": "Jūsu dators nepārņēma šo atbildi. Pārliecinieties, ka stella desktop ir atvērts un savienots, un mēģiniet vēlreiz.",
+      "errorPermissionsChanged": "stella apturēja AI, jo tas varēja izdarīt vairāk, nekā atļāvāt. Jau paveiktais paliek.",
+      "errorPermissionsNotKept": "AI nesāka darbu, jo varēja izdarīt vairāk, nekā atļāvāt. Atjauniniet stella desktop. Ja tas nepalīdz, vērsieties pie administratora.",
+      "errorPermissionsNotKeptBy": "AI nesāka darbu, jo varēja izdarīt vairāk, nekā atļāvāt. Atjauniniet stella desktop un programmu, ko izmanto AI ({harness}). Ja tas nepalīdz, vērsieties pie administratora.",
       "errorRelinked": "stella desktop jūsu datorā tika saistīts no jauna, tāpēc šī atbilde apstājās. Nosūtiet to vēlreiz.",
       "errorRestoring": "Jūsu dators vēl atsauc failu izmaiņas. Pēc brīža nosūtiet to vēlreiz.",
       "errorToolsUnavailable": "AI jūsu datorā nevarēja izveidot savienojumu ar lietotnes stella rīkiem, tāpēc šī atbilde netika izpildīta. Pārliecinieties, ka jūsu dators var sasniegt lietotni stella, un mēģiniet vēlreiz.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, zero {Vēl # lietu, kuras nevarat atvērt} one {Vēl # lieta, kuru nevarat atvērt} other {Vēl # lietas, kuras nevarat atvērt}}",
       "whoHasAccess": "Kam ir piekļuve"
     },
+    "shareAnswer": "Kopīgot atbildi",
     "shareRefusal": {
       "alreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",
       "coworkUnavailableForLocalRun": "Šī tērzēšana darbojas datorā, tāpēc to var kopīgot tikai lasīšanai. Lai tajā strādātu kopā, palaidiet to mākonī.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
       "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
     },
+    "push": {
+      "offer": "Saņemiet tos arī tālrunī, pat ja stella ir aizvērta.",
+      "turnOn": "Ieslēgt"
+    },
     "title": "Paziņojumi",
     "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
     "failed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes.",
     "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
-    "unavailable": "Neviena grupa nav sinhronizēta."
+    "unavailable": "Šeit parādās piesprausto vienumu grupas, ko kopīgojat no stella savā datorā."
   },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",

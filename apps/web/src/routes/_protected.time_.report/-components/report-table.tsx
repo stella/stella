@@ -159,6 +159,7 @@ export const ReportTable = ({ data, filter, onChange }: ReportTableProps) => {
         { type: "text/csv;charset=utf-8" },
       ),
       "team-time-report.csv",
+      "non-word",
     );
   const expandableOf = (rowId: string): RowNameProps["expandable"] => {
     if (pivot.childCount === 0) {

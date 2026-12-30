@@ -15,6 +15,7 @@ import type {
   ParagraphRole,
   TableRole,
 } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 
 import {
@@ -24,6 +25,7 @@ import {
   decisionDrawnBlocks,
   decisionReaderTextPieces,
   decisionSupplementDiagnostic,
+  decisionTopMatter,
   renderedDecisionIdentities,
 } from "./reader-text-pieces.logic";
 import type { SECTION_BY_BLOCK_ROLE } from "./reader-text-pieces.logic";
@@ -447,6 +449,12 @@ test("every block role has an explicit placement decision", () => {
   >();
 });
 
+const primaryPieces = (block: ParagraphBlock) =>
+  decisionBlockTextPieces(
+    block,
+    decisionTopMatter({ primary: [block], textFields }),
+  );
+
 test("renumbered CourtListener paragraphs and native summaries remain document text", () => {
   for (const [role, quote] of [
     ["unknown", "I concur."],
@@ -475,16 +483,14 @@ test("renumbered CourtListener paragraphs and native summaries remain document t
       paragraph,
       { ...paragraph, role: undefined, anchorId: "p-9" },
     ]) {
-      expect(
-        createReaderTextQuoteLocator(decisionBlockTextPieces(block))(mark),
-      ).toEqual({
+      expect(createReaderTextQuoteLocator(primaryPieces(block))(mark)).toEqual({
         status: "placed",
         blockAnchorId: block.anchorId,
         startOffset: 0,
         endOffset: quote.length,
       });
     }
-    const note = decisionBlockTextPieces({
+    const note = primaryPieces({
       ...paragraph,
       note: { type: "footnote", label: "1" },
     });
@@ -499,7 +505,7 @@ test("renumbered CourtListener paragraphs and native summaries remain document t
 
 test("an unknown paragraph can supply the stored prefix of the following line", () => {
   const pieces = ["Appeal", "dismissed"].flatMap((text, index) =>
-    decisionBlockTextPieces({
+    primaryPieces({
       type: "paragraph",
       id: String(index),
       anchorId: String(index),
@@ -519,3 +525,57 @@ test("an unknown paragraph can supply the stored prefix of the following line", 
     }),
   ).toMatchObject({ status: "placed", blockAnchorId: "1" });
 });
+
+for (const inline of [
+  { type: "text", text: "  " },
+  IMAGE_PLACEHOLDER,
+] as const) {
+  test(`wordless publisher paragraphs keep the field and the judgment: ${JSON.stringify(inline)}`, () => {
+    for (const role of PUBLISHER_SUMMARY_ROLES) {
+      const block = {
+        type: "paragraph",
+        id: role,
+        anchorId: role,
+        role,
+        inlines: [inline],
+        plainText: inline.text,
+      } satisfies ParagraphBlock;
+      const field = {
+        type: TEXT_FIELD_TYPE.PRESENT,
+        text: "Notice required.",
+      } as const;
+      const options = {
+        ast: { ...summaryAst([]), blocks: [block] },
+        textFields: { ...textFields, legalSentence: field, abstract: field },
+        fulltext: "Judgment.",
+      };
+      const body = decisionBodyContent(options);
+      expect(body.topMatter.sectionByBlock.size).toBe(0);
+      expect(body.topMatter.legalSentence?.type).toBe("text");
+      expect(body.topMatter.abstract?.type).toBe("text");
+      expect(body.content.type).toBe("fulltext");
+      expect(
+        decisionDrawnBlocks(body).map(({ plainText }) => plainText),
+      ).toEqual([inline.text, "Judgment."]);
+      const court = decisionBodyContent({
+        ...options,
+        ast: { ...options.ast, blocks: [{ ...block, role: "argumentation" }] },
+      });
+      expect(court.content.type).toBe("ast");
+      expect(
+        decisionDrawnBlocks(court).map(({ plainText }) => plainText),
+      ).toEqual([inline.text]);
+      const edition = decisionBodyContent({
+        ...options,
+        ast: {
+          ...summaryAst([]),
+          furtherEditions: [{ sourceRowId: "2", blocks: [block] }],
+        },
+      });
+      expect(edition.content.type).toBe("ast");
+      expect(
+        decisionDrawnBlocks(edition).map(({ plainText }) => plainText),
+      ).toEqual([inline.text]);
+    }
+  });
+}

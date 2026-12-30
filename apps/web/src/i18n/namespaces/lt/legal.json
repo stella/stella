@@ -111,7 +111,6 @@
       "supreme": "Aukščiausieji teismai"
     },
     "coverage": {
-      "allCurrent": "Neseniai patikrinti visi reguliariai atnaujinami šaltiniai",
       "censusComparison": "{stored} išsaugota / {publisher} paskelbta · {withText} su tekstu",
       "censusComplete": "Visas",
       "censusIncomplete": "Ne visas",
@@ -120,6 +119,7 @@
       "completenessHelp": "Išsaugotų sprendimų skaičius, palygintas su skelbėjo nurodytu skaičiumi, jo sąrašu arba užfiksuotu bendru skaičiumi. Skelbėjo sąraše esantys sprendimai, kurių trūkumą nustatė sutikrinimas, neįskaičiuojami.",
       "councilOfEurope": "Europos Taryba",
       "countryNavigation": "Pereiti prie šalies",
+      "countsAgree": "Skaičiai sutampa",
       "countsMatch": "Mūsų {storedDate} suskaičiuotas skaičius sutampa su {reportedDate} skelbėjo bendru skaičiumi",
       "courtsHeading": "Pagal teismą",
       "decisionYears": "Sprendimų metai",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Paieškos rezultatai rikiuojami pagal aktualumą arba nuo naujausių. Norėdami pirmiausia matyti seniausius sprendimus, išvalykite paiešką.",
       "relevance": "Tinkamiausi"
     },
+    "textTemporarilyUnavailable": "Sprendimo tekstas laikinai neprieinamas",
     "viewer": {
       "abstract": "Santrauka",
       "abstractAndTopics": "Santrauka ir temos",
@@ -1861,7 +1862,6 @@
     "importFailed": "Vietinės istorijos nepavyko importuoti. Ji vis dar išsaugota šiame įrenginyje.",
     "inForceFrom": "Įsigalioja {date}",
     "newAndChangedLaws": "Nauji ir pakeisti įstatymai",
-    "newFromHighestCourts": "Naujausi aukščiausiųjų teismų sprendimai",
     "noRecent": "Naujausios veiklos dar nėra",
     "recent": "Naujausi",
     "recentCasesFilter": "Sprendimai",

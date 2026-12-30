@@ -574,6 +574,10 @@ describe("local harness chunks", () => {
         type: "sandbox_unavailable",
         message: "The sandbox could not start.",
       },
+      permissions_changed: {
+        type: "permissions_changed",
+        message: "The harness stopped keeping to the turn's permissions.",
+      },
       retry_stalled: {
         type: "retry_stalled",
         message: "The harness kept retrying the provider without progress.",
@@ -637,21 +641,21 @@ describe("local harness chunks", () => {
     });
   });
 
-  test("full auto without its sandbox ends the run with the chat's code for a permission level the computer cannot run", async () => {
-    const chunks = await localChunks([
-      {
-        type: "turn.failed",
-        failure: {
-          type: "sandbox_unavailable",
-          message: "The harness did not turn on the sandbox.",
+  test.each([
+    ["sandbox_unavailable", AI_FAILURE_CODES.local_runner_permissions_not_kept],
+    ["permissions_changed", AI_FAILURE_CODES.local_runner_permissions_changed],
+  ] as const)(
+    "permissions that are not in effect end the run with their own code: %s",
+    async (type, code) => {
+      const chunks = await localChunks([
+        {
+          type: "turn.failed",
+          failure: { type, message: "The permissions are not in effect." },
         },
-      },
-    ]);
-    expect(chunks.at(-1)).toMatchObject({
-      type: EventType.RUN_ERROR,
-      code: AI_FAILURE_CODES.local_runner_approvals_unavailable,
-    });
-  });
+      ]);
+      expect(chunks.at(-1)).toMatchObject({ type: EventType.RUN_ERROR, code });
+    },
+  );
 
   test("a usage limit says when it resets, and only a limit with a known reset", async () => {
     const limited = async (resetsAt: string | null) =>

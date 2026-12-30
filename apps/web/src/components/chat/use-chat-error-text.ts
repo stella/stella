@@ -8,7 +8,9 @@ import {
   getToolCallTitle,
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
+import { localRunHarnessFromThrown } from "@/features/chat/chat-local-run-harness";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
+import { harnessName } from "@/lib/ai-execution/harness-name";
 
 type ChatErrorTextOptions = {
   /** The answer that failed, for what its turn did before it ended. */
@@ -35,6 +37,16 @@ export const useChatErrorText = () => {
             mixed: (values) => t("chat.emptyReply.mixed", values),
           })
         : null;
-    return started ?? t(chatErrorTranslationKey(error));
+    if (started !== null) {
+      return started;
+    }
+    const key = chatErrorTranslationKey(error);
+    const harness = localRunHarnessFromThrown(error);
+    // It says which program to update, where that is known.
+    return harness !== null && key === "chat.localRun.errorPermissionsNotKept"
+      ? t("chat.localRun.errorPermissionsNotKeptBy", {
+          harness: harnessName(harness),
+        })
+      : t(key);
   };
 };

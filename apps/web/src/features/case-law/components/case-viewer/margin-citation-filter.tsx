@@ -194,7 +194,7 @@ export const MarginCitationFilterBar = ({
     >
       <div
         aria-label={t("caseLaw.marginFilter.label")}
-        className="bg-background shadow-floating reader-chrome flex items-center gap-1 rounded-lg border py-0.5 ps-2.5 pe-0.5"
+        className="soft-surface reader-chrome flex items-center gap-1 rounded-lg py-0.5 ps-2.5 pe-0.5"
         role="group"
       >
         <span

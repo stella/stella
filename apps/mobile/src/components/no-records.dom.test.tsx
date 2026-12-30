@@ -106,20 +106,18 @@ test.each([
   },
   {
     heading: tasks.emptyTitle,
-    page: <NoTasks canAdd hasMore={false} mineOpen query="" />,
+    page: <NoTasks hasMore={false} mineOpen query="" />,
   },
   {
     heading: search.noResultsTitle,
-    page: <NoTasks canAdd hasMore={false} mineOpen query="rent" />,
+    page: <NoTasks hasMore={false} mineOpen query="rent" />,
   },
 ])("a screen reader finds the heading: $heading", async ({ heading, page }) => {
   expect((await shown(page)).headings).toEqual([heading]);
 });
 
 test("a search says nothing is missing only once every task was read", async () => {
-  expect(await textOf(<NoTasks canAdd hasMore mineOpen query="rent" />)).toBe(
-    "",
-  );
+  expect(await textOf(<NoTasks hasMore mineOpen query="rent" />)).toBe("");
 });
 
 test("matters before the first one show the page in use and how to start", async () => {
@@ -152,17 +150,18 @@ test.each([
   },
   {
     name: "tasks without an open one",
-    page: <NoTasks canAdd hasMore={false} mineOpen query="" />,
-    says: `${tasks.emptyTitle}${tasks.newTask}`,
+    page: <NoTasks hasMore={false} mineOpen query="" />,
+    // The bar's + adds one, so the page does not offer it a second time.
+    says: tasks.emptyTitle,
   },
   {
     name: "tasks without one under a filter",
-    page: <NoTasks canAdd hasMore={false} mineOpen={false} query="" />,
+    page: <NoTasks hasMore={false} mineOpen={false} query="" />,
     says: `${tasks.emptyFilteredTitle}${tasks.emptyFilteredDescription}`,
   },
   {
     name: "tasks without a match for a search",
-    page: <NoTasks canAdd hasMore={false} mineOpen query="rent" />,
+    page: <NoTasks hasMore={false} mineOpen query="rent" />,
     says: NO_MATCH,
   },
 ])("$name say so", async ({ page, says }) => {

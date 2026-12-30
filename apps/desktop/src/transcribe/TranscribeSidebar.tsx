@@ -263,14 +263,16 @@ export const TranscribeSidebar = ({
       <DesktopSidebarFooter
         account={account}
         onOpenAccount={() => {
-          invoke("transcribe_open_settings").catch((error: unknown) => {
-            reportDesktopError({
-              code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-              operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-              ...rejectionReason(error),
-              window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
-            });
-          });
+          invoke("transcribe_open_settings", { target: "general" }).catch(
+            (error: unknown) => {
+              reportDesktopError({
+                code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+                operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+                ...rejectionReason(error),
+                window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+              });
+            },
+          );
         }}
       />
     </aside>

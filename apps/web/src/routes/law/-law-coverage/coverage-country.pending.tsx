@@ -1,8 +1,8 @@
 import type { ComponentProps, PropsWithChildren, ReactNode, Ref } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
   Table,
@@ -25,10 +25,10 @@ const HEAD_CLASS = "h-8 text-xs whitespace-normal leading-snug wrap-break-word";
  * eye would have to find it again.
  */
 export const SOURCE_COLUMNS = [
-  { key: "source", width: "40%" },
-  { key: "decisions", width: "28%" },
-  { key: "newLastWeek", width: "16%" },
-  { key: "completeness", width: "16%" },
+  { key: "source", width: "44%" },
+  { key: "decisions", width: "16%" },
+  { key: "newLastWeek", width: "20%" },
+  { key: "completeness", width: "20%" },
 ] as const satisfies readonly TableColumn[];
 
 export const SOURCE_COLUMN_COUNT = SOURCE_COLUMNS.length;
@@ -137,7 +137,7 @@ export const CoverageCountryPending = () => (
     header={
       <>
         <ButtonFace size="icon" variant="ghost">
-          <ChevronRightIcon aria-hidden="true" className="rotate-90" />
+          <DisclosureChevron open />
         </ButtonFace>
         <Heading level={2} variant="section">
           <FaceLabelPending className="w-24" />

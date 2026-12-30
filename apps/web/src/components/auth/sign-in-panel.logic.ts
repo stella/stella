@@ -1,3 +1,4 @@
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 import type { AuthSocialProviderId } from "@stll/auth-model";
 
 /** One flag per social provider the API knows. */
@@ -74,6 +75,23 @@ export const initialPasswordEntry = ({
   (entryMethod === SIGN_IN_ENTRY_METHOD.password || !options.showEmailOtp)
     ? { type: "open", email: "" }
     : { type: "closed", email: "" };
+
+/**
+ * `alone`: email was chosen before the page opened, on a native client's own
+ * sign-in screen, so the page asks for the address and nothing else.
+ */
+export type EmailStep = "alone" | "listed";
+
+export const initialEmailStep = ({
+  initialProvider,
+  options,
+}: {
+  initialProvider: SignInOption | undefined;
+  options: Pick<SignInOptions, "showBootstrap" | "showEmailOtp">;
+}): EmailStep =>
+  initialProvider === "email" && options.showEmailOtp && !options.showBootstrap
+    ? "alone"
+    : "listed";
 
 /**
  * Sign-in methods as better-auth's last-login-method plugin names them in

@@ -1135,6 +1135,7 @@
       "checkAccess": "Verificar acesso ao microfone",
       "hearing": "Estamos ouvindo você.",
       "hint": "Fones Bluetooth levam um momento para mudar para o microfone e gravam com qualidade menor. O microfone integrado costuma ser mais nítido.",
+      "interrupted": "O teste parou antes do tempo. Tente novamente.",
       "level": "Nível de entrada",
       "noSound": "Nenhum som de {device}.",
       "notConnected": "{name} (não conectado)",

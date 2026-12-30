@@ -62,6 +62,24 @@ const section = {
   keywords: ["Appeals"],
 } as const satisfies CollectionDocumentPart;
 
+test("a late caption is readable in storage but cannot qualify an incoming section", () => {
+  const late = {
+    ...payload,
+    ast: {
+      ...ast,
+      blocks: ast.blocks.map((block, index) =>
+        index === 2 ? { ...block, role: "apparatus" as const } : block,
+      ),
+    },
+  };
+  expect(validateCollectionDocumentPart(section, late).isErr()).toBe(true);
+  expect(
+    decodeCollectionDocumentBody(
+      encodeCollectionDocumentBody(late).unwrap(),
+    ).unwrap(),
+  ).toEqual(late);
+});
+
 test("a non-Czech collection retains its whole AST while selecting only its printed section", () => {
   expect(v.safeParse(collectionDocumentPartSchema, section).success).toBe(true);
   expect(validateCollectionDocumentPart(section, payload).unwrap()).toEqual(

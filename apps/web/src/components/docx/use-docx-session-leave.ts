@@ -144,6 +144,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
               downloadFile(
                 new Blob([buffer], { type: DOCX_MIME_TYPE }),
                 previewFile.fileName,
+                "recovery",
               ),
             catch: (error) => error,
           }),

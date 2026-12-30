@@ -98,6 +98,15 @@ const violations = (filename: string, source: string) => {
         found.push("serialized credential mutation");
       }
     }
+    // The state outlives the screen, so whoever holds it could sign someone
+    // in or out past the generation check below.
+    if (
+      node.type === "ImportSpecifier" &&
+      node.local.name === "deviceSessionState" &&
+      filename !== "connection/session-provider.tsx"
+    ) {
+      found.push("session state owner");
+    }
     if (
       filename === "connection/session-provider.tsx" &&
       node.type === "CallExpression" &&
@@ -178,4 +187,10 @@ test("the ownership guard rejects mutations outside their owners", () => {
       'setState({ status: "signed-out" });',
     ),
   ).toEqual(["generation-owned state commit"]);
+  expect(
+    violations(
+      "components/other.tsx",
+      'import { deviceSessionState } from "@/connection/restored-session";',
+    ),
+  ).toEqual(["session state owner"]);
 });

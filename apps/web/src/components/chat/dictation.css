@@ -89,8 +89,7 @@
   align-items: center;
   color: var(--foreground);
 }
-[data-dictation="confirm"],
-[data-dictation="failed"] {
+[data-dictation="confirm"] {
   padding: 8px 4px;
 }
 @container (width < 490px) {
@@ -100,17 +99,11 @@
   [data-dictation="listening"] > div:last-child {
     gap: 0;
   }
-  [data-slot="composer-frame"]:has(
-      [data-dictation="failed"],
-      [data-dictation="confirm"]
-    )
+  [data-slot="composer-frame"]:has([data-dictation="confirm"])
     [data-slot="composer-leading"] {
     display: none;
   }
-  [data-slot="composer-trailing"]:has(
-    [data-dictation="failed"],
-    [data-dictation="confirm"]
-  ) {
+  [data-slot="composer-trailing"]:has([data-dictation="confirm"]) {
     grid-column: 1/-1;
     margin-inline-start: var(--speech-gap);
   }

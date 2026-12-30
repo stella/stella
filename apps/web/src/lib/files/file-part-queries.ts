@@ -128,7 +128,11 @@ export const downloadFilePart = async (key: FilePartKey): Promise<void> => {
     signal,
     purpose: "download",
   });
-  downloadFile(new Blob([buffer], { type: link.mimeType }), link.fileName);
+  downloadFile(
+    new Blob([buffer], { type: link.mimeType }),
+    link.fileName,
+    "received-attachment",
+  );
 };
 
 const FILE_PART_SAVE_RESPONSE_SCHEMA = v.object({

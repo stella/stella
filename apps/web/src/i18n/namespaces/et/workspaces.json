@@ -887,7 +887,6 @@
         "signReason": "Allkirjastamine kasutab teie arvutis olevat sertifikaati, seega toimub see stella desktopis.",
         "update": "Uuenda stella desktop"
       },
-      "docxInspection": "Vaadake see koopia enne jagamist üle. Peidetud vorminguid: {hidden}. Kommentaare: {comments}. Metaandmevälju: {metadata}.",
       "docxInspectionUnavailable": "Koopiat ei saanud analüüsida. Vaadake see enne jagamist üle.",
       "downloadAs": "Laadi alla kujul…",
       "downloadAsZip": "Laadi alla .zip-fail",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Laadi siia üles uue dokumendina"
       },
       "versionUploadFailed": "Versiooni üleslaadimine ebaõnnestus",
-      "versionUploaded": "Uus versioon üles laaditud"
+      "versionUploaded": "Uus versioon üles laaditud",
+      "wordDownload": {
+        "open": "Ava Wordis",
+        "places": {
+          "body": "põhitekst",
+          "comment": "kommentaar",
+          "endnote": "lõpumärkus",
+          "equation": "võrrand",
+          "footer": "jalus",
+          "footnote": "allmärkus",
+          "header": "päis",
+          "textBox": "tekstiväli"
+        },
+        "recipient": "Neid näevad kõik, kellele faili saadate.",
+        "recipientHidden": "Seda näevad kõik, kellele faili saadate.",
+        "title": {
+          "all": "Dokumendis on veel muudatusi, kommentaare ja peidetud teksti",
+          "changes": "Dokumendis on veel jälitatud muudatusi",
+          "changesComments": "Dokumendis on veel muudatusi ja kommentaare",
+          "changesHidden": "Dokumendis on veel muudatusi ja peidetud teksti",
+          "comments": "Dokumendis on veel kommentaare",
+          "commentsHidden": "Dokumendis on veel kommentaare ja peidetud teksti",
+          "hidden": "Dokumendis on veel peidetud teksti"
+        },
+        "where": {
+          "changes": "Muudatused: {places}",
+          "comments": "Kommentaarid: {places}",
+          "hidden": "Peidetud tekst: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Ahenda kõik kaustad",

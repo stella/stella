@@ -131,9 +131,11 @@ export const useChangeListener = (
 export const useRevisedLoad = <T,>(
   start: () => Promise<T>,
   kinds: readonly ChangeKind[],
+  /** The opening read, when something above already holds it. */
+  first: () => Promise<T> = start,
 ): readonly [Promise<T>, (load: Promise<T>) => void] => {
   const { subscribe } = useChanges();
-  const [load, setLoad] = useState(start);
+  const [load, setLoad] = useState(first);
   // Called from `changed`, inside its transition.
   const reload = useLatestCallback(() => {
     setLoad(start());

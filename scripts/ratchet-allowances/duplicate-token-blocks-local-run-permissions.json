@@ -1,0 +1,5 @@
+{
+  "metric": "duplicate-token-blocks",
+  "delta": 2,
+  "reason": "Two tables that must name every AI failure kind each gain the two new local run kinds; each table answers a different question, and the type check keeps both total."
+}

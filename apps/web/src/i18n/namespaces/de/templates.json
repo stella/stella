@@ -659,7 +659,6 @@
     "directiveIf": "Wenn: {expression}",
     "discoveryFailed": "Vorlage konnte nicht analysiert werden",
     "documentCreatedIncomplete": "Dokument erstellt, aber die Ausfüllung ist unvollständig",
-    "downloadAnyway": "Trotzdem herunterladen",
     "downloadDocx": "DOCX herunterladen",
     "downloadPdf": "PDF herunterladen",
     "dropToCreate": "Ziehen Sie eine .docx-Datei hierher, um eine Vorlage zu erstellen",

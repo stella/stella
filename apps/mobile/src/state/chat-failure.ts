@@ -10,6 +10,8 @@ import type {
   AIErrorKind,
   AISettingsFailureKind,
 } from "@stll/api-contract/ai-errors";
+import { CHAT_LOCAL_RUN_HARNESSES } from "@stll/api-contract/chat-run-target";
+import type { ChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { ORGANIZATION_AI_PROVIDER_BRANDS } from "@stll/api-contract/organization-ai-provider-brands";
 
 import type { MobileMessages } from "@/i18n/catalogs";
@@ -19,6 +21,7 @@ const failedOutcomeSchema = v.looseObject({
     type: v.literal("failed"),
     error: v.optional(v.unknown()),
     providerDiagnostic: v.optional(v.unknown()),
+    harness: v.optional(v.unknown()),
   }),
 });
 
@@ -54,6 +57,19 @@ export const storedFailureProvider = (
   return parsed.success
     ? diagnosedProvider(parsed.output.turnOutcome.providerDiagnostic)
     : undefined;
+};
+
+/** The agent a stored answer's failure names, or null when it names none
+ *  this build knows. */
+export const storedFailureHarness = (
+  metadata: unknown,
+): ChatLocalRunHarness | null => {
+  const parsed = v.safeParse(failedOutcomeSchema, metadata);
+  return parsed.success
+    ? (CHAT_LOCAL_RUN_HARNESSES.find(
+        (harness) => harness === parsed.output.turnOutcome.harness,
+      ) ?? null)
+    : null;
 };
 
 const runErrorMetadataSchema = v.looseObject({
@@ -118,11 +134,21 @@ export const CHAT_FAILURE_KEYS = {
   local_runner_tools_unavailable: "errorToolsUnavailable",
   local_runner_actions_unchecked: "errorActionsUnchecked",
   local_runner_network_policy_unavailable: "errorNetworkPolicyUnavailable",
+  local_runner_permissions_not_kept: "errorPermissionsNotKept",
+  local_runner_permissions_changed: "errorPermissionsChanged",
   unknown: "aiUnknown",
 } as const satisfies Record<
   AIErrorKind,
   keyof MobileMessages["chat"]["failure"]
 >;
+
+const NAMED_HARNESS_KEY =
+  "errorPermissionsNotKeptBy" satisfies keyof MobileMessages["chat"]["failure"];
+
+/** The text that names the agent on the computer, by key under
+ *  `chat.failure`, or null for a failure that names none. */
+export const harnessFailureKey = (failure: AIErrorKind) =>
+  failure === "local_runner_permissions_not_kept" ? NAMED_HARNESS_KEY : null;
 
 const DESKTOP_SETTINGS_STEPS =
   "desktopSettingsSteps" satisfies keyof MobileMessages["chat"]["localRun"];
