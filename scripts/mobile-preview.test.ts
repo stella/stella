@@ -13,6 +13,7 @@ import { DEPLOY_ENV_CONTRACT } from "../apps/api/src/deploy-env-contract";
 import {
   choosePreview,
   deliveredSha,
+  deliveriesUnderway,
   lastDelivery,
   stageSucceeds,
   staysReady,
@@ -154,6 +155,40 @@ for (const [file, change] of Object.entries({
       ).toBeUndefined();
     }));
 }
+
+test("a preview being delivered is not planned again, unless the server moved past it", () =>
+  repo((base) => {
+    const ready = commit({ "apps/mobile/index.ts": "ready" });
+    const live = { tag: "v1.0.0", commit: base };
+    const plan = { main: ready, live, delivered: [base] };
+    expect(choosePreview({ ...plan, underway: [ready] })).toEqual({
+      status: "settled",
+      reason: "This preview is already being delivered.",
+    });
+    expect(choosePreview({ ...plan, underway: [base] }).candidate).toBe(ready);
+
+    const main = commit({
+      [cli]: 'export const CLI_VERSION = "1.0.1";\nexport const mode = true;',
+    });
+    const promoted = { tag: "v1.0.1", commit: main };
+    expect(
+      choosePreview({ ...plan, main, live: promoted, underway: [ready] })
+        .candidate,
+    ).toBe(main);
+  }));
+
+test("only a run that has not ended is underway, for its own platform", () => {
+  const head = "a".repeat(40);
+  const chosen = "b".repeat(40);
+  const rows = [
+    `3\t1\tactive\t${head}\tRelease Mobile iOS ${chosen} preview`,
+    `2\t1\tactive\t${head}\tRelease Mobile iOS production`,
+    `1\t1\tfailure\t${head}\tRelease Mobile iOS ${head} preview`,
+  ].join("\n");
+  expect(deliveriesUnderway(rows, "ios")).toEqual([chosen]);
+  expect(deliveriesUnderway(rows, "android")).toEqual([]);
+  expect(deliveriesUnderway("", "ios")).toEqual([]);
+});
 
 test("receipts use the actual checkout and separate variants and platforms", () => {
   const head = "a".repeat(40);
@@ -337,7 +372,7 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
 test("a dispatch fails while the live server answers but is not ready", () =>
   repo((base) => {
     git("update-ref", "refs/remotes/origin/main", base);
-    git("tag", "v1.0.0");
+    git("tag", "--no-sign", "v1.0.0");
     const readiness = {
       status: "starting",
       commit: base,
