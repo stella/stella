@@ -2050,7 +2050,7 @@ describe("Austrian Findok adapter", () => {
     },
   );
 
-  it("stops a live Findok crawl page on three consecutive identity mismatches", async () => {
+  it("returns all three Findok identity failures", async () => {
     const items = [0, 1, 2].map((index) => ({
       ...MANIFEST_ITEM,
       stammNr: 152_257 + index,
@@ -2092,6 +2092,11 @@ describe("Austrian Findok adapter", () => {
       sleep: async () => {},
     });
     const result = await adapter.fetchPage(null, {});
-    expect(result.isErr()).toBe(true);
+    const page = result.unwrap();
+    expect(page.decisions).toHaveLength(3);
+    for (const decision of page.decisions) {
+      expect(decision.identityFailure?.reason).toBe("detail-identity-mismatch");
+      expect(decision.identityFailure?.slice).toBeTruthy();
+    }
   });
 });

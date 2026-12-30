@@ -2538,6 +2538,7 @@ const config = {
     "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
+    "./.oxlint-plugins/no-identity-page-abort.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
     "./.oxlint-plugins/no-raw-parser-html.ts",
     "./.oxlint-plugins/no-swallowed-item-error.ts",
@@ -6927,6 +6928,10 @@ const config = {
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
     },
     {
+      files: [".oxlint-plugins/__fixtures__/no-identity-page-abort.fixture.ts"],
+      rules: { "no-identity-page-abort/no-identity-page-abort": "error" },
+    },
+    {
       files: [
         ".oxlint-plugins/__fixtures__/no-literal-decision-court.fixture.ts",
       ],
@@ -7920,6 +7925,7 @@ const config = {
         "packages/case-law-adapters/src/**/*.test.ts",
       ],
       rules: {
+        "no-identity-page-abort/no-identity-page-abort": "error",
         "no-literal-decision-court/no-literal-decision-court": "error",
       },
     },
