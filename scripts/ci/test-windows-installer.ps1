@@ -122,3 +122,5 @@ try {
 }
 
 if ($failures.Count -gt 0) { throw "Failed:`n$($failures -join "`n")" }
+# The refused install left its exit code behind, and the step would end with it.
+exit 0
