@@ -312,9 +312,8 @@ const lintFixture = async ({
 
 // timeout: Two file lints can compile their own design systems concurrently.
 test("positional file lints agree with the full cache on valid and duplicate classes", async () => {
-  const root = await mkdtemp(
-    path.join(repositoryRoot, "apps/playground/src/lint-"),
-  );
+  // The web rules cover the workspace. Keep fixtures outside source censuses.
+  const root = await mkdtemp(path.join(repositoryRoot, "apps/web/lint-"));
   const empty = await mkdtemp(path.join(tmpdir(), "empty-tailwind-"));
   try {
     const lint = async (input: string, cache: string) => {
@@ -335,8 +334,8 @@ test("positional file lints agree with the full cache on valid and duplicate cla
       expect(stdout, stderr).not.toBe("");
       return { ...v.parse(report, JSON.parse(stdout)), exitCode };
     };
-    const good = path.join(root, "good.tsx");
-    const bad = path.join(root, "bad.tsx");
+    const good = path.join(root, "good.jsx");
+    const bad = path.join(root, "bad.jsx");
     await writeFile(
       good,
       'export const Good = () => <div className="flex" />;\n',
