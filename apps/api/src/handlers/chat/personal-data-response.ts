@@ -249,13 +249,12 @@ true satisfies UnexpectedExportedChatMessageRevisionColumn extends never
   : never;
 
 // A message the account queued that the server has not sent yet: its
-// authored text, as for a sent message, and its place in the queue.
+// authored text, as for a sent message.
 export const toPersonalQueuedChatMessageResponse = (
   row: typeof chatQueuedMessages.$inferSelect,
 ) => ({
   id: row.id,
   threadId: row.threadId,
-  position: row.position,
   parts: queuedChatSendTexts(parseQueuedChatSend(row.request)).map(
     (content) => ({ type: "text" as const, content }),
   ),
@@ -283,6 +282,8 @@ const UNEXPORTED_QUEUED_CHAT_MESSAGE_COLUMNS = [
   "workspaceId",
   // The exporting account itself; only its own messages are exported.
   "userId",
+  // Its place in the queue, renumbered as others leave: no content.
+  "position",
   // When the queue's sweep last tried the thread: internal bookkeeping.
   "sweptAt",
   // Ids of the chat files the enqueue stored, kept so removing the message

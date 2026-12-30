@@ -290,6 +290,28 @@ describe.skipIf(!enabled)("kept rows in the account export", () => {
     });
   });
 
+  test("no message shows its place in the queue", async () => {
+    await withFixture(async ({ data, db }) => {
+      const [keptId, liveId] = messageIds(2);
+      if (keptId === undefined || liveId === undefined) {
+        panic("Two messages required");
+      }
+      await data.queue(data.threadIds[0], [keptId, liveId]);
+      await data.keep([keptId]);
+      // The queue closes up: both rows now hold the first place.
+      await db
+        .update(chatQueuedMessages)
+        .set({ position: 1 })
+        .where(eq(chatQueuedMessages.id, liveId));
+
+      const rows = queuedRowsOf(await exportedFiles(db, data.userId));
+      expect(rows.map((row) => row.data.id)).toEqual(sorted([keptId, liveId]));
+      for (const { data: message } of rows) {
+        expect(Object.keys(message)).not.toContain("position");
+      }
+    });
+  });
+
   test("a message kept while the export reads is exported once", async () => {
     await withFixture(async ({ data, db }) => {
       const ids = messageIds(MESSAGES);
