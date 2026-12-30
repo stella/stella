@@ -67,7 +67,7 @@ const { MarginNotes } = await import("@/components/legal-reader/margin-notes");
 const { OrphanedAnnotationsNotice } =
   await import("@/components/legal-reader/annotations/orphaned-annotations-notice");
 const { UnavailableMarksNotice } =
-  await import("@/components/legal-reader/annotations/unavailable-marks-notice");
+  await import("@/features/case-law/components/case-viewer/unavailable-marks-notice");
 const { readerAnnotationsOptions } =
   await import("@/components/legal-reader/annotations/reader-annotations-query");
 const { useDecisionAnnotationSurface } =

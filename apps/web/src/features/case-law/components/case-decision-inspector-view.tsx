@@ -27,7 +27,6 @@ import type { InspectorViewRenderProps } from "@/components/inspector/view-regis
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
-import { UnavailableMarksNotice } from "@/components/legal-reader/annotations/unavailable-marks-notice";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import {
@@ -51,6 +50,7 @@ import {
   hasDecisionFacts,
 } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import type { DecisionFactsInput } from "@/features/case-law/components/case-viewer/decision-facts.logic";
+import { UnavailableMarksNotice } from "@/features/case-law/components/case-viewer/unavailable-marks-notice";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";

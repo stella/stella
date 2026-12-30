@@ -56,7 +56,6 @@ import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations
 import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
-import { UnavailableMarksNotice } from "@/components/legal-reader/annotations/unavailable-marks-notice";
 import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { HeaderCurrentSection } from "@/components/legal-reader/header-current-section";
@@ -125,6 +124,7 @@ import {
   useMarginCitationFilter,
 } from "@/features/case-law/components/case-viewer/margin-citation-filter";
 import { READER_ASIDE_RESIZE_SLOT } from "@/features/case-law/components/case-viewer/reader-aside-slots";
+import { UnavailableMarksNotice } from "@/features/case-law/components/case-viewer/unavailable-marks-notice";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";
