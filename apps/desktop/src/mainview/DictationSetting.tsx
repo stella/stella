@@ -537,7 +537,7 @@ const DictationPage = ({
         snapshot.failure === "nothingHeard" ||
         snapshot.failure === "lidClosed") && (
         // Keyed by the failure, so a new one reads its action afresh.
-        <DictationInputFix key={snapshot.failure} />
+        <DictationInputFix failure={snapshot.failure} key={snapshot.failure} />
       )}
       {failures.some(
         (command) => !snapshot.enabled || inlineFailureTab.get(command) !== tab,

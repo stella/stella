@@ -3914,6 +3914,86 @@ test("stopping a microphone test shows no sentence", async () => {
   expect(view.queryByText(/No sound/u)).toBeNull();
 });
 
+test("a repeated closed-lid failure after a silent dictation keeps the choose-microphone button", async () => {
+  let failure: "lidClosed" | "nothingHeard" = "lidClosed";
+  // Simulates the rate-limited notice panel still holding `nothingHeard`
+  // when `lidClosed` repeats within 30 seconds.
+  let lastNotice: {
+    kind: "lidClosed" | "nothingHeard";
+    fix: "chooseMicrophone" | "openSound";
+    inputDevice: string | null;
+    missing: null;
+  } = {
+    kind: "lidClosed",
+    fix: "chooseMicrophone",
+    inputDevice: null,
+    missing: null,
+  };
+  const noticeReads: unknown[] = [];
+  const responds: unknown[] = [];
+  mockIPC(
+    (command, payload) => {
+      if (command === "dictation_get_snapshot") {
+        return { ...ENABLED_SNAPSHOT, failure };
+      }
+      if (command === "dictation_learned_get") {
+        return { fixes: [] };
+      }
+      if (command === "dictation_notice_get_state") {
+        noticeReads.push(payload);
+        return lastNotice;
+      }
+      if (command === "dictation_notice_respond") {
+        responds.push(payload);
+        return null;
+      }
+      return undefined;
+    },
+    { shouldMockEvents: true },
+  );
+
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+
+  const notice = defaultMessages.dictation.notice;
+  await view.findByRole("button", { name: notice.chooseMicrophone });
+
+  // 2. A silent dictation arrives and becomes the last notice shown.
+  failure = "nothingHeard";
+  lastNotice = {
+    kind: "nothingHeard",
+    fix: "openSound",
+    inputDevice: "USB Mic",
+    missing: null,
+  };
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  await view.findByRole("button", { name: /sound settings/iu });
+
+  // 3. Closed lid repeats within 30s: notice is held back (`lastNotice` stays
+  //    `nothingHeard`), yet the button under the closed-lid sentence must still
+  //    be "Choose microphone…" and must not show the silent dictation's device.
+  failure = "lidClosed";
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  const chooseButton = await view.findByRole("button", {
+    name: notice.chooseMicrophone,
+  });
+  expect(view.queryByRole("button", { name: /sound settings/iu })).toBeNull();
+  expect(view.queryByText(/USB Mic/u)).toBeNull();
+
+  fireEvent.click(chooseButton);
+  await waitFor(() => {
+    expect(responds).toEqual([{ action: "fix", kind: "lidClosed" }]);
+  });
+  expect(noticeReads.at(-1)).toEqual({ kind: "lidClosed" });
+});
+
 test.each(["stop", "unmount"] as const)(
   "a %s while subscribing starts no microphone test and leaves no listener",
   async (action) => {
