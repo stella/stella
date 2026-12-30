@@ -175,7 +175,7 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
       {
         ...everyChat,
         userId: toSafeId<"user">(ownerB.userId),
-        toolName: "save_matter",
+        toolName: "create_matter_document",
       },
     ]);
     const listEveryChat = async (cookie: string) => {

@@ -213,7 +213,7 @@ const PermissionContent = ({
   const { grants } = steps.items;
   if (permissions.length === 0 && grants.length === 0) {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground pt-2 text-sm">
         {t("settings.connections.permissions.empty")}
       </p>
     );
@@ -221,7 +221,7 @@ const PermissionContent = ({
   const limited = organizationLimit !== "none";
   return (
     <>
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground pt-2 text-sm">
         {t("settings.connections.permissions.description")}
       </p>
       {grants.length > 0 && (

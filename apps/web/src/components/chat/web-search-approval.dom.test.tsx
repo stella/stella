@@ -65,7 +65,7 @@ const stepGrant = {
   id: "0199a3c4-5b6d-7e8f-9a0b-000000003001",
   scope: "always",
   chatThreadId: null,
-  toolName: "save_matter",
+  toolName: "create_matter_document",
   mcpConnectorId: null,
   mcpConnectorToolNamespace: null,
   mcpConnectorName: null,
@@ -386,7 +386,7 @@ test("the list names stella's steps and connected services and removes one", asy
     },
   );
   const view = render(wrap(<PermissionList />));
-  const step = messages.chat.tool.save_matter;
+  const step = messages.chat.tool.create_matter_document;
   await view.findByText(step);
   const openChat = chatToolGrantsOptions({
     activeOrganizationId: USER.activeOrganizationId,
@@ -397,7 +397,7 @@ test("the list names stella's steps and connected services and removes one", asy
   client.setQueryData(openChat.queryKey, { grants: [] });
   expect(view.getByText("Example Notes")).toBeTruthy();
   expect(view.getAllByText(words.description)).toHaveLength(1);
-  expect(view.container.textContent).not.toContain("save_matter");
+  expect(view.container.textContent).not.toContain("create_matter_document");
   expect(view.container.textContent).not.toContain("example_notes");
   // The organization's limit is about programs, so it stands above theirs.
   const text = view.container.textContent;
@@ -434,10 +434,12 @@ test("steps and services stand without any program's permission, and search find
     );
   const view = render(results("example notes"));
   await view.findByText("Example Notes");
-  expect(view.queryByText(messages.chat.tool.save_matter)).toBeNull();
+  expect(
+    view.queryByText(messages.chat.tool.create_matter_document),
+  ).toBeNull();
   expect(view.queryByText(words.limited, { exact: false })).toBeNull();
-  view.rerender(results("save matter"));
-  await view.findByText(messages.chat.tool.save_matter);
+  view.rerender(results("creating document"));
+  await view.findByText(messages.chat.tool.create_matter_document);
   expect(view.queryByText("Example Notes")).toBeNull();
   for (const query of ["Codex", "web search"]) {
     view.rerender(results(query));
@@ -460,7 +462,7 @@ test("steps that could not be read are a failure, never an empty list", async ()
   expect(view.queryByText(words.empty)).toBeNull();
   unavailable = false;
   fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
-  await view.findByText(messages.chat.tool.save_matter);
+  await view.findByText(messages.chat.tool.create_matter_document);
 });
 
 test("landing on a closed permission fold opens it once and leaves it under the reader's control", async () => {
