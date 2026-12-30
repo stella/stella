@@ -92,7 +92,9 @@ export const ConsentPermissionsLayout = ({
   </div>
 );
 
-/** The answers share a row on desktop and stack on smaller screens. */
+/** The answers share a row on desktop and stack on smaller screens. On a phone
+ *  they stay in view at the bottom, across the page: what the app asks for
+ *  goes under the page's own background. */
 export const ConsentDecisionFace = ({
   allow,
   choices,
@@ -103,14 +105,14 @@ export const ConsentDecisionFace = ({
   error?: ReactNode;
 }) => (
   <div
-    className="flex flex-col gap-3 lg:grid lg:grid-cols-[1fr_auto] lg:items-center lg:gap-6"
+    className="max-sm:to-background flex flex-col gap-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-8 max-sm:bg-linear-to-b max-sm:from-transparent max-sm:to-20% max-sm:px-8 max-sm:pt-4 max-sm:pb-(--safe-area-bottom) lg:grid lg:grid-cols-[1fr_auto] lg:items-center lg:gap-6"
     data-slot="consent-decision"
   >
     {error !== undefined && error !== null && (
       <div className="col-span-full">{error}</div>
     )}
     {allow}
-    <div className="px-3 lg:ps-0">
+    <div className="px-3 max-sm:pb-2 lg:ps-0">
       <SignInChoices>{choices}</SignInChoices>
     </div>
   </div>
