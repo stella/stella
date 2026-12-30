@@ -175,6 +175,16 @@ const advisoryAcquisitions = () => {
         id: { organizationId, userId, idempotencyKey: "batch-1" },
         tx,
       }),
+    fileChatStart: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "fileChatStart",
+        id: {
+          userId,
+          entityId: createSafeId<"entity">(),
+          propertyId: createSafeId<"property">(),
+        },
+        tx,
+      }),
     chatOwnerStoredContentEgress: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "chatOwnerStoredContentEgress",

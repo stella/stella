@@ -25,6 +25,10 @@ import {
 } from "@/api/handlers/chat/chat-prompt";
 import { readChatRevisionContextChanges } from "@/api/handlers/chat/chat-revision-context";
 import { computeThreadContextUsage } from "@/api/handlers/chat/compaction";
+import {
+  fileVersionFieldIds,
+  latestMessageFirst,
+} from "@/api/handlers/chat/file-thread-mapping";
 import type {
   FileThreadLookupInput,
   FileThreadMetadata,
@@ -517,7 +521,7 @@ export const createFileChatThread = async ({
 
 export const findFieldKeyedChatThread = async (
   tx: Transaction,
-  { fieldId, organizationId, userId, workspaceId }: FileThreadLookupInput,
+  input: FileThreadLookupInput,
 ): Promise<FileThreadMetadata | undefined> =>
   (
     await tx
@@ -534,11 +538,12 @@ export const findFieldKeyedChatThread = async (
       .from(chatThreads)
       .where(
         and(
-          sql`${chatThreads.id} = ${fieldId}`,
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
-          eq(chatThreads.workspaceId, workspaceId),
+          sql`${chatThreads.id} IN ${fileVersionFieldIds(tx, input)}`,
+          eq(chatThreads.organizationId, input.organizationId),
+          eq(chatThreads.userId, input.userId),
+          eq(chatThreads.workspaceId, input.workspaceId),
         ),
       )
+      .orderBy(latestMessageFirst)
       .limit(1)
   ).at(0);
