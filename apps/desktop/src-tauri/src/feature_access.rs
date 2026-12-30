@@ -405,8 +405,9 @@ impl ReadPace {
     hold
   }
 
-  /// Returns once the next read may start.
-  async fn admit(&mut self) {
+  /// Returns once the next read may start. That read answers every request
+  /// made while it was held.
+  async fn admit(&mut self, refresh: &tokio::sync::Notify) {
     let hold = self.hold(tokio::time::Instant::now());
     if hold.is_zero() {
       return;
@@ -417,6 +418,11 @@ impl ReadPace {
       "feature access is asked for too often; the next read waits"
     );
     tokio::time::sleep(hold).await;
+    tokio::select! {
+      biased;
+      () = refresh.notified() => {}
+      () = std::future::ready(()) => {}
+    }
   }
 }
 
@@ -512,7 +518,7 @@ pub fn start(
     let mut retry: Option<Duration> = None;
     let mut pace = ReadPace::new(tokio::time::Instant::now());
     loop {
-      pace.admit().await;
+      pace.admit(refresh_signal()).await;
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
@@ -897,7 +903,7 @@ mod tests {
     let mut pace = ReadPace::new(started);
     let mut reads = Vec::new();
     while started.elapsed() < Duration::from_secs(10 * 60) {
-      pace.admit().await;
+      pace.admit(&refresh).await;
       reads.push(started.elapsed());
       // What the read led to asks for the next one.
       refresh.notify_one();
@@ -917,6 +923,23 @@ mod tests {
       })
       .max();
     assert_eq!(most, Some(at_once - 1 + 12));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_held_read_answers_what_was_asked_during_the_hold() {
+    let refresh = tokio::sync::Notify::new();
+    let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
+    let mut pace = ReadPace::new(tokio::time::Instant::now());
+    for _ in 0..READS_AT_ONCE {
+      pace.admit(&refresh).await;
+    }
+    let ((), ()) = tokio::join!(pace.admit(&refresh), async {
+      tokio::time::sleep(READ_EVERY / 2).await;
+      refresh.notify_one();
+    });
+    let read = tokio::time::Instant::now();
+    wait_for_next_read(REFRESH_INTERVAL, &refresh, &mut wakes).await;
+    assert_eq!(read.elapsed(), REFRESH_INTERVAL);
   }
 
   #[tokio::test(start_paused = true)]
