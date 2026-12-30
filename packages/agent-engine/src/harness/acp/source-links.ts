@@ -43,6 +43,8 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
 
 type SourceLinkFailure =
   | "timed_out"
+  /** Its time ran out before a request could start. */
+  | "no_free_slot"
   | "stopped"
   | "unreachable"
   | "unexpected_status"
@@ -74,9 +76,14 @@ const unread = (reason: SourceLinkFailure): SourceLinkResult =>
 
 /**
  * Characters an address may hold that end a Markdown link, an address in
- * angle brackets, code or a table cell.
+ * angle brackets, code or a table cell, or that begin math.
  */
-const MARKDOWN_BREAKING = /[()<>[\]\\"|^{}`\s]/gu;
+const MARKDOWN_BREAKING = /[()<>[\]\\"|^{}`$\s]/gu;
+
+/** Markdown reads an HTML entity in an address as the character it names. */
+const HTML_ENTITY = /(?<name>&(?:[a-z][\da-z]*|#\d+|#x[\da-f]+));/giu;
+
+const NOT_ASCII = /\P{ASCII}/u;
 
 const percentEncoded = (character: string) =>
   `%${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(2, "0")}`;
@@ -88,6 +95,8 @@ const sourceAddress = (
 ): SourceLinkResult => {
   const url = URL.parse(location);
   if (
+    // Header bytes are not read as UTF-8: it would be another address.
+    NOT_ASCII.test(location) ||
     url?.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== "" ||
@@ -98,7 +107,9 @@ const sourceAddress = (
     return unread("refused_location");
   }
   // The parsed address is ASCII: anything else in it is encoded already.
-  const address = url.href.replaceAll(MARKDOWN_BREAKING, percentEncoded);
+  const address = url.href
+    .replaceAll(MARKDOWN_BREAKING, percentEncoded)
+    .replaceAll(HTML_ENTITY, "$<name>%3B");
   return address.length > SOURCE_LINK_MAX_CHARS
     ? unread("refused_location")
     : Result.ok(address);
@@ -139,7 +150,8 @@ const createLinkReader = ({
   };
 
   const close = (reason: "stopped" | "host_silent") => {
-    closed ??= reason;
+    // A stop also ends what a silent host had closed.
+    closed = closed === "stopped" ? closed : reason;
     for (const settle of [...waiting]) {
       settle(unread(reason));
     }
@@ -179,6 +191,8 @@ const createLinkReader = ({
     asked += 1;
     const { promise, resolve } = Promise.withResolvers<SourceLinkResult>();
     const controller = new AbortController();
+    /** Only a link asked at once had the whole wait for its request. */
+    let asking: "not_yet" | "at_once" | "late" = "not_yet";
     const settle = (result: SourceLinkResult) => {
       if (!waiting.delete(settle)) {
         return;
@@ -193,25 +207,47 @@ const createLinkReader = ({
       }
       const { reason } = result.error;
       resolve(failed(reason));
-      if (reason === "timed_out" || reason === "unreachable") {
-        unanswered += 1;
-        if (unanswered >= SOURCE_LINKS_UNANSWERED_MAX) {
-          close("host_silent");
-        }
-      } else if (reason !== "stopped" && reason !== "host_silent") {
-        unanswered = 0;
+      switch (reason) {
+        case "timed_out":
+        case "unreachable":
+          if (reason === "timed_out" && asking === "late") {
+            // Cut short by its wait for a slot: no sign of a silent host.
+            return;
+          }
+          unanswered += 1;
+          if (unanswered >= SOURCE_LINKS_UNANSWERED_MAX) {
+            close("host_silent");
+          }
+          return;
+        case "no_free_slot":
+        case "stopped":
+        case "host_silent":
+        case "too_many_links":
+          return;
+        case "unexpected_status":
+        case "no_location":
+        case "refused_location":
+          unanswered = 0;
+          return;
+        default:
+          reason satisfies never;
+          panic("Unhandled source link failure");
       }
     };
     const cancelWait = schedule(() => {
-      settle(unread("timed_out"));
+      settle(unread(asking === "not_yet" ? "no_free_slot" : "timed_out"));
     }, SOURCE_LINK_WAIT_MS);
     waiting.add(settle);
-    const asking = inSlot(async () => {
+    let waited = false;
+    const done = inSlot(async () => {
       if (waiting.has(settle)) {
+        asking = waited ? "late" : "at_once";
         settle(await ask(link, controller.signal));
       }
     });
-    return await Promise.race([promise, asking.then(async () => promise)]);
+    // A free slot starts the request before this line.
+    waited = true;
+    return await Promise.race([promise, done.then(async () => promise)]);
   };
 
   return {
@@ -357,7 +393,10 @@ export const withSourceLinks = (
   const scanner = createLinkScanner(redirect);
   // In the order they came: a link keeps everything after it waiting.
   const out = createEventQueue<Waiting>();
-  /** The message being written, and how much of it has come. */
+  /**
+   * The message being written, and how much of it has come. One at a time:
+   * the lifecycle ends a message before the next and drops what comes late.
+   */
   let message: { id: string; length: number } | null = null;
   let cancelHold: (() => void) | null = null;
 
@@ -434,7 +473,11 @@ export const withSourceLinks = (
   };
 
   const events = async function* (): AsyncGenerator<HarnessEvent> {
-    const reading = Result.tryPromise(readTurn).finally(out.close);
+    const reading = Result.tryPromise(readTurn).finally(() => {
+      // A stream may end without a terminal event.
+      release();
+      out.close();
+    });
     let written = { id: "", text: "" };
     for await (const item of out.items) {
       switch (item.type) {

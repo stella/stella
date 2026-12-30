@@ -92,9 +92,11 @@ const SETTLED: HarnessEvent = {
 };
 
 /** A turn the test writes, read through the filter as it goes. */
-const filtered = (fetch: Fetcher = answering) => {
+const filtered = (
+  fetch: Fetcher = answering,
+  timers: ReturnType<typeof manualTimers> = manualTimers(),
+) => {
   const source = createEventQueue<HarnessEvent>();
-  const timers = manualTimers();
   const requests: { address: string; init: Parameters<Fetcher>[1] }[] = [];
   const reports: { error: unknown; context: string }[] = [];
   const calls: string[] = [];
@@ -160,24 +162,53 @@ const filtered = (fetch: Fetcher = answering) => {
   };
 };
 
-/** The answer as chunks, ended, and what came out of the filter. */
-const answer = async (
-  chunks: readonly string[],
+/** What came out of the filter once the turn wrote `events` and completed. */
+const turnOf = async (
+  events: readonly HarnessEvent[],
   fetch?: Fetcher,
   options: { waits?: "real" } = {},
 ) => {
   const run = filtered(fetch);
-  await run.push(
-    ...chunks.map((chunk) => delta(chunk)),
-    ended(chunks.join("")),
-    COMPLETED,
-  );
+  await run.push(...events, COMPLETED);
   // A real request ends the link's wait itself.
   while (options.waits !== "real" && run.timers.pending() > 0) {
     await run.timers.advance(SOURCE_LINK_WAIT_MS);
   }
   await run.end();
   return run;
+};
+
+/** The answer as chunks, ended, and what came out of the filter. */
+const answer = async (
+  chunks: readonly string[],
+  fetch?: Fetcher,
+  options: { waits?: "real" } = {},
+) =>
+  await turnOf(
+    [...chunks.map((chunk) => delta(chunk)), ended(chunks.join(""))],
+    fetch,
+    options,
+  );
+
+/** Each message as its deltas, joined, and as it completed. */
+const messagesOf = (events: readonly HarnessEvent[]) => {
+  const messages = new Map<string, { streamed: string; completed: string[] }>();
+  for (const event of events) {
+    if (event.type !== "text.delta" && event.type !== "text.completed") {
+      continue;
+    }
+    const { streamed, completed } = messages.get(event.messageId) ?? {
+      streamed: "",
+      completed: [],
+    };
+    messages.set(
+      event.messageId,
+      event.type === "text.delta"
+        ? { streamed: streamed + event.delta, completed }
+        : { streamed, completed: [...completed, event.text] },
+    );
+  }
+  return [...messages];
 };
 
 const splitAt = (text: string, cuts: readonly number[]) => {
@@ -195,7 +226,10 @@ const splitAt = (text: string, cuts: readonly number[]) => {
 const cutsArbitrary = fc.array(fc.nat({ max: 2000 }), { maxLength: 30 });
 const plainArbitrary = fc.oneof(
   fc.string({ maxLength: 20 }),
+  fc.string({ unit: "grapheme", maxLength: 8 }),
   fc.constantFrom(
+    "\u{1F600}",
+    "\u{1F469}\u200D\u2696\uFE0F",
     "h",
     "https://",
     "](",
@@ -223,20 +257,57 @@ describe("source links in an answer", () => {
       "agent-engine.source-links.any-split",
       fc.property(
         fc.array(
-          fc.oneof(
-            plainArbitrary,
-            fc.constantFrom(...TOKENS).map((token) => ` [s](${link(token)})`),
-          ),
-          { maxLength: 8 },
+          fc.record({
+            parts: fc.array(
+              fc.oneof(
+                plainArbitrary,
+                fc
+                  .constantFrom(...TOKENS)
+                  .map((token) => ` [s](${link(token)})`),
+              ),
+              { maxLength: 6 },
+            ),
+            cuts: cutsArbitrary,
+            // How much of the message streams; its end carries all of it.
+            streams: fc.oneof(
+              fc.constant("all" as const),
+              fc.constant("nothing" as const),
+              fc.nat({ max: 600 }),
+            ),
+          }),
+          { minLength: 1, maxLength: 3 },
         ),
-        cutsArbitrary,
-        async (parts, cuts) => {
-          const text = parts.join("");
-          const whole = await answer([text], fetch);
-          const split = await answer(splitAt(text, cuts), fetch);
-          expect(split.shown()).toBe(whole.shown());
+        async (messages) => {
+          const written = messages.map(({ parts, cuts, streams }, index) => {
+            const id = `m${String(index)}`;
+            const text = parts.join("");
+            const length = { all: text.length, nothing: 0 };
+            const streamed = text.slice(
+              0,
+              typeof streams === "number" ? streams : length[streams],
+            );
+            return {
+              whole: [ended(text, id)],
+              split: [
+                ...splitAt(streamed, cuts).map((chunk) => delta(chunk, id)),
+                ended(text, id),
+              ],
+            };
+          });
+          const whole = await turnOf(
+            written.flatMap((message) => message.whole),
+            fetch,
+          );
+          const split = await turnOf(
+            written.flatMap((message) => message.split),
+            fetch,
+          );
+          expect(split.completed()).toEqual(whole.completed());
+          expect(split.completed()).toHaveLength(messages.length);
           for (const run of [whole, split]) {
-            expect(run.completed().join("")).toBe(run.shown());
+            for (const [, { streamed, completed }] of messagesOf(run.events)) {
+              expect(completed).toEqual([streamed]);
+            }
             expect(run.events.at(-1)).toEqual(COMPLETED);
           }
         },
@@ -329,6 +400,17 @@ describe("source links in an answer", () => {
       "https://a.example/?q=<`|\\>",
       "https://a.example/?q=%3C%60%7C%5C%3E",
     ],
+    ["math", "https://a.example/$$x$$", "https://a.example/%24%24x%24%24"],
+    [
+      "what reads as an HTML entity",
+      "https://a.example/?a=1&copy;=2&#169;&#xA9;&frac12;",
+      "https://a.example/?a=1&copy%3B=2&#169%3B&#xA9%3B&frac12%3B",
+    ],
+    [
+      "other ampersands and semicolons",
+      "https://a.example/a;b?c=1&d=2;e&;&#;",
+      "https://a.example/a;b?c=1&d=2;e&;&#;",
+    ],
   ])(
     "an address with %s stays inside the link",
     async (_name, location, shown) => {
@@ -379,6 +461,11 @@ describe("source links in an answer", () => {
     [
       "an endless address",
       async () => redirectTo(real("a".repeat(SOURCE_LINK_MAX_CHARS))),
+      "refused_location",
+    ],
+    [
+      "an address that is not ASCII",
+      async () => redirectTo("https://a.example/caf\u00E9"),
       "refused_location",
     ],
     [
@@ -446,6 +533,30 @@ describe("source links in an answer", () => {
     );
     expect(run.shown()).toBe(`[s](${real("a")})`);
     expect(asked).toEqual(["/a"]);
+  });
+
+  test("an address sent as raw UTF-8 bytes is refused, not misread", async () => {
+    using server = Bun.listen({
+      port: 0,
+      hostname: "127.0.0.1",
+      socket: {
+        data: (socket) => {
+          socket.end(
+            "HTTP/1.1 302 Found\r\nLocation: https://a.example/caf\u00E9\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+          );
+        },
+      },
+    });
+    const run = await answer(
+      [`[s](${link("a")})`],
+      async (_input, init) =>
+        await fetch(`http://127.0.0.1:${String(server.port)}/`, init),
+      { waits: "real" },
+    );
+    expect(run.shown()).toBe(`[s](${link("a")})`);
+    expect(run.reports.map(({ context }) => context)).toEqual([
+      "acp.source-links refused_location=1",
+    ]);
   });
 
   test("the same link twice is one request", async () => {
@@ -570,6 +681,109 @@ describe("source links in an answer", () => {
       await run.end();
       expect(run.requests).toHaveLength(tokens.length);
     });
+  });
+
+  describe("links that wait for a free slot", () => {
+    const manyLinks = (count: number) =>
+      Array.from({ length: count }, (_, index) => `t${String(index)}`);
+
+    /** A host that answers each link after `ms`, unless it is let go before. */
+    const slow =
+      (
+        timers: ReturnType<typeof manualTimers>,
+        ms: number,
+        respond: (token: string) => Response | null,
+      ): Fetcher =>
+      async (input, init) => {
+        const { promise, resolve } = Promise.withResolvers<undefined>();
+        timers.schedule(() => resolve(undefined), ms);
+        const response = await Promise.race([
+          silent(input, init),
+          promise.then(() => respond(tokenOf(addressOf(input)))),
+        ]);
+        return response ?? (await Promise.reject(new TypeError("refused")));
+      };
+
+    test("say nothing about a host that answers, and a later link is still asked", async () => {
+      const timers = manualTimers();
+      const run = filtered(
+        slow(timers, 510, (token) => redirectTo(real(token))),
+        timers,
+      );
+      const tokens = manyLinks(20);
+      await run.push(delta(tokens.map((token) => `${link(token)} `).join("")));
+      for (const ms of [510, 510, 510, SOURCE_LINK_WAIT_MS - 3 * 510]) {
+        await timers.advance(ms);
+      }
+      // Three rounds were answered; the rest ran out of time, all at once.
+      const waited = tokens
+        .map((token, index) => `${index < 12 ? real(token) : link(token)} `)
+        .join("");
+      expect(run.shown()).toBe(waited);
+      await run.push(delta(`${link("late")} `));
+      await timers.advance(510);
+      expect(run.shown()).toBe(`${waited}${real("late")} `);
+      await run.end();
+      expect(run.reports.map(({ context }) => context)).toEqual([
+        "acp.source-links timed_out=4 no_free_slot=4",
+      ]);
+    });
+
+    test("leave the count where it was", async () => {
+      const timers = manualTimers();
+      const first = slow(timers, 510, (token) =>
+        token === "t3" ? null : redirectTo(real(token)),
+      );
+      const run = filtered(async (input, init) => {
+        const token = tokenOf(addressOf(input));
+        if (token.startsWith("late")) {
+          return await Promise.reject(new TypeError("refused"));
+        }
+        return await (Number(token.slice(1)) < 4 ? first : silent)(input, init);
+      }, timers);
+      const tokens = manyLinks(12);
+      await run.push(delta(tokens.map((token) => `${link(token)} `).join("")));
+      // The last of the first round is refused: one link unanswered.
+      await timers.advance(510);
+      await timers.advance(SOURCE_LINK_WAIT_MS - 510);
+      // The second in a row.
+      await run.push(delta(`${link("late1")} `));
+      await run.push(delta(`${link("late2")} `));
+      await run.end();
+      expect(
+        run.requests
+          .map(({ address }) => tokenOf(address))
+          .filter((token) => token.startsWith("late")),
+      ).toEqual(["late1"]);
+      expect(run.reports.map(({ context }) => context)).toEqual([
+        "acp.source-links unreachable=2 timed_out=4 no_free_slot=4 host_silent=1",
+      ]);
+    });
+  });
+
+  test("a stop after a silent host still holds nothing and counts nothing", async () => {
+    const run = filtered(
+      async () => await Promise.reject(new TypeError("refused")),
+    );
+    await run.push(delta(`${link("a")} `));
+    await run.push(delta(`${link("b")} `));
+    await run.turn.interrupt();
+    await run.push(delta(`${link("c")} with`));
+    expect(run.shown()).toBe(`${link("a")} ${link("b")} ${link("c")} with`);
+    expect(run.timers.pending()).toBe(0);
+    await run.end();
+    expect(run.reports.map(({ context }) => context)).toEqual([
+      "acp.source-links unreachable=2",
+    ]);
+  });
+
+  test("a stream that just ends lets go of what is held", async () => {
+    const run = filtered();
+    await run.push(delta(`with ${REDIRECT}abc`));
+    expect(run.shown()).toBe("with ");
+    await run.end();
+    expect(run.shown()).toBe(`with ${REDIRECT}abc`);
+    expect(run.timers.pending()).toBe(0);
   });
 
   test("the possible start of a link waits only so long", async () => {
