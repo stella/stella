@@ -204,6 +204,45 @@ describe("reasoning provenance survives transcript boundaries", () => {
     ).toEqual([first.modelId, last.modelId]);
   });
 
+  test("reasoning keeps its model when the next one ends before it writes", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const silent = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.beforeChunk(() => panic("One model writes the answer"));
+    answers.answerWith(silent);
+    const { parts } = answers.stamp(
+      message([{ type: "thinking", content: "First" }]),
+      silent,
+    );
+    expect(parts.at(0)).toMatchObject({ provenance: { model: first.modelId } });
+  });
+
+  test("a signed call keeps the model that made it when another goes on", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const call = (id: string): ChatPart => ({
+      type: "tool-call",
+      id,
+      name: "boe_get_law",
+      arguments: "{}",
+      state: "input-complete",
+      metadata: { thoughtSignature: `signature-${id}` },
+    });
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(second);
+    answers.beforeChunk(() => message([call("first")]));
+    const { parts } = answers.stamp(
+      message([call("first"), call("second")]),
+      second,
+    );
+    expect(parts).toMatchObject([
+      { metadata: { reasoningProvenance: { model: first.modelId } } },
+      { metadata: { reasoningProvenance: { model: second.modelId } } },
+    ]);
+  });
+
   test("adopting an unsigned historical part during streaming never invents its provenance", () => {
     const initial = message([{ type: "thinking", content: "Historical" }]);
     const resumed = message([

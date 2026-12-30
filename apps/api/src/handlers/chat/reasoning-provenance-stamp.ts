@@ -31,12 +31,18 @@ export const stampReasoningProvenance = <
   const previousThinkingBySignature = new Map<string, ThinkingPart>();
   const owningMessageThinking: ThinkingPart[] = [];
   const owningUnsignedByContent = new Map<string, ThinkingPart>();
-  const previousCalls = new Set<string>();
+  /** Each earlier call with the provenance it is stored under, if any. */
+  const previousCalls = new Map<string, unknown>();
   for (const initial of initialMessages) {
     const isOwning = initial.id === message.id;
     for (const part of initial.parts) {
       if (part.type === "tool-call") {
-        previousCalls.add(part.id);
+        previousCalls.set(
+          part.id,
+          isRecord(part.metadata)
+            ? part.metadata["reasoningProvenance"]
+            : undefined,
+        );
         continue;
       }
       if (part.type !== "thinking") {
@@ -62,8 +68,16 @@ export const stampReasoningProvenance = <
   let thinkingIndex = 0;
   const parts = message.parts.map((part): ChatPart => {
     if (part.type === "tool-call") {
+      if (previousCalls.has(part.id)) {
+        const provenance = previousCalls.get(part.id);
+        return provenance === undefined || !isRecord(part.metadata)
+          ? part
+          : {
+              ...part,
+              metadata: { ...part.metadata, reasoningProvenance: provenance },
+            };
+      }
       if (
-        previousCalls.has(part.id) ||
         !known ||
         model.provider !== "google" ||
         !isRecord(part.metadata) ||
@@ -157,7 +171,12 @@ export const createAnswerReasoningStamp = (
       message: TMessage,
       model: ProducingModel,
     ): TMessage =>
-      stampReasoningProvenance({ message, model, initialMessages: known }),
+      stampReasoningProvenance({
+        message,
+        // A model that took over and wrote nothing adds nothing of its own.
+        model: relieved ?? model,
+        initialMessages: known,
+      }),
   };
 };
 
