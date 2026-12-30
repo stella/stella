@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { authClientReportsCode } from "@/lib/account/auth-code-report";
 import { isDocumentEnding, isPageHeld } from "@/lib/account/page-document";
 import { updateUserResource } from "@/lib/account/update-user";
 import type { fetchSession } from "@/lib/auth-queries";
@@ -26,7 +27,7 @@ export const saveSignInTimeZone = async (
     timezoneId === current.user.timezoneId ||
     !known.includes(timezoneId)
   ) {
-    return;
+    return Result.ok();
   }
 
   const updated = await updateUserResource({
@@ -34,7 +35,8 @@ export const saveSignInTimeZone = async (
     input: { timezoneId },
     owner: { userId: session.user.id, organizationId },
   });
-  if (Result.isError(updated)) {
-    throw updated.error;
-  }
+  return updated.mapError((error) => ({
+    cause: error,
+    reported: authClientReportsCode(error),
+  }));
 };

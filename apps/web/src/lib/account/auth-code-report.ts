@@ -41,9 +41,16 @@ const isPasswordSignInRefusal = (
   error.code === INVALID_SIGN_IN_CODE &&
   new URL(requestUrl).pathname === PASSWORD_SIGN_IN_PATH;
 
-// The sign-in page answers this code by opening its password form.
-const isSignInCodeUnavailable = (error: AuthErrorValue): boolean =>
-  error.code === AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE;
+// Codes with a dedicated outcome are left to their caller.
+export const authClientReportsCode = (
+  error: Pick<AuthErrorValue, "code" | "status">,
+): boolean =>
+  error.code !== undefined &&
+  !isAuthClientErrorCode(error.code) &&
+  !isTypedCodeRefusal(error) &&
+  !isSessionRefusal(error) &&
+  !isPageRefusal(error) &&
+  error.code !== AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE;
 
 // A refused code, a session that has ended or shows another member, and a code
 // with a message of its own each have an outcome in the web client. Any other
@@ -55,14 +62,9 @@ export const reportUnhandledAuthClientError = (
   requestUrl: URL | string,
 ): void => {
   if (
-    error.code === undefined ||
-    isAuthClientErrorCode(error.code) ||
-    isTypedCodeRefusal(error) ||
-    isSessionRefusal(error) ||
-    isPageRefusal(error) ||
+    !authClientReportsCode(error) ||
     isSocialLinkHintRequest(requestUrl) ||
-    isPasswordSignInRefusal(error, requestUrl) ||
-    isSignInCodeUnavailable(error)
+    isPasswordSignInRefusal(error, requestUrl)
   ) {
     return;
   }

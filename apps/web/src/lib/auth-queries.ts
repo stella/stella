@@ -20,7 +20,7 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import type { toAuthClientError } from "@/lib/errors/auth";
-import { readQueryResult } from "@/lib/errors/query-result";
+import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
 import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
@@ -273,8 +273,19 @@ export const refreshAuthQueries = async (
     ) {
       detached(
         import("@/lib/account/sign-in-time-zone").then(
-          async ({ saveSignInTimeZone }) =>
-            await saveSignInTimeZone(queryClient, session),
+          async ({ saveSignInTimeZone }) => {
+            const saved = await saveSignInTimeZone(queryClient, session);
+            if (saved.isErr() && !saved.error.reported) {
+              captureQueryError(saved.error.cause, {
+                fingerprintKey: "session.sign-in-time-zone:failure",
+                scope: {
+                  type: "handler",
+                  handlerId: "session.sign-in-time-zone:failure",
+                },
+              });
+            }
+            return;
+          },
         ),
         "session.sign-in-time-zone",
       );

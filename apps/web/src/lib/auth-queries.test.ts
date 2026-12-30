@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import {
@@ -16,6 +17,7 @@ import {
   roleOptions,
 } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
+import { resetUserErrorReportDedupeForTests } from "@/lib/errors/user-toast";
 import {
   ensureRouteQueryData,
   ROUTE_QUERY_STALE_TIME_MS,
@@ -101,7 +103,7 @@ describe("auth query refresh", () => {
             role: roleFetchCount === 1 ? "owner" : "member",
           });
         }
-        throw new Error(`Unexpected auth request: ${url.pathname}`);
+        return panic(`Unexpected auth request: ${url.pathname}`);
       },
       { preconnect: () => undefined },
     );
@@ -194,6 +196,20 @@ describe("the first firm after sign-in", () => {
       previous: null,
       zone: "Europe/Prague",
       stored: "UTC",
+      saves: 1,
+      mode: "unhandled",
+    },
+    {
+      previous: null,
+      zone: "Europe/Prague",
+      stored: "UTC",
+      saves: 1,
+      mode: "offline",
+    },
+    {
+      previous: null,
+      zone: "Europe/Prague",
+      stored: "UTC",
       saves: 2,
       mode: "parallel",
     },
@@ -247,15 +263,24 @@ describe("the first firm after sign-in", () => {
         }
         if (path.endsWith("/update-user")) {
           writes.push(await req.json());
-          if (mode === "refused") {
+          if (mode === "offline") {
+            return await Promise.reject(new TypeError("Failed to fetch"));
+          }
+          if (mode === "unhandled") {
             return Response.json(
               { code: "BAD_REQUEST", message: "Cannot save preference" },
               { status: 400 },
             );
           }
+          if (mode === "refused") {
+            return Response.json(
+              { code: "INVALID_RESOURCE", message: "Cannot save preference" },
+              { status: 400 },
+            );
+          }
           return Response.json({ status: true });
         }
-        throw new Error(`Unexpected request ${path}`);
+        return panic(`Unexpected request ${path}`);
       },
       { preconnect: originalFetch.preconnect },
     );
@@ -279,15 +304,25 @@ describe("the first firm after sign-in", () => {
           description: "the detected time zone",
         });
       }
-      if (mode === "refused") {
+      if (mode === "refused" || mode === "offline" || mode === "unhandled") {
         await waitFor(() => report.mock.calls.length || undefined, {
           description: "the failed preference was reported",
         });
+        expect(report).toHaveBeenCalledTimes(1);
+        const handlerId =
+          mode === "offline"
+            ? "detached:session.sign-in-time-zone"
+            : "session.sign-in-time-zone:failure";
         expect(report).toHaveBeenCalledWith(
           expect.anything(),
-          expect.objectContaining({
-            fingerprintKey: "detached:session.sign-in-time-zone",
-          }),
+          expect.objectContaining(
+            mode === "unhandled"
+              ? { fingerprintKey: "reportUserVisibleError:failure" }
+              : {
+                  fingerprintKey: handlerId,
+                  scope: { type: "handler", handlerId },
+                },
+          ),
         );
       }
       expect(writes).toEqual(
@@ -300,6 +335,7 @@ describe("the first firm after sign-in", () => {
         ).toBe("first");
       }
     } finally {
+      resetUserErrorReportDedupeForTests();
       report.mockRestore();
       otherTab.clear();
       clock.mockRestore();
