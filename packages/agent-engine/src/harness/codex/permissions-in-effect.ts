@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
@@ -81,14 +82,9 @@ const folderName = (folder: string): string | null => {
     : null;
 };
 
-const realFolderName = (folder: string): string | null => {
-  try {
-    return folderName(realpathSync.native(folder));
-  } catch {
-    // Not there, or not readable: only its name can be compared.
-    return null;
-  }
-};
+/** Null for one not there or not readable: only its name can be compared. */
+const realFolderName = (folder: string): string | null =>
+  Result.try(() => folderName(realpathSync.native(folder))).unwrapOr(null);
 
 /** Whether `folder` is the one asked for or lies in it, links resolved. */
 const isWithin = (asked: string, folder: string): boolean => {
