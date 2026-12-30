@@ -1885,6 +1885,8 @@ export type SourceReconciliation = SourceSliceWalk & {
    * owed items stay signed by `revisionOf`.
    * A row without the field stays held while it holds its document, and is
    * owed otherwise.
+   * A row that states an unread document (`readOutcome`) is owed until its
+   * documents are read.
    */
   storedListingRevisionOf?: ((payload: unknown) => unknown) | undefined;
   /**

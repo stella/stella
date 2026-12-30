@@ -3565,6 +3565,8 @@ const selectHeldListingItems = async (
             sourceDocumentId: caseLawDecisions.sourceDocumentId,
             revision: sql<unknown>`jsonb_extract_path(${caseLawDecisions.metadata}, ${revisionKey})`,
             holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
+            withdrawn: sql<boolean>`${caseLawDecisions.textWithdrawnAt} is not null`,
+            documentUnread: sql<boolean>`jsonb_extract_path(${caseLawDecisions.metadata}, ${READ_OUTCOME_METADATA_KEY}) is not null`,
           })
           .from(caseLawDecisions)
           .where(
@@ -3572,13 +3574,12 @@ const selectHeldListingItems = async (
               eq(caseLawDecisions.sourceId, sourceId),
               inArray(caseLawDecisions.sourceDocumentId, ids),
               isNull(caseLawDecisions.redactedAt),
-              isNull(caseLawDecisions.textWithdrawnAt),
               sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} is null`,
             ),
           )
           .limit(ids.length),
     );
-    for (const { sourceDocumentId, revision, holdsDocument } of stored) {
+    for (const { sourceDocumentId, revision, ...row } of stored) {
       const item =
         sourceDocumentId === null
           ? undefined
@@ -3586,19 +3587,26 @@ const selectHeldListingItems = async (
       if (item === undefined) {
         panic("Held listing revision does not match its document batch");
       }
+      const statesPart = reconciliation.storedListingRevisionOf !== undefined;
+      // A row stored while a listed document was refused or missing states
+      // the whole list, and is owed until that document is read.
+      const unread = statesPart && row.documentUnread && !row.withdrawn;
       // Reading an unchanged source rewrites no row, so a row without the
-      // field would be owed again on every walk. One that holds its document
-      // can wait; one that does not stays owed, or a later document is missed.
+      // field would be owed again on every walk. One that holds its document,
+      // or was withdrawn, can wait; any other stays owed, or a later document
+      // is missed.
       if (
+        statesPart &&
+        !unread &&
         revision === null &&
-        holdsDocument &&
-        reconciliation.storedListingRevisionOf !== undefined
+        (row.holdsDocument || row.withdrawn)
       ) {
         continue;
       }
       if (
+        unread ||
         fingerprintReconciliationPayload(revision) !==
-        fingerprintReconciliationPayload(storedRevisionOf(item.payload))
+          fingerprintReconciliationPayload(storedRevisionOf(item.payload))
       ) {
         held.delete(item.identityKey);
         revised.add(item.identityKey);

@@ -252,7 +252,8 @@ const czUohsDocumentRequestsOf = (payload: unknown): number => {
 /**
  * The documents a listed record states, as its row's metadata keeps them: the
  * assembly makes every value plain text, then the write drops an address its
- * URL contract refuses. A payload that is no storable record equals no row.
+ * URL contract refuses. Null for a payload that is no storable record: a row
+ * stores a list, so it equals none.
  */
 const czUohsStoredDocumentsOf = (payload: unknown) => {
   const parsed = v.safeParse(recordSchema, payload);

@@ -10,7 +10,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
@@ -55,6 +55,7 @@ const FIRST_DAY = new Date("2026-12-16T12:00:00.000Z");
 /** Past the tip's staleness, so every day's walk is due. */
 const WALK_INTERVAL_MS = DAY_IN_MS + 60 * 60_000;
 const MAX_UNITS_PER_DAY = 8;
+const RETRY_PAUSE_MS = 250;
 const fileUrl = (name: string) =>
   `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${name}`;
 
@@ -106,7 +107,9 @@ const office: {
   records: StatedRecord[];
   files: Map<string, () => Response>;
   requested: string[];
-} = { records: [], files: new Map(), requested: [] };
+  /** Every pause of the retries, and what was asked for before it. */
+  pauses: { ms: number; requestedBefore: number }[];
+} = { records: [], files: new Map(), requested: [], pauses: [] };
 
 /** One day of the source: a crawl turn, then its walk and due retries. */
 const runDay = async (day: number) => {
@@ -141,6 +144,7 @@ const runDay = async (day: number) => {
   );
   const crawled = [...office.requested];
   office.requested = [];
+  office.pauses = [];
   const units: Awaited<ReturnType<typeof runReconciliationWorkUnit>>[] = [];
   for (let turn = 0; turn < MAX_UNITS_PER_DAY; turn += 1) {
     // db-await-in-loop: each unit plans from what the last one stored
@@ -152,8 +156,9 @@ const runDay = async (day: number) => {
       reparseStoredRaw: czUohsAdapter.reparseStoredRaw,
       scopedDb,
       now: () => at,
-      fetchDelayMs: 0,
-      sleep: async () => {
+      fetchDelayMs: RETRY_PAUSE_MS,
+      sleep: async (ms) => {
+        office.pauses.push({ ms, requestedBefore: office.requested.length });
         await Promise.resolve();
       },
       sliceRetries: new Map(),
@@ -164,10 +169,11 @@ const runDay = async (day: number) => {
     }
   }
   // A day whose walk was not due proves nothing about what the walk asks for.
-  expect(units[0]).toMatchObject({
-    type: "worked",
-    summary: { unit: "slice", slice: "all" },
-  });
+  expect(units).toContainEqual(
+    expect.objectContaining({
+      summary: expect.objectContaining({ unit: "slice", slice: "all" }),
+    }),
+  );
   expect(units.at(-1)?.type).toBe("idle");
   return { crawled, reconciled: [...office.requested] };
 };
@@ -281,7 +287,12 @@ test.each([
       .update(caseLawDecisions)
       .set({ metadata: sql`${caseLawDecisions.metadata} - 'documents'` })
       .where(eq(caseLawDecisions.sourceDocumentId, before.iri));
-    await runDay(1);
+    expect((await runDay(1)).reconciled).toEqual(
+      (dokument ?? []).map(({ url }) => url),
+    );
+    const unlisted = await storedRow(before.iri);
+    expect(unlisted.fulltext).toBeNull();
+    expect(unlisted.metadata).not.toHaveProperty("documents");
 
     serveText("late.rtf", "The late document");
     office.records = [
@@ -379,6 +390,10 @@ test("a readable document added beside the one a record's text came from is stor
   expect((await storedRow(before.iri)).metadata).toMatchObject({
     documents: files,
   });
+  const kept = [...fakeS3.objects.values()].map(({ bytes }) =>
+    new TextDecoder().decode(bytes),
+  );
+  expect(kept.some((text) => text.includes("The annex"))).toBe(true);
   expect((await runDay(2)).reconciled).toEqual([]);
 });
 
@@ -493,41 +508,178 @@ test.each([403, 404])(
   },
 );
 
-test("a refused document does not let the text of another one mark the record read", async () => {
-  serveText("first.rtf", "The first wording");
-  const before = recordWith([listedFile("first.rtf")]);
-  office.records = [before];
-  await runDay(0);
+test.each([403, 404])(
+  "a changed document that answers %d does not let the text of another one mark the record read",
+  async (status) => {
+    serveText("first.rtf", "The first wording");
+    const before = recordWith([listedFile("first.rtf")]);
+    office.records = [before];
+    await runDay(0);
 
+    serveText("annex.rtf", "The annex");
+    office.files.set(
+      fileUrl("second.rtf"),
+      () => new Response("no document", { status }),
+    );
+    const files = [listedFile("second.rtf"), listedFile("annex.rtf")];
+    office.records = [recordWith(files)];
+    await runDay(1);
+    const unread = await storedRow(before.iri);
+    expect(unread.fulltext).toContain("The first wording");
+    expect(unread.metadata).toMatchObject({
+      documents: [listedFile("first.rtf")],
+    });
+    expect(await owedItems()).toMatchObject([{ status: "parked" }]);
+
+    serveText("second.rtf", "The second wording");
+    await runDay(13);
+    const stored = await storedRow(before.iri);
+    expect(stored.fulltext).toContain("The second wording");
+    expect(stored.metadata).toMatchObject({ documents: files });
+  },
+);
+
+/** A record first stored by the crawl, or behind its frontier by the walk. */
+const storeNewRecord = async (
+  by: "crawl" | "walk",
+  dokument: ReturnType<typeof listedFile>[],
+) => {
+  const record = recordWith(dokument, 90_001);
+  if (by === "walk") {
+    office.records = [recordWith(null, 90_009)];
+    await runDay(-1);
+  }
+  office.records = [record, ...office.records];
+  const day = await runDay(0);
+  expect(day[by === "crawl" ? "crawled" : "reconciled"]).toEqual(
+    dokument.map(({ url }) => url),
+  );
+  return record;
+};
+
+test.each([
+  ["crawl", 403],
+  ["crawl", 404],
+  ["walk", 403],
+  ["walk", 404],
+] as const)(
+  "a new record the %s stores with one document answering %d is read again until it has both",
+  async (by, status) => {
+    serveText("annex.rtf", "The annex");
+    office.files.set(
+      fileUrl("first.rtf"),
+      () => new Response("no document", { status }),
+    );
+    const files = [listedFile("first.rtf"), listedFile("annex.rtf")];
+    const { iri } = await storeNewRecord(by, files);
+    const partial = await storedRow(iri);
+    expect(partial.fulltext).toContain("The annex");
+    expect(partial.metadata).toMatchObject({ documents: files });
+
+    // Past the first retry delays, still refused: the text stays.
+    expect((await runDay(1)).reconciled).toContain(fileUrl("first.rtf"));
+    expect((await runDay(2)).reconciled).toContain(fileUrl("first.rtf"));
+    expect(await owedItems()).toMatchObject([
+      { status: "parked", lastError: "listing-revision-unread" },
+    ]);
+    expect((await storedRow(iri)).fulltext).toContain("The annex");
+
+    serveText("first.rtf", "The first wording");
+    await runDay(10);
+    const whole = await storedRow(iri);
+    expect(whole.fulltext).toContain("The first wording");
+    expect(whole.metadata).not.toHaveProperty("readOutcome");
+    expect(await owedItems()).toEqual([]);
+    expect((await runDay(11)).reconciled).toEqual([]);
+  },
+);
+
+test("a new record with a document that is gone for good is asked for weekly", async () => {
   serveText("annex.rtf", "The annex");
   office.files.set(
-    fileUrl("second.rtf"),
+    fileUrl("first.rtf"),
     () => new Response("no document", { status: 404 }),
   );
-  const files = [listedFile("second.rtf"), listedFile("annex.rtf")];
-  office.records = [recordWith(files)];
-  await runDay(1);
-  const unread = await storedRow(before.iri);
-  expect(unread.fulltext).toContain("The first wording");
-  expect(unread.metadata).toMatchObject({
-    documents: [listedFile("first.rtf")],
-  });
-  expect(await owedItems()).toMatchObject([{ status: "parked" }]);
-
-  serveText("second.rtf", "The second wording");
-  await runDay(13);
-  const stored = await storedRow(before.iri);
-  expect(stored.fulltext).toContain("The second wording");
-  expect(stored.metadata).toMatchObject({ documents: files });
+  await storeNewRecord("crawl", [
+    listedFile("first.rtf"),
+    listedFile("annex.rtf"),
+  ]);
+  const askedOn: number[] = [];
+  // Each day a retry falls due, and the day before it.
+  for (const day of [1, 2, 3, 5, 6, 12, 13, 19, 20]) {
+    // db-await-in-loop: each day continues from what the last one stored
+    if ((await runDay(day)).reconciled.length > 0) {
+      askedOn.push(day);
+    }
+  }
+  expect(askedOn).toEqual([1, 2, 3, 6, 13, 20]);
+  expect(await owedItems()).toMatchObject([
+    { status: "parked", lastError: "listing-revision-unread" },
+  ]);
 });
 
-test("a redacted, an absorbed and a withdrawn row are left alone when their listing changes", async () => {
+test("a withdrawn row is read when its documents change, and not otherwise", async () => {
+  serveText("first.rtf", "The first wording");
+  serveText("second.rtf", "The second wording");
+  const files = [listedFile("first.rtf")];
+  const same = recordWith(files, 90_001);
+  const changed = recordWith(files, 90_002);
+  const unlisted = recordWith(files, 90_003);
+  const unlistedEmptied = recordWith(null, 90_004);
+  office.records = [same, changed, unlisted, unlistedEmptied];
+  await runDay(0);
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: FIRST_DAY })
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+  await db
+    .update(caseLawDecisions)
+    .set({
+      metadata: sql`(${caseLawDecisions.metadata} - 'documents') || '{"readOutcome":{"type":"absent"}}'::jsonb`,
+    })
+    .where(
+      inArray(caseLawDecisions.sourceDocumentId, [
+        unlisted.iri,
+        unlistedEmptied.iri,
+      ]),
+    );
+  expect((await runDay(1)).reconciled).toEqual([]);
+  expect(await owedItems()).toEqual([]);
+
+  office.records = [
+    same,
+    recordWith([listedFile("second.rtf")], 90_002),
+    unlisted,
+    unlistedEmptied,
+  ];
+  expect((await runDay(2)).reconciled).toEqual([fileUrl("second.rtf")]);
+  expect((await storedRow(changed.iri)).textWithdrawnAt).toEqual(FIRST_DAY);
+  expect((await runDay(3)).reconciled).toEqual([]);
+});
+
+test("the walk pauses before it builds each owed record", async () => {
+  serveText("first.rtf", "The first wording");
+  serveText("second.rtf", "The second wording");
+  const listing = (name: string) => [
+    recordWith([listedFile(name)], 90_001),
+    recordWith([listedFile(name)], 90_002),
+  ];
+  office.records = listing("first.rtf");
+  await runDay(0);
+  office.records = listing("second.rtf");
+  expect((await runDay(1)).reconciled).toHaveLength(2);
+  expect(office.pauses.filter(({ ms }) => ms === RETRY_PAUSE_MS)).toEqual([
+    { ms: RETRY_PAUSE_MS, requestedBefore: 0 },
+    { ms: RETRY_PAUSE_MS, requestedBefore: 1 },
+  ]);
+});
+
+test("a redacted row and an absorbed row are left alone when their listing changes", async () => {
   serveText("first.rtf", "The first wording");
   const redacted = recordWith([listedFile("first.rtf")], 90_001);
   const absorbed = recordWith([listedFile("first.rtf")], 90_002);
   const judgment = recordWith([listedFile("first.rtf")], 90_003);
-  const withdrawn = recordWith([listedFile("first.rtf")], 90_004);
-  office.records = [redacted, absorbed, judgment, withdrawn];
+  office.records = [redacted, absorbed, judgment];
   await runDay(0);
   const judgmentId = (await storedRow(judgment.iri)).id;
   await db
@@ -554,15 +706,9 @@ test("a redacted, an absorbed and a withdrawn row are left alone when their list
       ),
     })
     .where(eq(caseLawDecisions.sourceDocumentId, absorbed.iri));
-  await db
-    .update(caseLawDecisions)
-    .set({ textWithdrawnAt: FIRST_DAY })
-    .where(eq(caseLawDecisions.sourceDocumentId, withdrawn.iri));
   const settled = async () =>
     await Promise.all(
-      [redacted, absorbed, withdrawn].map(
-        async ({ iri }) => await storedRow(iri),
-      ),
+      [redacted, absorbed].map(async ({ iri }) => await storedRow(iri)),
     );
   const before = await settled();
 
@@ -570,7 +716,6 @@ test("a redacted, an absorbed and a withdrawn row are left alone when their list
     recordWith([listedFile("second.rtf")], 90_001),
     recordWith([listedFile("second.rtf")], 90_002),
     judgment,
-    recordWith([listedFile("second.rtf")], 90_004),
   ];
   expect((await runDay(1)).reconciled).toEqual([]);
   expect(await settled()).toEqual(before);

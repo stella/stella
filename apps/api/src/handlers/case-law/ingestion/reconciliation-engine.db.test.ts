@@ -5230,6 +5230,38 @@ const hudocReviewWalk = (
   };
 };
 
+test("a withdrawn row whose stored listing revision changed is asked for again", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const changed = hudocListing("001-181901");
+  const same = hudocListing("001-181902");
+  const reconciliation = hudocReviewWalk([changed, same]);
+  const revisionKey =
+    reconciliation.storedListingRevisionKey ?? panic("A revision key");
+  for (const [payload, revision] of [
+    [changed, { docname: "AN EARLIER TITLE" }],
+    [same, reconciliation.revisionOf(same)],
+  ] as const) {
+    // db-await-in-loop: two fixture rows
+    await seedDecision({
+      sourceId,
+      caseNumber: payload.columns.itemid,
+      sourceDocumentId: payload.columns.itemid,
+      isListingOnly: false,
+      stated: { [revisionKey]: revision },
+    });
+  }
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: NOW })
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", keyable: 2, heldBefore: 1, scheduled: 1 },
+  });
+});
+
 test.each(["fails", "changes"])(
   "parked HUDOC items back off across retry batches when their slice verification %s",
   async (verification) => {
