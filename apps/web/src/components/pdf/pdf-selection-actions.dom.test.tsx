@@ -55,6 +55,7 @@ const loader = await import("@/lib/pdf/pdf-loader");
 const { loadPDF } = loader;
 const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
 const { PDFViewerError } = await import("@/lib/pdf/pdf-errors");
+const retries = await import("@/components/viewer/viewer-recovery.logic");
 const { pdfFileRecovery } =
   await import("@/components/viewer/document-unavailable");
 const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
@@ -646,7 +647,16 @@ test("switching from a partial PDF to another file clears the notice in an anony
 });
 
 const checkPartialChat = async (code: PDFViewerCode) => {
+  // Run every automatic attempt without waiting for the production backoff.
+  const delays = retries.VIEWER_RETRY_DELAYS_MS.map(() => 0);
+  spyOn(retries, "viewerRetryDelayMs").mockImplementation((attempt) =>
+    delays.at(attempt),
+  );
   const { view, client } = await withNotice(code, "older");
+  await view.findByRole("button", { name: messages.common.download });
+  if (code === "LOAD_FAILED") {
+    expect(loader.loadPDF).toHaveBeenCalledTimes(1 + delays.length);
+  }
   const line = messages.fileDetail.displayTextPartial;
   expect(chatRoot(view.container)).toBeNull();
   await act(async () => {
