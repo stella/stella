@@ -363,6 +363,20 @@ describe("the collection citation identifies the deciding court", () => {
     }
   });
 
+  test("a citation of another kind of decision is not this decision's", () => {
+    const lower = heading.replace("Cdo", "Co");
+    const order = citation("Městského soudu v Praze")
+      .replace("Cdo", "Co")
+      .replace("Rozsudek", "Usnesení");
+    expect(observed(post([order], lower).court)).toBe(prague);
+    const generic = citation(high)
+      .replace("Cdo", "Co")
+      .replace("Rozsudek", "Rozhodnutí");
+    const supremeHeading = lower.replace(high, () => supreme);
+    expect(observed(post([generic], supremeHeading).court)).toBe(prague);
+    expectWaiting(post([order], supremeHeading));
+  });
+
   test("a citation answers where the page states no court", () => {
     const title = heading
       .replace(`${high} `, "")

@@ -491,13 +491,22 @@ const uniqueCourt = (name: string) => {
   return others.length === 0 ? court : undefined;
 };
 
+const GENERIC_DECISION_TYPE = "rozhodnutí";
+
 // Only a citation of this decision can refine its court. A joined entry
 // may be cited by a subset, but no member may belong to another decision.
 // A court the directory does not know contradicts nothing and is passed over.
 const ownCitation = (
   text: string,
-  date: string,
-  keys: ParsedDecisionDocket[],
+  {
+    date,
+    decisionType,
+    keys,
+  }: {
+    date: string;
+    decisionType: string | undefined;
+    keys: ParsedDecisionDocket[];
+  },
 ) => {
   if (!text.startsWith("(") || !(text.endsWith(")") || text.endsWith(")."))) {
     return undefined;
@@ -513,6 +522,16 @@ const ownCitation = (
     !line.docket ||
     parseCeDate(line.date) !== date
   ) {
+    return undefined;
+  }
+  // One docket can carry a judgment and an order of the same day. A generic
+  // word names either.
+  const kinds = new Set(
+    [type.toLocaleLowerCase("cs"), decisionType].filter(
+      (kind) => kind !== undefined && kind !== GENERIC_DECISION_TYPE,
+    ),
+  );
+  if (kinds.size > 1) {
     return undefined;
   }
   const members = docketKeys(line.docket);
@@ -545,6 +564,7 @@ type CollectionCourtOptions = {
   printed: (string | undefined)[];
   dockets: Dockets;
   date: string | undefined;
+  decisionType: string | undefined;
   html: string | undefined;
 };
 
@@ -554,6 +574,7 @@ const collectionCourt = ({
   printed,
   dockets,
   date,
+  decisionType,
   html,
 }: CollectionCourtOptions) => {
   const keys = docketKeys(
@@ -592,7 +613,7 @@ const collectionCourt = ({
     const $ = load(html);
     for (const paragraph of $("p").toArray()) {
       const text = visibleHtmlText($(paragraph)).replace(/\s+/gu, " ").trim();
-      const candidate = ownCitation(text, date, keys);
+      const candidate = ownCitation(text, { date, decisionType, keys });
       if (candidate === undefined) {
         continue;
       }
@@ -768,6 +789,7 @@ export const buildCzNsSbirkaDecision = ({
     printed: [heading, statedCourt],
     dockets,
     date: decisionDate,
+    decisionType,
     html: page.textHtml,
   });
   const kind = rowText(page, "Druh") ?? null;
