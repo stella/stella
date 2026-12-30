@@ -16,8 +16,11 @@ import path from "node:path";
 import {
   cacheArtifactPaths,
   writeDeclarationAnswers,
+  writeDesignSystemSnapshot,
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
+
+import { repoRelativePath } from "@stll/portable-path";
 
 import { nestedScope } from "../lint/scopes.ts";
 import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
@@ -312,15 +315,43 @@ const lintFixture = async ({
 
 // timeout: Two file lints can compile their own design systems concurrently.
 test("positional file lints agree with the full cache on valid and duplicate classes", async () => {
-  // The web rules cover the workspace. Keep fixtures outside source censuses.
-  const root = await mkdtemp(path.join(repositoryRoot, "apps/web/lint-"));
-  const empty = await mkdtemp(path.join(tmpdir(), "empty-tailwind-"));
+  // The scripts locate the repository by module path. Give them a private root
+  // so concurrent directory lints cannot discover the deliberately invalid file.
+  const root = await mkdtemp(path.join(tmpdir(), "lint-files-"));
+  const empty = path.join(root, "empty");
   try {
+    await mkdir(empty);
+    const src = path.join(root, "apps/playground/src");
+    await mkdir(src, { recursive: true });
+    for (const file of [
+      "scripts/lint.ts",
+      "scripts/lint-command.ts",
+      "scripts/generate-tailwind-classes.ts",
+      "lint/scopes.ts",
+      "lint/tailwind/oxlint.config.ts",
+    ]) {
+      await cp(path.join(repositoryRoot, file), path.join(root, file));
+    }
+    for (const entry of ["node_modules", "packages", "oxlint.config.ts"]) {
+      await symlink(path.join(repositoryRoot, entry), path.join(root, entry));
+    }
+    const css = path.join(src, "styles.css");
+    const complete = path.join(root, "complete");
+    await mkdir(complete);
+    await writeFile(css, '@import "tailwindcss";\n');
+    await writeDesignSystemSnapshot(css, complete);
+    await writeDeclarationAnswers(css, ["flex"], complete);
     const lint = async (input: string, cache: string) => {
       const child = Bun.spawn(
-        ["bun", "scripts/lint.ts", "--config=tailwind", "--format=json", input],
+        [
+          "bun",
+          "scripts/lint.ts",
+          "--config=tailwind",
+          "--format=json",
+          repoRelativePath(root, input),
+        ],
         {
-          cwd: repositoryRoot,
+          cwd: root,
           env: { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: cache },
           stdout: "pipe",
           stderr: "pipe",
@@ -334,8 +365,8 @@ test("positional file lints agree with the full cache on valid and duplicate cla
       expect(stdout, stderr).not.toBe("");
       return { ...v.parse(report, JSON.parse(stdout)), exitCode };
     };
-    const good = path.join(root, "good.jsx");
-    const bad = path.join(root, "bad.jsx");
+    const good = path.join(src, "good.tsx");
+    const bad = path.join(src, "bad.tsx");
     await writeFile(
       good,
       'export const Good = () => <div className="flex" />;\n',
@@ -344,10 +375,7 @@ test("positional file lints agree with the full cache on valid and duplicate cla
       bad,
       'export const Bad = () => <div className="flex flex" />;\n',
     );
-    const full = await Promise.all([
-      lint(good, generatedCache),
-      lint(bad, generatedCache),
-    ]);
+    const full = await Promise.all([lint(good, complete), lint(bad, complete)]);
     expect(full[0]).toEqual({ diagnostics: [], exitCode: 0 });
     expect(full[1].exitCode).toBe(1);
     expect(full[1].diagnostics.map((d) => d.code)).toEqual([
@@ -359,7 +387,6 @@ test("positional file lints agree with the full cache on valid and duplicate cla
     expect(await readdir(empty)).toEqual([]);
   } finally {
     await rm(root, { recursive: true, force: true });
-    await rm(empty, { recursive: true, force: true });
   }
 }, 30_000);
 
