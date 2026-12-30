@@ -25,3 +25,4 @@ export {
   type ArchiveOptions,
   type DocxArchive,
 } from "./archive.ts";
+export { canEditDocxShapes } from "./grouped-shapes.ts";

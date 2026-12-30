@@ -43,27 +43,30 @@ export const useShownDocument = ({
   const editorKey = attempt === 0 ? sourceKey : `${sourceKey}-retry-${attempt}`;
   const [load, setDocumentLoad] = useKeyedState<{
     state: DocxDocumentLoad;
+    shapesAllowed?: boolean;
     error?: Error | undefined;
   }>(editorBuffer === undefined ? editorKey : [editorKey, editorBuffer], {
     state: "loading",
   });
   // The committed setter changes with the load. A callback held by a
   // previous editor cannot finish the replacement, even on A → B → A.
-  const loaded = useLatestCallback((owner: typeof setDocumentLoad) => {
-    if (!isMounted() || owner !== setDocumentLoad) {
-      return false;
-    }
-    owner((current) =>
-      current.state === "shown" ? current : { state: "shown" },
-    );
-    if (retryingParse) {
-      setRetryingParse(false);
-    }
-    if (retryingRead) {
-      onReadSuccess?.();
-    }
-    return true;
-  });
+  const loaded = useLatestCallback(
+    (owner: typeof setDocumentLoad, shapesAllowed: boolean) => {
+      if (!isMounted() || owner !== setDocumentLoad) {
+        return false;
+      }
+      owner((current) =>
+        current.state === "shown" ? current : { state: "shown", shapesAllowed },
+      );
+      if (retryingParse) {
+        setRetryingParse(false);
+      }
+      if (retryingRead) {
+        onReadSuccess?.();
+      }
+      return true;
+    },
+  );
   return {
     reviewUnavailable:
       load.state === "unreadable" ||
@@ -73,9 +76,13 @@ export const useShownDocument = ({
       retryLoad((n) => n + 1);
     },
     documentLoad: load.state,
+    editLoad:
+      load.shapesAllowed === false ? ("unreadable" as const) : load.state,
+    readOnlyBuffer: load.shapesAllowed === true ? undefined : editorBuffer,
     loadError: load.error,
     editorKey,
-    noteDocumentLoaded: () => loaded(setDocumentLoad),
+    shapesAllowed: load.shapesAllowed,
+    noteDocumentLoaded: (allowed = true) => loaded(setDocumentLoad, allowed),
     noteEditorError: (error: Error) => {
       setDocumentLoad((current) =>
         current.state === "loading" ? { state: "unreadable", error } : current,

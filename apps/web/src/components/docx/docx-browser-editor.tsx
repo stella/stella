@@ -58,6 +58,10 @@ import { folioUIComponents } from "@/lib/folio-ui-components";
 import { downloadFile } from "@/lib/utils";
 import "@/components/pdf/peek/peek-docx.css";
 
+import { canEditDocxShapes } from "@stll/docx-utils";
+
+import { detached } from "@/lib/detached";
+
 import { CommentedDocxEditor } from "./commented-docx-editor";
 import type { DocumentCommentHolder } from "./document-comment-mentions";
 import {
@@ -416,17 +420,17 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   const {
-    documentLoad,
     reviewUnavailable,
     editorKey,
     noteDocumentLoaded,
     noteEditorError,
+    shapesAllowed,
   } = shown;
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
-    documentLoad,
+    documentLoad: shown.editLoad,
     editorRef,
     editSession,
     fieldId,
@@ -436,7 +440,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     pendingEditRequestRef,
     previewFile,
   });
-  const { isUnlocked, requestEditMode } = opening;
+  const { requestEditMode } = opening;
+  const isUnlocked = opening.isUnlocked && shapesAllowed === true;
   const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
@@ -469,9 +474,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
+  const noWriter = useRef(null);
+  const writerRef = shapesAllowed ? editorRef : noWriter;
   const autosave = useDocxCheckpointAutosave({
     draft: activeDraft(state),
-    editorRef,
+    editorRef: writerRef,
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
@@ -496,10 +503,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   const { handleFinalize, ...leaving } = useDocxSessionEnding({
+    readOnlyBuffer: shown.readOnlyBuffer,
     autosave,
     collaboration: collaborationRuntime,
     editSession,
-    editorRef,
+    editorRef: writerRef,
     finalizedBufferRef,
     hasSessionChangesRef,
     host: props,
@@ -599,7 +607,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             closing={autosave.isClosing}
             onEditAttempt={opening.handleLockedEditAttempt}
             citationCheckCard={view.citationCheckCard}
-            canSafelyEdit={compatibility?.canSafelyEdit}
+            canSafelyEdit={shapesAllowed && compatibility?.canSafelyEdit}
             canUnlock={canUnlock}
             editorRef={editorRef}
             entityId={entityId}
@@ -626,12 +634,21 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
                 initialZoom={
                   zoomMode === "fit-width" ? "fit-width" : targetZoom
                 }
+                readOnly={shapesAllowed === false}
                 mode={canEdit ? editorMode : "viewing"}
                 onModeChange={handleEditorModeChange}
                 onCompatibilityChange={(next) => {
-                  if (noteDocumentLoaded()) {
-                    handleCompatibilityChange(next);
-                  }
+                  detached(
+                    canEditDocxShapes(editorBuffer).then((allowed) => {
+                      if (noteDocumentLoaded(allowed)) {
+                        handleCompatibilityChange(
+                          allowed ? next : { ...next, canSafelyEdit: false },
+                        );
+                      }
+                      return allowed;
+                    }),
+                    "docx.check-shapes",
+                  );
                 }}
                 onError={noteEditorError}
                 {...view.editorProps}

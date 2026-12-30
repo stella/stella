@@ -24,6 +24,7 @@ import { isClauseSlotName, isFieldPath } from "@stll/template-conditions";
 import { BracesIcon, RepeatIcon, SplitIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useDocxShapeSafety } from "@/components/docx/use-docx-shape-safety";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 
@@ -415,6 +416,7 @@ const TemplateStudioSurface = ({
   }, [patchUi, hasSelection]);
 
   const [docBuffer, setDocBuffer] = useState<ArrayBuffer | null>(null);
+  const shapesAllowed = useDocxShapeSafety(docBuffer);
   // The editor keeps the document it opened, so a saved one is not read back.
   const {
     data: loadedBuffer,
@@ -1090,6 +1092,9 @@ const TemplateStudioSurface = ({
   const saveDocument = useSaveTemplateDocument(templateId);
 
   const handleSave = async (): Promise<boolean> => {
+    if (!shapesAllowed) {
+      return false;
+    }
     const editor = editorRef.current;
     if (!editor) {
       return false;
@@ -1757,8 +1762,22 @@ const TemplateStudioSurface = ({
       />
     );
   }
-  if (isLoading || !docBuffer) {
+  if (isLoading || !docBuffer || shapesAllowed === undefined) {
     return <TemplateDocumentPending />;
+  }
+
+  if (!shapesAllowed) {
+    return (
+      <Suspense fallback={<TemplateDocumentPending />}>
+        <DocxEditor
+          accessibleName={name}
+          documentBuffer={docBuffer}
+          mode="viewing"
+          readOnly
+          showToolbar={false}
+        />
+      </Suspense>
+    );
   }
 
   return (

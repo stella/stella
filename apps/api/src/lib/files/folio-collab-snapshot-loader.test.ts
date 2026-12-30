@@ -14,6 +14,7 @@ import {
   FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME,
   loadPersistedFolioSnapshot,
 } from "@/api/lib/files/folio-collab-snapshot-loader";
+import { GROUPED_PICTURE, minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 const savedVersionId = toSafeId<"entityVersion">("ev_saved");
@@ -319,4 +320,17 @@ test("a saved hash bound to another version cannot mark the current snapshot cle
       historicalBaseline: "initial-seed",
     }),
   ).toBe("unsaved");
+});
+
+test("room materialization refuses grouped shapes", async () => {
+  const bytes = await minimalDocx(GROUPED_PICTURE);
+  const source = testScannedFile({
+    bytes: bytes.slice().buffer,
+    mimeType: DOCX_MIME_TYPE,
+  });
+  const result = await materializeRoomOverScannedDocx({
+    source,
+    yjsUpdate: await seededRoomSnapshot(bytes),
+  });
+  expect(result.isErr()).toBe(true);
 });

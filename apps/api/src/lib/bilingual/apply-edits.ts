@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { DocxAuthoringError } from "@stll/docx-authoring/document";
+import { canEditDocxShapes } from "@stll/docx-utils";
 import type { ApplyFolioAIEditsToBufferResult } from "@stll/folio-core/server";
 
 import {
@@ -24,8 +25,16 @@ export const applyBilingualEdits = async (
   file: ScannedFile,
   rows: readonly StoredRow[],
   translation: Translation,
-): Promise<Result<ApplyFolioAIEditsToBufferResult, DocxAuthoringError>> =>
-  await Result.tryPromise({
+): Promise<Result<ApplyFolioAIEditsToBufferResult, DocxAuthoringError>> => {
+  if (!(await canEditDocxShapes(file.bytes))) {
+    return Result.err(
+      new DocxAuthoringError({
+        message: "This Word document can only be opened for reading.",
+        cause: undefined,
+      }),
+    );
+  }
+  return await Result.tryPromise({
     try: async () => {
       const reviewer = await openScannedDocxReviewer(file, {
         author: STELLA_EDIT_AUTHOR,
@@ -51,3 +60,4 @@ export const applyBilingualEdits = async (
         cause,
       }),
   });
+};

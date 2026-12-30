@@ -1,12 +1,12 @@
+import { Result } from "better-result";
 // The DOCX engine behind this directory: the folio package's block analysis,
 // template inspection and plan application, in the shape `TemplatePlanEngine`
 // asks for. Everything else here stays free of the package: it reads and
 // writes the contract in `folio-contract.ts`, and this file is where the two
 // are held against each other by the compiler.
 
-import { Result } from "better-result";
-
 import { ZipArchive } from "@stll/docx-core/zip";
+import { canEditDocxShapes } from "@stll/docx-utils";
 import {
   analyzeDocxBlocks,
   applyTemplatePlan,
@@ -170,6 +170,17 @@ export const folioTemplatePlanEngine: TemplatePlanEngine = {
     });
   },
   apply: async ({ source, template, plan, fillerStrings }) => {
+    if (
+      !(await canEditDocxShapes(source)) ||
+      !(await canEditDocxShapes(template))
+    ) {
+      return Result.err(
+        new TemplateEngineError({
+          reason: "unsupported-content",
+          message: "This Word document can only be opened for reading.",
+        }),
+      );
+    }
     const applied = await applyTemplatePlan({
       source,
       template,

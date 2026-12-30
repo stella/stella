@@ -1,5 +1,7 @@
 import { Panic, Result } from "better-result";
 
+import { DocxAuthoringError } from "@stll/docx-authoring/document";
+import { canEditDocxShapes } from "@stll/docx-utils";
 /**
  * The folio-core entry points that parse DOCX bytes, behind `ScannedFile`.
  *
@@ -153,6 +155,14 @@ export const resolveScannedTrackedChanges = async (
   resolution: "accept" | "reject",
   onIndividualRejection?: () => void,
 ) => {
+  if (!(await canEditDocxShapes(file.bytes))) {
+    return Result.err(
+      new DocxAuthoringError({
+        message: "This Word document can only be opened for reading.",
+        cause: undefined,
+      }),
+    );
+  }
   const reviewer = await openScannedDocxReviewer(file);
   const result = Result.try({
     try: () =>

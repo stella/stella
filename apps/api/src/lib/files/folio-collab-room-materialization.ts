@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as Y from "yjs";
 
+import { DocxAuthoringError } from "@stll/docx-authoring/document";
+import { canEditDocxShapes } from "@stll/docx-utils";
 import { canonicalSnapshotId } from "@stll/folio-core/canonical/canonicalRoomBase";
 import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import { restoreCanonicalRoomAuthority } from "@stll/folio-core/controller/canonicalRoomAuthority";
@@ -36,8 +38,19 @@ const replayRoomJournalOverScannedDocx = async ({
   source: ScannedFile;
   journal: Parameters<FolioDocxReviewer["applyRoomJournal"]>[0];
 }): Promise<
-  Result<ArrayBuffer, FolioRoomJournalError | CanonicalSessionError>
+  Result<
+    ArrayBuffer,
+    FolioRoomJournalError | CanonicalSessionError | DocxAuthoringError
+  >
 > => {
+  if (!(await canEditDocxShapes(source.bytes))) {
+    return Result.err(
+      new DocxAuthoringError({
+        message: "This Word document can only be opened for reading.",
+        cause: undefined,
+      }),
+    );
+  }
   const reviewer = await openScannedDocxReviewer(source, {
     session: "canonical",
   });
@@ -74,7 +87,10 @@ export const materializeRoomOverScannedDocx = async ({
 }): Promise<
   Result<
     ArrayBuffer,
-    CanonicalYjsRoomError | FolioRoomJournalError | CanonicalSessionError
+    | CanonicalYjsRoomError
+    | FolioRoomJournalError
+    | CanonicalSessionError
+    | DocxAuthoringError
   >
 > => {
   const room = new Y.Doc();

@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as slimdom from "slimdom";
 
 import { pushEach } from "@stll/collections";
+import { canEditDocxShapes } from "@stll/docx-utils";
 import {
   applyDocxXmlPatchProposal,
   FOLIO_DOCX_CONFORMANCE_PROFILE,
@@ -146,6 +147,13 @@ export const resolveDocxToFinal = async (
 ): Promise<Result<ScannedFile, DocxReviewError>> =>
   await Result.gen(async function* () {
     const buffer = file.bytes;
+    if (!(await canEditDocxShapes(buffer))) {
+      return Result.err(
+        new DocxReviewError({
+          message: "This Word document can only be opened for reading.",
+        }),
+      );
+    }
     const reviewer = yield* Result.await(openReviewer(buffer));
     for (const { handle } of reviewer.listStories()) {
       if (!reviewer.resolveReviewedStory({ story: handle, view: "final" })) {
