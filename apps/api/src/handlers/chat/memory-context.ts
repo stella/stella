@@ -254,7 +254,8 @@ export type RenderedMemoryBlock = MemoryPromptBlocks & {
   renderedRowIds: SafeId<"aiMemory">[];
 };
 
-const MEMORY_CITATION_RULE = `CITE MEMORIES: when a statement in your answer rests on one of these memories, or on one \`search_memory\` returned, link the words that state it to that memory's id: \`[words](${toChatMemoryCitationHref("<id>")})\`. Copy the id exactly, never show it as text, and do not cite a memory that only shaped tone or format.`;
+// Names no tool: a run that can call nothing reads this too.
+const MEMORY_CITATION_RULE = `CITE MEMORIES: when a statement in your answer rests on one of these memories, or on one found by searching memory in this chat, link the words that state it to that memory's id: \`[words](${toChatMemoryCitationHref("<id>")})\`. Copy the id exactly, never show it as text, and do not cite a memory that only shaped tone or format.`;
 
 type PreparedBullet = {
   bullet: string;

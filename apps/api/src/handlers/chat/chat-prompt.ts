@@ -2565,9 +2565,7 @@ const buildActiveFileToRead = ({
 }: Pick<
   BuildActiveFilePromptProps,
   "activeFile" | "refRegistry" | "workspaceId"
-> & {
-  maxChars: number;
-}): string => {
+> & { maxChars: number }): string => {
   const { docxEditSnapshot, entityId, fileName } = activeFile;
   return buildDocumentToRead({
     citationParts: activeFileCitationParts(activeFile, "prompt_only"),
@@ -2837,10 +2835,7 @@ export const buildActiveTemplatePrompt = (
     case "cloud":
       return [
         `ACTIVE TEMPLATE: The user is authoring the reusable document template ${quotedPromptName(
-          {
-            maxLength: 200,
-            text: activeTemplate.fileName,
-          },
+          { maxLength: 200, text: activeTemplate.fileName },
         )} in the template studio. It is an org-level template, not a matter document — do not call matter retrieval (\`${SCRIPT_FUNCTION_PREFIX}*\`) or \`create-document\` for requests about it; the full text is in the block list below. Plain questions about the template get a normal text answer.`,
         TEMPLATE_MARKERS_RULE,
         ...(text === null
@@ -3969,9 +3964,7 @@ const describeStatuteWindow = ({
 type StatuteTextOptions = Pick<
   BuildActiveStatutePromptProps,
   "fulltext" | "selection"
-> & {
-  maxTextChars: number;
-};
+> & { maxTextChars: number };
 
 /** The act's wording as the prompt shows it, and what is said about it. */
 const statuteText = ({
