@@ -16,7 +16,7 @@
   {
     "access": "destructive",
     "command": ["matter", "delete"],
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter with its documents, tasks, fields and chat history, unpublished changes included; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "name": "delete_matter",
     "title": "Delete matter"
   },
@@ -2472,7 +2472,7 @@
   {
     "access": "destructive",
     "command": ["capability", "matters", "delete"],
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter with its documents, tasks, fields and chat history, unpublished changes included; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "name": "capability:matters.delete",
     "title": "matters.delete"
   },

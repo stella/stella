@@ -4301,7 +4301,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter with its documents, tasks, fields and chat history, unpublished changes included; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -4324,6 +4324,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -13432,7 +13437,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter with its documents, tasks, fields and chat history, unpublished changes included; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -13455,6 +13460,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
