@@ -1815,6 +1815,18 @@ struct Signals {
   pause_requested: Cell<bool>,
 }
 
+/// How waiting for a replacement stream to deliver its first buffer ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReplacementWait {
+  Ready,
+  TimedOut,
+  Interrupted,
+}
+
+/// Per-format wait cap while switching microphones; total wait across all
+/// candidate formats is capped by [`FIRST_BUFFER_WITHIN`].
+const SWITCH_CANDIDATE_BUDGET: Duration = Duration::from_secs(2);
+
 impl Signals {
   const fn new(
     sender: Sender<CaptureSignal>,
@@ -1920,20 +1932,30 @@ impl Signals {
 
   /// A provisional stream reports errors through its own probe. Channel
   /// errors belong to the previous input, which may already be unplugged.
-  fn wait_for_replacement(&self, mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + FIRST_BUFFER_WITHIN;
+  fn wait_for_replacement(
+    &self,
+    tape: &Shared,
+    budget: Duration,
+    mut done: impl FnMut() -> bool,
+  ) -> ReplacementWait {
+    let deadline = Instant::now() + budget;
     let mut previous_error = None;
-    let ready = loop {
+    let outcome = loop {
+      if lock(tape).switch.is_some() {
+        break ReplacementWait::Interrupted;
+      }
       if done() {
-        break true;
+        break ReplacementWait::Ready;
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
       if remaining.is_zero() {
-        break false;
+        break ReplacementWait::TimedOut;
       }
       match self.next(PROBE_POLL.min(remaining)) {
         Some(error @ CaptureSignal::StreamError { .. }) => previous_error = Some(error),
-        Some(CaptureSignal::Stop | CaptureSignal::Pause) => break false,
+        Some(CaptureSignal::Stop | CaptureSignal::Pause) => {
+          break ReplacementWait::Interrupted;
+        }
         Some(CaptureSignal::Resume) | None => {}
       }
     };
@@ -1942,7 +1964,7 @@ impl Signals {
     if let Some(error) = previous_error {
       drop(self.sender.send(error));
     }
-    ready
+    outcome
   }
 }
 
@@ -3325,15 +3347,20 @@ fn listen_reopened(
   }
 }
 
-fn switch_input<D, S>(
+#[allow(clippy::too_many_arguments)]
+fn switch_input<D, S, I>(
   opened: &Opened,
   active: &mut LiveInput<S>,
   id: Option<&str>,
   resolve: impl FnOnce(Option<&str>, bool) -> Option<(D, InputDevice)>,
-  open: impl FnOnce(&D) -> Option<(S, Format, Arc<InputProbe>)>,
-  wait: impl FnOnce(&InputProbe) -> bool,
+  candidates: impl FnOnce(&D) -> I,
+  mut open: impl FnMut(&D, Format) -> Option<(S, Arc<InputProbe>)>,
+  mut wait: impl FnMut(&InputProbe) -> ReplacementWait,
   save: impl FnOnce() -> bool,
-) -> Result<(), OpenFailure> {
+) -> Result<(), OpenFailure>
+where
+  I: IntoIterator<Item = Format>,
+{
   if device_cut_off_by_lid(id, opened.lid_closed) {
     return Err(OpenFailure::LidClosed);
   }
@@ -3342,15 +3369,38 @@ fn switch_input<D, S>(
   if device_cut_off_by_lid(Some(&input.id), opened.lid_closed) {
     return Err(OpenFailure::LidClosed);
   }
-  let (stream, format, probe) = open(&device).ok_or(OpenFailure::Microphone)?;
-  if !wait(&probe) {
-    return Err(OpenFailure::Microphone);
+  for format in candidates(&device) {
+    if lock(&opened.tape).switch.is_some() {
+      return Err(OpenFailure::Microphone);
+    }
+    let Some((stream, probe)) = open(&device, format) else {
+      continue;
+    };
+    let waited = wait(&probe);
+    if waited == ReplacementWait::Ready
+      && probe.delivered.load(Ordering::Acquire)
+      && !probe.failed.load(Ordering::Acquire)
+    {
+      return if replace_input(
+        active,
+        &opened.tape,
+        stream,
+        input,
+        format,
+        &probe,
+        save,
+      ) {
+        Ok(())
+      } else {
+        Err(OpenFailure::Microphone)
+      };
+    }
+    drop(stream);
+    if waited == ReplacementWait::Interrupted {
+      return Err(OpenFailure::Microphone);
+    }
   }
-  if replace_input(active, &opened.tape, stream, input, format, &probe, save) {
-    Ok(())
-  } else {
-    Err(OpenFailure::Microphone)
-  }
+  Err(OpenFailure::Microphone)
 }
 
 fn switch_microphone(
@@ -3360,6 +3410,7 @@ fn switch_microphone(
   signals: &Signals,
   id: Option<&str>,
 ) -> Result<(), OpenFailure> {
+  let total_deadline = Instant::now() + FIRST_BUFFER_WITHIN;
   switch_input(
     opened,
     active,
@@ -3378,29 +3429,48 @@ fn switch_microphone(
         .ok()
         .and_then(|id| dictation_stream_format::remembered(&id.to_string()));
       let system = device.default_input_config().ok();
-      formats(device, remembered, system.as_ref()).find_map(|candidate| {
-        let probe = Arc::new(InputProbe::default());
-        let target = TapeTarget {
-          tape: opened.tape.clone(),
-          source_channels: usize::from(candidate.format.channels),
-          source_rate: candidate.format.rate,
-          target_channels: opened.channels,
-          target_rate: opened.rate,
-          limit: opened.limit,
-          metered: true,
-          signals: signals.sender.clone(),
-          generation,
-          heard_sound: Arc::default(),
-          probe: Some(probe.clone()),
-        };
-        let (stream, _) = play_stream(device, candidate.format, target)?;
-        Some((stream, candidate.format, probe))
-      })
+      formats(device, remembered, system.as_ref())
+        .map(|candidate| candidate.format)
+        .collect::<Vec<_>>()
+    },
+    |device, format| {
+      if signals.stopped.get()
+        || signals.pause_requested.get()
+        || Instant::now() >= total_deadline
+      {
+        return None;
+      }
+      let probe = Arc::new(InputProbe::default());
+      let target = TapeTarget {
+        tape: opened.tape.clone(),
+        source_channels: usize::from(format.channels),
+        source_rate: format.rate,
+        target_channels: opened.channels,
+        target_rate: opened.rate,
+        limit: opened.limit,
+        metered: true,
+        signals: signals.sender.clone(),
+        generation,
+        heard_sound: Arc::default(),
+        probe: Some(probe.clone()),
+      };
+      let (stream, _) = play_stream(device, format, target)?;
+      Some((stream, probe))
     },
     |probe| {
-      signals.wait_for_replacement(|| {
+      let remaining = total_deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return ReplacementWait::Interrupted;
+      }
+      let budget = SWITCH_CANDIDATE_BUDGET.min(remaining);
+      let outcome = signals.wait_for_replacement(&opened.tape, budget, || {
         probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire)
-      })
+      });
+      if outcome == ReplacementWait::TimedOut && Instant::now() >= total_deadline {
+        ReplacementWait::Interrupted
+      } else {
+        outcome
+      }
     },
     || dictation_microphone::choose(id).is_ok(),
   )
@@ -4820,10 +4890,13 @@ mod tests {
       .unwrap();
     // The first buffer arrives after processing the queued error.
     let mut delivered = false;
-    assert!(
-      mic
-        .signals
-        .wait_for_replacement(|| std::mem::replace(&mut delivered, true))
+    assert_eq!(
+      mic.signals.wait_for_replacement(
+        &mic.tape,
+        FIRST_BUFFER_WITHIN,
+        || std::mem::replace(&mut delivered, true)
+      ),
+      ReplacementWait::Ready
     );
     assert!(matches!(
       mic.signals.next(Duration::ZERO),
@@ -5673,11 +5746,12 @@ mod tests {
           assert_eq!(requested, None);
           Some((built_in_id, built_in.clone()))
         },
-        |_| {
+        |_| [OTHER],
+        |_, _| {
           opened_new = true;
-          Some((OTHER, OTHER, Arc::new(InputProbe::default())))
+          Some((OTHER, Arc::new(InputProbe::default())))
         },
-        |_| true,
+        |_| ReplacementWait::Ready,
         || {
           saved = true;
           true
@@ -5711,12 +5785,13 @@ mod tests {
         assert_eq!(requested, Some("usb:mic"));
         Some(("usb:mic", usb.clone()))
       },
-      |_| {
+      |_| [OTHER],
+      |_, _| {
         let probe = Arc::new(InputProbe::default());
         probe.delivered.store(true, Ordering::Release);
-        Some((OTHER, OTHER, probe))
+        Some((OTHER, probe))
       },
-      |_| true,
+      |_| ReplacementWait::Ready,
       || {
         saved = true;
         true
@@ -5730,6 +5805,125 @@ mod tests {
       Some("usb:mic")
     );
     assert_eq!(lock(tape).samples, [0.75]);
+  }
+
+  #[test]
+  fn switch_input_falls_back_across_formats_while_keeping_current_stream() {
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let mut input = FakeInput::new("earlier-input", true);
+    input.microphone.deliver(0.5);
+    let broken = Format {
+      channels: 2,
+      rate: 48_000,
+      ..OTHER
+    };
+    let silent = Format {
+      channels: 1,
+      rate: 44_100,
+      ..OTHER
+    };
+    let working = OTHER;
+    let mut tried = Vec::new();
+    let mut saved = false;
+    let outcome = switch_input(
+      &input.opened,
+      &mut input.stream,
+      Some(&usb.id),
+      |_, _| Some(("usb:mic", usb.clone())),
+      |_| [broken, silent, working],
+      |_, format| {
+        tried.push(format);
+        let probe = Arc::new(InputProbe::default());
+        if format == broken {
+          probe.failed.store(true, Ordering::Release);
+        } else if format == working {
+          probe.delivered.store(true, Ordering::Release);
+        }
+        Some((format, probe))
+      },
+      |probe| {
+        // The current stream stays untouched while candidates are probed.
+        assert_eq!(lock(&input.opened.tape).samples, [0.5]);
+        if probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire) {
+          ReplacementWait::Ready
+        } else {
+          ReplacementWait::TimedOut
+        }
+      },
+      || {
+        saved = true;
+        true
+      },
+    );
+    assert_eq!(outcome, Ok(()));
+    assert!(saved);
+    assert_eq!(tried, vec![broken, silent, working]);
+    assert_eq!(input.stream.stream(), Some(&working));
+    assert_eq!(
+      lock(&input.opened.tape).input.as_ref().map(|d| d.id.as_str()),
+      Some("usb:mic")
+    );
+  }
+
+  #[test]
+  fn switch_input_stops_at_once_on_stop_pause_or_newer_choice() {
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let first = Format {
+      channels: 2,
+      rate: 48_000,
+      ..OTHER
+    };
+    let second = OTHER;
+
+    // Interrupted wait stops without trying the next format and keeps the active stream.
+    let mut input = FakeInput::new("earlier-input", true);
+    let mut tried = Vec::new();
+    let outcome = switch_input(
+      &input.opened,
+      &mut input.stream,
+      Some(&usb.id),
+      |_, _| Some(("usb:mic", usb.clone())),
+      |_| [first, second],
+      |_, format| {
+        tried.push(format);
+        Some((format, Arc::new(InputProbe::default())))
+      },
+      |_| ReplacementWait::Interrupted,
+      || panic!("must not save after interruption"),
+    );
+    assert_eq!(outcome, Err(OpenFailure::Microphone));
+    assert_eq!(tried, vec![first]);
+    assert_eq!(input.stream.stream(), Some(&SYSTEM));
+
+    // Stop, Pause, and a newer switch request each interrupt wait_for_replacement at once.
+    for signal in [CaptureSignal::Stop, CaptureSignal::Pause] {
+      let mic = FakeMicrophone::new();
+      mic.signals.sender.send(signal).unwrap();
+      assert_eq!(
+        mic
+          .signals
+          .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || false),
+        ReplacementWait::Interrupted
+      );
+    }
+    let mic = FakeMicrophone::new();
+    lock(&mic.tape).switch = Some((DictationId::for_tests(55), Some("usb:other".into())));
+    assert_eq!(
+      mic
+        .signals
+        .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || false),
+      ReplacementWait::Interrupted
+    );
   }
 
   #[test]
