@@ -1,0 +1,5 @@
+{
+  "metric": "module-level-mutable-collections",
+  "delta": 1,
+  "reason": "The chats this tab named and has not sent anything to, at most 100 ids and written only in the browser. The loading view draws before storage and the providers can be read, so it needs them in memory."
+}
