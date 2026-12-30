@@ -138,7 +138,10 @@ whose every date precedes its docket filing year. Court facets cover the large
 sources; a fourth source has twenty decisions and no cached facets, exercising
 the exact fallback at both sizes. Every statement the reader issues is captured
 and measured with `EXPLAIN (ANALYZE, BUFFERS)` under the refresh's 30-second
-statement timeout. Combined reads must fit the
+statement timeout. Its pages are those of the profile's own tables and indexes,
+taken from the table counters around each run: reads inside functions count, and
+the system catalog, which another session's schema changes can make a session
+read again, does not. Combined reads must fit the
 `statement.caseLaw.coverageSources` page budget and remain constant at both
 sizes. Court rows must sum to the published totals, valid sources retain their
 date endpoints, and rejected dates produce null bounds. The production online
