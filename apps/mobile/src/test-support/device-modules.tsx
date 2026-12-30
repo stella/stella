@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useImperativeHandle } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { plugin } from "bun";
 import { mock } from "bun:test";
@@ -25,12 +26,15 @@ export const device: {
   openEventStream: () => Promise<Response>;
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
+  /** How tall any view says it is; the screen is 800 points tall. */
+  viewHeight: number;
 } = {
   announced: [],
   appStateListeners: new Set(),
   copy: null,
   openEventStream: async () => await unused(),
   session: null,
+  viewHeight: 400,
 };
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -72,6 +76,24 @@ plugin({
   },
 });
 
+type Measure = (
+  told: (x: number, y: number, width: number, height: number) => void,
+) => void;
+const Measured = ({
+  children,
+  ref,
+}: {
+  children?: ReactNode;
+  ref?: Ref<{ measure: Measure }>;
+}) => {
+  useImperativeHandle(ref, () => ({
+    measure: (told) => {
+      told(0, 0, 400, device.viewHeight);
+    },
+  }));
+  return <div>{children}</div>;
+};
+
 void mock.module("react-native", () => ({
   AccessibilityInfo: {
     announceForAccessibilityWithOptions: (announcement: string) => {
@@ -103,7 +125,7 @@ void mock.module("react-native", () => ({
   Share: {},
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: Shown,
-  View: Shown,
+  View: Measured,
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
 }));

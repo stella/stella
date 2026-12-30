@@ -19,6 +19,7 @@ import type { TextAuthors } from "@stll/api-contract/handler-refusal";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { SheetTitle } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
@@ -92,24 +93,12 @@ export const MatterDelete = ({
   }));
   const [typed, setTyped] = useState("");
   const { fontScale, height } = useWindowDimensions();
-  const opened = useRef(false);
+  const whole = useRef<React.ComponentRef<typeof View>>(null);
   const nameToType = asTyped(matterName);
   const named = nameToType !== "" && asTyped(typed) === nameToType;
   const field = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
-    <View
-      className="gap-5"
-      onLayout={({ nativeEvent }) => {
-        if (opened.current) {
-          return;
-        }
-        opened.current = true;
-        // Focusing a question that does not fit would scroll its title away.
-        if (nativeEvent.layout.height <= height * SHARE_ABOVE_KEYBOARD) {
-          field.current?.focus();
-        }
-      }}
-    >
+    <View className="gap-5" ref={whole}>
       <View className="flex-row items-start gap-1">
         {onBack === undefined ? null : (
           <Button
@@ -144,6 +133,15 @@ export const MatterDelete = ({
                 askedAgain,
                 read: readEndingText(),
               }));
+            }}
+            onShown={() => {
+              // Focusing a question that does not fit would scroll its title
+              // away; its height is known once the answer stands in it.
+              whole.current?.measure((_x, _y, _width, tall) => {
+                if (tall <= height * SHARE_ABOVE_KEYBOARD) {
+                  field.current?.focus();
+                }
+              });
             }}
             read={question.read}
             source={source}
@@ -196,17 +194,8 @@ export const MatterDelete = ({
             <DeleteButton
               named={named}
               onConfirm={(confirmation) => {
-                onConfirm(confirmation, async () => {
-                  const read = readEndingText();
-                  setQuestion({ askedAgain: true, read });
-                  const words = changedWords(await read);
-                  if (words !== null) {
-                    // The focus is elsewhere, so the new line would go unread.
-                    AccessibilityInfo.announceForAccessibilityWithOptions(
-                      t(words),
-                      { queue: true },
-                    );
-                  }
+                onConfirm(confirmation, () => {
+                  setQuestion({ askedAgain: true, read: readEndingText() });
                 });
               }}
               read={question.read}
@@ -315,10 +304,13 @@ const NamedTitle = ({
 
 const EndingTextAnswer = ({
   onRetry,
+  onShown,
   read,
   source,
 }: {
   onRetry: () => void;
+  /** The first answer, or its failure, is on the screen. */
+  onShown: () => void;
   read: EndingTextRead;
   source: AccessTokenSource;
 }) => {
@@ -326,6 +318,7 @@ const EndingTextAnswer = ({
   const actions = useTranslations("matterInfo");
   const { end } = useSession();
   const answer = use(read);
+  useMountEffect(onShown);
   if (Result.isError(answer)) {
     if (answer.error._tag === "SignedOutError") {
       end(source);
@@ -416,23 +409,29 @@ const EndingPeople = ({ lost }: { lost: TextAuthors }) => {
 };
 
 /** Why the matter is still there; a failed check says so itself. */
-const changedWords = (answer: Awaited<EndingTextRead>) => {
-  if (Result.isError(answer)) {
-    return null;
-  }
-  return answer.value === null ? "changedToNobody" : "changed";
-};
-
 const ListChanged = ({ read }: { read: EndingTextRead }) => {
   const t = useTranslations("matterDelete");
-  const words = changedWords(use(read));
-  if (words === null) {
+  const answer = use(read);
+  const isAnswered = Result.isOk(answer);
+  const words = t(
+    isAnswered && answer.value === null ? "changedToNobody" : "changed",
+  );
+  useExternalSyncEffect(() => {
+    if (isAnswered) {
+      // The focus is elsewhere, so the new line would go unread.
+      AccessibilityInfo.announceForAccessibilityWithOptions(words, {
+        queue: true,
+      });
+    }
+    // Each refusal is told, also when it is told in the same words.
+  }, [isAnswered, read, words]);
+  if (!isAnswered) {
     return null;
   }
   return (
     <View className="flex-row items-start gap-2">
       <View className="bg-warning mt-2 size-2 rounded-full" />
-      <Text className="shrink">{t(words)}</Text>
+      <Text className="shrink">{words}</Text>
     </View>
   );
 };

@@ -193,7 +193,8 @@ test("the name is copied and pasted, and copying alone deletes nothing", async (
   };
   const sheet = await show([answered(null)]);
   const field = sheet.container.querySelector("input");
-  // The field has the focus from the start; a tap elsewhere takes it away.
+  expect(document.activeElement === field).toBe(true);
+  // A tap elsewhere takes the focus away.
   field?.blur();
   expect(document.activeElement === field).toBe(false);
   device.announced.length = 0;
@@ -402,6 +403,68 @@ test("when nobody has changes left it does not speak of a list", async () => {
   });
   expect(sheet.shown()).toContain(words.changedToNobody);
   expect(device.announced).toEqual([words.changedToNobody]);
+});
+
+test("after a refusal a check that fails first still tells of the change", async () => {
+  const sheet = await show([
+    answered(CHANGES),
+    failed(new ApiRequestError({ message: "offline" })),
+    answered(null),
+  ]);
+  await sheet.type("Harbor lease");
+  await sheet.press(DELETE);
+  device.announced.length = 0;
+  await act(async () => {
+    sheet.confirmed.at(0)?.askAgain();
+  });
+  expect(sheet.shown()).toContain(words.checkFailed);
+  expect(device.announced).toEqual([]);
+
+  await sheet.press(RETRY);
+  expect(sheet.shown()).toContain(words.changedToNobody);
+  expect(device.announced).toEqual([words.changedToNobody]);
+});
+
+test("a question closed before the answer says nothing any more", async () => {
+  const late = Promise.withResolvers<Awaited<Read>>();
+  const sheet = await show([answered(CHANGES), late.promise]);
+  await sheet.type("Harbor lease");
+  await sheet.press(DELETE);
+  await act(async () => {
+    sheet.confirmed.at(0)?.askAgain();
+  });
+  device.announced.length = 0;
+  await unmount();
+  unmount = async () => undefined;
+  await act(async () => {
+    late.resolve(Result.ok(null));
+    await late.promise;
+  });
+  expect(device.announced).toEqual([]);
+});
+
+test("the field takes the focus once the answer stands there, if all of it fits", async () => {
+  const first = Promise.withResolvers<Awaited<Read>>();
+  const sheet = await show([first.promise]);
+  const field = sheet.container.querySelector("input");
+  // Measured now, the question would still be without its people.
+  expect(document.activeElement === field).toBe(false);
+  await act(async () => {
+    first.resolve(Result.ok(CHANGES));
+    await first.promise;
+  });
+  expect(document.activeElement === field).toBe(true);
+});
+
+test("a question taller than the room above the keyboard stays at its title", async () => {
+  const usual = device.viewHeight;
+  device.viewHeight = 700;
+  const sheet = await show([answered(CHANGES)]);
+  device.viewHeight = usual;
+  expect(sheet.shown()).toContain("Eva Nova");
+  expect(
+    document.activeElement === sheet.container.querySelector("input"),
+  ).toBe(false);
 });
 
 test("a session refused by the check ends", async () => {
