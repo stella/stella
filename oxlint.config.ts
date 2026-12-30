@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-sized-text-fixed.ts",
     "./.oxlint-plugins/mobile-header-items-owner.ts",
     "./.oxlint-plugins/mobile-empty-section.ts",
     "./.oxlint-plugins/mobile-file-name-owner.ts",
@@ -3722,6 +3723,16 @@ const config = {
       ],
       rules: {
         "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-sized-text-fixed against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-sized-text-fixed.fixture.tsx",
+      ],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
       },
     },
     {
@@ -6558,6 +6569,14 @@ const config = {
       excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
       rules: {
         "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Text sized to fit a shape does not scale with the reader's text size
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
       },
     },
     {

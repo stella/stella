@@ -56,6 +56,8 @@ export const UserAvatar = ({
         style={{ height: size, width: size }}
       >
         <Text
+          // The circle does not grow with the reader's text size.
+          allowFontScaling={false}
           className="text-foreground font-semibold"
           style={{ fontSize: Math.round(size * 0.42), lineHeight: size }}
         >
