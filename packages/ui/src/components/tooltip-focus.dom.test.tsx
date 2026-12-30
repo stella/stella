@@ -110,3 +110,21 @@ test("closing a nested provider after a pointer press keeps the outer focus quie
   });
   expect(isOpen()).toBe(false);
 });
+
+test("a plain keydown event neither throws nor changes the last input", async () => {
+  const view = show(<button type="button" />);
+  fireEvent.pointerDown(view.getByText("Before"), { pointerType: "mouse" });
+  const errors: string[] = [];
+  const report = (event: ErrorEvent) => {
+    errors.push(event.message);
+  };
+  window.addEventListener("error", report);
+  try {
+    document.dispatchEvent(new Event("keydown"));
+    await focusFrom(view, "Before");
+    expect(errors).toEqual([]);
+    expect(isOpen()).toBe(false);
+  } finally {
+    window.removeEventListener("error", report);
+  }
+});

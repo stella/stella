@@ -35,8 +35,11 @@ const observeInput = () => {
     );
     document.addEventListener(
       "keydown",
-      (event) => {
-        if (!event.getModifierState(event.key)) {
+      (event: Event) => {
+        if (
+          event instanceof KeyboardEvent &&
+          !event.getModifierState(event.key)
+        ) {
           pointerFocus = false;
         }
       },
