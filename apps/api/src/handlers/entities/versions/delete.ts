@@ -16,6 +16,7 @@ import {
   pdfSigningSessions,
   searchDocuments,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -108,7 +109,10 @@ export const deleteEntityVersionHandler = async function* ({
   // first join must therefore publish its room before this handler decides
   // whether the version can be tombstoned.
   const txOutcome = yield* Result.await(
-    safeDb(async (tx) => {
+    onMatter(
+      safeDb,
+      workspaceId,
+    )(async (tx) => {
       const workspace = await tx.query.workspaces.findFirst({
         where: { id: { eq: workspaceId } },
         columns: { organizationId: true },
