@@ -26,7 +26,7 @@ export type AdapterFetchErrorOptions = {
   cause?: unknown;
 };
 
-// Only the coordinator can observe an identity run across committed pages.
+// Only the coordinator can observe an identity run within a fetched page.
 type FetchStopKind = Exclude<
   IngestionStopKind,
   typeof INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE

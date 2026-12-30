@@ -1629,7 +1629,6 @@ const runScopedIngestionPipeline = async ({
         if (identity.held.length > 0) {
           const halted = await applyPageDecisions({
             decisions: identity.held,
-            requireStoredDecisions: true,
             observation,
           });
           if (halted !== null) {

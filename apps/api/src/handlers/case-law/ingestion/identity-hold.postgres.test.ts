@@ -41,6 +41,7 @@ import {
   postgresOnly,
 } from "@/api/tests/helpers/ingestion-cycle-fixture";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
 import { readAdapterFailureRunsIn } from "./adapter-park";
 import { atFindokAdapter } from "./adapters/at-findok";
@@ -98,7 +99,7 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
   ] as const) {
     describe(adapter.key, () => {
       const { db } = openGatedTestDatabase(url);
-      const scopedDb = transactionScopedDb(db);
+      const scopedDb = createIngestionRoleScopedDb(db);
       const fixture = async ({
         config,
         hold,
@@ -202,7 +203,7 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
           run,
           requests,
           async bounded(
-            pattern: string,
+            pattern: string | IngestionResult[],
             {
               offset,
               cursor,
@@ -242,6 +243,27 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
           },
         };
       };
+      test("a listing storage always rejects leaves the ledger and the debt, not a held source", async () => {
+        await using f = await fixture();
+        const refused = [
+          crawlDecision(
+            plainTextIngestionResult({
+              ...listingOf("1"),
+              court: "c".repeat(513),
+              metadata: { detailStatus: DETAIL_IDENTITY.MISMATCH },
+            }),
+            slice,
+          ),
+        ];
+        await f.bounded(refused, { offset: 0, cursor: null, next: "next" });
+        expect(await f.rows()).toEqual([]);
+        expect((await f.ledger()).length).toBeGreaterThan(0);
+        const debt = await db
+          .select()
+          .from(caseLawCoverageSlices)
+          .where(eq(caseLawCoverageSlices.sourceId, f.sourceId));
+        expect(debt.map(({ slice: owed }) => owed)).toContain(slice);
+      });
       if (adapter === atBvwgAdapter) {
         test("ten reported differences store all ten texts immediately", async () => {
           await using f = await fixture();
@@ -477,8 +499,9 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
           }
         }
         expect(
+          // The status page reads this, not the ingestion role.
           (
-            await scopedDb(
+            await transactionScopedDb(db)(
               async (tx) => await readAdapterFailureRunsIn(tx, [f.sourceId]),
             )
           ).get(f.sourceId)?.failedCycles,
