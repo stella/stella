@@ -110,6 +110,7 @@ const showCard = async (
   );
   const decided: boolean[] = [];
   let shownCount = 0;
+  let coverableCount = 0;
   const input = query === null ? undefined : { query };
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -138,6 +139,9 @@ const showCard = async (
             }}
             busy={false}
             decision={undefined}
+            onCoverable={() => {
+              coverableCount += 1;
+            }}
             onDecide={(approved) => {
               decided.push(approved);
             }}
@@ -168,6 +172,11 @@ const showCard = async (
     container,
     decided,
     pressButton,
+    says: (label: string) =>
+      [...container.querySelectorAll("button")].some(
+        ({ textContent }) => textContent === label,
+      ),
+    timesCoverable: () => coverableCount,
     timesShown: () => shownCount,
   };
 };
@@ -199,16 +208,11 @@ test("a connected service's call shows what it sends, not what the conversation 
 
 test("a connected service's call is allowed only once what it sends is read, and denied before", async () => {
   let kept: ChatWaitingCallInput | null = null;
-  const { button, container, decided, pressButton, timesShown } =
+  const { button, container, decided, pressButton, says, timesShown } =
     await showCard(CONNECTOR_TOOL, () => kept);
   expect(container.textContent).not.toContain(TYPED);
-  for (const allow of [
-    messages.chat.approvalAllowOnce,
-    messages.chat.approvalAllowInConversation,
-    messages.chat.approvalAlwaysAllow,
-  ]) {
-    expect(isDisabledControl(button(allow))).toBe(true);
-  }
+  expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
+  expect(says(messages.chat.approvalAlwaysAllow)).toBe(false);
   await pressButton(messages.chat.approvalDeny);
   expect(decided).toEqual([false]);
 
@@ -322,6 +326,43 @@ test("a connected service's call with nothing kept shows an argument of any leng
   );
   expect(container.textContent).toContain(query);
 });
+
+const STANDING_ANSWERS = [
+  messages.chat.approvalAllowInConversation,
+  messages.chat.approvalAlwaysAllow,
+];
+
+test.each(["reading", "everything"] as const)(
+  "a connected service's call offers standing answers where one covers %s",
+  async (grantCovers) => {
+    const { says, timesCoverable } = await showCard(CONNECTOR_TOOL, () => ({
+      type: "none",
+      grantCovers,
+    }));
+    expect(STANDING_ANSWERS.map(says)).toEqual([true, true]);
+    expect(timesCoverable()).toBe(1);
+  },
+);
+
+test.each([
+  ["the server says it covers nothing", { grantCovers: "nothing" }],
+  ["the server does not say", {}],
+] as const)(
+  "a connected service's call offers no standing answer where %s",
+  async (_name, covered) => {
+    const { decided, pressButton, says, timesCoverable } = await showCard(
+      CONNECTOR_TOOL,
+      () => ({
+        type: "none",
+        ...covered,
+      }),
+    );
+    expect(STANDING_ANSWERS.map(says)).toEqual([false, false]);
+    expect(timesCoverable()).toBe(0);
+    await pressButton(messages.chat.approvalAllowOnce);
+    expect(decided).toEqual([true]);
+  },
+);
 
 test("a call of stella's own shows the conversation's arguments and reads nothing", async () => {
   const { asked, container, timesShown } = await showCard(

@@ -57,9 +57,9 @@ import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
+import { useWaitingCallRead } from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
-import { useSession } from "@/connection/session-provider";
 import { SquareCheckIcon, SquareIcon } from "@/icons.gen";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
@@ -81,7 +81,6 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { cancelChatTurn } from "@/state/chat-stream";
-import { readWaitingCallInput } from "@/state/chat-waiting-call-input";
 import { useUiColors } from "@/theme";
 
 /**
@@ -275,6 +274,7 @@ const StepsCard = ({
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
   const [shown, setShown] = useState<readonly string[]>([]);
+  const [coverable, setCoverable] = useState<readonly string[]>([]);
   const [drafts, setDrafts] = useState<AskDrafts>(() =>
     Object.fromEntries(
       asks.map(({ interruptId, questions }) => [
@@ -364,12 +364,16 @@ const StepsCard = ({
                 approvals,
                 { ...current, [approval.interruptId]: true },
                 approval.toolName,
+                coverable,
               );
             if (loneApproval) {
               send(granted({}));
               return;
             }
             setAllowed(granted);
+          }}
+          onCoverable={() => {
+            setCoverable((current) => [...current, approval.interruptId]);
           }}
           onShown={() => {
             setShown((current) => [...current, approval.interruptId]);
@@ -544,6 +548,8 @@ type ApprovalRowProps = {
   approval: PendingApproval;
   busy: boolean;
   decision: boolean | undefined;
+  /** The server says a stored approval may cover this call to a service. */
+  onCoverable: () => void;
   onDecide: (approved: boolean) => void;
   onGranted: () => void;
   /** The row shows what the server keeps for the call to send. */
@@ -568,6 +574,7 @@ const ApprovalAnswers = ({
   approval,
   busy,
   decision,
+  onCoverable,
   onDecide,
   onGranted,
   onShown,
@@ -627,6 +634,21 @@ const ApprovalAnswers = ({
       reportShown();
     }
   }, [reportShown, showsKept]);
+  const isServiceCall = externalMcpConnectorSlugOf(approval.toolName) !== null;
+  const covers =
+    sends.type === "kept" || sends.type === "none"
+      ? (sends.grantCovers ?? "nothing")
+      : "nothing";
+  const offersGrant =
+    grantableApproval(approval.toolName) &&
+    (!isServiceCall || covers !== "nothing");
+  const isCoverable = isServiceCall && offersGrant;
+  const reportCoverable = useLatestCallback(onCoverable);
+  useExternalSyncEffect(() => {
+    if (isCoverable) {
+      reportCoverable();
+    }
+  }, [isCoverable, reportCoverable]);
   const held = busy || granting !== undefined;
   // A call is allowed only once the card shows what it sends.
   const allowHeld = held || sends.type === "loading" || sends.type === "unread";
@@ -681,7 +703,7 @@ const ApprovalAnswers = ({
         >
           {t("approvalAllowOnce")}
         </Button>
-        {grantableApproval(approval.toolName) ? (
+        {offersGrant ? (
           <>
             <Button
               disabled={allowHeld}
@@ -737,21 +759,12 @@ export const ApprovalRow = (props: ApprovalRowProps) =>
 
 const ConnectorApprovalRow = (props: ApprovalRowProps) => {
   const { approval, source, threadId } = props;
-  const { end } = useSession();
-  const read = async () => {
-    const sent = await readWaitingCallInput({
-      fetch,
-      source,
-      threadId,
-      toolCallId: approval.call.id,
-    });
-    if (Result.isError(sent) && sent.error._tag === "SignedOutError") {
-      end(source);
-    }
-    return sent.unwrapOr(null);
-  };
-  const [load, setLoad] = useState(read);
-  const [reading, startReading] = useTransition();
+  const { load, readAgain, reading } = useWaitingCallRead({
+    source,
+    threadId,
+    toolCallId: approval.call.id,
+    toolName: approval.toolName,
+  });
   return (
     <Suspense
       fallback={<ApprovalAnswers {...props} sends={{ type: "loading" }} />}
@@ -759,11 +772,7 @@ const ConnectorApprovalRow = (props: ApprovalRowProps) => {
       <ReadConnectorApproval
         {...props}
         load={load}
-        readAgain={() => {
-          startReading(() => {
-            setLoad(read());
-          });
-        }}
+        readAgain={readAgain}
         reading={reading}
       />
     </Suspense>

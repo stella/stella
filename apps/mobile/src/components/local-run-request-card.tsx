@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 
 import { panic } from "better-result";
 import { View } from "react-native";
@@ -35,11 +35,14 @@ import {
 import {
   CHAT_TOOL_GRANT_SCOPES,
   type ChatToolGrantScope,
+  type ConnectorGrantCoverage,
+  externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
 import {
   getCompleteConnectorInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -49,6 +52,7 @@ import {
   useLocalRunSubtitleText,
 } from "@/components/local-run-subtitle";
 import { useToolGrant } from "@/components/use-tool-grant";
+import { useWaitingCallRead } from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import type { RequestAnswerDelivery } from "@/state/chat-pending-input";
@@ -440,6 +444,7 @@ export const LocalRunRequestCard = ({
   }
   return (
     <LocalRunApproval
+      requestId={request.requestId}
       ask={ask}
       busy={busy}
       key={request.requestId}
@@ -452,19 +457,88 @@ export const LocalRunRequestCard = ({
   );
 };
 
-/** One action to allow or deny, with all that each answer allows. */
-const LocalRunApproval = ({
-  ask,
-  busy,
-  onAnswer,
-  source,
-  threadId,
-}: {
+type LocalRunApprovalProps = {
   ask: ChatLocalRunApprovalAsk;
   busy: boolean;
   onAnswer: (decision: ChatLocalRunApprovalAnswer) => void;
   source: AccessTokenSource;
   threadId: string;
+};
+
+/** One action to allow or deny. A standing approval of a connected service's
+ *  tool is offered only once the server has said what it would cover. */
+const LocalRunApproval = ({
+  requestId,
+  ...props
+}: LocalRunApprovalProps & { requestId: string }) => {
+  const { toolName } = props.ask;
+  return toolName === null || externalMcpConnectorSlugOf(toolName) === null ? (
+    <LocalRunApprovalAnswers {...props} covers={null} />
+  ) : (
+    <ServiceRunApproval {...props} requestId={requestId} toolName={toolName} />
+  );
+};
+
+const ServiceRunApproval = ({
+  requestId,
+  toolName,
+  ...props
+}: LocalRunApprovalProps & { requestId: string; toolName: string }) => {
+  const { load } = useWaitingCallRead({
+    source: props.source,
+    threadId: props.threadId,
+    toolCallId: requestId,
+    toolName,
+  });
+  return (
+    <Suspense
+      fallback={<LocalRunApprovalAnswers {...props} covers="unknown" />}
+    >
+      <ReadServiceRunApproval {...props} load={load} />
+    </Suspense>
+  );
+};
+
+const ReadServiceRunApproval = ({
+  load,
+  ...props
+}: LocalRunApprovalProps & { load: Promise<ChatWaitingCallInput | null> }) => (
+  <LocalRunApprovalAnswers
+    {...props}
+    covers={use(load)?.grantCovers ?? "unknown"}
+  />
+);
+
+/**
+ * What the card offers of what the server would store. Until the server says,
+ * an answer that may turn out to be a stored approval is left out, so no
+ * button changes what it does.
+ */
+const offersOnceKnown = (
+  ask: ChatLocalRunApprovalAsk,
+  covers: ConnectorGrantCoverage | "unknown" | null,
+): ReturnType<typeof localRunApprovalOffers> => {
+  if (covers === "nothing") {
+    return localRunApprovalOffers(ask, []);
+  }
+  const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+  return covers === "unknown" && offers.conversation === "grant"
+    ? { ...offers, conversation: null, always: false }
+    : offers;
+};
+
+/** The action, with all that each answer allows. */
+const LocalRunApprovalAnswers = ({
+  ask,
+  busy,
+  covers,
+  onAnswer,
+  source,
+  threadId,
+}: LocalRunApprovalProps & {
+  /** What a stored approval would cover of the connected service, `unknown`
+   *  until the server says; `null` for a tool that is not a service's. */
+  covers: ConnectorGrantCoverage | "unknown" | null;
 }) => {
   const t = useTranslations("chat");
   const askedToolTitle = useAskedToolTitle();
@@ -476,7 +550,7 @@ const LocalRunApproval = ({
     threadId,
   });
   // The server refuses to store what this member may not.
-  const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+  const offers = offersOnceKnown(ask, covers);
   const held = busy || granting !== undefined;
   const store = (scope: ChatToolGrantScope) => {
     if (ask.toolName !== null) {
