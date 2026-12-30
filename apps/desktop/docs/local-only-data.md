@@ -100,8 +100,11 @@ selected text is an ordinary system copy subject to local capture settings.
   feature's windows, every granted command belongs to a feature's owner
   module, every command takes the caller proof, every caller type is listed,
   and the Settings window holds no timeline or clipboard history command.
-- `tests/window-capabilities.test.ts`: each window's capability grants what
-  its page invokes.
+- `tests/window-capabilities.test.ts`: each window's capability grants every
+  command its page's imports reach, and every window, capability and file that
+  names a command belongs together.
+- `src-tauri/src/window_permissions.rs`: Tauri's own permission check admits a
+  command from the windows granted it and refuses it from the others.
 
 ## Local MCP server (opt-in)
 
