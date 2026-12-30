@@ -700,7 +700,7 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
       panic("The draft has not returned yet");
     }
   });
-  const notice = en.admin.leaveRefusedOrganizationChanged;
+  const notice = en.session.otherOrganization.title;
   expect(page.queryByText(notice)).toBeNull();
   delete server.refusal;
   server.allowed = true;

@@ -1223,6 +1223,7 @@
     "./dialog-context": [
       "DialogProvider",
       "useDialogLabels",
+      "useDialogNoticePlace",
       "useDialogNoticeTarget"
     ],
     "./directional-icon": ["DirectionalIcon"],

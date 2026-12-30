@@ -197,6 +197,8 @@ const { QueryClientProvider, useSuspenseQuery } =
   await import("@tanstack/react-query");
 const { CLOUD_CHAT_SURFACE } =
   await import("@/__fixtures__/chat-surface-context");
+const { UnconfirmedDocumentNotice } =
+  await import("@/components/docx/kept-document-notice");
 const { useChatThreadRuntime } =
   await import("@/features/chat/hooks/use-chat-thread-runtime");
 const { __resetChatRequestStateForTests } =
@@ -218,8 +220,6 @@ const {
 const { Sheet, SheetPopup, SheetTitle, SheetFooter, SheetClose } =
   await import("@stll/ui/sheet");
 const { within } = await import("@testing-library/react");
-const { WorkspaceNoticeSlot } =
-  await import("@/features/session/page-notice-row");
 const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
@@ -332,7 +332,6 @@ afterAll(async () => {
 
 type OpenFormOptions = {
   question?: boolean;
-  visitor?: boolean;
   modal?: "dialog" | "sheet" | "alertdialog";
   organizations?: (typeof SHOWN)[];
   notice?: Parameters<typeof installPageHeldNotice>[1];
@@ -385,7 +384,6 @@ const FirstDialog = ({
 /** The form of the shown organization, with a name typed into it. */
 const openForm = ({
   question = true,
-  visitor = false,
   organizations = [SHOWN, OTHER],
   notice,
   modal,
@@ -432,7 +430,7 @@ const openForm = ({
           </FirstDialog>
         )}
         {!modal && <ContactForm />}
-        {visitor ? <PageNoticeSlot /> : <WorkspaceNoticeSlot />}
+        <PageNoticeSlot />
         {question && <OpenWorkQuestionHost />}
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
@@ -502,9 +500,6 @@ test("a refused save shows one notice that names the way back", async () => {
   expect(screen.getAllByText(texts.title)).toHaveLength(1);
   expect(screen.getAllByText(WAY_BACK)).toHaveLength(1);
   expect(screen.queryByText(messages.errors.actionFailed)).toBeNull();
-  expect(
-    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
-  ).toBeNull();
   expectTypedText();
   expect(server.saved).toEqual([]);
 });
@@ -618,7 +613,7 @@ test("the other company's session cannot switch back, so the page names its orig
     server.switchAnswer = "company";
     await readSession();
     await save();
-    await screen.findByText(CONTINUE);
+    await screen.findByRole("button", { name: CONTINUE });
     await switchBack();
     await screen.findByText(
       texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
@@ -808,21 +803,44 @@ test("a page that does not know its organization's name still offers the way bac
   expect(server.saved).toEqual([SHOWN.id]);
 });
 
-test("ways on that could not be loaded come when the person is back on the page", async () => {
+/** Ways on whose first loads fail, and how often they were asked for. */
+const failingLoads = (failures: number) => {
   let loads = 0;
-  const { save } = openForm({
+  return {
+    count: () => loads,
     notice: {
       loadWaysOn: async () => {
         loads += 1;
-        return loads === 1
+        return loads <= failures
           ? await Promise.reject(new TypeError("The connection was lost"))
           : await import("@/lib/errors/page-held-ways-on");
       },
     },
-  });
+  };
+};
+
+test("ways on that could not be loaded are asked for once more by themselves", async () => {
+  const ways = failingLoads(1);
+  const { save } = openForm({ notice: ways.notice });
+  server.open = OTHER.id;
+  await save();
+  const notice = await findPageNotice(screen, texts.unsaved);
+  expect(notice.textContent).toContain(texts.title);
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  await screen.findByText(texts.switchBack);
+  await findPageNotice(screen, WAY_BACK);
+  expect(ways.count()).toBe(2);
+  expectTypedText();
+});
+
+test("ways on that could not be loaded twice come when the person is back on the page", async () => {
+  const ways = failingLoads(2);
+  const { save } = openForm({ notice: ways.notice });
   server.open = OTHER.id;
   await save();
   await findPageNotice(screen, texts.unsaved);
+  await waitFor(() => expect(ways.count()).toBe(2));
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   act(() => {
@@ -862,7 +880,7 @@ test("a page nothing was saved on says whose it still is", async () => {
 });
 
 const continueFrom = async (label: string) => {
-  const button = await screen.findByText(label);
+  const button = await screen.findByRole("button", { name: label });
   await act(async () => fireEvent.click(button));
 };
 
@@ -877,10 +895,11 @@ test("continuing after a refused switch asks before leaving the typed contact", 
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   await continueFrom(CONTINUE);
-  await screen.findByRole("alertdialog");
+  const asked = await screen.findByRole("alertdialog");
+  expect(asked.textContent).not.toContain(texts.title);
   expect(opened).toEqual([]);
   await continueFrom(messages.common.goBackToEditing);
-  await screen.findByText(CONTINUE);
+  await screen.findByRole("button", { name: CONTINUE });
   expect(opened).toEqual([]);
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
   expect(server.saved).toEqual([]);
@@ -906,7 +925,8 @@ test.each(
       const proceed = await screen.findByRole("button", { name: CONTINUE });
       const primary = screen.getByRole("button", { name: texts.switchBack });
       const buttons = screen.getAllByRole("button");
-      expect(buttons.indexOf(proceed)).toBeLessThan(buttons.indexOf(primary));
+      // The keyboard reaches the way back before the way out.
+      expect(buttons.indexOf(primary)).toBeLessThan(buttons.indexOf(proceed));
     }
     await continueFrom(button);
     await waitFor(() =>
@@ -918,7 +938,7 @@ test.each(
     expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
     await continueFrom(answer);
     if (answer === messages.common.goBackToEditing) {
-      await screen.findByText(button);
+      await screen.findByRole("button", { name: button });
       if (target !== null) {
         await findPageNotice(screen, STILL_SHOWN);
       }
@@ -1183,15 +1203,41 @@ test.each([
   },
 );
 
+test("a held page offers a copy of its document until another person signs in", async () => {
+  const { readSession } = openForm();
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <UnconfirmedDocumentNotice
+        copy={{ isDownloading: false, onDownload: async () => undefined }}
+        retry={async () => undefined}
+      />
+    </IntlProvider>,
+  );
+  const copy = () =>
+    screen.queryByRole("button", { name: messages.common.downloadCopy });
+  expect(copy()).toBeNull();
+  server.open = OTHER.id;
+  await readSession();
+  await findPageNotice(screen, STILL_SHOWN);
+  expect(copy()).not.toBeNull();
+
+  server.anotherPerson = true;
+  await readSession();
+
+  expect(isDocumentEnding()).toBe(true);
+  await expectNoNotice();
+  expect(copy()).toBeNull();
+});
+
 for (const width of [390, 1280]) {
-  test(`visitor notice wraps without clipping at ${width}px`, async () => {
+  test(`a session notice wraps without clipping at ${width}px`, async () => {
     const original = Object.getOwnPropertyDescriptor(window, "innerWidth");
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: width,
     });
     try {
-      const { save } = openForm({ visitor: true });
+      const { save } = openForm();
       server.expired = true;
       await save();
       const alert = await screen.findByRole("alert");
@@ -1212,8 +1258,8 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("outside the workspace a refused save keeps the recovery action inside the open form", async () => {
-  const { save } = openForm({ modal: "dialog", visitor: true });
+test("a refused save keeps the recovery action inside the open form", async () => {
+  const { save } = openForm({ modal: "dialog" });
   const popup = await screen.findByRole("dialog");
   server.expired = true;
   await save();

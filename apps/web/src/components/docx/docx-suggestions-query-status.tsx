@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
+import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import type { QueryView } from "@/lib/query-view.logic";
@@ -15,6 +16,9 @@ const SuggestionsReadError = ({
   retry: () => Promise<unknown>;
 }) => {
   const t = useTranslations();
+  if (useIsPageHeld()) {
+    return null;
+  }
   return (
     <div className="flex items-center gap-2 px-3 py-2" role="alert">
       <p className="text-destructive text-sm">

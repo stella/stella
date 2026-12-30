@@ -763,7 +763,8 @@ const CODE_ERROR_KEYS = {
   ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
-  [PAGE_MEMBER_CHANGED_CODE]: "admin.leaveRefusedOrganizationChanged",
+  // The page notice beside it names the way on, which depends on the page.
+  [PAGE_MEMBER_CHANGED_CODE]: "session.otherOrganization.title",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:

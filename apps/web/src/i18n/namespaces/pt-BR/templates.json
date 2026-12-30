@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "Não foi possível excluir a cópia",
     "unsavedCopyNotKeptDescription": "Suas últimas alterações estão apenas nesta janela. Mantenha-a aberta e tente novamente.",
     "unsavedCopyNotKeptTitle": "Ainda não salvo",
+    "unsavedCopyOnlyInWindow": "Suas últimas alterações estão apenas nesta janela. Mantenha-a aberta.",
     "unsavedCopyPrivate": "Estas alterações estão na sua cópia privada, não no documento.",
     "unsavedCopyReopen": "Ao reabrir o documento, você poderá salvar a cópia como uma nova versão.",
     "unsavedCopySafe": "Suas alterações estão seguras",
