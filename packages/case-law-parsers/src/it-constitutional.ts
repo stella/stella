@@ -117,6 +117,9 @@ const CENTERED_OR_COLUMN_INDENT = /^[ ]{8,}\S/u;
 const HYPHENATED_WORD_END = /\p{L}-$/u;
 const SENTENCE_END = /[.?!;]$/u;
 const CLAUSE_END = /[.;:?!]$/u;
+const ABBREVIATION_LINE_END =
+  /(?:^|[^\p{L}])(?:prof|dott|avv|on|sig|pres|artt?|nn?|reg|sentt?|ord|cost|cod|lett|cit|pag|pagg|sez|cap|tit|c\.c|c\.p|c\.p\.c|c\.p\.p|d\.p\.r|d\.lgs|d\.l|d\.m|r\.d|r\.d\.l|t\.u|t\.a\.r|u\.s\.l|u\.s\.a|l|v|es)\.+$/iu;
+const INITIAL_LINE_END = /(?:^|\s)[A-Z]\.$/u;
 const JOINED_SENTENCE_END = /[.;:?]$/u;
 const STRUCTURAL_LINE_START =
   /^(?:(?:SENTENZA|ORDINANZA|Sentenza|Ordinanza)\s*$|(?:(?:Presidente|Giudic[ei]|Il\s+(?:Presidente|relatore|redattore|cancelliere|direttore\s+(?:della|di)\s+cancelleria))\s*:)|F\.to\b|Depositat[ao]\s+in\s+[Cc]ancelleria\b|Cos[ìi]\s+deciso\s+in\s+Roma\b|PER\s+QUESTI\s+MOTIVI\b|Ritenuto\s+in\s+fatto\b|RITENUTO\s+IN\s+FATTO\b|Considerato\s+in\s+diritto\b|CONSIDERATO\s+IN\s+DIRITTO\b|LA\s+CORTE\s+COSTITUZIONALE\b|REPUBBLICA\s+ITALIANA\b|IN\s+NOME\s+DEL\s+POPOLO\s+ITALIANO\b)/u;
@@ -134,6 +137,45 @@ const usualPrintedWidth = (lines: readonly string[]) => {
   return (
     longLengths.at(Math.floor((longLengths.length - 1) * 0.75)) ??
     DEFAULT_USUAL_WIDTH
+  );
+};
+
+const isAbbreviationLineEnd = (prevTrimmedEnd: string) =>
+  ABBREVIATION_LINE_END.test(prevTrimmedEnd) ||
+  INITIAL_LINE_END.test(prevTrimmedEnd);
+
+const shouldKeepFixedWidthBreak = ({
+  prevPrinted,
+  prevTrimmedEnd,
+  line,
+  nextTrimmedStart,
+  shortLineCutoff,
+  sentenceEndCutoff,
+}: {
+  prevPrinted: string;
+  prevTrimmedEnd: string;
+  line: string;
+  nextTrimmedStart: string;
+  shortLineCutoff: number;
+  sentenceEndCutoff: number;
+}) => {
+  const prevIsAbbrev = isAbbreviationLineEnd(prevTrimmedEnd);
+  const prevEndsSentence = SENTENCE_END.test(prevTrimmedEnd) && !prevIsAbbrev;
+  const prevEndsClause = CLAUSE_END.test(prevTrimmedEnd) && !prevIsAbbrev;
+  return (
+    prevTrimmedEnd.trim().length === 0 ||
+    nextTrimmedStart.trim().length === 0 ||
+    (prevTrimmedEnd.length > MAX_FIXED_WIDTH && prevEndsClause) ||
+    (CENTERED_OR_COLUMN_INDENT.test(prevPrinted) &&
+      (prevTrimmedEnd.trim().length < shortLineCutoff || prevEndsSentence)) ||
+    DEEP_INDENT.test(line) ||
+    prevTrimmedEnd.length < shortLineCutoff ||
+    prevTrimmedEnd.endsWith(":") ||
+    (prevEndsSentence &&
+      (prevTrimmedEnd.length < sentenceEndCutoff ||
+        TWO_SPACE_INDENT.test(line))) ||
+    STRUCTURAL_LINE_START.test(nextTrimmedStart) ||
+    (prevEndsClause && CLAUSE_LINE_START.test(nextTrimmedStart))
   );
 };
 
@@ -176,25 +218,20 @@ const unwrapFixedWidthRun = (run: string, decisionUsualWidth: number) => {
       out.push(line);
       continue;
     }
-    const prevEndsClause = CLAUSE_END.test(prevTrimmedEnd);
-    // An indented first line joins with its flush-left continuation; a deeply
-    // indented next line marks a new paragraph start or signature block.
-    // Centered headings and right-column signatures (>=8 leading spaces) and
-    // already-unwrapped long lines (>100 chars) never join to the next line.
-    const keepBreak =
-      prevTrimmedEnd.trim().length === 0 ||
-      nextTrimmedStart.trim().length === 0 ||
-      prevTrimmedEnd.length > MAX_FIXED_WIDTH ||
-      CENTERED_OR_COLUMN_INDENT.test(prevPrinted) ||
-      DEEP_INDENT.test(line) ||
-      prevTrimmedEnd.length < shortLineCutoff ||
-      prevTrimmedEnd.endsWith(":") ||
-      (SENTENCE_END.test(prevTrimmedEnd) &&
-        (prevTrimmedEnd.length < sentenceEndCutoff ||
-          TWO_SPACE_INDENT.test(line))) ||
-      STRUCTURAL_LINE_START.test(nextTrimmedStart) ||
-      (prevEndsClause && CLAUSE_LINE_START.test(nextTrimmedStart));
-    if (keepBreak) {
+    // Deep indentation protects a line from joining to the one before it; it
+    // keeps the break after itself only when the line is short (centered
+    // heading or right-column signature) or ends a sentence. Already-unwrapped
+    // lines over 100 chars keep their break only when they end a clause.
+    if (
+      shouldKeepFixedWidthBreak({
+        prevPrinted,
+        prevTrimmedEnd,
+        line,
+        nextTrimmedStart,
+        shortLineCutoff,
+        sentenceEndCutoff,
+      })
+    ) {
       out.push(line);
     } else {
       if (JOINED_SENTENCE_END.test(prevTrimmedEnd)) {

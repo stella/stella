@@ -1996,10 +1996,9 @@ test.failing(
         massimeSha256: "b".repeat(64),
       },
     }).unwrap();
-    const first = built1984.linkedMassime?.[0] as
-      { titolo?: { text?: string }; testo?: { text?: string } } | undefined;
-    expect(first?.titolo?.text).toContain("IN MISURA RILEVANTE");
-    expect(first?.testo?.text).toContain(
+    const serialized = JSON.stringify(built1984.linkedMassime ?? []);
+    expect(serialized).toContain("IN MISURA RILEVANTE");
+    expect(serialized).toContain(
       "Cassa per il trattamento di richiamo alle armi",
     );
   },
@@ -2047,4 +2046,33 @@ test("long unwrapped lines in short runs, centered headings, signatures and reci
   );
   expect(lines[6]?.trim()).toBe("GIOVANNI CONSO.");
   expect(lines[7]?.trim()).toBe("GIOVANNI VITALE - Cancelliere");
+});
+
+test("joins 9-space che paragraphs, judge panels ending with titles/initials, 138-char mid-sentence lines, and art./n. abbreviations", () => {
+  const order2000Body = [
+    "composta dai signori: Avv. NOME UNO, Presidente - Prof.",
+    "NOME DUE - Dott. NOME TRE - Avv. NOME QUATTRO - prof. Francesco P.",
+    "NOME CINQUE, Giudici,",
+    "                         Ritenuto in fatto",
+    "         che detta norma prevede che, in caso di licenziamento",
+    "collettivo per riduzione di personale, il datore applichi l'art.",
+    "  2738 del codice civile e la legge 23 luglio 1991, n.",
+    "  223 in materia di mobilità;",
+    "nel giudizio di legittimità costituzionale promosso dal Tribunale di prova nel procedimento civile pendente tra le parti con ordinanza del 9",
+    "dicembre 1983;",
+  ].join("\n");
+  const xml = `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>2000</anno_pronuncia><numero_pronuncia>462</numero_pronuncia><tipologia_pronuncia>O</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>${order2000Body}</testo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const [parsed] = parseItalianDecisions(xml).unwrap();
+  const lines = parsed?.fullText.split("\n") ?? [];
+  expect(lines[0]).toBe(
+    "composta dai signori: Avv. NOME UNO, Presidente - Prof. NOME DUE - Dott. NOME TRE - Avv. NOME QUATTRO - prof. Francesco P. NOME CINQUE, Giudici,",
+  );
+  expect(lines[1]?.trim()).toBe("Ritenuto in fatto");
+  expect(lines[2]?.trim()).toBe(
+    "che detta norma prevede che, in caso di licenziamento collettivo per riduzione di personale, il datore applichi l'art. 2738 del codice civile e la legge 23 luglio 1991, n. 223 in materia di mobilità;",
+  );
+  expect(lines[3]).toBe(
+    "nel giudizio di legittimità costituzionale promosso dal Tribunale di prova nel procedimento civile pendente tra le parti con ordinanza del 9 dicembre 1983;",
+  );
 });

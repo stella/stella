@@ -9,10 +9,17 @@
 <presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/>
 <data_decisione>05/06/1956</data_decisione><data_deposito>14/06/1956</data_deposito>
 </pronuncia_testata><pronuncia_testo>
-<collegio><titolo>LA CORTE COSTITUZIONALE</titolo></collegio>
-<epigrafe><titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>
-<testo><fatto>Ritenuto in fatto che la questione è stata sollevata con ordinanza.</fatto>
-<diritto>Considerato in diritto il principio sancito dall'articolo 21 della Costituzione.</diritto></testo>
+<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>
+composta dai signori: Avv. NOME UNO, Presidente - Prof.
+NOME DUE - Dott. NOME TRE - Avv. NOME QUATTRO, Giudici,</collegio>
+<epigrafe><titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale dell'art.
+1 della legge 11 marzo 1953, n. 87 promosso con ordinanza del Pretore di prova iscritta al registro ordinanze dell'anno 1956 e pubblicata nella Gazzetta
+Ufficiale della Repubblica.</epigrafe>
+<testo><fatto>                         Ritenuto in fatto
+         che detta norma prevede che, in caso di questione incidentale di
+legittimità costituzionale, il giudice rimettente trasmetta gli atti.</fatto>
+<diritto>Considerato in diritto il principio sancito dall'art.
+21 della Costituzione in materia di libertà di manifestazione del pensiero.</diritto></testo>
 <dispositivo>PER QUESTI MOTIVI
 LA CORTE COSTITUZIONALE dichiara l'illegittimità costituzionale della disposizione impugnata.</dispositivo>
 </pronuncia_testo></pronuncia>
