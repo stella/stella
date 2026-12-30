@@ -27,6 +27,7 @@ const LABELS = {
   saved: "common.saved",
   saveFailed: "common.notSaved",
   saving: "folio.savingDocument",
+  storageFull: "folio.notSavedStorageFull",
   synced: "folio.synced",
   viewOnly: "folio.viewOnly",
 } as const satisfies Record<Status, TranslationKey>;
@@ -59,7 +60,7 @@ export const DocxDocumentStatus = ({
   if (status === null) {
     return null;
   }
-  const failed = status === "saveFailed";
+  const failed = status === "saveFailed" || status === "storageFull";
   return (
     <span
       className={cn(

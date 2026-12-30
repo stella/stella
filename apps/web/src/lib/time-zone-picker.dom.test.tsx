@@ -117,11 +117,39 @@ describe("time zone picker", () => {
     });
   });
 
-  test("shows the complete follow-jurisdiction choice on the trigger", () => {
+  test("only the automatic UTC fallback asks for a choice", () => {
+    for (const [value, expected] of [
+      ["follow", "Choose time zone"],
+      ["UTC", "UTC"],
+      ["Europe/Prague", "Prague"],
+      ["America/New_York", "New York"],
+    ] as const) {
+      const ui = testing.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <TimeZonePicker
+            id="organization-zone"
+            label="Time zone"
+            follow={{
+              value: "follow",
+              zone: "UTC",
+              label: "Follow",
+              trigger: "Choose time zone",
+            }}
+            value={value}
+            onValueChange={() => {}}
+          />
+        </IntlProvider>,
+      );
+      expect(ui.getByRole("combobox").textContent).toContain(expected);
+      ui.unmount();
+    }
+  });
+
+  test("shows the complete follow-jurisdiction choice on the trigger", async () => {
     const label =
       messages.settings.organization.timeZone.followingJurisdiction.replace(
         "{timeZone}",
-        "Europe/Prague",
+        "Prague",
       );
     const ui = testing.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -136,5 +164,23 @@ describe("time zone picker", () => {
     );
     const trigger = ui.getByRole("combobox", { name: `Time zone: ${label}` });
     expect(trigger.textContent).toContain(label);
+    await testing.act(async () => {
+      testing.fireEvent.click(trigger);
+    });
+    const input = ui.getByRole("combobox", { name: messages.common.search });
+    await testing.act(async () => {
+      testing.fireEvent.input(input, {
+        target: { value: "Europe/Prague" },
+        inputType: "insertText",
+      });
+    });
+    await testing.waitFor(() => {
+      const rows = ui
+        .getAllByRole("option")
+        .map(({ textContent }) => textContent);
+      expect(rows).toHaveLength(2);
+      expect(rows).toContainEqual(expect.stringContaining(label));
+      expect(rows).toContainEqual(expect.stringContaining("Europe/Prague"));
+    });
   });
 });

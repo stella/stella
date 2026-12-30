@@ -31,6 +31,10 @@ pub(crate) struct SwitchOffer<'a> {
   /// The linked account the confirmation names.
   pub current: &'a CurrentAccount,
   pub current_email: &'a str,
+  pub current_name: Option<&'a str>,
+  pub current_organization: Option<&'a str>,
+  pub namespace: &'a str,
+  pub name: Option<&'a str>,
   pub email: &'a str,
   pub organization_name: &'a str,
 }
@@ -208,6 +212,10 @@ mod tests {
     SwitchOffer {
       current,
       current_email: "current@example.test",
+      current_name: None,
+      current_organization: None,
+      namespace: "current",
+      name: None,
       email: "new@example.test",
       organization_name: "Fixture Legal",
     }
@@ -225,6 +233,18 @@ mod tests {
       [Step::Confirm, Step::EndCurrentLink, Step::LinkNew]
     );
     assert_eq!(linked.get(), Some(b));
+  }
+
+  #[tokio::test]
+  async fn cancelling_reconnect_keeps_the_old_link_even_for_the_same_owner() {
+    let a = account("user_a");
+    let linked = LinkedHere::new(&a);
+    let mut host = FakeHost::new(&linked, a.clone());
+    host.answer = Ok(false);
+    let gate = tokio::sync::Mutex::new(());
+    assert!(switch_account(&host, &gate, &offer(&a)).await.is_err());
+    assert_eq!(host.steps(), [Step::Confirm, Step::RevokeNew]);
+    assert_eq!(linked.get(), Some(a));
   }
 
   #[tokio::test]

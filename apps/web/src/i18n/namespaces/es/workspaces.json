@@ -79,10 +79,12 @@
     "rotateAddress": "Cambiar dirección",
     "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "rotateTitle": "¿Cambiar {address}?",
+    "senderNotVerified": "sin verificar",
     "senderUnconfirmed": "Puede que este mensaje no provenga realmente de <address>{sender}</address>.",
     "sentAt": "Enviado el",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
+    "sentWithShown": "Se muestran {shown, number} de {total, number}",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
     "states": {
       "handled": "Tramitado"
@@ -93,12 +95,19 @@
     "uploadedFile": "Archivo de correo subido"
   },
   "eInvoice": {
+    "adjustment": "Ajuste",
+    "allowance": "Descuento",
+    "allowanceTotal": "Total de descuentos",
+    "alreadyClaimedGross": "Importe ya deducido con IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Archivos adjuntos",
     "bankCode": "Código bancario",
     "batchPosition": "Documento {position, number} de {count, number}",
     "bic": "Código BIC",
+    "charge": "Recargo",
+    "chargeTotal": "Total de recargos",
     "customer": "Cliente",
+    "documentAdjustments": "Ajustes del documento",
     "documentTitleNumbered": "{documentType, select, invoice {Factura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Factura de anticipo {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Factura de anticipo",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Motivo de exención",
     "formatVersion": "{format}, versión {version}",
+    "grossDifference": "Diferencia con IVA",
     "grossTotal": "Total con IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Fecha de emisión",
     "lineId": "N.º",
     "lineItems": "Líneas",
+    "lineNetTotal": "Total de líneas sin IVA",
     "linesShown": "Se muestran {shown, number} de {count, plural, one {# línea} many {# líneas} other {# líneas}}",
     "netAmount": "Importe neto",
     "netTotal": "Total sin IVA",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Fecha de vencimiento",
     "paymentMeansCode": "Código del medio de pago",
     "paymentReference": "Referencia de pago",
+    "paymentTermDate": "Vencimiento según las condiciones de pago",
+    "precedingInvoice": "Factura anterior",
     "prepaidAmount": "Pagado por adelantado",
     "quantity": "Cantidad y unidad",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "La comparación se guardó, pero no se pudo abrir su archivo. Actualiza el historial de versiones para volver a intentarlo.",
     "compareRequestFailed": "Las versiones no se pudieron comparar.",
     "compareTo": "Comparar con",
+    "compareUnresolvedBase": "{count, plural, one {# cambio controlado de la versión base no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión base no se pudieron aceptar ni rechazar y siguen en ella.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# cambio controlado de la versión de destino no se pudo aceptar ni rechazar y sigue en ella.} many {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.} other {# cambios controlados de la versión de destino no se pudieron aceptar ni rechazar y siguen en ella.}}",
     "compareUnsupported": "{count, plural, one {# parte no comparada} other {# partes no comparadas} many {# partes no comparadas}}",
     "compareUnsupportedDescription": "Estas partes del documento no se compararon:",
     "compareUnsupportedReasons": {
@@ -224,6 +239,12 @@
     "deleteVersion": "Eliminar versión",
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
+    "displayProtected": "Este documento está protegido con contraseña. Quita la contraseña en Word y vuelve a subir el archivo.",
+    "displayTextPartial": "stella solo pudo leer una parte del texto. Las respuestas podrían ser incompletas.",
+    "displayTextPending": "Leyendo el texto…",
+    "displayTooLarge": "Este documento es demasiado grande para mostrarlo aquí.",
+    "displayUnavailable": "No se puede mostrar este documento aquí. El archivo no ha cambiado.",
+    "displayWrongType": "Este archivo no es un documento de Word (.docx).",
     "documentActions": "Acciones del documento",
     "downloadRedline": "Descargar redline",
     "dropToUploadVersion": "Suelte aquí para subir como nueva versión",
@@ -245,7 +266,11 @@
     "noLabel": "Sin etiqueta",
     "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponible hasta el {keptUntil}",
+    "recoveryDraftSavedAt": "Guardado el {savedAt}",
+    "recoveryDraftStartedFrom": "Creado a partir de la versión {version, number}",
     "recoveryDrafts": "Borradores guardados",
+    "recoveryDraftsEmpty": "No hay borradores guardados para ti en este asunto.",
     "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
     "redlinePreview": "Cambios controlados",
     "removeLabel": "Eliminar etiqueta",
@@ -268,9 +293,6 @@
     "wordsRemoved": "palabras eliminadas"
   },
   "inbox": {
-    "ask": "Preguntar sobre esto",
-    "askPrompt": "Explícame este elemento de la bandeja de entrada y qué debería hacer a continuación.\n\n{title}\n{summary}",
-    "assignTo": "Asignar a",
     "confidence": "Confianza: {percent}",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -281,7 +303,6 @@
       "dueAt": "Vence",
       "findings": "Hallazgos",
       "hearingType": "Tipo de audiencia",
-      "noAttachments": "Sin adjuntos",
       "previous": "Anteriormente",
       "quote": "Pasaje citado",
       "title": "Evidencia",
@@ -302,6 +323,7 @@
       "source": "Fuente externa"
     },
     "personal": {
+      "answeredElsewhere": "Este elemento ya no te está esperando. Es posible que otra persona se haya ocupado de él.",
       "asks": "Solicitud de {name}",
       "bringBack": "Recuperar",
       "empty": "No tienes nada pendiente ahora.",
@@ -312,7 +334,6 @@
       "newHearing": "Nuevo aviso de vista",
       "nextDays": "Próximos 7 días",
       "noDate": "Sin fecha",
-      "openTask": "Abrir tarea",
       "optionalDate": "Fecha límite (opcional)",
       "passOn": "Delegar",
       "passedBy": "Te lo pasó {name}",
@@ -337,9 +358,6 @@
       "notice": "Aviso",
       "warning": "Advertencia"
     },
-    "snooze": "Posponer",
-    "snoozeNextWeek": "Hasta la próxima semana",
-    "snoozeTomorrow": "Hasta mañana",
     "snoozedUntil": "Pospuesto hasta el {date}",
     "suggestion": {
       "assign": "Asignar"
@@ -399,9 +417,9 @@
     "conflict": {
       "changed": "El archivo cambió en SharePoint antes de que llegara allí una versión guardada aquí. Esa versión permanece en el historial de versiones.",
       "changedInSharepoint": "Este archivo cambió en SharePoint. Su versión más reciente se añade cuando termine la edición.",
-      "choose": "Elegir",
       "compareDescription": "Guarda una comparación de la versión de SharePoint con la versión guardada aquí como una versión para revisar. La versión actual no cambia.",
       "compared": "Comparación guardada como versión {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# cambio controlado no se pudo aceptar ni rechazar y sigue en las versiones comparadas.} many {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.} other {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.}}",
       "copyNotSaved": "La copia no se guardó en SharePoint",
       "dismiss": "Mantener la versión actual",
       "dismissDescription": "El documento queda como está ahora. Tu versión permanece en el historial de versiones.",
@@ -682,6 +700,7 @@
   "workspaces": {
     "alreadyVerified": "Esta fuente ya se ha verificado.",
     "archivedReadOnly": "Este asunto está archivado y es de solo lectura.",
+    "byClient": "Por cliente",
     "calculations": {
       "choose": "Calcular",
       "kinds": {
@@ -1256,8 +1275,8 @@
         "provenance": {
           "connected": "Mediante acceso conectado",
           "connectedBy": "Conectado por {user}",
-          "delegated": "Delegado por otro agente",
-          "delegatedBy": "Delegado por un agente para {user}",
+          "delegated": "Iniciada por otra tarea de IA",
+          "delegatedBy": "Iniciada por una tarea de IA para {user}",
           "dispatched": "Encargado por un usuario",
           "dispatchedBy": "Encargado por {user}",
           "dispatchedInChatBy": "Encargado por {user} en el chat",
@@ -1370,8 +1389,8 @@
           "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
         },
         "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
-        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
-        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
         "reasons": {
           "clipped": "Cortado por el borde de un marco",
           "covered": "Tapado por otro elemento",

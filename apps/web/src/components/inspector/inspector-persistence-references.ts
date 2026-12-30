@@ -33,7 +33,10 @@ registerInspectorPersistenceReference({
 registerInspectorPersistenceReference({
   type: INBOX_SIGNAL_VIEW,
   validate: isInboxSignalViewPayload,
-  project: ({ signalId }) => ({ signalId }),
+  project: ({ agenda, signalId }) => ({
+    signalId,
+    ...(agenda === undefined ? {} : { agenda }),
+  }),
 });
 
 /**

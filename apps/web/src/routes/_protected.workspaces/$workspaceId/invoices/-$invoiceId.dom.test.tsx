@@ -131,6 +131,7 @@ const invoice = {
   removal: { type: "correct-only" },
   workOnRemoval: { type: "freed" },
   replacementIssue: null,
+  draftNumber: null,
   creditNoteReplacement: null,
   sentAt: "2026-01-15T10:00:00.000Z",
   paidAt: null,
@@ -1356,6 +1357,7 @@ const BILLED_LINE = {
   releasedAt: null,
   creditedLineId: null,
   creditedById: null,
+  unreservedLineNet: null,
   workspace: {
     id: toSafeId<"workspace">(WORKSPACE_ID),
     name: "Lease",
@@ -1803,6 +1805,89 @@ test.each([
   },
 );
 
+test.each([
+  { draftNumber: "taken", said: 1 },
+  { draftNumber: "available", said: 0 },
+  { draftNumber: null, said: 0 },
+] as const)(
+  "a draft whose number is $draftNumber says so before it is issued, and can still be issued",
+  async ({ draftNumber, said }) => {
+    const { view } = await mountInvoice("member", true, true, [], {
+      ...invoice,
+      status: "draft",
+      finalizedAt: null,
+      sellerProfileId: toSafeId<"sellerProfile">(
+        "7d0f3b1e-52a4-4c0e-9a57-3f5c1f0a6c11",
+      ),
+      draftNumber,
+    });
+    expect(
+      view.queryAllByText(messages.errors.apiCodes.invoiceNumberTaken),
+    ).toHaveLength(said);
+    expect(
+      isDisabledControl(
+        view.getByRole("button", { name: messages.billing.invoices.finalize }),
+      ),
+    ).toBe(false);
+  },
+);
+
+test.each([
+  { before: "taken", after: "available" },
+  { before: "available", after: "taken" },
+] as const)(
+  "saving another number on a draft turns $before into $after without a reload",
+  async ({ before, after }) => {
+    const draft = {
+      ...draftInvoice,
+      sellerProfileId: toSafeId<"sellerProfile">(
+        "7d0f3b1e-52a4-4c0e-9a57-3f5c1f0a6c11",
+      ),
+    } satisfies Invoice;
+    const { client, view } = await mountInvoice("member", true, true, [], {
+      ...draft,
+      draftNumber: before,
+    });
+    const notices = () =>
+      view.queryAllByText(messages.errors.apiCodes.invoiceNumberTaken).length;
+    expect(notices()).toBe(before === "taken" ? 1 : 0);
+    const answer = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        return request.method === "GET" && pathname.endsWith(INVOICE_ID)
+          ? Response.json({
+              ...draft,
+              invoiceNumber: "INV-2026-777",
+              draftNumber: after,
+            } satisfies Invoice)
+          : await answer(request);
+      },
+      { preconnect: () => undefined },
+    );
+
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: messages.billing.invoices.editInvoice,
+      }),
+    );
+    fireEvent.change(
+      await view.findByLabelText(messages.billing.invoices.invoiceNumber),
+      { target: { value: "INV-2026-777" } },
+    );
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+    });
+
+    expect(await view.findByText("INV-2026-777")).toBeDefined();
+    expect(invoiceUpdates).toEqual([{ invoiceNumber: "INV-2026-777" }]);
+    expect(notices()).toBe(after === "taken" ? 1 : 0);
+    view.unmount();
+    client.clear();
+  },
+);
+
 const removalMessages = messages.billing.invoices.removal;
 
 test.each([
@@ -1834,6 +1919,18 @@ test.each([
       status: "draft",
       finalizedAt: null,
       replacementIssue: { type: "correct_the_vat", invoiceId: FOLLOW_UP_ID },
+    },
+  },
+  {
+    waits: "a credit note whose VAT is final for the replacement's deletion",
+    text: removalMessages.replacementVatFinal,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "vat_is_final",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
     },
   },
   {
@@ -1872,6 +1969,19 @@ test.each([
   expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
     `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
   );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test("a replacement whose credit notes keep other VAT says how the work is billed", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    status: "draft",
+    finalizedAt: null,
+    replacementIssue: { type: "vat_is_final", invoiceId: FOLLOW_UP_ID },
+  });
+  expect(view.getByText(removalMessages.replacementVatFinal)).toBeTruthy();
   expect(
     view.queryByRole("button", { name: messages.billing.invoices.finalize }),
   ).toBeNull();

@@ -14,7 +14,7 @@
   "packages/api-contract/src/operations.artifact.test.ts": 1,
   "packages/business-registries/src/browser.test.ts": 1,
   "packages/cli/src/auth/browser-open.ts": 1,
-  "packages/cli/src/commands/update.test.ts": 1,
+  "packages/cli/src/commands/update.test.ts": 2,
   "packages/cli/src/missing-dependency.test.ts": 1,
   "packages/cli/src/runtime-asset-url.test.ts": 1,
   "packages/decision-reader/src/reader-outline.test.ts": 3,

@@ -161,7 +161,9 @@ test("a page links the works a decision is keyed by", async () => {
         fc.pre(ranges === 0);
         expect([
           text,
-          ...new Set(keys.map((key) => key.slice(0, key.indexOf("|")))),
+          ...[
+            ...new Set(keys.map((key) => key.slice(0, key.indexOf("|")))),
+          ].toSorted(),
         ]).toEqual([
           text,
           ...[

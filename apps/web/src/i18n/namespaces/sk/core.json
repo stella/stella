@@ -80,6 +80,7 @@
     "changeColor": "Zmeniť farbu",
     "changeNotSaved": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
     "changedTo": "zmenené na",
+    "choose": "Vyberte",
     "chooseAction": "Vyberte akciu, ktorú chcete potvrdiť.",
     "chooseFile": "Vybrať súbor",
     "citations": "Citácie",
@@ -630,7 +631,7 @@
       "accountDeletionSoleOwner": "Pred odstránením účtu preveďte vlastníctvo organizácií, ktorých ste jediným vlastníkom, alebo ich odstráňte.",
       "accountDeletionTaskReassignmentInvalid": "Skontrolujte preradenie každej aktívnej úlohy. Každý nový riešiteľ musí byť niekto iný, kto môže otvoriť spis úlohy a ešte nie je priradený k úlohe.",
       "accountDeletionTaskReassignmentLimitExceeded": "Je potrebné preradiť príliš veľa aktívnych úloh. Pred odstránením účtu niektoré úlohy dokončite alebo preraďte.",
-      "agentRunAnonymizedRefusal": "Agent číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
+      "agentRunAnonymizedRefusal": "Pri tomto druhu úlohy AI číta vaše dokumenty tak, ako sú, takže správu pre ňu nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "aiConfigDecisionInvalid": "Konfigurácia rozhodovacieho modelu je neplatná. Skontrolujte poskytovateľa a model.",
       "aiConfigDecisionValidationFailed": "Rozhodovací model konfiguráciu odmietol. Skontrolujte kľúč API a model.",
       "aiConfigModelInvalid": "Konfigurácia modelu AI je neplatná. Skontrolujte vybrané modely.",
@@ -720,7 +721,7 @@
       "legalSourceFilePropertyMissing": "V tomto spise chýba vlastnosť súboru, preto dokument nebolo možné vytvoriť.",
       "letterheadNotApplied": "Hlavičkový papier sa nepodarilo pridať. Skontrolujte hlavičky a päty alebo vypnite hlavičkový papier a skúste to znova.",
       "libraryTitlePageUnreadable": "Prvé strany tohto súboru neobsahujú čitateľný text. Osoby zadajte ručne.",
-      "localRunAnonymizedRefusal": "Programovací agent vo vašom počítači číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
+      "localRunAnonymizedRefusal": "AI vo vašom počítači číta vaše dokumenty tak, ako sú, takže správu pre ňu nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "matterContactCapacityExceeded": "Tento spis obsahuje viac kontaktov, než možno zobraziť. Odstránením viditeľných prepojení s kontaktmi zobrazíte zostávajúce kontakty.",
       "matterContactCapacityReached": "Tento spis dosiahol limit kontaktov. Pred pridaním ďalšieho kontaktu odstráňte jedno prepojenie s kontaktom.",
       "matterStewardHandoverRequired": "Keď spis vidia iba priradení ľudia, musí k nemu zostať priradený aspoň jeden člen tímu. Najprv niekoho priraďte.",
@@ -1094,32 +1095,49 @@
     "ended": "Vaše prihlásenie sa skončilo",
     "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
-    "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
+    "expiredDescription": "Prihlásenie vypršalo. Váš text tu zostáva.",
     "noOrganization": {
       "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
       "title": "Na tejto stránke už nemôžete nič uložiť"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovať v organizácii {organization}",
-      "stillShown": "Táto stránka stále patrí organizácii {organization}. Čo ste napísali, tu zostáva. Ak v nej chcete pokračovať, prepnite späť.",
+      "continueIn": "Pokračovať v kancelárii {organization}",
+      "notSent": "Správa sa neodoslala. Text tu zostal.",
+      "signInToSave": "Váš text patrí organizácii {organization}. Prihláste sa, otvorte organizáciu {organization}, vráťte sa na túto kartu a text znova uložte.",
+      "signInToSaveUnnamed": "Váš text patrí inej organizácii. Prihláste sa, otvorte ju, vráťte sa na túto kartu a text znova uložte.",
+      "stillShown": "Ak chcete odosielať alebo ukladať, prepnite späť na {organization}.",
       "switchBack": "Prepnúť späť",
       "switchBackFailed": "Prepnutie späť sa nepodarilo",
       "title": "V tomto prehliadači je teraz otvorená iná organizácia",
       "unsaved": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke.",
-      "unsavedUntilSwitchBack": "Zmena sa neuložila. Čo ste napísali, zostáva na tejto stránke. Ak to chcete uložiť, prepnite späť na organizáciu {organization} a uložte to znova."
+      "unsavedUntilSwitchBack": "Zmena sa neuložila. Prepnite späť na {organization} a skúste to znova."
     },
     "rateLimitExceeded": "Príliš veľa pokusov. Skúste to znova neskôr.",
     "reauthenticationRequired": "Ak chcete pokračovať v tejto akcii, prihláste sa znova.",
     "signIn": "Prihlásiť sa",
     "sso": {
+      "accessLost": "Týmto prihlásením už svoju organizáciu neotvoríte. Ak chcete pokračovať, prihláste sa iným spôsobom.",
       "continueWithSso": "Pokračovať cez SSO",
-      "signInRequiredDescription": "Táto organizácia vyžaduje prihlásenie cez svojho poskytovateľa identity. Vaše relácie v iných organizáciách zostávajú aktívne.",
-      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO"
+      "created": "Organizácia {organization} bola vytvorená.",
+      "different": "S týmto prihlásením nemôžete otvoriť túto organizáciu.",
+      "emailMethod": "e-mailom",
+      "invitation": "Ak chcete odpovedať na pozvánku, prihláste sa iným spôsobom.",
+      "onlyOpen": "Prihlásenie prebehlo cez organizáciu {organization}, preto máte prístup iba k nej.",
+      "openAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa {method} alebo cez danú organizáciu.",
+      "openCreated": "Ak chcete otvoriť organizáciu {organization}, prihláste sa {method}.",
+      "pageNotice": "Vaša kancelária vyžaduje prihlásenie pracovným účtom.",
+      "passwordMethod": "heslom",
+      "providerMethod": "cez účet {provider}",
+      "signInRequiredDescription": "Prihláste sa cez túto organizáciu, vráťte sa na túto kartu a skúste to znova.",
+      "signInRequiredTitle": "Vyžaduje sa prihlásenie cez SSO",
+      "throughAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa cez ňu."
     },
     "twoFactor": {
+      "pageNotice": "Vaša kancelária vyžaduje pri prihlásení ešte jeden krok.",
       "setUp": "Nastaviť dvojfaktorové overovanie",
       "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
-      "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie"
+      "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie",
+      "startSetup": "Nastaviť"
     },
     "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu."
   },

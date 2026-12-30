@@ -225,7 +225,7 @@ describe("MatterRunBadge", () => {
       "!lease-questionAsks you a question",
       "!filing-approvalNeeds your approval",
       "!draft-buildContinues when you open this chat",
-      "!local-agentThe agent on your computer has a question",
+      "!local-agentAI on your computer has a question",
       "summaryWorking",
     ]);
   });

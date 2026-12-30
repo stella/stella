@@ -205,22 +205,17 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(view.container.textContent).toContain("Processing time: 5s");
+      expect(view.container.textContent).not.toContain("Processing time: 5s");
       expect(
-        view.container.querySelectorAll("[data-tool-duration]"),
+        view.container.querySelectorAll("[data-chat-turn-finished]"),
       ).toHaveLength(1);
       expect(
-        view.container.querySelectorAll("[data-process-duration]"),
-      ).toHaveLength(1);
-      expect(
-        view.container.querySelector("[data-tool-duration]")?.textContent,
-      ).toMatch(/^\d+s$/u);
-      expect(
-        view.container.querySelector("[data-process-duration]")?.textContent,
-      ).toMatch(/^\d+s$/u);
+        view.container.querySelectorAll(
+          "[data-tool-duration], [data-process-duration]",
+        ),
+      ).toHaveLength(0);
 
-      // Reload has the persisted turn duration; per-step timings only exist for
-      // work this view observed and must not be invented during hydration.
+      // Reload keeps the same single duration in the answer menu.
       view.unmount();
       const reloaded = render(<View {...terminalProps} />);
       expect(
@@ -228,7 +223,12 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(reloaded.container.textContent).toContain("Processing time: 5s");
+      expect(reloaded.container.textContent).not.toContain(
+        "Processing time: 5s",
+      );
+      expect(
+        reloaded.container.querySelectorAll("[data-chat-turn-finished]"),
+      ).toHaveLength(1);
       expect(
         reloaded.container.querySelectorAll(
           "[data-tool-duration], [data-process-duration]",
@@ -251,7 +251,7 @@ for (const stickyUserMessages of [false, true]) {
             ?.textContent,
         ).toContain(messages.chat.thinking);
         expect(
-          reloaded.container.querySelectorAll("[data-chat-turn-duration]"),
+          reloaded.container.querySelectorAll("[data-chat-turn-finished]"),
         ).toHaveLength(1);
       }
     });

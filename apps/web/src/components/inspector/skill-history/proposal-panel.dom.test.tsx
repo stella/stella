@@ -76,7 +76,7 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
 
 test.each([
   { status: "draft", decisions: [] },
-  { status: "proposed", decisions: ["Accept", "Reject"] },
+  { status: "proposed", decisions: ["Reject", "Accept"] },
   { status: "accepted", decisions: [] },
   { status: "rejected", decisions: [] },
 ] as const)(
@@ -96,8 +96,8 @@ test.each([
   const { ui, submitted, decisions } = showReview(lawChange);
   expect(decisions).toEqual([
     "Publish now",
-    "Publish on Jan 1, 2027",
     "Reject",
+    "Publish on Jan 1, 2027",
   ]);
   fireEvent.click(ui.getByRole("button", { name: label }));
   expect(submitted).toEqual([decision]);
@@ -108,7 +108,7 @@ test.each([null, "2024-01-01"])(
   (publishAt) => {
     expect(
       showReview({ ...lawChange, canSchedule: false, publishAt }).decisions,
-    ).toEqual(["Publish now", "Reject"]);
+    ).toEqual(["Reject", "Publish now"]);
   },
 );
 

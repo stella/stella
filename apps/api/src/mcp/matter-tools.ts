@@ -171,6 +171,7 @@ import {
   countryNormalization,
   cursorInput,
   nullAsAbsent,
+  plainObjectInput,
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
@@ -1208,7 +1209,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     ),
     facility: v.optional(
       v.pipe(
-        registryFacilityFilterSchema,
+        plainObjectInput(registryFacilityFilterSchema),
         v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
@@ -2640,6 +2641,7 @@ const handleDeleteTaskTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       body: { entityIds: [taskId] },
     }),

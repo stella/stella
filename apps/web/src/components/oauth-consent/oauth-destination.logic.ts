@@ -39,11 +39,19 @@ export const oauthReturnAddresses = (
     : [`${requested.protocol}${requested.host ? `//${requested.host}` : ""}`];
 };
 
+/** An address the system hands to an installed app: a scheme of its own. */
+const isAppAddress = (address: string): boolean =>
+  address.endsWith(":") || address.includes("://");
+
 /** Prefer the requested redirect; a client may register both local and hosted destinations. */
 export const classifyOAuthDestination = (
   info: OAuthConsentInfo,
   redirectUri: string | null,
-): "loopback" | "hosted" => {
+): "loopback" | "app" | "hosted" => {
+  const addresses = oauthReturnAddresses(info, redirectUri);
+  if (addresses.length > 0 && addresses.every(isAppAddress)) {
+    return "app";
+  }
   if (redirectUri !== null) {
     return isLoopbackRedirectUri(redirectUri) ? "loopback" : "hosted";
   }

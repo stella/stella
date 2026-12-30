@@ -50,6 +50,7 @@
 @source "../../../ui/src/components/date-picker-popover.logic.ts";
 @source "../../../ui/src/components/date-picker-popover.tsx";
 @source "../../../ui/src/components/date-range-filter.tsx";
+@source "../../../ui/src/components/dialog-draft-context.ts";
 @source "../../../ui/src/components/dialog-form-state.tsx";
 @source "../../../ui/src/components/directional-icon.tsx";
 @source "../../../ui/src/components/document-identity-badge.logic.ts";

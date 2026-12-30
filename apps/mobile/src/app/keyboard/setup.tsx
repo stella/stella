@@ -18,7 +18,7 @@ import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
 import {
@@ -175,7 +175,7 @@ const HapticsSetting = ({
           {t("hapticsTitle")}
         </Text>
       </View>
-      <View className="border-border bg-card rounded-xl border px-3">
+      <PickerCard>
         {KEYBOARD_HAPTICS.map((choice, index) => (
           <PickerRow
             accessibilityRole="radio"
@@ -195,7 +195,7 @@ const HapticsSetting = ({
             ) : null}
           </PickerRow>
         ))}
-      </View>
+      </PickerCard>
       <View className="px-1">
         <Text variant="caption">{t("hapticsHint")}</Text>
       </View>
@@ -225,7 +225,7 @@ const LanguageSetting = ({
         <Text accessibilityRole="header" variant="section">
           {t("language")}
         </Text>
-        <View className="border-border bg-card rounded-xl border px-3">
+        <PickerCard>
           {KEYBOARD_LANGUAGES.map((choice, index) => (
             <PickerRow
               accessibilityRole="radio"
@@ -242,7 +242,7 @@ const LanguageSetting = ({
               ) : null}
             </PickerRow>
           ))}
-        </View>
+        </PickerCard>
       </View>
     );
   }
@@ -262,17 +262,15 @@ const LanguageSetting = ({
     );
   };
   return (
-    <View className="border-border bg-card rounded-xl border px-3">
-      <Button onPress={choose} size="row" variant="ghost">
-        <View className="flex-1 flex-row items-center gap-3">
-          <Text className="flex-1" variant="rowTitle">
-            {t("language")}
-          </Text>
-          <Text variant="caption">{label(language)}</Text>
-          <ChevronDownIcon color={ui.foreground} size={18} />
-        </View>
-      </Button>
-    </View>
+    <PickerCard>
+      <PickerRow last onPress={choose}>
+        <Text className="flex-1" variant="rowTitle">
+          {t("language")}
+        </Text>
+        <Text variant="caption">{label(language)}</Text>
+        <ChevronDownIcon color={ui.foreground} size={18} />
+      </PickerRow>
+    </PickerCard>
   );
 };
 
@@ -318,21 +316,23 @@ const LayoutSetting = ({
   };
   return (
     <View className="gap-2">
-      <View className="px-1">
-        <Text accessibilityRole="header" variant="section">
-          {t("layoutTitle")}
-        </Text>
-      </View>
-      <View className="border-border bg-card rounded-xl border px-3">
+      {/* The iPhone's one row names itself, as the language's does. */}
+      {Platform.OS === "ios" ? null : (
+        <View className="px-1">
+          <Text accessibilityRole="header" variant="section">
+            {t("layoutTitle")}
+          </Text>
+        </View>
+      )}
+      <PickerCard>
         {Platform.OS === "ios" ? (
-          <Button onPress={chooseLayout} size="row" variant="ghost">
-            <View className="flex-1 flex-row items-center gap-3">
-              <Text className="flex-1" variant="rowTitle">
-                {label(selected)}
-              </Text>
-              <ChevronDownIcon color={ui.foreground} size={18} />
-            </View>
-          </Button>
+          <PickerRow last onPress={chooseLayout}>
+            <Text className="flex-1" variant="rowTitle">
+              {t("layoutTitle")}
+            </Text>
+            <Text variant="caption">{label(selected)}</Text>
+            <ChevronDownIcon color={ui.foreground} size={18} />
+          </PickerRow>
         ) : (
           ANDROID_KEYBOARD_LAYOUTS.map((choice, index) => (
             <PickerRow
@@ -351,7 +351,7 @@ const LayoutSetting = ({
             </PickerRow>
           ))
         )}
-      </View>
+      </PickerCard>
       <View className="px-1">
         <Text variant="caption">{t("layoutHint")}</Text>
       </View>
@@ -401,7 +401,7 @@ const KeepWarmSetting = ({
           {t("warmTitle")}
         </Text>
       </View>
-      <View className="border-border bg-card rounded-xl border px-3">
+      <PickerCard>
         {KEEP_WARM_CHOICES.map((choice, index) => (
           <PickerRow
             accessibilityRole="radio"
@@ -421,7 +421,7 @@ const KeepWarmSetting = ({
             ) : null}
           </PickerRow>
         ))}
-      </View>
+      </PickerCard>
       <View className="px-1">
         <Text variant="caption">{t("warmHint")}</Text>
       </View>

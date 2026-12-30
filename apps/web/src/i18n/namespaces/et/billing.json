@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Ettemaksuarved",
       "changed": "Summad muutusid. Kontrollige enne allalaadimist uuendatud aruannet.",
+      "currentExcess": "Praegused enammaksed",
       "download": "Laadi ZIP alla",
       "fallback": "Tarnekuupäeva puudumisel kasutatakse arve kuupäeva.",
       "large": "Aruanne on liiga suur. Eksportige toimikud eraldi.",
@@ -145,19 +146,17 @@
     "failedToStopTimer": "Taimeri peatamine ebaõnnestus",
     "filterStatus": "Filtreeri oleku järgi",
     "globalTimer": {
-      "confirm": "Kinnita aeg",
       "discard": "Loobu taimerist",
       "discardConfirmAction": "Loobu taimerist",
       "discardConfirmDescription": "See eemaldab taimeri ja selle salvestatud aja ilma ajakannet loomata.",
       "discardConfirmTitle": "Kas loobuda sellest taimerist?",
-      "durationSummary": "Töötatud {elapsed} · arveldatav {billedMinutes} min",
       "matterInaccessible": "Valige toimik, millele teil on juurdepääs.",
-      "narrativeRequired": "Enne aja kinnitamist lisage kirjeldus.",
+      "noDescription": "Kirjeldus puudub",
       "originalEntryChanged": "Selle taimeriga seotud ajakanne on muutunud. Vaadake kanne üle ja seejärel loobuge taimerist.",
       "pause": "Peata",
       "periodLocked": "See kuu on lukustatud. Paluge administraatoril see avada.",
       "resume": "Jätka",
-      "timerUnavailable": "See taimer pole enam saadaval. Värskendage loendit.",
+      "timerUnavailable": "See taimer pole enam saadaval.",
       "title": "Taimerid"
     },
     "hourlyRateMustBeNonNegative": "Tunnitasu ei tohi olla negatiivne",
@@ -268,7 +267,8 @@
         "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
         "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
-        "none": "Ei krediteerita"
+        "none": "Ei krediteerita",
+        "unreservedNet": "Reale pärast kreeditarveid ja nende mustandeid jäänud netosumma: {amount}"
       },
       "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
@@ -404,6 +404,7 @@
         "replacementNext": "Väljastage nüüd parandatud arve",
         "replacementNumber": "Parandatud arve {number}",
         "replacementReopened": "Parandatud arve oli juba väljastatud ja on taas mustand. Väljastage see uuesti ja seejärel tühistage.",
+        "replacementVatFinal": "Kreeditarvetel, mida ei saa enam tühistada, on teistsugune käibemaks kui algsel arvel. Kustutage parandatud arve ja arveldage töö uuel arvel.",
         "replacementVoided": "Parandatud arve tühistati. Töö uuesti arveldamiseks väljastage kreeditarve tervete ridade kohta ja seejärel uus arve.",
         "replacementVoidedCreditNote": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
         "replacementVoidedCreditNoteNumber": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve {number} ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
@@ -559,6 +560,9 @@
     "rates": {
       "addRate": "Lisa määr",
       "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
+      "clearBillableOrAdd": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või eemaldage märge „{billable}”.",
+      "clearBillableOrAsk": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või eemaldage märge „{billable}”.",
+      "competingRate": "Vahepeal määrati tunnihinnaks {current}. Aeg salvestatakse selle hinnaga, mitte teie sisestatud hinnaga {entered}.",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
@@ -580,7 +584,9 @@
       "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
-      "logNonBillable": "Registreeri mittearveldatavana",
+      "inThisMatter": "selles toimikus",
+      "inlineFrom": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from}.",
+      "inlineUntil": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from} kuni {to}.",
       "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",
       "noRateFound": "Määr seadistamata",
@@ -595,15 +601,20 @@
       "rateCards": "Hinnakirjad",
       "rateCount": "{count, plural, one {# määr} other {# määra}}",
       "rateResolved": "Määr leitud",
+      "rateSavedCheckEntry": "Määr on salvestatud. Kontrollige ajakirjet enne salvestamist.",
       "rateTables": "Määratabelid",
+      "rateUnavailable": "Praegu ei saa tunnihinda salvestada. Aega ei kantud sisse.",
       "rates": "Määrad",
+      "saveRateAndLogTime": "Salvesta määr ja aeg",
+      "saveRateAndUpdateTime": "Salvesta määr ja uuenda ajakirjet",
       "setAsDefault": "Määra vaikimisi",
       "source": {
         "client": "Kliendi hinnakirjast",
         "matter": "Toimiku määratabelist",
         "organization": "Meeskonna hinnakirjast"
       },
-      "tableNamePlaceholder": "nt Standard 2025"
+      "tableNamePlaceholder": "nt Standard 2025",
+      "usualRate": "tavapärane tunnitasu"
     },
     "refunds": {
       "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",

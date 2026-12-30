@@ -42,6 +42,7 @@ import {
   type ScorePair,
   scoreTable,
 } from "./score-judge";
+import { assertUnusedCopy } from "./seeded-tables";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 import { measureJobStatements } from "./statement-measurement";
 
@@ -394,6 +395,10 @@ const scoreGrowingOffice = async () => {
         max: 1,
         connection: QUERY_PERF_CONNECTION_SETTINGS,
       });
+      await deadline.run(
+        "unused copy",
+        async () => await assertUnusedCopy(database),
+      );
       const steps = new Map<GlobalSearchStep, StepMeasurements>();
       for (const step of STEPS) {
         // db-await-in-loop: every step grows the office of the one before.

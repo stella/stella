@@ -83,7 +83,7 @@ describe("InspectorEntityTab", () => {
     expect(markup).not.toContain("opacity-70");
   });
 
-  test("active sets the rail tab's spine affordance", () => {
+  test("the active tab uses a filled surface without a leading stripe", () => {
     const inactiveMarkup = renderToStaticMarkup(
       <InspectorEntityTab
         active={false}
@@ -101,9 +101,10 @@ describe("InspectorEntityTab", () => {
       />,
     );
 
-    expect(railTabClasses(inactiveMarkup)).not.toContain("before:bg-primary");
+    expect(railTabClasses(inactiveMarkup)).not.toContain("bg-accent");
+    expect(railTabClasses(activeMarkup)).not.toContain("before:bg-primary");
     expect(railTabClasses(activeMarkup)).toEqual(
-      expect.arrayContaining(["before:bg-primary", "before:absolute"]),
+      expect.arrayContaining(["bg-accent", "text-accent-foreground"]),
     );
     expect(activeMarkup).toContain('data-active=""');
   });

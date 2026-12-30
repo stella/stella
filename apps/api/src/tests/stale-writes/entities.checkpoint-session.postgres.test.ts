@@ -4,6 +4,8 @@ import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 
 import checkpoint from "@/api/handlers/entities/checkpoint-session";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { isRecord } from "@/api/lib/type-guards";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
 import { testRefusesStaleWrite } from "@/api/tests/helpers/stale-write-proof";
 
@@ -24,7 +26,15 @@ testRefusesStaleWrite(
       await verify({
         conflict: "desktop_edit_session_taken_over",
         read: fixture.read,
-        countWrites: async () => (await fixture.read()).draftWrites,
+        // Each save has a file of its own, so the edit's record counts them.
+        countWrites: async () =>
+          (await fixture.read()).audits.filter(
+            ({ action, resourceType, changes }) =>
+              action === AUDIT_ACTION.UPDATE &&
+              resourceType === AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION &&
+              isRecord(changes) &&
+              "checkpointSha256Hex" in changes,
+          ).length,
         open: async () => token,
         write: async (value, reading) => {
           const result = await fixture.send(

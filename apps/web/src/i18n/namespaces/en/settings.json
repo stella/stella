@@ -107,9 +107,10 @@
       "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
+      "draftKept": "<bdi>{actorName}</bdi> deleted the document or version you were editing. Your saved draft is kept until {keptUntil}.",
       "inboundEmailRefused": "An email from <bdi>{actorName}</bdi> was not filed",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
-      "localRunLimitReset": "The coding agent on your computer can continue your chat",
+      "localRunLimitReset": "AI on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
       "reportExportFailed": "Your report export failed",
       "reportExportSucceeded": "Your report is ready",
@@ -148,6 +149,10 @@
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"
         },
+        "draftKept": {
+          "description": "When someone deletes the document or version you were editing and your saved draft is kept.",
+          "title": "Saved drafts"
+        },
         "inboundEmailRefused": {
           "description": "When an email sent to a matter was not filed.",
           "title": "Emails not filed"
@@ -157,8 +162,8 @@
           "title": "Items passed on to you"
         },
         "localRunLimitReset": {
-          "description": "When the coding agent on your computer can continue a chat you asked about.",
-          "title": "Agent can continue"
+          "description": "When AI on your computer can continue a chat you asked about.",
+          "title": "AI can continue"
         },
         "mention": {
           "description": "When someone mentions you in a comment.",
@@ -275,6 +280,7 @@
         "keyRequired": "AI needs a provider key to work.",
         "ownKeys": "AI in this organization runs on the keys below."
       },
+      "keyNotChecked": "We couldn’t check the key. Please try again.",
       "modelForRole": "{role} model",
       "modelIdPlaceholder": "Search models",
       "modelsByTask": "Models by task",
@@ -486,7 +492,7 @@
       "betaAvtDescription": "Check a matter's documents claim by claim against the facts of a list",
       "betaInbox": "Inbox & notifications",
       "betaInboxDescription": "Show the Inbox and the notification bell",
-      "betaLocalAgents": "Agents on your computer",
+      "betaLocalAgents": "AI on your computer",
       "betaLocalAgentsDescription": "Run chats with Codex or Claude Code on your computer through stella desktop",
       "betaRequiresFeatures": "Turn on {features} first",
       "betaTimeBillingDescription": "Show time tracking, invoices, and expenses",
@@ -719,7 +725,7 @@
       "mcpFullNote": "Full access to your matters and documents.",
       "mcpLawLabel": "Legal corpus endpoint",
       "mcpLawShortNote": "Public case law and legislation only, no matter data.",
-      "mcpSetupHint": "Add a URL as a custom connector in Claude, Cursor or another MCP client, then sign in and approve access.",
+      "mcpSetupHint": "Add a URL as a custom connector in Claude or another AI app, then sign in and approve access.",
       "mcpTitle": "MCP server",
       "mcpUrlLabel": "Server URL",
       "privateCredentialOnly": "Private credential only",
@@ -893,7 +899,7 @@
       "auditLogsSentenceIssued": "Issued: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Placed a legal hold",
       "auditLogsSentenceLegalHoldReleased": "Released a legal hold",
-      "auditLogsSentenceNetworkPolicyRefused": "Refused a coding agent run because of the network limit",
+      "auditLogsSentenceNetworkPolicyRefused": "Refused to run AI on a member's computer because of the network limit",
       "auditLogsSentenceRedeemed": "Redeemed: {resource}",
       "auditLogsSentenceRefused": "Refused: {resource}",
       "auditLogsSentenceReview": "Reviewed: {resource}",
@@ -916,6 +922,7 @@
         "case_law_matter_link": "case law matter link",
         "case_law_reader_answer": "case law reader answer",
         "case_law_research_column": "case law research column",
+        "chat_agent_permission": "AI permission",
         "chat_browser_site_grant": "chat website approval",
         "chat_browser_site_note": "chat website research note",
         "chat_file": "chat file",
@@ -1100,7 +1107,10 @@
         "toggle": "Write drafts with AI"
       },
       "citationStyle": {
+        "detail": "Each person can choose their own style for copying from chat, legislation and the library. Nothing already saved changes.",
         "example": "Example:",
+        "hint": "How a citation looks when you copy it.",
+        "shortCzech": "Czech style",
         "styles": {
           "cz": "Czech style (ISO 690)",
           "eu": "EU institutions style",
@@ -1112,7 +1122,6 @@
       "connections": {
         "noneOffered": "SharePoint and OneDrive are not set up for this installation. Ask whoever runs it to set them up."
       },
-      "copyHandle": "Copy handle",
       "copyOrganizationId": "Copy ID",
       "dataBoxes": {
         "description": "Messages sent from these boxes are filed as outgoing, messages sent to them as incoming. Changes also apply to messages already filed.",
@@ -1199,28 +1208,33 @@
       "leaveSummary": "You lose access to firm data and your open tasks are unassigned.",
       "legalPractice": "Legal practice",
       "localRuns": {
-        "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
+        "description": "The most chat may do without asking: AI running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "What chat may do without asking",
         "updated": "Chat permissions updated"
       },
       "logo": "Logo",
       "logoInvalid": "Choose a PNG, JPEG or WebP image up to 5 MB.",
+      "mainCountry": "Main",
+      "makeMain": "Make main",
       "matterNumbering": "Matter numbering",
       "memoryExtraction": {
         "description": "When on, stella reviews summarized chats in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
         "summary": "Suggests memories from past chats for a person to confirm. Billed to your own provider key.",
         "title": "Memory extraction"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Notification emails and push alerts say only what happened, not which task, matter or person it concerns.",
         "title": "Hide details in alerts"
       },
       "organizationData": "Firm data",
-      "organizationIdHint": "Never changes. Used for support and integrations.",
+      "organizationIdHint": "Only when support or your IT asks for it.",
       "pastInvitations": "Past invitations",
       "pendingInvitations": "Pending invitations",
+      "practiceCountries": "Countries you practise in",
+      "practiceCountriesDetail": "The main country comes first in search. It sets the time zone and citation style unless you choose your own, and suggests a company register. Chat also knows which countries you chose. Nothing already saved changes.",
       "practiceJurisdictions": "Jurisdictions",
-      "practiceJurisdictionsDescription": "The primary one comes first.",
+      "practiceJurisdictionsDescription": "Their law comes first in search, and their registers are suggested.",
       "privacyAndDetails": "Privacy and details",
       "promptCaching": {
         "description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or chat cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
@@ -1255,6 +1269,8 @@
           "providerDeleted": "Identity provider removed",
           "providerDomains": "Domains",
           "providerRemoval": "Members will no longer be able to sign in through {provider}.",
+          "providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+          "providerRemovalCode": "They can sign in again with a code sent by email.",
           "provisioningDescription": "What happens when someone who is not yet a member signs in through SSO for the first time.",
           "provisioningTitle": "New people from your domain",
           "provisioningUpdated": "Settings for new people updated",
@@ -1511,6 +1527,7 @@
           "testTitle": "Test sign-in"
         }
       },
+      "supportId": "ID for support",
       "timePolicy": {
         "editWindow": "Days people can still change an entry",
         "editWindowHelp": "Counted from the day of the work. With 0, only on that same day.",
@@ -1526,10 +1543,14 @@
         "title": "Recording time"
       },
       "timeZone": {
-        "description": "The calendar day for locked months, invoice dates and due work.",
+        "choose": "Choose time zone",
+        "description": "Decides today’s date on invoices, due dates and when a month closes.",
+        "detail": "Choose a city if your day starts at a different time from the main country’s. Nothing already saved changes.",
         "followJurisdiction": "Follow the primary jurisdiction",
-        "followingJurisdiction": "Follow the primary jurisdiction ({timeZone})",
+        "followingJurisdiction": "{timeZone} · from main country",
+        "prague": "Prague",
         "title": "Time zone",
+        "untilChosen": "UTC is used until then.",
         "updated": "Time zone updated"
       },
       "twoFactor": {

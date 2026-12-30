@@ -27,6 +27,7 @@ export {
   sayMessage,
   steerChatTurn,
   streamConnectTimeout,
+  turnParts,
 } from "@/state/chat-stream";
 export const sendChatMessage = sendToFixture(
   origin,

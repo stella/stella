@@ -201,6 +201,7 @@ const turboCacheSites = (workflow: unknown) => {
           port: isRecord(step["with"])
             ? step["with"]["server-port"]
             : undefined,
+          optional: step["continue-on-error"] === true,
         },
       ];
     });
@@ -210,7 +211,21 @@ const turboCacheSites = (workflow: unknown) => {
 const turboCachePortProblems = (workflow: unknown) =>
   turboCacheSites(workflow).filter(({ port }) => port !== "0");
 
-describe("Turbo cache server port isolation", () => {
+describe("Turbo cache server", () => {
+  test("no workflow cache server can fail its job", async () => {
+    const workflows = await repositoryWorkflows();
+    expect(
+      workflows.flatMap(({ file, workflow }) =>
+        turboCacheSites(workflow)
+          .filter(({ optional }) => !optional)
+          .map(
+            ({ job, index }) =>
+              `${file}: ${job} step ${index} needs continue-on-error: true`,
+          ),
+      ),
+    ).toEqual([]);
+  });
+
   test("every workflow cache server requests an available port", async () => {
     const workflows = await repositoryWorkflows();
     const sites = workflows.flatMap(({ workflow }) =>

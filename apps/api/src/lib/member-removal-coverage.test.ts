@@ -58,6 +58,8 @@ const OWED_WORK_MEMBER_IDS = {
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
     "Who assigned a task; the work ends without a notification once they left the organization.",
+  "draft_kept.actorUserId":
+    "Who deleted a document or version somebody was editing; the work ends without a notification once they left the organization.",
 } as const satisfies Record<OwedWorkMemberId, string>;
 
 /**
@@ -918,6 +920,8 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped connection; the person stays an organization member.",
   "chat_tool_grants.user_id":
     "The person's own organization-scoped tool approvals; every tool call still checks matter access.",
+  "chat_agent_permissions.user_id":
+    "The person's own organization-scoped settings for the agents on their computers; they hold no matter data.",
   "chat_browser_site_grants.user_id":
     "The person's own organization-scoped browser site approvals; they hold no matter data.",
   "chat_browser_site_notes.user_id":

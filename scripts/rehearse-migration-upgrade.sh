@@ -32,9 +32,10 @@
 # Inputs (environment):
 #   DATABASE_URL                       an EMPTY database (refused otherwise);
 #                                      every row written to it is disposable
-#   REHEARSAL_BASE_REF                 stable tag to upgrade from (vX.Y.Z);
-#                                      default: the latest production promotion
-#                                      in the committed release record
+#   REHEARSAL_BASE_REF                 stable tag to upgrade from (vX.Y.Z):
+#                                      the release the deployment serves.
+#                                      Required; CI asks production for it
+#                                      (scripts/migration-rehearsal-base.ts)
 #   REHEARSAL_BASE_IMAGE_REPOSITORY    default ghcr.io/stella/stella-api
 #   REHEARSAL_BASE_DATABASE_URL        DATABASE_URL as seen from inside the
 #                                      base image's container; default
@@ -98,22 +99,14 @@ now_ms() {
   bun -e 'console.log(Date.now())'
 }
 
-resolve_base_ref() {
-  if [[ -n "$base_ref" ]]; then
-    base_source="given"
-    return
-  fi
-  base_ref="$(bun --preload "$repo_root/scripts/offline-network-preload.ts" "$repo_root/scripts/resolve-promoted-release.ts" --check)"
-  base_source="committed release publication manifest"
-}
-
-base_source=""
-resolve_base_ref
+if [[ -z "$base_ref" ]]; then
+  fail "Set REHEARSAL_BASE_REF to the stable release tag the deployment serves (vX.Y.Z)."
+fi
 if [[ ! "$base_ref" =~ $stable_tag ]]; then
   fail "Could not resolve a stable base release to upgrade from (got '${base_ref}')."
 fi
 base_image="${image_repository}:${base_ref}"
-log "Base release: ${base_ref} (${base_source})"
+log "Base release: ${base_ref}"
 log "Refusing anything but an empty database"
 bun "$repo_root/scripts/migration-rehearsal-db.ts" assert-empty
 
@@ -145,13 +138,13 @@ cleanup() {
   stop_contender
   for name in "$base_container" "$served_container" "$rollout_container" "$checkout_container"; do
     [[ -n "$name" ]] || continue
-    if (( status != 0 )); then
+    if ((status != 0)); then
       timeout --foreground --kill-after=5 10 docker logs "$name" >&2 || true
     fi
     timeout --foreground --kill-after=5 15 docker rm -f "$name" >/dev/null 2>&1 || true
   done
   if [[ -n "$compose_project" && -f "$runtime_dir/compose.json" ]]; then
-    if (( status != 0 )); then
+    if ((status != 0)); then
       timeout --foreground --kill-after=5 10 docker compose "${compose_files[@]}" -p "$compose_project" --profile dev logs >&2 || true
     fi
     timeout --foreground --kill-after=5 30 docker compose "${compose_files[@]}" -p "$compose_project" --profile dev down --volumes --remove-orphans >/dev/null 2>&1 || true
@@ -181,18 +174,18 @@ compose_files=(-f "$repo_root/docker-compose.yml" -f "$runtime_dir/compose.json"
 
 prepare_dependencies() {
   set -euo pipefail
-  bun "$tooling/scripts/ci-service-images.ts" --pull-compose "$repo_root/docker-compose.yml" rustfs gotenberg rustfs-setup > "$runtime_dir/compose.json"
+  bun "$tooling/scripts/ci-service-images.ts" --pull-compose "$repo_root/docker-compose.yml" rustfs gotenberg rustfs-setup >"$runtime_dir/compose.json"
   # Releases refuse the development example credentials in strict runtime
   # mode, so this run's object store gets its own.
-  bun -e 'const [access, secret] = [crypto.randomUUID(), crypto.randomUUID()].map((id) => id.replaceAll("-", "")); console.log(JSON.stringify({ services: { rustfs: { environment: { RUSTFS_ACCESS_KEY: access, RUSTFS_SECRET_KEY: secret } }, "rustfs-setup": { environment: { AWS_ACCESS_KEY_ID: access, AWS_SECRET_ACCESS_KEY: secret } } } }))' > "$runtime_dir/credentials.json"
+  bun -e 'const [access, secret] = [crypto.randomUUID(), crypto.randomUUID()].map((id) => id.replaceAll("-", "")); console.log(JSON.stringify({ services: { rustfs: { environment: { RUSTFS_ACCESS_KEY: access, RUSTFS_SECRET_KEY: secret } }, "rustfs-setup": { environment: { AWS_ACCESS_KEY_ID: access, AWS_SECRET_ACCESS_KEY: secret } } } }))' >"$runtime_dir/credentials.json"
   docker compose "${compose_files[@]}" -p "$compose_project" --profile dev up --pull never -d --wait --wait-timeout 60 rustfs gotenberg
   docker compose "${compose_files[@]}" -p "$compose_project" --profile dev run --pull never --rm --no-deps rustfs-setup
   # Derive credentials from the service definition instead of a second catalog.
-  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev config --format json > "$runtime_dir/services.json"
+  docker compose "${compose_files[@]}" -p "$compose_project" --profile dev config --format json >"$runtime_dir/services.json"
   bun "$tooling/scripts/ci-service-images.ts" --pull "$repo_root/apps/api/Dockerfile"
   bun "$tooling/scripts/ci-service-images.ts" --build "$repo_root/apps/api/Dockerfile" -- \
     --progress=plain --file "$repo_root/apps/api/Dockerfile" \
-    --build-arg "STELLA_VERSION=$(tr -d '[:space:]' < "$repo_root/VERSION")" \
+    --build-arg "STELLA_VERSION=$(tr -d '[:space:]' <"$repo_root/VERSION")" \
     --build-arg "STELLA_COMMIT_SHA=$(git -C "$repo_root" rev-parse HEAD)" \
     --tag "$checkout_image" "$repo_root"
   if ! docker image inspect "$base_image" >/dev/null 2>&1; then
@@ -237,13 +230,13 @@ api_env=(
 boot_api() {
   set -euo pipefail
   local image="$1" name="$2"
-  docker run --pull=never -d --name "$name" --network host "${api_env[@]}" "$image" > /dev/null
+  docker run --pull=never -d --name "$name" --network host "${api_env[@]}" "$image" >/dev/null
   while true; do
     [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]] || return 1
     # Readiness belongs to an owned process that registered its real scheduler.
-    if docker logs "$name" 2>&1 | grep -F '"message":"scheduler.started"' >/dev/null \
-      && curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3001/ready >/dev/null \
-      && [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]]; then
+    if docker logs "$name" 2>&1 | grep -F '"message":"scheduler.started"' >/dev/null &&
+      curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:3001/ready >/dev/null &&
+      [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]]; then
       return 0
     fi
     sleep 1
@@ -293,7 +286,7 @@ log "Seeding scale-shaped rows"
 seed_started="$(date +%s)"
 # Expand the optional flag vector only when it has entries under nounset.
 (cd "$repo_root/apps/api" && bun run src/scripts/seed-migration-rehearsal.ts ${seed_args[@]+"${seed_args[@]}"})
-seed_seconds=$(( $(date +%s) - seed_started ))
+seed_seconds=$(($(date +%s) - seed_started))
 
 # The writer must hold its locks before the upgrade starts, and must still
 # be running when it ends: an upgrade that ran without contention proves
@@ -314,25 +307,25 @@ for _ in $(seq 1 120); do
   assert_contender_alive "before it held its locks."
   sleep 0.5
 done
-grep -q "contending: locks held" "$contender_log" \
-  || fail "The contending writer did not report holding its locks within 60s."
+grep -q "contending: locks held" "$contender_log" ||
+  fail "The contending writer did not report holding its locks within 60s."
 
 log "Upgrading to this checkout as a deploy does, with migrate --online=finalized (budget ${budget}s)"
 window_started_ms="$(now_ms)"
 upgrade_started="$(date +%s)"
 if ! (cd "$repo_root/apps/api" && timeout --foreground "$budget" bun run src/db/migrate.ts --online=finalized); then
-  upgrade_seconds=$(( $(date +%s) - upgrade_started ))
-  if (( upgrade_seconds >= budget )); then
+  upgrade_seconds=$(($(date +%s) - upgrade_started))
+  if ((upgrade_seconds >= budget)); then
     fail "The upgrade did not finish within ${budget}s on a scale-shaped database."
   fi
   fail "The upgrade failed on a scale-shaped database after ${upgrade_seconds}s."
 fi
-upgrade_seconds=$(( $(date +%s) - upgrade_started ))
+upgrade_seconds=$(($(date +%s) - upgrade_started))
 
 explain_served_refusal() {
   local explanation
-  explanation="$(bun "$repo_root/scripts/migration-rehearsal-startup-refusal.ts" "$1" "$ledger_before" "$ledger_after")" \
-    || explanation="its log could not be classified (see above)"
+  explanation="$(bun "$repo_root/scripts/migration-rehearsal-startup-refusal.ts" "$1" "$ledger_before" "$ledger_after")" ||
+    explanation="its log could not be classified (see above)"
   fail "The promoted release ${base_ref} cannot boot against the database this checkout's upgrade produced: ${explanation}. Production keeps serving ${base_ref} until this release rolls out, so what a deploy runs before its rollout (schema migrations and finalized online entries) must stay compatible with ${base_ref}'s startup checks: expand in this release, contract in a later one or in a pending online entry."
 }
 
@@ -344,8 +337,8 @@ boot_until_ready "$base_image" "$served_container" explain_served_refusal
 
 explain_rollout_refusal() {
   local explanation
-  explanation="$(bun "$repo_root/scripts/migration-rehearsal-startup-refusal.ts" "$1" "$ledger_before" "$ledger_after")" \
-    || explanation="its log could not be classified (see above)"
+  explanation="$(bun "$repo_root/scripts/migration-rehearsal-startup-refusal.ts" "$1" "$ledger_before" "$ledger_after")" ||
+    explanation="its log could not be classified (see above)"
   fail "This checkout cannot boot against the database its deploy's migrate leaves at the rollout, before the pending online drain: ${explanation}. A deploy rolls this release out before it builds pending online entries, so its startup checks may require only what migrate --online=finalized completes."
 }
 
@@ -364,21 +357,21 @@ assert_contender_alive "before the pending online drain, so the drain would run 
 
 # The deploy's migrate and its drain together are the upgrade, so the drain
 # gets what the migrate left of the upgrade's budget.
-drain_budget=$(( budget - upgrade_seconds ))
-if (( drain_budget <= 0 )); then
+drain_budget=$((budget - upgrade_seconds))
+if ((drain_budget <= 0)); then
   fail "The upgrade left none of its ${budget}s budget for the pending online drain."
 fi
 log "Draining the pending online entries beside the rollout, as a deploy does once its rollout is accepted (remaining budget ${drain_budget}s)"
 drain_started="$(date +%s)"
 if ! (cd "$repo_root/apps/api" && timeout --foreground "$drain_budget" bun run src/scripts/drain-pending-online-units.ts); then
-  drain_seconds=$(( $(date +%s) - drain_started ))
+  drain_seconds=$(($(date +%s) - drain_started))
   assert_rollout_alive "during the pending online drain, so the workers the drain waits on stopped"
-  if (( drain_seconds >= drain_budget )); then
+  if ((drain_seconds >= drain_budget)); then
     fail "The pending online drain did not finish within the ${drain_budget}s the upgrade left of its ${budget}s budget on a scale-shaped database."
   fi
   fail "The pending online drain failed on a scale-shaped database after ${drain_seconds}s; each unit it set aside is named in an online.pending_unit_blocked line above."
 fi
-drain_seconds=$(( $(date +%s) - drain_started ))
+drain_seconds=$(($(date +%s) - drain_started))
 assert_rollout_alive "during the pending online drain"
 # The rerun proves a fixed point, so no scheduler may write beside it.
 stop_api "$rollout_container"
@@ -386,9 +379,9 @@ stop_api "$rollout_container"
 log "Rerunning the upgrade in full: the deploy and its drain must leave a fixed point"
 state_before="$(bun "$repo_root/scripts/migration-rehearsal-db.ts" digest)"
 rerun_started="$(date +%s)"
-(cd "$repo_root/apps/api" && timeout --foreground "$budget" bun run src/db/migrate.ts --rehearsal-online-repair-report "$repair_report") \
-  || fail "Rerunning the full migrate entrypoint on an upgraded and drained database failed."
-rerun_seconds=$(( $(date +%s) - rerun_started ))
+(cd "$repo_root/apps/api" && timeout --foreground "$budget" bun run src/db/migrate.ts --rehearsal-online-repair-report "$repair_report") ||
+  fail "Rerunning the full migrate entrypoint on an upgraded and drained database failed."
+rerun_seconds=$(($(date +%s) - rerun_started))
 state_after="$(bun "$repo_root/scripts/migration-rehearsal-db.ts" digest)"
 if [[ "$state_before" != "$state_after" ]]; then
   printf 'before: %s\nafter:  %s\n' "$state_before" "$state_after"
@@ -403,8 +396,8 @@ stop_contender
 
 log "Checking how long corpus writers were kept out (budget ${writer_gap_budget}s)"
 writer_gap="$(bun "$repo_root/scripts/migration-rehearsal-writer-gap.ts" \
-  "$contender_log" "$window_started_ms" "$window_ended_ms" "$writer_gap_budget")" \
-  || fail "Corpus writers were kept out for longer than ${writer_gap_budget}s during the upgrade (see the error above)."
+  "$contender_log" "$window_started_ms" "$window_ended_ms" "$writer_gap_budget")" ||
+  fail "Corpus writers were kept out for longer than ${writer_gap_budget}s during the upgrade (see the error above)."
 
 log "Checking the migrated schema against schema.ts"
 parity_output="$(cd "$repo_root/apps/api" && bun --bun drizzle-kit push --explain 2>&1)" || true
@@ -421,7 +414,7 @@ boot_until_ready "$checkout_image" "$checkout_container"
   echo
   echo "| Step | Result |"
   echo "| --- | --- |"
-  echo "| Base release | \`${base_ref}\` (${base_source}) |"
+  echo "| Base release | \`${base_ref}\` |"
   echo "| Seed | ${seed_seconds}s |"
   echo "| Upgrade (\`migrate --online=finalized\`) | ${upgrade_seconds}s of ${budget}s, against a contending writer |"
   echo "| \`${base_ref}\` after the upgrade, before the drain | ready |"

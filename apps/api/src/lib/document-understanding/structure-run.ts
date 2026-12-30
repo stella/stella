@@ -79,6 +79,7 @@ const storedOcrPagesSchema = v.object({
   pages: v.array(
     v.object({
       lines: v.array(v.object({ text: v.string() })),
+      origin: v.optional(v.literal("file")),
     }),
   ),
 });

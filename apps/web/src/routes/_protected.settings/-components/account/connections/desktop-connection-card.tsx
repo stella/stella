@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { useMountEffect } from "@stll/ui/effects";
 import {
   DownloadIcon,
@@ -225,8 +226,8 @@ export const DesktopConnectionGroup = ({
     (card.type === "connected" || card.type === "outdated") &&
     card.deviceName !== null
       ? t.markup("settings.account.desktopCardDevice", {
-          bdi: (chunks) => `\u2068${chunks}\u2069`,
-          device: card.deviceName,
+          bdi: (chunks) => chunks,
+          device: isolatedText(card.deviceName),
         })
       : undefined;
   const detail = t.markup(copy.detailKey, {

@@ -457,11 +457,11 @@
     },
     "callbackAccount": "Účet",
     "callbackCloseTab": "Tuto kartu můžete zavřít.",
-    "callbackConnectedBody": "Požadavky na AI v aplikaci stella teď využívají váš tarif ChatGPT.",
+    "callbackConnectedBody": "Požadavky na AI v aplikaci stella teď využívají vaše předplatné ChatGPT.",
     "callbackConnectedTitle": "ChatGPT je připojen",
     "callbackNotConnectedBody": "Důvod najdete v aplikaci stella. Chcete-li to zkusit znovu, otevřete {section} › {group} a klikněte na „{button}“.",
     "callbackNotConnectedTitle": "ChatGPT se nepřipojil",
-    "callbackPlan": "Tarif",
+    "callbackPlan": "Předplatné",
     "cancel": "Zrušit",
     "chatGpt": "ChatGPT",
     "claudeCode": {
@@ -486,7 +486,7 @@
       "codeExpired": "Platnost přihlášení vypršela dřív, než se dokončilo. Zkuste to znovu.",
       "declined": "Přihlášení bylo v prohlížeči odmítnuto.",
       "differentAccount": "Přihlásili jste se jiným účtem ChatGPT. Uložené připojení zůstalo beze změny.",
-      "planUsageNotGranted": "stella nedostala povolení používat váš tarif ChatGPT. Přihlaste se znovu a povolte to.",
+      "planUsageNotGranted": "stella nedostala povolení používat vaše předplatné ChatGPT. Přihlaste se znovu a povolte to.",
       "registrationIncomplete": "ChatGPT nedokončil připojení aplikace stella. Zkuste to znovu.",
       "stateMismatch": "Přihlášení se nepodařilo ověřit. Zkuste to znovu.",
       "storage": "Připojení se v tomto počítači nepodařilo načíst ani uložit.",
@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Pokud prohlížeč po přihlášení zobrazí chybovou stránku, zkopírujte její adresu a vložte ji sem.",
     "pasteSubmit": "Dokončit přihlášení",
-    "sectionDescription": "Lokální agenti používají vaše tarify AI. Využití se počítá do příslušného tarifu, ne do předplatného stella.",
+    "sectionDescription": "Připojte své existující předplatné. Využití se počítá do něj, ne do předplatného stella.",
     "signIn": "Přihlásit se",
     "signOut": "Odhlásit se",
     "signedIn": "Přihlášeno",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Použít jiný účet"
   },
   "agentsEnding": {
-    "ending": "Ukončují se agenti na tomto počítači…",
+    "ending": "Ukončují se úlohy AI na tomto počítači…",
     "notEndedBody": "Aplikace stella desktop ho zatím nedokázala ukončit a zkouší to dál. Pokud ho chcete ukončit hned, restartujte počítač.",
-    "severalStillWorking": "Na tomto počítači stále pracují agenti.",
-    "stillWorking": "Na tomto počítači stále pracuje agent.",
+    "severalStillWorking": "Na tomto počítači stále běží úlohy AI.",
+    "stillWorking": "Na tomto počítači stále běží úloha AI.",
     "stopAllAndQuit": "Ukončit je a zavřít aplikaci",
     "stopAndQuit": "Ukončit ho a zavřít aplikaci"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Prostý text",
     "plainTextPreview": "Náhled prostého textu",
-    "registryActiveTradeLicences": "Aktivní živnosti",
     "registryAddCompanyFormat": "Přidat vzor specifikace společnosti",
     "registryAddRegistryFormat": "Přidat vzor výsledku z rejstříku",
     "registryClearDefaultFormat": "Zrušit můj výchozí formát",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formátuje se výsledek z rejstříku…",
     "registryIdentifierSearchHint": "Zadejte {identifiers}.",
     "registryLoading": "Načítání připojení k rejstříkům…",
-    "registryNoActiveTradeLicences": "ARES neuvádí žádné aktivní živnosti.",
     "registryPreview": "Náhled obchodního rejstříku",
     "registryPreviewAddress": "Adresa sídla",
     "registryPreviewCompact": "Kompaktní",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Název společnosti nebo IČO",
     "registrySearching": "Hledání…",
     "registrySelect": "Vybrat rejstřík",
-    "registryTradeLicence": "Živnost",
-    "registryTradeRegisterUnavailable": "Údaje ze živnostenského rejstříku jsou dočasně nedostupné.",
     "registryUnavailable": "Pro vaše jurisdikce nejsou povoleny žádné rejstříky.",
     "registryUseAsDefaultFormat": "Vždy používat tento formát",
     "removeSourceAppExclusion": "Znovu ukládat nové výstřižky z aplikace <bdi>{source}</bdi>",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Povolit tomuto webu stella otevírat dokumenty v aplikaci stella desktop.",
     "selfHostTitle": "Připojit tuto vlastní instalaci stella?",
     "selfHostWindowTitle": "Připojit vlastní instalaci stella",
-    "switchConfirm": "Odpojit a připojit",
-    "switchSubtitle": "stella desktop je připojený k účtu {currentEmail}. Odpojit ho a místo něj připojit {email}?",
-    "switchTitle": "Přepnout na jiný účet?",
+    "switchConfirm": "Přepnout",
+    "switchPrivacy": "<detail>Přepisy</detail> z účtu <owner>{account}</owner> zůstanou soukromé.",
+    "switchRetention": "Na tomto počítači zůstanou {days} dní od vytvoření. Otevřít je lze jen z tohoto účtu.",
+    "switchTitle": "Přepnout účet?",
     "switchWindowTitle": "Přepnout účet",
     "takeoverFile": "Soubor Office",
     "takeoverRequester": "Někdo",
@@ -883,6 +880,7 @@
       "title": "Formátovat právní citace"
     },
     "cleanup": {
+      "appType": "Sdílí se typ aplikace, ne její název.",
       "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "title": "Upravit pomocí AI",
@@ -903,12 +901,14 @@
       "withdrawn": "Zvolený model už není k dispozici, úprava proto běží automaticky."
     },
     "cleanupPlace": {
+      "appCloud": "Při úpravě se váš text odesílá do cloudu.",
+      "claudeAndCloud": "Text se odesílá do Claude Code a někdy i do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
-      "computer": "Váš počítač",
-      "computerDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes Claude Code na tomto počítači do vašeho vlastního účtu Claude. Když Claude Code nejde použít nebo mu to trvá příliš dlouho, odešle se totéž přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
+      "computerDescription": "Claude Code používá váš účet Claude. Pokud do 1,5 sekundy neodpoví nebo ohlásí chybu, stella odešle text i poskytovateli AI vaší organizace. Text pak mohou mít obě služby. Odesílá se text, nikoli zvuk, spolu s vlastními slovy, pokyny a tím, co níže sdílíte. stella ho neukládá.",
       "lastInCloud": "Poslední úprava proběhla v cloudu.",
-      "nowInCloud": "Úprava zatím běží v cloudu.",
+      "modelCloud": "S tímto modelem se váš text odesílá do cloudu.",
+      "nowInCloud": "Váš text se odesílá do cloudu.",
       "reason": {
         "answerRefused": "Odpověď z Claude Code se nedala použít.",
         "failed": "Claude Code neodpověděl.",
@@ -918,7 +918,7 @@
         "notReady": "Claude Code nebyl včas připraven.",
         "serverUpdate": "Pro úpravu diktátu je nutné aktualizovat server stella vaší kanceláře. Do té doby se diktát vkládá tak, jak byl rozpoznán.",
         "slower": "Cloud odpověděl dřív.",
-        "usageLimit": "Váš tarif Claude vyčerpal limit využití."
+        "usageLimit": "Limit využití vašeho předplatného Claude je vyčerpaný."
       },
       "title": "Kde běží"
     },
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Nejvýše {limit, number} znaků dokumentu, ve kterém jste, aby diktát navázal na to, co píšete.",
+        "summary": "Až {limit, number} znaků.",
         "title": "Sdílet text před kurzorem"
       },
       "windowTitle": {
         "description": "Pomůže odlišit smlouvu od interní poznámky. Názvy oken mohou obsahovat jména klientů nebo názvy spisů.",
+        "summary": "Názvy oken mohou obsahovat jména klientů nebo názvy spisů.",
         "title": "Sdílet název okna"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte."
+      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "tapHint": "Pro diktování bez držení stiskněte dvakrát {key}"
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",
     "removeModel": "Odebrat",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Dokud v tomto počítači pracuje agent, počítač při nečinnosti neusne, takže dlouhé úlohy doběhnou. Displej se může dál vypínat. Notebook může po zavření víka usnout i tak.",
-    "enabled": "Nechat počítač vzhůru, dokud pracují agenti",
+    "description": "Dokud v tomto počítači pracuje AI, počítač při nečinnosti neusne, takže dlouhé úlohy doběhnou. Displej se může dál vypínat. Notebook může po zavření víka usnout i tak.",
+    "enabled": "Nechat počítač vzhůru, dokud pracuje AI",
     "errorSave": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
     "onBattery": "I na baterii",
-    "onBatteryDescription": "Když je tato volba vypnutá, počítač na baterii usíná jako obvykle, i když agent pracuje.",
+    "onBatteryDescription": "Když je tato volba vypnutá, počítač na baterii usíná jako obvykle, i když AI pracuje.",
     "title": "Udržet v provozu"
   },
   "localLinkedFolders": {
     "add": "Propojit složku",
-    "description": "Složky v tomto počítači, ve kterých může pracovat agent chatu. Chat vidí jen název složky; její cesta zůstává v tomto počítači.",
+    "description": "Složky v tomto počítači, ve kterých může pracovat AI v chatu. Chat vidí jen název složky; její cesta zůstává v tomto počítači.",
     "notice": {
       "action_failed": "Nepodařilo se to. Zkuste to znovu.",
       "network_folder": "Tato složka je na síťovém úložišti. Propojte složku na vlastním disku tohoto počítače.",
       "not_a_folder": "Vyberte složku.",
-      "protected": "Tato složka obsahuje vlastní data aplikace stella nebo složku s dovednostmi, takže v ní agent pracovat nemůže.",
+      "protected": "Tato složka obsahuje vlastní data aplikace stella nebo složku s dovednostmi, takže v ní AI pracovat nemůže.",
       "too_many": "Tento počítač už má tolik propojených složek, kolik jich udrží. Nejdřív jednu odpojte.",
       "unreadable": "Tuto složku se nepodařilo přečíst. Zkontrolujte, zda stále existuje a zda ji můžete otevřít."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Tato složka byla přesunuta, přejmenována nebo smazána. Odpojte ji a propojte znovu.",
       "offline": "Disk, na kterém tato složka je, není připojený.",
-      "protected": "Tato složka obsahuje vlastní data aplikace stella nebo složku s dovednostmi, takže v ní agent pracovat nemůže.",
+      "protected": "Tato složka obsahuje vlastní data aplikace stella nebo složku s dovednostmi, takže v ní AI pracovat nemůže.",
       "unreadable": "Tuto složku se nepodařilo přečíst. Zkontrolujte, zda stále existuje a zda ji můžete otevřít."
     },
     "title": "Propojené složky"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Aplikace, které připojíte, mohou číst zaznamenané dny, názvy oken a spisy. V názvech se mohou objevit jména klientů.",
     "activityTitle": "Sdílet časovou osu Aktivity",
     "configCopied": "Konfigurace zkopírována",
-    "configDescription": "Přidejte tuto konfiguraci do Claude Desktop, Claude Code, Codex nebo Cursor, aby aplikace mohla číst data, která zde sdílíte.",
+    "configDescription": "Přidejte tuto konfiguraci do Claude Desktop, Claude Code nebo Codex, aby aplikace mohla číst data, která zde sdílíte.",
     "configTitle": "Konfigurace aplikace",
     "copyConfig": "Kopírovat konfiguraci",
     "description": "Umožní AI aplikacím, které nastavíte v tomto počítači, číst data, která zde zapnete. Co přečtou, mohou odeslat svému poskytovateli AI.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: starší kopie s neuloženými úpravami může být stále otevřená. Až ji zavřete, najdete ji v Nastavení › Odložené úpravy a můžete ji nahrát do aplikace stella jako novou verzi.",
     "earlierEditsKeptTitle": "Dřívější úpravy zůstaly zachovány",
     "editingEndedTitle": "Úpravy v aplikaci stella skončily",
-    "editsSetAsideBody": "Neuložené úpravy zůstávají v tomto počítači v Nastavení › Odložené úpravy. Otevřete tam složku a nahrajte kopii do aplikace stella jako novou verzi.",
+    "editsSetAsideBody": "Neuložené úpravy zůstávají v tomto počítači v Nastavení › Odložené úpravy, a to pro účet, ve kterém vznikly. Pokud je dokument v aplikaci stella dál k dispozici, otevřete tam složku a nahrajte kopii jako novou verzi.",
     "editsSetAsideTitle": "Úpravy odloženy",
     "finalizeDelayedPreserved": "Vaše kopie v tomto počítači zůstává zachována a stella to zkusí znovu",
     "finalizeDelayedResumed": "stella to za chvíli zkusí znovu",
@@ -1556,6 +1559,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Diagnostiku se nepodařilo zkopírovat. Zkuste to znovu.",
     "errorDisconnectAccount": "Váš účet se nepodařilo odpojit. Zkontrolujte připojení k internetu a zkuste to znovu.",
+    "errorDisconnectSpace": "Na tomto počítači není dost místa k dokončení. Uvolněte místo a zkuste to znovu.",
     "errorEmailSupport": "Vaši poštovní aplikaci se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavená výchozí poštovní aplikace, a zkuste to znovu.",
     "errorOpenStellaWeb": "Aplikaci stella web se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavený výchozí prohlížeč, a zkuste to znovu.",
     "errorPermissions": "Toto oprávnění se nepodařilo načíst nebo změnit. Změňte ho v nastavení systému.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "O aplikaci",
       "activity": "Aktivita",
-      "agents": "AI a agenti",
+      "agents": "AI",
       "clipboard": "Schránka",
       "dictation": "Diktování",
       "general": "Obecné",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Je k dispozici verze {version}.",
       "checkFailed": "Aktualizace se nepodařilo zkontrolovat. Zkontrolujte připojení k internetu a zkuste to znovu.",
-      "deferredAgents": "Verze {version} se nainstaluje, až v tomto počítači nebude pracovat žádný agent.",
+      "deferredAgents": "Verze {version} se nainstaluje, až v tomto počítači nebude pracovat AI.",
       "deferredEdits": "Verze {version} se nainstaluje, až zavřete dokumenty otevřené k úpravám.",
       "downloadProgress": "Staženo {percent} %",
       "downloading": "Stahuje se verze {version}. Po instalaci se aplikace stella desktop restartuje.",
@@ -1795,7 +1799,6 @@
       "gone": "Tento přepis už není uložen. Zkopírujte text, abyste o změny nepřišli.",
       "goneDescription": "Tento přepis už v tomto počítači není uložen, takže poslední změny nelze uložit. Nejdřív zkopírujte text, nebo změny zahoďte a pokračujte.",
       "keepFailed": "Změny se nepodařilo uložit v tomto počítači.",
-      "keepOpen": "Nechat otevřené",
       "loadFailed": "Přepisy se nepodařilo načíst.",
       "new": "Nový přepis",
       "notCleaned": "Tento přepis nebyl upraven.",

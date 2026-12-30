@@ -87,7 +87,13 @@ const CITATION_PAGE = {
 /** The first page, with one row more to tell whether another follows. */
 export const extractionWithCitationPreview = {
   extractedContent: {
-    columns: EXTRACTION_COLUMNS,
+    columns: {
+      ...EXTRACTION_COLUMNS,
+      charCount: true,
+      unreadPages: true,
+      unreadPagesExtractedAt: true,
+      unreadPagesReaderVersion: true,
+    },
     extras: EXTRACTION_TOKEN,
     with: {
       citations: {
@@ -375,6 +381,9 @@ const resolveCurrentExtractedRowsFromDatabase = async (
       workspaceId: true,
       ciphertext: true,
       iv: true,
+      unreadPages: true,
+      unreadPagesExtractedAt: true,
+      unreadPagesReaderVersion: true,
       charCount: true,
       language: true,
       extractedAt: true,

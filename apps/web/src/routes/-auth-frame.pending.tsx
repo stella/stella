@@ -53,11 +53,13 @@ export const AuthFrameShell = ({
   children,
   note,
   pickers,
+  notice,
   wordmark: Wordmark = StellaWordmark,
 }: {
   children: ReactNode;
   note?: ReactNode;
   pickers?: ReactNode;
+  notice?: ReactNode;
   wordmark?: ComponentType<SVGProps<SVGSVGElement>>;
 }) => {
   const screenHeight = useScreenHeight();
@@ -75,6 +77,7 @@ export const AuthFrameShell = ({
           {pickers ?? <AuthPickersPending />}
         </div>
       </header>
+      {notice}
       <main style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}>
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
           <p
@@ -87,9 +90,12 @@ export const AuthFrameShell = ({
             <PendingText barClassName="w-64" id="auth.subtitle" />
           </p>
         </div>
+        {/* Scrolls on its own only beside the tagline. Below `lg` the page
+            scrolls: a second scroller there takes the swipe, and the answers
+            stay out of reach under the browser's toolbar. */}
         <ScrollArea
           axis="vertical"
-          className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
+          className="lg:col-start-2 lg:row-span-2 lg:row-start-1 max-lg:[&>[data-slot=scroll-area-scrollbar]]:hidden max-lg:[&>[data-slot=scroll-area-viewport]]:overflow-visible!"
         >
           <div className="flex w-full min-w-0 justify-center pt-(--auth-step-anchor) lg:min-h-full lg:items-start">
             {children}

@@ -43,22 +43,30 @@ $platform = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($platform -notmatch 'Windows' -or $arch -ne 'X64') { throw 'Only Windows x64 is supported. Use install.sh on macOS or Linux.' }
 $asset = 'stella-windows-x64.exe'
+$registry = 'https://registry.npmjs.org'
 $base = 'https://github.com/stella/stella/releases'
-if ($env:STELLA_VERSION) {
-    $version = $env:STELLA_VERSION -replace '^v', ''
-    if ($version -notmatch '^[0-9A-Za-z.-]+$') { throw 'Invalid STELLA_VERSION.' }
-    $release = "$base/download/v$version"
-} else { $release = "$base/latest/download" }
+$version = $env:STELLA_VERSION -replace '^v', ''
+if ($version -match '^0\.') { throw 'No standalone file exists for 0.x. STELLA_VERSION takes a version of the CLI (@stll/cli on npm), such as 12.0.0, not a stella release.' }
 $installDir = if ($env:STELLA_INSTALL_DIR) { $env:STELLA_INSTALL_DIR } else { Join-Path $HOME '.local/bin' }
 if (-not [System.IO.Path]::IsPathRooted($installDir)) { throw 'STELLA_INSTALL_DIR must be absolute.' }
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 $staging = Join-Path $installDir ('.stella-install-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $staging | Out-Null
 try {
+    if (-not $version) {
+        $tags = Join-Path $staging 'dist-tags.json'
+        try { Save-ReleaseAsset "$registry/-/package/@stll%2fcli/dist-tags" $tags }
+        catch { throw "Could not read the latest CLI version from npm. $_" }
+        $version = (Get-Content -Raw $tags | ConvertFrom-Json).latest
+    }
+    if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid CLI version: '$version'." }
+    $release = "$base/download/cli-v$version"
     $binary = Join-Path $staging $asset
-    Save-ReleaseAsset "$release/$asset" $binary
     $checksums = Join-Path $staging 'checksums.txt'
-    Save-ReleaseAsset "$release/checksums.txt" $checksums
+    try {
+        Save-ReleaseAsset "$release/$asset" $binary
+        Save-ReleaseAsset "$release/checksums.txt" $checksums
+    } catch { throw "The standalone file of stella $version is not available. Install it with npm instead: npm install -g @stll/cli@$version ($_)" }
     $entries = @(Get-Content $checksums | Where-Object { $_ -match '^([0-9a-fA-F]{64})  stella-windows-x64\.exe$' })
     if ($entries.Count -ne 1) { throw 'Missing or invalid release checksum.' }
     $expected = ($entries[0] -split '\s+')[0]
@@ -66,7 +74,8 @@ try {
     if ($actual -ne $expected) { throw 'Checksum mismatch; installation refused.' }
     $destination = Join-Path $installDir 'stella.exe'
     # Replace atomically on the same volume; preserve an existing install on failure.
-    if (Test-Path $destination) { [System.IO.File]::Replace($binary, $destination, $null) }
+    # A bare $null reaches .NET as an empty path; [NullString] asks for no backup.
+    if (Test-Path $destination) { [System.IO.File]::Replace($binary, $destination, [NullString]::Value) }
     else { Move-Item -Path $binary -Destination $destination }
     $configHome = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
     $configDir = Join-Path $configHome 'stella'

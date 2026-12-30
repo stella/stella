@@ -63,6 +63,7 @@ const matrix = (
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: ALL_ON,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ALL_ON,
+  [NOTIFICATION_KIND.DRAFT_KEPT]: ALL_ON,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: ALL_ON,
   ...changes,
 });
@@ -136,7 +137,7 @@ describe("how each notification reaches the person", () => {
     expect(read.isErr()).toBe(true);
   });
 
-  test("reads an answer from a server that predates comments and the Inbox, leaving out their rows", async () => {
+  test("reads an answer from a server that predates comments, the Inbox and kept drafts, leaving out their rows", async () => {
     const {
       [NOTIFICATION_KIND.COMMENT]: _comment,
       [NOTIFICATION_KIND.CHAT_COMMENT]: _chatComment,
@@ -146,6 +147,7 @@ describe("how each notification reaches the person", () => {
       [NOTIFICATION_KIND.REQUEST_ACCEPTED]: _accepted,
       [NOTIFICATION_KIND.REQUEST_DECLINED]: _declined,
       [NOTIFICATION_KIND.REQUEST_REOPENED]: _reopened,
+      [NOTIFICATION_KIND.DRAFT_KEPT]: _draftKept,
       ...older
     } = matrix();
     const { fetch, source } = phoneAnswering({
@@ -495,6 +497,11 @@ describe("the phone's notification switches", () => {
     await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", true);
 
     const view = phone.preferences.read();
+    expect(
+      view.status === "ready"
+        ? view.notices.find((notice) => notice.kind === "refused")?.cell
+        : undefined,
+    ).toBe("mention:email");
     expect(mentionEmail(view)).toBe(true);
     expect(notices(view)).toEqual({
       refused: 403,

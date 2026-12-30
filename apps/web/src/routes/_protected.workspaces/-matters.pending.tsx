@@ -39,7 +39,7 @@ export const MattersPageShell = ({
   scrollRef,
   toolbar,
 }: MattersPageShellProps) => (
-  <div className="flex min-h-0 flex-1 flex-col">
+  <div className="@container/matters-page mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col">
     {toolbar}
     {notices}
     <div className="relative flex-1">
@@ -70,6 +70,7 @@ const MattersContentPending = ({
     return (
       <div className={MATTERS_CONTENT_CLASS}>
         <MattersTablePending
+          grouped={config.groupBy === "client"}
           hiddenColumns={config.hiddenColumns}
           sort={{ key: config.sortKey, desc: config.sortDesc }}
         />

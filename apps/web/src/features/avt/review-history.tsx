@@ -15,6 +15,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ArrowRightIcon, ChevronRightIcon, HistoryIcon } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
   Select,
@@ -151,7 +152,7 @@ export const RunHistorySheet = ({
             <SheetTitle>{t("avt.history.runTitle")}</SheetTitle>
           </SheetHeader>
           <SheetPanel>
-            <div className="mb-3 flex flex-wrap gap-2">
+            <div className="mb-3 flex flex-col gap-2">
               <Select
                 onValueChange={(value) =>
                   setKind(
@@ -162,7 +163,6 @@ export const RunHistorySheet = ({
               >
                 <SelectTrigger
                   aria-label={t("avt.history.filters.kind")}
-                  className="min-w-40 flex-1"
                   size="sm"
                 >
                   <SelectValue />
@@ -240,11 +240,7 @@ const ReviewerFilter = ({
       }
       value={actorId ?? ALL}
     >
-      <SelectTrigger
-        aria-label={t("avt.history.filters.reviewer")}
-        className="min-w-40 flex-1"
-        size="sm"
-      >
+      <SelectTrigger aria-label={t("avt.history.filters.reviewer")} size="sm">
         <SelectValue />
       </SelectTrigger>
       <SelectPopup>
@@ -492,12 +488,9 @@ const EntryReason = ({ entry }: { entry: ReviewHistoryEntry }) => {
   const text = entryText(entry);
   if (text !== null) {
     return (
-      <p
-        className="text-muted-foreground border-s-2 ps-2 text-xs leading-relaxed whitespace-pre-wrap"
-        dir="auto"
-      >
+      <Quote variant="history" dir="auto">
         {text}
-      </p>
+      </Quote>
     );
   }
   switch (entry.reason.type) {

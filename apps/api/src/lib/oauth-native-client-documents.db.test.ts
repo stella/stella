@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   afterAll,
   beforeEach,
@@ -45,7 +46,9 @@ testState.setConfig("PUBLIC_URL", PUBLIC_URL);
 
 const { eq, and } = await import("drizzle-orm");
 const { decodeJwt } = await import("jose");
-const { oauthConsent } = await import("@/api/db/auth-schema");
+const { account, oauthConsent, session } = await import("@/api/db/auth-schema");
+const { linkCompanyAccount } =
+  await import("@/api/tests/helpers/sso-identity-provider");
 const { resolveRequestAuth } = await import("@/api/lib/auth");
 const { authenticateMcpRequest } = await import("@/api/mcp/auth");
 const { authenticateLegalResolveToken } =
@@ -130,8 +133,16 @@ type Browser = Awaited<ReturnType<typeof signInHuman>>;
 const consentInBrowser = async (
   browser: Browser,
   authorizeUrl: string,
+  choice: "all" | "omit-create" = "all",
 ): Promise<URL> => {
-  const scope = new URL(authorizeUrl).searchParams.get("scope");
+  const requested = new URL(authorizeUrl).searchParams.get("scope");
+  const scope =
+    choice === "omit-create" && requested !== null
+      ? requested
+          .split(" ")
+          .filter((entry) => entry !== "stella:organization_create")
+          .join(" ")
+      : requested;
   const authorized = await serveInProcess(authorizeUrl, {
     headers: { accept: "application/json", cookie: browser.cookieHeader() },
   });
@@ -161,8 +172,9 @@ const consentInBrowser = async (
 const approveInBrowser = async (
   browser: Browser,
   authorizeUrl: string,
+  choice: "all" | "omit-create" = "all",
 ): Promise<LoopbackCallback> => {
-  const callback = await consentInBrowser(browser, authorizeUrl);
+  const callback = await consentInBrowser(browser, authorizeUrl, choice);
   return {
     kind: "success",
     code: callback.searchParams.get("code") ?? "",
@@ -174,7 +186,10 @@ const approveInBrowser = async (
 const configDirs: string[] = [];
 
 /** Run `stella auth login` as the CLI does, with `browser` approving. */
-const cliLogin = async (browser: Browser) => {
+const cliLogin = async (
+  browser: Browser,
+  choice: "all" | "omit-create" = "all",
+) => {
   const configDir = await mkdtemp(path.join(os.tmpdir(), "stella-cli-login-"));
   configDirs.push(configDir);
   let delivered: LoopbackCallback | undefined;
@@ -189,7 +204,22 @@ const cliLogin = async (browser: Browser) => {
     },
     {
       openInBrowser: async (authorizeUrl) => {
-        delivered = await approveInBrowser(browser, authorizeUrl);
+        const request = new URL(authorizeUrl);
+        request.searchParams.set("prompt", "none");
+        const silent = await serveInProcess(request, {
+          headers: {
+            accept: "application/json",
+            cookie: browser.cookieHeader(),
+          },
+        });
+        const redirect = new URL(
+          v.parse(redirectSchema, await silent.json()).url,
+        );
+        expect(redirect.pathname).toBe("/callback");
+        expect(redirect.searchParams.get("error")).toBe("interaction_required");
+        expect(redirect.searchParams.has("code")).toBe(false);
+        request.searchParams.delete("prompt");
+        delivered = await approveInBrowser(browser, request.href, choice);
         return { status: "opened" };
       },
       startLoopbackListener: async () => ({
@@ -330,7 +360,281 @@ beforeEach(() => {
   testFetchState.set(asFetchMock(fetchSpy));
 });
 
+const cliCredential = async (browser: Browser) => {
+  const loginResult = await cliLogin(browser);
+  const stored = await readCredentialFile(configDirs.at(-1) ?? "");
+  const credential = v.parse(
+    v.object({
+      refreshToken: v.string(),
+      accessToken: v.string(),
+      scope: v.string(),
+    }),
+    stored.credentials.at(0),
+  );
+  expect(credential.scope).toBe(loginResult.grantedScopes);
+  return { ...credential, organizationNotice: loginResult.organizationNotice };
+};
+
+const refreshCli = async (refreshToken: string) =>
+  await serveInProcess(new URL("/api/auth/oauth2/token", SERVER_URL), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: CLI_CLIENT_ID,
+      refresh_token: refreshToken,
+      resource: getMcpResourceUrl("advanced"),
+    }).toString(),
+  });
+
 describe("stella CLI client document", () => {
+  test("a company sign-in gives the CLI its firm permissions and the phone its ordinary access", async () => {
+    const browser = await signInWithOrganization("cli-company@example.test");
+    const generation = await linkCompanyAccount(rootDb, browser);
+    await rootDb
+      .update(session)
+      .set({ ssoProviderId: generation })
+      .where(eq(session.userId, browser.userId));
+    const cli = await cliCredential(browser);
+    expect(cli.organizationNotice).toContain(
+      "sign in with your email and connect it again",
+    );
+    const expected = CLI_DEFAULT_RESOURCE_SCOPES.filter(
+      (scope) => scope !== "stella:organization_create",
+    );
+    const scopes = cli.scope.split(" ");
+    expect(scopes).toEqual(expect.arrayContaining(expected));
+    expect(scopes).not.toContain("stella:organization_create");
+    const refreshed = await refreshCli(cli.refreshToken);
+    expect(refreshed.status).toBe(200);
+    const next = v.parse(tokenResponseSchema, await refreshed.json());
+    for (const token of [cli.accessToken, next.access_token]) {
+      expect(decodeJwt(token)["stella_sign_in_method"]).toBe("your email");
+      const admitted = await authenticateMcpRequest(token, {
+        mode: "advanced",
+        resolveApiKeySession: resolveMachineApiKeySession,
+      });
+      expect(admitted.isOk()).toBe(true);
+      const actual = v.parse(v.string(), decodeJwt(token)["scope"]).split(" ");
+      expect(actual).toContain("stella:read");
+      expect(actual).not.toContain("stella:organization_create");
+    }
+    const phone = await mobileSignIn(browser);
+    expect(
+      (
+        await serveInProcess(new URL("/v1/workspaces", SERVER_URL), {
+          headers: bearer(phone.access.token),
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  test("leaving organization creation off by choice needs no different sign-in", async () => {
+    const browser = await signInWithOrganization("cli-chosen@example.test");
+    const result = await cliLogin(browser, "omit-create");
+    expect(result.grantedScopes.split(" ")).not.toContain(
+      "stella:organization_create",
+    );
+    expect(result.organizationNotice).toBeUndefined();
+  });
+
+  test("a company approval leaves the first computer's email approval in place", async () => {
+    const first = await signInWithOrganization("cli-separate@example.test");
+    const initial = await cliCredential(first);
+    const permission = "stella:organization_create";
+    expect(initial.scope.split(" ")).toContain(permission);
+    const readApproval = async () =>
+      (
+        await rootDb
+          .select({
+            id: oauthConsent.id,
+            approved: oauthConsent.independentAt,
+            scopes: oauthConsent.scopes,
+          })
+          .from(oauthConsent)
+          .where(
+            and(
+              eq(oauthConsent.userId, first.userId),
+              eq(oauthConsent.clientId, CLI_CLIENT_ID),
+              eq(oauthConsent.referenceId, first.organizationId),
+            ),
+          )
+      ).at(0);
+    const approval =
+      (await readApproval()) ?? panic("The first computer needs an approval");
+    expect(approval.approved).toBeInstanceOf(Date);
+    const second = await signInHuman(first.email);
+    await second.setActiveOrganization(first.organizationId);
+    const current = await getAuth().api.getSession({
+      headers: second.headers(),
+    });
+    if (!current) {
+      panic("The second computer needs a session");
+    }
+    const generation = await linkCompanyAccount(rootDb, first);
+    await rootDb
+      .update(session)
+      .set({ ssoProviderId: generation })
+      .where(eq(session.id, current.session.id));
+    const restricted = await cliCredential(second);
+    expect(restricted.scope.split(" ")).not.toContain(permission);
+    expect((await readApproval())?.scopes).not.toContain(permission);
+    const refreshed = await refreshCli(initial.refreshToken);
+    expect(refreshed.status).toBe(200);
+    const renewed = v.parse(tokenResponseSchema, await refreshed.json());
+    expect(
+      v.parse(v.string(), decodeJwt(renewed.access_token)["scope"]).split(" "),
+    ).toContain(permission);
+    expect(
+      (
+        await authenticateMcpRequest(renewed.access_token, {
+          mode: "advanced",
+          resolveApiKeySession: resolveMachineApiKeySession,
+        })
+      ).isOk(),
+    ).toBe(true);
+    const retained =
+      (await readApproval()) ?? panic("The approval must remain after refresh");
+    expect(retained.id).toBe(approval.id);
+    expect(retained.approved).toEqual(approval.approved);
+  });
+
+  for (const history of ["never", "company", "narrower"] as const) {
+    test(`two CLI approvals with ${history} company history`, async () => {
+      const browser = await signInWithOrganization(
+        `cli-two-${history}@example.test`,
+      );
+      const first = await cliCredential(browser);
+      const grant = and(
+        eq(oauthConsent.userId, browser.userId),
+        eq(oauthConsent.clientId, CLI_CLIENT_ID),
+      );
+      await getAuth().api.signOut({ headers: browser.headers() });
+      await rootDb
+        .update(oauthConsent)
+        .set({ independentAt: null, grantingSessionId: null })
+        .where(grant);
+      if (history === "narrower") {
+        // Earlier answers could leave a refresh token with more permissions.
+        await rootDb
+          .update(oauthConsent)
+          .set({ scopes: ["stella:read"] })
+          .where(grant);
+      }
+      if (history !== "never") {
+        await linkCompanyAccount(rootDb, browser);
+      }
+      const other = await signInHuman(browser.email);
+      await other.setActiveOrganization(browser.organizationId);
+      const second = await cliCredential(other);
+      const original = await refreshCli(first.refreshToken);
+      const renewed = await refreshCli(second.refreshToken);
+      expect(renewed.status).toBe(200);
+      expect(original.status).toBe(history === "never" ? 200 : 400);
+      if (history !== "never") {
+        expect(await original.json()).toMatchObject({ error: "invalid_grant" });
+      }
+      for (const response of history === "never"
+        ? [original, renewed]
+        : [renewed]) {
+        const next = v.parse(tokenResponseSchema, await response.json());
+        expect(
+          (
+            await authenticateMcpRequest(next.access_token, {
+              mode: "advanced",
+              resolveApiKeySession: resolveMachineApiKeySession,
+            })
+          ).isOk(),
+        ).toBe(true);
+      }
+    });
+  }
+  for (const history of ["none", "link", "session", "independent"] as const) {
+    test(`CLI refresh after sign-out with ${history} history`, async () => {
+      const browser = await signInWithOrganization(
+        `cli-${history}@example.test`,
+      );
+      const credential = await cliCredential(browser);
+      expect(credential.scope.split(" ")).toContain(
+        "stella:organization_create",
+      );
+      const grant = and(
+        eq(oauthConsent.userId, browser.userId),
+        eq(oauthConsent.clientId, CLI_CLIENT_ID),
+      );
+      const readGrant = async () =>
+        (await rootDb.select().from(oauthConsent).where(grant)).at(0);
+      await getAuth().api.signOut({ headers: browser.headers() });
+      const generation = Bun.randomUUIDv7();
+      if (history === "link" || history === "independent") {
+        const id = Bun.randomUUIDv7();
+        await rootDb.insert(account).values({
+          id,
+          userId: browser.userId,
+          ssoProviderId: generation,
+          providerId: `sso_${generation}`,
+          accountId: Bun.randomUUIDv7(),
+          updatedAt: new Date(0),
+        });
+        if (history === "independent") {
+          await rootDb.delete(account).where(eq(account.id, id));
+        }
+      }
+      if (history === "session" || history === "independent") {
+        await rootDb.insert(session).values({
+          id: Bun.randomUUIDv7(),
+          userId: browser.userId,
+          token: Bun.randomUUIDv7(),
+          ssoProviderId: generation,
+          expiresAt: new Date(0),
+          updatedAt: new Date(0),
+        });
+      }
+      if (history !== "independent") {
+        // A consent from before the browser proof was recorded.
+        await rootDb
+          .update(oauthConsent)
+          .set({ independentAt: null, grantingSessionId: null })
+          .where(grant);
+      }
+      const before = await readGrant();
+      const admitted = await authenticateMcpRequest(credential.accessToken, {
+        mode: "advanced",
+        resolveApiKeySession: resolveMachineApiKeySession,
+      });
+      const response = await refreshCli(credential.refreshToken);
+      const reconnect = history === "link" || history === "session";
+      expect({ access: admitted.isOk(), refresh: response.status }).toEqual({
+        access: !reconnect,
+        refresh: reconnect ? 400 : 200,
+      });
+      if (reconnect) {
+        if (admitted.isErr()) {
+          expect(admitted.error).toMatchObject({ recovery: "reconnect" });
+        }
+        expect(await response.json()).toMatchObject({
+          error: "invalid_grant",
+          error_description:
+            "Connect this app again. Sign in with your email this time, so that it can keep all its permissions.",
+        });
+      } else {
+        const next = v.parse(tokenResponseSchema, await response.json());
+        expect(next.refresh_token).not.toBe(credential.refreshToken);
+        expect(
+          (
+            await authenticateMcpRequest(next.access_token, {
+              mode: "advanced",
+              resolveApiKeySession: resolveMachineApiKeySession,
+            })
+          ).isOk(),
+        ).toBe(true);
+      }
+      expect(before).toMatchObject({
+        independentAt: history === "independent" ? expect.any(Date) : null,
+      });
+      expect((await readGrant())?.independentAt).toEqual(before?.independentAt);
+    });
+  }
   test("is published at the CLI's client id", async () => {
     const response = await serveInProcess(CLI_CLIENT_ID);
     expect(response.status).toBe(200);

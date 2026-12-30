@@ -597,9 +597,7 @@ export const QuestionColumnControls = ({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("workspaces.properties.deleteProperty")}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{t("folio.deleteColumn")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("caseLaw.research.deleteColumnConfirm")}
             </AlertDialogDescription>

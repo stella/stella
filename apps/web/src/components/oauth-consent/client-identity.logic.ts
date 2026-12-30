@@ -1,16 +1,19 @@
 import { panic } from "better-result";
 
 import type { VerifiedOAuthClientBrand } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
+const STELLA_PUBLISHER = "stella";
+
 /** Product and publisher names are proper nouns: never translated. */
 export const VERIFIED_CLIENT_IDENTITY = {
-  stella: { name: "stella", publisher: "stella" },
-  stella_cli: { name: "stella CLI", publisher: "stella" },
-  stella_ios: { name: "stella for iOS", publisher: "stella" },
-  stella_outlook: { name: "stella for Outlook", publisher: "stella" },
+  stella: { name: "stella", publisher: STELLA_PUBLISHER },
+  stella_cli: { name: "stella CLI", publisher: STELLA_PUBLISHER },
+  stella_ios: { name: "stella for iOS", publisher: STELLA_PUBLISHER },
+  stella_outlook: { name: "stella for Outlook", publisher: STELLA_PUBLISHER },
   claude: { name: "Claude", publisher: "Anthropic" },
   claude_code: { name: "Claude Code", publisher: "Anthropic" },
   chatgpt: { name: "ChatGPT", publisher: "OpenAI" },
@@ -19,6 +22,10 @@ export const VERIFIED_CLIENT_IDENTITY = {
   VerifiedOAuthClientBrand,
   { name: string; publisher: string }
 >;
+
+/** stella's own app: a person signs in to it, and connects nothing. */
+export const isStellaClient = (identity: ConsentClientIdentity): boolean =>
+  identity.type === "verified" && identity.publisher === STELLA_PUBLISHER;
 
 export type ConsentClientIdentity =
   | {
@@ -34,7 +41,7 @@ export type ConsentClientIdentity =
 /** A name the app gave itself: it cannot reorder the words around it. */
 const claimedName = (name: string | null, fallbackName: string) => {
   const plain = name === null ? "" : stripDirectionalControls(name).trim();
-  return plain === "" ? fallbackName : `\u2068${plain}\u2069`;
+  return plain === "" ? fallbackName : isolatedText(plain);
 };
 
 /**

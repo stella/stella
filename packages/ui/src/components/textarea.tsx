@@ -11,7 +11,10 @@ import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
 import { cn } from "../lib/utils";
 import { COMPOSER_TEXT_CLASS } from "./composer-tokens";
-import { INLINE_FIELD_CLASS_NAME } from "./input-control";
+import {
+  FIELD_PLACEHOLDER_CLASS_NAME,
+  INLINE_FIELD_CLASS_NAME,
+} from "./input-control";
 
 /**
  * React's `CSSProperties` has no key for a custom property, so the one the
@@ -84,13 +87,15 @@ const Textarea = ({
         "resize-none [--textarea-pb:0px] [--textarea-pt:0px]",
       )
     : cn(
+        FIELD_PLACEHOLDER_CLASS_NAME,
         "w-full rounded-[inherit] px-[calc(--spacing(3)-1px)] outline-none",
         TEXTAREA_SIZE_CLASS_NAMES[controlSize],
         fieldSizing === "content" && TEXTAREA_FLOOR_CLASS_NAMES[controlSize],
       );
   const editorClass = composer
     ? cn(
-        "placeholder:text-foreground-placeholder block w-full resize-none bg-transparent outline-none [--textarea-pb:0px] [--textarea-pt:0px]",
+        FIELD_PLACEHOLDER_CLASS_NAME,
+        "block w-full resize-none bg-transparent outline-none [--textarea-pb:0px] [--textarea-pt:0px]",
         COMPOSER_TEXT_CLASS,
       )
     : fieldEditorClass;

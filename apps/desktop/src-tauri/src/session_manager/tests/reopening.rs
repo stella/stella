@@ -14,6 +14,7 @@ fn account() -> crate::account::LinkedAccount {
     api_base_url: "https://api.example.test".into(),
     web_origin: "https://example.test".into(),
     account: LinkedAccountSnapshot {
+      organization_name: None,
       email: "desktop@example.test".into(),
       name: None,
       verified_at: "2026-01-01T00:00:00Z".into(),
@@ -216,6 +217,47 @@ async fn changes_that_never_arrived_stay_beside_the_current_version() {
     assert_eq!(kept_notices(&manager), [kept_title]);
     std::fs::remove_dir_all(sandbox).unwrap();
   }
+}
+
+/// One edit can leave a second copy while its first still waits for the editor.
+#[tokio::test]
+async fn the_notice_is_kept_on_the_copy_it_was_given_for() {
+  let Earlier {
+    mut manager,
+    sandbox,
+    path,
+    stored,
+  } = earlier(LOCAL_EDIT, EditorState::Attached).await;
+  let mut first = stored.clone();
+  first.file_path = manager
+    .write_managed_copy("Contract.docx", LOCAL_EDIT)
+    .await
+    .unwrap();
+  manager.retired_sessions.push(
+    RetiredSession::plan(
+      first,
+      CheckpointLanding::Unconfirmed,
+      &manager.quarantine_root(),
+    )
+    .unwrap(),
+  );
+  go_on_with(&mut manager, stored);
+  open(&mut manager, reopened_request()).await.unwrap();
+
+  assert_eq!(kept_notices(&manager), ["Earlier edits kept"]);
+  let noticed: Vec<_> = manager
+    .retired_sessions
+    .iter()
+    .map(|record| match &record.copy {
+      CopyRetirement::Pending { source, .. } => (*source == path, record.notice),
+      copy => panic!("The copy did not wait for its editor: {copy:?}"),
+    })
+    .collect();
+  assert_eq!(
+    noticed,
+    [(false, KeptNotice::Due), (true, KeptNotice::Given)]
+  );
+  std::fs::remove_dir_all(sandbox).unwrap();
 }
 
 /// The store may stop taking writes at any point of an opening.

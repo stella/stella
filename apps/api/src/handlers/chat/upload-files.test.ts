@@ -12,10 +12,12 @@ import {
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { toDataUrl } from "@/api/lib/data-url";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testFileKey } from "@/api/tests/helpers/file-key";
@@ -24,6 +26,7 @@ import {
   canHydrateFilePartAsPlainText,
   chatObjectCleanupWorkspaceIds,
   hydrateFilePart,
+  isRefusedChatPdf,
   uploadUserFile,
 } from "./upload-files";
 
@@ -56,6 +59,22 @@ const makeDocxBytes = async (): Promise<Uint8Array> => {
   return new Uint8Array(await zip.generate({ compression: "store" }));
 };
 const workspaceId = toSafeId<"workspace">("workspace_1");
+
+describe("a PDF refused for the chat", () => {
+  test.each([
+    { code: CHAT_INPUT_REFUSAL_CODE.pdfHiddenText, refused: true },
+    { code: CHAT_INPUT_REFUSAL_CODE.pdfNotChecked, refused: true },
+    { code: CHAT_INPUT_REFUSAL_CODE.attachmentNoText, refused: false },
+    { code: undefined, refused: false },
+  ])("$code is a refusal of the file: $refused", ({ code, refused }) => {
+    const error = new HandlerError({
+      status: 500,
+      message: "synthetic",
+      ...(code === undefined ? {} : { code }),
+    });
+    expect(isRefusedChatPdf(error)).toBe(refused);
+  });
+});
 
 describe("chat attachment hydration", () => {
   beforeEach(() => {
@@ -132,6 +151,10 @@ describe("chat attachment hydration", () => {
   });
 
   test("hydrates non-extractable attachments as raw override when the user allows it", async () => {
+    const fixture = new PdfFixture();
+    fixture.addPage().drawText("Agreement", { x: 72, y: 700, size: 12 });
+    const pdf = fixture.bytes();
+    fake.put(bucket, ATTACHMENT_KEY, pdf);
     const result = await hydrateFilePart({
       extractedText: null,
       fileName: "scan.pdf",
@@ -151,7 +174,7 @@ describe("chat attachment hydration", () => {
         metadata: { filename: "scan.pdf" },
         source: {
           type: "data",
-          value: Buffer.from(fileBytes).toBase64(),
+          value: pdf.toBase64(),
           mimeType: PDF_MIME_TYPE,
         },
         type: "document",

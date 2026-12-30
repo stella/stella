@@ -31,12 +31,14 @@ import {
   entityVersions,
   workspaces,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import listDocumentReviewRuns from "@/api/handlers/document-reviews/list-runs";
 import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
 import rejectPendingDocxSuggestions from "@/api/handlers/docx-suggestions/reject-pending";
 import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
 import renameEntity from "@/api/handlers/entities/rename";
+import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -52,6 +54,7 @@ import type {
   SuggestionRefusal,
   SuggestionRejection,
 } from "@/api/lib/docx/suggestion-state";
+import { createFileKey } from "@/api/lib/files/utils";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
 import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
@@ -63,6 +66,7 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
+import { deleteEntitiesHandler } from "./delete";
 import { finalizeExpiredDocxDraft } from "./finalize-desktop-edit-session";
 import { statusDesktopEditSessionHandler } from "./status-desktop-edit-session";
 
@@ -312,23 +316,33 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
 
   test("stores concurrent duplicates once and gives both the same token", async () => {
     const opened = await openBrowser();
-    const { session } = await fixture.read();
-    // The first writer holds the session row while its upload is in flight.
-    const upload = fixture.store.holdNext({
-      method: "PUT",
-      keyIncludes: session.checkpointFileId,
-    });
+    // Both requests are accepted before either has stored its file.
+    const uploads = [1, 2].map(() =>
+      fixture.store.holdNext({
+        method: "PUT",
+        keyIncludes: fixture.f.workspaceId,
+      }),
+    );
     const requests = [fixture.save(opened, first), fixture.save(opened, first)];
-    await upload.reached;
-    upload.release();
+    await Promise.all(uploads.map(async ({ reached }) => await reached));
+    for (const upload of uploads) {
+      upload.release();
+    }
     const [one, other] = await Promise.all(requests);
 
     expect(one?.rotatedSessionToken).toBe(
       other?.rotatedSessionToken ?? panic("A duplicate got no token"),
     );
     const state = await fixture.read();
-    expect(state.draftWrites).toBe(1);
     expect(state.session.checkpointSha256Hex).toBe(sha256Hex(first));
+    // One of the two files is the draft, and the other is gone.
+    const drafts = [...fixture.store.objects.keys()].filter(
+      (path) =>
+        path.includes(fixture.f.workspaceId) &&
+        !path.endsWith(fixture.document.key),
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toContain(state.session.checkpointFileId);
   });
 
   test("refuses other content, and a delayed copy, under a consumed token", async () => {
@@ -717,9 +731,23 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     ["save", "lapses", 401, "desktop_edit_session_token_expired"],
     ["save", "ends", 404, "desktop_edit_session_ended"],
     ["save", "is gone", 404, "desktop_edit_session_document_removed"],
+    ["save", "is kept", 404, "desktop_edit_session_document_removed"],
+    [
+      "save",
+      "loses its holder",
+      403,
+      "desktop_edit_session_permission_revoked",
+    ],
     ["finish", "lapses", 401, "desktop_edit_session_token_expired"],
     ["finish", "ends", 404, "desktop_edit_session_ended"],
     ["finish", "is gone", 404, "desktop_edit_session_document_removed"],
+    ["finish", "is kept", 404, "desktop_edit_session_document_removed"],
+    [
+      "finish",
+      "loses its holder",
+      403,
+      "desktop_edit_session_permission_revoked",
+    ],
   ] as const)(
     "a %s that waits while its edit %s says which it was",
     async (request, change, code, reason) => {
@@ -756,6 +784,33 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             await holder
               .delete(entities)
               .where(eq(entities.id, fixture.document.entityId));
+            break;
+          case "is kept":
+            await holder
+              .update(desktopEditSessions)
+              .set({
+                status: "revoked",
+                closedAt: new Date(clock.now()),
+                entityId: null,
+                baseVersionId: null,
+              })
+              .where(eq(desktopEditSessions.id, opened.sessionId));
+            await holder
+              .delete(entities)
+              .where(eq(entities.id, fixture.document.entityId));
+            break;
+          case "loses its holder":
+            await holder
+              .update(desktopEditSessions)
+              .set({
+                status: "revoked",
+                closedAt: new Date(clock.now()),
+                closeReason: "access_removed",
+              })
+              .where(eq(desktopEditSessions.id, opened.sessionId));
+            await holder
+              .delete(member)
+              .where(eq(member.userId, fixture.f.userId));
             break;
           default:
             change satisfies never;
@@ -879,6 +934,111 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
     expect(other).toEqual(one);
     expect((await fixture.read()).versions).toHaveLength(2);
   });
+
+  test.each([
+    { leading: "save", ending: "deletion" },
+    { leading: "deletion", ending: "deletion" },
+    { leading: "save", ending: "withdrawal" },
+    { leading: "withdrawal", ending: "withdrawal" },
+  ] as const)(
+    "a save and the $ending of its document or version at once keep the last accepted text ($leading first)",
+    async ({ leading, ending }) => {
+      const { colleagueId, document, f, store } = fixture;
+      // A version can only be withdrawn while the document has another one.
+      const versionId = await restoreFirstVersion();
+      const opened = await openBrowser();
+      const { rotatedSessionToken } = await fixture.save(opened, first);
+      const saveAgain = async () =>
+        await fixture.send(opened, second, rotatedSessionToken);
+      const withdrawVersion = async () =>
+        await Result.gen(() =>
+          deleteEntityVersionHandler({
+            safeDb: f.safeDb,
+            workspaceId: f.workspaceId,
+            entityId: document.entityId,
+            versionId,
+            deletedByUserId: colleagueId,
+            recordAuditEvent: f.recordAuditEvent,
+            processPromotedVersion: async () => undefined,
+          }),
+        );
+      const deleteDocument = async () =>
+        await Result.gen(() =>
+          deleteEntitiesHandler({
+            body: { entityIds: [document.entityId] },
+            deletedByUserId: colleagueId,
+            enqueueCleanup: async () => undefined,
+            flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+            organizationId: f.organizationId,
+            recordAuditEvent: f.recordAuditEvent,
+            safeDb: f.safeDb,
+            workspaceId: f.workspaceId,
+          }),
+        );
+      const end = async (): Promise<Result<unknown, unknown>> =>
+        ending === "deletion"
+          ? await deleteDocument()
+          : await withdrawVersion();
+      // Both start while the edit's row is held, so neither ends before the
+      // other has begun.
+      const { saving, removing } = await rootDb.transaction(async (holder) => {
+        await holder
+          .select({ id: desktopEditSessions.id })
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, opened.sessionId))
+          .for("update");
+        const leader =
+          leading === "save"
+            ? { saving: saveAgain(), removing: undefined }
+            : { saving: undefined, removing: end() };
+        await waitForExternalState({
+          description: `the ${leading} waits for the edit`,
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await holder.execute(sql.raw(text)),
+            )) > 0,
+        });
+        return {
+          saving: leader.saving ?? saveAgain(),
+          removing: leader.removing ?? end(),
+        };
+      });
+      const answer = await saving;
+      Result.unwrap(await removing);
+
+      const kept =
+        (await rootDb.query.desktopEditSessions.findFirst({
+          where: { id: { eq: opened.sessionId } },
+        })) ?? panic("The kept draft is missing");
+      // Whoever waits for the edit first gets it first.
+      expect(isHttpStatusResponse(answer)).toBe(leading !== "save");
+      const last = leading === "save" ? second : first;
+      expect(kept).toMatchObject({
+        status: "revoked",
+        ...(ending === "deletion"
+          ? {
+              closeReason: "document_deleted",
+              entityId: null,
+              baseVersionId: null,
+            }
+          : {
+              closeReason: "version_withdrawn",
+              entityId: document.entityId,
+              baseVersionId: versionId,
+            }),
+        checkpointSha256Hex: sha256Hex(last),
+      });
+      const key = createFileKey({
+        fileId: kept.checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+      });
+      expect(store.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes).toEqual(
+        last,
+      );
+    },
+  );
 
   test("a cancelled draft that never became a version is not called unchanged", async () => {
     const opened = await openBrowser();

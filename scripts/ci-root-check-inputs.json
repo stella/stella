@@ -496,6 +496,7 @@
       ".github/workflows/**",
       ".github/actions/**",
       "scripts/check-workflow-shells*.ts",
+      "scripts/workflow-actions.ts",
       "scripts/workflow-steps.ts"
     ],
     "Bun runtime guard": ["**"],
@@ -735,6 +736,7 @@
       "scripts/fork-contributor-commands.sh",
       "scripts/generated-conflicts*.ts",
       "scripts/verify*",
+      "scripts/workflow-actions.ts",
       "scripts/workflow-steps.ts"
     ],
     "Typecheck cache contract": [

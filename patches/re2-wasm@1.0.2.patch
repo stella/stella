@@ -1,0 +1,29 @@
+The package reads its WebAssembly by a path built from `__dirname`, which a
+bundler fixes to the build machine's own folder, so a compiled executable
+found the file only there. Under Bun the file is now required, which embeds
+it; Node keeps reading it from the installed package.
+Regression: packages/cli/src/runtime-asset-url.test.ts.
+
+diff --git a/build/wasm/re2.js b/build/wasm/re2.js
+--- a/build/wasm/re2.js
++++ b/build/wasm/re2.js
+@@ -78,7 +78,8 @@ if (ENVIRONMENT_IS_NODE) {
+   if (ENVIRONMENT_IS_WORKER) {
+     scriptDirectory = require('path').dirname(scriptDirectory) + '/';
+   } else {
+-    scriptDirectory = __dirname + '/';
++    // `__dirname` would be fixed to the build machine's folder in a bundle.
++    scriptDirectory = typeof Bun === 'undefined' ? require('path').dirname(module.filename) + '/' : '';
+   }
+ 
+ // include: node_shell_read.js
+@@ -1467,7 +1468,8 @@ function createExportWrapper(name, fixedasm) {
+ 
+ var wasmBinaryFile = 're2.wasm';
+ if (!isDataURI(wasmBinaryFile)) {
+-  wasmBinaryFile = locateFile(wasmBinaryFile);
++  // A bundler embeds a file it sees required, not one read by path.
++  wasmBinaryFile = typeof Bun === 'undefined' ? locateFile(wasmBinaryFile) : require('./re2.wasm');
+ }
+ 
+ function getBinary() {

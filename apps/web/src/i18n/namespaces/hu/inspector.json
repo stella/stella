@@ -737,8 +737,7 @@
       "decision": "Döntés",
       "decisionFailed": "A döntést nem sikerült rögzíteni",
       "decisions": {
-        "accepted": "Elfogadva",
-        "dismissed": "Elvetve"
+        "accepted": "Elfogadva"
       },
       "dismissFinding": "Így megfelel",
       "documentChanged": "A dokumentum az ellenőrzés óta megváltozott.",

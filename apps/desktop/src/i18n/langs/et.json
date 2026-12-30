@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
-    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi, mitte stella tellimuse arvesse.",
+    "sectionDescription": "Ühendage oma olemasolevad tellimused. Kasutus läheb nende tellimuste arvestusse, mitte rakenduse stella tellimuse arvestusse.",
     "signIn": "Logi sisse",
     "signOut": "Logi välja",
     "signedIn": "Sisse logitud",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Kasuta teist kontot"
   },
   "agentsEnding": {
-    "ending": "Selles arvutis peatatakse agente…",
+    "ending": "Selles arvutis peatatakse AI ülesandeid…",
     "notEndedBody": "Rakendus stella ei saanud seda peatada ja proovib edasi. Selle kohe peatamiseks taaskäivitage arvuti.",
-    "severalStillWorking": "Selles arvutis töötavad endiselt agendid.",
-    "stillWorking": "Selles arvutis töötab endiselt agent.",
+    "severalStillWorking": "AI täidab selles arvutis veel ülesandeid.",
+    "stillWorking": "AI täidab selles arvutis veel üht ülesannet.",
     "stopAllAndQuit": "Peata need ja sulge rakendus",
     "stopAndQuit": "Peata see ja sulge rakendus"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Lihttekst",
     "plainTextPreview": "Lihtteksti eelvaade",
-    "registryActiveTradeLicences": "Kehtivad tegevusload",
     "registryAddCompanyFormat": "Lisa ettevõtte andmete mall",
     "registryAddRegistryFormat": "Lisa registritulemuse mall",
     "registryClearDefaultFormat": "Eemalda minu vaikevorming",
@@ -684,7 +683,6 @@
     "registryFormatting": "Registritulemuse vormindamine…",
     "registryIdentifierSearchHint": "Sisestage {identifiers}.",
     "registryLoading": "Registriühenduste laadimine…",
-    "registryNoActiveTradeLicences": "ARESi andmetes pole ühtegi kehtivat tegevusluba.",
     "registryPreview": "Äriregistri eelvaade",
     "registryPreviewAddress": "Registreeritud aadress",
     "registryPreviewCompact": "Kompaktne",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Ettevõtte nimi või registrikood",
     "registrySearching": "Otsimine…",
     "registrySelect": "Vali register",
-    "registryTradeLicence": "Tegevusluba",
-    "registryTradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad.",
     "registryUnavailable": "Teie tegevusjurisdiktsioonide jaoks pole registreid lubatud.",
     "registryUseAsDefaultFormat": "Kasuta alati seda vormingut",
     "removeSourceAppExclusion": "Salvesta rakenduse <bdi>{source}</bdi> uusi lõikeid taas",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Luba sellel stella saidil avada dokumente rakenduses stella desktop.",
     "selfHostTitle": "Kas ühendada see ise majutatud stella?",
     "selfHostWindowTitle": "Ühenda ise majutatud stella",
-    "switchConfirm": "Katkesta ja ühenda",
-    "switchSubtitle": "stella desktop on ühendatud kontoga {currentEmail}. Kas katkestada see ühendus ja ühendada selle asemel {email}?",
-    "switchTitle": "Kas vahetada teise konto vastu?",
+    "switchConfirm": "Vaheta",
+    "switchPrivacy": "<detail>Transkriptsioonid</detail> kontolt <owner>{account}</owner> jäävad privaatseks.",
+    "switchRetention": "Neid hoitakse selles arvutis {days} päeva alates loomisest. Neid saab avada ainult selle kontoga.",
+    "switchTitle": "Kas vahetada kontot?",
     "switchWindowTitle": "Vaheta kontot",
     "takeoverFile": "Office'i fail",
     "takeoverRequester": "Keegi",
@@ -883,6 +880,7 @@
       "title": "Õigusviidete vormindamine"
     },
     "cleanup": {
+      "appType": "Jagatakse rakenduse tüüpi, mitte nime.",
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "title": "Paranda tehisintellektiga",
@@ -903,12 +901,14 @@
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },
     "cleanupPlace": {
+      "appCloud": "Parandamine saadab teksti pilve.",
+      "claudeAndCloud": "Tekst läheb Claude Code’i ja vahel ka pilve.",
       "cloud": "Pilv",
       "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
-      "computer": "Teie arvuti",
-      "computerDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, selles arvutis oleva Claude Code’i kaudu teie enda Claude’i kontole. Kui Claude Code’i ei saa kasutada või see võtab liiga kaua aega, saadetakse sama stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "computerDescription": "Claude Code kasutab teie Claude’i kontot. Kui vastust ei tule 1,5 sekundi jooksul või tekib tõrge, saadab stella teksti ka teie organisatsiooni tehisintellekti teenusepakkujale. Nii võivad teksti saada mõlemad teenused. Saadetakse tekst ilma helita koos teie sõnade, juhiste ja allpool jagatud kontekstiga. stella ei salvesta teksti.",
       "lastInCloud": "Viimane parandamine toimus pilves.",
-      "nowInCloud": "Praegu toimub parandamine pilves.",
+      "modelCloud": "Selle mudeliga saadetakse tekst pilve.",
+      "nowInCloud": "Tekst saadetakse pilve.",
       "reason": {
         "answerRefused": "Claude Code’i vastust ei saanud kasutada.",
         "failed": "Claude Code ei vastanud.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Kuni {limit, number} märki dokumendist, milles olete, et dikteeritu sobiks kirjutatavaga.",
+        "summary": "Kuni {limit, number} märki.",
         "title": "Jaga kursorieelset teksti"
       },
       "windowTitle": {
         "description": "Aitab eristada lepingut memost. Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
+        "summary": "Akna pealkirjad võivad sisaldada klientide või toimikute nimesid.",
         "title": "Jaga akna pealkirja"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kuni selles arvutis töötab agent, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Sülearvuti võib kaane sulgemisel siiski unerežiimi minna.",
-    "enabled": "Hoia see arvuti ärkvel, kui agendid töötavad",
+    "description": "Kuni selles arvutis töötab AI, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Sülearvuti võib kaane sulgemisel siiski unerežiimi minna.",
+    "enabled": "Hoia arvuti ärkvel, kuni AI töötab",
     "errorSave": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
     "onBattery": "Ka akutoitel",
-    "onBatteryDescription": "Kui see on välja lülitatud, läheb arvuti akutoitel tavapäraselt unerežiimi, isegi kui agent töötab.",
+    "onBatteryDescription": "Kui see on välja lülitatud, läheb arvuti akutoitel tavapäraselt unerežiimi, isegi kui AI töötab.",
     "title": "Hoia ärkvel"
   },
   "localLinkedFolders": {
     "add": "Lingi kaust",
-    "description": "Selle arvuti kaustad, milles vestluse agent saab töötada. Vestlus näeb ainult kausta nime; selle tee jääb sellesse arvutisse.",
+    "description": "Selle arvuti kaustad, milles vestluse AI saab töötada. Vestlus näeb ainult kausta nime; selle tee jääb sellesse arvutisse.",
     "notice": {
       "action_failed": "See ei õnnestunud. Proovige uuesti.",
       "network_folder": "See kaust asub võrguketta jagatud alal. Linkige kaust selle arvuti enda kettalt.",
       "not_a_folder": "Valige kaust.",
-      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa agent selles töötada.",
+      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa AI selles töötada.",
       "too_many": "Selles arvutis on juba nii palju lingitud kaustu, kui see hoida saab. Eemaldage kõigepealt üks link.",
       "unreadable": "Seda kausta ei õnnestunud lugeda. Kontrollige, kas see on endiselt olemas ja kas saate selle avada."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "See kaust on teisaldatud, ümber nimetatud või kustutatud. Eemaldage link ja linkige kaust uuesti.",
       "offline": "Ketas, millel see kaust asub, pole ühendatud.",
-      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa agent selles töötada.",
+      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa AI selles töötada.",
       "unreadable": "Seda kausta ei õnnestunud lugeda. Kontrollige, kas see on endiselt olemas ja kas saate selle avada."
     },
     "title": "Lingitud kaustad"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Teie ühendatud rakendused saavad lugeda salvestatud päevi, akende pealkirju ja toimikuid. Pealkirjades võib olla klientide nimesid.",
     "activityTitle": "Jaga Tegevuse ajajoont",
     "configCopied": "Seadistus kopeeritud",
-    "configDescription": "Lisage see Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et see saaks lugeda siin jagatud andmeid.",
+    "configDescription": "Lisage see Claude Desktopi, Claude Code'i või Codexisse, et see saaks lugeda siin jagatud andmeid.",
     "configTitle": "Rakenduse seadistus",
     "copyConfig": "Kopeeri seadistus",
     "description": "Võimaldab selles arvutis seadistatud tehisintellekti rakendustel lugeda andmeid, mille siin sisse lülitate. Loetu võidakse saata nende tehisintellekti teenusepakkujale.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: varasem salvestamata muudatustega koopia võib olla veel avatud. Pärast sulgemist leiate selle jaotisest Seaded › Kõrvale pandud muudatused ja saate selle uue versioonina rakendusse stella üles laadida.",
     "earlierEditsKeptTitle": "Varasemad muudatused on alles",
     "editingEndedTitle": "Muutmine rakenduses stella on lõppenud",
-    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused. Avage seal kaust ja laadige koopia uue versioonina rakendusse stella üles.",
+    "editsSetAsideBody": "Salvestamata muudatused on selles arvutis alles jaotises Seaded › Kõrvale pandud muudatused selle konto all, millega need tegite. Kui dokument on rakenduses stella endiselt olemas, avage seal kaust ja laadige koopia uue versioonina üles.",
     "editsSetAsideTitle": "Muudatused pandi kõrvale",
     "finalizeDelayedPreserved": "Teie koopia selles arvutis jääb alles ja stella proovib uuesti",
     "finalizeDelayedResumed": "stella proovib varsti uuesti",
@@ -1556,6 +1559,7 @@
     "email": "E-post",
     "errorCopyDiagnostics": "Diagnostikat ei saanud kopeerida. Proovige uuesti.",
     "errorDisconnectAccount": "Teie konto ühendust ei saanud katkestada. Kontrollige internetiühendust ja proovige uuesti.",
+    "errorDisconnectSpace": "Selles arvutis pole toimingu lõpetamiseks piisavalt ruumi. Vabastage ruumi ja proovige uuesti.",
     "errorEmailSupport": "Teie meilirakendust ei saanud avada. Kontrollige, et selles arvutis oleks vaikimisi meilirakendus, ja proovige uuesti.",
     "errorOpenStellaWeb": "stella web ei avanenud. Kontrollige, et selles arvutis oleks vaikebrauser, ja proovige uuesti.",
     "errorPermissions": "Seda õigust ei saanud lugeda ega muuta. Muutke seda süsteemiseadetes.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Teave",
       "activity": "Tegevus",
-      "agents": "AI ja agendid",
+      "agents": "AI",
       "clipboard": "Lõikelaud",
       "dictation": "Dikteerimine",
       "general": "Üldine",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Saadaval on versioon {version}.",
       "checkFailed": "Värskenduste kontrollimine ei õnnestunud. Kontrollige internetiühendust ja proovige uuesti.",
-      "deferredAgents": "Versioon {version} installitakse, kui selles arvutis ei tööta ükski agent.",
+      "deferredAgents": "Versioon {version} installitakse, kui selles arvutis ei tööta enam AI.",
       "deferredEdits": "Versioon {version} installitakse, kui sulgete muutmiseks avatud dokumendid.",
       "downloadProgress": "{percent}% alla laaditud",
       "downloading": "Laaditakse alla versiooni {version}. Pärast installimist taaskäivitub stella desktop.",
@@ -1795,7 +1799,6 @@
       "gone": "Seda transkriptsiooni enam ei hoita. Muudatuste säilitamiseks kopeerige tekst.",
       "goneDescription": "Seda transkriptsiooni selles arvutis enam ei hoita, seega viimaseid muudatusi ei saa salvestada. Kopeerige enne tekst või loobuge muudatustest ja jätkake.",
       "keepFailed": "Teie muudatusi ei õnnestunud selles arvutis salvestada.",
-      "keepOpen": "Jäta avatuks",
       "loadFailed": "Transkriptsioone ei õnnestunud laadida.",
       "new": "Uus transkribeerimine",
       "notCleaned": "Seda transkriptsiooni ei puhastatud.",

@@ -29,6 +29,7 @@ import {
   checkPackageApi,
   generateApiReport,
   printCanonicalDeclaration,
+  reportIsCurrent,
 } from "./package-api-report";
 import { selectReportPackages } from "./package-api-report-write";
 
@@ -158,6 +159,7 @@ test("additions require regeneration and then pass without a major changeset", a
   expect(await run(root)).toEqual([]);
   const packageDir = path.join(root, "packages/fixture");
   const report = await generateApiReport(packageDir);
+  expect(reportIsCurrent(packageDir, report)).toBe(true);
   expect(report.entrypoints["."]).toMatchObject({
     exports: [
       { name: "Input", kind: "type" },
@@ -168,6 +170,11 @@ test("additions require regeneration and then pass without a major changeset", a
   expect(
     await formattedLikeRepository(JSON.stringify(report, null, 2), "json"),
   ).toBe(readFileSync(path.join(packageDir, "api-report.json"), "utf-8"));
+  replace(root, "api-report.json", "{}");
+  expect(reportIsCurrent(packageDir, report)).toBe(false);
+  expect(readFileSync(path.join(packageDir, "api-report.json"), "utf-8")).toBe(
+    "{}",
+  );
 });
 
 test("only a package-specific major changeset introduced by this PR authorizes breakage", async () => {

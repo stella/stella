@@ -200,6 +200,8 @@ export type ReviewSuggestion = {
    * positions or insert new blocks.
    */
   snapshot: FolioAIEditSnapshot | null;
+  /** The document could not stage this pending change. The card keeps its text. */
+  previewRefused?: boolean;
   /** Reason a `skipped` suggestion failed to apply. */
   skipReason?: string | undefined;
   /**

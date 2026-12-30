@@ -1,9 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
+
+import {
+  account,
+  session as sessions,
+  ssoProvider,
+} from "@/api/db/auth-schema";
+import { rootDb } from "@/api/db/root";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import {
+  queryCountLogger,
+  runWithQueryCounter,
+} from "@/api/lib/db-query-counter";
 import {
   sendAuthRequest,
   testClientAddress,
@@ -20,9 +33,14 @@ import {
   readSignedQuery,
   registerOAuthClient,
 } from "@/api/tests/helpers/oauth-grant";
+import {
+  fixtureOidcConfig,
+  IDP_ORIGIN,
+  unique,
+} from "@/api/tests/helpers/sso-identity-provider";
 
 beforeAll(async () => {
-  await initAgentAuthTestDb();
+  await initAgentAuthTestDb({ logger: queryCountLogger });
 });
 
 afterAll(async () => {
@@ -74,6 +92,27 @@ test("picking an organization during an authorization moves on to consent", asyn
     body: { name: "Second", slug: `org-pick-second-${Bun.randomUUIDv7()}` },
     headers: session.browser.headers(),
   });
+  const list = async () =>
+    await runWithQueryCounter(async (counter) => {
+      const response = await sendAuthRequest(
+        getAuth(),
+        new Request(getAuthEndpointUrl("organization/list"), {
+          headers: session.browser.headers(),
+        }),
+      );
+      expect(response.status).toBe(200);
+      return {
+        organizations: v
+          .parse(v.array(v.object({ id: v.string() })), await response.json())
+          .map(({ id }) => id),
+        statements: counter.count,
+        signIn: response.headers.get(ORGANIZATION_SIGN_IN_HEADER),
+      };
+    });
+  const independent = await list();
+  expect(independent.organizations).toHaveLength(2);
+  expect(independent.statements).toBe(5);
+  expect(independent.signIn).toBeNull();
   const client = await registerOAuthClient(undefined, "none");
   const { redirect } = await authorizeOAuthClient(session.browser, client);
   expect(redirect.pathname).toBe(OAUTH_ORGANIZATION_PAGE_PATH);
@@ -87,4 +126,33 @@ test("picking an organization during an authorization moves on to consent", asyn
   // Not the organization page again: the browser would reload the picker it
   // just used and never reach the consent step.
   expect(picked.next.pathname).toBe(OAUTH_CONSENT_PAGE_PATH);
+  const generation = Bun.randomUUIDv7();
+  const providerId = `sso_${unique()}`;
+  await rootDb.insert(ssoProvider).values({
+    id: generation,
+    providerId,
+    organizationId: second.id,
+    issuer: IDP_ORIGIN,
+    oidcConfig: fixtureOidcConfig(),
+    domain: "example.test",
+  });
+  await rootDb.insert(account).values({
+    id: Bun.randomUUIDv7(),
+    providerId,
+    userId: session.browser.userId,
+    accountId: unique(),
+    ssoProviderId: generation,
+    updatedAt: new Date(0),
+  });
+  await rootDb
+    .update(sessions)
+    .set({ ssoProviderId: generation })
+    .where(eq(sessions.userId, session.browser.userId));
+  expect(await list()).toEqual({
+    organizations: [second.id],
+    statements: 5,
+    signIn: "company",
+  });
+  const company = await authorizeOAuthClient(session.browser, client);
+  expect(company.redirect.pathname).toBe(OAUTH_CONSENT_PAGE_PATH);
 });

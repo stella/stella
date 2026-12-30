@@ -342,6 +342,7 @@ test("a document keeps the citations of one version only, even when two are read
       await persistNativeExtractionProjection(
         {
           charCount: text.length,
+          unreadPages: null,
           ciphertext,
           iv,
           entityId: ids.entityA1,
@@ -680,6 +681,7 @@ test("a stored text that is never indexed does not answer for the text before it
     await persistNativeExtractionProjection(
       {
         charCount: text.length,
+        unreadPages: null,
         ciphertext,
         iv,
         entityId: ids.entityA1,

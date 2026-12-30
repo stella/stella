@@ -146,6 +146,11 @@ const PARAM_EXEMPTIONS = [
       "The parent workspace layout owns and validates the inherited resource id.",
   },
   {
+    path: "/_protected/workspaces/$workspaceId/saved-drafts",
+    reason:
+      "The parent workspace layout owns and validates the inherited resource id.",
+  },
+  {
     path: "/_protected/workspaces/$workspaceId/timesheets",
     reason:
       "The parent workspace layout owns and validates the inherited resource id.",

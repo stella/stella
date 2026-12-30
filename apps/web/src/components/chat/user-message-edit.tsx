@@ -1079,9 +1079,9 @@ export const useUserMessageEdit = ({
   return {
     editing: false,
     editor: (
-      // Bubbles leave space at the start. Full-width question headings
-      // reserve space for the pencil at the end instead.
-      <div className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[heading=true]/sticky:end-0 group-data-[heading=true]/sticky:top-4 group-data-[heading=true]/sticky:bottom-auto group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
+      // Bubbles put the pencil outside their start edge. A heading reserves
+      // its width even before hover, so revealing it never reflows a word.
+      <span className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[heading=true]/sticky:static group-data-[heading=true]/sticky:ms-1 group-data-[heading=true]/sticky:inline-flex group-data-[heading=true]/sticky:align-middle group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
         <Button
           aria-label={
             authorName === undefined
@@ -1102,7 +1102,7 @@ export const useUserMessageEdit = ({
         >
           <PencilIcon className="size-3.5" />
         </Button>
-      </div>
+      </span>
     ),
   };
 };

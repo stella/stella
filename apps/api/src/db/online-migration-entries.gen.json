@@ -340,6 +340,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-payment-instruction-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-kept-edit-drafts",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legal-list-purpose-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -446,6 +456,11 @@
   },
   {
     "id": "constraints-notification-task-assigned-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-one-file-per-save",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -2678,6 +2693,25 @@
     ]
   },
   {
+    "id": "indexes-number-series-allocations-number",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "number_series_allocations_series_number_uidx",
+        "tableName": "number_series_allocations",
+        "isUnique": true,
+        "definitionBody": "ON public.number_series_allocations USING btree (series_id, number)"
+      },
+      {
+        "name": "number_series_allocations_org_number_idx",
+        "tableName": "number_series_allocations",
+        "isUnique": false,
+        "definitionBody": "ON public.number_series_allocations USING btree (organization_id, document_type, number)"
+      }
+    ]
+  },
+  {
     "id": "indexes-organization-file-objects-active-reconcile-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -3717,8 +3751,18 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-invoice-payment-instruction-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-invoice-sent-at-backfill",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-kept-edit-drafts",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -3868,6 +3912,11 @@
   },
   {
     "id": "repairs-oauth-granting-session-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-one-file-per-save",
     "lifecycle": "pending",
     "type": "repairs"
   },

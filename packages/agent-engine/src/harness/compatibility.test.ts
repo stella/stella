@@ -7,6 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { isAgentHarness } from "../sandbox";
+import { CODEX_INDEXED_SEARCH_SINCE } from "./codex/thread";
 import {
   bundledHarnessCompatibility,
   HARNESS_COMPATIBILITY_DISPOSITION,
@@ -16,6 +17,29 @@ import {
 } from "./compatibility";
 
 const DESKTOP_VERSION = "0.0.1";
+
+test("stella launches no Codex that lacks the indexed web search it sets at Ask", () => {
+  const launches = (harnessVersion: string | null) =>
+    HARNESS_COMPATIBILITY_DISPOSITION[
+      resolveHarnessCompatibility({
+        manifest: bundledHarnessCompatibility(),
+        harness: "codex",
+        harnessVersion,
+        desktopVersion: DESKTOP_VERSION,
+      }).status
+    ] === "launch";
+  const [major = 0, minor = 0] =
+    CODEX_INDEXED_SEARCH_SINCE.split(".").map(Number);
+  for (let earlier = 0; earlier < minor; earlier += 1) {
+    expect(launches(`${String(major)}.${String(earlier)}.0`)).toBe(false);
+    expect(launches(`${String(major)}.${String(earlier)}.999`)).toBe(false);
+  }
+  // A version that cannot be placed is not launched either.
+  for (const unknown of [null, "", `${CODEX_INDEXED_SEARCH_SINCE}-alpha.1`]) {
+    expect(launches(unknown)).toBe(false);
+  }
+  expect(launches("0.180.0")).toBe(true);
+});
 
 /**
  * The managed CLI releases the desktop installs and the desktop's own

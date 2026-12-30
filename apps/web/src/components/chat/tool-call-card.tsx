@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -17,6 +16,7 @@ import {
   isCodeToolName,
   summarizeCodeToolSource,
 } from "@stll/api-contract/chat-code-step";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isLocalRunInterruptedOutput,
   localRunStepFailed,
@@ -30,7 +30,12 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon, CircleHelpIcon } from "@stll/ui/icons";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CircleHelpIcon,
+  GlobeIcon,
+} from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { StatusMark } from "@stll/ui/status-mark";
 import type { StatusMarkStatus } from "@stll/ui/status-mark";
@@ -41,12 +46,14 @@ import { CHAT_PENDING_TEXT_CLASS } from "@/components/chat/chat-pending-text";
 import {
   type ChatToolCallPart,
   type HarnessChatToolCallPart,
+  isApprovalPart,
   isRunningToolPart,
   LOCAL_RUN_TITLE_KEYS,
 } from "@/components/chat/chat-ui-tools";
 import { LocalRunStepOutputDetails } from "@/components/chat/local-run-step-output";
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import type { ChatAnswerCitations } from "@/components/chat/source-chips.logic";
+import { useStepDisclosure } from "@/components/chat/step-disclosures";
 import { skillMdName } from "@/components/chat/tool-approval-summary";
 import { ToolCallCodeBlock } from "@/components/chat/tool-call-code-block";
 import {
@@ -64,7 +71,6 @@ import {
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
 import { UnrestoredFieldsNotice } from "@/components/chat/unrestored-fields-notice";
-import { useToolCallTiming } from "@/components/chat/use-tool-call-timing";
 import {
   BUILT_IN_SKILL_ORIGIN,
   INSPECTOR_FOCUS_INTENT,
@@ -74,7 +80,6 @@ import {
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { findInstalledSkillDisplayName } from "@/components/inspector/skill-display-name.logic";
 import Tooltip from "@/components/tooltip";
-import { useFormatter } from "@/i18n/formatting-context";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -476,41 +481,24 @@ export const TOOL_FAILURE_TREATMENT = {
   "chat.toolCall.notStarted": "stopped",
 } as const satisfies Record<ToolFailureLabelKey, "failed" | "stopped">;
 
-// Static marks make a running glyph impossible outside the turn owner.
-const SettledToolStatusMark = ({
-  label,
-  status,
-}: {
-  label: string | undefined;
-  status: Exclude<StatusMarkStatus, "running">;
-}) => {
-  switch (status) {
-    case "done":
-      return <StatusMark label={label} status="done" />;
-    case "failed":
-      return <StatusMark label={label} status="failed" />;
-    case "pending":
-      return <StatusMark label={label} status="pending" />;
-    default:
-      return panic("Unhandled settled tool status", {
-        status: status satisfies never,
-      });
-  }
-};
-
 /**
  * How a failed step reads, by whether its turn went on past it: on to an
  * answer (or still working), or ended there without one.
  */
 export type StepFailureOutcome = "recovered" | "terminal";
 
+export const mayHaveChangedSomething = (part: {
+  state: string;
+  output?: unknown;
+}) =>
+  part.state === "error" &&
+  approvedCallEndingOf(part.output) === "may-have-started";
+
 const ToolCallCardComponent = ({
   action,
   activeOrganizationId,
   answerCitations,
-  durationMs,
   failureOutcome,
-  turnStatus = "finished",
   part,
   showDetails,
   stepRefTargets = NO_STEP_REF_TARGETS,
@@ -520,11 +508,8 @@ const ToolCallCardComponent = ({
   activeOrganizationId: string;
   /** What the answer of this step's message cites, for "used in the answer". */
   answerCitations?: ChatAnswerCitations | undefined;
-  /** Known elapsed time, used by persisted callers and visual fixtures. */
-  durationMs?: number;
   /** What a failure of this step means for its turn. */
   failureOutcome: StepFailureOutcome;
-  turnStatus?: "running" | "finished";
   part: ToolPart;
   /** Open rich tool details initially in development surfaces. */
   showDetails?: boolean;
@@ -538,7 +523,6 @@ const ToolCallCardComponent = ({
 }) => {
   const t = useTranslations();
   const localRunSubtitleText = useLocalRunSubtitleText();
-  const format = useFormatter();
   const queryClient = useQueryClient();
   const user = useMaybeAuthenticatedUser();
   const showTechnicalDetails =
@@ -559,14 +543,18 @@ const ToolCallCardComponent = ({
     mcpToolInfo,
     connectors,
   });
-  const [expanded, setExpanded] = useState(() =>
-    Boolean(
-      showDetails &&
-      (isCodeToolName(name) ||
-        name === "load-skill" ||
-        isSkillResourceOutputToolName(name)),
-    ),
-  );
+  // A running call can end without confirmation. Reveal the warning unless
+  // the reader has already chosen how to leave this row.
+  const [chosen, setChosen] = useStepDisclosure(part.id);
+  const expanded =
+    chosen ??
+    (mayHaveChangedSomething(part) ||
+      Boolean(
+        showDetails &&
+        (isCodeToolName(name) ||
+          name === "load-skill" ||
+          isSkillResourceOutputToolName(name)),
+      ));
   // An approved call that ended without its result returned nothing: its
   // output holds words for the model, which the page never shows raw; it
   // shows its own text for the ending (`toolFailureLabelKey`).
@@ -603,41 +591,43 @@ const ToolCallCardComponent = ({
       : localRunSubtitleText(localRunTool.subtitle);
 
   const isLoading = isRunningToolPart(part);
-  const timing = useToolCallTiming({ durationMs, isRunning: isLoading });
-  const elapsed =
-    turnStatus === "finished" &&
-    timing.status === "finished" &&
-    timing.durationMs !== undefined
-      ? format.number(Math.max(1, Math.round(timing.durationMs / 1000)), {
-          style: "unit",
-          unit: "second",
-          unitDisplay: "narrow",
-        })
-      : null;
-  // Raw tool errors are written for the model (they drive its retry policy),
-  // not for people: the status mark names the failure and the raw text stays
-  // in the technical details. A tool-call rewritten to the terminal "error"
-  // state at hydration (its stream died mid call, so it never produced an
-  // `output.error`) still reads as failed via a generic interrupted label.
+  const declined = isDeclinedChatToolCall(part);
+  // Raw tool errors are for the model. Only technical details show them.
   const failureLabelKey = toolFailureLabelKey({
     name,
     output: part.output,
     state: part.state,
   });
-  const errorMessage =
-    failureLabelKey === undefined ? undefined : t(failureLabelKey);
+  const labelKey = declined ? "chat.approval.denied" : failureLabelKey;
+  const errorMessage = labelKey === undefined ? undefined : t(labelKey);
   // A call its turn cut off (a stop, a new message), or ended before it
   // started, is not the tool failing: it reads as stopped, without the
   // failure tint.
   const stopped =
+    !declined &&
     failureLabelKey !== undefined &&
     TOOL_FAILURE_TREATMENT[failureLabelKey] === "stopped";
   const hasError = errorMessage !== undefined && !stopped;
-  // A failure the turn went on past is part of the work, not its result: the
-  // row stays calm and the reason waits behind the row's own disclosure.
-  const failure = hasError ? failureOutcome : "none";
-  const failureNote =
-    failure === "recovered" ? t("chat.toolCall.retriedDetail") : errorMessage;
+  // An uncertain write needs its own warning even if the answer continued.
+  const detail = (() => {
+    if (!hasError || declined) {
+      return undefined;
+    }
+    if (mayHaveChangedSomething(part)) {
+      return t("chat.toolCall.mayHaveStarted");
+    }
+    return failureOutcome === "recovered"
+      ? t("chat.toolCall.retriedDetail")
+      : undefined;
+  })();
+  const decision = declined ? errorMessage : undefined;
+  const allowed =
+    part.state === "complete" &&
+    !hasError &&
+    localRunTool !== null &&
+    isApprovalPart(part) &&
+    part.approval.needsApproval &&
+    part.approval.approved === true;
   const status = (() => {
     if (hasError) {
       return "failed";
@@ -659,7 +649,7 @@ const ToolCallCardComponent = ({
   const { canExpand, digest, technicalDetails } = toolCallDetailsView({
     answerCitations,
     failed: hasError,
-    hasRecoveredNote: failure === "recovered",
+    hasFailureNote: detail !== undefined,
     isLocalRun: localRunTool !== null,
     part: { input: toolInput, name, output },
     refTargets: stepRefTargets,
@@ -669,28 +659,17 @@ const ToolCallCardComponent = ({
   });
   const headerOpensSkillResource = skillResourceOutput !== undefined;
   const headerInteractive = headerOpensSkillResource || canExpand;
-  // A finished step is part of the rail; only one still running, waiting or
-  // failed draws a mark on it.
-  const showsMark = isLoading || status !== "done";
+  const showsMark = isLoading || status === "pending";
 
   return (
-    <div
-      className={cn(
-        "relative border-s text-sm leading-5",
-        showsMark ? "border-s-transparent" : "border-border/60",
-      )}
-    >
+    <div className="relative text-sm leading-5">
       {showsMark && (
         <span className="absolute -start-[8.5px] top-2 flex pointer-coarse:top-3.5">
-          {failure === "recovered" ? (
-            <RecoveredStepDot />
-          ) : (
-            <SettledToolStatusMark label={statusLabel} status={status} />
-          )}
+          <StatusMark label={statusLabel} status="pending" />
         </span>
       )}
       <Tooltip
-        content={failureNote}
+        content={detail ?? errorMessage}
         render={
           <div className="group/tool-step hover:bg-muted/35 focus-within:bg-muted/35 flex max-w-full items-center rounded-md" />
         }
@@ -728,17 +707,18 @@ const ToolCallCardComponent = ({
               return;
             }
             if (canExpand) {
-              setExpanded((e) => !e);
+              setChosen(!expanded);
             }
           }}
           variant="plain"
         >
           <ToolCallHeaderLabel
-            elapsed={elapsed}
-            failure={failure}
+            decision={decision ?? (hasError ? t("common.failed") : undefined)}
+            allowed={allowed ? t("chat.approval.allowed") : undefined}
+            webSearch={name === "harness_web_search"}
             isLoading={isLoading}
             label={label}
-            statusLabel={showsMark ? undefined : statusLabel}
+            statusLabel={status === "done" ? statusLabel : undefined}
             subtitle={subtitle}
           />
         </Button>
@@ -776,7 +756,7 @@ const ToolCallCardComponent = ({
           <ToolCallExpandToggle
             expanded={expanded}
             onToggle={() => {
-              setExpanded((e) => !e);
+              setChosen(!expanded);
             }}
           />
         )}
@@ -786,7 +766,7 @@ const ToolCallCardComponent = ({
           activeOrganizationId={activeOrganizationId}
           codeToolSource={codeToolSource}
           digest={digest}
-          note={failure === "recovered" ? failureNote : undefined}
+          note={detail}
           part={part}
           showMcpExactCall={showMcpExactCall}
           showTechnicalDetails={technicalDetails}
@@ -810,7 +790,7 @@ export const ToolCallCard = memo(ToolCallCardComponent);
 const toolCallDetailsView = ({
   answerCitations,
   failed,
-  hasRecoveredNote,
+  hasFailureNote,
   isLocalRun,
   part,
   refTargets,
@@ -820,7 +800,7 @@ const toolCallDetailsView = ({
 }: {
   answerCitations: ChatAnswerCitations | undefined;
   failed: boolean;
-  hasRecoveredNote: boolean;
+  hasFailureNote: boolean;
   isLocalRun: boolean;
   part: { input: unknown; name: string; output: unknown };
   refTargets: ChatStepRefTargets;
@@ -847,71 +827,66 @@ const toolCallDetailsView = ({
       digest !== null ||
       isCodeStep ||
       isLocalRun ||
-      hasRecoveredNote ||
+      hasFailureNote ||
       technicalDetails,
     digest,
     technicalDetails,
   };
 };
 
-/** The header's label and elapsed time. The colour is set here, since the
+/** The header's label and decision. The colour is set here, since the
  *  header button paints none of its own and the row owns the hover tint. */
 const ToolCallHeaderLabel = ({
-  elapsed,
-  failure,
+  allowed,
+  decision,
+  webSearch,
   isLoading,
   label,
   statusLabel,
   subtitle,
 }: {
-  elapsed: string | null;
-  failure: StepFailureOutcome | "none";
+  allowed: string | undefined;
+  decision: string | undefined;
+  webSearch: boolean;
   isLoading: boolean;
   label: ReactNode;
   /** A finished step's status, which no mark announces. */
   statusLabel: string | undefined;
   subtitle: ReturnType<typeof getToolSubtitle>;
-}) => {
-  const t = useTranslations();
-  // A failed step keeps the step colours; its status mark alone says it
-  // failed, and the answer's footer says the turn did not finish.
-  return (
-    <span className="flex min-h-8 min-w-0 flex-1 items-center gap-2 ps-3 pe-2 text-sm leading-5 font-normal pointer-coarse:min-h-11">
-      <TruncatedText
-        render={<span className={cn(isLoading && CHAT_PENDING_TEXT_CLASS)} />}
-      >
-        <span className="text-foreground-label group-hover/tool-step:text-foreground">
-          {label}
-        </span>
-        {subtitle && (
-          <span className="text-muted-foreground ms-1.5">{subtitle}</span>
-        )}
-      </TruncatedText>
-      {statusLabel !== undefined && (
-        <span className="sr-only">{statusLabel}</span>
+}) => (
+  <span className="flex min-h-8 min-w-0 flex-1 items-center gap-2 ps-3 pe-2 text-sm leading-5 font-normal pointer-coarse:min-h-11">
+    {webSearch && (
+      <GlobeIcon
+        aria-hidden="true"
+        className="text-muted-foreground size-3.5 shrink-0"
+      />
+    )}
+    {webSearch && subtitle && <span className="sr-only">{label}</span>}
+    <TruncatedText
+      render={<span className={cn(isLoading && CHAT_PENDING_TEXT_CLASS)} />}
+    >
+      <span className="text-foreground-label group-hover/tool-step:text-foreground">
+        {webSearch && subtitle ? subtitle : label}
+      </span>
+      {!webSearch && subtitle && (
+        <span className="text-muted-foreground ms-1.5">{subtitle}</span>
       )}
-      {failure === "recovered" && (
-        <span className="text-foreground-ghost shrink-0 text-xs">
-          {t("chat.toolCall.retried")}
-        </span>
-      )}
-      {elapsed && (
-        <span
-          data-tool-duration
-          className="text-foreground-ghost shrink-0 text-xs font-normal tabular-nums"
-        >
-          {elapsed}
-        </span>
-      )}
-    </span>
-  );
-};
-
-/** A failure the turn went on past: a quiet warning dot on the rail; the
- *  row's trailing label says it was retried. */
-const RecoveredStepDot = () => (
-  <span aria-hidden="true" className="flex size-4 items-center justify-center">
-    <span className="bg-warning size-1.5 rounded-full" />
+    </TruncatedText>
+    {statusLabel !== undefined && (
+      <span className="sr-only">{statusLabel}</span>
+    )}
+    {allowed && (
+      <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
+        <CheckIcon aria-hidden="true" className="size-3.5" />
+        {allowed}
+      </span>
+    )}
+    {decision && (
+      <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
+        <span aria-hidden="true" className="bg-warning size-1.5 rounded-full" />
+        {decision}
+      </span>
+    )}
   </span>
 );
 
@@ -942,7 +917,12 @@ const ToolCallDetails = ({
   return (
     <div className="space-y-2 ps-3 pt-1 pb-2">
       {note !== undefined && (
-        <p className="text-muted-foreground text-2xs leading-relaxed">{note}</p>
+        <p
+          className="text-muted-foreground text-2xs leading-relaxed"
+          role="status"
+        >
+          {note}
+        </p>
       )}
       {digest === null ? (
         // A code step that ended before it returned kept no ledger to miss.
@@ -1067,12 +1047,7 @@ const ToolCallExpandToggle = ({
 }) => {
   const t = useTranslations();
   return (
-    <span
-      className={cn(
-        "flex shrink-0 opacity-0 transition-opacity duration-150 group-hover/tool-step:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
-        expanded && "opacity-100",
-      )}
-    >
+    <span className="flex shrink-0 opacity-0 transition-opacity duration-150 group-focus-within/tool-step:opacity-100 group-hover/tool-step:opacity-100 pointer-coarse:opacity-100">
       <Button
         aria-expanded={expanded}
         aria-label={t("chat.toolCall.toggleDetails")}

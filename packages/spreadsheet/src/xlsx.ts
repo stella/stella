@@ -122,6 +122,16 @@ const cellFormat = (cell: SpreadsheetCell) => {
   };
 };
 
+// A cell has exactly one font, so the totals row's bold wins over a link.
+const cellFont = (cell: SpreadsheetCell, isTotals: boolean) => {
+  if (isTotals) {
+    return "bold";
+  }
+  return cell.type === "text" && cell.hyperlink !== undefined
+    ? "link"
+    : "plain";
+};
+
 type BuildRowsXmlOptions = {
   rows: readonly (readonly SpreadsheetCell[])[];
   totalsIndex: number | null;
@@ -139,7 +149,7 @@ const buildRowsXml = ({
         const position = {
           ref: `${columnName(column)}${rowIndex + 2}`,
           styleId: styles.bodyStyleId({
-            bold: rowIndex === totalsIndex,
+            font: cellFont(cell, rowIndex === totalsIndex),
             fill: cell.fill,
             format: cellFormat(cell),
           }),

@@ -64,66 +64,10 @@
       const apiBaseUrl = params.get("apiBaseUrl") || "";
       const handoffMode = params.get("mode") === "handoff";
       const switchMode = params.get("mode") === "switch";
-      // A switch names the account it connects the same way a connection
-      // does; only its wording and default answer differ.
-      const accountMode = params.get("mode") === "account" || switchMode;
+      const accountMode = params.get("mode") === "account";
 
       document.documentElement.lang = params.get("lang") || "en";
       document.documentElement.dir = params.get("dir") || "ltr";
-      document.title = accountMode
-        ? strings.accountWindowTitle
-        : strings.selfHostWindowTitle;
-
-      document.getElementById("title").textContent = accountMode
-        ? strings.accountTitle
-        : strings.selfHostTitle;
-      document.getElementById("subtitle").textContent = accountMode
-        ? strings.accountSubtitle
-        : strings.selfHostSubtitle;
-      document.getElementById("webOriginLabel").textContent = accountMode
-        ? strings.accountEmail
-        : strings.webOrigin;
-      document.getElementById("apiBaseUrlLabel").textContent = accountMode
-        ? strings.organizationName
-        : strings.apiUrl;
-      document.getElementById("cancelBtn").textContent = strings.cancel;
-      document.getElementById("connectBtn").textContent = strings.connect;
-
-      // The origins stay left-to-right whichever way the dialog reads: a URL
-      // reordered by the bidi algorithm is a different URL to the eye.
-      document.getElementById("webOrigin").dir = "ltr";
-      document.getElementById("apiBaseUrl").dir = accountMode ? "auto" : "ltr";
-      document.getElementById("webOrigin").textContent = accountMode
-        ? params.get("accountEmail")
-        : webOrigin;
-      document.getElementById("apiBaseUrl").textContent = accountMode
-        ? params.get("organizationName")
-        : apiBaseUrl;
-
-      if (switchMode) {
-        document.title = strings.switchWindowTitle;
-        document.getElementById("title").textContent = strings.switchTitle;
-        document.getElementById("subtitle").textContent = params.get("message");
-        document.getElementById("connectBtn").textContent =
-          strings.switchConfirm;
-        // Switching ends the current link, so Cancel is the default answer.
-        document.getElementById("cancelBtn").focus();
-      }
-
-      if (handoffMode) {
-        document.title = strings.handoffWindowTitle;
-        document.getElementById("title").textContent = params.get("message");
-        document.getElementById("subtitle").textContent = params.get("detail");
-        document.querySelector(".details").hidden = true;
-        // An offer to act (connect, retry) is dismissed with Cancel; a plain
-        // notice only closes.
-        document.getElementById("cancelBtn").textContent =
-          params.get("dismiss") || strings.close;
-        const action = params.get("action");
-        document.getElementById("connectBtn").hidden = !action;
-        document.getElementById("connectBtn").textContent = action;
-      }
-
       function respond(approved) {
         if (window.__TAURI_INTERNALS__) {
           window.__TAURI_INTERNALS__.invoke(
@@ -133,21 +77,82 @@
         }
       }
 
-      document
-        .getElementById("cancelBtn")
-        .addEventListener("click", function () {
-          respond(false);
-        });
-      document
-        .getElementById("connectBtn")
-        .addEventListener("click", function () {
-          respond(true);
-        });
-      fitStaticDialog((size) =>
+      const resize = (size) =>
         window.__TAURI_INTERNALS__
           ? window.__TAURI_INTERNALS__.invoke("fit_static_dialog", size)
-          : Promise.resolve(null),
-      );
+          : Promise.resolve(null);
+
+      if (switchMode) {
+        document.title = strings.switchWindowTitle;
+        const dialog = document.querySelector(".dialog");
+        dialog.replaceChildren();
+        dialog.classList.add("switch-account");
+        void import("./SwitchAccountDialog")
+          .then(async ({ showSwitchAccount }) => {
+            await showSwitchAccount(dialog, params, respond);
+            fitStaticDialog(resize, 640);
+          })
+          .catch(() => respond(false));
+      } else {
+        document.title = accountMode
+          ? strings.accountWindowTitle
+          : strings.selfHostWindowTitle;
+
+        document.getElementById("title").textContent = accountMode
+          ? strings.accountTitle
+          : strings.selfHostTitle;
+        document.getElementById("subtitle").textContent = accountMode
+          ? strings.accountSubtitle
+          : strings.selfHostSubtitle;
+        document.getElementById("webOriginLabel").textContent = accountMode
+          ? strings.accountEmail
+          : strings.webOrigin;
+        document.getElementById("apiBaseUrlLabel").textContent = accountMode
+          ? strings.organizationName
+          : strings.apiUrl;
+        document.getElementById("cancelBtn").textContent = strings.cancel;
+        document.getElementById("connectBtn").textContent = strings.connect;
+
+        // The origins stay left-to-right whichever way the dialog reads: a URL
+        // reordered by the bidi algorithm is a different URL to the eye.
+        document.getElementById("webOrigin").dir = "ltr";
+        document.getElementById("apiBaseUrl").dir = accountMode
+          ? "auto"
+          : "ltr";
+        document.getElementById("webOrigin").textContent = accountMode
+          ? params.get("accountEmail")
+          : webOrigin;
+        document.getElementById("apiBaseUrl").textContent = accountMode
+          ? params.get("organizationName")
+          : apiBaseUrl;
+
+        if (handoffMode) {
+          document.title = strings.handoffWindowTitle;
+          document.getElementById("title").textContent = params.get("message");
+          document.getElementById("subtitle").textContent =
+            params.get("detail");
+          document.querySelector(".details").hidden = true;
+          // An offer to act (connect, retry) is dismissed with Cancel; a plain
+          // notice only closes.
+          document.getElementById("cancelBtn").textContent =
+            params.get("dismiss") || strings.close;
+          const action = params.get("action");
+          document.getElementById("connectBtn").hidden = !action;
+          document.getElementById("connectBtn").textContent = action;
+        }
+
+        document
+          .getElementById("cancelBtn")
+          .addEventListener("click", function () {
+            respond(false);
+          });
+        document
+          .getElementById("connectBtn")
+          .addEventListener("click", function () {
+            respond(true);
+          });
+        fitStaticDialog(resize);
+      }
     </script>
   </body>
 </html>

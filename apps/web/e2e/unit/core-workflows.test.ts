@@ -36,6 +36,7 @@ import {
   readDownload,
   SCREEN_ANNOTATION,
   startWorkflow,
+  UNREAD_ANSWER_ANNOTATION,
 } from "../core/evidence";
 import { screenOf, webScreens } from "../core/screens";
 import {
@@ -751,6 +752,48 @@ test("checkpoint and finish evidence must belong to one editing session", async 
   ]);
 });
 
+test("a document stored from a kept draft counts only once that draft was fetched", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.savedDraft], annotations }) ??
+    panic("Missing observer");
+  const respond = (method: string, path: string, reply: unknown = {}) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const store = (matter: string, entityId: string) =>
+    respond("POST", `uploads/${matter}/upload/finalize`, {
+      finalizedResult: { type: "entity_create", entityId },
+    });
+  try {
+    openDocument(workflow, "edit", "deleted");
+    respond("POST", "desktop-edit-sessions/edit/checkpoint");
+    store("m", "too-early");
+    respond("GET", "entities/m/recovery-drafts");
+    store("m", "after-the-list");
+    respond("GET", "entities/m/recovery-drafts/another-edit");
+    respond("GET", "entities/other/recovery-drafts/edit");
+    store("m", "after-another-draft");
+    respond("GET", "entities/m/recovery-drafts/edit");
+    store("other", "elsewhere");
+    store("m", "recovered");
+    store("m", "another");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "recover-draft",
+    "upload",
+  ]);
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -993,7 +1036,7 @@ test("a refused or unrelated time entry cannot count as submitted or approved", 
   expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
 });
 
-test("another invoice cannot stand for the created one", async () => {
+const issueAndDelete = async (deleted: string) => {
   const tag = CORE_WORKFLOW.invoiceIssue;
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -1001,7 +1044,7 @@ test("another invoice cannot stand for the created one", async () => {
   const ok = () => true;
   const read = async (path: string) =>
     await observeRead("GET", async () => ({
-      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      response: { ok, url: () => `http://localhost/v1/${path}` },
       value: undefined,
     }));
   try {
@@ -1015,18 +1058,34 @@ test("another invoice cannot stand for the created one", async () => {
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
     for (const other of ["m/two", "other/one"]) {
-      await read(other);
+      await read(`invoices/${other}`);
     }
-    await read("m/one");
+    await read("invoices/m/one");
     workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
-    await read("m/two");
-    await read("m/one");
+    await read("invoices/m/two");
+    await read("invoices/m/one");
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "DELETE",
+        url: () => `http://localhost/v1/invoices/${deleted}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await read("time-entries/m/time");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/two" });
   } finally {
     await workflow.stop();
   }
-  expect(annotations.map(({ description }) => description)).toEqual([
-    ...REQUIRED_EVIDENCE[tag],
-  ]);
+  return annotations.map(({ description }) => description);
+};
+
+test("another invoice cannot stand for the created one", async () => {
+  const required = [...REQUIRED_EVIDENCE[CORE_WORKFLOW.invoiceIssue]];
+  expect(await issueAndDelete("m/one")).toEqual(required);
+  expect(await issueAndDelete("m/two")).toEqual(
+    required.filter((kind) => kind !== "delete-invoice"),
+  );
 });
 
 test("another invoice cannot stand for the paid one", async () => {
@@ -1465,6 +1524,46 @@ test("a folder's file is no single upload when its reservation is read late or n
       store("m", "a");
     }),
   ).toEqual([]);
+});
+
+test("a write whose answer the browser dropped is named beside the missing step", async () => {
+  const dropped = async () =>
+    await Promise.reject(new TypeError("navigated away"));
+  const write = (method: string, path: string, body?: unknown) => ({
+    request: () => ({
+      method: () => method,
+      url: () => `http://localhost/v1/${path}`,
+      postDataJSON: () => body,
+    }),
+    json: dropped,
+    ok: () => true,
+    serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+  });
+  const annotations: TestInfo["annotations"] = [];
+  const tags = [CORE_WORKFLOW.organizeFiles];
+  const workflow =
+    startWorkflow({ tags, annotations }) ?? panic("Missing observer");
+  try {
+    workflow.response(write("POST", "uploads/m/entity-create/tree"));
+    workflow.response(write("POST", "uploads/m/a/finalize"));
+    workflow.response(
+      write("POST", "entities/m/desktop-edit-sessions/open", {
+        entityId: "one",
+      }),
+    );
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations).toEqual(
+    ["upload-folder", "upload", "open"].map((description) => ({
+      type: UNREAD_ANSWER_ANNOTATION,
+      description,
+    })),
+  );
+  const missing = REQUIRED_EVIDENCE[CORE_WORKFLOW.organizeFiles].join(", ");
+  expect(missingEvidence({ tags, annotations }).at(0)).toBe(
+    `${CORE_WORKFLOW.organizeFiles} missing ordered evidence: ${missing}; the browser's answer could not be read: upload-folder, upload, open`,
+  );
 });
 
 test("a stored version and its name must belong to one document", async () => {

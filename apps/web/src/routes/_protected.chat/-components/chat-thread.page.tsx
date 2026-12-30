@@ -140,7 +140,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
   useSuggestedSkills,
@@ -243,7 +242,6 @@ const OpenChatThreadPage = ({
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const suggestions = useSuggestedSkills();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -348,6 +346,17 @@ const OpenChatThreadPage = ({
     }),
   );
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: selectedContextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestions = useSuggestedSkills(skillChat);
   const sendGate = useChatSendGate(composerModels);
   const chatThreadContext = {
     allowMissingThread: true,
@@ -376,6 +385,7 @@ const OpenChatThreadPage = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     messages,
     refreshAnswers,
@@ -596,10 +606,6 @@ const OpenChatThreadPage = ({
     detached(navigate({ to: "/chat" }), "chat-thread-page.navigate");
   };
 
-  const selectPrompt = (prompt: PromptSuggestion) => {
-    controller.setContent(composerStoredMarkdown(prompt.body));
-    controller.focus();
-  };
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       awaitPendingSelection: composerModels.awaitPendingSelection,
@@ -882,12 +888,12 @@ const OpenChatThreadPage = ({
                         <div className="flex w-full flex-col gap-6 pt-5">
                           {activeSkill ? (
                             <ChatActiveSkillIntro
-                              onSelectPrompt={selectPrompt}
+                              onSelectPrompt={controller.selectPrompt}
                               skill={activeSkill}
                             />
                           ) : (
                             <PromptSuggestions
-                              onSelect={selectPrompt}
+                              onSelect={controller.selectPrompt}
                               prompts={offeredSuggestedSkills(suggestions)}
                             />
                           )}
@@ -1054,12 +1060,15 @@ const OpenChatThreadPage = ({
                     {messages.length > 0 && (
                       <div
                         aria-hidden="true"
-                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-5 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
+                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-4 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
                         data-chat-bottom-fade=""
                       />
                     )}
                   </Conversation>
-                  <ChatTurnNavigator messages={messages} />
+                  <ChatTurnNavigator
+                    messages={messages}
+                    hasOlder={olderCursor !== null}
+                  />
                 </div>
               }
               overlays={
@@ -1106,6 +1115,7 @@ const OpenChatThreadPage = ({
                   {writerOnly(
                     <ChatInputSurface
                       sendGate={sendGate}
+                      draftNotice={draftNotice}
                       anonymized={anonymized}
                       autoFocus
                       context={{ activeOrganizationId, threadRef }}
@@ -1121,16 +1131,7 @@ const OpenChatThreadPage = ({
                         hasSentMessages,
                         hasSentOrQueuedMessages,
                       }}
-                      skillChat={{
-                        contextMatterIds: selectedContextMatterIds,
-                        document: null,
-                        runTarget: composerModels.runTarget,
-                        threadRef,
-                        webSearch: {
-                          available: data.webSearchAvailable,
-                          enabled: data.webSearchEnabled,
-                        },
-                      }}
+                      skillChat={skillChat}
                       skillsOrganizationId={ownerOnly(activeOrganizationId)}
                       onNewThread={messages.length > 0 ? startNewThread : null}
                       dock={

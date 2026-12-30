@@ -23,6 +23,8 @@ import {
   withProvenAddress,
 } from "@/api/lib/auth/address-proof";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { sessionScope } from "@/api/lib/auth/session-scope";
+import { sessionScopeColumns } from "@/api/lib/db/sso-access";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
@@ -265,13 +267,14 @@ const readAccount = async (email: string) => {
     .from(account)
     .where(eq(account.userId, found.id));
   const sessions = await db
-    .select({ token: session.token })
+    .select({ token: session.token, ...sessionScopeColumns })
     .from(session)
     .where(eq(session.userId, found.id));
   return {
     emailVerified: found.emailVerified,
     providers: providers.map(({ providerId }) => providerId).toSorted(),
     accountIds: providers.map(({ accountId }) => accountId),
+    scopes: sessions.map(sessionScope),
     sessionTokens: sessions.map(({ token }) => token),
   };
 };
@@ -575,6 +578,7 @@ describe("sign-ins that confirm the address", () => {
     expect(result.sessionStarted).toBe(true);
     expect(await readAccount(email)).toMatchObject({
       emailVerified: true,
+      scopes: [{ kind: "independent" }],
       providers: ["microsoft"],
     });
   });
@@ -587,6 +591,7 @@ describe("sign-ins that confirm the address", () => {
     expect(result.sessionStarted).toBe(true);
     expect(await readAccount(email)).toMatchObject({
       emailVerified: true,
+      scopes: [{ kind: "independent" }],
       providers: ["google"],
     });
   });

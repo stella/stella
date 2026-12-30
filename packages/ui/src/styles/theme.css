@@ -950,7 +950,9 @@
    * content (the CSS form of dir="auto") so the value keeps its order.
    * Scoped to `.truncate` (single-value displays) to avoid touching
    * mixed-direction running text, which should use <bdi> instead. */
-  html[dir="rtl"] :where(.truncate) {
+  /* A bdi already isolates its value. With no strong character outside it,
+   * plaintext would align the whole title to the left in an RTL row. */
+  html[dir="rtl"] :where(.truncate:not(:has(> bdi:only-child))) {
     unicode-bidi: plaintext;
   }
 

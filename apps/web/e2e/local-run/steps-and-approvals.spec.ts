@@ -190,11 +190,15 @@ for (const agent of ["codex", "claude-code"] as const) {
           await transcript(page).getByRole("button", { name: "Deny" }).click();
         }
 
+        await expectTurnsFinished(page, 1);
+        await expandTranscript(page);
         await expect(
-          transcript(page).getByRole("img", {
-            name: decision === "approved" ? "Allowed" : "Denied",
-          }),
-        ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+          transcript(page)
+            .locator('[data-slot="chat-step-list"]')
+            .getByText(decision === "approved" ? "Allowed" : "Denied", {
+              exact: true,
+            }),
+        ).toBeVisible();
         await expect(transcript(page)).toContainText(
           APPROVAL[agent][decision],
           {

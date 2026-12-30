@@ -22,6 +22,7 @@ const MARKDOWN_INLINE_CODE = /(`+)([\s\S]*?)\1/gu;
 const MARKDOWN_ESCAPE = /\\([!#()*+\-.>[\]\\_`{|}~])/gu;
 
 export type ChatTurnNavigationItem = {
+  questionNumber: number;
   assistantPreview: string | null;
   id: string;
   userAttachmentCount: number;
@@ -232,6 +233,7 @@ export const buildChatTurnNavigationItems = ({
 }: BuildChatTurnNavigationItemsOptions): ChatTurnNavigationItem[] => {
   const items: ChatTurnNavigationItem[] = [];
   const turns = buildMessageTurns(messages);
+  let questionNumber = turns.filter((turn) => turn.type === "user").length;
   const segmenter = new Intl.Segmenter(locale, { granularity: "grapheme" });
 
   for (
@@ -273,6 +275,7 @@ export const buildChatTurnNavigationItems = ({
       : "";
 
     items.push({
+      questionNumber,
       assistantPreview: assistantPreview || null,
       id: turn.header.id,
       userAttachmentCount: turn.header.parts.filter(
@@ -280,6 +283,7 @@ export const buildChatTurnNavigationItems = ({
       ).length,
       userPreview: userPreview || null,
     });
+    questionNumber -= 1;
   }
 
   return items.toReversed();

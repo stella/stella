@@ -9,6 +9,7 @@ import {
 import { withBillingRead } from "@stll/permissions";
 
 import { invoiceLines, invoices } from "@/api/db/schema";
+import { readInSnapshot } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import {
@@ -29,7 +30,9 @@ import {
   INVOICE_DETAIL_RELATIONS,
   PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
+import { liveLineCreditBalances } from "@/api/lib/billing/invoice-document-type";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import { isNumberOnOtherInvoice } from "@/api/lib/billing/invoice-number";
 import {
   INVOICE_CREDITED_AMOUNT_EXTRA,
   invoiceCreditedAmountSql,
@@ -56,6 +59,28 @@ const invoiceParamsSchema = workspaceParams({
 
 /** Credit notes a detail read lists for its original; past this it reports `overflow`. */
 const CREDIT_NOTES_LISTED = 50;
+
+/**
+ * Whether a draft that was never issued can be issued under the number it has;
+ * null when there is nothing to ask. Issuing decides it again.
+ */
+const readDraftNumber = async (
+  tx: Transaction,
+  invoice: Pick<
+    typeof invoices.$inferSelect,
+    "finalizedAt" | "id" | "invoiceNumber" | "sellerProfileId" | "status"
+  >,
+): Promise<"available" | "taken" | null> => {
+  if (
+    invoice.status !== "draft" ||
+    invoice.finalizedAt !== null ||
+    invoice.invoiceNumber === null ||
+    invoice.sellerProfileId === null
+  ) {
+    return null;
+  }
+  return (await isNumberOnOtherInvoice(tx, invoice.id)) ? "taken" : "available";
+};
 
 /** An invoice's credit notes, and which of them, or itself, can no longer be taken back. */
 const readCreditNotes = async (
@@ -201,7 +226,10 @@ const readInvoiceById = createSafeHandler(
       "voided or reverted to draft), and for an original its creditNotes, " +
       "each with final; each line's " +
       "creditedLineId (the original line a credited_line credits in full) and " +
-      "creditedById (the credit note crediting this line in full); and every " +
+      "creditedById (the credit note crediting this line in full). " +
+      "unreservedLineNet is the net left on a line with live credit links, " +
+      "including drafts, or null without links. The invoice total including VAT " +
+      "applies separately. Includes every " +
       "attached time entry and expense with its work item. advanceDeductions " +
       "lists the paid advances a final invoice deducts (gross amount and VAT " +
       "buckets; totals already subtract them); on a draft final invoice that " +
@@ -222,11 +250,15 @@ const readInvoiceById = createSafeHandler(
       "name the invoice a replacement draft corrects. replacementIssue says " +
       "whether that draft can be finalized yet: ready, issue_credit_note " +
       "(finalize creditNoteId first), credit_the_rest (invoiceId is not " +
-      "credited in full) or correct_the_vat (its credit notes state other " +
-      "VAT: void one, issue it right); null for any other invoice. On a " +
+      "credited in full), correct_the_vat (its credit notes state other " +
+      "VAT: void one, issue it right) or vat_is_final (the ones that cannot be " +
+      "voided do: delete this draft, bill the work anew); null for any other invoice. draftNumber " +
+      "says whether a draft that was never finalized can take its " +
+      "invoiceNumber: available, or taken (its seller already used it: set " +
+      "another with invoices.update). On a " +
       "credit note creditNoteReplacement names the invoice that replaces " +
       "the credited one: waiting (that one is not credited in full yet), " +
-      "waiting_for_vat (as correct_the_vat), ready (issue " +
+      "waiting_for_vat (as correct_the_vat), vat_is_final, ready (issue " +
       "it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
@@ -240,8 +272,11 @@ const readInvoiceById = createSafeHandler(
   },
   async function* ({ safeDb, workspaceId, params }) {
     const loaded = yield* Result.await(
-      safeDb(async (tx) => {
+      // The answers about the invoice are of the invoice as it is returned.
+      readInSnapshot(safeDb, async (tx) => {
         const invoice = await tx.query.invoices.findFirst({
+          // Document readers carry the instruction before draft editing supports it.
+          columns: { paymentInstruction: false },
           where: {
             id: { eq: params.invoiceId },
             RAW: (table) => invoiceInMatter(table, workspaceId),
@@ -283,6 +318,10 @@ const readInvoiceById = createSafeHandler(
                     inArray(invoiceLines.creditedLineId, lineIds),
                   ),
                 );
+        const balances =
+          lineIds.length === 0 || invoice.documentType === "credit_note"
+            ? []
+            : await liveLineCreditBalances(tx, invoice.id);
         const original = await readOriginal(tx, invoice);
         const corrected =
           invoice.correctsInvoiceId === null
@@ -306,6 +345,7 @@ const readInvoiceById = createSafeHandler(
         const removal = await readInvoiceRemoval(tx, invoice);
         const workOnRemoval = await readInvoiceWorkOnRemoval(tx, invoice);
         const replacementIssue = await readReplacementIssue(tx, invoice);
+        const draftNumber = await readDraftNumber(tx, invoice);
         const creditNoteReplacement = await readCreditNoteReplacement(
           tx,
           invoice.originalInvoiceId,
@@ -315,6 +355,7 @@ const readInvoiceById = createSafeHandler(
           invoice,
           links: {
             creditLinks,
+            balances,
             original,
             creditNotes,
             creditNoteFinal,
@@ -324,6 +365,7 @@ const readInvoiceById = createSafeHandler(
             removal,
             workOnRemoval,
             replacementIssue,
+            draftNumber,
             creditNoteReplacement,
           },
         };
@@ -349,6 +391,9 @@ const readInvoiceById = createSafeHandler(
       numberDuplicate: _numberDuplicate,
       ...detail
     } = invoice;
+    const lineBalances = new Map(
+      links.balances.map(({ id, left }) => [id, Math.max(0, left)] as const),
+    );
     const creditedBy = new Map(
       links.creditLinks.flatMap((link) =>
         link.creditedLineId === null
@@ -392,6 +437,7 @@ const readInvoiceById = createSafeHandler(
         creditedLineId:
           invoice.documentType === "credit_note" ? line.creditedLineId : null,
         creditedById: creditedBy.get(line.id) ?? null,
+        unreservedLineNet: lineBalances.get(line.id) ?? null,
       })),
       originalInvoice: links.original
         ? {
@@ -416,6 +462,7 @@ const readInvoiceById = createSafeHandler(
       removal: links.removal,
       workOnRemoval: links.workOnRemoval,
       replacementIssue: links.replacementIssue,
+      draftNumber: links.draftNumber,
       creditNoteReplacement: links.creditNoteReplacement,
       totals,
       payments: invoice.payments.map((payment) => ({

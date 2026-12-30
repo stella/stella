@@ -107,9 +107,10 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "draftKept": "<bdi>{actorName}</bdi> törölte az Ön által szerkesztett dokumentumot vagy verziót. Mentett piszkozatának megőrzési határideje: {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: egy e-mail nem került iktatásra",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
-      "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
+      "localRunLimitReset": "A számítógépén futó AI folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
       "reportExportFailed": "A jelentés exportálása sikertelen",
       "reportExportSucceeded": "A jelentése elkészült",
@@ -148,6 +149,10 @@
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
         },
+        "draftKept": {
+          "description": "Amikor valaki törli az Ön által szerkesztett dokumentumot vagy verziót, és a mentett piszkozata megmarad.",
+          "title": "Mentett piszkozatok"
+        },
         "inboundEmailRefused": {
           "description": "Amikor egy ügynek küldött e-mail nem kerül iktatásra.",
           "title": "Nem iktatott e-mailek"
@@ -157,8 +162,8 @@
           "title": "Önnek továbbadott elemek"
         },
         "localRunLimitReset": {
-          "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
-          "title": "Az ügynök folytathatja"
+          "description": "Amikor a számítógépén futó programozó AI folytathat egy csevegést, amelyre rákérdezett.",
+          "title": "Az AI folytathatja"
         },
         "mention": {
           "description": "Amikor valaki megemlíti Önt egy megjegyzésben.",
@@ -275,6 +280,7 @@
         "keyRequired": "Az AI működéséhez szolgáltatói kulcs szükséges.",
         "ownKeys": "A szervezet AI-funkciói az alábbi kulcsokat használják."
       },
+      "keyNotChecked": "A kulcsot nem sikerült ellenőrizni. Kérjük, próbálja újra.",
       "modelForRole": "{role} modellje",
       "modelIdPlaceholder": "Modellek keresése",
       "modelsByTask": "Modellek feladatonként",
@@ -486,7 +492,7 @@
       "betaAvtDescription": "Az ügy iratainak ellenőrzése állításonként egy lista tényeivel szemben",
       "betaInbox": "Beérkezett üzenetek és értesítések",
       "betaInboxDescription": "A Beérkezett üzenetek és az értesítési harang megjelenítése",
-      "betaLocalAgents": "Ügynökök a számítógépén",
+      "betaLocalAgents": "AI a számítógépén",
       "betaLocalAgentsDescription": "Csevegések futtatása Codexszel vagy Claude Code-dal a számítógépén a stella desktop segítségével",
       "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
       "betaTimeBillingDescription": "Időkövetés, számlák és költségek megjelenítése",
@@ -719,7 +725,7 @@
       "mcpFullNote": "Teljes hozzáférés az ügyeidhez és dokumentumaidhoz.",
       "mcpLawLabel": "Jogi korpusz végpont",
       "mcpLawShortNote": "Csak nyilvános ítélkezési gyakorlat és jogszabályok, ügyadatok nélkül.",
-      "mcpSetupHint": "Add hozzá az URL-t egyéni csatlakozóként a Claude-ban, a Cursorban vagy más MCP-kliensben, majd jelentkezz be és hagyd jóvá a hozzáférést.",
+      "mcpSetupHint": "Adjon hozzá egy URL-t egyéni összekötőként a Claude-ban vagy más AI-alkalmazásban, majd jelentkezzen be, és engedélyezze a hozzáférést.",
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
       "privateCredentialOnly": "Csak privát hitelesítő adat",
@@ -893,7 +899,7 @@
       "auditLogsSentenceIssued": "Kiadva: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Jogi megőrzés elrendelve",
       "auditLogsSentenceLegalHoldReleased": "Jogi megőrzés feloldva",
-      "auditLogsSentenceNetworkPolicyRefused": "A kódoló ügynök futtatása elutasítva a hálózati korlát miatt",
+      "auditLogsSentenceNetworkPolicyRefused": "A hálózati korlátozás miatt az AI nem indulhatott el egy tag számítógépén",
       "auditLogsSentenceRedeemed": "Beváltva: {resource}",
       "auditLogsSentenceRefused": "Elutasítva: {resource}",
       "auditLogsSentenceReview": "Ellenőrizve: {resource}",
@@ -916,6 +922,7 @@
         "case_law_matter_link": "bírósági határozat ügyhöz kapcsolása",
         "case_law_reader_answer": "jogesetolvasó válasza",
         "case_law_research_column": "jogesetkutatási oszlop",
+        "chat_agent_permission": "MI-engedély",
         "chat_browser_site_grant": "csevegés webhely-engedélye",
         "chat_browser_site_note": "csevegés webhely-kutatási jegyzete",
         "chat_file": "csevegés fájlja",
@@ -1100,7 +1107,10 @@
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {
+        "detail": "Mindenki saját stílust választhat, amikor a csevegésből, jogszabályokból és a könyvtárból másol. A mentett adatok nem változnak.",
         "example": "Példa:",
+        "hint": "Így néz ki az idézet másoláskor.",
+        "shortCzech": "Cseh stílus",
         "styles": {
           "cz": "Cseh stílus (ISO 690)",
           "eu": "Az uniós intézmények stílusa",
@@ -1112,7 +1122,6 @@
       "connections": {
         "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
       },
-      "copyHandle": "Rövid név másolása",
       "copyOrganizationId": "Azonosító másolása",
       "dataBoxes": {
         "description": "Az ezekből az adatfiókokból küldött üzenetek kimenőként, a nekik küldöttek bejövőként kerülnek iktatásra. A módosítások a már iktatott üzenetekre is vonatkoznak.",
@@ -1182,7 +1191,7 @@
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
-      "handleAndId": "Rövid név és azonosító",
+      "handleAndId": "Rövid név és azonosító (ID)",
       "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
@@ -1199,28 +1208,33 @@
       "leaveSummary": "Elveszíti a hozzáférést az iroda adataihoz, nyitott feladatai felelős nélkül maradnak.",
       "legalPractice": "Joggyakorlat",
       "localRuns": {
-        "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
+        "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: az AI, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Mit tehet a csevegés kérdés nélkül",
         "updated": "Csevegési engedélyek frissítve"
       },
       "logo": "Logó",
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
+      "mainCountry": "Elsődleges",
+      "makeMain": "Legyen elsődleges",
       "matterNumbering": "Ügyszámozás",
       "memoryExtraction": {
         "description": "Ha be van kapcsolva, a stella a háttérben áttekinti az összefoglalt csevegéseket, és memóriabejegyzéseket javasol, amelyeket egy embernek meg kell erősítenie, mielőtt befolyásolnák az asszisztenst. Ez a csapata saját AI-szolgáltatói kulcsával fut, ezért hagyja kikapcsolva, hacsak nem szeretné, hogy ezt a háttérben zajló AI-használatot az Ön kulcsára számlázzák.",
         "summary": "Korábbi csevegésekből javasol emlékeket, amelyeket egy személy hagy jóvá. A saját szolgáltatói kulcsára számlázva.",
         "title": "Memóriakinyerés"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Az értesítő e-mailek és a push értesítések csak azt mondják el, mi történt, azt nem, hogy melyik feladatról, ügyről vagy személyről van szó.",
         "title": "Részletek elrejtése az értesítésekben"
       },
       "organizationData": "Az iroda adatai",
-      "organizationIdHint": "Soha nem változik. Az ügyfélszolgálathoz és az integrációkhoz kell.",
+      "organizationIdHint": "Csak ha az ügyfélszolgálat vagy az informatikus kéri.",
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
+      "practiceCountries": "Működési országok",
+      "practiceCountriesDetail": "A keresési eredményekben az elsődleges ország joga szerepel elöl. Ha nem választ mást, az időzóna és az idézési stílus is ehhez az országhoz igazodik. Az ország cégnyilvántartását is felajánljuk. A csevegés ismeri a kiválasztott országokat. A mentett adatok nem változnak.",
       "practiceJurisdictions": "Joghatóságok",
-      "practiceJurisdictionsDescription": "Az elsődleges áll az első helyen.",
+      "practiceJurisdictionsDescription": "A keresés előre sorolja jogukat, és ajánljuk nyilvántartásaikat.",
       "privacyAndDetails": "Adatvédelem és részletek",
       "promptCaching": {
         "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy csevegésre vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
@@ -1255,6 +1269,8 @@
           "providerDeleted": "Identitásszolgáltató eltávolítva",
           "providerDomains": "Domainek",
           "providerRemoval": "A tagok többé nem jelentkezhetnek be ezen a szolgáltatón keresztül: {provider}.",
+          "providerRemovalAccess": "Aki ezen a szolgáltatón ({provider}) keresztül jelentkezett be, azonnal elveszíti a hozzáférését ehhez a szervezethez. Ez Önre is vonatkozik, ha így jelentkezett be.",
+          "providerRemovalCode": "Az újbóli bejelentkezéshez e-mailben kapott kód használható.",
           "provisioningDescription": "Mi történik, ha valaki, aki még nem tag, először jelentkezik be SSO-val.",
           "provisioningTitle": "Új személyek az Ön domainjéből",
           "provisioningUpdated": "Az új személyekre vonatkozó beállítások frissítve",
@@ -1511,6 +1527,7 @@
           "testTitle": "Tesztelje a bejelentkezést"
         }
       },
+      "supportId": "Azonosító a támogatáshoz",
       "timePolicy": {
         "editWindow": "Hány napig módosítható még egy bejegyzés",
         "editWindowHelp": "A munkavégzés napjától számítva. 0 esetén csak aznap.",
@@ -1526,10 +1543,14 @@
         "title": "Idő rögzítése"
       },
       "timeZone": {
-        "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka naptári napja.",
+        "choose": "Időzóna választása",
+        "description": "A számlák, határidők és havi zárás napját határozza meg.",
+        "detail": "Válasszon várost, ha a napja máskor kezdődik, mint az elsődleges országban. A mentett adatok nem változnak.",
         "followJurisdiction": "Az elsődleges joghatóság szerint",
-        "followingJurisdiction": "Az elsődleges joghatóság szerint ({timeZone})",
+        "followingJurisdiction": "{timeZone} · az elsődleges ország szerint",
+        "prague": "Prága",
         "title": "Időzóna",
+        "untilChosen": "Addig az UTC érvényes.",
         "updated": "Időzóna frissítve"
       },
       "twoFactor": {

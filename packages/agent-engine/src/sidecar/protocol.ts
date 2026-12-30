@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { AGENT_HARNESSES } from "@stll/api-contract/agent-harness";
 import { browserSiteGrantOriginsSchema } from "@stll/api-contract/browser-site-grants";
+import { runAgentPermissionsSchema } from "@stll/api-contract/chat-agent-permission-subject";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
 import {
   desktopDictationCleanupRequestSchema,
@@ -496,6 +497,8 @@ export const sidecarHostMessageSchema = v.variant("type", [
         approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
         /** The websites the member always allows browser steps on; none when absent. */
         browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+        /** What the member lets the agent do without asking; none when absent. */
+        agentPermissions: v.optional(runAgentPermissionsSchema),
       }),
       desktopRunnerChatNetworkCheck(),
     ),

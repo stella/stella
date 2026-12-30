@@ -202,6 +202,7 @@ const homeCurrencyVatBlock = ({
   }
   const converted = homeCurrencyVat({
     country,
+    currency: invoice.currency,
     rate: invoice.vatExchangeRate,
     source,
     vatBreakdown: totals.vatBreakdown,
@@ -407,6 +408,26 @@ const templatePayment = ({
       if (seller === null) {
         return null;
       }
+      const amountDue = {
+        label: l.amountDue,
+        value: money(settlement.amountMinor),
+      };
+      const dueDate = field(
+        l.dueDate,
+        invoice.dueDate === null ? null : date(invoice.dueDate),
+      );
+      if (invoice.paymentInstruction) {
+        return {
+          status: "due",
+          amountDue,
+          dueDate,
+          accountNumber: null,
+          details: [
+            { label: l.paymentMethod, value: l[invoice.paymentInstruction] },
+          ],
+          qr: null,
+        };
+      }
       // A draft has no symbol until issuing assigns its number.
       const symbol = field(l.variableSymbol, variableSymbol);
       const accountNumber = field(l.accountNumber, seller.accountNumber);
@@ -417,11 +438,8 @@ const templatePayment = ({
       const bic = field(l.bic, seller.bic);
       return {
         status: "due",
-        amountDue: { label: l.amountDue, value: money(settlement.amountMinor) },
-        dueDate: field(
-          l.dueDate,
-          invoice.dueDate === null ? null : date(invoice.dueDate),
-        ),
+        amountDue,
+        dueDate,
         accountNumber,
         details: (DOMESTIC_ACCOUNT_FIRST.has(invoice.language)
           ? [accountNumber, iban, bic, symbol]

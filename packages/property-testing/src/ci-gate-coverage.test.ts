@@ -3,7 +3,11 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 
-import { isPathInside, repoRelativePath } from "@stll/portable-path";
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 
 import { flattenWorkflowSteps } from "../../../scripts/workflow-steps";
 
@@ -184,7 +188,8 @@ const collectGates = async (): Promise<GateScanResult> => {
   const declarations: GateDeclaration[] = [];
   const unsupported: string[] = [];
   const seen = new Set<string>();
-  for await (const relativePath of glob.scan({ cwd: REPO_ROOT })) {
+  for await (const found of glob.scan({ cwd: REPO_ROOT })) {
+    const relativePath = portablePath(found);
     if (relativePath.includes("node_modules") || relativePath === SELF_PATH) {
       continue;
     }
@@ -247,7 +252,8 @@ type DeclaredCiGateTestRunner = CiGateTestRunner & {
 const readCiGateTestRunners = async (): Promise<DeclaredCiGateTestRunner[]> => {
   const glob = new Bun.Glob(PACKAGE_JSON_GLOB);
   const runners: DeclaredCiGateTestRunner[] = [];
-  for await (const relativePath of glob.scan({ cwd: REPO_ROOT })) {
+  for await (const found of glob.scan({ cwd: REPO_ROOT })) {
+    const relativePath = portablePath(found);
     const packageJson: unknown = JSON.parse(
       await Bun.file(path.resolve(REPO_ROOT, relativePath)).text(),
     );
@@ -319,7 +325,8 @@ const readWorkflows = async (): Promise<Workflow[]> => {
   const glob = new Bun.Glob(WORKFLOW_GLOB);
   const workflows: Workflow[] = [];
   // `dot: true` so the scan descends into the hidden `.github` directory.
-  for await (const relativePath of glob.scan({ cwd: REPO_ROOT, dot: true })) {
+  for await (const found of glob.scan({ cwd: REPO_ROOT, dot: true })) {
+    const relativePath = portablePath(found);
     workflows.push(
       compileWorkflow({
         path: relativePath,

@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretet terheli, nem a stella-előfizetését.",
+    "sectionDescription": "Kapcsolja össze meglévő előfizetéseit. A használat ezeknek az előfizetéseknek a keretét csökkenti, nem a stella előfizetését.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Másik fiók használata"
   },
   "agentsEnding": {
-    "ending": "Az ügynökök leállítása ezen a számítógépen…",
+    "ending": "A számítógépen futó AI-feladatok leállítása…",
     "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
-    "severalStillWorking": "Ügynökök még dolgoznak ezen a számítógépen.",
-    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen.",
+    "severalStillWorking": "Ezen a számítógépen még futnak AI-feladatok.",
+    "stillWorking": "Ezen a számítógépen még fut egy AI-feladat.",
     "stopAllAndQuit": "Az összes leállítása és kilépés",
     "stopAndQuit": "Leállítás és kilépés"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Egyszerű szöveg",
     "plainTextPreview": "Egyszerű szöveges előnézet",
-    "registryActiveTradeLicences": "Hatályos tevékenységi engedélyek",
     "registryAddCompanyFormat": "Cégadat-sablon hozzáadása",
     "registryAddRegistryFormat": "Nyilvántartási eredmény sablonjának hozzáadása",
     "registryClearDefaultFormat": "Saját alapértelmezett formátum törlése",
@@ -684,7 +683,6 @@
     "registryFormatting": "A nyilvántartási találat formázása…",
     "registryIdentifierSearchHint": "Adja meg a következőt: {identifiers}.",
     "registryLoading": "Nyilvántartási kapcsolatok betöltése…",
-    "registryNoActiveTradeLicences": "Az ARES nem tart nyilván hatályos tevékenységi engedélyt.",
     "registryPreview": "Cégjegyzék előnézete",
     "registryPreviewAddress": "Bejegyzett cím",
     "registryPreviewCompact": "Kompakt",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Cégnév vagy cégjegyzékszám",
     "registrySearching": "Keresés…",
     "registrySelect": "Nyilvántartás kiválasztása",
-    "registryTradeLicence": "Tevékenységi engedély",
-    "registryTradeRegisterUnavailable": "A tevékenységi engedélyek nyilvántartási adatai átmenetileg nem érhetők el.",
     "registryUnavailable": "Az Ön működési joghatóságaihoz nincs engedélyezett nyilvántartás.",
     "registryUseAsDefaultFormat": "Mindig ezt a formátumot használja",
     "removeSourceAppExclusion": "Mentse ismét az új klipeket innen: <bdi>{source}</bdi>",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Engedélyezi, hogy ez a stella webhely dokumentumokat nyisson meg a stella desktop alkalmazásban.",
     "selfHostTitle": "Csatlakoztatja ezt a saját üzemeltetésű stella példányt?",
     "selfHostWindowTitle": "Saját üzemeltetésű stella csatlakoztatása",
-    "switchConfirm": "Leválasztás és csatlakozás",
-    "switchSubtitle": "A stella desktop a(z) {currentEmail} fiókhoz csatlakozik. Leválasztja, és helyette a(z) {email} fiókot csatlakoztatja?",
-    "switchTitle": "Átvált egy másik fiókra?",
+    "switchConfirm": "Váltás",
+    "switchPrivacy": "Az <detail>átiratok</detail> a következő fiókban maradnak privátak: <owner>{account}</owner>.",
+    "switchRetention": "Az átiratok a létrehozásuktól számítva {days} napig maradnak ezen a számítógépen. Csak ezzel a fiókkal nyithatók meg.",
+    "switchTitle": "Fiókot vált?",
     "switchWindowTitle": "Fiókváltás",
     "takeoverFile": "Office-fájl",
     "takeoverRequester": "Valaki",
@@ -883,6 +880,7 @@
       "title": "Jogszabályi hivatkozások formázása"
     },
     "cleanup": {
+      "appType": "Az alkalmazás típusát osztja meg, a nevét nem.",
       "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "descriptionCloud": "A stella AI emellett kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "title": "Javítás AI-jal",
@@ -903,12 +901,14 @@
       "withdrawn": "A választott modell már nem érhető el, ezért a javítás az automatikus beállítást használja."
     },
     "cleanupPlace": {
+      "appCloud": "A javítás a felhőbe küldi a szöveget.",
+      "claudeAndCloud": "A szöveg a Claude Code-hoz és néha a felhőbe kerül.",
       "cloud": "Felhő",
       "cloudDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
-      "computer": "Az Ön számítógépe",
-      "computerDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt az ezen a számítógépen futó Claude Code-on keresztül a saját Claude-fiókjába kerül. Ha a Claude Code nem használható, vagy túl sokáig dolgozik, mindez a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
+      "computerDescription": "A Claude Code a saját Claude-fiókját használja. Ha 1,5 másodpercen belül nem válaszol vagy hibát jelez, a stella a szervezete AI-szolgáltatójának is elküldi a szöveget. Így mindkét szolgáltatás megkaphatja. A hangfelvétel nélkül küldi el a szöveget, a saját szavakkal, az utasításokkal és az alább megosztott környezettel együtt. A stella nem tárolja a szöveget.",
       "lastInCloud": "A legutóbbi javítás a felhőben futott.",
-      "nowInCloud": "A javítás egyelőre a felhőben fut.",
+      "modelCloud": "Ezzel a modellel a szöveg a felhőbe kerül.",
+      "nowInCloud": "A szöveg a felhőbe kerül.",
       "reason": {
         "answerRefused": "A Claude Code válasza nem volt használható.",
         "failed": "A Claude Code nem válaszolt.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Legfeljebb {limit, number} karakter abból a dokumentumból, amelyben dolgozik, hogy a diktálás illeszkedjen az íráshoz.",
+        "summary": "Legfeljebb {limit, number} karakter.",
         "title": "A kurzor előtti szöveg megosztása"
       },
       "windowTitle": {
         "description": "Segít megkülönböztetni a szerződést a feljegyzéstől. Az ablakcímek ügyfél- vagy ügyneveket tartalmazhatnak.",
+        "summary": "A címben ügyfél vagy ügy neve is szerepelhet.",
         "title": "Az ablak címének megosztása"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Az eddig diktált szöveg",
       "listening": "Figyelés…",
       "locked": "Figyelés nyomva tartás nélkül…",
-      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt."
+      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "tapHint": "Nyomja meg kétszer a(z) {key} billentyűt a nyomva tartás nélküli diktáláshoz"
     },
     "removeFailed": "A beszédmodellt nem sikerült eltávolítani. Próbálja újra.",
     "removeModel": "Eltávolítás",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Amíg egy ügynök dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
-    "enabled": "A számítógép ébren tartása, amíg ügynökök dolgoznak",
+    "description": "Amíg az AI dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
+    "enabled": "A számítógép ébren tartása, amíg az AI dolgozik",
     "errorSave": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
     "onBattery": "Akkumulátorról is",
-    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha egy ügynök dolgozik.",
+    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha az AI dolgozik.",
     "title": "Ébren tartás"
   },
   "localLinkedFolders": {
     "add": "Mappa csatolása",
-    "description": "Mappák ezen a számítógépen, amelyekben egy csevegés ügynöke dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
+    "description": "Mappák ezen a számítógépen, amelyekben az AI egy csevegésben dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
     "notice": {
       "action_failed": "Ez nem sikerült. Próbálja újra.",
       "network_folder": "Ez a mappa hálózati megosztáson van. A számítógép saját lemezén lévő mappát csatoljon.",
       "not_a_folder": "Válasszon egy mappát.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "too_many": "Ezen a számítógépen már annyi csatolt mappa van, amennyit tárolni tud. Előbb válasszon le egyet.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Ezt a mappát áthelyezték, átnevezték vagy törölték. Válassza le, majd csatolja újra.",
       "offline": "A meghajtó, amelyen ez a mappa van, nincs csatlakoztatva.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
     "title": "Csatolt mappák"
@@ -1299,7 +1302,7 @@
     "activityDescription": "A csatlakoztatott alkalmazások olvashatják a rögzített napokat, az ablakcímeket és az ügyeket. A címek ügyfeleket nevezhetnek meg.",
     "activityTitle": "Tevékenység idővonal megosztása",
     "configCopied": "Konfiguráció másolva",
-    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
+    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code vagy Codex alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
     "configTitle": "Alkalmazás konfigurációja",
     "copyConfig": "Konfiguráció másolása",
     "description": "Lehetővé teszi, hogy az ezen a számítógépen beállított AI-alkalmazások olvassák az itt bekapcsolt adatokat. Amit elolvasnak, az eljuthat az AI-szolgáltatójukhoz.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: lehet, hogy egy korábbi, nem mentett szerkesztéseket tartalmazó másolat még nyitva van. Bezárása után a Beállítások › Félretett szerkesztések részben találja, és új verzióként feltöltheti a stella alkalmazásba.",
     "earlierEditsKeptTitle": "A korábbi szerkesztések megmaradtak",
     "editingEndedTitle": "A szerkesztés véget ért a stella alkalmazásban",
-    "editsSetAsideBody": "A nem mentett szerkesztések ezen a számítógépen maradnak a Beállítások › Félretett szerkesztések részben. Nyissa meg ott a mappát, és töltse fel a másolatot új verzióként a stella alkalmazásba.",
+    "editsSetAsideBody": "A nem mentett szerkesztések ezen a számítógépen maradnak a Beállítások › Félretett szerkesztések részben, annál a fióknál, amellyel készültek. Ha a dokumentum még megvan a stella alkalmazásban, nyissa meg ott a mappát, és töltse fel a másolatot új verzióként.",
     "editsSetAsideTitle": "Szerkesztések félretéve",
     "finalizeDelayedPreserved": "Az ezen a számítógépen lévő másolata megmarad, és a stella újra megpróbálja",
     "finalizeDelayedResumed": "A stella hamarosan újra megpróbálja",
@@ -1556,6 +1559,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "A diagnosztikát nem sikerült másolni. Próbálja újra.",
     "errorDisconnectAccount": "A fiókját nem sikerült leválasztani. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
+    "errorDisconnectSpace": "Nincs elég hely ezen a számítógépen a művelet befejezéséhez. Szabadítson fel helyet, majd próbálja újra.",
     "errorEmailSupport": "A levelezőalkalmazást nem sikerült megnyitni. Ellenőrizze, hogy van-e alapértelmezett levelezőalkalmazás ezen a számítógépen, majd próbálja újra.",
     "errorOpenStellaWeb": "A stella web nem nyitható meg. Ellenőrizze, hogy van-e alapértelmezett böngésző ezen a számítógépen, majd próbálja újra.",
     "errorPermissions": "Ezt az engedélyt nem sikerült beolvasni vagy módosítani. Módosítsa a rendszerbeállításokban.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Névjegy",
       "activity": "Tevékenység",
-      "agents": "AI és ügynökök",
+      "agents": "AI",
       "clipboard": "Vágólap",
       "dictation": "Diktálás",
       "general": "Általános",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Elérhető a(z) {version} verzió.",
       "checkFailed": "A frissítések ellenőrzése nem sikerült. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
-      "deferredAgents": "A(z) {version} verzió akkor települ, amikor már egy ügynök sem dolgozik ezen a számítógépen.",
+      "deferredAgents": "A(z) {version} verzió akkor települ, amikor az AI már nem dolgozik ezen a számítógépen.",
       "deferredEdits": "A(z) {version} verzió akkor települ, amikor bezárja a szerkesztésre megnyitott dokumentumokat.",
       "downloadProgress": "{percent}% letöltve",
       "downloading": "A(z) {version} verzió letöltése folyamatban. A stella desktop a telepítés után újraindul.",
@@ -1795,7 +1799,6 @@
       "gone": "Ezt az átiratot már nem őrizzük. Másolja ki a szöveget, hogy megmaradjanak a módosításai.",
       "goneDescription": "Ezt az átiratot ezen a számítógépen már nem őrizzük, ezért a legutóbbi módosítások nem menthetők. Előbb másolja ki a szöveget, vagy vesse el a módosításokat, és lépjen tovább.",
       "keepFailed": "A módosításokat nem sikerült menteni ezen a számítógépen.",
-      "keepOpen": "Nyitva hagyás",
       "loadFailed": "Az átiratokat nem sikerült betölteni.",
       "new": "Új átírás",
       "notCleaned": "Ehhez az átirathoz nem készült javított szöveg.",

@@ -11,6 +11,7 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DOCUMENT_PROCESSING_MAX_ATTEMPTS } from "@/api/lib/document-processing-contract";
 import { requiresDurableNativeExtraction } from "@/api/lib/search/process-extraction";
+import type { UnreadPagesMark } from "@/api/lib/search/unread-pages";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 export const SEARCH_INDEX_FAILURE_CODE = "search_index_failed";
@@ -166,6 +167,30 @@ export const isPreservableAutomaticProjection = ({
       sourceField.content.sha256Hex === provenance.sourceSha256Hex)
   );
 };
+
+/**
+ * A text of the run's own file that lacks pages. Those are what recognition was
+ * asked to fill. A text without a mark lacks them when native extraction found
+ * none at all.
+ */
+export const isIncompleteTextOfRun = (
+  run: {
+    fieldId: SafeId<"field">;
+    sourceFileId: string;
+    sourceSha256Hex: string;
+  },
+  projection: OcrProjectionProvenance & {
+    charCount: number;
+    ocrRunId: SafeId<"documentProcessingRun"> | null;
+    unreadPages: UnreadPagesMark | null;
+  },
+): boolean =>
+  (projection.unreadPages === null
+    ? projection.charCount === 0 && projection.ocrRunId === null
+    : projection.unreadPages.pages.length > 0) &&
+  projection.sourceFieldId === run.fieldId &&
+  projection.sourceFileId === run.sourceFileId &&
+  projection.sourceSha256Hex === run.sourceSha256Hex;
 
 export const shouldPreserveCurrentProjection = (
   requestSource: (typeof documentProcessingRuns.$inferSelect)["requestSource"],

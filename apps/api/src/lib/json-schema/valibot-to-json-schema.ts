@@ -12,6 +12,7 @@ import { DISPLAY_NAME_RUNTIME_ONLY_ACTIONS } from "@stll/api-contract/display-na
 import { wireValueOf } from "@stll/api-contract/http-input";
 import { keepUnicodePatternSource } from "@stll/api-contract/json-schema-regex";
 import { MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/microsoft365";
+import { NON_BLANK_TEXT_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/non-blank-text";
 import {
   isIssuedCursorCheck,
   markOpaqueCursor,
@@ -87,6 +88,7 @@ const RUNTIME_ONLY_ACTIONS: ReadonlySet<unknown> = new Set([
   ...DECISION_IDENTIFIER_RUNTIME_ONLY_CHECKS,
   ...DECISION_PARAGRAPH_RANGE_RUNTIME_ONLY_CHECKS,
   ...MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS,
+  ...NON_BLANK_TEXT_RUNTIME_ONLY_CHECKS,
   ...DOCUMENT_AST_RUNTIME_ONLY_ACTIONS,
   ...DISPLAY_NAME_RUNTIME_ONLY_ACTIONS,
   ...RECORD_CELL_RUNTIME_ONLY_CHECKS,
@@ -100,6 +102,7 @@ const RUNTIME_ONLY_CHECK_REQUIREMENTS: ReadonlySet<unknown> = new Set(
     ...DECISION_IDENTIFIER_RUNTIME_ONLY_CHECKS,
     ...DECISION_PARAGRAPH_RANGE_RUNTIME_ONLY_CHECKS,
     ...MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS,
+    ...NON_BLANK_TEXT_RUNTIME_ONLY_CHECKS,
     ...RECORD_CELL_RUNTIME_ONLY_CHECKS,
     ...RECORD_SCHEMA_RUNTIME_ONLY_CHECKS,
   ].map(({ requirement }) => requirement),

@@ -115,6 +115,9 @@ pub async fn open_stella_account(
   state: State<'_, AppState>,
   account: State<'_, crate::account::AccountState>,
 ) -> Result<(), String> {
+  if crate::account::reconnect_needed() {
+    return crate::account::open_reconnect(&app).await;
+  }
   let linked = crate::account::current(&account).await?;
   if linked.is_none() {
     let (api_base_url, origin) = browser_connect_target(&*state.lock().await)?;

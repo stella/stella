@@ -111,6 +111,7 @@ import {
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
@@ -534,6 +535,7 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "chat.sendErrorImageInvalid",
   [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "chat.sendErrorImageUnsupported",
   [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "chat.sendErrorPdfHiddenText",
+  [CHAT_INPUT_REFUSAL_CODE.pdfNotChecked]: "chat.sendErrorPdfNotChecked",
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
@@ -887,6 +889,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
+  rate_limited: STATUS_ERROR_KEYS.rateLimited,
   signal_deadline_date_fixed: "errors.apiCodes.signalDeadlineDateFixed",
   signal_due_date_not_applicable: "errors.apiCodes.signalDueDateNotApplicable",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
@@ -904,6 +907,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillResourceLinksTooLarge",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.different",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",

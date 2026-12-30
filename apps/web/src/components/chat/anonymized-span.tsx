@@ -65,7 +65,7 @@ export const AnonymizedSpan = ({
     <InlinePill
       ariaLabel={label}
       className={cn("align-baseline select-all", className)}
-      size="inherit"
+      size="text"
       tone="info"
       tooltip={label}
     >

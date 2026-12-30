@@ -30,6 +30,7 @@ import {
 } from "./docker-source-closure";
 import { GENERATORS } from "./generated-files";
 import { lexShell, parseBunFlags, programWords } from "./install-free-ci";
+import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 import { workflowJobSteps } from "./workflow-steps";
 
 const root = mkdtempSync(path.join(tmpdir(), "docker-source-fixtures-"));
@@ -1555,11 +1556,15 @@ describe("Docker source closure", () => {
   });
 
   // Measured p95: 17.6 s; this must hydrate and inspect every tracked Dockerfile.
-  test("every tracked Dockerfile passes the full hydrated repository check", async () => {
-    expect(
-      await checkRepositoryDockerSources(path.resolve(import.meta.dir, "..")),
-    ).toEqual([]);
-  }, 40_000);
+  test(
+    "every tracked Dockerfile passes the full hydrated repository check",
+    async () => {
+      expect(
+        await checkRepositoryDockerSources(path.resolve(import.meta.dir, "..")),
+      ).toEqual([]);
+    },
+    14_500 * HOSTED_SCAN_FACTOR,
+  );
 
   test("runs after source hydration in the installed light job under the pool's measured budget", () => {
     // Pooled checks are steps of their job; see scripts/workflow-steps.ts.

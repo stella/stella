@@ -29,6 +29,24 @@ export const writers = new Map([
   ["symlinkSync", [1]],
   ["symlink", [1]],
 ]);
+const WRITER_NAME = new RegExp(
+  String.raw`(?<![\w$])(?:${[...writers.keys()].join("|")})(?![\w$])`,
+  "u",
+);
+/** An escape that spells a character by its code. */
+const CODED_ESCAPE = /\\[ux0-7]/u;
+/** A backslash that changes nothing (`"c\p"`), or that continues a line. */
+const PLAIN_ESCAPE = /\\(?:\r\n|[\n\r\u2028\u2029])?/gu;
+/**
+ * Whether a module's text can hold a call the census reports. A writer is found
+ * by its exact name in an identifier, an import or a string key, so the text
+ * holds that name once its escapes are read. Other modules are not parsed.
+ */
+export const mayWrite = (source: string): boolean =>
+  WRITER_NAME.test(source) ||
+  CODED_ESCAPE.test(source) ||
+  (source.includes("\\") &&
+    WRITER_NAME.test(source.replaceAll(PLAIN_ESCAPE, "")));
 
 /**
  * What a census read: its files and their bytes. Its cost follows these
@@ -39,15 +57,14 @@ export type CensusWork = { files: number; bytes: number };
 const createAnalysis = (file: string, source: string) => {
   const tree = parseSource(file, source);
   const parents = new Map<Node, Node>();
+  const bindings = new Map<Node, Map<string, Node>>();
+  const aliases = new Map<string, string>();
+  // Parents come before their children, so a node's own chain is complete here.
   walk(tree.program, (node, ancestors) => {
     const parent = ancestors.at(-1);
     if (parent) {
       parents.set(node, parent);
     }
-  });
-  const bindings = new Map<Node, Map<string, Node>>();
-  const aliases = new Map<string, string>();
-  walk(tree.program, (node, ancestors) => {
     if (node.type === "ImportSpecifier") {
       aliases.set(
         node.local.name,
@@ -433,9 +450,7 @@ const evaluatePath = ({
 
 export const inspectSourceWrites = (source: string, file: string) => {
   const violations: string[] = [];
-  if (
-    !/write|mkdir|mkdtemp|append|copyFile|cp|rename|symlink|\\/u.test(source)
-  ) {
+  if (!mayWrite(source)) {
     return violations;
   }
   const absoluteFile = path.resolve(repositoryRoot, file);

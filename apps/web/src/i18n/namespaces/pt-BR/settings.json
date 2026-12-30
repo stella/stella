@@ -107,9 +107,10 @@
       "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "draftKept": "<bdi>{actorName}</bdi> excluiu o documento ou a versão que você estava editando. Seu rascunho salvo será mantido até {keptUntil}.",
       "inboundEmailRefused": "Um e-mail de <bdi>{actorName}</bdi> não foi arquivado",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
-      "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
+      "localRunLimitReset": "A IA do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
@@ -148,6 +149,10 @@
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"
         },
+        "draftKept": {
+          "description": "Quando alguém exclui o documento ou a versão que você estava editando e seu rascunho salvo é mantido.",
+          "title": "Rascunhos salvos"
+        },
         "inboundEmailRefused": {
           "description": "Quando um e-mail enviado a um caso não é arquivado.",
           "title": "E-mails não arquivados"
@@ -157,8 +162,8 @@
           "title": "Itens repassados a você"
         },
         "localRunLimitReset": {
-          "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
-          "title": "O agente pode continuar"
+          "description": "Quando a IA no seu computador pode continuar um chat sobre o qual você perguntou.",
+          "title": "A IA pode continuar"
         },
         "mention": {
           "description": "Quando alguém menciona você em um comentário.",
@@ -275,6 +280,7 @@
         "keyRequired": "A IA precisa de uma chave de provedor para funcionar.",
         "ownKeys": "A IA desta organização usa as chaves abaixo."
       },
+      "keyNotChecked": "Não foi possível verificar a chave. Tente novamente.",
       "modelForRole": "Modelo {role}",
       "modelIdPlaceholder": "Pesquisar modelos",
       "modelsByTask": "Modelos por tarefa",
@@ -486,7 +492,7 @@
       "betaAvtDescription": "Conferir os documentos de um caso, afirmação por afirmação, com os fatos de uma lista",
       "betaInbox": "Caixa de entrada e notificações",
       "betaInboxDescription": "Mostrar a caixa de entrada e o sino de notificações",
-      "betaLocalAgents": "Agentes no seu computador",
+      "betaLocalAgents": "IA no seu computador",
       "betaLocalAgentsDescription": "Executar chats com Codex ou Claude Code no seu computador pelo stella desktop",
       "betaRequiresFeatures": "Ative primeiro {features}",
       "betaTimeBillingDescription": "Mostrar o controle de tempo, as faturas e as despesas",
@@ -719,7 +725,7 @@
       "mcpFullNote": "Acesso completo aos seus casos e documentos.",
       "mcpLawLabel": "Endpoint do corpus jurídico",
       "mcpLawShortNote": "Somente jurisprudência e legislação públicas, sem dados de casos.",
-      "mcpSetupHint": "Adicione uma URL como conector personalizado no Claude, no Cursor ou em outro cliente MCP, depois faça login e aprove o acesso.",
+      "mcpSetupHint": "Adicione um URL como conector personalizado no Claude ou em outro aplicativo de IA. Depois, entre e autorize o acesso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL do servidor",
       "privateCredentialOnly": "Somente credencial privada",
@@ -893,7 +899,7 @@
       "auditLogsSentenceIssued": "Emissão: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Retenção legal aplicada",
       "auditLogsSentenceLegalHoldReleased": "Retenção legal liberada",
-      "auditLogsSentenceNetworkPolicyRefused": "Execução do agente de programação recusada pelo limite de rede",
+      "auditLogsSentenceNetworkPolicyRefused": "A restrição de rede impediu a execução da IA no computador de um membro",
       "auditLogsSentenceRedeemed": "Resgate: {resource}",
       "auditLogsSentenceRefused": "Recusa: {resource}",
       "auditLogsSentenceReview": "Revisão: {resource}",
@@ -916,6 +922,7 @@
         "case_law_matter_link": "vínculo entre jurisprudência e caso",
         "case_law_reader_answer": "resposta do leitor de jurisprudência",
         "case_law_research_column": "coluna de pesquisa jurisprudencial",
+        "chat_agent_permission": "permissão da IA",
         "chat_browser_site_grant": "aprovação de site do chat",
         "chat_browser_site_note": "nota do chat sobre um site",
         "chat_file": "arquivo do chat",
@@ -1100,7 +1107,10 @@
         "toggle": "Redigir rascunhos com IA"
       },
       "citationStyle": {
+        "detail": "Cada pessoa pode escolher o estilo para copiar citações do chat, das leis e da biblioteca. Os dados salvos não mudam.",
         "example": "Exemplo:",
+        "hint": "Assim fica a citação quando você a copia.",
+        "shortCzech": "Estilo tcheco",
         "styles": {
           "cz": "Estilo tcheco (ISO 690)",
           "eu": "Estilo das instituições da UE",
@@ -1112,7 +1122,6 @@
       "connections": {
         "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
       },
-      "copyHandle": "Copiar nome curto",
       "copyOrganizationId": "Copiar ID",
       "dataBoxes": {
         "description": "As mensagens enviadas destas caixas são arquivadas como enviadas; as enviadas para elas, como recebidas. As alterações também valem para mensagens já arquivadas.",
@@ -1199,28 +1208,33 @@
       "leaveSummary": "Você perderá o acesso aos dados do escritório e suas tarefas em aberto ficarão sem responsável.",
       "legalPractice": "Prática jurídica",
       "localRuns": {
-        "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
+        "description": "O máximo que o chat pode fazer sem perguntar: a IA que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "O que o chat pode fazer sem perguntar",
         "updated": "Permissões do chat atualizadas"
       },
       "logo": "Logotipo",
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
+      "mainCountry": "Principal",
+      "makeMain": "Tornar principal",
       "matterNumbering": "Numeração de casos",
       "memoryExtraction": {
         "description": "Quando ativado, o stella revisa em segundo plano os resumos dos chats e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
         "summary": "Sugere memórias a partir de chats anteriores para uma pessoa confirmar. O uso é cobrado na sua própria chave do provedor.",
         "title": "Extração de memória"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-mails de notificação e notificações push dizem só o que aconteceu, não qual tarefa, caso ou pessoa está envolvida.",
         "title": "Ocultar detalhes nos alertas"
       },
       "organizationData": "Dados do escritório",
-      "organizationIdHint": "Nunca muda. Serve para o suporte e as integrações.",
+      "organizationIdHint": "Só se o suporte ou a equipe de TI pedir.",
       "pastInvitations": "Convites anteriores",
       "pendingInvitations": "Convites pendentes",
+      "practiceCountries": "Países onde você atua",
+      "practiceCountriesDetail": "A legislação do país principal aparece primeiro na busca. Esse país define o fuso horário e o estilo de citação, a menos que você escolha outros. Também sugerimos o registro de empresas desse país. O chat conhece os países escolhidos. Os dados salvos não mudam.",
       "practiceJurisdictions": "Jurisdições",
-      "practiceJurisdictionsDescription": "O principal aparece primeiro.",
+      "practiceJurisdictionsDescription": "As leis desses países vêm primeiro e sugerimos seus registros.",
       "privacyAndDetails": "Privacidade e detalhes",
       "promptCaching": {
         "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou chat custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
@@ -1255,6 +1269,8 @@
           "providerDeleted": "Provedor de identidade removido",
           "providerDomains": "Domínios",
           "providerRemoval": "Os membros não poderão mais entrar pelo provedor {provider}.",
+          "providerRemovalAccess": "Quem entrou pelo provedor {provider} perde imediatamente o acesso a esta organização. Isso também vale para você se entrou dessa forma.",
+          "providerRemovalCode": "É possível entrar de novo com um código enviado por e-mail.",
           "provisioningDescription": "O que acontece quando alguém que ainda não é membro entra por SSO pela primeira vez.",
           "provisioningTitle": "Novas pessoas do domínio",
           "provisioningUpdated": "Configurações para novas pessoas atualizadas",
@@ -1511,6 +1527,7 @@
           "testTitle": "Login de teste"
         }
       },
+      "supportId": "ID para o suporte",
       "timePolicy": {
         "editWindow": "Dias em que ainda é possível alterar um registro",
         "editWindowHelp": "Contados a partir do dia do trabalho. Com 0, somente no mesmo dia.",
@@ -1526,10 +1543,14 @@
         "title": "Registro de tempo"
       },
       "timeZone": {
-        "description": "O dia do calendário para meses bloqueados, datas de fatura e trabalho com prazo.",
+        "choose": "Escolha o fuso",
+        "description": "Define a data para faturas, prazos e fechamento do mês.",
+        "detail": "Escolha uma cidade se o seu dia começa em um horário diferente do país principal. Os dados salvos não mudam.",
         "followJurisdiction": "Seguir a jurisdição principal",
-        "followingJurisdiction": "Seguir a jurisdição principal ({timeZone})",
+        "followingJurisdiction": "{timeZone} · pelo país principal",
+        "prague": "Praga",
         "title": "Fuso horário",
+        "untilChosen": "Até lá, vale o horário UTC.",
         "updated": "Fuso horário atualizado"
       },
       "twoFactor": {

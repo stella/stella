@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Se o navegador mostrar uma página de erro depois do login, copie o endereço dela e cole aqui.",
     "pasteSubmit": "Concluir login",
-    "sectionDescription": "Os agentes locais usam seus planos de IA. O uso conta para cada plano, não para sua assinatura da stella.",
+    "sectionDescription": "Conecte suas assinaturas atuais. O uso conta para essas assinaturas, não para a do stella.",
     "signIn": "Entrar",
     "signOut": "Sair",
     "signedIn": "Conectado",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Usar outra conta"
   },
   "agentsEnding": {
-    "ending": "Parando os agentes neste computador…",
+    "ending": "Interrompendo tarefas de IA neste computador…",
     "notEndedBody": "A stella não conseguiu pará-lo e continua tentando. Para pará-lo agora, reinicie o computador.",
-    "severalStillWorking": "Agentes ainda estão trabalhando neste computador.",
-    "stillWorking": "Um agente ainda está trabalhando neste computador.",
+    "severalStillWorking": "Ainda há tarefas de IA em andamento neste computador.",
+    "stillWorking": "Ainda há uma tarefa de IA em andamento neste computador.",
     "stopAllAndQuit": "Parar os agentes e sair",
     "stopAndQuit": "Parar o agente e sair"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Texto simples",
     "plainTextPreview": "Prévia em texto simples",
-    "registryActiveTradeLicences": "Licenças de atividade vigentes",
     "registryAddCompanyFormat": "Adicionar modelo de dados da empresa",
     "registryAddRegistryFormat": "Adicionar um modelo de resultado do registro",
     "registryClearDefaultFormat": "Limpar meu formato padrão",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatando o resultado do registro…",
     "registryIdentifierSearchHint": "Insira {identifiers}.",
     "registryLoading": "Carregando as conexões com os registros…",
-    "registryNoActiveTradeLicences": "O ARES não lista nenhuma licença de atividade vigente.",
     "registryPreview": "Prévia do registro comercial",
     "registryPreviewAddress": "Endereço registrado",
     "registryPreviewCompact": "Compacto",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nome da empresa ou número de registro",
     "registrySearching": "Pesquisando…",
     "registrySelect": "Selecionar registro",
-    "registryTradeLicence": "Licença de atividade",
-    "registryTradeRegisterUnavailable": "Os dados do registro de licenças de atividade estão temporariamente indisponíveis.",
     "registryUnavailable": "Nenhum registro está habilitado para as jurisdições em que você atua.",
     "registryUseAsDefaultFormat": "Sempre usar este formato",
     "removeSourceAppExclusion": "Voltar a salvar novos recortes de <bdi>{source}</bdi>",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Permitir que este site da stella abra documentos no stella desktop.",
     "selfHostTitle": "Conectar esta stella auto-hospedada?",
     "selfHostWindowTitle": "Conectar stella auto-hospedada",
-    "switchConfirm": "Desconectar e conectar",
-    "switchSubtitle": "O stella desktop está conectado a {currentEmail}. Desconectar essa conta e conectar {email} no lugar?",
-    "switchTitle": "Trocar para outra conta?",
+    "switchConfirm": "Trocar",
+    "switchPrivacy": "As <detail>transcrições</detail> de <owner>{account}</owner> continuam privadas.",
+    "switchRetention": "Elas ficam neste computador por {days} dias após a criação. Só é possível abri-las com esta conta.",
+    "switchTitle": "Trocar de conta?",
     "switchWindowTitle": "Trocar de conta",
     "takeoverFile": "Arquivo do Office",
     "takeoverRequester": "Alguém",
@@ -883,6 +880,7 @@
       "title": "Formatar citações legais"
     },
     "cleanup": {
+      "appType": "Compartilha o tipo de app, nunca o nome.",
       "description": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "descriptionCloud": "A stella IA também corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "title": "Revisar com IA",
@@ -903,12 +901,14 @@
       "withdrawn": "O modelo escolhido não está mais disponível, então a revisão usa o Automático."
     },
     "cleanupPlace": {
+      "appCloud": "A correção envia seu texto para a nuvem.",
+      "claudeAndCloud": "O texto vai ao Claude Code e às vezes à nuvem.",
       "cloud": "Nuvem",
       "cloudDescription": "O texto, não o áudio, é enviado pela stella ao provedor de IA da sua organização, com suas palavras próprias, suas instruções e o que você compartilha abaixo; a stella não o armazena.",
-      "computer": "Seu computador",
-      "computerDescription": "O texto, não o áudio, vai para a sua própria conta do Claude pelo Claude Code neste computador, com suas palavras próprias, suas instruções e o que você compartilha abaixo. Se o Claude Code não puder ser usado ou demorar demais, tudo isso é enviado pela stella ao provedor de IA da sua organização; a stella não o armazena.",
+      "computerDescription": "O Claude Code usa sua conta do Claude. Se não responder em 1,5 segundo ou indicar um erro, a stella também envia o texto ao provedor de IA da sua organização. Os dois serviços podem recebê-lo. O texto é enviado sem o áudio, com suas palavras personalizadas, instruções e o contexto que você compartilhar abaixo. A stella não o armazena.",
       "lastInCloud": "A última revisão foi feita na nuvem.",
-      "nowInCloud": "Por enquanto, a revisão é feita na nuvem.",
+      "modelCloud": "Com este modelo, seu texto vai para a nuvem.",
+      "nowInCloud": "Seu texto vai para a nuvem.",
       "reason": {
         "answerRefused": "Não foi possível usar a resposta do Claude Code.",
         "failed": "O Claude Code não respondeu.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Até {limit, number} caracteres do documento em que você está, para que o ditado combine com o que você escreve.",
+        "summary": "Até {limit, number} caracteres.",
         "title": "Compartilhar o texto antes do cursor"
       },
       "windowTitle": {
         "description": "Ajuda a distinguir um contrato de um memorando. Títulos de janela podem conter nomes de clientes ou casos.",
+        "summary": "O título pode conter nomes de clientes ou casos.",
         "title": "Compartilhar o título da janela"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
-      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar."
+      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "tapHint": "Pressione {key} duas vezes para ditar com as mãos livres"
     },
     "removeFailed": "Não foi possível remover o modelo de fala. Tente novamente.",
     "removeModel": "Remover",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Enquanto um agente trabalha neste computador, ele não entra em repouso por inatividade, e as tarefas longas continuam rodando. A tela ainda pode desligar. Um notebook ainda pode entrar em repouso quando você fecha a tampa.",
-    "enabled": "Manter este computador ativo enquanto os agentes trabalham",
+    "description": "Enquanto a IA trabalha neste computador, ele não entra em repouso por inatividade, e as tarefas longas continuam rodando. A tela ainda pode desligar. Um notebook ainda pode entrar em repouso quando você fecha a tampa.",
+    "enabled": "Manter este computador ativo enquanto a IA trabalha",
     "errorSave": "Não foi possível salvar esta configuração. Tente de novo.",
     "onBattery": "Também na bateria",
-    "onBatteryDescription": "Com esta opção desligada, o computador entra em repouso normalmente na bateria, mesmo enquanto um agente trabalha.",
+    "onBatteryDescription": "Com esta opção desligada, o computador entra em repouso normalmente na bateria, mesmo enquanto a IA trabalha.",
     "title": "Manter ativo"
   },
   "localLinkedFolders": {
     "add": "Vincular pasta",
-    "description": "Pastas deste computador em que o agente de um chat pode trabalhar. O chat vê só o nome da pasta; o caminho dela fica neste computador.",
+    "description": "Pastas deste computador em que a IA de um chat pode trabalhar. O chat vê só o nome da pasta; o caminho dela fica neste computador.",
     "notice": {
       "action_failed": "Não funcionou. Tente de novo.",
       "network_folder": "Esta pasta está em um compartilhamento de rede. Vincule uma pasta do disco deste computador.",
       "not_a_folder": "Escolha uma pasta.",
-      "protected": "Esta pasta contém dados do próprio stella ou uma pasta de habilidades, então o agente não pode trabalhar nela.",
+      "protected": "Esta pasta contém dados do próprio stella ou uma pasta de habilidades, então a IA não pode trabalhar nela.",
       "too_many": "Este computador já tem todas as pastas vinculadas que consegue guardar. Desvincule uma primeiro.",
       "unreadable": "Não foi possível ler esta pasta. Verifique se ela ainda existe e se você consegue abri-la."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Esta pasta foi movida, renomeada ou excluída. Desvincule-a e vincule-a de novo.",
       "offline": "A unidade em que esta pasta está não está conectada.",
-      "protected": "Esta pasta contém dados do próprio stella ou uma pasta de habilidades, então o agente não pode trabalhar nela.",
+      "protected": "Esta pasta contém dados do próprio stella ou uma pasta de habilidades, então a IA não pode trabalhar nela.",
       "unreadable": "Não foi possível ler esta pasta. Verifique se ela ainda existe e se você consegue abri-la."
     },
     "title": "Pastas vinculadas"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Os aplicativos que você conectar podem ler os dias registrados, os títulos de janelas e os casos. Os títulos podem citar clientes.",
     "activityTitle": "Compartilhar linha do tempo de Atividade",
     "configCopied": "Configuração copiada",
-    "configDescription": "Adicione isto no Claude Desktop, Claude Code, Codex ou Cursor para que ele possa ler os dados que você compartilhar aqui.",
+    "configDescription": "Adicione isto no Claude Desktop, Claude Code ou Codex para que ele possa ler os dados que você compartilhar aqui.",
     "configTitle": "Configuração do aplicativo",
     "copyConfig": "Copiar configuração",
     "description": "Permite que os aplicativos de IA que você configurar neste computador leiam os dados que você ativar aqui. O que eles lerem pode ser enviado ao provedor de IA deles.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: uma cópia anterior com edições não salvas ainda pode estar aberta. Depois de fechá-la, você a encontrará em Configurações › Edições deixadas de lado e poderá enviá-la à stella como nova versão.",
     "earlierEditsKeptTitle": "Edições anteriores mantidas",
     "editingEndedTitle": "Edição encerrada na stella",
-    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado. Abra a pasta ali e envie a cópia à stella como nova versão.",
+    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado, na conta com que você as fez. Se o documento ainda estiver na stella, abra a pasta ali e envie a cópia como nova versão.",
     "editsSetAsideTitle": "Edições deixadas de lado",
     "finalizeDelayedPreserved": "Sua cópia neste computador é mantida, e a stella tentará novamente",
     "finalizeDelayedResumed": "A stella tentará novamente em breve",
@@ -1556,6 +1559,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Não foi possível copiar os diagnósticos. Tente novamente.",
     "errorDisconnectAccount": "Não foi possível desconectar sua conta. Verifique sua conexão com a internet e tente novamente.",
+    "errorDisconnectSpace": "Não há espaço suficiente neste computador para concluir. Libere espaço e tente novamente.",
     "errorEmailSupport": "Não foi possível abrir seu aplicativo de e-mail. Verifique se este computador tem um aplicativo de e-mail padrão e tente novamente.",
     "errorOpenStellaWeb": "Não foi possível abrir a stella web. Verifique se este computador tem um navegador padrão e tente novamente.",
     "errorPermissions": "Não foi possível ler nem alterar esta permissão. Altere-a nas configurações do sistema.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Sobre",
       "activity": "Atividade",
-      "agents": "IA e agentes",
+      "agents": "IA",
       "clipboard": "Área de transferência",
       "dictation": "Ditado",
       "general": "Geral",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "A versão {version} está disponível.",
       "checkFailed": "A verificação de atualizações não funcionou. Verifique sua conexão com a internet e tente novamente.",
-      "deferredAgents": "A versão {version} será instalada quando nenhum agente estiver trabalhando neste computador.",
+      "deferredAgents": "A versão {version} será instalada quando a IA terminar de trabalhar neste computador.",
       "deferredEdits": "A versão {version} será instalada quando você fechar os documentos abertos para edição.",
       "downloadProgress": "{percent}% baixado",
       "downloading": "Baixando a versão {version}. O stella desktop será reiniciado após a instalação.",
@@ -1795,7 +1799,6 @@
       "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",
       "goneDescription": "Esta transcrição não está mais guardada neste computador, então suas últimas alterações não podem ser salvas. Copie o texto primeiro ou descarte as alterações e continue.",
       "keepFailed": "Não foi possível salvar suas alterações neste computador.",
-      "keepOpen": "Manter aberta",
       "loadFailed": "Não foi possível carregar as transcrições.",
       "new": "Nova transcrição",
       "notCleaned": "Esta transcrição não foi revisada.",

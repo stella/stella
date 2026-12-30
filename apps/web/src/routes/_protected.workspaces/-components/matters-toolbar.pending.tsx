@@ -5,12 +5,15 @@ import {
   FaceLabelPending,
   SearchFieldFace,
 } from "@stll/ui/control-face";
-import { LayoutGridIcon, ListIcon } from "@stll/ui/icons";
+import {
+  ArrowUpDownIcon,
+  ListTreeIcon,
+  PlusIcon,
+  Settings2Icon,
+} from "@stll/ui/icons";
 
 import {
-  CollectionCreateContent,
   CollectionMenuTriggerContent,
-  CollectionSortChipContent,
   CollectionSortDirectionIcon,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
@@ -20,43 +23,54 @@ import { MATTERS_SORT_LABEL_KEYS } from "@/lib/workspaces/types";
 
 type MattersToolbarShellProps = {
   search: ReactNode;
+  queryChip?: ReactNode;
   /** The active or archived matters. */
   status: ReactNode;
   sort: ReactNode;
-  /** The grid or table toggle. */
+  /** Grouping and view settings. */
   layout: ReactNode;
+  grouping: ReactNode;
   /** "New matter", at the row's end, or nothing. */
   create: ReactNode;
 };
 
 /**
  * The matters toolbar's one layout, drawn by both phases: the shared
- * collection row with the status menu, the search field, a rule, the sort
- * menu and the layout toggle, and the create button at the end.
+ * collection row with the status menu, the search field, a rule, sort, grouping and View, and the create button at the end.
  */
 export const MattersToolbarShell = ({
   create,
   layout,
+  grouping,
   search,
+  queryChip,
   sort,
   status,
 }: MattersToolbarShellProps) => (
-  <CollectionToolbarShell
-    create={create}
-    search={search}
-    slot="matters-toolbar"
-    view={
-      <>
-        {sort}
-        {layout}
-      </>
-    }
-    viewSwitch={status}
-  />
+  <div className="group/matters @container/matters relative">
+    <CollectionToolbarShell
+      create={create}
+      search={
+        <div className="@max-lg/matters:focus-within:bg-background flex w-9 min-w-0 items-center @max-lg/matters:focus-within:absolute @max-lg/matters:focus-within:inset-0 @max-lg/matters:focus-within:z-20 @max-lg/matters:focus-within:w-auto @max-lg/matters:focus-within:px-2 @lg/matters:w-52">
+          {search}
+        </div>
+      }
+      slot="matters-toolbar"
+      view={
+        <>
+          {sort}
+          {grouping}
+          {layout}
+        </>
+      }
+      viewSwitch={status}
+    />
+    {queryChip}
+  </div>
 );
 
-/** The layout toggle's content: the layout it switches to, glyph and name. */
-export const MattersLayoutToggleContent = ({
+/** A view control keeps its icon at phone width. */
+export const MatterViewControlContent = ({
   icon,
   label,
 }: {
@@ -65,7 +79,23 @@ export const MattersLayoutToggleContent = ({
 }) => (
   <>
     {icon}
-    <span className="hidden sm:inline">{label}</span>
+    <span className="hidden @5xl/matters:inline">{label}</span>
+  </>
+);
+
+export const MatterSortContent = ({
+  direction,
+  label,
+}: {
+  direction: ReactNode;
+  label: ReactNode;
+}) => (
+  <>
+    <ArrowUpDownIcon />
+    <span className="hidden items-center gap-1 @5xl/matters:inline-flex">
+      {label}
+      {direction}
+    </span>
   </>
 );
 
@@ -81,7 +111,7 @@ type MattersToolbarFaceProps = {
     | {
         sortKey: MattersSortKey;
         sortDesc: boolean;
-        viewMode: "grid" | "table";
+        groupBy: "client" | "none";
       }
     | undefined;
   /** Whether the loaded toolbar will offer "New matter". */
@@ -101,50 +131,52 @@ export const MattersToolbarFace = ({
     create={
       canCreate ? (
         <ButtonFace size="xs" variant="default">
-          <CollectionCreateContent
+          <MatterViewControlContent
+            icon={<PlusIcon />}
             label={<PendingText barClassName="w-16" id="common.newMatter" />}
           />
         </ButtonFace>
       ) : null
     }
-    layout={
+    grouping={
       <ButtonFace size="xs" variant="ghost">
-        {config === undefined ? (
-          <MattersLayoutToggleContent
-            icon={<FaceLabelPending className="w-3.5" />}
-            label={<FaceLabelPending className="w-10" />}
-          />
-        ) : (
-          <MattersLayoutToggleContent
-            icon={
-              config.viewMode === "grid" ? <ListIcon /> : <LayoutGridIcon />
-            }
-            label={
+        <MatterViewControlContent
+          icon={<ListTreeIcon />}
+          label={
+            config === undefined ? (
+              <FaceLabelPending className="w-16" />
+            ) : (
               <PendingText
-                barClassName="w-10"
+                barClassName="w-16"
                 id={
-                  config.viewMode === "grid"
-                    ? "workspaces.views.layouts.table"
-                    : "workspaces.views.layouts.grid"
+                  config.groupBy === "none"
+                    ? "workspaces.noGrouping"
+                    : "workspaces.byClient"
                 }
               />
-            }
-          />
-        )}
+            )
+          }
+        />
+      </ButtonFace>
+    }
+    layout={
+      <ButtonFace size="xs" variant="ghost">
+        <MatterViewControlContent
+          icon={<Settings2Icon />}
+          label={<PendingText barClassName="w-10" id="workspaces.views.view" />}
+        />
       </ButtonFace>
     }
     search={
-      <SearchFieldFace
-        // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-        className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
-        size="sm"
-      >
-        <PendingText barClassName="w-16" id="common.search" />
+      <SearchFieldFace className="w-full min-w-0" size="sm">
+        <span className="hidden @lg/matters:inline">
+          <PendingText barClassName="w-16" id="common.search" />
+        </span>
       </SearchFieldFace>
     }
     sort={
       <ButtonFace size="xs" variant="ghost">
-        <CollectionSortChipContent
+        <MatterSortContent
           direction={
             config === undefined ? (
               <FaceLabelPending className="w-3" />

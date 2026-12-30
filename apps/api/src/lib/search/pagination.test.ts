@@ -202,9 +202,11 @@ describe("global search keyset pagination", () => {
       }),
     );
 
-    expect(compiled.sql).toContain("ts_rank(document, query)::float8 <");
-    expect(compiled.sql).toContain('COLLATE "C" <');
-    expect(compiled.params).toEqual([2, 2, 0.75, 0.75, "case-law:decision_1"]);
+    expect(compiled.sql.replaceAll(/\s+/gu, " ").trim()).toBe(
+      `AND (title_tier, ts_rank(document, query)::float8, ('case-law:' || decision_id::text) COLLATE "C")` +
+        ` < ($1::int, $2::float8, $3::text COLLATE "C")`,
+    );
+    expect(compiled.params).toEqual([2, 0.75, "case-law:decision_1"]);
   });
 
   test("rejects cursors that do not identify a global search hit", () => {

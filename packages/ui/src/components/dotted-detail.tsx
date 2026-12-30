@@ -1,9 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
+import type { DottedDetailContract } from "./dotted-detail.shared";
 import {
   Popover,
   PopoverDescription,
@@ -25,20 +24,10 @@ const DETAIL_CLOSE_DELAY_MS = 120;
 export const DOTTED_DETAIL_RULE_CLASS =
   "decoration-foreground-placeholder hover:decoration-current data-popup-open:decoration-current focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-3 focus-visible:ring-2 focus-visible:outline-none";
 
-type DottedDetailProps = {
-  /**
-   * The words on the page, already translated. They are the button's
-   * accessible name, and they state the fact a reader needs to decide: who
-   * wrote it, what it costs, what is at risk. Only the detail waits in the
-   * card.
-   */
-  children: ReactNode;
-  /** The card's one bold line. */
-  title: ReactNode;
-  /** One or two short lines under it. */
-  detail: ReactNode;
-  /** Names the kind of detail on the trigger, for styles and tests. */
-  "data-slot"?: string | undefined;
+type DottedDetailProps = DottedDetailContract & {
+  /** Lists and other structured content are navigated item by item. Keep
+   * them out of the flat description read when the card opens. */
+  structured?: boolean;
 };
 
 /**
@@ -60,6 +49,7 @@ export const DottedDetail = ({
   children,
   title,
   detail,
+  structured = false,
   "data-slot": slot = "dotted-detail",
 }: DottedDetailProps) => (
   <Popover>
@@ -80,15 +70,21 @@ export const DottedDetail = ({
     <PopoverPanel
       align="start"
       className="w-80 max-w-(--available-width)"
-      contentClassName="gap-1 text-start select-text"
+      contentClassName="gap-1 text-start wrap-anywhere select-text"
       data-slot={`${slot}-card`}
       padding="md"
       sideOffset={6}
     >
       <PopoverTitle size="sm">{title}</PopoverTitle>
-      <PopoverDescription className="text-pretty" render={<div />}>
-        {detail}
-      </PopoverDescription>
+      {structured ? (
+        <div className="text-muted-foreground text-sm text-pretty">
+          {detail}
+        </div>
+      ) : (
+        <PopoverDescription className="text-pretty" render={<div />}>
+          {detail}
+        </PopoverDescription>
+      )}
     </PopoverPanel>
   </Popover>
 );

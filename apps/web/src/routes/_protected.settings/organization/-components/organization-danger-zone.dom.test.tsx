@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -17,6 +18,7 @@ const { focusManager, QueryClient, QueryClientProvider } =
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { endPageHeldNotice, showPageHeldNotice } =
   await import("@/lib/errors/page-held");
@@ -58,6 +60,7 @@ const CURRENT_ARCHIVE = {
 afterEach(() => {
   stellaToast.dismiss();
   cleanup();
+  endPageHeldNotice();
   globalThis.fetch = originalFetch;
   focusManager.setFocused(undefined);
 });
@@ -129,6 +132,7 @@ const mount = (
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
             <ToastProvider closeLabel="Close notification">
+              <PageNoticeSlot />
               <PendingTextIntlScope formattingLocale="en">
                 <RouterProvider router={router} />
               </PendingTextIntlScope>
@@ -323,12 +327,12 @@ test("a held page leaves the refusal to its notice", async () => {
     expect(requests).toHaveLength(1);
     expect(screen.queryByRole("alertdialog") === null).toBe(true);
   });
-  expect(toastTitles()).toEqual([messages.session.otherOrganization.title]);
+  expect(toastTitles()).toEqual([]);
+  await findPageNotice(screen, messages.session.otherOrganization.title);
   expect(
     screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
   ).toBeNull();
   expect(completed()).toBe(0);
-  endPageHeldNotice();
 });
 
 test("renewing-subscription deletion stays open and offers plan and usage recovery", async () => {

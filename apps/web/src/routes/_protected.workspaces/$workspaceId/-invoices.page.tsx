@@ -240,7 +240,7 @@ const DocumentTypeFilter = ({
     >
       <SelectTrigger
         aria-label={t("billing.numberSeries.documentType")}
-        className="w-auto max-w-56 min-w-0"
+        className="w-auto max-w-full min-w-0"
         size="sm"
       >
         <SelectValue />

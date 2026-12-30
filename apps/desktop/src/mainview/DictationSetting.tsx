@@ -78,6 +78,8 @@ import type {
   DictationRecentApp,
 } from "./DictationAppSettings";
 import {
+  CleanupNotice,
+  cleanupRoute,
   DictationCleanupPlaceRow,
   offersCleanupPlace,
 } from "./DictationCleanupPlace";
@@ -85,6 +87,7 @@ import type { DictationCleanupPlaceState } from "./DictationCleanupPlace";
 import {
   DictationCleanupInstructionsRow,
   DictationCleanupModelRow,
+  useCleanupModels,
 } from "./DictationCleanupPreferences";
 import { DictationCustomWords } from "./DictationCustomWords";
 import {
@@ -793,6 +796,9 @@ const DictationTabs = ({
       <TabsPanel keepMounted value="perApp">
         <div className="flex flex-col gap-6">
           <DictationAppSettings
+            cloudOnlyForApps={
+              !snapshot.cleanup && cleanupRoute(snapshot) === "nowInCloud"
+            }
             languages={snapshot.language.supported}
             onChange={setAppSettings}
             recentApps={snapshot.recentApps}
@@ -1190,30 +1196,22 @@ const DictationFixRow = ({
 };
 
 /** AI cleanup: the switch, how it writes, and what it may also read. */
+type CleanupSettingsProps = {
+  discard: (command: string) => void;
+  change: (command: string, args?: InvokeArgs) => Promise<boolean>;
+  snapshot: DictationSnapshot;
+};
+
 const DictationCleanupSection = ({
   change,
   discard,
   snapshot,
-}: {
-  discard: (command: string) => void;
-  change: (command: string, args?: InvokeArgs) => Promise<boolean>;
-  snapshot: DictationSnapshot;
-}) => {
+}: CleanupSettingsProps) => {
   const t = useTranslations("dictation");
   const cleanupIds = settingsRowIds("dictation-cleanup");
 
   const setCleanup = async (cleanup: boolean) => {
     await change("dictation_set_cleanup", { enabled: cleanup });
-  };
-
-  const setCleanupStyle = async (style: DesktopDictationCleanupStyle) => {
-    await change("dictation_set_cleanup_style", { style });
-  };
-
-  const setTranslateTo = async (
-    language: DesktopDictationTranslationLanguage | null,
-  ) => {
-    await change("dictation_set_translate_to", { language });
   };
 
   const setShare = async (
@@ -1228,10 +1226,11 @@ const DictationCleanupSection = ({
   // With the place offered, its own row says where the text goes.
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
-    if (!placed && snapshot.cleanupComputerMiss === "serverUpdate") {
-      return t("cleanupPlace.reason.serverUpdate");
-    }
-    if (placed) {
+    if (
+      placed ||
+      snapshot.cleanupComputerMiss === "notPermitted" ||
+      snapshot.cleanupComputerMiss === "serverUpdate"
+    ) {
       return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }
     return snapshot.destination === "cloud"
@@ -1240,14 +1239,25 @@ const DictationCleanupSection = ({
   };
 
   return (
-    <SettingsSection title={t("groups.cleanup")}>
+    <SettingsSection aria-label={t("groups.cleanup")}>
       <SettingsRow
-        description={description()}
+        description={t("cleanup.appType")}
+        footer={
+          !placed && snapshot.cleanup ? (
+            <CleanupNotice route={cleanupRoute(snapshot)} />
+          ) : null
+        }
         id="dictation-cleanup"
-        title={t("cleanup.title")}
+        title={
+          <DictationDetail
+            title={t("cleanup.title")}
+            descriptionId="dictation-cleanup-detail"
+            detail={description()}
+          />
+        }
       >
         <Switch
-          aria-describedby={cleanupIds.description}
+          aria-describedby="dictation-cleanup-detail"
           aria-labelledby={cleanupIds.label}
           checked={snapshot.cleanup}
           onCheckedChange={(cleanup) => {
@@ -1255,52 +1265,13 @@ const DictationCleanupSection = ({
           }}
         />
       </SettingsRow>
-      {placed && (
-        <DictationCleanupPlaceRow
-          disabled={!snapshot.cleanup}
-          onChange={(place) => {
-            void change("dictation_set_cleanup_place", { place });
-          }}
-          state={snapshot}
-        />
-      )}
-      {/* How cleanup writes; offered only while it runs. */}
-      <DictationCleanupStyleRow
-        disabled={!snapshot.cleanup}
-        onChange={(style) => {
-          void setCleanupStyle(style);
-        }}
-        style={snapshot.cleanupStyle}
+      {/* Read the offer anew on enable, keeping focus on the switch. */}
+      <CleanupModelSettings
+        key={snapshot.cleanup ? "on" : "off"}
+        change={change}
+        discard={discard}
+        snapshot={snapshot}
       />
-      <DictationTranslateToRow
-        disabled={!snapshot.cleanup}
-        onChange={(language) => {
-          void setTranslateTo(language);
-        }}
-        translateTo={snapshot.translateTo}
-      />
-      {/* The speaker's own guidance and the model; offered only while
-          cleanup runs. */}
-      {snapshot.cleanup && (
-        <>
-          <DictationCleanupModelRow
-            cleanupModel={snapshot.cleanupModel}
-            onChange={async (model) =>
-              await change("dictation_set_cleanup_model", { model })
-            }
-            placed={placed}
-          />
-          <DictationCleanupInstructionsRow
-            instructions={snapshot.cleanupInstructions}
-            onDiscard={() => discard("dictation_set_cleanup_instructions")}
-            onSave={async (instructions) =>
-              await change("dictation_set_cleanup_instructions", {
-                instructions,
-              })
-            }
-          />
-        </>
-      )}
       {/* Listened for with cleanup off too: the instruction is then left
           out, never typed. */}
       <DictationVoicePhrasesRow
@@ -1325,6 +1296,7 @@ const DictationCleanupSection = ({
         onChange={(enabled) => {
           void setShare("dictation_set_share_window_title", enabled);
         }}
+        summary={t("context.windowTitle.summary")}
         title={t("context.windowTitle.title")}
       />
       {snapshot.textBeforeCursorAvailable && (
@@ -1338,10 +1310,91 @@ const DictationCleanupSection = ({
           onChange={(enabled) => {
             void setShare("dictation_set_share_text_before_cursor", enabled);
           }}
+          summary={t("context.textBeforeCursor.summary", {
+            limit: DESKTOP_DICTATION_CLEANUP_LIMITS.textBeforeCursorLength,
+          })}
           title={t("context.textBeforeCursor.title")}
         />
       )}
     </SettingsSection>
+  );
+};
+
+const CleanupModelSettings = ({
+  change,
+  discard,
+  snapshot,
+}: CleanupSettingsProps) => {
+  const placed = offersCleanupPlace(snapshot);
+  const models = useCleanupModels(snapshot.cleanup);
+  // A withdrawn or unreadable choice cannot explain the route to the speaker.
+  const modelExplainsRoute =
+    snapshot.cleanupPlace === "automatic" &&
+    snapshot.cleanupComputerMiss === null &&
+    models.status === "loaded" &&
+    models.models.some(({ value }) => value === snapshot.cleanupModel);
+  const setCleanupStyle = async (style: DesktopDictationCleanupStyle) => {
+    await change("dictation_set_cleanup_style", { style });
+  };
+
+  const setTranslateTo = async (
+    language: DesktopDictationTranslationLanguage | null,
+  ) => {
+    await change("dictation_set_translate_to", { language });
+  };
+
+  return (
+    <>
+      {placed && (
+        <DictationCleanupPlaceRow
+          disabled={!snapshot.cleanup}
+          onChange={(place) => {
+            void change("dictation_set_cleanup_place", { place });
+          }}
+          state={snapshot}
+          modelExplainsRoute={modelExplainsRoute}
+        />
+      )}
+      {/* How cleanup writes; offered only while it runs. */}
+      <DictationCleanupStyleRow
+        disabled={!snapshot.cleanup}
+        onChange={(style) => {
+          void setCleanupStyle(style);
+        }}
+        style={snapshot.cleanupStyle}
+      />
+      <DictationTranslateToRow
+        disabled={!snapshot.cleanup}
+        onChange={(language) => {
+          void setTranslateTo(language);
+        }}
+        translateTo={snapshot.translateTo}
+      />
+      {/* The speaker's own guidance and the model; offered only while
+          cleanup runs. */}
+      {snapshot.cleanup && (
+        <>
+          <DictationCleanupModelRow
+            cleanupModel={snapshot.cleanupModel}
+            modelExplainsRoute={modelExplainsRoute}
+            state={models}
+            onChange={async (model) =>
+              await change("dictation_set_cleanup_model", { model })
+            }
+            placed={placed}
+          />
+          <DictationCleanupInstructionsRow
+            instructions={snapshot.cleanupInstructions}
+            onDiscard={() => discard("dictation_set_cleanup_instructions")}
+            onSave={async (instructions) =>
+              await change("dictation_set_cleanup_instructions", {
+                instructions,
+              })
+            }
+          />
+        </>
+      )}
+    </>
   );
 };
 
@@ -1359,10 +1412,15 @@ const DictationCleanupStyleRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={t(`${style}.description`)}
       disabled={disabled}
       id="dictation-cleanup-style"
-      title={t("title")}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={t(`${style}.description`)}
+          title={t("title")}
+        />
+      }
     >
       <Select
         disabled={disabled}
@@ -1412,10 +1470,15 @@ const DictationTranslateToRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={t("description")}
       disabled={disabled}
       id="dictation-translate-to"
-      title={t("title")}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={t("description")}
+          title={t("title")}
+        />
+      }
     >
       <Select
         disabled={disabled}
@@ -1485,6 +1548,7 @@ const DictationSwitchRow = ({
   disabled,
   id,
   onChange,
+  summary,
   title,
 }: {
   checked: boolean;
@@ -1492,19 +1556,26 @@ const DictationSwitchRow = ({
   disabled: boolean;
   id: string;
   onChange: (enabled: boolean) => void;
+  summary: string;
   title: string;
 }) => {
   const ids = settingsRowIds(id);
   return (
     <SettingsRow
       depth="nested"
-      description={description}
+      description={summary}
       disabled={disabled}
       id={id}
-      title={title}
+      title={
+        <DictationDetail
+          title={title}
+          detail={description}
+          descriptionId={`${id}-detail`}
+        />
+      }
     >
       <Switch
-        aria-describedby={ids.description}
+        aria-describedby={`${id}-detail`}
         aria-labelledby={ids.label}
         checked={checked}
         disabled={disabled}

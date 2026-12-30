@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faturas de adiantamento",
       "changed": "Os valores mudaram. Confira o relatório atualizado antes de baixar.",
+      "currentExcess": "Pagamentos em excesso atuais",
       "download": "Baixar ZIP",
       "fallback": "Se a data da prestação estiver ausente, será usada a data da fatura.",
       "large": "O relatório é muito grande. Exporte cada caso separadamente.",
@@ -145,19 +146,17 @@
     "failedToStopTimer": "Falha ao parar o cronômetro",
     "filterStatus": "Filtrar por status",
     "globalTimer": {
-      "confirm": "Confirmar tempo",
       "discard": "Descartar cronômetro",
       "discardConfirmAction": "Descartar cronômetro",
       "discardConfirmDescription": "Isso remove o cronômetro e o tempo registrado sem salvar um lançamento de tempo.",
       "discardConfirmTitle": "Descartar este cronômetro?",
-      "durationSummary": "Trabalhado {elapsed} · {billedMinutes} min faturados",
       "matterInaccessible": "Escolha um caso ao qual você tenha acesso.",
-      "narrativeRequired": "Adicione uma descrição antes de confirmar o tempo.",
+      "noDescription": "Sem descrição",
       "originalEntryChanged": "O lançamento de tempo vinculado a este cronômetro foi alterado. Revise esse lançamento e depois descarte o cronômetro.",
       "pause": "Pausar",
       "periodLocked": "Este mês está bloqueado. Peça a um administrador para desbloqueá-lo.",
       "resume": "Retomar",
-      "timerUnavailable": "Este cronômetro não está mais disponível. Atualize a lista.",
+      "timerUnavailable": "Este cronômetro não está mais disponível.",
       "title": "Cronômetros"
     },
     "hourlyRateMustBeNonNegative": "O valor por hora não pode ser negativo",
@@ -268,7 +267,8 @@
         "exceedsOriginalLastLine": "A última linha creditada pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
         "exceedsOriginalNothingLeft": "As notas de crédito já esgotam o valor da fatura original, portanto nada mais pode ser creditado.",
         "full": "Integralmente",
-        "none": "Não creditar"
+        "none": "Não creditar",
+        "unreservedNet": "Valor líquido restante nesta linha após as notas de crédito, incluindo rascunhos: {amount}"
       },
       "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",
@@ -404,6 +404,7 @@
         "replacementNext": "Emita agora a fatura corrigida",
         "replacementNumber": "Fatura corrigida {number}",
         "replacementReopened": "A fatura corrigida já tinha sido emitida e voltou a ser rascunho. Emita-a novamente e depois anule-a.",
+        "replacementVatFinal": "Há notas de crédito que não podem mais ser anuladas e cujo IVA é diferente do da fatura original. Exclua a fatura corrigida e fature o trabalho em uma nova.",
         "replacementVoided": "A fatura corrigida foi anulada. Para faturar o trabalho novamente, emita uma nota de crédito para linhas inteiras e depois uma nova fatura.",
         "replacementVoidedCreditNote": "A fatura corrigida foi anulada, mas o trabalho continua faturado aqui. Para faturá-lo novamente, anule a nota de crédito e emita uma nova para linhas inteiras. Se o cliente tiver a nota de crédito anulada, informe que a nova a substitui.",
         "replacementVoidedCreditNoteNumber": "A fatura corrigida foi anulada, mas o trabalho continua faturado aqui. Para faturá-lo novamente, anule a nota de crédito {number} e emita uma nova para linhas inteiras. Se o cliente tiver a nota de crédito anulada, informe que a nova a substitui.",
@@ -559,6 +560,9 @@
     "rates": {
       "addRate": "Adicionar taxa",
       "askForRate": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma ou registre o tempo como não faturável.",
+      "clearBillableOrAdd": "Não há uma taxa vigente para este caso, esta pessoa e esta data. Adicione uma taxa ou desmarque “{billable}”.",
+      "clearBillableOrAsk": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma ou desmarque “{billable}”.",
+      "competingRate": "A tarifa por hora foi definida como {current}. Seu tempo será registrado com essa tarifa, não com a de {entered}.",
       "createRateCard": "Criar tarifário",
       "createRateTable": "Criar tabela de taxas",
       "defaultRate": "Taxa padrão",
@@ -580,7 +584,9 @@
       "firstCardIsDefault": "O primeiro tarifário é o padrão.",
       "firstTableIsDefault": "A primeira tabela de taxas do caso é a padrão.",
       "hourlyRate": "Valor por hora",
-      "logNonBillable": "Registrar como não faturável",
+      "inThisMatter": "neste caso",
+      "inlineFrom": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from}.",
+      "inlineUntil": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from} até {to}.",
       "noRateCards": "Ainda não há tarifários",
       "noRateEntries": "Ainda não há entradas de taxas",
       "noRateFound": "Nenhuma taxa configurada",
@@ -595,15 +601,20 @@
       "rateCards": "Tarifários",
       "rateCount": "{count, plural, one {# taxa} many {# taxas} other {# taxas}}",
       "rateResolved": "Taxa resolvida",
+      "rateSavedCheckEntry": "Taxa salva. Confira o registro de tempo antes de salvá-lo.",
       "rateTables": "Tabelas de taxas",
+      "rateUnavailable": "Não foi possível salvar a tarifa agora. O tempo não foi registrado.",
       "rates": "Valores",
+      "saveRateAndLogTime": "Salvar taxa e registrar tempo",
+      "saveRateAndUpdateTime": "Salvar taxa e atualizar tempo",
       "setAsDefault": "Definir como padrão",
       "source": {
         "client": "Do tarifário do cliente",
         "matter": "Da tabela de taxas do caso",
         "organization": "Do tarifário da equipe"
       },
-      "tableNamePlaceholder": "por exemplo Padrão 2025"
+      "tableNamePlaceholder": "por exemplo Padrão 2025",
+      "usualRate": "valor habitual"
     },
     "refunds": {
       "confirmVoid": "O reembolso continuará registrado como cancelado. Nenhum valor será transferido.",

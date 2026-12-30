@@ -318,6 +318,7 @@
       "PreviewCardTrigger",
       "PreviewPane",
       "Prose",
+      "Quote",
       "ResizeSeparator",
       "ResourceCalendar",
       "ReviewAuthorAvatar",
@@ -1165,7 +1166,7 @@
     ],
     "./date-picker-popover": ["DatePickerPopover"],
     "./date-range-filter": ["DateRangeFilter"],
-    "./day-calendar": ["DayCalendar"],
+    "./day-calendar": ["DayCalendar", "DayCalendarTimeline"],
     "./day-calendar.logic": [
       "DAY_CALENDAR_GRANULARITIES",
       "DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX",
@@ -1186,6 +1187,7 @@
       "snapToGrid",
       "timeToOffset"
     ],
+    "./decision-bar": ["DecisionBar"],
     "./destructive-action-confirmation": [
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
@@ -1218,7 +1220,11 @@
       "DialogTrigger",
       "DialogViewport"
     ],
-    "./dialog-context": ["DialogProvider", "useDialogLabels"],
+    "./dialog-context": [
+      "DialogProvider",
+      "useDialogLabels",
+      "useDialogNoticeTarget"
+    ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
     "./document-identity-badge": [
@@ -1325,7 +1331,6 @@
       "ActivityIcon",
       "AddCommentIcon",
       "AiActionIcon",
-      "AlarmClockIcon",
       "AlertCircleIcon",
       "AlertTriangleIcon",
       "AlignJustifyIcon",
@@ -1999,7 +2004,7 @@
       "PreviewCardTrigger"
     ],
     "./preview-pane": ["MenuPreviewLayout", "PreviewPane"],
-    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose"],
+    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose", "Quote"],
     "./reorder-handle": ["ReorderHandle", "ReorderList"],
     "./resource-calendar": ["ResourceCalendar"],
     "./resource-calendar.logic": [
@@ -2357,6 +2362,7 @@
     "AnimatedPreview.pace": ["beat", "glance", "read"],
     "AnimatedPreview.playback": ["loop", "once"],
     "AnimatedPreviewMotion.pace": ["beat", "glance", "read"],
+    "Avatar.size": ["default", "prose"],
     "Badge.size": ["sm", "xs"],
     "Badge.tone": [
       "destructive",
@@ -2631,7 +2637,7 @@
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],
     "ListItemStatus.tone": ["destructive", "neutral", "success", "warning"],
-    "ListItemTitle.variant": ["name", "statement"],
+    "ListItemTitle.variant": ["control", "name", "statement"],
     "Loader.animation": ["none", "spin"],
     "Loader.size": ["lg", "md", "sm"],
     "Loader.variant": ["decorative", "status"],
@@ -2674,6 +2680,18 @@
     "PreviewPane.size": ["default", "thumbnail"],
     "Prose.size": ["default", "lede", "sm"],
     "Prose.tone": ["default", "muted"],
+    "Quote.variant": [
+      "annotation",
+      "answer",
+      "citation",
+      "confirmation",
+      "evidence",
+      "excerpt",
+      "finding",
+      "history",
+      "passage",
+      "review"
+    ],
     "ReviewCommentNote.presence": ["dimmed", "highlighted", "normal"],
     "ReviewDecisionActions.emphasis": ["primary", "quiet"],
     "ReviewDecisionActions.size": ["sm", "xs"],

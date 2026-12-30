@@ -107,9 +107,10 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
+      "draftKept": "<bdi>{actorName}</bdi>: usunięcie edytowanego przez Ciebie dokumentu lub wersji. Twoja zapisana wersja robocza będzie dostępna do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
-      "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
+      "localRunLimitReset": "AI na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
       "reportExportFailed": "Eksport raportu nie powiódł się",
       "reportExportSucceeded": "Twój raport jest gotowy",
@@ -148,6 +149,10 @@
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
         },
+        "draftKept": {
+          "description": "Gdy ktoś usunie edytowany przez Ciebie dokument lub wersję, a Twoja zapisana wersja robocza zostanie zachowana.",
+          "title": "Zapisane wersje robocze"
+        },
         "inboundEmailRefused": {
           "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
           "title": "Niezapisane e-maile"
@@ -157,8 +162,8 @@
           "title": "Elementy przekazane Tobie"
         },
         "localRunLimitReset": {
-          "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
-          "title": "Agent może kontynuować"
+          "description": "Gdy AI na Twoim komputerze może kontynuować czat, o który pytałeś.",
+          "title": "AI może kontynuować"
         },
         "mention": {
           "description": "Gdy ktoś wspomni o Tobie w komentarzu.",
@@ -275,6 +280,7 @@
         "keyRequired": "Do działania AI potrzebny jest klucz dostawcy.",
         "ownKeys": "AI w tej organizacji działa na kluczach poniżej."
       },
+      "keyNotChecked": "Nie udało się sprawdzić klucza. Spróbuj ponownie.",
       "modelForRole": "Model dla roli {role}",
       "modelIdPlaceholder": "Szukaj modeli",
       "modelsByTask": "Modele według zadania",
@@ -486,7 +492,7 @@
       "betaAvtDescription": "Sprawdzaj dokumenty sprawy twierdzenie po twierdzeniu z faktami z listy",
       "betaInbox": "Skrzynka i powiadomienia",
       "betaInboxDescription": "Pokaż skrzynkę i dzwonek powiadomień",
-      "betaLocalAgents": "Agenci na Twoim komputerze",
+      "betaLocalAgents": "AI na Twoim komputerze",
       "betaLocalAgentsDescription": "Uruchamiaj czaty z Codexem lub Claude Code na swoim komputerze przez stella desktop",
       "betaRequiresFeatures": "Najpierw włącz {features}",
       "betaTimeBillingDescription": "Pokaż śledzenie czasu, faktury i wydatki",
@@ -719,7 +725,7 @@
       "mcpFullNote": "Pełny dostęp do Twoich spraw i dokumentów.",
       "mcpLawLabel": "Punkt końcowy korpusu prawnego",
       "mcpLawShortNote": "Tylko publiczne orzecznictwo i przepisy, bez danych spraw.",
-      "mcpSetupHint": "Dodaj adres jako własny konektor w Claude, Cursorze lub innym kliencie MCP, a następnie zaloguj się i zatwierdź dostęp.",
+      "mcpSetupHint": "Dodaj adres URL jako niestandardowy łącznik w Claude lub innej aplikacji AI, a następnie zaloguj się i zezwól na dostęp.",
       "mcpTitle": "Serwer MCP",
       "mcpUrlLabel": "Adres URL serwera",
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
@@ -893,7 +899,7 @@
       "auditLogsSentenceIssued": "Wydano: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nałożono obowiązek zachowania danych",
       "auditLogsSentenceLegalHoldReleased": "Zwolniono z obowiązku zachowania danych",
-      "auditLogsSentenceNetworkPolicyRefused": "Odrzucono uruchomienie agenta programistycznego z powodu ograniczenia sieci",
+      "auditLogsSentenceNetworkPolicyRefused": "Ograniczenie sieci uniemożliwiło uruchomienie AI na komputerze członka",
       "auditLogsSentenceRedeemed": "Zrealizowano: {resource}",
       "auditLogsSentenceRefused": "Odrzucono: {resource}",
       "auditLogsSentenceReview": "Sprawdzono: {resource}",
@@ -916,6 +922,7 @@
         "case_law_matter_link": "powiązanie orzeczenia ze sprawą",
         "case_law_reader_answer": "odpowiedź czytnika orzecznictwa",
         "case_law_research_column": "kolumna analizy orzecznictwa",
+        "chat_agent_permission": "uprawnienie AI",
         "chat_browser_site_grant": "zgoda czatu na witrynę",
         "chat_browser_site_note": "notatka badawcza czatu o witrynie",
         "chat_file": "plik na czacie",
@@ -1100,7 +1107,10 @@
         "toggle": "Twórz projekty z pomocą AI"
       },
       "citationStyle": {
+        "detail": "Każdy może wybrać własny styl kopiowania cytatów z czatu, przepisów i biblioteki. Zapisane dane się nie zmienią.",
         "example": "Przykład:",
+        "hint": "Tak wygląda cytat po skopiowaniu.",
+        "shortCzech": "Styl czeski",
         "styles": {
           "cz": "Styl czeski (ISO 690)",
           "eu": "Styl instytucji UE",
@@ -1112,7 +1122,6 @@
       "connections": {
         "noneOffered": "SharePoint i OneDrive nie są skonfigurowane w tej instalacji. Poproś osobę, która nią zarządza, o ich skonfigurowanie."
       },
-      "copyHandle": "Kopiuj krótką nazwę",
       "copyOrganizationId": "Kopiuj ID",
       "dataBoxes": {
         "description": "Wiadomości wysłane z tych skrzynek są zapisywane jako wychodzące, a wysłane do nich jako przychodzące. Zmiany dotyczą też wiadomości już zapisanych.",
@@ -1199,28 +1208,33 @@
       "leaveSummary": "Utracisz dostęp do danych kancelarii, a Twoje otwarte zadania pozostaną bez przypisanej osoby.",
       "legalPractice": "Praktyka prawna",
       "localRuns": {
-        "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
+        "description": "Najwięcej, ile czat może zrobić bez pytania: AI prowadząca czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Co czat może zrobić bez pytania",
         "updated": "Uprawnienia czatu zostały zaktualizowane"
       },
       "logo": "Logo",
       "logoInvalid": "Wybierz obraz PNG, JPEG lub WebP o rozmiarze do 5 MB.",
+      "mainCountry": "Domyślny",
+      "makeMain": "Ustaw jako domyślny",
       "matterNumbering": "Numeracja spraw",
       "memoryExtraction": {
         "description": "Gdy włączone, stella w tle analizuje podsumowania czatów i proponuje wpisy do pamięci, które musi zatwierdzić człowiek, zanim wpłyną na asystenta. Działa to na własnym kluczu dostawcy AI Twojego zespołu, więc pozostaw wyłączone, chyba że chcesz, aby to działające w tle użycie AI było rozliczane na Twój klucz.",
         "summary": "Proponuje wpisy do pamięci na podstawie wcześniejszych czatów, a zatwierdza je człowiek. Rozliczane na Twój własny klucz dostawcy.",
         "title": "Wyodrębnianie pamięci"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-maile z powiadomieniami i powiadomienia push mówią tylko, co się stało, a nie, jakiego zadania, sprawy lub osoby to dotyczy.",
         "title": "Ukryj szczegóły w powiadomieniach"
       },
       "organizationData": "Dane kancelarii",
-      "organizationIdHint": "Nigdy się nie zmienia. Potrzebny do pomocy technicznej i integracji.",
+      "organizationIdHint": "Tylko na prośbę pomocy technicznej lub działu IT.",
       "pastInvitations": "Poprzednie zaproszenia",
       "pendingInvitations": "Oczekujące zaproszenia",
+      "practiceCountries": "Kraje, w których działasz",
+      "practiceCountriesDetail": "Prawo domyślnego kraju pojawia się na początku wyników wyszukiwania. Od tego kraju zależą strefa czasowa i styl cytowania, chyba że wybierzesz inne. Podpowiemy Ci też rejestr przedsiębiorców. Czat zna wybrane kraje. Zapisane dane się nie zmienią.",
       "practiceJurisdictions": "Jurysdykcje",
-      "practiceJurisdictionsDescription": "Główny jest podany jako pierwszy.",
+      "practiceJurisdictionsDescription": "Najpierw widać ich prawo. Proponujemy ich rejestry.",
       "privacyAndDetails": "Prywatność i szczegóły",
       "promptCaching": {
         "description": "Techniczna nazwa to cache'owanie promptów. Po włączeniu stella dodaje znaczniki cache, dzięki czemu powtarzające się zapytania AI dotyczące tego samego dokumentu lub czatu kosztują ~10× mniej i kończą się szybciej. Cache'owane prompty pozostają u dostawcy AI do 5 minut i są ograniczone do Twojej organizacji. Po wyłączeniu stella przestaje wysyłać znaczniki cache, ale dostawcy mogą nadal cache'ować oportunistycznie; tylko umowa Zero Data Retention z dostawcą całkowicie wyłącza cache'owanie po stronie serwera.",
@@ -1255,6 +1269,8 @@
           "providerDeleted": "Usunięto dostawcę tożsamości",
           "providerDomains": "Domeny",
           "providerRemoval": "Członkowie nie będą już mogli logować się przez {provider}.",
+          "providerRemovalAccess": "Osoby zalogowane przez {provider} natychmiast stracą dostęp do tej organizacji. Dotyczy to również Ciebie, jeśli bieżące logowanie odbyło się w ten sposób.",
+          "providerRemovalCode": "Można zalogować się ponownie za pomocą kodu wysłanego e-mailem.",
           "provisioningDescription": "Co się dzieje, gdy osoba, która nie jest jeszcze członkiem, po raz pierwszy loguje się przez SSO.",
           "provisioningTitle": "Nowe osoby z domeny organizacji",
           "provisioningUpdated": "Zaktualizowano ustawienia dla nowych osób",
@@ -1511,6 +1527,7 @@
           "testTitle": "Przetestuj logowanie"
         }
       },
+      "supportId": "ID dla pomocy technicznej",
       "timePolicy": {
         "editWindow": "Przez ile dni można jeszcze zmienić wpis",
         "editWindowHelp": "Liczone od dnia wykonania pracy. Przy wartości 0 tylko tego samego dnia.",
@@ -1526,10 +1543,14 @@
         "title": "Ewidencja czasu"
       },
       "timeZone": {
-        "description": "Dzień kalendarzowy dla zablokowanych miesięcy, dat faktur i zadań z terminem.",
-        "followJurisdiction": "Zgodnie z główną jurysdykcją",
-        "followingJurisdiction": "Zgodnie z główną jurysdykcją ({timeZone})",
+        "choose": "Wybierz strefę",
+        "description": "Wyznacza dzień dla faktur, terminów i zamknięcia miesiąca.",
+        "detail": "Wybierz miasto, jeśli dzień zaczyna się u Ciebie o innej porze niż w domyślnym kraju. Zapisane dane się nie zmienią.",
+        "followJurisdiction": "Według domyślnego kraju",
+        "followingJurisdiction": "{timeZone} · według domyślnego kraju",
+        "prague": "Praga",
         "title": "Strefa czasowa",
+        "untilChosen": "Do tego czasu obowiązuje UTC.",
         "updated": "Strefa czasowa została zaktualizowana"
       },
       "twoFactor": {

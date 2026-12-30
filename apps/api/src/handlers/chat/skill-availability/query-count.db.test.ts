@@ -38,6 +38,9 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
  * skills and the org-scoped tool inputs (combined org settings row for tool
  * overrides and web-search keys, plus registry credentials) inside one scoped
  * transaction (1 + 3), and reads accessible matters in parallel (1 + 1).
+ * Neither the widest request nor a global composer reads a binding scope.
+ * A matter composer additionally reads its thread scope and the matter clients
+ * in that same transaction, once each regardless of how many skills are bound.
  */
 const WITH_SESSION_SNAPSHOT = 7;
 /**
@@ -84,12 +87,12 @@ afterAll(async () => {
   await releaseAgentAuthTestDb();
 });
 
-const countQueries = async (headers: Record<string, string>) => {
+const countQueries = async (headers: Record<string, string>, body = {}) => {
   const response = await server.fetch(
     new Request("http://localhost/chat/skill-availability", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: "{}",
+      body: JSON.stringify(body),
     }),
   );
   expect(response.status).toBe(200);
@@ -121,6 +124,13 @@ describe("skill availability runs a fixed query plan", () => {
       WITH_SESSION_SNAPSHOT,
       WITH_SESSION_SNAPSHOT,
     ]);
+
+    expect(
+      await countQueries(
+        { cookie: cookieHeader },
+        { anonymized: false, browserExtension: false, webSearch: false },
+      ),
+    ).toBe(WITH_SESSION_SNAPSHOT);
 
     const concurrent = await Promise.all(
       Array.from(

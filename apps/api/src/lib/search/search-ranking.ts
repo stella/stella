@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 
 import type { SearchRankingTier } from "./pagination";
 import { buildPlainSearchTsQuery } from "./query";
+import { oncePerStatement } from "./sql";
 
 // File extensions a query typed as a filename may end with; matched against
 // the lower-cased, unaccented query.
@@ -21,18 +22,22 @@ export const searchTitleTierSql = (title: SQL, query: string): SQL => {
   if (query.trim() === "") {
     return sql`${SEARCH_TIER.FILTER_ONLY}::int`;
   }
-  const titleTsQuery = buildPlainSearchTsQuery(query);
-  const foldedTitle = sql`lower(unaccent(arabic_normalize(${title})))`;
+  const titleTsQuery = oncePerStatement(buildPlainSearchTsQuery(query));
   const foldedQuery = sql`lower(unaccent(arabic_normalize(${query.trim()})))`;
   // Only a recognised file extension is dropped, so a query typed as a
   // filename still prefixes its title while dotted legal references such as
   // "Article 1.2" stay whole.
   const foldedQueryStem = sql`regexp_replace(${foldedQuery}, ${FILENAME_EXTENSION_PATTERN}, '')`;
-  return sql`CASE
-      WHEN ${foldedTitle} = ${foldedQuery} THEN ${SEARCH_TIER.EXACT_TITLE}::int
-      WHEN starts_with(${foldedTitle}, ${foldedQueryStem}) THEN ${SEARCH_TIER.TITLE_PREFIX}::int
-      WHEN to_tsvector('simple', unaccent(arabic_normalize(${title}))) @@ ${titleTsQuery}
+  // `OFFSET 0` keeps the planner from copying the title's folding back into
+  // each of the three comparisons.
+  return sql`(
+    SELECT CASE
+      WHEN lower(title_text.folded) = ${oncePerStatement(foldedQuery)} THEN ${SEARCH_TIER.EXACT_TITLE}::int
+      WHEN starts_with(lower(title_text.folded), ${oncePerStatement(foldedQueryStem)}) THEN ${SEARCH_TIER.TITLE_PREFIX}::int
+      WHEN to_tsvector('simple', title_text.folded) @@ ${titleTsQuery}
         THEN ${SEARCH_TIER.ALL_TITLE_TOKENS}::int
       ELSE ${SEARCH_TIER.LOOSE}::int
-    END`;
+    END
+    FROM (SELECT unaccent(arabic_normalize(${title})) AS folded OFFSET 0) title_text
+  )`;
 };

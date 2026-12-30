@@ -114,7 +114,7 @@ type CreateTemplateToolsArgs = {
   /** The turn's admission; the nested AI-field steps are steps of the turn. */
   modelAdmission: ModelDispatchAdmission | undefined;
   scopedDb: ScopedDb;
-  /** Org-scoped DB used to meter the nested AI-field generation steps. */
+  /** Org-scoped DB for nested model usage and the caller's skill catalog. */
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   /** Acting user for the consumption ledger row. */
@@ -261,6 +261,12 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
       orgAIConfig: orgAIConfig ?? null,
       managedAIResidency,
       organizationId,
+      // The boundary prepares field inputs before generation. Later skill
+      // reads would send their bodies and resources outside that preparation.
+      skillContext:
+        thirdPartyBoundary.type === "raw"
+          ? { type: "member" as const, organizationId, safeDb, userId }
+          : { type: "plain-text" as const },
       aiAnalytics: buildTemplateAiAnalytics({
         modelTier: admission.modelTier,
         safeDb,

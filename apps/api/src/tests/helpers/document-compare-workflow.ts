@@ -32,6 +32,8 @@ type SeedComparedDocumentOptions = {
   store: Pick<ReturnType<typeof startFakeS3>, "put">;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
+  /** The .docx for one version's term; a one-paragraph agreement by default. */
+  fileFor?: (term: string) => Promise<Uint8Array>;
 };
 
 /** An original, a saved comparison after it, and a revision after both. */
@@ -40,6 +42,7 @@ export const seedComparedDocument = async ({
   store,
   organizationId,
   workspaceId,
+  fileFor = agreement,
 }: SeedComparedDocumentOptions) => {
   const documentId = createSafeId<"entity">();
   const propertyId = createSafeId<"property">();
@@ -67,7 +70,7 @@ export const seedComparedDocument = async ({
     versions.map(async (version) => ({
       ...version,
       fileId: createSafeId<"userFile">(),
-      bytes: await agreement(version.term),
+      bytes: await fileFor(version.term),
     })),
   );
   for (const { bytes, fileId } of files) {

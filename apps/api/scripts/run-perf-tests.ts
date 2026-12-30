@@ -9,9 +9,9 @@ import { runGatedTests, runTestBatches } from "./run-gated-tests";
  * process of its own with the preload that switches it back on.
  */
 const REQUEST_WORK_FILE = "src/tests/query-perf/request-work.test.ts";
-/** The search scorecard measures the same search path, in shard 2. */
+/** The search scorecard measures the same search path. */
 const SEARCH_SCORE_FILE = "src/tests/query-perf/search-score.test.ts";
-/** Engine requests per first page by caller, on the same path, in shard 2. */
+/** Engine requests per first page by caller, on the same path. */
 const SEARCH_SCORE_CALLERS_FILE =
   "src/tests/query-perf/search-score-callers.test.ts";
 /** Search call timing (`SEARCH_TIMING=true`) times the same search path. */
@@ -26,9 +26,10 @@ const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
 const SHARD_1_ONLY_FILES = new Set([
   "src/tests/query-perf/redaction-tombstones.test.ts",
   REQUEST_WORK_FILE,
-  // Shard 2 is the longer one, so the matter search scorecard runs here.
+  SEARCH_SCORE_CALLERS_FILE,
   "src/tests/query-perf/global-search-score.test.ts",
 ]);
+// This file partitions its cases internally and runs on both shards.
 const SHARED_SHARDED_FILE = "src/tests/query-perf/query-perf.test.ts";
 
 const rawShard = process.env["QUERY_PERF_SHARD"]?.trim();

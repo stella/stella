@@ -1343,7 +1343,7 @@ const LibraryBooksFilterBar = ({
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="w-fit max-w-56 min-w-0">
+        <div className="w-fit max-w-76 min-w-0">
           <Select
             onValueChange={(val) => {
               if (

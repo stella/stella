@@ -47,7 +47,7 @@ import {
 import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
-  presignDesktopEditDownloadFromFileId,
+  giveOutDraftLink,
   presignDesktopEditFileDownload,
   readCurrentDesktopEditTarget,
   readVersionDesktopEditTarget,
@@ -461,12 +461,10 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
     return {
       baseVersionNumber: versions.baseVersionNumber,
       newerVersionNumber: versions.newerVersionNumber,
-      downloadUrl: await presignDesktopEditDownloadFromFileId({
+      downloadUrl: await giveOutDraftLink(tx, {
         readSessionAuthority: ownerSyntheticSessionAuthorityReader,
         userId,
-        fileId: existingSession.checkpointFileId,
-        fileName: existingSession.fileName,
-        fileType: existingSession.fileType,
+        session: existingSession,
         organizationId,
         source,
         workspaceId,

@@ -20,6 +20,8 @@ import type {
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 
+export const WaitingForDocxDocument = createContext(false);
+
 export type NormalConnectionAction = "preserve" | "replace-with-receipt-only";
 
 export type RequestSecretDecision =
@@ -49,6 +51,8 @@ export type RequestSecretDecision =
  * the provider is a thin pass-through.
  */
 type ChatApprovalContextValue = {
+  /** These choices remain pending until the document being edited opens. */
+  waitsForDocument?: ((name: ApprovalToolName) => boolean) | undefined;
   activeOrganizationId: string;
   /** The surface's thread, whose composer keeps words typed into a card that
    *  closed unsent. */

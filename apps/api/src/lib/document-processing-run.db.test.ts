@@ -16,14 +16,14 @@ import {
   jest,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
-import { organization } from "@/api/db/auth-schema";
+import { organization, user } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
 import {
   bufferObjectCleanupIntents,
@@ -43,9 +43,16 @@ import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent } from "@/api/lib/content-encryption";
-import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
-import { assembleDocumentOcrResult } from "@/api/lib/document-processing-ocr-result";
+import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import {
+  DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_OCR_PROCESSOR_VERSION,
+} from "@/api/lib/document-processing-contract";
+import {
+  assembleDocumentOcrResult,
+  DocumentOcrError,
+  OCR_PAGE_SEPARATOR,
+} from "@/api/lib/document-processing-ocr-result";
 import {
   createDocumentProcessingReconciliationPhases,
   createRepairPassMemo,
@@ -56,8 +63,16 @@ import {
 } from "@/api/lib/document-processing-queue";
 import type { DocumentProcessingReconciliationDependencies } from "@/api/lib/document-processing-queue";
 import { DocumentProcessingRunSettledError } from "@/api/lib/document-processing-queue-attempt";
+import { persistManualOcrRun } from "@/api/lib/document-processing-request";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
+import { recognizePdfTextLocally } from "@/api/lib/ocr-local/recognize-local";
+import {
+  loadMissingTextPages,
+  loadUnreadPages,
+} from "@/api/lib/search/missing-text";
+import { persistNativeExtractionProjection } from "@/api/lib/search/process-extraction";
 import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
+import { unreadPagesMarkOf } from "@/api/lib/search/unread-pages";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
@@ -113,8 +128,9 @@ testState.beforeAll(async () => {
 beforeEach(async () => {
   store = startScopedOnlyS3();
   logs = installRecordingLogger();
-  // Nothing listens here: every queue hand-off fails at once.
-  testState.forConfig(envBase).setConfig("REDIS_URL", "redis://127.0.0.1:1");
+  // Without an address every queue hand-off fails at once; one where nothing
+  // listens is tried again until the hand-off's own time limit.
+  testState.forConfig(envBase).setConfig("REDIS_URL", undefined);
   await setOcrMode("searchable-text");
 });
 
@@ -135,7 +151,7 @@ const setOcrMode = async (documentProcessingMode: "off" | "searchable-text") =>
     .where(eq(organizationSettings.organizationId, organizationId));
 
 /** A scanned PDF in a matter of its own, and the queued run that reads it. */
-const seedScan = async (run: Partial<Run> = {}) => {
+const seedScan = async (run: Partial<Run> = {}, bytes?: Uint8Array) => {
   const workspaceId = createSafeId<"workspace">();
   const propertyId = createSafeId<"property">();
   const entityId = createSafeId<"entity">();
@@ -209,7 +225,7 @@ const seedScan = async (run: Partial<Run> = {}) => {
       fileId: content.id,
       mimeType: PDF_MIME_TYPE,
     }),
-    pdf.bytes(),
+    bytes ?? pdf.bytes(),
   );
   return {
     content,
@@ -380,7 +396,178 @@ const lockDocument = async ({ entityId }: Scan) =>
     .set({ readOnly: true })
     .where(eq(entities.id, entityId));
 
+/** The text native extraction stored for the file before the run. */
+const seedNativeText = async (scan: Scan, text: string) => {
+  const { ciphertext, iv } = await encryptContent(organizationId, text);
+  await testDb.insert(extractedContent).values({
+    charCount: text.length,
+    ciphertext,
+    entityId: scan.entityId,
+    iv,
+    organizationId,
+    sourceEntityVersionId: scan.entityVersionId,
+    sourceFieldId: scan.fieldId,
+    sourceFileId: scan.content.id,
+    sourceSha256Hex: scan.content.sha256Hex,
+    workspaceId: scan.workspaceId,
+  });
+};
+
+/** Native extraction reads the file once more and stores what it found. */
+const readNativeAgain = async (
+  scan: Scan,
+  text: string,
+  unreadPages: readonly number[] | null = null,
+) => {
+  const { ciphertext, iv } = await encryptContent(organizationId, text);
+  return await persistNativeExtractionProjection(
+    {
+      charCount: text.length,
+      ciphertext,
+      entityId: scan.entityId,
+      entityVersionId: scan.entityVersionId,
+      fieldId: scan.fieldId,
+      iv,
+      organizationId,
+      sourceFileId: scan.content.id,
+      sourceSha256Hex: scan.content.sha256Hex,
+      unreadPages,
+      workspaceId: scan.workspaceId,
+    },
+    database,
+  );
+};
+
 describe("a scan the worker reads", () => {
+  test("keeps the text recognition returns for a scanned file", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+  });
+
+  test("keeps the native text of a file that has one", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toMatchObject({
+      searchable: false,
+      searchablePdf: false,
+      text: "The text of the file.",
+    });
+  });
+
+  test("an empty native text read again leaves the recognized text", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "");
+    await deliver(scan);
+
+    expect(await readNativeAgain(scan, "")).toBe("preserved");
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+
+    // A text of its own is the better one.
+    expect(await readNativeAgain(scan, "The text of the file.")).toBe(
+      "persisted",
+    );
+    expect(await readable(scan)).toMatchObject({
+      text: "The text of the file.",
+    });
+  });
+
+  test.each([{ id: Bun.randomUUIDv7() }, { sha256Hex: "b".repeat(64) }])(
+    "an empty native text of another file replaces the recognized text",
+    async (change) => {
+      const scan = await seedScan();
+      await deliver(scan);
+      await replaceFile(scan, change);
+
+      const next = { ...scan, content: { ...scan.content, ...change } };
+      expect(await readNativeAgain(next, "")).toBe("persisted");
+      expect(await readable(scan)).toMatchObject({ text: "" });
+    },
+  );
+
+  test("an empty native text replaces a recognized text whose field is gone", async () => {
+    const scan = await seedScan();
+    await deliver(scan);
+    await testDb
+      .update(extractedContent)
+      .set({ sourceFieldId: null })
+      .where(eq(extractedContent.entityId, scan.entityId));
+
+    expect(await readNativeAgain(scan, "")).toBe("persisted");
+    expect(await readable(scan)).toMatchObject({ text: "" });
+  });
+
+  test("a native run after the recognition changes nothing a member finds", async () => {
+    const scan = await seedScan();
+    await deliver(scan);
+    const nativeRunId = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      id: nativeRunId,
+      organizationId,
+      workspaceId: scan.workspaceId,
+      entityId: scan.entityId,
+      entityVersionId: scan.entityVersionId,
+      fieldId: scan.fieldId,
+      kind: "native-extraction",
+      processorVersion: DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+      requestSource: "repair",
+      sourceFileId: scan.content.id,
+      sourceSha256Hex: scan.content.sha256Hex,
+    });
+
+    await deliver({ ...scan, runId: nativeRunId });
+
+    expect(await storedRun({ runId: nativeRunId })).toMatchObject({
+      status: "succeeded",
+    });
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+    // The recognition is neither queued again nor joined by a second one.
+    const recognitions = await testDb
+      .select({
+        attemptCount: documentProcessingRuns.attemptCount,
+        id: documentProcessingRuns.id,
+        status: documentProcessingRuns.status,
+      })
+      .from(documentProcessingRuns)
+      .where(
+        and(
+          eq(documentProcessingRuns.entityId, scan.entityId),
+          eq(documentProcessingRuns.kind, "ocr"),
+        ),
+      );
+    expect(recognitions).toEqual([
+      { attemptCount: 1, id: scan.runId, status: "succeeded" },
+    ]);
+  });
+
+  test("a failed recognition leaves the native text", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    expect(
+      await rejectionOf(
+        deliver(scan, async () =>
+          Result.err(
+            new DocumentOcrError({
+              code: "request_failed",
+              message: "The recognizer is down",
+            }),
+          ),
+        ),
+      ),
+    ).toMatchObject({ message: "The recognizer is down" });
+
+    expect(await readable(scan)).toMatchObject({
+      text: "The text of the file.",
+    });
+  });
+
   test("becomes readable everywhere, once, however often it is delivered", async () => {
     const scan = await seedScan();
     const { reads, recognize } = recognizer();
@@ -438,6 +625,461 @@ describe("a scan the worker reads", () => {
       },
     });
     expect(dispatched).toContain(scan.runId);
+  });
+});
+
+/**
+ * A page of each kind: its own text, drawing without text, a ruled page and an
+ * empty one.
+ */
+const ownText = (pageNumber: number) => `Clause ${pageNumber} of the contract.`;
+const recognizedText = (pageNumber: number) => `Annex page ${pageNumber}`;
+
+const fileOf = (shape: string) => {
+  const pdf = new PdfFixture();
+  for (const [index, kind] of Array.from(shape).entries()) {
+    const page = pdf.addPage({ width: 600, height: 800 });
+    switch (kind) {
+      case "T":
+        page.drawText(ownText(index + 1), { x: 72, y: 700, size: 11 });
+        break;
+      case "S":
+        page.operators("0.3 g 60 60 480 680 re f");
+        break;
+      case "L":
+        page.operators("0 G 60 400 m 540 400 l S");
+        break;
+      case "B":
+        break;
+      default:
+        panic(`Unknown page kind ${kind}`);
+    }
+  }
+  return pdf.bytes();
+};
+
+const seedFile = async (shape: string) =>
+  await seedScan(
+    {
+      kind: "native-extraction",
+      processorVersion: DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+      requestSource: "upload",
+    },
+    fileOf(shape),
+  );
+
+const recognitionOf = async (scan: Scan): Promise<Scan | null> => {
+  const [run] = await testDb
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.entityId, scan.entityId),
+        eq(documentProcessingRuns.kind, "ocr"),
+      ),
+    );
+  return run ? { ...scan, runId: run.id } : null;
+};
+
+/** The real run; only the process that recognizes a page is replaced. */
+const pageRecognizer = (withoutResult: readonly number[] = []) => {
+  const asked: number[] = [];
+  const recognize: Recognize = async (input) =>
+    await recognizePdfTextLocally({
+      ...input,
+      resolveModelDir: () => "/tmp/ocr-models-test-env",
+      runWorker: async ({ args }) => {
+        const pageNumbers = (args ?? []).slice(1).map(Number);
+        asked.push(...pageNumbers);
+        return Result.ok(
+          JSON.stringify({
+            pages: pageNumbers.map((pageNumber) => ({
+              pageNumber,
+              width: 600,
+              height: 800,
+              lines: withoutResult.includes(pageNumber)
+                ? []
+                : [
+                    {
+                      box: [60, 60, 540, 90],
+                      confidence: 0.9,
+                      text: recognizedText(pageNumber),
+                    },
+                  ],
+            })),
+          }),
+        );
+      },
+    });
+  return { asked, recognize };
+};
+
+const storedText = async ({ entityId }: Scan) => {
+  const [row] = await testDb
+    .select()
+    .from(extractedContent)
+    .where(eq(extractedContent.entityId, entityId));
+  if (!row) {
+    return panic("The file has no stored text");
+  }
+  return {
+    row,
+    text: await decryptContent(organizationId, row.ciphertext, row.iv),
+    unreadPages: unreadPagesMarkOf(row)?.pages ?? null,
+  };
+};
+
+const expectedText = (shape: string, isRecognized: boolean) => {
+  const pages = Array.from(shape, (kind, index) => {
+    if (kind === "T") {
+      return ownText(index + 1);
+    }
+    return isRecognized && kind !== "B" ? recognizedText(index + 1) : "";
+  });
+  return pages.every((text) => text === "")
+    ? ""
+    : pages.join(OCR_PAGE_SEPARATOR);
+};
+
+const unreadOf = (shape: string) =>
+  Array.from(shape).flatMap((kind, index) =>
+    kind === "S" || kind === "L" ? [index + 1] : [],
+  );
+
+describe("a file whose pages differ", () => {
+  test.each([
+    "TST",
+    "TLT",
+    "TBT",
+    "B",
+    "S",
+    "BBB",
+    `TS${"T".repeat(18)}`,
+    `${"T".repeat(9)}S`,
+    "BST",
+  ])("%s: only the pages without a text are recognized", async (shape) => {
+    const unread = unreadOf(shape);
+    const scan = await seedFile(shape);
+    const { asked, recognize } = pageRecognizer();
+
+    await deliver(scan);
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText(shape, false),
+      unreadPages: unread,
+    });
+
+    const recognition = await recognitionOf(scan);
+    expect(recognition !== null).toBe(unread.length > 0);
+    if (recognition === null) {
+      return;
+    }
+    // Its hand-off failed with the queue: the run waits to be handed over.
+    expect(await storedRun(recognition)).toMatchObject({
+      attemptCount: 0,
+      status: "queued",
+    });
+    expect(
+      await rejectionOf(
+        deliver(recognition, async () =>
+          Result.err(
+            new DocumentOcrError({
+              code: "request_failed",
+              message: "The recognizer is down",
+            }),
+          ),
+        ),
+      ),
+    ).toMatchObject({ message: "The recognizer is down" });
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText(shape, false),
+      unreadPages: unread,
+    });
+
+    await testDb
+      .update(documentProcessingRuns)
+      .set({ nextAttemptAt: null, status: "queued" })
+      .where(eq(documentProcessingRuns.id, recognition.runId));
+    await deliver(recognition, recognize);
+    expect(asked).toEqual(unread);
+    const whole = { text: expectedText(shape, true), unreadPages: [] };
+    expect(await storedText(scan)).toMatchObject(whole);
+
+    // The same reader finds the same: the whole text stays.
+    expect(
+      await readNativeAgain(scan, expectedText(shape, false), unread),
+    ).toBe("preserved");
+    expect(await storedText(scan)).toMatchObject(whole);
+  });
+
+  test("a file read with recognition off keeps its mark and asks for nothing", async () => {
+    await setOcrMode("off");
+    const scan = await seedFile("TST");
+
+    await deliver(scan);
+
+    expect(await recognitionOf(scan)).toBeNull();
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText("TST", false),
+      unreadPages: [2],
+    });
+  });
+
+  test("a recognition of the file before leaves the text of the new one", async () => {
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const recognition =
+      (await recognitionOf(scan)) ?? panic("Recognition was not requested");
+    const change = { id: Bun.randomUUIDv7(), sha256Hex: "b".repeat(64) };
+    await replaceFile(scan, change);
+    const next = { ...scan, content: { ...scan.content, ...change } };
+    await readNativeAgain(next, "The new file.", [3]);
+
+    await deliver(recognition, pageRecognizer().recognize);
+
+    expect(await storedText(scan)).toMatchObject({
+      text: "The new file.",
+      unreadPages: [3],
+    });
+  });
+
+  test("a search hit names the unread pages of the current version only", async () => {
+    await setOcrMode("off");
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const unread = async () =>
+      (
+        await loadUnreadPages(testDb, {
+          entityIds: [scan.entityId],
+          organizationId,
+          workspaceIds: [scan.workspaceId],
+        })
+      ).get(scan.entityId);
+    expect(await unread()).toEqual([2]);
+
+    await withdrawVersion(scan);
+    expect(await unread()).toBeUndefined();
+
+    // Neither names a version: that says nothing about the text either.
+    await testDb
+      .update(entities)
+      .set({ currentVersionId: null })
+      .where(eq(entities.id, scan.entityId));
+    await testDb
+      .update(extractedContent)
+      .set({ sourceEntityVersionId: null })
+      .where(eq(extractedContent.entityId, scan.entityId));
+    expect(await unread()).toBeUndefined();
+  });
+
+  test("names the pages recognition found nothing on", async () => {
+    const scan = await seedFile("TSBS");
+    await deliver(scan);
+    const recognition =
+      (await recognitionOf(scan)) ?? panic("Recognition was not requested");
+    await deliver(recognition, pageRecognizer([4]).recognize);
+
+    const { row } = await storedText(scan);
+    expect(
+      await loadMissingTextPages({
+        entityVersionId: scan.entityVersionId,
+        extracted: row,
+        tx: testDb,
+        workspaceId: scan.workspaceId,
+      }),
+    ).toEqual({ unread: [], withoutResult: [4] });
+  });
+
+  test("a newer reader replaces the recognized pages, an older one does not", async () => {
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const recognition =
+      (await recognitionOf(scan)) ?? panic("Recognition was not requested");
+    await deliver(recognition, pageRecognizer().recognize);
+    const setReaderVersion = async (unreadPagesReaderVersion: number) =>
+      await testDb
+        .update(extractedContent)
+        .set({ unreadPagesReaderVersion })
+        .where(eq(extractedContent.entityId, scan.entityId));
+
+    await setReaderVersion(DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION + 1);
+    expect(await readNativeAgain(scan, "Older reading.", [2])).toBe(
+      "preserved",
+    );
+    // Its unread pages are recognized once more: the run that read them is
+    // queued again.
+    await setReaderVersion(DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION - 1);
+    await testDb
+      .update(documentProcessingRuns)
+      .set({ status: "queued" })
+      .where(eq(documentProcessingRuns.id, scan.runId));
+    await deliver(scan);
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText("TST", false),
+      unreadPages: [2],
+    });
+    expect(await storedRun(recognition)).toMatchObject({ status: "queued" });
+    await deliver(recognition, pageRecognizer().recognize);
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText("TST", true),
+      unreadPages: [],
+    });
+  });
+
+  /** What the release before stored: recognized, and no word of its pages. */
+  const seedRecognizedWithoutMark = async () => {
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const recognition =
+      (await recognitionOf(scan)) ?? panic("Recognition was not requested");
+    await deliver(recognition, pageRecognizer().recognize);
+    await testDb
+      .update(extractedContent)
+      .set({
+        unreadPages: null,
+        unreadPagesExtractedAt: null,
+        unreadPagesReaderVersion: null,
+      })
+      .where(eq(extractedContent.entityId, scan.entityId));
+    return { recognition, scan };
+  };
+
+  test.each(["off", "failing"] as const)(
+    "a recognized text without a mark outlasts a reading that lacks pages, recognition %s",
+    async (recognitionState) => {
+      const { recognition, scan } = await seedRecognizedWithoutMark();
+      if (recognitionState === "off") {
+        await setOcrMode("off");
+      }
+      await testDb
+        .update(documentProcessingRuns)
+        .set({ status: "queued" })
+        .where(eq(documentProcessingRuns.id, scan.runId));
+      await deliver(scan);
+      if (recognitionState === "failing") {
+        await testDb
+          .update(documentProcessingRuns)
+          .set({ status: "queued" })
+          .where(eq(documentProcessingRuns.id, recognition.runId));
+        expect(
+          await rejectionOf(
+            deliver(recognition, async () =>
+              Result.err(
+                new DocumentOcrError({
+                  code: "request_failed",
+                  message: "The recognizer is down",
+                }),
+              ),
+            ),
+          ),
+        ).toMatchObject({ message: "The recognizer is down" });
+      }
+
+      expect(await storedText(scan)).toMatchObject({
+        row: { ocrRunId: recognition.runId },
+        text: expectedText("TST", true),
+        unreadPages: null,
+      });
+    },
+  );
+
+  test("a reading with every page replaces a recognized text without a mark", async () => {
+    const { scan } = await seedRecognizedWithoutMark();
+
+    expect(await readNativeAgain(scan, "Every page.", [])).toBe("persisted");
+    expect(await storedText(scan)).toMatchObject({
+      row: { ocrRunId: null },
+      text: "Every page.",
+      unreadPages: [],
+    });
+  });
+
+  test("a recognition closed without its pages starts again by hand, a finished one does not", async () => {
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const recognition =
+      (await recognitionOf(scan)) ?? panic("Recognition was not requested");
+    // A worker of the release before keeps the partial text and closes the run.
+    await testDb
+      .update(documentProcessingRuns)
+      .set({
+        attemptCount: 1,
+        claimedAt: null,
+        claimedBy: null,
+        errorAt: null,
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: new Date("2026-12-29T12:00:00Z"),
+        nextAttemptAt: null,
+        status: "succeeded",
+        updatedAt: new Date("2026-12-29T12:00:00Z"),
+      })
+      .where(eq(documentProcessingRuns.id, recognition.runId));
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText("TST", false),
+      unreadPages: [2],
+    });
+
+    const userId = mintAuthProviderId<"user">();
+    await testDb.insert(user).values({
+      id: userId,
+      name: "Member",
+      email: `${userId}@example.test`,
+    });
+    const startByHand = async () =>
+      await persistManualOcrRun({
+        db: database,
+        organizationId,
+        recordAuditEvent: async () => undefined,
+        source: {
+          entityId: scan.entityId,
+          entityVersionId: scan.entityVersionId,
+          fieldId: scan.fieldId,
+          sourceFileId: scan.content.id,
+          sourceSha256Hex: scan.content.sha256Hex,
+        },
+        userId,
+        workspaceId: scan.workspaceId,
+      });
+    expect(await startByHand()).toEqual({
+      id: recognition.runId,
+      status: "queued",
+    });
+    const { asked, recognize } = pageRecognizer();
+    await deliver(recognition, recognize);
+    expect(asked).toEqual([2]);
+    expect(await storedText(scan)).toMatchObject({
+      text: expectedText("TST", true),
+      unreadPages: [],
+    });
+    expect(await startByHand()).toMatchObject({ status: "succeeded" });
+  });
+
+  test("a mark does not outlive its text when a writer that knows none replaces it", async () => {
+    const scan = await seedFile("TST");
+    await deliver(scan);
+    const { ciphertext, iv } = await encryptContent(organizationId, "Whole.");
+    // The statement of the release before: it names no unread pages.
+    await testDb.execute(sql`
+      INSERT INTO extracted_content (
+        workspace_id, entity_id, organization_id, source_entity_version_id,
+        source_field_id, source_file_id, source_sha256_hex,
+        ciphertext, iv, char_count, language, extracted_at
+      ) VALUES (
+        ${scan.workspaceId}, ${scan.entityId}, ${organizationId},
+        ${scan.entityVersionId}, ${scan.fieldId}, ${scan.content.id},
+        ${scan.content.sha256Hex}, ${ciphertext}, ${iv}, 6, NULL, now()
+      )
+      ON CONFLICT (entity_id) DO UPDATE SET
+        ciphertext = EXCLUDED.ciphertext, iv = EXCLUDED.iv,
+        char_count = EXCLUDED.char_count, extracted_at = EXCLUDED.extracted_at
+    `);
+
+    const { row, text, unreadPages } = await storedText(scan);
+    expect(row.unreadPages).toEqual([2]);
+    expect({ text, unreadPages }).toEqual({
+      text: "Whole.",
+      unreadPages: null,
+    });
   });
 });
 

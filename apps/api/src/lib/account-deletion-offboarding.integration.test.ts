@@ -26,6 +26,7 @@ import { createTestState } from "@stll/test-state";
 import { member, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatLimitReminders,
   chatMessages,
@@ -1197,6 +1198,14 @@ describe("account deletion ends what member removal ends", () => {
           scope: "always",
           toolName: "create-task",
         });
+        await db.insert(chatAgentPermissions).values({
+          id: createSafeId<"chatAgentPermission">(),
+          organizationId,
+          userId,
+          harness: "antigravity",
+          subjectType: "web_search",
+          subjectKey: "",
+        });
         await db.insert(chatBrowserSiteGrants).values({
           id: createSafeId<"chatBrowserSiteGrant">(),
           organizationId,
@@ -1206,6 +1215,10 @@ describe("account deletion ends what member removal ends", () => {
       }
     }
     const rows = async (userId: SafeId<"user">) => ({
+      agentPermissions: await db.$count(
+        chatAgentPermissions,
+        eq(chatAgentPermissions.userId, userId),
+      ),
       browserSiteGrants: await db.$count(
         chatBrowserSiteGrants,
         eq(chatBrowserSiteGrants.userId, userId),
@@ -1224,6 +1237,7 @@ describe("account deletion ends what member removal ends", () => {
       ),
     });
     const owned = {
+      agentPermissions: 2,
       browserSiteGrants: 2,
       limitReminders: 1,
       presence: 2,
@@ -1234,6 +1248,7 @@ describe("account deletion ends what member removal ends", () => {
     expect(Result.isOk(await deleteAccount(person))).toBe(true);
 
     expect(await rows(person.userId)).toEqual({
+      agentPermissions: 0,
       browserSiteGrants: 0,
       limitReminders: 0,
       presence: 0,

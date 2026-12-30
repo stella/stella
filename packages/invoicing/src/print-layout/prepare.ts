@@ -171,7 +171,7 @@ export type InvoiceTemplateData = {
         amountDue: Field;
         dueDate: Field | null;
         accountNumber: Field | null;
-        /** Account, IBAN, BIC and symbol in the order the language reads them; empty ones left out. */
+        /** An explicit payment instruction or the usual localized seller payment details. */
         details: Field[];
         qr: PaymentQr | null;
       }

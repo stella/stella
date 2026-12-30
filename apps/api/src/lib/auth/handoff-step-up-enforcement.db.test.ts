@@ -107,6 +107,21 @@ describe("handoff sessions enforce recent authentication at real entry points", 
       query: { disableCookieCache: true },
     });
     expect(stored?.session.originConsentId).toBe(consentId);
+    const accounts = await sendAuthRequest(
+      getAuth(),
+      new Request("http://localhost:3000/api/auth/list-accounts", { headers }),
+    );
+    expect(accounts.status, await accounts.clone().text()).toBe(200);
+    const choices = await sendAuthRequest(
+      getAuth(),
+      new Request("http://localhost:3000/api/auth/organization/list", {
+        headers,
+      }),
+    );
+    expect(choices.status, await choices.clone().text()).toBe(200);
+    expect(await choices.json()).toEqual([
+      expect.objectContaining({ id: human.organizationId }),
+    ]);
     // The routes as the API serves them: pipeline, access step, handler.
     await using api = serveRoutesForTest([
       ...meRoute,

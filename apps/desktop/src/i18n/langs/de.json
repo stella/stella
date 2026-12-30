@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Wenn der Browser nach der Anmeldung eine Fehlerseite anzeigt, kopieren Sie deren Adresse und fügen Sie sie hier ein.",
     "pasteSubmit": "Anmeldung abschließen",
-    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif, nicht zu Ihrem stella-Abo.",
+    "sectionDescription": "Verbinden Sie Ihre bestehenden Abos. Die Nutzung wird auf diese Abos angerechnet, nicht auf Ihr stella-Abo.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedIn": "Angemeldet",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Anderes Konto verwenden"
   },
   "agentsEnding": {
-    "ending": "Die Agenten auf diesem Computer werden beendet…",
+    "ending": "KI-Aufgaben auf diesem Computer werden beendet…",
     "notEndedBody": "stella konnte ihn nicht beenden und versucht es weiter. Um ihn sofort zu beenden, starten Sie den Computer neu.",
-    "severalStillWorking": "Auf diesem Computer arbeiten noch Agenten.",
-    "stillWorking": "Auf diesem Computer arbeitet noch ein Agent.",
+    "severalStillWorking": "Auf diesem Computer laufen noch KI-Aufgaben.",
+    "stillWorking": "Auf diesem Computer läuft noch eine KI-Aufgabe.",
     "stopAllAndQuit": "Agenten beenden und App schließen",
     "stopAndQuit": "Agent beenden und App schließen"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Nur Text",
     "plainTextPreview": "Vorschau ohne Formatierung",
-    "registryActiveTradeLicences": "Aktive Gewerbeberechtigungen",
     "registryAddCompanyFormat": "Vorlage für Unternehmensangaben hinzufügen",
     "registryAddRegistryFormat": "Vorlage für Registerergebnis hinzufügen",
     "registryClearDefaultFormat": "Mein Standardformat zurücksetzen",
@@ -684,7 +683,6 @@
     "registryFormatting": "Registerergebnis wird formatiert…",
     "registryIdentifierSearchHint": "Geben Sie {identifiers} ein.",
     "registryLoading": "Registerverbindungen werden geladen…",
-    "registryNoActiveTradeLicences": "In ARES sind keine aktiven Gewerbeberechtigungen eingetragen.",
     "registryPreview": "Handelsregistervorschau",
     "registryPreviewAddress": "Eingetragene Adresse",
     "registryPreviewCompact": "Kompakt",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Firmenname oder Registernummer",
     "registrySearching": "Suche läuft…",
     "registrySelect": "Register auswählen",
-    "registryTradeLicence": "Gewerbeberechtigung",
-    "registryTradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar.",
     "registryUnavailable": "Für Ihre Tätigkeitsgebiete sind keine Register aktiviert.",
     "registryUseAsDefaultFormat": "Immer dieses Format verwenden",
     "removeSourceAppExclusion": "Neue Ausschnitte aus <bdi>{source}</bdi> wieder speichern",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Dieser stella-Website erlauben, Dokumente in stella desktop zu öffnen.",
     "selfHostTitle": "Diese selbst gehostete stella verbinden?",
     "selfHostWindowTitle": "Selbst gehostete stella verbinden",
-    "switchConfirm": "Trennen und verbinden",
-    "switchSubtitle": "stella desktop ist mit {currentEmail} verbunden. Dieses Konto trennen und stattdessen {email} verbinden?",
-    "switchTitle": "Zu einem anderen Konto wechseln?",
+    "switchConfirm": "Wechseln",
+    "switchPrivacy": "Die <detail>Transkripte</detail> von <owner>{account}</owner> bleiben privat.",
+    "switchRetention": "Sie bleiben ab der Erstellung {days} Tage auf diesem Computer. Nur mit diesem Konto lassen sie sich öffnen.",
+    "switchTitle": "Konto wechseln?",
     "switchWindowTitle": "Konto wechseln",
     "takeoverFile": "Office-Datei",
     "takeoverRequester": "Jemand",
@@ -883,6 +880,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
+      "appType": "Nur die Art der App wird geteilt, nie ihr Name.",
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten",
@@ -903,12 +901,14 @@
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
     "cleanupPlace": {
+      "appCloud": "Die Korrektur sendet Ihren Text in die Cloud.",
+      "claudeAndCloud": "Der Text geht an Claude Code und teils in die Cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
-      "computer": "Ihr Computer",
-      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computerDescription": "Claude Code nutzt Ihr eigenes Claude-Konto. Bleibt die Antwort 1,5 Sekunden lang aus oder tritt ein Fehler auf, sendet stella den Text auch an den KI-Anbieter Ihrer Organisation. Dann können beide Dienste den Text erhalten. Übermittelt wird der Text ohne Ton, mit Ihren eigenen Wörtern, Anweisungen und dem unten freigegebenen Kontext. stella speichert ihn nicht.",
       "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
-      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "modelCloud": "Mit diesem Modell geht Ihr Text in die Cloud.",
+      "nowInCloud": "Ihr Text geht in die Cloud.",
       "reason": {
         "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
         "failed": "Claude Code hat nicht geantwortet.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Bis zu {limit, number} Zeichen des Dokuments, in dem Sie arbeiten, damit das Diktat an Ihren Text anschließt.",
+        "summary": "Bis zu {limit, number} Zeichen.",
         "title": "Text vor dem Cursor teilen"
       },
       "windowTitle": {
         "description": "Hilft, einen Vertrag von einem Memo zu unterscheiden. Fenstertitel können Mandanten- oder Aktennamen enthalten.",
+        "summary": "Titel können Mandanten oder Akten nennen.",
         "title": "Fenstertitel teilen"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen."
+      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "tapHint": "Zum freihändigen Diktieren zweimal {key} drücken"
     },
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",
     "removeModel": "Entfernen",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Solange ein Coding-Agent auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Notebook kann trotzdem in den Ruhezustand gehen, wenn Sie den Deckel schließen.",
-    "enabled": "Diesen Computer wach halten, während Agenten arbeiten",
+    "description": "Solange die KI auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Notebook kann trotzdem in den Ruhezustand gehen, wenn Sie den Deckel schließen.",
+    "enabled": "Diesen Computer wach halten, während die KI arbeitet",
     "errorSave": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "onBattery": "Auch im Akkubetrieb",
-    "onBatteryDescription": "Ist dies aus, geht der Computer im Akkubetrieb wie gewohnt in den Ruhezustand, auch während ein Agent arbeitet.",
+    "onBatteryDescription": "Ist dies aus, geht der Computer im Akkubetrieb wie gewohnt in den Ruhezustand, auch während die KI arbeitet.",
     "title": "Wach halten"
   },
   "localLinkedFolders": {
     "add": "Ordner verknüpfen",
-    "description": "Ordner auf diesem Computer, in denen der Coding-Agent eines Chats arbeiten kann. Ein Chat sieht nur den Namen eines Ordners; sein Pfad bleibt auf diesem Computer.",
+    "description": "Ordner auf diesem Computer, in denen die KI im Chat arbeiten kann. Ein Chat sieht nur den Namen eines Ordners; sein Pfad bleibt auf diesem Computer.",
     "notice": {
       "action_failed": "Das hat nicht funktioniert. Versuchen Sie es erneut.",
       "network_folder": "Dieser Ordner liegt auf einer Netzwerkfreigabe. Verknüpfen Sie einen Ordner auf dem eigenen Laufwerk dieses Computers.",
       "not_a_folder": "Wählen Sie einen Ordner.",
-      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann der Agent darin nicht arbeiten.",
+      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann die KI darin nicht arbeiten.",
       "too_many": "Dieser Computer hat bereits so viele verknüpfte Ordner, wie er speichern kann. Trennen Sie zuerst einen.",
       "unreadable": "Dieser Ordner konnte nicht gelesen werden. Prüfen Sie, ob er noch vorhanden ist und ob Sie ihn öffnen können."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Dieser Ordner wurde verschoben, umbenannt oder gelöscht. Trennen Sie ihn und verknüpfen Sie ihn erneut.",
       "offline": "Das Laufwerk mit diesem Ordner ist nicht verbunden.",
-      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann der Agent darin nicht arbeiten.",
+      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann die KI darin nicht arbeiten.",
       "unreadable": "Dieser Ordner konnte nicht gelesen werden. Prüfen Sie, ob er noch vorhanden ist und ob Sie ihn öffnen können."
     },
     "title": "Verknüpfte Ordner"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Verbundene Apps können aufgezeichnete Tage, Fenstertitel und Akten lesen. Titel können Mandanten nennen.",
     "activityTitle": "Aktivitätsverlauf teilen",
     "configCopied": "Konfiguration kopiert",
-    "configDescription": "Fügen Sie dies in Claude Desktop, Claude Code, Codex oder Cursor hinzu, damit die App die hier freigegebenen Daten lesen kann.",
+    "configDescription": "Fügen Sie dies in Claude Desktop, Claude Code oder Codex hinzu, damit die App die hier freigegebenen Daten lesen kann.",
     "configTitle": "App-Konfiguration",
     "copyConfig": "Konfiguration kopieren",
     "description": "Ermöglicht KI-Apps, die Sie auf diesem Computer einrichten, die Daten zu lesen, die Sie hier einschalten. Was sie lesen, kann an ihren KI-Anbieter gesendet werden.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: Eine ältere Kopie mit nicht gespeicherten Änderungen ist möglicherweise noch geöffnet. Nach dem Schließen finden Sie sie unter Einstellungen › Zurückgestellte Änderungen und können sie als neue Version in stella hochladen.",
     "earlierEditsKeptTitle": "Frühere Änderungen bleiben erhalten",
     "editingEndedTitle": "Bearbeitung in stella beendet",
-    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten. Öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version in stella hoch.",
+    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten, und zwar für das Konto, mit dem Sie sie vorgenommen haben. Wenn das Dokument in stella noch vorhanden ist, öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version hoch.",
     "editsSetAsideTitle": "Änderungen zurückgestellt",
     "finalizeDelayedPreserved": "Ihre Kopie auf diesem Computer bleibt erhalten, und stella versucht es erneut",
     "finalizeDelayedResumed": "stella versucht es in Kürze erneut",
@@ -1556,6 +1559,7 @@
     "email": "E-Mail",
     "errorCopyDiagnostics": "Die Diagnose konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "errorDisconnectAccount": "Ihr Konto konnte nicht getrennt werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+    "errorDisconnectSpace": "Auf diesem Computer ist nicht genug Speicherplatz, um den Vorgang abzuschließen. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
     "errorEmailSupport": "Ihre E-Mail-App konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer eine Standard-E-Mail-App eingerichtet ist, und versuchen Sie es erneut.",
     "errorOpenStellaWeb": "stella web konnte nicht geöffnet werden. Prüfen Sie, ob auf diesem Computer ein Standardbrowser eingerichtet ist, und versuchen Sie es erneut.",
     "errorPermissions": "Diese Berechtigung konnte nicht gelesen oder geändert werden. Ändern Sie sie in Ihren Systemeinstellungen.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Über",
       "activity": "Aktivität",
-      "agents": "KI und Agenten",
+      "agents": "KI",
       "clipboard": "Zwischenablage",
       "dictation": "Diktieren",
       "general": "Allgemein",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Version {version} ist verfügbar.",
       "checkFailed": "Die Suche nach Aktualisierungen hat nicht funktioniert. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
-      "deferredAgents": "Version {version} wird installiert, sobald kein Agent mehr auf diesem Computer arbeitet.",
+      "deferredAgents": "Version {version} wird installiert, sobald die KI nicht mehr auf diesem Computer arbeitet.",
       "deferredEdits": "Version {version} wird installiert, sobald Sie die zur Bearbeitung geöffneten Dokumente schließen.",
       "downloadProgress": "{percent} % heruntergeladen",
       "downloading": "Version {version} wird heruntergeladen. stella desktop startet nach der Installation neu.",
@@ -1795,7 +1799,6 @@
       "gone": "Dieses Transkript wird nicht mehr aufbewahrt. Kopieren Sie den Text, um Ihre Änderungen zu behalten.",
       "goneDescription": "Dieses Transkript wird auf diesem Computer nicht mehr aufbewahrt, daher können Ihre letzten Änderungen nicht gespeichert werden. Kopieren Sie zuerst den Text oder verwerfen Sie die Änderungen und fahren Sie fort.",
       "keepFailed": "Ihre Änderungen konnten nicht auf diesem Computer gespeichert werden.",
-      "keepOpen": "Geöffnet lassen",
       "loadFailed": "Die Transkripte konnten nicht geladen werden.",
       "new": "Neue Transkription",
       "notCleaned": "Dieses Transkript wurde nicht bereinigt.",

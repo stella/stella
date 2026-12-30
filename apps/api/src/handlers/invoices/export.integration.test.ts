@@ -359,7 +359,10 @@ describe("invoice export", () => {
         if (format === "xlsx_lines") {
           const zip = await ZipArchive.read(data);
           const styles = await zip.entry("xl/styles.xml")?.text();
-          expect(rows.at(1)?.cells.at(4)?.value).toBe("2.5");
+          expect(rows.at(1)?.cells.at(4)).toMatchObject({
+            type: "n",
+            value: "2.5",
+          });
           expect(styles).toContain('formatCode="#,##0.####"');
         }
         expect(
@@ -373,6 +376,48 @@ describe("invoice export", () => {
           .update(sellerProfiles)
           .set(sellerIdentity)
           .where(eq(sellerProfiles.id, sellerId));
+      }
+    },
+  );
+
+  test.each(["123456789012.3456", "12345678901234.5678"])(
+    "refuses a lines workbook before storage if Excel would change %s units",
+    async (quantity) => {
+      const { ids, testDb } = fixture;
+      const id = createSafeId<"invoiceLine">();
+      // An unbilled line still has a quantity. Its fee leaves the totals unchanged.
+      await testDb.insert(invoiceLines).values({
+        id,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        invoiceId: issuedId,
+        position: 1,
+        description: "Included storage",
+        quantity,
+        unit: "GB·h",
+        unitPrice: cents(0),
+        vatRateBps: 2100,
+        vatTreatment: "domestic_vat",
+        netAmount: cents(0),
+        vatAmount: cents(0),
+        grossAmount: cents(0),
+        source: INVOICE_LINE_SOURCE.MANUAL,
+      });
+      try {
+        const events: AuditEvent[] = [];
+        const { handler, writes } = capturingExport();
+        const response = await handler.handler(
+          context(
+            "own",
+            { format: "xlsx_lines", invoiceIds: [issuedId] },
+            events,
+          ),
+        );
+        expect(response).toMatchObject({ code: 409 });
+        expect(writes).toHaveLength(0);
+        expect(events).toHaveLength(0);
+      } finally {
+        await testDb.delete(invoiceLines).where(eq(invoiceLines.id, id));
       }
     },
   );

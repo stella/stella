@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -15,6 +15,7 @@ import type {
   DesktopRegistryDefaultFormat,
   DesktopRegistrySearchResponse,
 } from "@stll/api-contract/desktop-registry";
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   parseRegistryFormatMarkdown,
   stripRegistryFormatMarkdown,
@@ -48,7 +49,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { accountExpiryDelay } from "../shared/account-expiry";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { disconnectStepAfter } from "../shared/disconnect-step";
+import {
+  disconnectNeedsSpace,
+  disconnectStepAfter,
+} from "../shared/disconnect-step";
 import type { DisconnectStep } from "../shared/disconnect-step";
 import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
@@ -141,7 +145,7 @@ const registrySearchHint = (
   if (capabilities?.nameSearch !== "unsupported") {
     // Isolated so a left-to-right registry name keeps its order in a
     // right-to-left sentence.
-    return t("registrySearchHint", { registry: `⁨${registry.name}⁩` });
+    return t("registrySearchHint", { registry: isolatedText(registry.name) });
   }
   return t("registryIdentifierSearchHint", {
     identifiers: capabilities.identifierKinds.join(", "),
@@ -192,7 +196,7 @@ const registryEmptyText = ({
   if (awaitsConfirmation) {
     return t("registryConfirmSearch", {
       query,
-      registry: `⁨${registry.name}⁩`,
+      registry: isolatedText(registry.name),
     });
   }
   return registrySearchHint(t, connection, registryId);
@@ -489,28 +493,13 @@ export const RegistrySearch = ({
     !abandoned
       ? searchState
       : ({ status: "idle" } as const);
-  // Leaves any other dialog the window opened meanwhile alone.
-  const showFilesLeft = (files: unknown) => {
-    const step = disconnectStepAfter(files);
-    if (step !== "idle") {
-      onDisconnectingChange(step);
-    }
-  };
   const connect = () => {
     generation.current += 1;
     setSearchState({ status: "idle" });
     setError(null);
     setConnectionFailure(null);
     onConnectionFlowChange("signIn");
-    const reconnect = async () => {
-      if (connection?.status === "reconnectRequired") {
-        const files = await invoke<unknown>("account_disconnect");
-        setConnection({ status: "disconnected" });
-        showFilesLeft(files);
-      }
-      await onConnectAccount();
-    };
-    void reconnect().catch(() => {
+    void onConnectAccount().catch(() => {
       onConnectionFlowChange("idle");
       setConnectionFailure("connect");
     });
@@ -523,7 +512,12 @@ export const RegistrySearch = ({
       invoke<unknown>("account_disconnect"),
     );
     if (files.isErr()) {
-      return { type: "failed", message: t("registryErrorDisconnect") };
+      return {
+        type: "failed",
+        message: disconnectNeedsSpace(files.error.cause)
+          ? settingsT("errorDisconnectSpace")
+          : t("registryErrorDisconnect"),
+      };
     }
     connectionGeneration.current += 1;
     setConnection({ status: "disconnected" });
@@ -751,7 +745,7 @@ export const RegistrySearch = ({
             render={
               <Button
                 variant="ghost"
-                className="h-11 max-w-48 min-w-0 text-xs"
+                className="h-11 min-w-0 shrink text-xs"
                 disabled={!connected}
                 disabledReason={
                   connection?.status === "unavailable"
@@ -925,9 +919,6 @@ export const RegistrySearch = ({
                       },
                     )}
                   </p>
-                  {card.tradeRegister ? (
-                    <TradeRegisterPreview preview={card.tradeRegister} />
-                  ) : null}
                 </div>
               </Button>
               <footer className="clipboard-card-footer flex h-12 shrink-0 items-center px-2">
@@ -1096,46 +1087,4 @@ const DefaultFormatItem = ({
       {t("registryUseAsDefaultFormat")}
     </MenuItem>
   );
-};
-
-const TradeRegisterPreview = ({
-  preview,
-}: {
-  preview: NonNullable<ResultCard["tradeRegister"]>;
-}) => {
-  const t = useTranslations("clipboard");
-  switch (preview.status) {
-    case "complete":
-      return (
-        <div className="text-foreground-muted mt-2 text-xs">
-          <p>{t("registryActiveTradeLicences")}</p>
-          {preview.activeLicences.length > 0 ? (
-            <ul className="list-disc ps-4">
-              {preview.activeLicences.map((subject) => (
-                <li key={subject ?? ""}>
-                  <bdi>{subject ?? t("registryTradeLicence")}</bdi>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>{t("registryNoActiveTradeLicences")}</p>
-          )}
-        </div>
-      );
-    case "not_found":
-      return (
-        <p className="text-foreground-muted mt-2 text-xs">
-          {t("registryNoActiveTradeLicences")}
-        </p>
-      );
-    case "unavailable":
-      return (
-        <p className="text-foreground-muted mt-2 text-xs">
-          {t("registryTradeRegisterUnavailable")}
-        </p>
-      );
-    default:
-      preview satisfies never;
-      return panic("Unexpected trade register status");
-  }
 };

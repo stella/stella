@@ -313,6 +313,7 @@ describe("work of many AI texts on the member's computer", () => {
       userId: ids.userA1,
     });
     const shared = {
+      skillContext: { type: "plain-text" as const },
       aiAnalytics: testModelAnalytics(),
       admission: admitFixtureModelDispatch({
         userId: ids.userA1,
@@ -506,6 +507,7 @@ describe("work of many AI texts on the member's computer", () => {
       actionKind: "templates.fill",
     });
     const { aiFill } = buildTemplateFillAiWiring({
+      templateSkills: { type: "member" },
       organizationId: ids.orgA,
       userId: ids.userA1,
       safeDb: memberSafeDb(),
@@ -856,6 +858,7 @@ describe("work of many AI texts on the member's computer", () => {
     withCloudModel();
     await using served = await serving([{ type: "answer", text: "Written." }]);
     const { aiFill, ranOn } = buildTemplateFillAiWiring({
+      templateSkills: { type: "member" },
       organizationId: ids.orgA,
       userId: ids.userA1,
       safeDb: memberSafeDb(),

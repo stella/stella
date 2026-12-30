@@ -9,6 +9,7 @@ import * as v from "valibot";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
+import { NON_BLANK_TEXT_CHECK } from "@stll/api-contract/non-blank-text";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -67,6 +68,7 @@ const linkedFileSchema = (side: ComparisonSide) =>
       name: v.optional(
         v.pipe(
           v.string(),
+          NON_BLANK_TEXT_CHECK,
           v.trim(),
           v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(MAX_FILENAME_LENGTH),

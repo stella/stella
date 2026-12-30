@@ -2,15 +2,10 @@ import { useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
-import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import {
-  ACCOUNT_STATUS,
-  accountAvatar,
-  accountStatusTone,
-} from "../mainview/account-presentation";
+import { accountAvatar } from "../mainview/account-presentation";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
 import {
@@ -122,17 +117,14 @@ const useDisplayIdentity = (): DisplayIdentity | null => {
 
 /** The Transcribe window's account, as its sidebar footer shows it. */
 export const useTranscribeAccount = (): SidebarAccount => {
-  const t = useTranslations("settings");
   const identity = useDisplayIdentity();
   if (identity === null) {
-    return { avatar: null, name: null, status: null };
+    return { avatar: null, name: null, status: "loading" };
   }
-  const { status, statusKey } = ACCOUNT_STATUS[identity.status];
-  const tone = accountStatusTone(status);
   const connected = identity.status === "connected" ? identity : null;
   return {
     avatar: connected === null ? null : accountAvatar(connected.avatar),
     name: connected?.name ?? null,
-    status: tone === null ? null : { label: t(statusKey), tone },
+    status: identity.status,
   };
 };

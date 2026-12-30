@@ -7,7 +7,6 @@ import {
   CHAT_LOCAL_RUN_STELLA_WRITES,
   CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
   CHAT_LOCAL_RUN_WEB_SEARCH,
-  CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
 } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
@@ -43,6 +42,8 @@ import {
   type HarnessUsageLimit,
   limitsNetwork,
   networkPolicyRefusal,
+  webSearchOf,
+  webSearchStandingPermission,
 } from "../adapter";
 import {
   type HarnessBoundary,
@@ -83,6 +84,7 @@ import {
   type ClaudeStartupRefusal,
   usageLimitResetsAt,
 } from "./errors";
+import { WEB_SEARCH_TOOL } from "./items";
 import {
   type ClaudeUserContentBlock,
   GetUsageResponseSchema,
@@ -508,9 +510,6 @@ const FIXED_ENV = {
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
 } as const;
 
-/** The CLI's web search tool, pre-allowed where the level runs it unasked. */
-const WEB_SEARCH_TOOL = "WebSearch";
-
 /**
  * The releases whose sandbox can hold a turn to the organization's network
  * limit: their settings schema has `sandbox.network.strictAllowlist`, which
@@ -563,33 +562,32 @@ const keepsNetworkPolicy = (platform: NodeJS.Platform, version: string) =>
  * where the level runs its writes unasked; elsewhere each call asks, and the
  * turn answers for those that only read (`knownStellaTools`). The browser
  * server asks the member by the run's approval mode. Web search follows the
- * permission level: pre-allowed where the level runs it without asking; at Ask
- * it goes through the approval request, which carries its query. Fetching a
- * page follows the permission mode like any other tool.
+ * permission level and the member's standing permission: pre-allowed where it
+ * runs without asking; elsewhere it goes through the approval request, which
+ * carries its query. Fetching a page follows the permission mode like any
+ * other tool.
  */
 const allowedToolsArgs = ({
-  approvals,
   browserServerName,
+  policy,
   serverName,
-  networkLimited,
 }: {
-  approvals: HarnessRunPolicy["approvals"];
   /** The run's browser server; `null` when it has none. */
   browserServerName: string | null;
+  policy: HarnessRunPolicy;
   serverName: string;
-  /** The organization limits the turn's network: no web search at all. */
-  networkLimited: boolean;
 }): ClaudeArg[] => {
+  const { approvals } = policy;
   if (approvals === "plan") {
     return [];
   }
   const writesUnasked =
     CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS["claude-code"][approvals] ===
     CHAT_LOCAL_RUN_STELLA_WRITES.unasked;
+  // A turn whose network the organization limits has no web search at all.
   const searchesUnasked =
-    !networkLimited &&
-    CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS["claude-code"][approvals] ===
-      CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
+    !limitsNetwork(policy) &&
+    webSearchOf("claude-code", policy) === CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
   const allowed = [
     ...(writesUnasked ? [`mcp__${serverName}`] : []),
     ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
@@ -1024,10 +1022,9 @@ const turnArgs = (
   // call is asked about until the member approves the plan, so nothing lands
   // before it (the turn stays this way after approval: asks more, not less).
   ...allowedToolsArgs({
-    approvals: input.policy.approvals,
     browserServerName: input.browser?.serverName ?? null,
+    policy: input.policy,
     serverName: input.mcp.serverName,
-    networkLimited: limitsNetwork(input.policy),
   }),
   ...sessionArgs(target),
   ...modelArgs(input),
@@ -1080,6 +1077,7 @@ const turnSession = (
     skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
+    webSearchStanding: webSearchStandingPermission(input.policy),
     background: cli.turnBackground(),
   });
   cli.route(session.handlers);
@@ -1494,10 +1492,9 @@ const heldSettings = (
     settingsArgs(options, input, skills),
     toolsArgs(input),
     allowedToolsArgs({
-      approvals: input.policy.approvals,
       browserServerName: input.browser?.serverName ?? null,
+      policy: input.policy,
       serverName: input.mcp.serverName,
-      networkLimited: limitsNetwork(input.policy),
     }),
     autoModeInitialize(input.policy.approvals),
   ]),

@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { suggestedSkillsFrom } from "./suggested-skills.logic";
+import {
+  suggestedSkillsFrom,
+  suggestionsForChat,
+} from "./suggested-skills.logic";
 import type { SuggestedSkill } from "./use-suggested-skills";
 
 const retry = async () => await Promise.reject(new Error("not called"));
@@ -11,7 +14,15 @@ const skill = {
   scope: "team",
   name: "Review the lease",
   command: "review-lease",
-  body: "Check the break clause.",
+  slug: "lease-review",
+  icon: "cap",
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
+  description: "Check the break clause.",
   lastChange: { type: "unknown" },
 } satisfies SuggestedSkill;
 
@@ -94,4 +105,25 @@ test("found suggestions show even while later pages load", () => {
       view: loadedPage,
     }),
   ).toEqual({ type: "loaded", feedback: loadedPage, skills: [skill] });
+});
+
+test("suggestions skip hidden, blocked and out-of-scope skills", () => {
+  const installed = ["blocked", "hidden", "outside", "ready"].map((id) => ({
+    ...skill,
+    id,
+    slug: id,
+    enabled: true,
+    origin: "authored" as const,
+    updatedBy: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  }));
+  expect(suggestionsForChat([{ installed }], undefined)).toEqual([]);
+  expect(
+    suggestionsForChat([{ installed }], {
+      hidden: new Set(["hidden"]),
+      blockedHere: new Map([["blocked", []]]),
+      catalogIds: new Set(["blocked", "hidden", "ready"]),
+    }).map((row) => row.id),
+  ).toEqual(["ready"]);
 });

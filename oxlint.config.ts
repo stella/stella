@@ -2376,6 +2376,7 @@ const config = {
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
+    "./.oxlint-plugins/decision-bar-owns-choices.ts",
     "./.oxlint-plugins/no-single-item-menu.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
     "./.oxlint-plugins/require-panel-query-activation.ts",
@@ -5142,6 +5143,7 @@ const config = {
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/components/dotted-detail.native.tsx",
         "packages/ui/src/review/text-mark.tsx",
       ],
       rules: {
@@ -9738,6 +9740,14 @@ const config = {
       },
     },
     {
+      files: [
+        ".oxlint-plugins/__fixtures__/decision-bar-owns-choices.fixture.tsx",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+      },
+    },
+    {
       // Fixture pages draw a popup to measure it, not to offer a choice.
       files: ["apps/**/*.tsx", "packages/**/*.tsx"],
       excludeFiles: [
@@ -9747,6 +9757,7 @@ const config = {
         "packages/ui/src/components/fixtures/**",
       ],
       rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
         "no-single-item-menu/no-single-item-menu": "error",
       },
     },

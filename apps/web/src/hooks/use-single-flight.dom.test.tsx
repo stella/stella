@@ -62,7 +62,7 @@ test("a failed submit frees the form for the next attempt", async () => {
     failed = result.current.run(async () => {
       throw new Error("network");
     });
-    expect(await rejectionOf(failed)).toBeInstanceOf(Error);
+    expect(await rejectionOf(failed)).toMatchObject({ message: "network" });
   });
   expect(result.current.pending).toBe(false);
 
@@ -177,7 +177,7 @@ test("a shared flight outlives the view that started it and holds only its own t
     failed = reopened.result.current.run(async () => {
       throw new Error("network");
     });
-    expect(await rejectionOf(failed)).toBeInstanceOf(Error);
+    expect(await rejectionOf(failed)).toMatchObject({ message: "network" });
   });
   await waitFor(() => expect(reopened.result.current.pending).toBe(false));
   client.clear();

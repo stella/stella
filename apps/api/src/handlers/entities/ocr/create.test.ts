@@ -334,12 +334,12 @@ test.each([
 /** The text already stored for the document: none, this scan's or another's. */
 type StoredText = "none" | "this file" | "another file";
 
-const storeText = async (text: StoredText) => {
+const storeText = async (text: StoredText, charCount = 10) => {
   if (text === "none") {
     return;
   }
   await database.insert(extractedContent).values({
-    charCount: 0,
+    charCount,
     ciphertext: Buffer.from("ciphertext"),
     entityId: ids.entityA1,
     extractedAt: CLAIMED_AT,
@@ -486,6 +486,16 @@ test("a scan whose text is stored is not read again", async () => {
     runId: id,
   });
   expect(await readRuns()).toEqual(before);
+});
+
+test("a scan read without a result is read again when its stored text is empty", async () => {
+  const id = await storeRun({ attemptCount: 1, status: "succeeded" });
+  await storeText("this file", 0);
+
+  expect((await ask()).unwrap()).toMatchObject({
+    outcome: "queued",
+    runId: id,
+  });
 });
 
 test("asking for one file ends the other open requests for the version, and no other work", async () => {

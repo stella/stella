@@ -60,8 +60,8 @@
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
-    "forwardedBy": "Edasi saatis <address>{sender}</address>",
-    "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
+    "forwardedBy": "Edasi saatnud: <address>{sender}</address>",
+    "forwardedByAuthenticated": "Edasi saatnud: <address>{sender}</address> · autenditud",
     "inboundNotConfigured": "Saabuv e-post pole seadistatud. Paluge administraatoril seadistada saabuva posti domeen.",
     "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
@@ -79,10 +79,12 @@
     "rotateAddress": "Vaheta aadress",
     "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
     "rotateTitle": "Kas vahetada {address}?",
+    "senderNotVerified": "kontrollimata",
     "senderUnconfirmed": "See sõnum ei pruugi tegelikult pärineda aadressilt <address>{sender}</address>.",
     "sentAt": "Saadetud",
     "sentTo": "Saaja: <name>{recipients}</name>",
     "sentToWithCopies": "Saaja: <name>{recipients}</name>, koopia: <name>{copies}</name>",
+    "sentWithShown": "Kuvatud {shown, number}, kokku {total, number}",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "states": {
       "handled": "Käsitletud"
@@ -93,12 +95,19 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "adjustment": "Korrigeerimine",
+    "allowance": "Allahindlus",
+    "allowanceTotal": "Allahindlused kokku",
+    "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
     "batchPosition": "Dokument {position, number}/{count, number}",
     "bic": "BIC-kood",
+    "charge": "Lisatasu",
+    "chargeTotal": "Lisatasud kokku",
     "customer": "Ostja",
+    "documentAdjustments": "Dokumendi korrigeerimised",
     "documentTitleNumbered": "{documentType, select, invoice {Arve {number}} creditNote {Kreeditarve {number}} debitNote {Deebetarve {number}} advance {Ettemaksuarve {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Ettemaksuarve",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Maksuvabastuse põhjus",
     "formatVersion": "{format}, versioon {version}",
+    "grossDifference": "Vahe koos käibemaksuga",
     "grossTotal": "Kokku koos käibemaksuga",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Väljastamise kuupäev",
     "lineId": "Nr",
     "lineItems": "Read",
+    "lineNetTotal": "Ridade summa käibemaksuta",
     "linesShown": "Kuvatakse {shown, number} rida {count, plural, one {#-st} other {#-st}}",
     "netAmount": "Netosumma",
     "netTotal": "Kokku käibemaksuta",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Maksetähtaeg",
     "paymentMeansCode": "Makseviisi kood",
     "paymentReference": "Viitenumber",
+    "paymentTermDate": "Maksetingimustes märgitud tähtpäev",
+    "precedingInvoice": "Eelnev arve",
     "prepaidAmount": "Ettemakstud",
     "quantity": "Kogus ja ühik",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "Võrdlus salvestati, kuid selle faili ei saanud avada. Uuesti proovimiseks värskendage versiooniajalugu.",
     "compareRequestFailed": "Versioone ei saanud võrrelda.",
     "compareTo": "Võrdle versiooniga",
+    "compareUnresolvedBase": "{count, plural, one {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
     "compareUnsupported": "{count, plural, one {# osa pole võrreldud} other {# osi ei võrrelda}}",
     "compareUnsupportedDescription": "Neid dokumendiosi ei võrreldud:",
     "compareUnsupportedReasons": {
@@ -224,6 +239,12 @@
     "deleteVersion": "Kustuta versioon",
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
+    "displayProtected": "Dokument on parooliga kaitstud. Eemalda parool Wordis ja laadi fail uuesti üles.",
+    "displayTextPartial": "stella sai lugeda ainult osa tekstist. Vastused võivad jääda puudulikuks.",
+    "displayTextPending": "Teksti lugemine…",
+    "displayTooLarge": "Dokument on siin kuvamiseks liiga suur.",
+    "displayUnavailable": "Seda dokumenti ei saa siin kuvada. Fail on muutmata.",
+    "displayWrongType": "See fail ei ole Wordi dokument (.docx).",
     "documentActions": "Dokumendi toimingud",
     "downloadRedline": "Laadi alla redline",
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
@@ -245,7 +266,11 @@
     "noLabel": "Silt puudub",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
+    "recoveryDraftKeptUntil": "Säilib kuni {keptUntil}",
+    "recoveryDraftSavedAt": "Salvestatud {savedAt}",
+    "recoveryDraftStartedFrom": "Aluseks versioon {version, number}",
     "recoveryDrafts": "Salvestatud mustandid",
+    "recoveryDraftsEmpty": "Selles toimikus pole teie jaoks salvestatud mustandeid.",
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
     "redlinePreview": "Jälitatud muudatused",
     "removeLabel": "Eemalda silt",
@@ -268,9 +293,6 @@
     "wordsRemoved": "sõna eemaldatud"
   },
   "inbox": {
-    "ask": "Küsi selle kohta",
-    "askPrompt": "Räägi mulle sellest postkasti kirjest lähemalt ja mida peaksin järgmisena tegema.\n\n{title}\n{summary}",
-    "assignTo": "Määra",
     "confidence": "Kindlus {percent}",
     "dismissReason": "Põhjus (valikuline)",
     "evidence": {
@@ -281,7 +303,6 @@
       "dueAt": "Tähtaeg",
       "findings": "Leiud",
       "hearingType": "Istungi liik",
-      "noAttachments": "Manuseid pole",
       "previous": "Varem",
       "quote": "Tsiteeritud lõik",
       "title": "Tõendid",
@@ -302,6 +323,7 @@
       "source": "Väline allikas"
     },
     "personal": {
+      "answeredElsewhere": "See kirje ei oota enam teid. Võimalik, et keegi teine on sellega juba tegelenud.",
       "asks": "{name} palub Teil seda teha",
       "bringBack": "Tooge tagasi",
       "empty": "Praegu pole Teil midagi teha.",
@@ -312,7 +334,6 @@
       "newHearing": "Uus istungiteade",
       "nextDays": "Järgmised 7 päeva",
       "noDate": "Kuupäevata",
-      "openTask": "Ava ülesanne",
       "optionalDate": "Tähtaeg (valikuline)",
       "passOn": "Andke edasi",
       "passedBy": "Edastas {name}",
@@ -337,9 +358,6 @@
       "notice": "Teade",
       "warning": "Hoiatus"
     },
-    "snooze": "Lükka edasi",
-    "snoozeNextWeek": "Järgmise nädalani",
-    "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
       "assign": "Määra"
@@ -399,9 +417,9 @@
     "conflict": {
       "changed": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. See versioon jääb versiooniajalukku.",
       "changedInSharepoint": "See fail muutus SharePointis. Uuem versioon lisatakse, kui redigeerimine lõpeb.",
-      "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja see on võrreldud versioonides alles.} other {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja need on võrreldud versioonides alles.}}",
       "copyNotSaved": "Koopiat ei salvestatud SharePointi",
       "dismiss": "Säilita praegune versioon",
       "dismissDescription": "Dokument jääb praegusele kujule. Teie versioon jääb versiooniajalukku.",
@@ -682,6 +700,7 @@
   "workspaces": {
     "alreadyVerified": "See allikas on juba kontrollitud.",
     "archivedReadOnly": "See toimik on arhiveeritud ja kirjutuskaitstud.",
+    "byClient": "Kliendi järgi",
     "calculations": {
       "choose": "Arvuta",
       "kinds": {
@@ -1256,8 +1275,8 @@
         "provenance": {
           "connected": "Ühendatud juurdepääsuga",
           "connectedBy": "Ühendas {user}",
-          "delegated": "Delegeeris teine agent",
-          "delegatedBy": "Agent delegeeris kasutaja {user} nimel",
+          "delegated": "Käivitas teine AI ülesanne",
+          "delegatedBy": "Käivitas kasutaja {user} jaoks töötav AI ülesanne",
           "dispatched": "Käivitas kasutaja",
           "dispatchedBy": "{user} käivitas",
           "dispatchedInChatBy": "{user} käivitas vestluses",
@@ -1370,8 +1389,8 @@
           "unreadable": "Selles failis ei saanud peidetud teksti kontrollida, sest faili sisu ei saanud lugeda. Laadige fail uuesti üles või küsige teist koopiat."
         },
         "notYetChecked": "Peidetud teksti pole veel kontrollitud.",
-        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
-        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav AI loeb seda siiski.",
+        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav AI loeb seda siiski.",
         "reasons": {
           "clipped": "Raami servast ära lõigatud",
           "covered": "Muu elemendi all",

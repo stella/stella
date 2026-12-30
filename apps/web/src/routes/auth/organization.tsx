@@ -11,6 +11,7 @@ import {
   destinationNavigation,
   isAcceptInvitationRedirect,
   normalizeRedirectTo,
+  requestedOrganization,
 } from "@/lib/redirect";
 import {
   optionalFlagSearchSchema,
@@ -61,6 +62,7 @@ export const Route = createFileRoute("/auth/organization")({
     const isDevQuickStart =
       import.meta.env.DEV && search.devQuickStart === true;
     const skipsPicking =
+      !requestedOrganization(search.redirectTo) &&
       !isDevQuickStart &&
       !isOauthPostLogin &&
       Boolean(

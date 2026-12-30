@@ -737,8 +737,7 @@
       "decision": "Rozhodnutie",
       "decisionFailed": "Rozhodnutie sa nepodarilo uložiť",
       "decisions": {
-        "accepted": "Prijaté",
-        "dismissed": "Zamietnuté"
+        "accepted": "Prijaté"
       },
       "dismissFinding": "V poriadku",
       "documentChanged": "Dokument sa od tejto kontroly zmenil.",

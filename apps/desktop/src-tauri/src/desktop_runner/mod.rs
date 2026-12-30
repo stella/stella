@@ -390,7 +390,9 @@ impl RunnerAuth for AccountAuth {
   }
 
   fn refused(&self) {
-    crate::feature_access::refresh_now();
+    crate::feature_access::refresh_now(
+      crate::feature_access::RefreshCause::RunnerRefused,
+    );
   }
 }
 

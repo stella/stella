@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import {
   cents,
   currencyMinorUnitDigits,
@@ -19,8 +20,10 @@ import {
 } from "./exports.fixtures";
 import { buildFlexibeeXml } from "./flexibee";
 import { buildIsdocFiles } from "./isdoc";
+import { buildKsefFa3Files } from "./ksef-fa3";
 import { buildLedes1998b } from "./ledes";
 import { buildMoneyS3Xml } from "./money-s3";
+import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
   quantityText,
@@ -34,6 +37,7 @@ import {
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
   invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
 } from "./tables";
 import { buildUblFiles } from "./ubl";
 
@@ -41,6 +45,61 @@ const between = (xml: string, tag: string): string[] =>
   [
     ...xml.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([^<]*)</${tag}>`, "gu")),
   ].map((match) => match[1] ?? "");
+
+describe("issued payment instructions", () => {
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "XML exports refuse the whole batch when a document requests %s",
+    (paymentInstruction) => {
+      const explicit = {
+        ...DOMESTIC_INVOICE,
+        number: "20260017",
+        paymentInstruction,
+      };
+      for (const records of [
+        [DOMESTIC_INVOICE, explicit],
+        [explicit, DOMESTIC_INVOICE],
+      ]) {
+        const results = [
+          buildIsdocFiles(records),
+          buildUblFiles(records),
+          buildPeppolSkFiles(records),
+          buildKsefFa3Files(records, new Date("2026-10-01T10:00:00Z")),
+          buildPohodaXml(records, "export-1"),
+          buildMoneyS3Xml(records),
+          buildFlexibeeXml(records),
+        ];
+        for (const result of results) {
+          expect(result.isErr()).toBe(true);
+          if (result.isErr()) {
+            expect(result.error.message).toContain(
+              `Invoice 20260017 requests payment by ${paymentInstruction}`,
+            );
+          }
+        }
+      }
+    },
+  );
+
+  test("an unset instruction preserves existing XML and seller details", () => {
+    const standard = [{ ...DOMESTIC_INVOICE, paymentInstruction: null }];
+    const original = [DOMESTIC_INVOICE];
+    expect(buildIsdocFiles(standard).unwrap()).toEqual(
+      buildIsdocFiles(original).unwrap(),
+    );
+    expect(buildUblFiles(standard).unwrap()).toEqual(
+      buildUblFiles(original).unwrap(),
+    );
+    expect(buildMoneyS3Xml(standard).unwrap()).toEqual(
+      buildMoneyS3Xml(original).unwrap(),
+    );
+    expect(buildPohodaXml(standard, "export-1").unwrap()).toEqual(
+      buildPohodaXml(original, "export-1").unwrap(),
+    );
+    expect(buildFlexibeeXml(standard).unwrap()).toEqual(
+      buildFlexibeeXml(original).unwrap(),
+    );
+  });
+});
 
 describe("export record helpers", () => {
   test("variable symbol prefers a numeric reference, else the number's digits", () => {
@@ -805,6 +864,37 @@ describe("spreadsheets", () => {
       currency: "CZK",
     });
   });
+
+  test.each([
+    [null, "1"],
+    ["0.0000", "0"],
+    ["0.0001", "0.0001"],
+    ["99999999999.9999", "99999999999.9999"],
+    ["12345678901234.5000", "12345678901234.5"],
+    ["123456789012.3456", null],
+    ["12345678901234.5678", null],
+  ] as const)(
+    "checks the original quantity %s at workbook precision",
+    (quantity, expected) => {
+      const record = exportRecord({
+        number: "20260001",
+        lines: [{ description: "Storage", quantity, netAmountMinor: cents(0) }],
+      });
+      const cell = buildInvoiceLinesTable([record], "en").rows.at(0)?.at(4);
+      if (cell?.type !== "quantity") {
+        throw new TypeError("Expected a decimal quantity");
+      }
+      const result = invoiceWorkbookQuantity(cell);
+      if (expected === null) {
+        expect(result).toBeNull();
+        return;
+      }
+      expect(result).toMatchObject({
+        value: Number(expected),
+        displayValue: expected,
+      });
+    },
+  );
 
   test("lists invoice lines with their work date and timekeeper", () => {
     const table = buildInvoiceLinesTable([DOMESTIC_INVOICE], "en");

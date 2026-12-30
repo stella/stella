@@ -80,6 +80,7 @@
     "changeColor": "Change color",
     "changeNotSaved": "The change was not saved. Try again.",
     "changedTo": "changed to",
+    "choose": "Choose",
     "chooseAction": "Choose an action to confirm.",
     "chooseFile": "Choose file",
     "citations": "Citations",
@@ -630,7 +631,7 @@
       "accountDeletionSoleOwner": "Transfer ownership or delete organizations you solely own before deleting your account.",
       "accountDeletionTaskReassignmentInvalid": "Review every active task reassignment. Each target must be another person who can open the task's matter and is not already assigned.",
       "accountDeletionTaskReassignmentLimitExceeded": "Too many active task assignments must be reassigned. Complete or reassign some tasks before deleting your account.",
-      "agentRunAnonymizedRefusal": "The agent reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
+      "agentRunAnonymizedRefusal": "In this kind of task, AI reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
       "aiConfigDecisionInvalid": "The decision model configuration is invalid. Check the provider and model.",
       "aiConfigDecisionValidationFailed": "The decision model rejected the configuration. Check the API key and model.",
       "aiConfigModelInvalid": "The AI model configuration is invalid. Check the selected models.",
@@ -720,7 +721,7 @@
       "legalSourceFilePropertyMissing": "This matter is missing a file property, so the document could not be created.",
       "letterheadNotApplied": "Couldn't add the letterhead. Check the headers and footers or turn off letterhead and try again.",
       "libraryTitlePageUnreadable": "The first pages of this file have no text to read. Enter the people yourself.",
-      "localRunAnonymizedRefusal": "The coding agent on your computer reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
+      "localRunAnonymizedRefusal": "AI on your computer reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
       "matterContactCapacityExceeded": "This matter has more contacts than can be displayed. Remove visible contact links to reveal the remaining contacts.",
       "matterContactCapacityReached": "This matter has reached its contact limit. Remove a contact link before adding another.",
       "matterStewardHandoverRequired": "When only assigned people can see a matter, at least one team member must stay assigned to it. Assign someone first.",
@@ -1094,32 +1095,49 @@
     "ended": "Your session has ended",
     "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
-    "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
+    "expiredDescription": "You have been signed out. Your text stays here.",
     "noOrganization": {
       "description": "Your text is still here. If you need it, copy it before you continue.",
       "title": "You can no longer save on this page"
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",
-      "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
+      "notSent": "Not sent. Your text is still here.",
+      "signInToSave": "Your text belongs to {organization}. Sign in to open {organization}, then return to this tab and save again.",
+      "signInToSaveUnnamed": "Your text belongs to another organization. Sign in to open it, then return to this tab and save again.",
+      "stillShown": "Switch back to {organization} to send or save.",
       "switchBack": "Switch back",
       "switchBackFailed": "Could not switch back",
       "title": "Another organization is now open in this browser",
       "unsaved": "Your change was not saved. What you typed stays on this page.",
-      "unsavedUntilSwitchBack": "Your change was not saved. What you typed stays on this page. To save it, switch back to {organization} and save again."
+      "unsavedUntilSwitchBack": "Not saved. Switch back to {organization} and try again."
     },
     "rateLimitExceeded": "Too many attempts. Please try again later.",
     "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",
     "sso": {
+      "accessLost": "This sign-in no longer opens your organization. Sign in another way to continue.",
       "continueWithSso": "Continue with SSO",
-      "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
-      "signInRequiredTitle": "SSO sign-in required"
+      "created": "You created {organization}.",
+      "different": "This sign-in doesn’t open this organization.",
+      "emailMethod": "with your email",
+      "invitation": "Sign in another way to answer the invitation.",
+      "onlyOpen": "You signed in through {organization}, so only {organization} is open.",
+      "openAnother": "To open another organization, sign in {method} or through that organization.",
+      "openCreated": "To open {organization}, sign in {method}.",
+      "pageNotice": "Your firm asks you to sign in with your work account.",
+      "passwordMethod": "with your password",
+      "providerMethod": "with {provider}",
+      "signInRequiredDescription": "Sign in through this organization, then return to this tab and try again.",
+      "signInRequiredTitle": "SSO sign-in required",
+      "throughAnother": "To open another organization, sign in through that organization."
     },
     "twoFactor": {
+      "pageNotice": "Your firm asks for a second step when you sign in.",
       "setUp": "Set up two-factor authentication",
       "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
-      "setupRequiredTitle": "Two-factor authentication required"
+      "setupRequiredTitle": "Two-factor authentication required",
+      "startSetup": "Set it up"
     },
     "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work."
   },

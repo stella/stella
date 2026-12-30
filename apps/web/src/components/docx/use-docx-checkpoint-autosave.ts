@@ -35,9 +35,11 @@ import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type {
   SnapshotEditor,
   SnapshotRecord,
+  SnapshotResult,
   UnwrittenText,
 } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
+import { isStorageFull } from "./use-edit-session.logic";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
@@ -110,6 +112,23 @@ type UseSessionLeaveOptions = {
 
 type SessionLeaveOptions = FinishOwnedOptions & {
   decisions: Parameters<FinishAfterCheckpoints>[1];
+};
+
+const saveStatus = (
+  result: Extract<SnapshotResult, { type: "answered" | "unwritten" }>,
+): AutosaveStatus => {
+  if (result.type === "unwritten" && result.text.type === "kept") {
+    return "kept";
+  }
+  if (isStorageFull(result.checkpoint)) {
+    return "storageFull";
+  }
+  return result.type === "answered"
+    ? resolveCheckpointAutosaveStatus({
+        buffer: result.buffer,
+        checkpointSaved: result.checkpoint.type === "saved",
+      })
+    : "failed";
 };
 
 /** Whether another session has taken the place of the one `owner` belongs to.
@@ -248,16 +267,7 @@ const useCheckpointQueue = ({
     ) {
       return;
     }
-    if (result.type === "unwritten" && result.text.type === "kept") {
-      setAutosaveStatus("kept");
-      return;
-    }
-    setAutosaveStatus(
-      resolveCheckpointAutosaveStatus({
-        buffer: result.type === "answered" ? result.buffer : null,
-        checkpointSaved: saved,
-      }),
-    );
+    setAutosaveStatus(saveStatus(result));
   });
 
   const reportCheckpointSaveError = useLatestCallback((error: unknown) => {

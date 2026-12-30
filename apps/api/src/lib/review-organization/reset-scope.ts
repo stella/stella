@@ -191,6 +191,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "chat_subagent_runs",
   "chat_secrets",
   "chat_threads",
+  "chat_agent_permissions",
   "chat_browser_site_grants",
   "chat_browser_site_notes",
   "chat_limit_reminders",
@@ -344,10 +345,12 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "desktop_runner_runs",
       "desktop_runners",
     ],
-    // The member's own chat settings: standing approvals for websites and
-    // for tools, the agent's notes about websites, and usage limit
-    // reminders, all keyed on the same member and organization.
+    // The member's own chat settings: standing approvals for websites, for
+    // tools and for the agents on their computers, the agent's notes about
+    // websites, and usage limit reminders, all keyed on the same member and
+    // organization.
     [
+      "chat_agent_permissions",
       "chat_browser_site_grants",
       "chat_browser_site_notes",
       "chat_limit_reminders",

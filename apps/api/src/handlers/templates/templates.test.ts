@@ -468,6 +468,7 @@ describe("handler MIME validation", () => {
 
   test("fill rejects non-DOCX file", async () => {
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -494,6 +495,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -516,6 +518,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -538,6 +541,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -560,6 +564,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -582,6 +587,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -625,6 +631,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -656,6 +663,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -681,6 +689,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -709,6 +718,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -753,6 +763,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -780,6 +791,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -801,6 +813,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -825,6 +838,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
@@ -861,6 +875,7 @@ describe("fill handler diagnostics", () => {
     );
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb,
       scopedDb,
@@ -905,6 +920,7 @@ describe("fill handler download response", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,

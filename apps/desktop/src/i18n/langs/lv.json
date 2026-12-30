@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ja pēc pierakstīšanās pārlūkprogramma parāda kļūdas lapu, nokopējiet tās adresi un ielīmējiet to šeit.",
     "pasteSubmit": "Pabeigt pierakstīšanos",
-    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā, nevis stella abonementā.",
+    "sectionDescription": "Pievienojiet esošos abonementus. Lietojums tiek ieskaitīts tajos, nevis lietotnes stella abonementā.",
     "signIn": "Pierakstīties",
     "signOut": "Izrakstīties",
     "signedIn": "Pierakstījies",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Izmantot citu kontu"
   },
   "agentsEnding": {
-    "ending": "Šajā datorā tiek apturēti aģenti…",
+    "ending": "Tiek apturēti AI uzdevumi šajā datorā…",
     "notEndedBody": "Lietotne stella nevarēja to apturēt un turpina mēģināt. Lai to apturētu tūlīt, restartējiet datoru.",
-    "severalStillWorking": "Šajā datorā joprojām strādā aģenti.",
-    "stillWorking": "Šajā datorā joprojām strādā aģents.",
+    "severalStillWorking": "Šajā datorā joprojām tiek veikti AI uzdevumi.",
+    "stillWorking": "Šajā datorā joprojām tiek veikts AI uzdevums.",
     "stopAllAndQuit": "Apturēt tos un iziet",
     "stopAndQuit": "Apturēt to un iziet"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",
-    "registryActiveTradeLicences": "Spēkā esošās darbības atļaujas",
     "registryAddCompanyFormat": "Pievienot uzņēmuma rekvizītu veidni",
     "registryAddRegistryFormat": "Pievienot reģistra rezultāta veidni",
     "registryClearDefaultFormat": "Notīrīt manu noklusējuma formātu",
@@ -684,7 +683,6 @@
     "registryFormatting": "Notiek reģistra rezultāta formatēšana…",
     "registryIdentifierSearchHint": "Ievadiet {identifiers}.",
     "registryLoading": "Ielādē reģistru savienojumus…",
-    "registryNoActiveTradeLicences": "ARES nav norādīta neviena spēkā esoša darbības atļauja.",
     "registryPreview": "Komercreģistra priekšskatījums",
     "registryPreviewAddress": "Reģistrētā adrese",
     "registryPreviewCompact": "Kompakts",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Uzņēmuma nosaukums vai reģistrācijas numurs",
     "registrySearching": "Meklē…",
     "registrySelect": "Atlasīt reģistru",
-    "registryTradeLicence": "Darbības atļauja",
-    "registryTradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami.",
     "registryUnavailable": "Jūsu prakses jurisdikcijām nav iespējotu reģistru.",
     "registryUseAsDefaultFormat": "Vienmēr izmantot šo formātu",
     "removeSourceAppExclusion": "Atkal saglabāt jaunus izgriezumus no <bdi>{source}</bdi>",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Atļaut šai stella vietnei atvērt dokumentus lietotnē stella desktop.",
     "selfHostTitle": "Vai savienot šo pašmitināto stella?",
     "selfHostWindowTitle": "Savienot pašmitināto stella",
-    "switchConfirm": "Atvienot un savienot",
-    "switchSubtitle": "stella desktop ir savienots ar kontu {currentEmail}. Atvienot to un tā vietā savienot {email}?",
-    "switchTitle": "Pārslēgties uz citu kontu?",
+    "switchConfirm": "Mainīt",
+    "switchPrivacy": "<detail>Transkripcijas</detail> no konta <owner>{account}</owner> paliks privātas.",
+    "switchRetention": "Šajā datorā tās glabājas {days} dienas pēc izveides. Tās var atvērt tikai ar šo kontu.",
+    "switchTitle": "Vai mainīt kontu?",
     "switchWindowTitle": "Mainīt kontu",
     "takeoverFile": "Office fails",
     "takeoverRequester": "Kāds",
@@ -883,6 +880,7 @@
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
+      "appType": "Tiek kopīgots lietotnes veids, nevis nosaukums.",
       "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI",
@@ -903,12 +901,14 @@
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
     "cleanupPlace": {
+      "appCloud": "Labojot tekstu, tas tiek sūtīts uz mākoni.",
+      "claudeAndCloud": "Tekstu sūta uz Claude Code un reizēm uz mākoni.",
       "cloud": "Mākonis",
       "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
-      "computer": "Jūsu dators",
-      "computerDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur Claude Code šajā datorā tiek nosūtīts jūsu Claude kontam. Ja Claude Code nevar izmantot vai tas aizņem pārāk ilgu laiku, tas viss caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "computerDescription": "Claude Code izmanto jūsu Claude kontu. Ja 1,5 sekunžu laikā nav atbildes vai rodas kļūda, stella nosūta tekstu arī jūsu organizācijas AI pakalpojumu sniedzējam. Tad tekstu var saņemt abi pakalpojumi. Tiek sūtīts teksts bez audio kopā ar jūsu vārdiem, norādījumiem un tālāk kopīgoto kontekstu. stella to nesaglabā.",
       "lastInCloud": "Pēdējā labošana notika mākonī.",
-      "nowInCloud": "Pagaidām labošana notiek mākonī.",
+      "modelCloud": "Ar šo modeli teksts tiek sūtīts uz mākoni.",
+      "nowInCloud": "Teksts tiek sūtīts uz mākoni.",
       "reason": {
         "answerRefused": "Claude Code atbildi nevarēja izmantot.",
         "failed": "Claude Code neatbildēja.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Līdz {limit, number} rakstzīmēm no dokumenta, kurā strādājat, lai diktētais atbilstu rakstītajam.",
+        "summary": "Līdz {limit, number} rakstzīmēm.",
         "title": "Kopīgot tekstu pirms kursora"
       },
       "windowTitle": {
         "description": "Palīdz atšķirt līgumu no piezīmes. Logu nosaukumos var būt klientu vai lietu nosaukumi.",
+        "summary": "Virsrakstā var būt klienta vārds vai lietas nosaukums.",
         "title": "Kopīgot loga nosaukumu"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu."
+      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kamēr šajā datorā strādā aģents, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Klēpjdators tomēr var iemigt, kad aizverat tā vāku.",
-    "enabled": "Neļaut šim datoram iemigt, kamēr strādā aģenti",
+    "description": "Kamēr šajā datorā strādā AI, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Klēpjdators tomēr var iemigt, kad aizverat tā vāku.",
+    "enabled": "Neļaut šim datoram iemigt, kamēr strādā AI",
     "errorSave": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
     "onBattery": "Arī no akumulatora",
-    "onBatteryDescription": "Ja šī opcija ir izslēgta, dators, darbojoties no akumulatora, iemieg kā parasti, arī tad, kad strādā aģents.",
+    "onBatteryDescription": "Ja šī opcija ir izslēgta, dators, darbojoties no akumulatora, iemieg kā parasti, arī tad, kad strādā AI.",
     "title": "Neļaut iemigt"
   },
   "localLinkedFolders": {
     "add": "Saistīt mapi",
-    "description": "Šī datora mapes, kurās var strādāt tērzēšanas aģents. Tērzēšana redz tikai mapes nosaukumu; tās ceļš paliek šajā datorā.",
+    "description": "Šī datora mapes, kurās var strādāt tērzēšanas AI. Tērzēšana redz tikai mapes nosaukumu; tās ceļš paliek šajā datorā.",
     "notice": {
       "action_failed": "Neizdevās. Mēģiniet vēlreiz.",
       "network_folder": "Šī mape atrodas tīkla koplietojumā. Saistiet mapi šī datora diskā.",
       "not_a_folder": "Izvēlieties mapi.",
-      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc aģents tajā nevar strādāt.",
+      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc AI tajā nevar strādāt.",
       "too_many": "Šajā datorā jau ir tik daudz saistīto mapju, cik tas var glabāt. Vispirms atsaistiet vienu.",
       "unreadable": "Šo mapi neizdevās nolasīt. Pārbaudiet, vai tā joprojām pastāv un vai varat to atvērt."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Šī mape ir pārvietota, pārdēvēta vai izdzēsta. Atsaistiet to un saistiet vēlreiz.",
       "offline": "Disks, kurā atrodas šī mape, nav pievienots.",
-      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc aģents tajā nevar strādāt.",
+      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc AI tajā nevar strādāt.",
       "unreadable": "Šo mapi neizdevās nolasīt. Pārbaudiet, vai tā joprojām pastāv un vai varat to atvērt."
     },
     "title": "Saistītās mapes"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Jūsu pievienotās lietotnes var lasīt ierakstītās dienas, logu nosaukumus un lietas. Nosaukumos var būt klientu vārdi.",
     "activityTitle": "Kopīgot Aktivitātes laika joslu",
     "configCopied": "Konfigurācija nokopēta",
-    "configDescription": "Pievienojiet to Claude Desktop, Claude Code, Codex vai Cursor, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
+    "configDescription": "Pievienojiet to Claude Desktop, Claude Code vai Codex, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
     "configTitle": "Lietotnes konfigurācija",
     "copyConfig": "Kopēt konfigurāciju",
     "description": "Ļauj AI lietotnēm, ko iestatāt šajā datorā, lasīt datus, kurus šeit ieslēdzat. Izlasītais var tikt nosūtīts to AI pakalpojumu sniedzējam.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: iespējams, joprojām ir atvērta agrāka kopija ar nesaglabātām izmaiņām. Pēc aizvēršanas to atradīsiet sadaļā Iestatījumi › Malā atliktās izmaiņas un varēsiet augšupielādēt stella kā jaunu versiju.",
     "earlierEditsKeptTitle": "Agrākās izmaiņas ir saglabātas datorā",
     "editingEndedTitle": "Rediģēšana stella ir beigusies",
-    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas. Atveriet tur mapi un augšupielādējiet kopiju stella kā jaunu versiju.",
+    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas tam kontam, ar kuru tās veicāt. Ja dokuments joprojām ir stella, atveriet tur mapi un augšupielādējiet kopiju kā jaunu versiju.",
     "editsSetAsideTitle": "Izmaiņas atliktas",
     "finalizeDelayedPreserved": "Jūsu kopija šajā datorā ir saglabāta, un stella mēģinās vēlreiz",
     "finalizeDelayedResumed": "stella drīzumā mēģinās vēlreiz",
@@ -1556,6 +1559,7 @@
     "email": "E-pasts",
     "errorCopyDiagnostics": "Diagnostiku neizdevās nokopēt. Mēģiniet vēlreiz.",
     "errorDisconnectAccount": "Jūsu kontu neizdevās atvienot. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
+    "errorDisconnectSpace": "Šajā datorā nepietiek vietas, lai pabeigtu darbību. Atbrīvojiet vietu un mēģiniet vēlreiz.",
     "errorEmailSupport": "Jūsu e-pasta lietotni neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma e-pasta lietotne, un pēc tam mēģiniet vēlreiz.",
     "errorOpenStellaWeb": "stella web neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma pārlūkprogramma, un pēc tam mēģiniet vēlreiz.",
     "errorPermissions": "Šo atļauju neizdevās nolasīt vai mainīt. Mainiet to sistēmas iestatījumos.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Par",
       "activity": "Darbība",
-      "agents": "AI un aģenti",
+      "agents": "AI",
       "clipboard": "Starpliktuve",
       "dictation": "Diktēšana",
       "general": "Vispārīgi",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Pieejama versija {version}.",
       "checkFailed": "Atjauninājumu pārbaude neizdevās. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
-      "deferredAgents": "Versija {version} tiks instalēta, kad šajā datorā vairs nestrādās neviens aģents.",
+      "deferredAgents": "Versija {version} tiks instalēta, kad šajā datorā vairs nestrādās AI.",
       "deferredEdits": "Versija {version} tiks instalēta, kad aizvērsiet rediģēšanai atvērtos dokumentus.",
       "downloadProgress": "Lejupielādēti {percent}%",
       "downloading": "Notiek versijas {version} lejupielāde. Pēc instalēšanas stella desktop tiks restartēta.",
@@ -1795,7 +1799,6 @@
       "gone": "Šis atšifrējums vairs netiek glabāts. Nokopējiet tekstu, lai saglabātu izmaiņas.",
       "goneDescription": "Šis atšifrējums šajā datorā vairs netiek glabāts, tāpēc pēdējās izmaiņas nevar saglabāt. Vispirms nokopējiet tekstu vai atmetiet izmaiņas un turpiniet.",
       "keepFailed": "Jūsu izmaiņas neizdevās saglabāt šajā datorā.",
-      "keepOpen": "Atstāt atvērtu",
       "loadFailed": "Transkripcijas neizdevās ielādēt.",
       "new": "Jauna transkribēšana",
       "notCleaned": "Šī transkripcija netika sakārtota.",

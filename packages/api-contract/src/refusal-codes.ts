@@ -149,6 +149,7 @@ import type {
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
+  CHAT_AGENT_PERMISSION_REFUSAL_CODE,
   ChatLocalRunRefusal,
   CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
@@ -165,6 +166,7 @@ import type {
   SKILL_ACCESS_ERROR,
 } from "./skill-access";
 import type {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   SsoCallbackErrorCode,
 } from "./sso-entry";
@@ -230,6 +232,7 @@ export type DomainApiRefusalCode =
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>
+  | ValueOf<typeof CHAT_AGENT_PERMISSION_REFUSAL_CODE>
   | ValueOf<typeof CHAT_COMMAND_ERROR_CODE>
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
@@ -327,6 +330,7 @@ export type DomainApiRefusalCode =
   | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
+  | typeof ORGANIZATION_SIGN_IN_REQUIRED_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
   | typeof TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE
@@ -409,6 +413,7 @@ export type StructuralApiRefusalCode =
   | "contact_export_too_large"
   | "conflict"
   | "consult_local_target_conflict"
+  | "copy_target_id_in_use"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"

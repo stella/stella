@@ -25,6 +25,47 @@ const filename = (name: string) =>
     .join("")}>`;
 export const pdfStream = (body: string, entries = "") =>
   `<< ${entries} /Length ${body.length} >>\nstream\n${body}\nendstream`;
+
+/** The places a file can say what a marked part of a page stands for. */
+export const PDF_MARKINGS = [
+  "content",
+  "namedList",
+  "nested",
+  "structureElement",
+] as const;
+type PdfMarking = (typeof PDF_MARKINGS)[number];
+
+type MarkedPdfOptions = {
+  drawn: string;
+  /** What the marking says; the page draws none of it. */
+  property: string;
+  marking: PdfMarking;
+};
+
+/** One page: `drawn`, then a filled box without a character inside the marking. */
+export const markedPdf = ({ drawn, property, marking }: MarkedPdfOptions) => {
+  const words = `/ActualText (${property})`;
+  const box = "BT /T 20 Tf 100 100 Td <01> Tj ET";
+  const inline = `/Span << ${words} >> BDC`;
+  const content = {
+    content: `${inline} ${box} EMC`,
+    namedList: `/Span /P BDC ${box} EMC`,
+    nested: `${inline} ${inline} ${box} EMC EMC`,
+    structureElement: `/Span << /MCID 0 >> BDC ${box} EMC`,
+  }[marking];
+  return pdfObjects([
+    "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 8 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /StructParents 0 /Contents 4 0 R /Resources << /Font << /F 5 0 R /T 6 0 R >> /Properties << /P << ${words} >> >> >> >>`,
+    pdfStream(`BT /F 12 Tf 20 150 Td (${drawn}) Tj ET ${content}`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /zz1 7 0 R >> /Encoding << /Type /Encoding /Differences [1 /zz1] >> /FirstChar 1 /LastChar 1 /Widths [1000] >>",
+    pdfStream("1000 0 0 0 1000 700 d1 0 0 1000 700 re f"),
+    "<< /Type /StructTreeRoot /K 9 0 R /ParentTree << /Nums [0 [9 0 R]] >> >>",
+    `<< /Type /StructElem /S /Span /P 8 0 R /Pg 3 0 R /K 0 ${words} /Alt (${property}) /E (${property}) >>`,
+  ]);
+};
+
 const binary = (bytes: Uint8Array) => {
   let result = "";
   for (const byte of bytes) {

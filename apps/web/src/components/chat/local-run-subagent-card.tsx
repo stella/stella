@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -32,7 +32,9 @@ import {
   SPAWN_SUBAGENTS_CALL_STATUS,
   type SubagentsTurnStatus,
 } from "@/components/chat/spawn-subagents-card.logic";
+import { useStepDisclosure } from "@/components/chat/step-disclosures";
 import {
+  mayHaveChangedSomething,
   TOOL_FAILURE_TREATMENT,
   toolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
@@ -120,7 +122,7 @@ const SubagentStatus = ({
 
 type LocalRunSubagentGroupProps = {
   /** The subagent's own step. */
-  part: StandingPart & { input?: unknown };
+  part: StandingPart & { id: string; input?: unknown };
   /** Every step the subagent took, the ones shown as cards included. */
   steps: readonly StandingPart[];
   /** The rows of the steps that show inside. */
@@ -160,20 +162,18 @@ export const LocalRunSubagentGroup = ({
   });
   // Open while the subagent works, so its steps are seen as they arrive, and
   // folded once it settles; from the member's first click on, as they left it.
-  const [chosen, setChosen] = useState<"open" | "closed" | null>(null);
+  const [chosen, setIsOpen] = useStepDisclosure(part.id);
+  const uncertain = mayHaveChangedSomething(part);
   const isOpen =
-    chosen === null
-      ? status === "running" || status === "needs_approval"
-      : chosen === "open";
-  const setIsOpen = (open: boolean) => {
-    setChosen(open ? "open" : "closed");
-  };
+    chosen ??
+    (status === "running" ||
+      status === "needs_approval" ||
+      uncertain ||
+      steps.some(mayHaveChangedSomething));
   const header = (
     <SubagentsCardHeader
       sizeLabel={
-        steps.length === 0
-          ? null
-          : t("common.stepCount", { count: steps.length })
+        rows.length === 0 ? null : t("common.stepCount", { count: rows.length })
       }
       detail={
         <>
@@ -196,7 +196,7 @@ export const LocalRunSubagentGroup = ({
       title={t("chat.toolCall.subagent")}
     />
   );
-  if (rows.length === 0 && conversation === null) {
+  if (rows.length === 0 && conversation === null && !uncertain) {
     return (
       <SubagentsCardShell>
         <div data-slot="local-run-subagent">{header}</div>
@@ -224,6 +224,11 @@ export const LocalRunSubagentGroup = ({
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div className="border-border/50 flex flex-col gap-1 border-t px-2.5 py-1.5">
+              {uncertain && (
+                <p className="text-muted-foreground text-sm">
+                  {t("chat.toolCall.mayHaveStarted")}
+                </p>
+              )}
               {/* Read from stella only once the member opens it. */}
               {isOpen && conversation}
               {rows}

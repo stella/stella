@@ -91,6 +91,7 @@ jobs:
           fi
 
       - name: Turbo remote cache
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -179,13 +180,28 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
       - name: Setup Bun binary
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
       - name: Measure scoped install
         id: install
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: ${{ matrix.global-store == '1' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
@@ -228,19 +244,32 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
       - name: Setup Bun binary
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - name: Measure scoped install
         id: install
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
       - name: Register isolated cache save measurement
         if: inputs.check == 'store-cache-save-benchmark'
         continue-on-error: true
-        uses: $/.github/actions/ci-store-save
+        uses: ./.git/workflow-actions/.github/actions/ci-store-save
         with:
           key: install-store-measurement-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}

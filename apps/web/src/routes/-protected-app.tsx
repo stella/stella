@@ -16,6 +16,7 @@ import {
   resolveInspectorDockWidth,
   SIDE_RAIL_ICON_BUTTON_SIZE,
 } from "@stll/ui/inspector";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
@@ -45,7 +46,6 @@ import { toggleInspectorPane } from "@/components/inspector/inspector-tab-select
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
-import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
@@ -53,6 +53,7 @@ import {
   DeclineInspectorPaneContext,
   useRouteInspectorReservation,
 } from "@/components/inspector/route-inspector-entry";
+import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
@@ -81,6 +82,7 @@ import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-glob
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
 import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
+import { WorkspaceNoticeSlot } from "@/features/session/page-notice-row";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -308,7 +310,7 @@ const ProtectedAppFrameInner = ({
                 <GlobalChatMentionRegistration />
                 <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
-                <MarkdownDraftLeaveConfirmation />
+                <TabDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"
@@ -467,7 +469,7 @@ function ProtectedContent() {
   const chromeActions = (
     <ContextMenuSurface onOpenContextMenu={handleIconRowContextMenu}>
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <GlobalTimer />
+        <GlobalTimer mode={isMobile ? "chip" : "reporting"} />
         {/* Routes publish their actions (a matter's upload and menu, a chat's
             threads and + New chat) here via a portal, so they close the row
             without this shell importing any of their slices. */}
@@ -480,9 +482,12 @@ function ProtectedContent() {
     <>
       <ApiVersionMismatchReporter />
       <UploadUnloadGuard />
-      <SelfhostUpdateBanner />
-      <PaymentRetryBanner />
-      <header className="border-sidebar-border @container/top-bar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
+      <header
+        className={cn(
+          "border-sidebar-border @container/top-bar flex shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
@@ -530,6 +535,9 @@ function ProtectedContent() {
           </MenuPopup>
         </Menu>
       </header>
+      <WorkspaceNoticeSlot>
+        <PaymentRetryBanner fallback={<SelfhostUpdateBanner />} />
+      </WorkspaceNoticeSlot>
     </>
   );
 }

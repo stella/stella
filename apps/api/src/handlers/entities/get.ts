@@ -2,7 +2,12 @@ import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { unsavedDocumentCopies } from "@/api/db/schema";
+import {
+  documentProcessingRuns as runs,
+  fields,
+  unsavedDocumentCopies,
+} from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -19,10 +24,15 @@ import {
   resolveDesignatedExtractionFileField,
   selectCurrentExtractedContent,
 } from "@/api/lib/document-content-provenance";
+import { pendingTextReading } from "@/api/lib/document-understanding/text-reading";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { readEntityRepairOutlook } from "@/api/lib/search/projection-repair-queue";
+import {
+  unreadPagesOf,
+  type UnreadPagesRow,
+} from "@/api/lib/search/unread-pages";
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -34,6 +44,35 @@ type ReadEntityByIdHandlerProps = {
   entityId: SafeId<"entity">;
   includeCitations?: boolean;
   copyAuthor?: SafeId<"user">;
+};
+
+// The designated source can be a guess while waiting, or a legacy
+// extraction without provenance. Neither proves this file has text.
+const fileTextState = (
+  extractionFileField: {
+    id: SafeId<"field">;
+    content: FieldContent | null;
+  } | null,
+  currentExtracted:
+    | (UnreadPagesRow & { sourceFieldId: string | null; charCount: number })
+    | null,
+  pendingFieldId: SafeId<"field"> | null,
+) => {
+  if (
+    extractionFileField?.content?.type === "file" &&
+    !extractionFileField.content.encrypted &&
+    currentExtracted?.sourceFieldId === extractionFileField.id &&
+    currentExtracted.charCount > 0
+  ) {
+    const fieldId = extractionFileField.id;
+    const unreadPages = unreadPagesOf(currentExtracted);
+    return unreadPages.length > 0
+      ? { fieldId, status: "partial" as const, unreadPages }
+      : { fieldId, status: "ready" as const };
+  }
+  return pendingFieldId
+    ? { fieldId: pendingFieldId, status: "pending" as const }
+    : null;
 };
 
 export const readEntityByIdHandler = async function* ({
@@ -81,6 +120,23 @@ export const readEntityByIdHandler = async function* ({
         with: {
           ...extractionWithCitationPreview,
           currentVersion: {
+            extras: {
+              pendingTextFieldId: (version) => sql<SafeId<"field"> | null>`(
+                select ${runs.fieldId} from ${runs}
+                join ${fields} on ${fields.id} = ${runs.fieldId}
+                where ${runs.workspaceId} = ${workspaceId}
+                  and ${runs.entityId} = ${entityId}
+                  and ${runs.entityVersionId} = ${version.id}
+                  and ${fields.entityVersionId} = ${version.id}
+                  and ${fields.workspaceId} = ${workspaceId}
+                  and ${fields.content}->>'type' = 'file'
+                  and ${fields.content}->>'encrypted' = 'false'
+                  and ${fields.content}->>'id' = ${runs.sourceFileId}::text
+                  and ${fields.content}->>'sha256Hex' = ${runs.sourceSha256Hex}
+                  and ${pendingTextReading()}
+                order by ${runs.createdAt} desc, ${runs.id} desc limit 1
+              )`,
+            },
             columns: {
               createdAt: true,
               id: true,
@@ -230,6 +286,11 @@ export const readEntityByIdHandler = async function* ({
     // when the matter has one, and only a referenced version can be served as
     // a reference copy.
     currentVersionReference: entity.currentVersion.stamp,
+    fileText: fileTextState(
+      extractionFileField,
+      currentExtracted,
+      entity.currentVersion.pendingTextFieldId,
+    ),
     extractionFileFieldId: extractionFileField?.id ?? null,
     processingFileFieldId: processingFileField?.id ?? null,
     fields: entity.currentVersion.fields,
@@ -274,6 +335,7 @@ const readEntityById = createSafeHandler(
       currentVersionId: entity.currentVersionId,
       currentVersionCreatedAt: entity.currentVersionCreatedAt,
       currentVersionReference: entity.currentVersionReference,
+      ...(entity.fileText ? { fileText: entity.fileText } : {}),
       extractionFileFieldId: entity.extractionFileFieldId,
       fields: entity.fields,
       emailFilingRefusal: entity.emailFilingRefusal,

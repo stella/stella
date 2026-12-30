@@ -1,3 +1,6 @@
+import createAgentPermission from "@/api/handlers/chat/agent-permissions/create";
+import deleteAgentPermission from "@/api/handlers/chat/agent-permissions/delete";
+import listAgentPermissions from "@/api/handlers/chat/agent-permissions/list";
 import fileChatThreadBrowserDownload from "@/api/handlers/chat/browser-downloads/chat-thread";
 import createBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/create";
 import deleteBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/delete";
@@ -102,6 +105,11 @@ export const chatRoute = routes(
     "/tool-grants": { GET: listChatToolGrants, POST: createChatToolGrant },
     "/tool-grants/coverage": { GET: readChatToolGrantCoverage },
     "/tool-grants/:grantId": { DELETE: deleteChatToolGrant },
+    "/agent-permissions": {
+      GET: listAgentPermissions,
+      POST: createAgentPermission,
+    },
+    "/agent-permissions/:permissionId": { DELETE: deleteAgentPermission },
     "/browser-site-grants": {
       GET: listBrowserSiteGrants,
       POST: createBrowserSiteGrant,

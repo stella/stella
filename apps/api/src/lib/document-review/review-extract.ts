@@ -299,7 +299,12 @@ export const extractAskContents = async ({
     const preparedFiles = yield* Result.await(
       Result.tryPromise({
         try: async () =>
-          await prepareFiles(reviewFiles, organizationId, workspaceId),
+          await prepareFiles(
+            reviewFiles,
+            organizationId,
+            workspaceId,
+            abortSignal,
+          ),
         catch: (cause) =>
           new WorkflowIntegrationError({
             message: "Failed to prepare review input files",

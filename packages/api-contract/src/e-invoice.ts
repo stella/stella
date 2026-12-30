@@ -51,9 +51,15 @@ export const eInvoiceSchema = v.object({
   /** The source's own type code, such as `380`, `TD01` or ISDOC `1`. */
   typeCode: stated,
   number: stated,
+  /** Document-level references in source order. No link to a stored invoice is implied. */
+  precedingInvoices: v.optional(
+    v.array(v.object({ number: v.string(), issueDate: stated })),
+  ),
   issueDate: stated,
   taxPointDate: stated,
   dueDate: stated,
+  /** Term dates without a shared deadline or an association to a payment method. */
+  paymentTermDates: v.optional(v.array(v.string())),
   currency: stated,
   seller: partySchema,
   buyer: partySchema,
@@ -78,6 +84,16 @@ export const eInvoiceSchema = v.object({
   ),
   /** Lines the file holds; more than `lines` when the preview was cut short. */
   lineCount: v.number(),
+  /** Document scope only. Listed reasons describe the source adjustment, not a payment. */
+  documentAdjustments: v.optional(
+    v.array(
+      v.object({
+        kind: v.picklist(["allowance", "charge", "unspecified"]),
+        amount: stated,
+        reasons: v.array(v.string()),
+      }),
+    ),
+  ),
   vatBreakdown: v.array(
     v.object({
       rate: stated,
@@ -88,12 +104,20 @@ export const eInvoiceSchema = v.object({
     }),
   ),
   totals: v.object({
+    lineNetTotal: v.optional(stated),
+    allowanceTotal: v.optional(stated),
+    chargeTotal: v.optional(stated),
     netAmount: stated,
     taxAmount: stated,
     grossAmount: stated,
+    // ISDOC states the gross amount already claimed separately from deposits.
+    alreadyClaimedGross: v.optional(stated),
+    grossDifference: v.optional(stated),
     prepaidAmount: stated,
     payableAmount: stated,
   }),
+  /** A shared remittance reference, independent of the listed payment methods. */
+  settlementReference: v.optional(stated),
   payments: v.array(
     v.object({
       /** The source's payment means code (UNTDID 4461, FatturaPA `MP..`). */

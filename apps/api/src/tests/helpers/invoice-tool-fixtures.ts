@@ -45,6 +45,7 @@ export const invoiceDetailRowFixture = (options: InvoiceDetailFixtureOptions) =>
     status: "draft",
     invoiceDate: "2026-01-01",
     dueDate: null,
+    paymentInstruction: null,
     currency: "EUR",
     totalAmount: cents(0),
     language: "en",

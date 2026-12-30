@@ -32,7 +32,6 @@ import {
   cleanupObjectAfterWriter,
   lockObjectCleanupIntentsForWriter,
   reserveObjectCleanupIntent,
-  retireOwedObjectDeletionsInTransaction,
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -78,6 +77,11 @@ import {
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
 import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import {
+  keepWhileLinked,
+  removeOwedDraftFile,
+} from "@/api/lib/entity-versions/edit-draft-files";
+import type { OwedDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
@@ -103,7 +107,7 @@ import {
   writeOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
-import { createFileKey, isDelayedByLegalHold } from "@/api/lib/files/utils";
+import { createFileKey } from "@/api/lib/files/utils";
 import {
   decideFolioCollabRoomsOnReplace,
   lockDocumentFolioCollabRooms,
@@ -236,12 +240,6 @@ export const finalizeExpiredDocxDraft = async (
     authorizedSession: await authorizeExpiredDocxDraft(draft, db),
   });
 
-/** A closed session's checkpoint object and its recorded cleanup. */
-type ClosedCheckpoint = {
-  checkpointKey: string;
-  intentIds: readonly SafeId<"pendingUpload">[];
-};
-
 type FinalizeSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
   tokenHash: string;
@@ -361,51 +359,21 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   }
   const intentId = reservation.value;
   let writeState: S3ObjectWriteCertainty | "never-written" = "never-written";
-  let checkpointToDelete: ClosedCheckpoint | null = null;
+  let checkpointToDelete: OwedDraftFile | null = null;
   let shouldRollbackUploadedKeys = true;
 
-  const deleteCheckpoint = async ({
-    checkpointKey,
-    intentIds,
-  }: ClosedCheckpoint) => {
-    const result = Result.flatten(
-      await Result.tryPromise({
-        try: async () =>
-          await deleteOrganizationFileWithSignal(
-            checkpointKey,
-            AbortSignal.timeout(10_000),
-          ),
-        catch: (error: unknown) => error,
-      }),
-    );
-    if (Result.isError(result)) {
-      // A hold only delays it: the intent the close left deletes it later.
-      if (!isDelayedByLegalHold(result.error)) {
-        captureError(
-          result.error,
-          handlerErrorContext("entities.deleteCheckpointKey.result_error", {
-            checkpointKey,
-            sessionId,
-          }),
-        );
-      }
-      return;
-    }
-    const retired = await safeDb(async (tx) => {
-      await retireOwedObjectDeletionsInTransaction({ tx, intentIds });
-    });
-    if (Result.isError(retired)) {
-      observeFailure(retired.error, { sink: cleanupFailure });
-    }
-  };
-
   const deleteCheckpointIfPresent = async (
-    checkpoint: ClosedCheckpoint | null,
+    checkpoint: OwedDraftFile | null,
   ) => {
     if (checkpoint === null) {
       return;
     }
-    await deleteCheckpoint(checkpoint);
+    await removeOwedDraftFile({
+      ...checkpoint,
+      organizationId: authorizedSession.value.organizationId,
+      workspaceId: authorizedSession.value.workspaceId,
+      safeDb,
+    });
   };
 
   const deleteUploadedKey = async (uploadedKey: string) => {
@@ -490,15 +458,22 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
     if (!editSession) {
       const lapsed = await readLapsedDesktopEditSession(tx, sessionId);
-      return {
-        error:
-          lapsed.status === "token-expired"
-            ? { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const }
-            : {
-                ...missingDesktopEditSessionBody(lapsed),
-                statusCode: 404 as const,
-              },
-      };
+      switch (lapsed.status) {
+        case "token-expired":
+          return { error: { ...TOKEN_EXPIRED_BODY, statusCode: 401 as const } };
+        case "permission-revoked":
+          return { error: PERMISSION_REVOKED };
+        case "missing":
+          return {
+            error: {
+              ...missingDesktopEditSessionBody(lapsed),
+              statusCode: 404 as const,
+            },
+          };
+        default:
+          lapsed satisfies never;
+          return panic("Unhandled end of a desktop edit");
+      }
     }
     const lockedEntities = await tx
       .select({
@@ -773,7 +748,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
               : DIVERGED_BY[sharedEdit].closeReason,
         });
         if (conflict === "discard") {
-          checkpointToDelete = { checkpointKey, intentIds };
+          checkpointToDelete = await keepWhileLinked(tx, {
+            sessionId: editSession.id,
+            file: { objectKey: checkpointKey, intentIds },
+          });
           return noChangesReply();
         }
 
@@ -801,7 +779,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           reason: "checkpoint_matches_base",
         });
 
-        checkpointToDelete = { checkpointKey, intentIds };
+        checkpointToDelete = await keepWhileLinked(tx, {
+          sessionId: editSession.id,
+          file: { objectKey: checkpointKey, intentIds },
+        });
 
         return noChangesReply();
       }
@@ -913,6 +894,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         if (Result.isError(fileWrite)) {
           return {
             error: {
+              code: fileWrite.error.code,
               message: fileWrite.error.message,
               statusCode: organizationFileUsageResponseStatus(
                 fileWrite.error.reason,
@@ -1142,10 +1124,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         tx,
         intentIds: [intentId],
       });
-      checkpointToDelete = {
-        checkpointKey,
-        intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
-      };
+      checkpointToDelete = await keepWhileLinked(tx, {
+        sessionId: editSession.id,
+        file: {
+          objectKey: checkpointKey,
+          intentIds: await leaveCheckpointCleanup(tx, editSession, new Date()),
+        },
+      });
 
       return finalizedReply({
         entityId: editSession.entityId,

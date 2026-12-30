@@ -17,6 +17,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 const SCRIPT = path.resolve(import.meta.dir, "download-run-artifact.sh");
 // Dynamic reads inspect disposable artifact fixtures, never checkout Markdown.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
@@ -98,6 +100,25 @@ rm -rf "$marker"
 exit "$status"
 `;
 
+// Skips the pauses between attempts, which are seconds long.
+const SHORT_SLEEP = `#!/usr/bin/env bash
+if (($1 > 30)); then exec ${Bun.which("sleep") ?? "sleep"} "$1"; fi
+`;
+
+// The real curl, sent to the local API over HTTP.
+const LOCAL_CURL = `#!/usr/bin/env bash
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    '=https') arg='=http' ;;
+    https://api.github.com/*) arg="$FAKE_API_URL/\${arg#https://api.github.com/}" ;;
+  esac
+  args+=("$arg")
+done
+status=0
+${Bun.which("curl") ?? "curl"} "\${args[@]}" || status=$?
+`;
+
 // A stalled download. It records its process id, so a test checks that the
 // bound stopped the process rather than timing how long the run took.
 const HANG = `[[ -z "$dir" ]] || echo partial > "$dir/partial.txt"
@@ -143,11 +164,17 @@ type ScenarioOptions = {
   pausesSeconds?: string;
   // What stops an attempt: the stand-in, or the host's own timeout if any.
   stoppedBy?: "stand-in" | "host";
+  // The API a continued download asks for the archive.
+  apiUrl?: string;
   prepare?: (paths: { root: string; destination: string }) => Promise<void>;
 };
 
 const roots: string[] = [];
+const servers: (() => void)[] = [];
 afterEach(async () => {
+  for (const stop of servers.splice(0)) {
+    stop();
+  }
   await Promise.all(
     roots
       .splice(0)
@@ -182,6 +209,7 @@ const runScenario = async ({
   boundSeconds = ANSWER_BOUND_SECONDS,
   pausesSeconds = "0 0",
   stoppedBy = "stand-in",
+  apiUrl,
   prepare,
 }: ScenarioOptions) => {
   const root = await realpath(
@@ -213,6 +241,13 @@ const runScenario = async ({
       await writeFile(path.join(destination, file), content);
     }
   }
+  await writeFile(
+    path.join(bin, "curl"),
+    `${LOCAL_CURL}exit "$status"
+`,
+    { mode: 0o755 },
+  );
+  await writeFile(path.join(bin, "sleep"), SHORT_SLEEP, { mode: 0o755 });
   await prepare?.({ root, destination });
   const child = Bun.spawn(["bash", SCRIPT, ...args, "--path", destination], {
     env: {
@@ -223,6 +258,7 @@ const runScenario = async ({
       FAKE_ROOT: root,
       ...(stoppedBy === "host" ? { STALL_SIGNAL: "none" } : {}),
       GH_TOKEN: "test-token",
+      ...(apiUrl === undefined ? {} : { FAKE_API_URL: apiUrl }),
       GITHUB_RUN_ID: "4242",
       GITHUB_REPOSITORY: "example/repo",
       ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS: String(boundSeconds),
@@ -392,25 +428,6 @@ test("the bound stops an attempt that says nothing of its stall", async () => {
   ]);
   expect(result.stalledRunning).toEqual([]);
   expect(result.leftovers).toEqual([]);
-});
-
-test("a transfer still moving at the bound gets the longer bound of the next attempt", async () => {
-  const result = await runScenario({
-    responses: [
-      // The archive arrives in TMPDIR, as gh does it; 1 MiB is there at the bound.
-      `head -c 1048576 /dev/zero > "$TMPDIR/gh-artifact.zip"\n${HANG}`,
-      write({ "index.html": "slow" }),
-    ],
-    args: ["--name", "e2e-web-build"],
-    boundSeconds: `${String(STALL_BOUND_SECONDS)} 30`,
-  });
-  expect(result.exitCode).toBe(0);
-  expect(result.calls).toHaveLength(2);
-  expect(result.bounds).toEqual([String(STALL_BOUND_SECONDS), "30"]);
-  expect(result.files).toEqual({ "index.html": "slow" });
-  expect(result.stderr).toContain(
-    `timed out after ${String(STALL_BOUND_SECONDS)} s with 1024 KiB received`,
-  );
 });
 
 test.each(["", " ", "0", "60 x", "60 -1"])(
@@ -870,4 +887,268 @@ test("unrelated hardlinks and symlinks survive a valid overlay", async () => {
   expect((await lstat(unrelatedLink)).isSymbolicLink()).toBe(true);
   expect(await readlink(unrelatedLink)).toBe(outside);
   expect(result.leftovers).toEqual([]);
+});
+
+// An artifact as its API and its storage serve it: the API answers with a
+// redirect to a signed URL on another host, a new one for each request.
+const SIGNATURE = "sig=private-signature";
+type Storage = {
+  // Bytes each storage answer sends before the connection drops.
+  cutsAfter?: number[];
+  ranges?: "served" | "ignored";
+  digest?: "right" | "wrong";
+  // Requests the API refuses before it answers.
+  outage?: number;
+};
+const serveArtifact = async ({
+  cutsAfter = [],
+  ranges = "served",
+  digest = "right",
+  outage = 0,
+}: Storage) => {
+  const root = await mkdtemp(path.join(tmpdir(), "download-run-artifact-"));
+  roots.push(root);
+  await mkdir(path.join(root, "assets"));
+  await writeFile(path.join(root, "index.html"), "whole");
+  // Incompressible, so that a cut leaves a part of it behind.
+  const asset = crypto.getRandomValues(new Uint8Array(4096)).toHex();
+  await writeFile(path.join(root, "assets", "příloha.js"), asset);
+  await $`zip -q -r artifact.zip index.html assets`.cwd(root);
+  const archive = await readFile(path.join(root, "artifact.zip"));
+  const hash = sha256Hex(archive);
+  const requests: { host: "api" | "storage"; range: string | null }[] = [];
+  const authorizations: (string | null)[] = [];
+  let signed = 0;
+  let refused = 0;
+  let answered = 0;
+  const storage = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(socket, data) {
+        const request = data.toString();
+        const range = /^range: (.+)\r$/imu.exec(request)?.[1] ?? null;
+        requests.push({ host: "storage", range });
+        authorizations.push(
+          /^authorization: (.+)\r$/imu.exec(request)?.[1] ?? null,
+        );
+        const start =
+          range === null || ranges === "ignored"
+            ? 0
+            : Number(/^bytes=(\d+)-$/u.exec(range)?.[1]);
+        const body = archive.subarray(start);
+        const status =
+          start === 0
+            ? "200 OK"
+            : `206 Partial Content\r\nContent-Range: bytes ${String(start)}-${String(archive.length - 1)}/${String(archive.length)}`;
+        socket.write(
+          `HTTP/1.1 ${status}\r\nContent-Length: ${String(body.length)}\r\nConnection: close\r\n\r\n`,
+        );
+        socket.write(body.subarray(0, cutsAfter[answered] ?? body.length));
+        answered += 1;
+        socket.end();
+      },
+    },
+  });
+  const api = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => {
+      requests.push({ host: "api", range: null });
+      if (
+        new URL(request.url).pathname !==
+          "/repos/example/repo/actions/artifacts/7/zip" ||
+        request.headers.get("authorization") !== "Bearer test-token"
+      ) {
+        return new Response(null, { status: 404 });
+      }
+      if (refused < outage) {
+        refused += 1;
+        return new Response(null, { status: 503 });
+      }
+      signed += 1;
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: `http://localhost:${String(storage.port)}/archive?${SIGNATURE}-${String(signed)}`,
+        },
+      });
+    },
+  });
+  servers.push(() => {
+    storage.stop(true);
+    void api.stop(true);
+  });
+  return {
+    archive,
+    archiveFile: path.join(root, "artifact.zip"),
+    files: { "index.html": "whole", "assets/příloha.js": asset },
+    apiUrl: `http://127.0.0.1:${String(api.port)}`,
+    // What the artifact listing answers for it.
+    listing: `echo '7 ${String(archive.length)} sha256:${digest === "right" ? hash : "0".repeat(64)}'\n`,
+    ranges: () =>
+      requests.filter(({ host }) => host === "storage").map((r) => r.range),
+    signedUrls: () => signed,
+    authorizations,
+  };
+};
+
+const PART = 1000;
+// gh is stopped at the bound with the first PART bytes in its archive.
+const partialArchive = (archiveFile: string) =>
+  `head -c ${String(PART)} ${$.escape(archiveFile)} > "$TMPDIR/gh-artifact.1.zip"\n${HANG}`;
+const continuing = {
+  args: ["--name", "e2e-web-build"],
+  boundSeconds: `${String(STALL_BOUND_SECONDS)} ${String(ANSWER_BOUND_SECONDS)}`,
+};
+
+test("an attempt after a slow one asks only for the rest of the archive", async () => {
+  const served = await serveArtifact({});
+  const result = await runScenario({
+    ...continuing,
+    apiUrl: served.apiUrl,
+    responses: [partialArchive(served.archiveFile), served.listing],
+  });
+  expect(result.exitCode).toBe(0);
+  expect(served.ranges()).toEqual([`bytes=${String(PART)}-`]);
+  expect(result.files).toEqual(served.files);
+  expect(result.stdout).toContain("(attempt 2)");
+  expect(result.calls[1]).toContain("name=e2e-web-build");
+  expect(result.bounds).toEqual([
+    String(STALL_BOUND_SECONDS),
+    String(ANSWER_BOUND_SECONDS),
+  ]);
+  // The token stays with the API.
+  expect(served.authorizations).toEqual([null]);
+  expect(result.leftovers).toEqual([]);
+});
+
+test("a dropped connection continues where it stopped, each time with a new signed URL", async () => {
+  const served = await serveArtifact({ cutsAfter: [500, 700] });
+  const result = await runScenario({
+    ...continuing,
+    apiUrl: served.apiUrl,
+    responses: [partialArchive(served.archiveFile), served.listing],
+  });
+  expect(result.exitCode).toBe(0);
+  expect(served.ranges()).toEqual([
+    `bytes=${String(PART)}-`,
+    `bytes=${String(PART + 500)}-`,
+    `bytes=${String(PART + 1200)}-`,
+  ]);
+  expect(served.signedUrls()).toBe(3);
+  expect(result.files).toEqual(served.files);
+});
+
+test("a short outage of the API is waited out within the attempt", async () => {
+  const served = await serveArtifact({ outage: 2 });
+  const result = await runScenario({
+    ...continuing,
+    apiUrl: served.apiUrl,
+    responses: [partialArchive(served.archiveFile), served.listing],
+  });
+  expect(result.exitCode).toBe(0);
+  expect(served.ranges()).toEqual([`bytes=${String(PART)}-`]);
+  expect(result.files).toEqual(served.files);
+  expect(result.stdout).toContain("(attempt 2)");
+});
+
+test("a third attempt continues what the second one received", async () => {
+  const served = await serveArtifact({ cutsAfter: [500] });
+  const result = await runScenario({
+    ...continuing,
+    boundSeconds: `${String(STALL_BOUND_SECONDS)} ${String(STALL_BOUND_SECONDS)} ${String(ANSWER_BOUND_SECONDS)}`,
+    apiUrl: served.apiUrl,
+    responses: [
+      partialArchive(served.archiveFile),
+      served.listing,
+      served.listing,
+    ],
+    prepare: async ({ root }) => {
+      // The first transfer stalls once its connection has dropped.
+      await writeFile(
+        path.join(root, "bin", "curl"),
+        `${LOCAL_CURL}[[ ! -e "$FAKE_ROOT/stalled-curl" ]] || exit "$status"
+echo $$ > "$FAKE_ROOT/stalled-curl"
+echo stalls > "$STALL_SIGNAL"
+exec sleep 120
+`,
+        { mode: 0o755 },
+      );
+    },
+  });
+  expect(result.exitCode).toBe(0);
+  expect(served.ranges()).toEqual([
+    `bytes=${String(PART)}-`,
+    `bytes=${String(PART + 500)}-`,
+  ]);
+  expect(result.files).toEqual(served.files);
+  expect(result.stdout).toContain("(attempt 3)");
+  expect(result.stalledRunning).toEqual([]);
+  expect(result.leftovers).toEqual([]);
+});
+
+test("a server that ignores the range sends the archive again from its start", async () => {
+  const served = await serveArtifact({ ranges: "ignored" });
+  const result = await runScenario({
+    ...continuing,
+    apiUrl: served.apiUrl,
+    responses: [partialArchive(served.archiveFile), served.listing],
+  });
+  expect(result.exitCode).toBe(0);
+  expect(served.ranges()).toEqual([`bytes=${String(PART)}-`, null]);
+  expect(result.files).toEqual(served.files);
+});
+
+test.each([
+  { fault: "a digest", digest: "wrong", junk: false },
+  { fault: "a first part", digest: "right", junk: true },
+] as const)(
+  "$fault that does not match fails before anything is unpacked",
+  async ({ digest, junk }) => {
+    const served = await serveArtifact({ digest });
+    const result = await runScenario({
+      ...continuing,
+      apiUrl: served.apiUrl,
+      responses: [
+        partialArchive(junk ? "/dev/zero" : served.archiveFile),
+        served.listing,
+      ],
+      existing: { keep: "kept" },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(errorLines(result.stdout)).toHaveLength(1);
+    expect(result.stdout).toContain(
+      "does not match its size and SHA-256 digest",
+    );
+    expect(result.files).toEqual({ keep: "kept" });
+    expect(result.leftovers).toEqual([]);
+  },
+);
+
+test("neither the signed URL nor the token reaches the log, whatever fails", async () => {
+  const outputs = await Promise.all(
+    (
+      [
+        {},
+        { cutsAfter: [0, 0, 0, 0] },
+        { ranges: "ignored" },
+        { digest: "wrong" },
+      ] satisfies Storage[]
+    ).map(async (storage) => {
+      const served = await serveArtifact(storage);
+      const result = await runScenario({
+        ...continuing,
+        apiUrl: served.apiUrl,
+        responses: [partialArchive(served.archiveFile), served.listing],
+      });
+      expect(served.signedUrls()).toBeGreaterThan(0);
+      return result.stdout + result.stderr;
+    }),
+  );
+  for (const output of outputs) {
+    expect(output).toContain("e2e-web-build");
+    expect(output).not.toContain("sig=");
+    expect(output).not.toContain("test-token");
+  }
 });

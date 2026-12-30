@@ -737,8 +737,7 @@
       "decision": "Entscheidung",
       "decisionFailed": "Entscheidung konnte nicht gespeichert werden",
       "decisions": {
-        "accepted": "Angenommen",
-        "dismissed": "Verworfen"
+        "accepted": "Angenommen"
       },
       "dismissFinding": "Passt so",
       "documentChanged": "Dieses Dokument hat sich seit dieser Prüfung geändert.",

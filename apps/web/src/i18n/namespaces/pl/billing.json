@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faktury zaliczkowe",
       "changed": "Kwoty uległy zmianie. Sprawdź zaktualizowany raport przed pobraniem.",
+      "currentExcess": "Bieżące nadpłaty",
       "download": "Pobierz ZIP",
       "fallback": "W razie braku daty sprzedaży stosowana jest data faktury.",
       "large": "Raport jest za duży. Wyeksportuj każdą sprawę osobno.",
@@ -145,19 +146,17 @@
     "failedToStopTimer": "Nie udało się zatrzymać stopera",
     "filterStatus": "Filtruj według statusu",
     "globalTimer": {
-      "confirm": "Potwierdź czas",
       "discard": "Odrzuć stoper",
       "discardConfirmAction": "Odrzuć licznik",
       "discardConfirmDescription": "Spowoduje to usunięcie licznika i zarejestrowanego czasu bez zapisania wpisu czasu.",
       "discardConfirmTitle": "Odrzucić ten licznik czasu?",
-      "durationSummary": "Przepracowano {elapsed} · {billedMinutes} min do rozliczenia",
       "matterInaccessible": "Wybierz sprawę, do której masz dostęp.",
-      "narrativeRequired": "Dodaj opis przed potwierdzeniem czasu.",
+      "noDescription": "Brak opisu",
       "originalEntryChanged": "Wpis czasu powiązany z tym stoperem się zmienił. Sprawdź ten wpis, a następnie odrzuć stoper.",
       "pause": "Wstrzymaj",
       "periodLocked": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
       "resume": "Wznów",
-      "timerUnavailable": "Ten stoper nie jest już dostępny. Odśwież listę.",
+      "timerUnavailable": "Ten stoper nie jest już dostępny.",
       "title": "Stopery"
     },
     "hourlyRateMustBeNonNegative": "Stawka godzinowa nie może być ujemna",
@@ -268,7 +267,8 @@
         "exceedsOriginalLastLine": "Ostatnia korygowana pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
         "exceedsOriginalNothingLeft": "Faktury korygujące wyczerpują już kwotę pierwotnej faktury, więc nic więcej nie można skorygować.",
         "full": "W całości",
-        "none": "Bez korekty"
+        "none": "Bez korekty",
+        "unreservedNet": "Kwota netto pozostała w tej pozycji po korektach, w tym wersjach roboczych: {amount}"
       },
       "creditExcess": "Nadpłata {amount}",
       "creditFor": "Faktura korygująca do {invoiceNumber}",
@@ -404,6 +404,7 @@
         "replacementNext": "Teraz wystaw poprawioną fakturę",
         "replacementNumber": "Poprawiona faktura {number}",
         "replacementReopened": "Poprawiona faktura była już wystawiona i znów jest wersją roboczą. Wystaw ją ponownie, a potem unieważnij.",
+        "replacementVatFinal": "Faktury korygujące, których nie można już unieważnić, zawierają inny VAT niż pierwotna faktura. Usuń poprawioną fakturę i zafakturuj pracę na nowej.",
         "replacementVoided": "Poprawiona faktura została unieważniona. Aby ponownie zafakturować pracę, wystaw fakturę korygującą na całe pozycje, a potem nową fakturę.",
         "replacementVoidedCreditNote": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
         "replacementVoidedCreditNoteNumber": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą {number} i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
@@ -559,6 +560,9 @@
     "rates": {
       "addRate": "Dodaj stawkę",
       "askForRate": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
+      "clearBillableOrAdd": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub odznacz „{billable}”.",
+      "clearBillableOrAsk": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub odznacz „{billable}”.",
+      "competingRate": "W międzyczasie ustalono stawkę godzinową w wysokości {current}. Czas zostanie zapisany z tą stawką, a nie z kwotą {entered}.",
       "createRateCard": "Utwórz cennik",
       "createRateTable": "Utwórz tabelę stawek",
       "defaultRate": "Stawka domyślna",
@@ -580,7 +584,9 @@
       "firstCardIsDefault": "Pierwszy cennik jest domyślny.",
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
-      "logNonBillable": "Zapisz jako niepodlegający rozliczeniu",
+      "inThisMatter": "w tej sprawie",
+      "inlineFrom": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from}.",
+      "inlineUntil": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from} do {to}.",
       "noRateCards": "Brak cenników",
       "noRateEntries": "Brak wpisów stawek",
       "noRateFound": "Brak skonfigurowanej stawki",
@@ -595,15 +601,20 @@
       "rateCards": "Cenniki",
       "rateCount": "{count, plural, one {# stawka} few {# stawki} many {# stawek} other {# stawki}}",
       "rateResolved": "Stawka ustalona",
+      "rateSavedCheckEntry": "Stawka zapisana. Sprawdź wpis czasu przed zapisaniem.",
       "rateTables": "Tabele stawek",
+      "rateUnavailable": "Nie można teraz zapisać stawki. Czas nie został zarejestrowany.",
       "rates": "Stawki",
+      "saveRateAndLogTime": "Zapisz stawkę i zarejestruj czas",
+      "saveRateAndUpdateTime": "Zapisz stawkę i zmień wpis czasu",
       "setAsDefault": "Ustaw jako domyślną",
       "source": {
         "client": "Z cennika klienta",
         "matter": "Z tabeli stawek sprawy",
         "organization": "Z cennika zespołu"
       },
-      "tableNamePlaceholder": "np. Standard 2025"
+      "tableNamePlaceholder": "np. Standard 2025",
+      "usualRate": "zwykła stawka"
     },
     "refunds": {
       "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",

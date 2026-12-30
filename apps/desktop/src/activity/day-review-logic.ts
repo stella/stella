@@ -154,6 +154,8 @@ export type DayReviewGroup = {
    * ({@link segmentMinutes}): together the day's rows claim its recorded
    * minutes, rounded down once. */
   workedMinutes: number;
+  /** What each of `segments` adds to `workedMinutes`, in their order. */
+  segmentMinutes: readonly number[];
   /** Time no matter claimed that sits between two of this matter's own
    * stretches, each run under {@link BRIEF_MS}: offered on the suggestion,
    * never counted in it unasked. */
@@ -889,7 +891,10 @@ export const matchDay = ({
     id: string,
     group: MatchedSegment[],
     session: WorkSession | null,
-  ): Omit<DayReviewGroup, "workedMinutes" | "slivers"> | null => {
+  ): Omit<
+    DayReviewGroup,
+    "segmentMinutes" | "slivers" | "workedMinutes"
+  > | null => {
     const first = group.at(0);
     if (!first) {
       return null;
@@ -932,14 +937,19 @@ export const matchDay = ({
     (group) => group.matter !== null && !briefTouches.includes(group),
   );
   const minutes = segmentMinutes(matchedSegments, dayRow);
-  const workedMinutes = (rowSegments: readonly MatchedSegment[]) =>
-    rowSegments.reduce(
-      (sum, segment) =>
-        sum +
-        (minutes.get(segment) ??
-          panic("A row's segment is one of the day's segments")),
-      0,
+  const claimedMinutes = (
+    rowSegments: readonly MatchedSegment[],
+  ): Pick<DayReviewGroup, "segmentMinutes" | "workedMinutes"> => {
+    const claimed = rowSegments.map(
+      (segment) =>
+        minutes.get(segment) ??
+        panic("A row's segment is one of the day's segments"),
     );
+    return {
+      segmentMinutes: claimed,
+      workedMinutes: claimed.reduce((sum, value) => sum + value, 0),
+    };
+  };
   const slivers = sliversByMatter(matchedSegments);
   const offeredSlivers = (id: string) => {
     const offered = slivers.get(id) ?? [];
@@ -952,7 +962,7 @@ export const matchDay = ({
     .filter((group) => group.matter === null)
     .map((group) => ({
       ...group,
-      workedMinutes: workedMinutes(group.segments),
+      ...claimedMinutes(group.segments),
       slivers: [],
     }));
   // Work no matter claimed is never a brief touch of a matter: a session too
@@ -965,7 +975,7 @@ export const matchDay = ({
     groups: [
       ...suggested.map((group) => ({
         ...group,
-        workedMinutes: workedMinutes(group.segments),
+        ...claimedMinutes(group.segments),
         slivers: offeredSlivers(group.id),
       })),
       ...unmatched,
@@ -988,7 +998,7 @@ export const matchDay = ({
     briefTouches: briefTouches
       .map((group) => ({
         ...group,
-        workedMinutes: workedMinutes(group.segments),
+        ...claimedMinutes(group.segments),
         slivers: [],
       }))
       .filter(({ workedMinutes: claimed }) => claimed > 0)

@@ -127,7 +127,7 @@ const TabsList = ({
         "data-[orientation=vertical]:flex-col",
         variant === "default"
           ? TABS_LIST_DEFAULT_CLASS
-          : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
+          : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=vertical]:*:data-[slot=tabs-tab]:hover:bg-accent/50 data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
         variant === "flush" && "gap-x-5",
         className,
       )}
@@ -148,7 +148,7 @@ const TabsList = ({
           className={cn(
             "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-100 ease-out motion-reduce:transition-none",
             variant === "underline"
-              ? "bg-primary z-10 data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px"
+              ? "data-[orientation=horizontal]:bg-primary data-[orientation=vertical]:bg-accent data-[orientation=horizontal]:z-10 data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:-z-1 data-[orientation=vertical]:rounded-md"
               : TABS_INDICATOR_DEFAULT_CLASS,
           )}
           data-slot="tab-indicator"

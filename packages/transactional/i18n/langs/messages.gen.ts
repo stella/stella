@@ -67,6 +67,7 @@ type Messages = {
     "line": {
       "announcement": "Open stella to read it.";
       "chatShared": "Open stella to read the chat.";
+      "draftKept": "Open stella to download your draft before it is removed.";
       "inboxItem": "Open stella to see the details.";
       "localRunLimitReset": "Open stella to continue the chat.";
       "mention": "Open stella to read the comment.";
@@ -98,9 +99,10 @@ type Messages = {
     "chatComment": "There is a new comment in a chat";
     "chatShared": "A chat was shared with you";
     "comment": "There is a new comment on a task";
+    "draftKept": "Your saved draft is kept after a deletion";
     "inboundEmailRefused": "An email sent to a matter was not filed";
     "inboxItemPassedOn": "An item was passed on to you";
-    "localRunLimitReset": "The coding agent on your computer can continue your chat";
+    "localRunLimitReset": "AI on your computer can continue your chat";
     "mention": "You were mentioned in a comment";
     "requestAccepted": "Your request was accepted";
     "requestDeclined": "Your request was declined";

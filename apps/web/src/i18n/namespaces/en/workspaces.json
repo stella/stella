@@ -79,10 +79,12 @@
     "rotateAddress": "Rotate address",
     "rotateConsequence": "The matter gets a new address. Email sent to the old address will no longer reach the matter. This cannot be undone.",
     "rotateTitle": "Rotate {address}?",
+    "senderNotVerified": "not verified",
     "senderUnconfirmed": "This message may not really come from <address>{sender}</address>.",
     "sentAt": "Sent on",
     "sentTo": "To <name>{recipients}</name>",
     "sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
+    "sentWithShown": "Showing {shown, number} of {total, number}",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
     "states": {
       "handled": "Handled"
@@ -93,12 +95,19 @@
     "uploadedFile": "Uploaded email file"
   },
   "eInvoice": {
+    "adjustment": "Adjustment",
+    "allowance": "Allowance",
+    "allowanceTotal": "Total allowances",
+    "alreadyClaimedGross": "Already claimed with VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Attached files",
     "bankCode": "Bank code",
     "batchPosition": "Document {position, number} of {count, number}",
     "bic": "BIC code",
+    "charge": "Charge",
+    "chargeTotal": "Total charges",
     "customer": "Customer",
+    "documentAdjustments": "Document adjustments",
     "documentTitleNumbered": "{documentType, select, invoice {Invoice {number}} creditNote {Credit note {number}} debitNote {Debit note {number}} advance {Advance invoice {number}} other {Document {number}}}",
     "documentTypes": {
       "advance": "Advance invoice",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Exemption reason",
     "formatVersion": "{format}, version {version}",
+    "grossDifference": "Difference with VAT",
     "grossTotal": "Total with VAT",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date of issue",
     "lineId": "No.",
     "lineItems": "Line items",
+    "lineNetTotal": "Line total without VAT",
     "linesShown": "Showing {shown, number} of {count, plural, one {# line} other {# lines}}",
     "netAmount": "Net amount",
     "netTotal": "Total without VAT",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Payment due date",
     "paymentMeansCode": "Payment means code",
     "paymentReference": "Payment reference",
+    "paymentTermDate": "Payment term due date",
+    "precedingInvoice": "Preceding invoice",
     "prepaidAmount": "Paid in advance",
     "quantity": "Quantity and unit",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "The comparison was saved, but its file could not be opened. Refresh the version history to try again.",
     "compareRequestFailed": "The versions could not be compared.",
     "compareTo": "Compare to",
+    "compareUnresolvedBase": "{count, plural, one {# tracked change in the base version could not be accepted or rejected and is still in it.} other {# tracked changes in the base version could not be accepted or rejected and are still in it.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# tracked change in the target version could not be accepted or rejected and is still in it.} other {# tracked changes in the target version could not be accepted or rejected and are still in it.}}",
     "compareUnsupported": "{count, plural, one {# part not compared} other {# parts not compared}}",
     "compareUnsupportedDescription": "These document parts were not compared:",
     "compareUnsupportedReasons": {
@@ -224,6 +239,12 @@
     "deleteVersion": "Delete version",
     "descriptionPlaceholder": "Add a note about this version…",
     "displayFailed": "This file couldn't be displayed.",
+    "displayProtected": "This document is protected by a password. Remove it in Word and upload the file again.",
+    "displayTextPartial": "stella could read only part of the text. Answers may be incomplete.",
+    "displayTextPending": "Reading the text…",
+    "displayTooLarge": "This document is too large to show here.",
+    "displayUnavailable": "This document can’t be shown here. The file is unchanged.",
+    "displayWrongType": "This file isn’t a Word document (.docx).",
     "documentActions": "Document actions",
     "downloadRedline": "Download redline",
     "dropToUploadVersion": "Drop to upload as new version",
@@ -245,7 +266,11 @@
     "noLabel": "No label",
     "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
+    "recoveryDraftKeptUntil": "Kept until {keptUntil}",
+    "recoveryDraftSavedAt": "Saved {savedAt}",
+    "recoveryDraftStartedFrom": "Started from version {version, number}",
     "recoveryDrafts": "Saved drafts",
+    "recoveryDraftsEmpty": "There are no saved drafts for you in this matter.",
     "recoveryDraftsFailed": "Could not load saved drafts.",
     "redlinePreview": "Tracked changes",
     "removeLabel": "Remove label",
@@ -268,9 +293,6 @@
     "wordsRemoved": "words removed"
   },
   "inbox": {
-    "ask": "Ask about this",
-    "askPrompt": "Tell me more about this inbox item and what I should do next.\n\n{title}\n{summary}",
-    "assignTo": "Assign to",
     "confidence": "{percent} confidence",
     "dismissReason": "Reason (optional)",
     "evidence": {
@@ -281,7 +303,6 @@
       "dueAt": "Due",
       "findings": "Findings",
       "hearingType": "Hearing type",
-      "noAttachments": "No attachments",
       "previous": "Previously",
       "quote": "Quoted passage",
       "title": "Evidence",
@@ -302,6 +323,7 @@
       "source": "External source"
     },
     "personal": {
+      "answeredElsewhere": "This item no longer waits for you. Someone else may have dealt with it.",
       "asks": "{name} asks you",
       "bringBack": "Bring back",
       "empty": "Nothing needs you right now.",
@@ -312,7 +334,6 @@
       "newHearing": "New hearing notice",
       "nextDays": "Next 7 days",
       "noDate": "No date",
-      "openTask": "Open task",
       "optionalDate": "Due date (optional)",
       "passOn": "Pass on",
       "passedBy": "Passed on by {name}",
@@ -337,9 +358,6 @@
       "notice": "Notice",
       "warning": "Warning"
     },
-    "snooze": "Snooze",
-    "snoozeNextWeek": "Until next week",
-    "snoozeTomorrow": "Until tomorrow",
     "snoozedUntil": "Snoozed until {date}",
     "suggestion": {
       "assign": "Assign"
@@ -399,9 +417,9 @@
     "conflict": {
       "changed": "The file changed in SharePoint before a version saved here reached it. That version stays in the version history.",
       "changedInSharepoint": "This file changed in SharePoint. Its newer version is added when editing ends.",
-      "choose": "Choose",
       "compareDescription": "Save a comparison of SharePoint's version with the version saved here as a version to review. The current version does not change.",
       "compared": "Comparison saved as version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# tracked change could not be accepted or rejected and is still in the compared versions.} other {# tracked changes could not be accepted or rejected and are still in the compared versions.}}",
       "copyNotSaved": "The copy was not saved to SharePoint",
       "dismiss": "Keep the current version",
       "dismissDescription": "The document stays as it is now. Your version stays in the version history.",
@@ -682,6 +700,7 @@
   "workspaces": {
     "alreadyVerified": "This source has already been verified.",
     "archivedReadOnly": "This matter is archived and read-only.",
+    "byClient": "By client",
     "calculations": {
       "choose": "Calculate",
       "kinds": {
@@ -1256,8 +1275,8 @@
         "provenance": {
           "connected": "Using connected access",
           "connectedBy": "Connected by {user}",
-          "delegated": "Delegated by another agent",
-          "delegatedBy": "Delegated by an agent for {user}",
+          "delegated": "Started by another AI task",
+          "delegatedBy": "Started by an AI task for {user}",
           "dispatched": "Dispatched by a user",
           "dispatchedBy": "Dispatched by {user}",
           "dispatchedInChatBy": "Dispatched by {user} in Chat",
@@ -1370,8 +1389,8 @@
           "unreadable": "This file could not be checked for hidden text because its content could not be read. Upload the file again or ask for another copy."
         },
         "notYetChecked": "Not checked for hidden text yet.",
-        "onPage": "Page {page} contains text you cannot see. stella leaves it out of AI answers. The coding agent on your computer still reads it.",
-        "onPages": "{count, plural, one {# page contains text you cannot see.} other {# pages contain text you cannot see.}} stella leaves it out of AI answers. The coding agent on your computer still reads it.",
+        "onPage": "Page {page} contains text you cannot see. stella leaves it out of AI answers. AI on your computer still reads it.",
+        "onPages": "{count, plural, one {# page contains text you cannot see.} other {# pages contain text you cannot see.}} stella leaves it out of AI answers. AI on your computer still reads it.",
         "reasons": {
           "clipped": "Cut off by the edge of a frame",
           "covered": "Covered by something else",

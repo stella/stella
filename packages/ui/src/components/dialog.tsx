@@ -6,8 +6,8 @@ import type * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import { dialogViewportRef } from "../lib/dialog-viewport";
 import {
-  dialogViewportRef,
   NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
   NOTICE_ROOM_CENTERED_CLASS_NAME,
   NOTICE_ROOM_FULLSCREEN_CLASS_NAME,
@@ -31,6 +31,7 @@ import {
 } from "./dialog-context";
 import { DialogFormContext } from "./dialog-form-state";
 import type { DialogFormSource } from "./dialog-form-state";
+import { FooterDecisions } from "./footer-decisions";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
@@ -72,7 +73,7 @@ const Dialog = <Payload,>({
     clearConfirmation: () => setDismissal("idle"),
   }));
   return (
-    <DialogFormContext value={forms}>
+    <DialogFormContext value={props.open === false ? null : forms}>
       <DialogDismissalContext value={dismissal}>
         <DialogPrimitive.Root
           {...props}
@@ -320,6 +321,7 @@ const DialogHeader = ({ className, ...props }: React.ComponentProps<"div">) => (
 );
 
 const DialogFooter = ({
+  children,
   className,
   variant = "default",
   ...props
@@ -336,7 +338,9 @@ const DialogFooter = ({
     )}
     data-slot="dialog-footer"
     {...props}
-  />
+  >
+    <FooterDecisions close={DialogClose}>{children}</FooterDecisions>
+  </div>
 );
 
 /** `sm` heads a dialog whose form starts right under its title. */

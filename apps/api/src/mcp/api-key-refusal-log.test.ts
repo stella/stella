@@ -30,6 +30,7 @@ import {
   resolveMachineApiKeyCredential,
   resolveOwnMachineApiKeyCredential,
 } from "@/api/mcp/api-key-auth";
+import { McpTokenVerificationError } from "@/api/mcp/errors";
 
 const START = "stella_mk_abcdef";
 const SECRET = "private-tail-for-test";
@@ -432,3 +433,27 @@ test.each([
     ]);
   },
 );
+
+test("a key check that failed to read the key is a fault, not a bad key", async () => {
+  const records: LogRecord[] = [];
+  setLogSinkForTesting((record) => {
+    records.push(record);
+  });
+  const dependencies = dependenciesFor();
+  // The plugin answers a failed read of its own with this code too.
+  dependencies.verifyApiKey.mockResolvedValue({
+    valid: false,
+    key: null,
+    error: { code: "INVALID_API_KEY" },
+  });
+  expect(
+    await rejectionOf(
+      resolveMachineApiKeyCredential(PRESENTED, {
+        ...dependencies,
+        getAuthContext: async () =>
+          await Promise.reject(new TypeError("Connection closed")),
+      }),
+    ),
+  ).toBeInstanceOf(McpTokenVerificationError);
+  expect(records).toEqual([]);
+});

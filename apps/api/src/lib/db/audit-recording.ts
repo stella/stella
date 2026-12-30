@@ -410,6 +410,7 @@ const AUDIT_ACTIVITY_CATEGORY_BY_RESOURCE_TYPE = {
   chat_thread: "other",
   chat_tool_execution: "other",
   chat_tool_grant: "other",
+  chat_agent_permission: "other",
   chat_browser_site_grant: "other",
   chat_browser_site_note: "other",
   chat_local_folder_approval: "other",

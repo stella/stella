@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
+    "sectionDescription": "Prijunkite turimas prenumeratas. Naudojimas įskaičiuojamas į jų, o ne į programos „stella“ prenumeratos limitą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Naudoti kitą paskyrą"
   },
   "agentsEnding": {
-    "ending": "Šiame kompiuteryje stabdomi agentai…",
+    "ending": "Stabdomos DI užduotys šiame kompiuteryje…",
     "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
-    "severalStillWorking": "Šiame kompiuteryje vis dar dirba agentai.",
-    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas.",
+    "severalStillWorking": "Šiame kompiuteryje dar vykdomos DI užduotys.",
+    "stillWorking": "Šiame kompiuteryje dar vykdoma viena DI užduotis.",
     "stopAllAndQuit": "Sustabdyti juos ir išjungti programą",
     "stopAndQuit": "Sustabdyti jį ir išjungti programą"
   },
@@ -660,7 +660,6 @@
     },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",
-    "registryActiveTradeLicences": "Galiojantys veiklos leidimai",
     "registryAddCompanyFormat": "Pridėti įmonės rekvizitų šabloną",
     "registryAddRegistryFormat": "Pridėti registro rezultato šabloną",
     "registryClearDefaultFormat": "Išvalyti mano numatytąjį formatą",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatuojamas registro rezultatas…",
     "registryIdentifierSearchHint": "Įveskite {identifiers}.",
     "registryLoading": "Įkeliami prisijungimai prie registrų…",
-    "registryNoActiveTradeLicences": "ARES sistemoje nenurodyta jokių galiojančių veiklos leidimų.",
     "registryPreview": "Įmonių registro peržiūra",
     "registryPreviewAddress": "Registruotas adresas",
     "registryPreviewCompact": "Glaustas",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Įmonės pavadinimas arba registracijos numeris",
     "registrySearching": "Ieškoma…",
     "registrySelect": "Pasirinkite registrą",
-    "registryTradeLicence": "Veiklos leidimas",
-    "registryTradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami.",
     "registryUnavailable": "Jūsų praktikos jurisdikcijose nėra įjungtų registrų.",
     "registryUseAsDefaultFormat": "Visada naudoti šį formatą",
     "removeSourceAppExclusion": "Vėl saugoti naujas iškarpas iš „<bdi>{source}</bdi>“",
@@ -863,9 +859,10 @@
     "selfHostSubtitle": "Leisti šiai stella svetainei atverti dokumentus programoje stella desktop.",
     "selfHostTitle": "Prijungti šią savarankiškai talpinamą stella?",
     "selfHostWindowTitle": "Prijungti savarankiškai talpinamą stella",
-    "switchConfirm": "Atsieti ir prijungti",
-    "switchSubtitle": "„stella desktop“ prijungta prie paskyros {currentEmail}. Atsieti ją ir vietoj jos prijungti {email}?",
-    "switchTitle": "Pereiti prie kitos paskyros?",
+    "switchConfirm": "Keisti",
+    "switchPrivacy": "<detail>Transkripcijos</detail> iš paskyros <owner>{account}</owner> liks privačios.",
+    "switchRetention": "Šiame kompiuteryje jos saugomos {days, plural, one {{days} dieną} few {{days} dienas} other {{days} dienų}} nuo sukūrimo. Jas galima atverti tik prisijungus prie šios paskyros.",
+    "switchTitle": "Keisti paskyrą?",
     "switchWindowTitle": "Keisti paskyrą",
     "takeoverFile": "Office failas",
     "takeoverRequester": "Kažkas",
@@ -883,6 +880,7 @@
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
+      "appType": "Bendrinamas programos tipas, o ne pavadinimas.",
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI",
@@ -903,12 +901,14 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "appCloud": "Taisant tekstas siunčiamas į debesiją.",
+      "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
-      "computer": "Jūsų kompiuteris",
-      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computerDescription": "„Claude Code“ naudoja jūsų „Claude“ paskyrą. Jei per 1,5 sekundės neatsako arba praneša apie klaidą, „stella“ tekstą taip pat siunčia jūsų organizacijos DI paslaugų teikėjui. Tuomet tekstą gali gauti abi paslaugos. Siunčiamas tekstas be garso, kartu su jūsų žodžiais, nurodymais ir toliau bendrinamu kontekstu. „stella“ jo nesaugo.",
       "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
-      "nowInCloud": "Kol kas taisoma debesyje.",
+      "modelCloud": "Su šiuo modeliu tekstas siunčiamas į debesiją.",
+      "nowInCloud": "Tekstas siunčiamas į debesiją.",
       "reason": {
         "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
         "failed": "„Claude Code“ neatsakė.",
@@ -944,10 +944,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Iki {limit, number} simbolių iš dokumento, kuriame esate, kad diktuojamas tekstas derėtų prie to, ką rašote.",
+        "summary": "Iki {limit, number} simbolių.",
         "title": "Bendrinti tekstą prieš žymeklį"
       },
       "windowTitle": {
         "description": "Padeda atskirti sutartį nuo pastabos. Langų pavadinimuose gali būti klientų ar bylų pavadinimų.",
+        "summary": "Pavadinime gali būti kliento vardas ar bylos pavadinimas.",
         "title": "Bendrinti lango pavadinimą"
       }
     },
@@ -1206,7 +1208,8 @@
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
@@ -1267,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kol šiame kompiuteryje dirba agentas, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
-    "enabled": "Neužmigdyti šio kompiuterio, kol dirba agentai",
+    "description": "Kol šiame kompiuteryje dirba DI, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
+    "enabled": "Neleisti kompiuteriui užmigti, kol dirba DI",
     "errorSave": "Nepavyko išsaugoti šio nustatymo. Bandykite dar kartą.",
     "onBattery": "Taip pat naudojant akumuliatorių",
-    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba agentas.",
+    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba DI.",
     "title": "Neužmigdyti"
   },
   "localLinkedFolders": {
     "add": "Susieti aplanką",
-    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio agentas. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
+    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio DI. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
     "notice": {
       "action_failed": "Nepavyko. Bandykite dar kartą.",
       "network_folder": "Šis aplankas yra tinklo bendrinimo vietoje. Susiekite aplanką iš šio kompiuterio disko.",
       "not_a_folder": "Pasirinkite aplanką.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "too_many": "Šiame kompiuteryje jau yra tiek susietų aplankų, kiek jis gali laikyti. Pirmiausia atsiekite vieną.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
@@ -1290,7 +1293,7 @@
     "state": {
       "moved": "Šis aplankas buvo perkeltas, pervadintas arba ištrintas. Atsiekite jį ir susiekite iš naujo.",
       "offline": "Diskas, kuriame yra šis aplankas, neprijungtas.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
     "title": "Susieti aplankai"
@@ -1299,7 +1302,7 @@
     "activityDescription": "Jūsų prijungtos programos gali skaityti įrašytas dienas, langų pavadinimus ir bylas. Pavadinimuose gali būti klientų vardų.",
     "activityTitle": "Bendrinti Veiklos laiko juostą",
     "configCopied": "Konfigūracija nukopijuota",
-    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code, Codex arba Cursor, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
+    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code arba Codex, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
     "configTitle": "Programos konfigūracija",
     "copyConfig": "Kopijuoti konfigūraciją",
     "description": "Leidžia šiame kompiuteryje jūsų nustatytoms DI programoms skaityti čia įjungtus duomenis. Tai, ką jos perskaito, gali būti siunčiama jų DI teikėjui.",
@@ -1359,7 +1362,7 @@
     "earlierEditsKeptBody": "{fileName}: ankstesnė kopija su neišsaugotais pakeitimais gali būti dar atidaryta. Ją uždarę, rasite ją skiltyje „Nustatymai › Atidėti pakeitimai“ ir galėsite įkelti į stella kaip naują versiją.",
     "earlierEditsKeptTitle": "Ankstesni pakeitimai išlaikyti",
     "editingEndedTitle": "Redagavimas stella baigtas",
-    "editsSetAsideBody": "Neišsaugoti pakeitimai laikomi šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“. Atidarykite ten aplanką ir įkelkite kopiją į stella kaip naują versiją.",
+    "editsSetAsideBody": "Neišsaugoti pakeitimai laikomi šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“, paskyroje, su kuria juos atlikote. Jei dokumentas tebėra stella, atidarykite ten aplanką ir įkelkite kopiją kaip naują versiją.",
     "editsSetAsideTitle": "Pakeitimai atidėti",
     "finalizeDelayedPreserved": "Jūsų kopija šiame kompiuteryje išsaugota, o stella bandys dar kartą",
     "finalizeDelayedResumed": "stella netrukus bandys dar kartą",
@@ -1556,6 +1559,7 @@
     "email": "El. paštas",
     "errorCopyDiagnostics": "Nepavyko nukopijuoti diagnostikos. Bandykite dar kartą.",
     "errorDisconnectAccount": "Nepavyko atsieti jūsų paskyros. Patikrinkite interneto ryšį ir bandykite dar kartą.",
+    "errorDisconnectSpace": "Šiame kompiuteryje nepakanka vietos veiksmui užbaigti. Atlaisvinkite vietos ir bandykite dar kartą.",
     "errorEmailSupport": "Nepavyko atidaryti jūsų el. pašto programos. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji el. pašto programa, tada bandykite dar kartą.",
     "errorOpenStellaWeb": "Nepavyko atidaryti stella web. Patikrinkite, ar šiame kompiuteryje nustatyta numatytoji naršyklė, tada bandykite dar kartą.",
     "errorPermissions": "Šio leidimo nepavyko perskaityti arba pakeisti. Pakeiskite jį sistemos nustatymuose.",
@@ -1590,7 +1594,7 @@
     "pages": {
       "about": "Apie",
       "activity": "Veikla",
-      "agents": "DI ir agentai",
+      "agents": "DI",
       "clipboard": "Iškarpinė",
       "dictation": "Diktavimas",
       "general": "Bendra",
@@ -1641,7 +1645,7 @@
     "updates": {
       "available": "Galima versija {version}.",
       "checkFailed": "Patikrinti naujinimų nepavyko. Patikrinkite interneto ryšį ir bandykite dar kartą.",
-      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs nė vienas agentas.",
+      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs DI.",
       "deferredEdits": "Versija {version} bus įdiegta, kai uždarysite redaguoti atidarytus dokumentus.",
       "downloadProgress": "Atsisiųsta {percent} %",
       "downloading": "Atsisiunčiama versija {version}. Įdiegus stella desktop pasileis iš naujo.",
@@ -1795,7 +1799,6 @@
       "gone": "Ši transkripcija nebesaugoma. Nukopijuokite tekstą, kad išsaugotumėte pakeitimus.",
       "goneDescription": "Ši transkripcija šiame kompiuteryje nebesaugoma, todėl paskutinių pakeitimų išsaugoti negalima. Pirmiausia nukopijuokite tekstą arba atmeskite pakeitimus ir tęskite.",
       "keepFailed": "Jūsų pakeitimų nepavyko išsaugoti šiame kompiuteryje.",
-      "keepOpen": "Palikti atvertą",
       "loadFailed": "Transkripcijų įkelti nepavyko.",
       "new": "Naujas transkribavimas",
       "notCleaned": "Ši transkripcija nebuvo sutvarkyta.",

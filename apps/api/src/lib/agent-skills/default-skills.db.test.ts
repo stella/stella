@@ -1,18 +1,22 @@
+import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { member } from "@/api/db/auth-schema";
 import { agentSkills, auditLogs } from "@/api/db/schema";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
+import * as capture from "@/api/lib/analytics/capture";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -21,6 +25,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import * as capacity from "@/api/lib/skills/capacity";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -39,9 +44,21 @@ setDefaultTimeout(120_000);
 const DEFAULT_COMMANDS = ["compare", "draft", "risks", "summarize"];
 
 let testDb: TestDatabase;
+const seedStatements: string[] = [];
 
 beforeAll(async () => {
-  testDb = await initAgentAuthTestDb();
+  testDb = await initAgentAuthTestDb({
+    logger: {
+      logQuery: (query) => {
+        if (query.includes("agent_skill_capacity(")) {
+          seedStatements.push("capacity");
+        }
+        if (/insert into "agent_skills"/iu.test(query)) {
+          seedStatements.push("insert");
+        }
+      },
+    },
+  });
 });
 
 afterAll(async () => {
@@ -116,7 +133,9 @@ describe("default skills for a new membership", () => {
       `default-skills-owner-${Bun.randomUUIDv7()}@stella.dev`,
     );
 
+    seedStatements.length = 0;
     const organizationId = await createOrganization(owner);
+    expect(seedStatements).toEqual(["capacity", "insert"]);
 
     await expectDefaults({
       organizationId,
@@ -124,7 +143,7 @@ describe("default skills for a new membership", () => {
     });
   });
 
-  test("accepting an invitation installs the new member's defaults", async () => {
+  const inviteMember = async () => {
     const auth = getAuth();
     const owner = await signInHuman(
       `default-skills-inviter-${Bun.randomUUIDv7()}@stella.dev`,
@@ -138,15 +157,57 @@ describe("default skills for a new membership", () => {
       headers: owner.headers(),
     });
 
-    await auth.api.acceptInvitation({
-      body: { invitationId: invitation.id },
-      headers: invitee.headers(),
-    });
+    return {
+      membership: {
+        organizationId,
+        userId: brandPersistedUserId(invitee.userId),
+      },
+      accept: async () =>
+        await auth.api.acceptInvitation({
+          body: { invitationId: invitation.id },
+          headers: invitee.headers(),
+        }),
+    };
+  };
 
-    await expectDefaults({
-      organizationId,
-      userId: brandPersistedUserId(invitee.userId),
+  test("accepting an invitation installs the new member's defaults", async () => {
+    const { accept, membership } = await inviteMember();
+    await accept();
+    await expectDefaults(membership);
+  });
+
+  test("invitation acceptance commits membership when both starter seeding and reporting fail", async () => {
+    const { accept, membership } = await inviteMember();
+    const { organizationId, userId } = membership;
+    const read = spyOn(
+      capacity,
+      "availablePrivateSkills",
+    ).mockRejectedValueOnce(new TypeError("Capacity unavailable"));
+    const report = spyOn(capture, "captureError").mockImplementation(() => {
+      throw new TypeError("Capture unavailable");
     });
+    try {
+      // Read back the membership even if the request rejected.
+      const accepted = await Result.tryPromise(accept);
+      expect(
+        await testDb
+          .select({ id: member.userId })
+          .from(member)
+          .where(
+            and(
+              eq(member.organizationId, organizationId),
+              eq(member.userId, userId),
+            ),
+          ),
+      ).toEqual([{ id: userId }]);
+      expect(accepted.isOk()).toBe(true);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(await memberSkills(membership)).toEqual([]);
+      expect(await skillCreationAudits(membership)).toEqual([]);
+    } finally {
+      report.mockRestore();
+      read.mockRestore();
+    }
   });
 
   test("seeding the same membership again writes nothing", async () => {

@@ -11,6 +11,7 @@ import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/pr
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { FrameHasMainContext, PageMain } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useRouteGuardsFollowSession } from "@/hooks/use-invalidate-session";
@@ -304,6 +305,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
 
   const page = (
     <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
+      {frame !== "member" && frame !== "auth" && <PageNoticeSlot />}
       {children}
     </FrameHasMainContext.Provider>
   );
@@ -367,6 +369,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
       return (
         <AuthFrameShell
           note={<AuthFrameNote />}
+          notice={<PageNoticeSlot />}
           pickers={
             <Suspense fallback={<AuthPickersPending />}>
               <AuthFramePickers />

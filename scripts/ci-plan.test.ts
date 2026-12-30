@@ -97,6 +97,7 @@ import {
 } from "./plan-output-codec";
 import { unlistedTests } from "./run-unlisted-script-tests";
 import { TEST_JOB_SHARDS, type TestShardId } from "./test-shards";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 // Ordinary events never run the main PR-depth caller and reuse nothing unless
@@ -590,8 +591,7 @@ test("the plan installs dependencies once and never generates sources", () => {
   ).steps;
   const installs = steps.filter(
     ({ uses, run }) =>
-      uses === "$/.github/actions/ci-install" ||
-      /\bbun (?:ci|install)\b/u.test(run ?? ""),
+      uses === CI_INSTALL_ACTION || /\bbun (?:ci|install)\b/u.test(run ?? ""),
   );
   expect(installs.map(({ name }) => name)).toEqual([
     "Install planner dependencies",
@@ -2980,10 +2980,120 @@ test("every file the Windows script job runs selects it", () => {
   for (const file of [
     ...files,
     ...files.map((name) => name.replace(".test.ts", ".ts")),
+    "scripts/desktop-starts/assets.py",
+    "scripts/retry.sh",
   ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",
     ]);
+  }
+});
+
+test("the files of the Windows CLI compile select it and its job", () => {
+  for (const file of [
+    "packages/cli/src/commands/update.ts",
+    "packages/agent-input/src/numeric-token.ts",
+    "packages/mcp-apps/scripts/lib/plugin-filters.ts",
+    "packages/scripts/src/generated-output-cache.ts",
+    "scripts/prepare-mcp-apps.ts",
+    ".github/workflows/publish-npm.yml",
+  ]) {
+    expect(
+      runSelector([file], ["windows_scripts_required", "windows_cli_required"]),
+      file,
+    ).toEqual(["true", "true"]);
+  }
+  expect(
+    runSelector(
+      ["scripts/ci-install.ts"],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["true", "false"]);
+  expect(
+    runSelector(
+      [
+        "packages/cli/README.md",
+        "packages/cli/src/cli.test.ts",
+        "packages/mcp-apps/scripts/style-sources.test.ts",
+      ],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["false", "false"]);
+});
+
+test("the Windows installer steps run only for the installers and their tests", () => {
+  const outputs = [
+    "windows_scripts_required",
+    "windows_cli_required",
+    "windows_installer_required",
+  ];
+  for (const [file, expected] of Object.entries({
+    "apps/landing/public/install.ps1": ["true", "false", "true"],
+    "scripts/ci/test-windows-installer.ps1": ["true", "false", "true"],
+    "packages/cli/src/commands/update.ts": ["true", "true", "true"],
+    "packages/cli/src/commands/update.test.ts": ["true", "true", "true"],
+    "packages/cli/src/cli.ts": ["true", "true", "false"],
+    "apps/landing/public/install.sh": ["false", "false", "false"],
+  })) {
+    expect(runSelector([file], outputs), file).toEqual(expected);
+  }
+});
+
+test("the Windows CLI steps run the release's commands with its values", () => {
+  const release = v.parse(
+    v.looseObject({
+      jobs: v.looseObject({
+        "cli-native-build": v.looseObject({
+          strategy: v.looseObject({
+            matrix: v.looseObject({
+              include: v.array(
+                v.object({
+                  platform: v.string(),
+                  runner: v.string(),
+                  target: v.string(),
+                  aot: v.boolean(),
+                  extension: v.string(),
+                }),
+              ),
+            }),
+          }),
+          steps: v.array(v.looseObject({})),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(readFileSync(".github/workflows/publish-npm.yml", "utf-8")),
+  ).jobs["cli-native-build"];
+  const leg =
+    release.strategy.matrix.include.find(
+      ({ platform }) => platform === "windows-x64",
+    ) ?? panic("The release compiles no Windows CLI");
+  const stepNamed = (steps: readonly Record<string, unknown>[], name: string) =>
+    steps.find((step) => step["name"] === name);
+  const job = v.parse(
+    v.looseObject({ steps: v.array(v.looseObject({})) }),
+    ciJobs["windows-scripts"],
+  );
+  expect(job).toMatchObject({ "runs-on": leg.runner });
+  const asset = `stella-${leg.platform}${leg.extension}`;
+  const environments = {
+    "Compile standalone CLI": {
+      CLI_TARGET: leg.target,
+      CLI_AOT: String(leg.aot),
+      CLI_ASSET: asset,
+    },
+    "Smoke test standalone CLI": { CLI_ASSET: asset },
+  };
+  for (const [name, env] of Object.entries(environments)) {
+    const released = stepNamed(release.steps, name);
+    expect(released?.["run"], name).toBeString();
+    expect(
+      stepNamed(flattenWorkflowSteps(job.steps), name),
+      name,
+    ).toMatchObject({
+      env,
+      run: released?.["run"],
+      shell: released?.["shell"],
+    });
   }
 });
 
@@ -10052,8 +10162,8 @@ test("both quick-check jobs use the identical shared step list", () => {
     ciJobs["ci-quick-checks"],
   );
   expect(gate.steps).toEqual(standalone.steps);
-  expect(gate["timeout-minutes"]).toBe(15);
-  expect(standalone["timeout-minutes"]).toBe(15);
+  expect(gate["timeout-minutes"]).toBe(18);
+  expect(standalone["timeout-minutes"]).toBe(18);
 });
 
 test("a failed PR quick check fails ci-result and skips a heavy suite", () => {

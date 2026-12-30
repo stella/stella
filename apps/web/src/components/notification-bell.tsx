@@ -6,6 +6,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import type {
+  LinkComponentProps,
+  RegisteredRouter,
+} from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -51,8 +55,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
-import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { openTaskTarget, taskLink } from "@/components/inspector/task-link";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
@@ -473,6 +476,7 @@ const NOTIFICATION_MARK = {
     tone: "text-destructive",
   },
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: { icon: LaptopIcon, tone: null },
+  [NOTIFICATION_KIND.DRAFT_KEPT]: { icon: FileCheckIcon, tone: null },
   [NOTIFICATION_KIND.ANNOUNCEMENT]: { icon: MegaphoneIcon, tone: null },
 } as const satisfies Record<
   NotificationKind,
@@ -490,7 +494,8 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
     kind !== NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON &&
     kind !== NOTIFICATION_KIND.REQUEST_ACCEPTED &&
     kind !== NOTIFICATION_KIND.REQUEST_DECLINED &&
-    kind !== NOTIFICATION_KIND.REQUEST_REOPENED
+    kind !== NOTIFICATION_KIND.REQUEST_REOPENED &&
+    kind !== NOTIFICATION_KIND.DRAFT_KEPT
   ) {
     return null;
   }
@@ -582,6 +587,18 @@ const notificationTarget = ({
     ? null
     : { documentComment, entityId, entityType, workspaceId };
 };
+
+// PopoverClose supplies button semantics for a custom trigger. Keep its Space
+// handling and ref, but let the anchor expose its native role.
+const TaskNotificationLink = ({
+  role: _buttonRole,
+  ...props
+}: LinkComponentProps<
+  "a",
+  RegisteredRouter,
+  string,
+  "/workspaces/$workspaceId"
+>) => <Link {...props} />;
 
 type NotificationLinkProps = {
   children: ReactNode;
@@ -678,10 +695,6 @@ const NotificationLink = ({
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const inboxEnabled = useInboxPreviewEnabled();
-  const openTask = useInspectorTabsStore((state) => state.openTask);
-  const requestCommentFocus = useInspectorCommandStore(
-    (state) => state.requestCommentFocus,
-  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -789,6 +802,22 @@ const NotificationLink = ({
           {children}
         </UnfiledEmailLink>
       );
+    // Its document may be gone, so it opens in the matter's list of drafts.
+    case NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT:
+      return (
+        <PopoverClose
+          render={
+            <Link
+              className={className}
+              onClick={onRead}
+              params={{ workspaceId }}
+              to="/workspaces/$workspaceId/saved-drafts"
+            />
+          }
+        >
+          {children}
+        </PopoverClose>
+      );
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return (
         <PopoverClose
@@ -805,28 +834,43 @@ const NotificationLink = ({
         </PopoverClose>
       );
     // A task opens in the inspector over its matter, as it does from the agenda.
-    case NOTIFICATION_ENTITY_TYPE.TASK:
+    case NOTIFICATION_ENTITY_TYPE.TASK: {
+      const task = { workspaceId, taskId: entityId, commentId };
+      const location = taskLink(task, () => {
+        openTaskTarget(task);
+        detached(
+          navigate({
+            to: "/workspaces/$workspaceId",
+            params: { workspaceId },
+          }),
+          "notifications.open-task",
+        );
+      });
       return (
         <PopoverClose
-          className="block w-full"
-          onClick={() => {
-            onRead();
-            openTask({ taskId: entityId, workspaceId });
-            if (commentId !== null) {
-              requestCommentFocus({ tabId: entityId, commentId });
-            }
-            detached(
-              navigate({
-                to: "/workspaces/$workspaceId",
-                params: { workspaceId },
-              }),
-              "notifications.open-task",
-            );
-          }}
+          nativeButton={false}
+          render={
+            <TaskNotificationLink
+              className={className}
+              {...location}
+              onClick={(event) => {
+                if (!event.defaultPrevented) {
+                  onRead();
+                  location.onClick(event);
+                }
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1 && !event.defaultPrevented) {
+                  onRead();
+                }
+              }}
+            />
+          }
         >
-          <span className={className}>{children}</span>
+          {children}
         </PopoverClose>
       );
+    }
     default:
       entityType satisfies never;
       return panic(`Unhandled entity type: ${String(entityType)}`);
@@ -861,6 +905,7 @@ const NOTIFICATION_MESSAGE_KEY = {
     "notifications.kind.reportExportFailed",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notifications.kind.localRunLimitReset",
+  [NOTIFICATION_KIND.DRAFT_KEPT]: "notifications.kind.draftKept",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notifications.kind.announcement",
 } as const satisfies Record<NotificationKind, TranslationKey>;
 
@@ -897,6 +942,7 @@ const NotificationMessage = ({
   notification: Notification;
 }): ReactNode => {
   const t = useTranslations();
+  const format = useFormatter();
   // Every dynamic fragment below is somebody's name or an operator's title:
   // user-authored text of unknown direction dropped into a sentence whose
   // direction comes from the UI locale. Without the isolate, a Latin name
@@ -971,6 +1017,14 @@ const NotificationMessage = ({
       return t(
         NOTIFICATION_MESSAGE_KEY[NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET],
       );
+    case NOTIFICATION_KIND.DRAFT_KEPT:
+      return t.rich("notifications.kind.draftKept", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+        keptUntil: format.dateTime(new Date(metadata["keptUntil"] ?? ""), {
+          dateStyle: "medium",
+        }),
+      });
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return t.rich("notifications.kind.announcement", {
         bdi,

@@ -157,6 +157,7 @@ const createServer = () => {
     throw new TypeError("Failed to fetch");
   };
   const places = new Map<string, Place>(PROPOSED.map(({ id }) => [id, "free"]));
+  const refusedBySave = new Set<string>();
   const refuse = (reason: string) => ({ updated: false, reason });
   const decide = (id: string, to: Place) => {
     places.set(id, to);
@@ -263,7 +264,12 @@ const createServer = () => {
       }
       noteDraftSaved(draft, list, new Set(refused));
       refuseInDraft(new Set(refused), draft);
+      for (const id of refused) {
+        refusedBySave.add(id);
+      }
     },
+    /** A save has told the page that a colleague decided it. */
+    isRefusedBySave: (id: string) => refusedBySave.has(id),
     held: () =>
       PROPOSED.filter(({ id }) => places.get(id) === "held").map(
         ({ id }) => id,
@@ -679,6 +685,7 @@ const mountReview = async () => {
       id: proposal.id,
       isInText: holds(proposal) && !staged.has(proposal.id),
       isDrafted: drafted.has(proposal.id),
+      isRefusedBySave: server.isRefusedBySave(proposal.id),
       status: rows().find((row) => row.id === proposal.id)?.status,
     }));
   };
@@ -880,6 +887,28 @@ test("a change whose text has to stay keeps only the members nobody else decided
   expect(review.held()).toEqual(DELETIONS.slice(1).map(({ id }) => id));
 });
 
+test("a member a colleague decided leaves the draft with the save, and the list once its change is answered", async () => {
+  jest.spyOn(stellaToast, "add").mockReturnValue("notice");
+  const review = await mountReview();
+  await review.start({ mode: "direct", isStaged: false, proposed: DELETIONS });
+  await review.step({
+    do: "accept",
+    which: 0,
+    answer: "lost",
+    rest: "decided",
+  });
+  await review.step({ do: "save" });
+  expect(review.observe()).toMatchObject([
+    { isDrafted: true, status: "accepted" },
+    { isDrafted: false, isRefusedBySave: true },
+  ]);
+  await review.settle();
+  expect(review.observe().at(1)).toMatchObject({
+    isDrafted: false,
+    status: undefined,
+  });
+});
+
 for (const [name, steps] of [
   [
     "whose acceptance fails",
@@ -1017,9 +1046,15 @@ const draftAgreesWithText = async (history: {
     ),
     async (options, steps) => {
       await review.start({ ...options, proposed: PROPOSED });
-      const check = () => {
-        for (const { status, isInText, isDrafted } of review.observe()) {
-          if (status === "rejected" || status === undefined) {
+      const check = (answers: "outstanding" | "settled" = "outstanding") => {
+        for (const row of review.observe()) {
+          const { status, isInText, isDrafted } = row;
+          if (
+            status === "rejected" ||
+            status === undefined ||
+            // Its row waits for the answers to the other members of its change.
+            (answers === "outstanding" && row.isRefusedBySave)
+          ) {
             // Decided here or by a colleague; any text is the person's own.
             expect(isDrafted).toBe(false);
             continue;
@@ -1035,7 +1070,7 @@ const draftAgreesWithText = async (history: {
       await review.step({ do: "save" });
       await review.settle();
       await review.step({ do: "save" });
-      check();
+      check("settled");
       const settled = review.observe();
       expect(settled.filter(({ status }) => status === "applying")).toEqual([]);
       expect(review.held()).toEqual(
@@ -1047,12 +1082,24 @@ const draftAgreesWithText = async (history: {
 
 // Each trace checks the live editor and parses the saved DOCX. Give short,
 // medium and long traces their own editor and replayable property, so every
-// run exercises the longer histories as well.
+// run exercises the longer histories as well. Each length has ten
+// traces in two tests: the first five, with the pinned ones, and from the
+// sixth on, which a path of its index alone starts at.
+const SIXTH_TRACE = "5";
+
 test("the draft agrees with the editor after each of 8 to 10 review steps", async () => {
   await assertProperty(
     "the draft agrees with the editor after each of 8 to 10 review steps",
     await draftAgreesWithText({ fewestSteps: 8, mostSteps: 10 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 8 to 10 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 8 to 10 further review steps",
+    await draftAgreesWithText({ fewestSteps: 8, mostSteps: 10 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });
 
@@ -1060,7 +1107,15 @@ test("the draft agrees with the editor after each of 11 to 13 review steps", asy
   await assertProperty(
     "the draft agrees with the editor after each of 11 to 13 review steps",
     await draftAgreesWithText({ fewestSteps: 11, mostSteps: 13 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 11 to 13 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 11 to 13 further review steps",
+    await draftAgreesWithText({ fewestSteps: 11, mostSteps: 13 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });
 
@@ -1068,6 +1123,14 @@ test("the draft agrees with the editor after each of 14 to 16 review steps", asy
   await assertProperty(
     "the draft agrees with the editor after each of 14 to 16 review steps",
     await draftAgreesWithText({ fewestSteps: 14, mostSteps: 16 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 14 to 16 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 14 to 16 further review steps",
+    await draftAgreesWithText({ fewestSteps: 14, mostSteps: 16 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });

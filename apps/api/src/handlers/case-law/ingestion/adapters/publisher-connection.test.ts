@@ -413,7 +413,11 @@ describe("an exclusive publisher's connection", () => {
         await rejectionOf(
           openPublisherConnection("ris-bka", undefined, faulty),
         ),
-      ).toBeInstanceOf(Error);
+      ).toMatchObject({
+        name: "LimiterStoreUnavailableError",
+        operation: "command",
+        cause: { message: "answer lost" },
+      });
       expect(warn).toHaveBeenCalledWith(
         "case_law.ingestion.publisher_connection_unreleased",
         expect.objectContaining({ gateId: "ris-bka" }),

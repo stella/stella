@@ -1515,15 +1515,22 @@ impl SessionManager {
     self.settle_unconfirmed(&key, None, &owner)?;
     if let Some(eid) = self.session_ids_by_key.get(&key).cloned() {
       let edited_file = self.unsaved_file_name(&eid).await;
+      let edited_path = self
+        .sessions
+        .get(&eid)
+        .map(|session| PathBuf::from(&session.file_path));
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
       // A copy set aside at once has its own notice. One that waits for its
       // editor to close would otherwise give way to the new copy unannounced.
+      // One edit can leave several copies, so the file tells them apart.
       let waiting = self.retired_sessions.iter_mut().find(|record| {
-        record.session_id == eid
-          && record.notice == KeptNotice::Due
-          && matches!(record.copy, CopyRetirement::Pending { .. })
+        record.notice == KeptNotice::Due
+          && matches!(
+            &record.copy,
+            CopyRetirement::Pending { source, .. } if Some(source) == edited_path.as_ref()
+          )
       });
       if let (Some(file_name), Some(record)) = (edited_file, waiting) {
         record.notice = KeptNotice::Given;
@@ -4430,6 +4437,7 @@ mod tests {
     manager
       .link_account(
         LinkedAccountSnapshot {
+          organization_name: None,
           email: "updated@example.test".into(),
           name: Some("Updated".into()),
           verified_at: "2026-01-01T00:00:00Z".into(),
@@ -5893,6 +5901,7 @@ mod tests {
       api_base_url: "https://api.example.test".into(),
       web_origin: "https://example.test".into(),
       account: LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: "2026-10-01T00:00:00Z".into(),
@@ -6116,6 +6125,7 @@ mod tests {
     let mut manager = test_manager();
     manager.store_path = path.clone();
     let account = LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -6206,6 +6216,7 @@ mod tests {
       "https://api.first.example".to_string(),
     );
     let account = LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -6277,6 +6288,7 @@ mod tests {
     manager.support_root = PathBuf::from("/Users/alice/Client Matter/support");
     manager.edit_root = PathBuf::from("/Users/alice/Client Matter/editing");
     manager.linked_account = Some(LinkedAccountSnapshot {
+      organization_name: None,
       email: "attorney@example.com".to_string(),
       name: Some("Private Attorney".to_string()),
       verified_at: "private-verification-time".to_string(),

@@ -105,7 +105,10 @@ const mount = ({
   writeGrant = true,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
   surface = SURFACE.dialog,
+  unresolvedTrackedChanges = { base: 0, target: 0 },
 }: {
+  /** What the comparison could not accept in each version. */
+  unresolvedTrackedChanges?: { base: number; target: number };
   open?: ReturnType<typeof conflict> | null;
   resolveRefusal?: { status: number; code: string } | null;
   resolveResult?: (typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT];
@@ -201,6 +204,7 @@ const mount = ({
                 redlineVersionId: "version-redline",
                 file: { versionNumber: 7 },
                 changes: [],
+                unresolvedTrackedChanges,
               },
             ],
           });
@@ -449,7 +453,9 @@ test("from the linked file's section, the question outlasts the settled conflict
     surface: SURFACE.entry,
   });
 
-  fireEvent.click(await screen.findByRole("button", { name: copy.choose }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.choose }),
+  );
   await keepBothAskedWhoReads();
   fireEvent.click(
     screen.getByRole("button", { name: messages.sharepoint.save.title }),
@@ -506,6 +512,46 @@ test("comparing saves SharePoint's version against the refused one before decidi
     resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.compared,
   });
 });
+
+test.each([
+  {
+    unresolvedTrackedChanges: { base: 1, target: 2 },
+    description:
+      "3 tracked changes could not be accepted or rejected and are still in the compared versions.",
+  },
+  {
+    unresolvedTrackedChanges: { base: 0, target: 0 },
+    description: undefined,
+  },
+])(
+  "a saved comparison names the tracked changes left in it: $unresolvedTrackedChanges",
+  async ({ description, unresolvedTrackedChanges }) => {
+    const shown = spyOn(stellaToast, "add");
+    try {
+      mount({ unresolvedTrackedChanges });
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: messages.fileDetail.compare,
+        }),
+      );
+
+      await waitFor(() =>
+        expect(shown.mock.calls).toEqual([
+          [
+            {
+              type: "success",
+              title: "Comparison saved as version 7.",
+              description,
+            },
+          ],
+        ]),
+      );
+    } finally {
+      shown.mockRestore();
+    }
+  },
+);
 
 test("offers only the decisions the API takes now", async () => {
   mount({

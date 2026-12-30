@@ -12,6 +12,7 @@
  * `@/components/chat/docked-composer`, outside the editor bundle.
  */
 
+import { type DraftNotice, useDraftNotice } from "@/features/chat/draft-notice";
 import "@/components/chat-editor.css";
 import { useRef, useState } from "react";
 import type {
@@ -144,6 +145,8 @@ type PromptBarPresetScopeChooser = {
 };
 
 type PromptBarProps = {
+  fileNotice?: ReactNode;
+  draftNotice?: DraftNotice | undefined;
   /**
    * Whether this thread will anonymize its next send. Required so every
    * floating/inspector composer paints the same active state as its shield
@@ -527,6 +530,7 @@ export const SuggestionStepper = ({
 
 export const PromptBar = (props: PromptBarProps) => {
   const {
+    draftNotice,
     anonymized,
     onFocusChange,
     layout,
@@ -745,6 +749,7 @@ export const PromptBar = (props: PromptBarProps) => {
   // The attention pulse, kicked by the inspector chip click to close the
   // panel→producer loop visually, wins over the steady treatments: it is
   // transient and meant to catch the eye, not to report ongoing work.
+  const notice = useDraftNotice(draftNotice, editor);
   let ring: "anonymized" | "attention" | "focus" | "none" = "none";
   if (attention && !inputDisabled) {
     ring = "attention";
@@ -782,6 +787,7 @@ export const PromptBar = (props: PromptBarProps) => {
 
   const shell = (
     <ComposerFrame
+      draftNotice={notice}
       above={
         <>
           {presetChipsVisible &&
@@ -971,7 +977,12 @@ export const PromptBar = (props: PromptBarProps) => {
   return (
     <DockedComposer
       bar={shell}
-      chips={<ChatSendGateNotice sendGate={sendGate} />}
+      chips={
+        <>
+          <ChatSendGateNotice sendGate={sendGate} />
+          {props.fileNotice}
+        </>
+      }
       {...(dock === undefined ? {} : { dock })}
     />
   );

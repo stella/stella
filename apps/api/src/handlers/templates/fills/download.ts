@@ -59,6 +59,7 @@ const config = {
 const fillTemplateById = createSafeRootHandler(
   config,
   async function* ({
+    templateSkills,
     safeDb,
     scopedDb,
     session,
@@ -74,6 +75,7 @@ const fillTemplateById = createSafeRootHandler(
       signal: request.signal,
     });
     const filled = yield* yield* fillByIdLogic({
+      templateSkills,
       safeDb,
       scopedDb,
       organizationId: session.activeOrganizationId,
