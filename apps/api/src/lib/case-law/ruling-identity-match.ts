@@ -1,9 +1,10 @@
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
+import { isApiDate } from "@stll/api-contract/api-date";
 import {
-  DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
+  foldDecisionIdentifierInput,
   storedDecisionDocketOf,
 } from "@stll/api-contract/decision-docket-grammar";
 import {
@@ -11,12 +12,17 @@ import {
   docketFamilyKeysToRead,
   readDecisionDocketReference,
 } from "@stll/api-contract/decision-docket-reference";
+import {
+  isWholeEntryIdentifier,
+  parseDecisionQuery,
+} from "@stll/api-contract/decision-query-intent";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { resolveDecisionCourtId } from "@/api/lib/case-law/decision-court-identity";
 import { ecliPublisherSpellings } from "@/api/lib/case-law/ecli-spellings";
 import { fallbackEcliComparisonKey } from "@/api/lib/case-law/fallback-decision-identity";
+import { logger } from "@/api/lib/observability/logger";
 
 type RepublishedRulingCourtColumns = {
   court: SQL | PgColumn;
@@ -68,143 +74,105 @@ type RulingIdentity = {
 const folded = (printed: string) =>
   normalizeUnicode(printed, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
 
-const courtName = ({ court }: RulingIdentity) => folded(court);
-
-const courtKey = (identity: RulingIdentity) =>
-  identity.courtId ??
-  resolveDecisionCourtId({
-    country: identity.country,
-    court: identity.court,
-  }).unwrapOr(null) ??
-  courtName(identity);
-
-/** A row stored before its court had an id is that court by its name. */
-const sameCourt = (stored: RulingIdentity, incoming: RulingIdentity) =>
-  courtKey(stored) === courtKey(incoming) ||
-  ((stored.courtId ?? null) === null &&
-    courtName(stored) === courtName(incoming));
-
-// A consolidated Czech list can print the year only after the last number.
-// Reconstruct just the leading reference and let the grammar validate it.
-const sharedYear =
-  /^(?<first>\d{1,3}\s*\p{L}{1,6}\s+\d{1,6})(?:,\s*\d{1,6})+(?<year>\/(?:\d{4}|\d{2}))$/u;
-
-const leadingDocket = ({ country, caseNumber }: RulingIdentity) => {
-  const grammar = decisionDocketGrammarForJurisdiction(country);
-  const reference = readDecisionDocketReference(caseNumber, { grammar });
-  if (
-    reference ||
-    (grammar !== DECISION_DOCKET_GRAMMARS.CZE &&
-      grammar !== DECISION_DOCKET_GRAMMARS.SVK)
-  ) {
-    return reference;
-  }
-  const leading =
-    grammar === DECISION_DOCKET_GRAMMARS.CZE
-      ? caseNumber.trim().replace(sharedYear, "$<first>$<year>")
-      : caseNumber;
-  const first = leading.split(/[,;]/u, 1).at(0);
-  return first ? readDecisionDocketReference(first, { grammar }) : null;
-};
-
-// The storage grammar already validates the entire removed tail, including
-// bracketed numerals and sets. A consolidated label can state it at either end.
-const printedParts = (country: string, label: string) => {
-  const entries = label.split(/[,;](?=\s*\d)/u);
-  const parts = new Set<string>();
-  for (const entry of new Set([entries.at(0), entries.at(-1)])) {
-    if (!entry) {
-      continue;
-    }
-    const docket = storedDecisionDocketOf(entry.trim(), country);
-    if (docket.type === "trimmed") {
-      for (const numeral of docket.removed.toUpperCase().matchAll(/[IVX]+/gu)) {
-        parts.add(numeral[0]);
-      }
-    }
-  }
-  return parts;
-};
-
 type StoredRuling = RulingIdentity & {
   decisionDate: string | null;
-  identifiers?: readonly {
-    type: string;
-    value: string;
-    normalizedValue: string;
-  }[];
-};
-
-const storedParts = ({
-  country,
-  caseNumber,
-  metadata,
-  identifiers = [],
-}: StoredRuling) => {
-  const parts = printedParts(country, caseNumber);
-  if (parts.size) {
-    return parts;
-  }
-  // Additional case numbers can be aliases. Only a printed spelling that
-  // storage actually reduces to this primary docket can supply its part.
-  const labels = [
-    metadata?.["caseNumber"],
-    ...identifiers
-      .filter(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
-      .map(({ value }) => value),
-  ];
-  for (const label of labels) {
-    if (typeof label !== "string" || label === caseNumber) {
-      continue;
-    }
-    const docket = storedDecisionDocketOf(label, country);
-    if (
-      docket.type === "trimmed" &&
-      folded(docket.caseNumber) === folded(caseNumber)
-    ) {
-      const printed = printedParts(country, label);
-      if (printed.size) {
-        return printed;
-      }
-    }
-  }
-  return parts;
-};
-
-type IncomingRuling = RulingIdentity & { legacyEcli?: string | undefined };
-
-// As in the attachment query, the primary ECLI wins. Without one,
-// any matching stated identifier suffices.
-const sameEcli = (
-  { ecli, identifiers = [], country }: StoredRuling,
-  incoming: IncomingRuling,
-) => {
-  if (!incoming.ecli) {
-    return true;
-  }
-  const keys = ecli
-    ? [fallbackEcliComparisonKey(ecli)]
-    : identifiers
-        .filter(({ type }) => type === DECISION_IDENTIFIER_TYPES.ECLI)
-        .map(({ normalizedValue }) => normalizedValue);
-  const agrees = (value: string) =>
-    (ecli ? [value] : ecliPublisherSpellings(country, value)).some((spelling) =>
-      keys.includes(fallbackEcliComparisonKey(spelling)),
-    );
-  return (
-    keys.length === 0 ||
-    agrees(incoming.ecli) ||
-    (incoming.legacyEcli !== undefined && agrees(incoming.legacyEcli))
-  );
+  identifiers?: readonly { type: string; value: string }[];
 };
 
 type RulingWriteOptions = {
+  sourceId?: string;
   printedCaseNumber?: string | undefined;
   decisionDate?: string | null | undefined;
   replayCaseNumber?: string | undefined;
 };
 
-/** A missing date in an update keeps the stored date. An explicit null clears it. */
+type IncomingRuling = RulingIdentity & { legacyEcli?: string | undefined };
+
+// Empty sets are absent. An unread statement must survive even alongside a readable copy.
+type Evidence = Set<string> | null;
+type Kind = "court" | "date" | "docket" | "part" | "ecli";
+const ABSENT = { status: "unknown", reason: "absent" } as const;
+const UNREAD = { status: "unknown", reason: "unread" } as const;
+const SAME = { status: "same" } as const;
+const DIFFERENT = { status: "different" } as const;
+const single = (value?: string | null) => new Set(value ? [value] : []);
+const dateOf = (value: string | null) =>
+  value && !isApiDate(value) ? null : single(value);
+const courtOf = ({ country, court, courtId }: RulingIdentity) => {
+  if (!court.trim()) {
+    return single(courtId);
+  }
+  const id = resolveDecisionCourtId({ country, court });
+  if (id.isErr() && !courtId) {
+    return null;
+  }
+  const resolved = id.unwrapOr(null);
+  return resolved && courtId && resolved !== courtId
+    ? null
+    : single(courtId ?? resolved ?? folded(court));
+};
+
+const equalParts = (a: Set<string>, b: Set<string>) =>
+  a.size === b.size && a.isSubsetOf(b);
+const sharedYear =
+  /^(?<first>\d{1,3}\s*\p{L}{1,7}\s+\d{1,6})(?:[,;]\s*\d{1,6})+(?<year>\/(?:\d{4}|\d{2}))(?=\D|$)/u;
+
+const readLabel = (label: string, { country }: RulingIdentity) => {
+  const grammar = decisionDocketGrammarForJurisdiction(country);
+  const expanded =
+    country === "CZE"
+      ? label.trim().replace(sharedYear, "$<first>$<year>")
+      : label;
+  // A comma inside a numeral set stays with the grammar-validated tail.
+  const entries =
+    country === "CZE" || country === "SVK"
+      ? expanded.split(/[,;](?!\s*[ivx]+\.?\s*(?:[,;]|$))/iu)
+      : [expanded];
+  let complete = true;
+  let parts = single();
+  const dockets = entries.map((raw) => {
+    const text = foldDecisionIdentifierInput(raw);
+    const entry = text.replaceAll(/ ?- ?(?=\d)/gu, "-");
+    const reference = readDecisionDocketReference(entry, { grammar });
+    const docket = storedDecisionDocketOf(entry, country);
+    complete &&= !!reference || !label.trim();
+    const selector = reference?.selector;
+    const stated =
+      docket.type === "trimmed"
+        ? new Set(docket.removed.toUpperCase().match(/[IVX]+/gu))
+        : single(selector?.kind === "part" ? selector.value : null);
+    if (stated.size) {
+      complete &&= !parts.size || equalParts(parts, stated);
+      parts = stated;
+    }
+    return reference?.family.formatted;
+  });
+  return { leading: dockets.at(0), parts, complete, entries };
+};
+
+const ecliKeys = (country: string, value?: string | null): Evidence => {
+  if (!value) {
+    return single();
+  }
+  const spellings = ecliPublisherSpellings(country, value);
+  const valid = spellings.some((spelling) => {
+    const intent = parseDecisionQuery(spelling);
+    return (
+      intent.type === "identifier" &&
+      intent.kind === "ecli" &&
+      isWholeEntryIdentifier(intent)
+    );
+  });
+  return valid ? new Set(spellings.map(fallbackEcliComparisonKey)) : null;
+};
+
+const consistent = (a: Evidence, b: Evidence) => {
+  if (!a || !b || !a.size || !b.size) {
+    return a && b && a.union(b);
+  }
+  return a.isDisjointFrom(b) ? null : a.intersection(b);
+};
+
 export const keepsRulingIdentity = (
   stored: StoredRuling,
   incoming: IncomingRuling,
@@ -212,74 +180,98 @@ export const keepsRulingIdentity = (
     decisionDate = stored.decisionDate,
     replayCaseNumber,
     printedCaseNumber,
+    sourceId,
   }: RulingWriteOptions = {},
 ): boolean => {
-  const { country: jurisdiction } = stored;
-  if (
-    jurisdiction !== incoming.country ||
-    (stored.decisionDate && stored.decisionDate !== decisionDate)
-  ) {
+  const { country, identifiers = [] } = stored;
+  const compare = (kind: Kind, a: Evidence, b: Evidence) => {
+    if (!a || !b) {
+      logger.warn("case_law.ingestion.unread_ruling_evidence", {
+        sourceId,
+        kind,
+        count: !a && !b ? 2 : 1,
+      });
+      return UNREAD;
+    }
+    if (!a.size || !b.size) {
+      return ABSENT;
+    }
+    if (a.isDisjointFrom(b)) {
+      return DIFFERENT;
+    }
+    return kind === "part" && !equalParts(a, b) ? ABSENT : SAME;
+  };
+  const label = printedCaseNumber ?? incoming.caseNumber;
+  const read = (value: string) => readLabel(value, stored);
+  const prior = read(stored.caseNumber);
+  const next = read(label);
+  let parts: Evidence = prior.complete ? prior.parts : null;
+  let ecli = ecliKeys(country, stored.ecli);
+  const labels = new Set([stored.metadata?.["caseNumber"]]);
+  for (const { type, value } of identifiers) {
+    if (type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+      labels.add(value);
+    }
+    if (type === DECISION_IDENTIFIER_TYPES.ECLI) {
+      ecli = consistent(ecli, ecliKeys(country, value));
+    }
+  }
+  for (const value of labels) {
+    if (typeof value !== "string" || value === stored.caseNumber) {
+      continue;
+    }
+    const printed = read(value);
+    if (printed.leading && printed.leading === prior.leading) {
+      parts = consistent(parts, printed.complete ? printed.parts : null);
+    }
+  }
+  const current = ecliKeys(country, incoming.ecli);
+  const legacy = ecliKeys(country, incoming.legacyEcli);
+  const aliases =
+    incoming.ecli && current && legacy ? current.union(legacy) : current;
+  const dated = decisionDate && isApiDate(decisionDate) ? decisionDate : null;
+  const keys = ({ leading: caseNumber, entries }: ReturnType<typeof read>) => {
+    if (!caseNumber) {
+      return entries.some((entry) => entry.trim()) ? null : single();
+    }
+    const alternate =
+      dated &&
+      attachmentYearAlternative({
+        caseNumber,
+        jurisdiction: country,
+        decisionDate: dated,
+      });
+    const family = (number: string) =>
+      docketFamilyKeysToRead(number, country, "same_case");
+    const numbers = alternate ? [caseNumber, alternate] : [caseNumber];
+    return new Set(numbers.flatMap(family));
+  };
+  const docket = compare("docket", keys(prior), keys(next));
+  const results = [
+    docket,
+    compare("court", single(country), single(incoming.country)),
+    compare("court", courtOf(stored), courtOf(incoming)),
+    compare("date", dateOf(stored.decisionDate), dateOf(decisionDate)),
+    compare("part", parts, next.complete ? next.parts : null),
+    compare("ecli", ecli, aliases),
+  ];
+  if (results.includes(DIFFERENT)) {
     return false;
   }
-  if ((stored.courtId || stored.court.trim()) && !sameCourt(stored, incoming)) {
-    return false;
-  }
-  if (!sameEcli(stored, incoming)) {
-    return false;
-  }
-  const proved = replayCaseNumber === stored.caseNumber;
-  const priorParts = storedParts(stored);
-  // Where no part survived storage, compare the forms storage can distinguish.
-  const label = priorParts.size
-    ? (printedCaseNumber ?? incoming.caseNumber)
-    : incoming.caseNumber;
-  const nextParts = printedParts(jurisdiction, label);
-  if (
-    priorParts.size
-      ? !priorParts.isSubsetOf(nextParts) || priorParts.size !== nextParts.size
-      : nextParts.size > 0 && !proved
-  ) {
-    return false;
-  }
-  if (folded(label) === folded(stored.caseNumber)) {
+  if (docket !== UNREAD || folded(label) === folded(stored.caseNumber)) {
     return true;
   }
 
-  const prior = leadingDocket(stored);
-  const next = leadingDocket({ ...incoming, caseNumber: label });
-  if (!prior || !next) {
-    const aliases = incoming.metadata?.["additionalCaseNumbers"];
-    const first =
-      stored.caseNumber.split(/[,;]/u, 1).at(0) ?? stored.caseNumber;
-    const matchesStored = (value: unknown) =>
-      typeof value === "string" && folded(value) === folded(first);
-    return (
-      proved &&
-      !label.split(/[,;]/u).slice(1).some(matchesStored) &&
-      !(Array.isArray(aliases) && aliases.some(matchesStored))
-    );
-  }
-  // Only the leading docket survives every expansion and contraction of a list.
-  const keys = (caseNumber: string) =>
-    docketFamilyKeysToRead(caseNumber, jurisdiction, "same_case");
-  const priorKeys = keys(prior.family.formatted);
-  const nextKeys = keys(next.family.formatted);
-  if (priorKeys.some((key) => nextKeys.includes(key))) {
-    return true;
-  }
-  if (!decisionDate) {
-    return false;
-  }
-  const alternate = (caseNumber: string, other: string[]) => {
-    const number = attachmentYearAlternative({
-      caseNumber,
-      jurisdiction,
-      decisionDate,
-    });
-    return number !== null && keys(number).some((key) => other.includes(key));
-  };
+  // A replay alias can prove only the leader, never a later listed sibling.
+  const additional = incoming.metadata?.["additionalCaseNumbers"];
+  const first = folded(prior.entries.at(0) ?? stored.caseNumber);
+  const second = (value: unknown) =>
+    typeof value === "string" &&
+    (folded(value) === first ||
+      folded(value.replace(/-\s*[IVXLC]+\.?$/iu, "")) === first);
   return (
-    alternate(prior.family.formatted, nextKeys) ||
-    alternate(next.family.formatted, priorKeys)
+    replayCaseNumber === stored.caseNumber &&
+    !next.entries.slice(1).some(second) &&
+    !(Array.isArray(additional) && additional.some(second))
   );
 };

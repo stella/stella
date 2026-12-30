@@ -807,6 +807,7 @@ const writeDecisionRow = async (
         !staleDatePolicyBasis &&
         replacedState &&
         !keepsRulingIdentity(replacedState, result, {
+          sourceId,
           printedCaseNumber: write.printedCaseNumber,
           decisionDate: persistedDecisionDate,
           replayCaseNumber,

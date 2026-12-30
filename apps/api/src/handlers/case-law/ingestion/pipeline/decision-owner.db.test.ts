@@ -1401,7 +1401,7 @@ describe("a record that declares a held-decision attachment", () => {
 
   test.each([
     ["SVK", "7C&#x2F;221/1991", "7C/221/1991"],
-    ["CZE", "6 Tdo 1/2021", "6 Tdo 1/2021 - II."],
+    ["CZE", "2021-34", "6 Tdo 1/2021 - II."],
   ])(
     "only replay can prove the older spelling in %s",
     (country, prior, next) => {
@@ -1450,7 +1450,8 @@ describe("a record that declares a held-decision attachment", () => {
     expect(keepsRulingIdentity(part, ruling(country, `${docket} - II.`))).toBe(
       false,
     );
-    expect(keepsRulingIdentity(part, ruling(country, docket))).toBe(false);
+    expect(keepsRulingIdentity(part, ruling(country, docket))).toBe(true);
+    expect(keepsRulingIdentity(ruling(country, docket), part)).toBe(true);
     expect(
       keepsRulingIdentity(part, ruling(country, `${docket} - II.`), {
         replayCaseNumber: part.caseNumber,
@@ -1494,20 +1495,23 @@ describe("a record that declares a held-decision attachment", () => {
     ).toBe(false);
   });
 
-  test("replay also checks a separately listed second docket", () => {
-    const stored = ruling("CZE", "1 Cdo 1/2003");
-    expect(
-      keepsRulingIdentity(
-        stored,
-        {
-          ...stored,
-          caseNumber: "2021-34",
-          metadata: { additionalCaseNumbers: [stored.caseNumber] },
-        },
-        { replayCaseNumber: stored.caseNumber },
-      ),
-    ).toBe(false);
-  });
+  test.each(["", "- I."])(
+    "replay also checks a separately listed second docket %s",
+    (suffix) => {
+      const stored = ruling("CZE", "1 Cdo 1/2003");
+      expect(
+        keepsRulingIdentity(
+          stored,
+          {
+            ...stored,
+            caseNumber: "2021-34",
+            metadata: { additionalCaseNumbers: [stored.caseNumber + suffix] },
+          },
+          { replayCaseNumber: stored.caseNumber },
+        ),
+      ).toBe(false);
+    },
+  );
 
   test("three dockets can share a year", () => {
     expect(

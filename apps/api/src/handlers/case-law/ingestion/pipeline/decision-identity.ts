@@ -46,8 +46,6 @@ import {
   ECLI_IDENTITY_ADOPTABLE_ROWS,
   FOREIGN_OWNER,
   MAX_LEGACY_DOCKET_CANDIDATES,
-  MAX_LOGGED_DECISION_DATE_LENGTH,
-  MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
@@ -165,16 +163,12 @@ const reportObservation = ({
 }) => {
   const docket = observedDocketOf(input);
   if (docket.type !== "kept") {
-    // The row is written either way; the event is the flag an operator
-    // counts and samples by source.
     logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
       sourceId,
       country: input.country,
       outcome: docket.type,
-      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
-      ...(docket.type === "unparsed"
-        ? {}
-        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
+      count: 1,
+      kind: "docket",
     });
   }
   const rejectedDecisionDate =
@@ -182,11 +176,8 @@ const reportObservation = ({
   if (rejectedDecisionDate !== undefined) {
     logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
       sourceId,
-      caseNumber: observed.caseNumber,
-      decisionDate: rejectedDecisionDate.slice(
-        0,
-        MAX_LOGGED_DECISION_DATE_LENGTH,
-      ),
+      count: 1,
+      kind: "date",
     });
   }
 };
@@ -1893,6 +1884,7 @@ const conflictsWithAttachedRulingTx = async (
     printedCaseNumber,
     persistedDecisionDate,
     storedFence,
+    sourceId,
   }: ResolveDecisionIdentityOptions,
 ) => {
   if (
@@ -1906,6 +1898,7 @@ const conflictsWithAttachedRulingTx = async (
     return panic("Locked decision disappeared during identity resolution");
   }
   return !keepsRulingIdentity(stored, observed, {
+    sourceId,
     printedCaseNumber,
     decisionDate: persistedDecisionDate,
     replayCaseNumber: storedFence?.replayCaseNumber,

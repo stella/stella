@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
+import { logger } from "@/api/lib/observability/logger";
 
 type Ruling = {
   chamber: number;
@@ -73,7 +74,7 @@ const otherThan = (ruling: Ruling, registers: readonly string[]) =>
 for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
   const printed = (ruling: Ruling, caseNumber = docket(ruling)) => ({
     country,
-    court: "Court",
+    court: country === "CZE" ? "Nejvyšší soud" : "Najvyšší súd",
     caseNumber:
       ruling.part === null ? caseNumber : `${caseNumber} - ${ruling.part}.`,
     decisionDate: "2026-12-01",
@@ -122,15 +123,20 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
             keepsRulingIdentity(pair, incoming, {
               printedCaseNumber: `${base} - II., III.`,
             }),
+          ).toBe(true);
+          expect(
+            keepsRulingIdentity(pair, incoming, {
+              printedCaseNumber: `${base} - III., IV.`,
+            }),
           ).toBe(false);
         },
       ),
     );
   });
 
-  test(`${country}: another ruling is never taken for the stored one`, async () => {
+  test(`${country}: ruling differences require stated evidence`, async () => {
     await assertProperty(
-      `${country}: another ruling is never taken for the stored one`,
+      `${country}: ruling differences require stated evidence`,
       fc.property(
         rulingOf(registers).chain((stored) =>
           fc.tuple(fc.constant(stored), otherThan(stored, registers)),
@@ -138,13 +144,17 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
         ([stored, other]) => {
           const before = printed(stored);
           const after = printed(other);
-          expect(keepsRulingIdentity(before, after)).toBe(false);
+          const missingPart =
+            docket(stored) === docket(other) &&
+            stored.part === null &&
+            other.part !== null;
+          expect(keepsRulingIdentity(before, after)).toBe(missingPart);
           expect(
             keepsRulingIdentity(before, {
               ...after,
               caseNumber: `${after.caseNumber}, ${docket(stored)}`,
             }),
-          ).toBe(false);
+          ).toBe(missingPart);
         },
       ),
     );
@@ -182,3 +192,218 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
     );
   });
 }
+
+const spelling = fc.record({
+  short: fc.boolean(),
+  form: fc.constantFrom(
+    "bare",
+    "sheet",
+    "spaced",
+    "shared",
+    "split",
+    "Tz",
+    "Ob",
+    "Ns",
+    "Pl. ÚS",
+    "II. ÚS",
+  ),
+  separator: fc.constantFrom(", ", "; "),
+});
+type Spelling = typeof spelling extends fc.Arbitrary<infer T> ? T : never;
+const publish = (
+  { short, form, separator }: Spelling,
+  { number = 498, part = "I", counter = 1 } = {},
+) => {
+  const year = short ? "97" : "1997";
+  const base = `25 Co ${number}/${year}`;
+  const tail = part && ` - ${part}.`;
+  const additional = `25 Co 500/${year}${tail}`;
+  const listed = `${base}${separator}${form} 2/${year}`;
+  const label = {
+    bare: base,
+    sheet: `${base}-33`,
+    spaced: `${base} - 33`,
+    shared: `25 Co ${number}, 499, 500/${year}`,
+    split: base,
+    Ob: listed,
+    Ns: listed,
+    "Pl. ÚS": listed,
+    "II. ÚS": listed,
+    Tz: listed,
+  }[form];
+  return {
+    country: "CZE",
+    court: "Nejvyšší soud",
+    decisionDate: "1999-01-01",
+    caseNumber: form === "split" ? base : label + tail,
+    metadata: { additionalCaseNumbers: form === "split" ? [additional] : [] },
+    ecli: `ECLI:CZ:NS:1999:25.CO.498.${year}.${counter}`,
+  };
+};
+
+test("publisher spellings preserve a ruling", async () => {
+  await assertProperty(
+    "publisher spellings preserve a ruling",
+    fc.property(
+      spelling,
+      spelling,
+      fc.boolean(),
+      fc.boolean(),
+      (a, b, left, right) => {
+        expect(
+          keepsRulingIdentity(
+            publish(a, { part: left ? "I" : "" }),
+            publish(b, { part: right ? "I" : "" }),
+          ),
+        ).toBe(true);
+      },
+    ),
+  );
+});
+
+test("publisher spellings preserve stated contradictions", async () => {
+  await assertProperty(
+    "publisher spellings preserve stated contradictions",
+    fc.property(spelling, spelling, (a, b) => {
+      const prior = publish(a);
+      expect(keepsRulingIdentity(prior, publish(b, { number: 497 }))).toBe(
+        false,
+      );
+      expect(keepsRulingIdentity(prior, publish(b, { counter: 2 }))).toBe(
+        false,
+      );
+      if (a.form !== "split" && b.form !== "split") {
+        expect(keepsRulingIdentity(prior, publish(b, { part: "II" }))).toBe(
+          false,
+        );
+      }
+    }),
+  );
+});
+
+const ruling = (caseNumber: string) => ({
+  country: "CZE",
+  court: "Nejvyšší soud",
+  decisionDate: "2021-06-10",
+  caseNumber,
+});
+
+test.each([
+  ["spaced sheet", "6 Tdo 1/2021-33", "6 Tdo 1/2021 - 33"],
+  ["spaced en dash", "6 Tdo 1/2021-33", "6 Tdo 1/2021 – 33"],
+  ["letter first", "6 Tdo 1/2021", "6 Tdo 1/2021, Tz 2/2021"],
+  ["constitutional senate", "I. ÚS 1/2021", "I. ÚS 1/2021, II. ÚS 2/2021"],
+  ["shared year", "25 Co 498/97", "25 Co 498, 499, 500/97"],
+])("%s retains a trailing part", (_, base, label) => {
+  const prior = ruling(`${label} - I.`);
+  expect(keepsRulingIdentity(ruling(`${base} - I.`), prior)).toBe(true);
+  expect(keepsRulingIdentity(prior, ruling(`${label} - II.`))).toBe(false);
+});
+
+test("cz-ns can split a joined listing on refresh", () => {
+  const listing = ruling("6 Tdo 1/2021, 6 Tdo 2/2021 - I.");
+  expect(
+    keepsRulingIdentity(listing, {
+      ...ruling("6 Tdo 1/2021"),
+      metadata: { additionalCaseNumbers: ["6 Tdo 2/2021 - I."] },
+    }),
+  ).toBe(true);
+});
+
+test("a primary CDON ECLI retains its counter across century spellings", () => {
+  const row = ruling("2 Cdon 1548/1997");
+  const prior = { ...row, ecli: "ECLI:CZ:NS:1999:2.CDON.1548.97.1" };
+  const next = { ...row, ecli: "ECLI:CZ:NS:1999:2.CDON.1548.1997.1" };
+  expect(keepsRulingIdentity(prior, next)).toBe(true);
+  expect(keepsRulingIdentity(next, prior)).toBe(true);
+  expect(
+    keepsRulingIdentity(prior, {
+      ...next,
+      ecli: "ECLI:CZ:NS:1999:2.CDON.1548.1997.2",
+    }),
+  ).toBe(false);
+});
+
+test("absent evidence permits a refresh without an unread count", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    expect(
+      keepsRulingIdentity(ruling("6 Tdo 1/2021 - I."), ruling("6 Tdo 1/2021"), {
+        decisionDate: null,
+      }),
+    ).toBe(true);
+    const stored = ruling("6 Tdo 1/2021");
+    const incoming = {
+      ...ruling("6 Tdo 1/2021 - II."),
+      legacyCaseNumber: stored.caseNumber,
+    };
+    for (const replayCaseNumber of [
+      undefined,
+      stored.caseNumber,
+      incoming.caseNumber,
+    ]) {
+      expect(keepsRulingIdentity(stored, incoming, { replayCaseNumber })).toBe(
+        true,
+      );
+    }
+    const pair = ruling("6 Tdo 1/2021 - I., II.");
+    expect(keepsRulingIdentity(pair, incoming)).toBe(true);
+    expect(keepsRulingIdentity(incoming, pair)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("unread and conflicting evidence counts only the kind and source", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    const row = ruling("6 Tdo 1/2021 - I.");
+    const next = ruling("6 Tdo 1/2021 - II.");
+    const options = { sourceId: "cz-ns" };
+    expect(
+      keepsRulingIdentity(row, ruling("6 Tdo 1/2021 - II., fragment"), options),
+    ).toBe(true);
+    expect(
+      keepsRulingIdentity(
+        { ...row, metadata: { caseNumber: next.caseNumber } },
+        next,
+        options,
+      ),
+    ).toBe(true);
+    expect(
+      keepsRulingIdentity(
+        ruling("6 Tdo 1/2021 - I., Tz 2/2021 - II."),
+        ruling("6 Tdo 1/2021 - III."),
+        options,
+      ),
+    ).toBe(true);
+    const ecli = "ECLI:CZ:NS:2021:6.TDO.1.2021.";
+    expect(
+      keepsRulingIdentity(
+        {
+          ...row,
+          ecli: `${ecli}1`,
+          identifiers: [{ type: "ecli", value: `${ecli}2` }],
+        },
+        { ...row, ecli: `${ecli}3` },
+        options,
+      ),
+    ).toBe(true);
+    expect(
+      keepsRulingIdentity(
+        row,
+        { ...row, ecli: "fragment", court: "unresolved" },
+        { ...options, decisionDate: "2021-02-31" },
+      ),
+    ).toBe(true);
+    expect(warn.mock.calls).toEqual(
+      ["part", "part", "part", "ecli", "court", "date", "ecli"].map((kind) => [
+        "case_law.ingestion.unread_ruling_evidence",
+        { ...options, kind, count: 1 },
+      ]),
+    );
+  } finally {
+    warn.mockRestore();
+  }
+});

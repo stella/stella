@@ -128,17 +128,10 @@ export const MAX_SOURCE_IDENTITY_CANDIDATES = 11;
 export const MAX_LEGACY_DOCKET_CANDIDATES = 32;
 
 /**
- * Log event emitted when a source states a decision date the ingestion
- * boundary cannot accept — a non-calendar day or a year outside the range a
- * decision can carry. Reported at WARN: the document is still stored, with
- * no date, and the raw value is carried so the publisher's shape is
- * recoverable without re-fetching.
+ * The publisher stated an unusable date. The document is stored without it.
  */
 export const DECISION_DATE_OUT_OF_BOUNDS =
   "case_law.ingestion.decision_date_out_of_bounds";
-
-/** Enough of the rejected value to identify its shape, not a payload. */
-export const MAX_LOGGED_DECISION_DATE_LENGTH = 64;
 
 /**
  * An observed docket its jurisdiction's grammar does not accept as written:
@@ -148,8 +141,6 @@ export const MAX_LOGGED_DECISION_DATE_LENGTH = 64;
  */
 export const DECISION_DOCKET_NOT_CANONICAL =
   "case_law.ingestion.docket_not_canonical";
-
-export const MAX_LOGGED_DOCKET_LENGTH = 128;
 
 /**
  * A stored decision a publisher reissued under a new document id, recognised
