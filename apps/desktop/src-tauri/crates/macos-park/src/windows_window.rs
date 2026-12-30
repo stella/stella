@@ -281,8 +281,8 @@ pub fn set_dictation_panel_ignore_cursor_events(handle: isize, ignore: bool) -> 
 
 /// Moves and sizes the preview panel directly via `SetWindowPos` without
 /// touching Tao's cached window flags (whose `apply_diff` hides a natively
-/// shown window). Retries once if a cross-monitor `WM_DPICHANGED` nudged the
-/// rectangle; returns whether the final rectangle matches what was asked.
+/// shown window). Places it once more if a cross-monitor `WM_DPICHANGED` nudged
+/// the rectangle; returns whether the system took the call.
 pub fn place_dictation_panel(
   handle: isize,
   x: i32,
