@@ -740,7 +740,7 @@ test("each additional edition is folded intact without supplying primary headnot
                 ...decision.textFields,
                 legalSentence: {
                   type: TEXT_FIELD_TYPE.PRESENT,
-                  text: "opinion-41-headnotes",
+                  text: "Primary note.",
                 },
               },
             }}
@@ -759,8 +759,9 @@ test("each additional edition is folded intact without supplying primary headnot
       const folds = document.querySelectorAll(".reader-apparatus");
       expect(folds).toHaveLength(editions.length);
       expect(
-        document.querySelector('[data-slot="decision-top-matter"]'),
-      ).toBeNull();
+        document.querySelector('[data-slot="decision-top-matter"]')
+          ?.textContent,
+      ).toContain("Primary note.");
       for (const [index, { blocks }] of editions.entries()) {
         const fold = folds[index];
         const trigger = fold?.querySelector(
@@ -785,6 +786,175 @@ test("each additional edition is folded intact without supplying primary headnot
   } finally {
     await GlobalRegistrator.unregister();
   }
+});
+
+const publisherParagraph = (
+  id: string,
+  role: ParagraphRole | undefined,
+  plainText: string,
+) => ({
+  type: "paragraph" as const,
+  id,
+  anchorId: id,
+  role,
+  plainText,
+  inlines: plainText === "" ? [] : [{ type: "text" as const, text: plainText }],
+});
+
+const contents = (role: ParagraphRole) => [
+  publisherParagraph("contents", role, "Grounds\nCosts"),
+  ...["Grounds", "Costs"].map((title) => ({
+    type: "heading" as const,
+    id: title,
+    anchorId: title,
+    level: 2 as const,
+    plainText: title,
+    inlines: [{ type: "text" as const, text: title }],
+  })),
+];
+
+const presentField = (value: string) =>
+  ({ type: TEXT_FIELD_TYPE.PRESENT, text: value }) as const;
+
+const renderPublisherMatter = (
+  documentAst: DocumentAst,
+  fields: Partial<ReaderDecision["textFields"]>,
+) => {
+  const reading = {
+    ...decision,
+    documentAst,
+    textFields: { ...decision.textFields, ...fields },
+  };
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={reading}
+      decisionId={decision.id}
+      placements={{
+        anchorsByPieceId: {},
+        drawnAnswerIds: new Set(),
+        provisionsByAnchorId: new Map(),
+        failures: [],
+      }}
+    />,
+  );
+  return { markup, pieces: decisionReaderTextPieces(reading) };
+};
+
+const judgment = publisherParagraph("body", undefined, "Judgment.");
+
+test("a hidden source contents list leaves the publisher headnote visible", () => {
+  const { markup } = renderPublisherMatter(
+    { ...ast, blocks: contents("headnotes") },
+    { legalSentence: presentField("Appeal dismissed.") },
+  );
+  expect(markup).not.toContain('data-anchor="contents"');
+  expect(markup).toContain("Appeal dismissed.");
+});
+
+test("empty or whitespace headnotes before or after judgment leave the field visible", () => {
+  for (const value of ["", "   "]) {
+    const blank = publisherParagraph("blank", "headnotes", value);
+    for (const blocks of [
+      [judgment, blank],
+      [blank, judgment],
+    ]) {
+      const { markup } = renderPublisherMatter(
+        { ...ast, blocks },
+        { legalSentence: presentField("Appeal dismissed.") },
+      );
+      expect(markup).toContain("Appeal dismissed.");
+    }
+  }
+});
+
+test("a folded edition keeps its own headnote alongside the primary field", () => {
+  const { markup } = renderPublisherMatter(
+    {
+      ...ast,
+      blocks: [judgment],
+      furtherEditions: [
+        {
+          sourceRowId: "2",
+          blocks: [publisherParagraph("eh", "headnotes", "Ed2 note")],
+        },
+      ],
+    },
+    { legalSentence: presentField("Primary note.") },
+  );
+  expect(markup).toContain("Ed2 note");
+  expect(markup).toContain("Primary note.");
+});
+
+test("only printed primary sections replace fields and every drawn anchor has one text piece", async () => {
+  const role = fc.constantFrom(...PUBLISHER_SUMMARY_ROLES);
+  const field = (value: string) =>
+    fc.constantFrom(absent, presentField("   "), presentField(value));
+  await assertProperty(
+    "only printed primary sections replace fields and every drawn anchor has one text piece",
+    fc.property(
+      fc.record({
+        paragraphs: fc.array(
+          fc.tuple(fc.option(role), fc.constantFrom("", "   ", "Printed")),
+          { maxLength: 10 },
+        ),
+        hidden: fc.option(role),
+        secondary: role,
+        legalSentence: field("Publisher sentence."),
+        abstract: field("Publisher abstract."),
+      }),
+      ({ paragraphs, hidden, secondary, legalSentence, abstract }) => {
+        const primary = paragraphs.map(([kind, words], index) =>
+          publisherParagraph(
+            `p-${index}`,
+            kind ?? undefined,
+            words.trim() ? `${words} ${index}.` : words,
+          ),
+        );
+        const { markup, pieces } = renderPublisherMatter(
+          {
+            ...ast,
+            blocks: [...(hidden ? contents(hidden) : []), ...primary, judgment],
+            furtherEditions: [
+              {
+                sourceRowId: "2",
+                blocks: [
+                  publisherParagraph("other", secondary, "Other edition."),
+                ],
+              },
+            ],
+          },
+          { legalSentence, abstract },
+        );
+        for (const paragraph of primary) {
+          if (paragraph.plainText.trim()) {
+            expect(markup).toContain(paragraph.plainText);
+          }
+        }
+        for (const [section, source] of Object.entries({
+          legalSentence,
+          abstract,
+        })) {
+          if (source.type === TEXT_FIELD_TYPE.ABSENT || !source.text.trim()) {
+            continue;
+          }
+          const marked = primary.some(
+            ({ role: kind, plainText }) =>
+              plainText.trim() &&
+              (section === "legalSentence"
+                ? kind === "headnotes"
+                : kind === "summary" || kind === "syllabus"),
+          );
+          expect(markup.split(source.text)).toHaveLength(marked ? 1 : 2);
+        }
+        const drawn = markup.match(/data-anchor="[^"]+"/gu) ?? [];
+        expect(pieces).toHaveLength(drawn.length);
+        expect(new Set(drawn).size).toBe(drawn.length);
+        expect(new Set(drawn)).toEqual(
+          new Set(pieces.map(({ anchorId }) => `data-anchor="${anchorId}"`)),
+        );
+      },
+    ),
+  );
 });
 
 for (const role of PUBLISHER_SUMMARY_ROLES) {

@@ -584,7 +584,6 @@ const ownerProjectedPieceCount = (decision: ReferenceReaderInput): number => {
     caseLawReader.visibleDecisionParts(ast);
   const topMatter = readerTextPieces.decisionTopMatter({
     primary,
-    ast,
     textFields: decision.textFields,
   });
   const bodyCount = (blocks: readonly Block[]) =>

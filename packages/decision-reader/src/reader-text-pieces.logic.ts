@@ -21,9 +21,9 @@ import {
 } from "@stll/legal-ast/case-law-reader";
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
-  allDocumentBlocks,
   isHeadMatterBlock,
   parseDocumentAst,
+  plainTextOf,
   startsDecisionBody,
 } from "@stll/legal-ast/document-ast";
 import type {
@@ -336,20 +336,17 @@ const textSource = (
  *
  * The sources, best first, are the ones the results table's headnote resolves
  * over, so a decision that shows a headnote in the table shows one here too.
- * Within a section the marked-up paragraphs win over the fields copied out of
- * the same publisher payload, and a field is read only where the parser marked
- * nothing in any edition. Only leading primary paragraphs move above the body.
+ * Only marked paragraphs with visible text in the primary edition take
+ * precedence over a field. Leading ones move above the body, later ones stay
+ * in place.
  */
 export const decisionTopMatter = ({
   primary,
-  ast,
   textFields,
 }: {
   primary: readonly Block[];
-  ast: DocumentAst | null;
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
-  const allBlocks = ast === null ? [] : allDocumentBlocks(ast);
   const sectionSource = (
     section: TopMatterSection,
     fallback: () => TopMatterSource | null,
@@ -357,7 +354,8 @@ export const decisionTopMatter = ({
     const belongs = (block: Block) =>
       block.type === "paragraph" &&
       block.role !== undefined &&
-      SECTION_BY_BLOCK_ROLE[block.role] === section;
+      SECTION_BY_BLOCK_ROLE[block.role] === section &&
+      plainTextOf(block.inlines).trim() !== "";
     const leading: ParagraphBlock[] = [];
     for (const block of primary) {
       if (startsDecisionBody(block)) {
@@ -374,7 +372,7 @@ export const decisionTopMatter = ({
     if (leading.length > 0) {
       return { type: "blocks", blocks: leading };
     }
-    return allBlocks.some(belongs) ? null : fallback();
+    return primary.some(belongs) ? null : fallback();
   };
   const legalSentence = sectionSource(
     "legalSentence",
@@ -419,7 +417,7 @@ export const decisionBodyContent = ({
   textFields: ReadDecisionTextFields;
 }) => {
   const { primary, visibleBlocks } = visibleDecisionParts(ast);
-  const topMatter = decisionTopMatter({ primary, ast, textFields });
+  const topMatter = decisionTopMatter({ primary, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
