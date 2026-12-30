@@ -1669,7 +1669,9 @@ const WholeValue = ({ children }: { children: string }) => (
 const ApprovalScope = ({
   answers,
   scope,
+  searchTools,
 }: {
+  searchTools?: readonly (string | null)[] | undefined;
   /** The answers the card's buttons send. */
   answers: readonly ChatLocalRunApprovalAnswer[];
   scope: ChatLocalRunApprovalScope;
@@ -1694,6 +1696,7 @@ const ApprovalScope = ({
           <ApprovalFields fields={values} />
           <ApprovalPaths paths={paths} />
           <ApprovalGrants
+            searchTools={searchTools}
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
           {scope.lasting !== null &&
@@ -1774,7 +1777,9 @@ const ApprovalLasting = ({ option }: { option: string | null }) => {
 /** What an answer allows beyond the one action, under the answer giving it. */
 const ApprovalGrants = ({
   grants,
+  searchTools,
 }: {
+  searchTools: readonly (string | null)[] | undefined;
   grants: readonly ChatLocalRunApprovalGrant[];
 }) => {
   const t = useTranslations();
@@ -1791,13 +1796,17 @@ const ApprovalGrants = ({
                   <span className="text-muted-foreground block">
                     {t(GRANT_LABELS[type])}
                   </span>
-                  <BidiText
-                    as="span"
-                    className="wrap-anywhere whitespace-pre-wrap"
-                    direction="ltr"
-                  >
-                    {name}
-                  </BidiText>
+                  {type === "tool" && searchTools?.includes(name) ? (
+                    t("catalogue.toolNames.webSearch")
+                  ) : (
+                    <BidiText
+                      as="span"
+                      className="wrap-anywhere whitespace-pre-wrap"
+                      direction="ltr"
+                    >
+                      {name}
+                    </BidiText>
+                  )}
                 </li>
               ))}
             </ul>
@@ -2665,6 +2674,7 @@ const webSearchCard = ({
           >
             <ApprovalScope
               scope={scope}
+              searchTools={searchToolNames(asked)}
               answers={answersSentTo(
                 forRun ? offered : { ...offered, conversation: null },
               )}
@@ -2676,6 +2686,18 @@ const webSearchCard = ({
   }
 
   return null;
+};
+
+const searchToolNames = (ask: ChatLocalRunApprovalAsk) => {
+  if (
+    ask.toolNamedBy !== "harness" ||
+    ask.toolName !== CHAT_LOCAL_RUN_TOOL_NAMES.webSearch
+  ) {
+    return undefined;
+  }
+  return ask.standingPermission
+    ? [WEB_SEARCH_TOOL_BY_HARNESS[ask.standingPermission.harness]]
+    : Object.values(WEB_SEARCH_TOOL_BY_HARNESS);
 };
 
 /** The standing sentence already names the harness's own bare search.
