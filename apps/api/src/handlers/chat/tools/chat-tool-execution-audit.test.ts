@@ -140,6 +140,7 @@ describe("chat tool execution audit", () => {
           toolName: "web_search",
           mcpConnectorId: null,
           mcpConnectorToolNamespace: null,
+          mcpConnectorName: null,
         },
       ],
       tools: audited,

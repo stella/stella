@@ -8,6 +8,8 @@ import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { isGrantableChatTool } from "@stll/api-contract/chat-tool-grants";
+import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/chat-tool-policy";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 
@@ -40,6 +42,7 @@ import {
   sanitizeRunningToolCalls,
   selectIdleFolioAgentDocToolCallParts,
   selectUnresolvedFolioAgentDocToolCallParts,
+  UNKNOWN_CHAT_TOOL_TITLE_KEY,
 } from "@/components/chat/chat-ui-tools";
 import type {
   ChatMessage,
@@ -51,6 +54,18 @@ import type {
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@/lib/api-contract";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { toSafeId } from "@/lib/safe-id";
+
+test("every step the user can allow for good has a readable title", () => {
+  const grantable = Object.keys(BUILT_IN_CHAT_TOOL_POLICY_KINDS).filter(
+    (name) => isGrantableChatTool(name),
+  );
+  expect(grantable.length).toBeGreaterThan(0);
+  expect(
+    grantable.filter(
+      (name) => getChatToolTitleKey(name) === UNKNOWN_CHAT_TOOL_TITLE_KEY,
+    ),
+  ).toEqual([]);
+});
 
 describe("playbook save consumption", () => {
   test("a reverse completion refreshes caches without following the older call", () => {

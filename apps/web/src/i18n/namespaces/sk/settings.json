@@ -728,12 +728,12 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL servera",
       "permissions": {
-        "description": "Čo môže AI robiť na vašom počítači bez opýtania.",
+        "description": "Keď povolenie odoberiete, AI sa od vašej ďalšej správy začne znova pýtať.",
         "empty": "Nemáte žiadne uložené povolenia.",
         "limited": "Tieto povolenia teraz neplatia.",
         "loadFailed": "Povolenia sa nepodarilo načítať.",
         "open": "Hľadať na webe a otvárať nájdené stránky",
-        "remove": "Odobrať povolenie pre {program}",
+        "remove": "Odobrať povolenie: {name}",
         "removeFailed": "Povolenie sa nepodarilo odobrať. Skúste to znova.",
         "search": "Hľadať na webe"
       },

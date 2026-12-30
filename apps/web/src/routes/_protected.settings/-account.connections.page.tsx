@@ -117,9 +117,11 @@ export function ConnectionsPage() {
           showAdd={canAdd && !isSearching}
         />
       )}
+      {!isSearching && showPermissions && (
+        <AlwaysAllowed defaultOpen={atPermissions} />
+      )}
       {!isSearching && (
         <DesktopConnectionGroup>
-          {showPermissions && <AlwaysAllowed defaultOpen={atPermissions} />}
           <LawSuggestionsOnComputerGroup />
           <ClientSetupGroups
             restricted={apps.restricted}

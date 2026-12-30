@@ -728,12 +728,12 @@
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
       "permissions": {
-        "description": "Amit az AI kérdés nélkül megtehet a számítógépén.",
+        "description": "Ha visszavon egy engedélyt, az AI a következő üzenetétől újra kérdezni fog.",
         "empty": "Nincs mentett engedély.",
         "limited": "Ezek az engedélyek jelenleg nem érvényesek.",
         "loadFailed": "Az engedélyeket nem sikerült betölteni.",
         "open": "Keresés a weben és a talált oldalak megnyitása",
-        "remove": "A(z) {program} engedélyének visszavonása",
+        "remove": "Engedély visszavonása: {name}",
         "removeFailed": "Nem sikerült visszavonni az engedélyt. Próbálja újra.",
         "search": "Keresés a weben"
       },

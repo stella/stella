@@ -728,12 +728,12 @@
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
       "permissions": {
-        "description": "Ko AI drīkst darīt jūsu datorā, neprasot atļauju.",
+        "description": "Ja atsauksiet atļauju, AI atkal prasīs atļauju, sākot ar jūsu nākamo ziņojumu.",
         "empty": "Nav saglabātu atļauju.",
         "limited": "Šīs atļaujas pašlaik nav spēkā.",
         "loadFailed": "Neizdevās ielādēt atļaujas.",
         "open": "Meklēt tīmeklī un atvērt atrastās lapas",
-        "remove": "Atsaukt programmas {program} atļauju",
+        "remove": "Atsaukt atļauju: {name}",
         "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
         "search": "Meklēt tīmeklī"
       },

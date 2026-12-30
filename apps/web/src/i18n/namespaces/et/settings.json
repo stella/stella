@@ -728,12 +728,12 @@
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
       "permissions": {
-        "description": "Mida AI võib Teie arvutis luba küsimata teha.",
+        "description": "Kui eemaldate loa, hakkab AI alates Teie järgmisest sõnumist uuesti luba küsima.",
         "empty": "Salvestatud lubasid pole.",
         "limited": "Need load praegu ei kehti.",
         "loadFailed": "Lubasid ei saanud laadida.",
         "open": "Otsida veebist ja avada leitud lehti",
-        "remove": "Eemalda programmi {program} luba",
+        "remove": "Eemalda luba: {name}",
         "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
         "search": "Otsida veebist"
       },

@@ -28,7 +28,10 @@ import { agentPermissionsOptions } from "@/features/chat/chat-agent-permissions"
 import { chatFileDocumentsOptions } from "@/features/chat/chat-file-documents-queries";
 import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import {
+  chatToolGrantsOptions,
+  standingToolGrantsOptions,
+} from "@/features/chat/chat-tool-grants";
 import { threadCommentsOptions } from "@/features/chat/comments/thread-comments-queries";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
@@ -567,6 +570,8 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         threadId: "thread",
         userId: USER,
       }).queryKey,
+      standingToolGrantsOptions({ activeOrganizationId: ORG, userId: USER })
+        .queryKey,
     ],
   },
   "chat/tool-grants/coverage.ts": { kind: "not-per-user", reason: READ_FRESH },

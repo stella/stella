@@ -728,12 +728,12 @@
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
       "permissions": {
-        "description": "Lo que la IA puede hacer en tu ordenador sin preguntarte.",
+        "description": "Si quitas un permiso, la IA volverá a preguntarte a partir de tu próximo mensaje.",
         "empty": "No hay permisos guardados.",
         "limited": "Estos permisos no están activos.",
         "loadFailed": "No se pudieron cargar los permisos.",
         "open": "Buscar en Internet y abrir las páginas encontradas",
-        "remove": "Quitar el permiso de {program}",
+        "remove": "Quitar el permiso: {name}",
         "removeFailed": "No se pudo quitar el permiso. Inténtalo de nuevo.",
         "search": "Buscar en Internet"
       },

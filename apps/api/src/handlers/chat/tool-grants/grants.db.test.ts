@@ -8,8 +8,14 @@ import {
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
-import { auditLogs, chatThreads, chatToolGrants } from "@/api/db/schema";
+import {
+  auditLogs,
+  chatThreads,
+  chatToolGrants,
+  mcpConnectors,
+} from "@/api/db/schema";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -149,6 +155,58 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
     );
     expect(listB.status).toBe(200);
     expect(await listB.json()).toEqual({ grants: [] });
+
+    // Without a conversation, only the reader's own approvals for every chat.
+    const connectorId = createSafeId<"mcpConnector">();
+    await db.insert(mcpConnectors).values({
+      id: connectorId,
+      organizationId: orgAId,
+      slug: "example-notes",
+      displayName: "Example Notes",
+      description: "Notes",
+      url: "https://notes.example.test/mcp",
+      authType: "none",
+    });
+    const everyChat = { organizationId: orgAId, scope: "always" } as const;
+    await db.insert(chatToolGrants).values([
+      { ...everyChat, userId: userAId, toolName: "web_search" },
+      { ...everyChat, userId: userAId, mcpConnectorId: connectorId },
+      // Another person's approval in the same organization.
+      {
+        ...everyChat,
+        userId: toSafeId<"user">(ownerB.userId),
+        toolName: "save_matter",
+      },
+    ]);
+    const listEveryChat = async (cookie: string) => {
+      const response = await api.fetch(
+        new Request("http://localhost/chat/tool-grants", {
+          headers: { cookie, origin: "http://localhost:3000" },
+        }),
+      );
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    const listed = v.parse(
+      v.object({
+        grants: v.array(
+          v.object({
+            scope: v.string(),
+            toolName: v.nullable(v.string()),
+            mcpConnectorName: v.nullable(v.string()),
+          }),
+        ),
+      }),
+      await listEveryChat(ownerA.cookieHeader),
+    );
+    expect(listed.grants).toHaveLength(2);
+    expect(listed.grants).toEqual(
+      expect.arrayContaining([
+        { scope: "always", toolName: "web_search", mcpConnectorName: null },
+        { scope: "always", toolName: null, mcpConnectorName: "Example Notes" },
+      ]),
+    );
+    expect(await listEveryChat(ownerB.cookieHeader)).toEqual({ grants: [] });
 
     // 5. Cross-tenant delete is a no-op (grant survives); owner delete removes the row.
     const crossTenantDelete = await api.fetch(

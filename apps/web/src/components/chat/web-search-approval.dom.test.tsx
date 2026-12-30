@@ -24,6 +24,8 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { chatToolGrantsOptions } =
+  await import("@/features/chat/chat-tool-grants");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const {
@@ -58,14 +60,39 @@ const grant = {
 } as const;
 const stored = { ...grant, id: "0199a3c4-5b6d-7e8f-9a0b-000000002001" };
 const path = "/v1/chat/agent-permissions";
+const grantsPath = "/v1/chat/tool-grants";
+const stepGrant = {
+  id: "0199a3c4-5b6d-7e8f-9a0b-000000003001",
+  scope: "always",
+  chatThreadId: null,
+  toolName: "save_matter",
+  mcpConnectorId: null,
+  mcpConnectorToolNamespace: null,
+  mcpConnectorName: null,
+};
+const serviceGrant = {
+  ...stepGrant,
+  id: "0199a3c4-5b6d-7e8f-9a0b-000000003002",
+  toolName: null,
+  mcpConnectorId: "0199a3c4-5b6d-7e8f-9a0b-000000003003",
+  mcpConnectorToolNamespace: "example_notes",
+  mcpConnectorName: "Example Notes",
+};
 const fixture = (
   respond: (request: Request) => Promise<Response> | Response,
+  respondGrants: typeof respond = () => Response.json({ grants: [] }),
 ) => {
   const calls: string[] = [];
+  const grantCalls: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
-      calls.push(`${request.method} ${new URL(request.url).pathname}`);
+      const { pathname, search } = new URL(request.url);
+      if (pathname.startsWith(grantsPath)) {
+        grantCalls.push(`${request.method} ${pathname}${search}`);
+        return await respondGrants(request);
+      }
+      calls.push(`${request.method} ${pathname}`);
       return await respond(request);
     },
     { preconnect: () => undefined },
@@ -101,7 +128,7 @@ const fixture = (
       </IntlProvider>
     </QueryClientProvider>
   );
-  return { calls, wrap, client };
+  return { calls, grantCalls, wrap, client };
 };
 const searchScope = (...names: string[]): ChatLocalRunApprovalScope => ({
   type: "known",
@@ -334,7 +361,7 @@ test("Connections filters saved permissions by program and action in the same ro
   ] as const) {
     view.rerender(results(query));
     await view.findByRole("button", {
-      name: words.remove.replace("{program}", () => program),
+      name: words.remove.replace("{name}", () => program),
     });
     expect(
       view.getAllByRole("button", { name: /Remove permission/u }),
@@ -343,6 +370,97 @@ test("Connections filters saved permissions by program and action in the same ro
   view.rerender(results("Claude open the pages"));
   expect(view.getByText(messages.common.noResults)).toBeTruthy();
   expect(calls).toEqual([`GET ${path}`]);
+});
+
+test("the list names stella's steps and connected services and removes one", async () => {
+  let grants = [stepGrant, serviceGrant];
+  const { wrap, calls, client, grantCalls } = fixture(
+    () =>
+      Response.json({ permissions: [stored], organizationLimit: "network" }),
+    (request) => {
+      if (request.method === "DELETE") {
+        grants = [serviceGrant];
+        return Response.json({ deleted: true });
+      }
+      return Response.json({ grants });
+    },
+  );
+  const view = render(wrap(<PermissionList />));
+  const step = messages.chat.tool.save_matter;
+  await view.findByText(step);
+  const openChat = chatToolGrantsOptions({
+    activeOrganizationId: USER.activeOrganizationId,
+    threadId: "0199a3c4-5b6d-7e8f-9a0b-000000003004",
+    userId: USER.id,
+  });
+  client.setQueryDefaults(openChat.queryKey, { meta: openChat.meta });
+  client.setQueryData(openChat.queryKey, { grants: [] });
+  expect(view.getByText("Example Notes")).toBeTruthy();
+  expect(view.getAllByText(words.description)).toHaveLength(1);
+  expect(view.container.textContent).not.toContain("save_matter");
+  expect(view.container.textContent).not.toContain("example_notes");
+  // The organization's limit is about programs, so it stands above theirs.
+  const text = view.container.textContent;
+  expect(text.indexOf(words.limited)).toBeGreaterThan(
+    text.indexOf("Example Notes"),
+  );
+  fireEvent.click(
+    view.getByRole("button", {
+      name: words.remove.replace("{name}", () => step),
+    }),
+  );
+  await waitFor(() => expect(view.container.textContent).not.toContain(step));
+  expect(view.getByText("Example Notes")).toBeTruthy();
+  expect(client.getQueryState(openChat.queryKey)?.isInvalidated).toBe(true);
+  expect(grantCalls).toEqual([
+    `GET ${grantsPath}`,
+    `DELETE ${grantsPath}/${stepGrant.id}`,
+    `GET ${grantsPath}`,
+  ]);
+  expect(calls).not.toContain(`DELETE ${path}/${stored.id}`);
+});
+
+test("steps and services stand without any program's permission, and search finds them", async () => {
+  const { wrap } = fixture(
+    () => Response.json({ permissions: [], organizationLimit: "network" }),
+    () => Response.json({ grants: [stepGrant, serviceGrant] }),
+  );
+  const results = (query: string) =>
+    wrap(
+      <AlwaysAllowed
+        query={query}
+        noMatch={<span>{messages.common.noResults}</span>}
+      />,
+    );
+  const view = render(results("example notes"));
+  await view.findByText("Example Notes");
+  expect(view.queryByText(messages.chat.tool.save_matter)).toBeNull();
+  expect(view.queryByText(words.limited, { exact: false })).toBeNull();
+  view.rerender(results("save matter"));
+  await view.findByText(messages.chat.tool.save_matter);
+  expect(view.queryByText("Example Notes")).toBeNull();
+  for (const query of ["Codex", "web search"]) {
+    view.rerender(results(query));
+    await view.findByText(messages.common.noResults);
+    expect(view.queryByText(words.empty)).toBeNull();
+  }
+});
+
+test("steps that could not be read are a failure, never an empty list", async () => {
+  let unavailable = true;
+  const { wrap } = fixture(
+    () => Response.json({ permissions: [], organizationLimit: "none" }),
+    () =>
+      unavailable
+        ? Response.json({}, { status: 503 })
+        : Response.json({ grants: [stepGrant] }),
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.loadFailed);
+  expect(view.queryByText(words.empty)).toBeNull();
+  unavailable = false;
+  fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
+  await view.findByText(messages.chat.tool.save_matter);
 });
 
 test("landing on a closed permission fold opens it once and leaves it under the reader's control", async () => {

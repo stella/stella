@@ -728,12 +728,12 @@
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Serverio URL",
       "permissions": {
-        "description": "Ką DI gali daryti jūsų kompiuteryje neatsiklausęs.",
+        "description": "Panaikinus leidimą, DI vėl atsiklaus nuo kitos jūsų žinutės.",
         "empty": "Išsaugotų leidimų nėra.",
         "limited": "Šie leidimai šiuo metu negalioja.",
         "loadFailed": "Nepavyko įkelti leidimų.",
         "open": "Ieškoti internete ir atverti rastus puslapius",
-        "remove": "Panaikinti „{program}“ leidimą",
+        "remove": "Panaikinti leidimą: {name}",
         "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
         "search": "Ieškoti internete"
       },

@@ -728,12 +728,12 @@
       "mcpTitle": "Serwer MCP",
       "mcpUrlLabel": "Adres URL serwera",
       "permissions": {
-        "description": "Co AI może robić na Twoim komputerze bez pytania o zgodę.",
+        "description": "Jeśli cofniesz uprawnienie, AI zacznie znowu pytać od Twojej następnej wiadomości.",
         "empty": "Brak zapisanych uprawnień.",
         "limited": "Te uprawnienia są teraz nieaktywne.",
         "loadFailed": "Nie udało się wczytać uprawnień.",
         "open": "Wyszukiwanie w internecie i otwieranie znalezionych stron",
-        "remove": "Cofnij uprawnienie dla programu {program}",
+        "remove": "Cofnij uprawnienie: {name}",
         "removeFailed": "Nie udało się cofnąć uprawnienia. Spróbuj ponownie.",
         "search": "Wyszukiwanie w internecie"
       },

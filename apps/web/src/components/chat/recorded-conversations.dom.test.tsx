@@ -920,6 +920,7 @@ const storedToolGrant = ({
         ? toSafeId<"mcpConnector">(EXTERNAL_CONNECTOR_ID)
         : null,
     mcpConnectorToolNamespace: connector,
+    mcpConnectorName: connector,
   };
 };
 

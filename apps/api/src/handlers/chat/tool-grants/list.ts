@@ -13,12 +13,13 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   access: "read",
-  query: v.object({ threadId: resourceIdSchema("chatThread") }),
+  query: v.object({ threadId: v.optional(resourceIdSchema("chatThread")) }),
 } satisfies HandlerConfig;
 
 /**
  * The stored approvals that apply in one conversation: the user's `always`
- * grants plus the grants given in that conversation. Bounded by the per-user
+ * grants plus the grants given in that conversation. Without a conversation,
+ * the `always` grants alone, as Settings lists them. Bounded by the per-user
  * grant cap, so the list is one page.
  */
 const listChatToolGrants = createSafeRootHandler(
@@ -26,7 +27,7 @@ const listChatToolGrants = createSafeRootHandler(
   async function* ({ query: { threadId }, safeDb, session, user }) {
     const grants = yield* Result.await(
       loadChatToolGrants({
-        chatThreadId: threadId,
+        chatThreadId: threadId ?? null,
         organizationId: session.activeOrganizationId,
         safeDb,
         userId: user.id,

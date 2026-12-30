@@ -154,6 +154,7 @@ test("calendar executions use current stored grants, shared result provenance an
           toolName: name,
           mcpConnectorId: null,
           mcpConnectorToolNamespace: null,
+          mcpConnectorName: null,
         },
       ],
       tools: audited,

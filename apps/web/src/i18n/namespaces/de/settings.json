@@ -728,12 +728,12 @@
       "mcpTitle": "MCP-Server",
       "mcpUrlLabel": "Server-URL",
       "permissions": {
-        "description": "Was die KI auf Ihrem Computer ohne Rückfrage tun darf.",
+        "description": "Wenn Sie eine Berechtigung entfernen, fragt die KI ab Ihrer nächsten Nachricht wieder nach.",
         "empty": "Keine Berechtigungen gespeichert.",
         "limited": "Diese Berechtigungen gelten derzeit nicht.",
         "loadFailed": "Berechtigungen konnten nicht geladen werden.",
         "open": "Im Web suchen und gefundene Seiten öffnen",
-        "remove": "Berechtigung für {program} entfernen",
+        "remove": "Berechtigung entfernen: {name}",
         "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
         "search": "Im Web suchen"
       },

@@ -728,12 +728,12 @@
       "mcpTitle": "Serveur MCP",
       "mcpUrlLabel": "URL du serveur",
       "permissions": {
-        "description": "Ce que l’IA peut faire sur votre ordinateur sans vous le demander.",
+        "description": "Si vous retirez une autorisation, l’IA vous la redemandera à partir de votre prochain message.",
         "empty": "Aucune autorisation enregistrée.",
         "limited": "Ces autorisations sont actuellement inactives.",
         "loadFailed": "Impossible de charger les autorisations.",
         "open": "Rechercher sur le Web et ouvrir les pages trouvées",
-        "remove": "Retirer l’autorisation de {program}",
+        "remove": "Retirer l’autorisation : {name}",
         "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
         "search": "Rechercher sur le Web"
       },

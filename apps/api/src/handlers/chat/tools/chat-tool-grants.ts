@@ -51,16 +51,21 @@ export type StoredChatToolGrant = {
   mcpConnectorId: SafeId<"mcpConnector"> | null;
   /** Sanitized connector slug its tool names carry; null for a tool grant. */
   mcpConnectorToolNamespace: string | null;
+  /** The connector's name as people read it; null for a tool grant. */
+  mcpConnectorName: string | null;
 };
 
-/** The user's `always` grants plus the grants given in this conversation. */
+/**
+ * The user's `always` grants, plus the grants given in one conversation when
+ * the caller names it.
+ */
 export const loadChatToolGrants = async ({
   chatThreadId,
   organizationId,
   safeDb,
   userId,
 }: {
-  chatThreadId: SafeId<"chatThread">;
+  chatThreadId: SafeId<"chatThread"> | null;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   userId: SafeId<"user">;
@@ -75,6 +80,7 @@ export const loadChatToolGrants = async ({
           toolName: chatToolGrants.toolName,
           mcpConnectorId: chatToolGrants.mcpConnectorId,
           mcpConnectorSlug: mcpConnectors.slug,
+          mcpConnectorName: mcpConnectors.displayName,
         })
         .from(chatToolGrants)
         .leftJoin(
@@ -87,7 +93,9 @@ export const loadChatToolGrants = async ({
             eq(chatToolGrants.userId, userId),
             or(
               eq(chatToolGrants.scope, "always"),
-              eq(chatToolGrants.chatThreadId, chatThreadId),
+              chatThreadId === null
+                ? undefined
+                : eq(chatToolGrants.chatThreadId, chatThreadId),
             ),
           ),
         ),

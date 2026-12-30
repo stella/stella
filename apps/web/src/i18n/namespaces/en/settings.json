@@ -728,12 +728,12 @@
       "mcpTitle": "MCP server",
       "mcpUrlLabel": "Server URL",
       "permissions": {
-        "description": "What AI on your computer can do without asking.",
+        "description": "If you remove a permission, AI starts asking again from your next message.",
         "empty": "No permissions saved.",
         "limited": "These permissions are not in use.",
         "loadFailed": "Couldn’t load permissions.",
         "open": "Search the web and open the pages it finds",
-        "remove": "Remove permission for {program}",
+        "remove": "Remove permission: {name}",
         "removeFailed": "Couldn’t remove the permission. Try again.",
         "search": "Search the web"
       },

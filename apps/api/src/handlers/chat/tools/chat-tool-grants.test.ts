@@ -69,6 +69,7 @@ const grant = (
     scope: "conversation",
     chatThreadId: threadId,
     mcpConnectorToolNamespace: null,
+    mcpConnectorName: null,
     ...subject,
   };
 };

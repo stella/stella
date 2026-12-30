@@ -728,12 +728,12 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "URL del server",
       "permissions": {
-        "description": "Cosa può fare l’AI sul tuo computer senza chiedertelo.",
+        "description": "Se revochi un’autorizzazione, l’AI tornerà a chiedertela dal tuo prossimo messaggio.",
         "empty": "Nessuna autorizzazione salvata.",
         "limited": "Queste autorizzazioni non sono attive.",
         "loadFailed": "Impossibile caricare le autorizzazioni.",
         "open": "Cercare sul web e aprire le pagine trovate",
-        "remove": "Revoca l’autorizzazione per {program}",
+        "remove": "Revoca l’autorizzazione: {name}",
         "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
         "search": "Cercare sul web"
       },
