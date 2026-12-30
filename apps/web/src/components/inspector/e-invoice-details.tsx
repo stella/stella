@@ -11,6 +11,7 @@ import type {
   EInvoicePreview,
 } from "@stll/api-contract/e-invoice";
 import {
+  type E_INVOICE_TOTAL_FIELDS,
   eInvoiceIdentifierScheme,
   eInvoiceQuantityCount,
   eInvoiceUnit,
@@ -434,17 +435,34 @@ const DocumentAdjustments = ({ invoice }: { invoice: EInvoice }) => {
   );
 };
 
+const TOTAL_LABELS = {
+  lineNetTotal: "eInvoice.lineNetTotal",
+  allowanceTotal: "eInvoice.allowanceTotal",
+  chargeTotal: "eInvoice.chargeTotal",
+  netAmount: "eInvoice.netTotal",
+  taxAmount: "eInvoice.taxTotal",
+  grossAmount: "eInvoice.grossTotal",
+  alreadyClaimedGross: "eInvoice.alreadyClaimedGross",
+  grossDifference: "eInvoice.grossDifference",
+  prepaidAmount: "eInvoice.prepaidAmount",
+  payableAmount: "eInvoice.payableAmount",
+} as const satisfies {
+  [
+    Field in (typeof E_INVOICE_TOTAL_FIELDS)[number] as Field[0]
+  ]: `eInvoice.${Field[1]}`;
+};
+
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
-  const t = useTranslations("eInvoice");
+  const t = useTranslations();
   const stated = statedInvoiceTotals(invoice.totals);
   if (stated.length === 0) {
     return null;
   }
   return (
-    <Section title={t("totals")}>
+    <Section title={t("eInvoice.totals")}>
       <DetailsGrid variant="list">
-        {stated.map(({ key, label, value }) => (
-          <DetailsItem key={key} label={t(label)}>
+        {stated.map(({ key, value }) => (
+          <DetailsItem key={key} label={t(TOTAL_LABELS[key])}>
             <Amount amount={value} currency={invoice.currency} />
           </DetailsItem>
         ))}
