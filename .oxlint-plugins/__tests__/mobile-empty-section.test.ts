@@ -19,6 +19,7 @@ test("reports a page's empty card under a section's heading", async () => {
 test.each([
   'export const A = () => <><ListGroupHeader>Tasks</ListGroupHeader><EmptySection title="None" /></>;',
   'export const A = () => <EmptyCard title="None" />;',
+  'export const A = ({ none }) => { if (none) { return <EmptyCard title="None" />; } return <ListGroupHeader>Tasks</ListGroupHeader>; };',
 ])(
   "accepts one line in a section, and a card on its own page: %s",
   async (source) => {

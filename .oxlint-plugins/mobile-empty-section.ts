@@ -10,14 +10,33 @@
 // Accepted:
 //   <><ListGroupHeader>Tasks</ListGroupHeader><EmptySection title={t("none")} /></>;
 //   <EmptyCard title={t("none")} />;   (the page has nothing else)
-import type { Plugin } from "@oxlint/plugins";
+//   if (none) { return <EmptyCard />; } return <><ListGroupHeader />…</>;
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { everyNode, FUNCTION_NODE_TYPES, isAstNode, jsxName } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  everyNode,
+  filenameForContext,
+  FUNCTION_NODE_TYPES,
+  isAstNode,
+  jsxName,
+} from "./utils.ts";
 
 const drawsHeading = (node: unknown): boolean =>
   isAstNode(node) &&
   node.type === "JSXOpeningElement" &&
   jsxName(node.name) === "ListGroupHeader";
+
+const RULE_NAME = "mobile-empty-section";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-empty-section.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-empty-section" },
@@ -38,11 +57,20 @@ export default {
             if (jsxName(node.name) !== "EmptyCard") {
               return;
             }
+            // What one `return` draws is on the screen together.
             let owner: unknown = node.parent;
-            while (isAstNode(owner) && !FUNCTION_NODE_TYPES.has(owner.type)) {
+            while (
+              isAstNode(owner) &&
+              owner.type !== "ReturnStatement" &&
+              !FUNCTION_NODE_TYPES.has(owner.type)
+            ) {
               owner = owner.parent;
             }
-            if (isAstNode(owner) && everyNode(owner).some(drawsHeading)) {
+            if (
+              isAstNode(owner) &&
+              everyNode(owner).some(drawsHeading) &&
+              enforced(context, node)
+            ) {
               context.report({ messageId: "pageInSection", node });
             }
           },

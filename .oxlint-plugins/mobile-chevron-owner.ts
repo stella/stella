@@ -9,9 +9,10 @@
 //
 // Accepted:
 //   import { ChoiceIcon } from "@/components/direction-icons";
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { repoRelativeFilename } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { filenameForContext, repoRelativeFilename } from "./utils.ts";
 
 const OWNER = "apps/mobile/src/components/direction-icons.tsx";
 
@@ -20,6 +21,17 @@ const CHEVRONS = new Set([
   "ChevronRightIcon",
   "ChevronsUpDownIcon",
 ]);
+
+const RULE_NAME = "mobile-chevron-owner";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-chevron-owner.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-chevron-owner" },
@@ -42,7 +54,11 @@ export default {
           ImportSpecifier(node) {
             const name =
               node.imported.type === "Identifier" ? node.imported.name : null;
-            if (name !== null && CHEVRONS.has(name)) {
+            if (
+              name !== null &&
+              CHEVRONS.has(name) &&
+              enforced(context, node)
+            ) {
               context.report({ data: { name }, messageId: "chevron", node });
             }
           },

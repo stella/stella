@@ -14,7 +14,9 @@ export default {
     "mobile-bar-insets-owner": {
       meta: restrictedImportMeta("mobile-bar-insets-owner"),
       createOnce(context) {
-        return restrictedImportVisitors(context, "mobile-bar-insets-owner");
+        return restrictedImportVisitors(context, "mobile-bar-insets-owner", {
+          rollout: "mobile-bar-insets-owner",
+        });
       },
     },
   },

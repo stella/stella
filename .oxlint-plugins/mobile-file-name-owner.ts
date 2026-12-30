@@ -11,9 +11,10 @@
 // Accepted:
 //   <FileName name={file.fileName} />;
 //   <Text selectable>{fileName}</Text>;   (copying gives the plain name)
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { isAstNode, jsxName } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
 
 const isFileName = (node: unknown): boolean => {
   if (!isAstNode(node)) {
@@ -27,6 +28,17 @@ const isFileName = (node: unknown): boolean => {
   }
   return node.type === "Identifier" && node.name === "fileName";
 };
+
+const RULE_NAME = "mobile-file-name-owner";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-file-name-owner.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-file-name-owner" },
@@ -56,7 +68,8 @@ export default {
             for (const child of node.children) {
               if (
                 child.type === "JSXExpressionContainer" &&
-                isFileName(child.expression)
+                isFileName(child.expression) &&
+                enforced(context, child)
               ) {
                 context.report({ messageId: "bareName", node: child });
               }

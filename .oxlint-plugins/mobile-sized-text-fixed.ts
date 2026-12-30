@@ -9,9 +9,15 @@
 // Accepted:
 //   <Text allowFontScaling={false} style={{ fontSize: size * 0.42 }}>PH</Text>;
 //   <Text style={{ fontSize: 14 }}>Words</Text>;   (nothing to fit)
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { getPropertyName, isAstNode, jsxName } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  filenameForContext,
+  getPropertyName,
+  isAstNode,
+  jsxName,
+} from "./utils.ts";
 
 const isComputedSize = (property: unknown): boolean =>
   isAstNode(property) &&
@@ -19,6 +25,17 @@ const isComputedSize = (property: unknown): boolean =>
   getPropertyName(property.key) === "fontSize" &&
   isAstNode(property.value) &&
   property.value.type !== "Literal";
+
+const RULE_NAME = "mobile-sized-text-fixed";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-sized-text-fixed.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-sized-text-fixed" },
@@ -54,7 +71,10 @@ export default {
             ) {
               return;
             }
-            if (style.value.expression.properties.some(isComputedSize)) {
+            if (
+              style.value.expression.properties.some(isComputedSize) &&
+              enforced(context, node)
+            ) {
               context.report({ messageId: "scales", node });
             }
           },

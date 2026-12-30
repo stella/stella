@@ -10,9 +10,14 @@
 //
 // Accepted:
 //   options={{ ...screen.options, ...linkedFormAction(save) }}
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { getPropertyName, repoRelativeFilename } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  filenameForContext,
+  getPropertyName,
+  repoRelativeFilename,
+} from "./utils.ts";
 
 const OWNER = "apps/mobile/src/components/linked-screen-header.tsx";
 
@@ -20,6 +25,17 @@ const IOS_ONLY = new Set([
   "unstable_headerLeftItems",
   "unstable_headerRightItems",
 ]);
+
+const RULE_NAME = "mobile-header-items-owner";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-header-items-owner.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-header-items-owner" },
@@ -43,7 +59,11 @@ export default {
           },
           Property(node) {
             const name = node.computed ? null : getPropertyName(node.key);
-            if (name !== null && IOS_ONLY.has(name)) {
+            if (
+              name !== null &&
+              IOS_ONLY.has(name) &&
+              enforced(context, node)
+            ) {
               context.report({ data: { name }, messageId: "iosOnly", node });
             }
           },

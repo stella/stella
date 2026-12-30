@@ -14,11 +14,13 @@
 //   <View><Text>{t("loadFailed")}</Text><Button onPress={reload} /></View>
 //   <View><Text>{t("loadMoreFailed")}</Text>{retryButton(more)}</View>
 //   Alert.alert(t("loadFailed"));   (not markup)
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   everyNode,
+  filenameForContext,
   FUNCTION_NODE_TYPES,
   getCalleeName,
   isAstNode,
@@ -49,6 +51,17 @@ const outermostMarkup = (node: AstNode): AstNode | null => {
   return markup;
 };
 
+const RULE_NAME = "mobile-load-failure-needs-retry";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-load-failure-needs-retry.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
+
 export default {
   meta: { name: "mobile-load-failure-needs-retry" },
   rules: {
@@ -72,7 +85,11 @@ export default {
               return;
             }
             const markup = isAstNode(node) ? outermostMarkup(node) : null;
-            if (markup !== null && !everyNode(markup).some(isWayOn)) {
+            if (
+              markup !== null &&
+              !everyNode(markup).some(isWayOn) &&
+              enforced(context, node)
+            ) {
               context.report({ messageId: "deadEnd", node });
             }
           },

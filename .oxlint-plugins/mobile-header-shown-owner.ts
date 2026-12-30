@@ -14,12 +14,28 @@
 //   <Stack.Screen options={{ title }} />
 //   <Stack.Screen name="search" options={{ headerShown: true }} />
 //     (in components/protected-screens.tsx or a `_layout.tsx`)
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { getPropertyName, repoRelativeFilename } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  filenameForContext,
+  getPropertyName,
+  repoRelativeFilename,
+} from "./utils.ts";
 
 const NAVIGATOR =
   /^apps\/mobile\/src\/(?:components\/protected-screens|app\/(?:.+\/)?_layout)\.tsx$/u;
+
+const RULE_NAME = "mobile-header-shown-owner";
+
+// First week: only lines this change touched
+// (scripts/guard-rollouts/mobile-header-shown-owner.json).
+const enforced = (context: Context, { range }: { range: [number, number] }) =>
+  guardEnforcesLine({
+    guard: RULE_NAME,
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(range[0]).line,
+  });
 
 export default {
   meta: { name: "mobile-header-shown-owner" },
@@ -42,7 +58,10 @@ export default {
             return !NAVIGATOR.test(repoRelativeFilename(context));
           },
           Property(node) {
-            if (getPropertyName(node.key) === "headerShown") {
+            if (
+              getPropertyName(node.key) === "headerShown" &&
+              enforced(context, node.key)
+            ) {
               context.report({ messageId: "owner", node: node.key });
             }
           },
