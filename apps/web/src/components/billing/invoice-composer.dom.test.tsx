@@ -18,9 +18,15 @@ import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
 const { act, useSyncExternalStore } = await import("react");
-const { cleanup, fireEvent, render, screen, waitFor } =
-  await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const {
+  act: notifyWithinAct,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} = await import("@testing-library/react");
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -255,6 +261,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
   activity = [];
+  notifyManager.setNotifyFunction((notify) => notify());
   await act(async () => {
     stellaToast.dismiss();
     cleanup();
@@ -808,6 +815,12 @@ const ADDED_EXPENSE_ID = toSafeId<"expense">(
 
 /** Mounts the composer on a prefill a later refresh can replace. */
 const mountRefreshable = async (initial: InvoicePrefill) => {
+  // The activity query mounts the note switch after the form has rendered.
+  if (activity.length > 0) {
+    notifyManager.setNotifyFunction((notify) => {
+      notifyWithinAct(() => notify());
+    });
+  }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
