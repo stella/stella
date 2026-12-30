@@ -36,7 +36,7 @@ bash "$root/scripts/retry.sh" curl -fsSL --max-time 90 -o codex.tar.gz "$url"
 echo "$sha256  codex.tar.gz" | sha256sum --check --quiet -
 tar -xzf codex.tar.gz
 rm codex.tar.gz
-installed=$(env -i SystemRoot="${SYSTEMROOT:-${SystemRoot:-}}" CODEX_HOME="$(cygpath -w "$folder")" "./$executable" --version | tr -d '\r')
+installed=$(env -i SystemRoot="$(cygpath -w "$(cygpath -W)")" CODEX_HOME="$(cygpath -w "$folder")" "./$executable" --version | tr -d '\r')
 if [[ "$installed" != "codex-cli $version" ]]; then
   echo "The unpacked binary reports '$installed', not Codex $version" >&2
   exit 1

@@ -73,7 +73,9 @@ const REPLY = { type: "answer", text: "Done." } as const;
 /** An unread version is a failure: it would leave out the profiles. */
 const codexVersion = (codex: string): string =>
   /^codex-cli (\S+)$/mu.exec(
-    Bun.spawnSync([codex, "--version"]).stdout.toString().trim(),
+    Bun.spawnSync([codex, "--version"], { timeout: 30_000 })
+      .stdout.toString()
+      .trim(),
   )?.[1] ?? panic("Codex did not say its version");
 
 /**

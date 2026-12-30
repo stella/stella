@@ -19,11 +19,14 @@ const root = realpathSync(mkdtempSync(path.join(tmpdir(), "stella-folders-")));
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
-const [CHAT, CACHE, OTHER] = ["chat", "cache", "other"].map((name) => {
+const newFolder = (name: string) => {
   const folder = path.join(root, name);
   mkdirSync(folder);
   return folder;
-}) as [string, string, string];
+};
+const CHAT = newFolder("chat");
+const CACHE = newFolder("cache");
+const OTHER = newFolder("other");
 const LINKED = path.join(root, "linked-cache");
 symlinkSync(CACHE, LINKED, "junction");
 const INNER = path.join(CHAT, "drafts");
