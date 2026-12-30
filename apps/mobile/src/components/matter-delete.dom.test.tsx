@@ -171,7 +171,7 @@ test("waits for the answer, names whose changes go and passes the yes on", async
 test("without changes only the general sentence stands there", async () => {
   const sheet = await show([answered(null)]);
   expect(sheet.container.textContent).toContain(words.deleteMessage);
-  expect(sheet.container.textContent).not.toContain(words.deleteEnds);
+  expect(sheet.container.textContent).not.toContain("Unpublished changes in");
   expect(sheet.isOff()).toBe(true);
 
   await sheet.type("Harbor lease");
@@ -227,7 +227,7 @@ test("changes saved meanwhile are asked about again", async () => {
   await act(async () => {
     sheet.confirmed.at(0)?.askAgain();
   });
-  expect(sheet.container.textContent).toContain(words.deleteNothingYet);
+  expect(sheet.container.textContent).toContain(words.deleteQuestionChanged);
   expect(sheet.container.textContent).toContain("Eva Nova");
 
   await sheet.press(words.delete);

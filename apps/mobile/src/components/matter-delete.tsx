@@ -53,7 +53,7 @@ export const MatterDelete = ({
       <View className="gap-1 px-1">
         {question.askedAgain ? (
           <Text accessibilityLiveRegion="polite" variant="caption">
-            {t("deleteNothingYet")}
+            {t("deleteQuestionChanged")}
           </Text>
         ) : null}
         <Text variant="caption">{t("deleteMessage")}</Text>
@@ -157,7 +157,7 @@ const EndingTextAnswer = ({
   const more = people.length - lines.length + lost.others;
   return (
     <View accessibilityLiveRegion="polite" className="gap-0.5">
-      <Text variant="caption">{t("deleteEnds")}</Text>
+      <Text variant="caption">{t("deleteEnds", { count: documents })}</Text>
       {lines.map(({ name, place }) => (
         <Text key={place} variant="label">
           {isolatedText(name)}
@@ -168,11 +168,6 @@ const EndingTextAnswer = ({
           {lines.length === 0
             ? t("deleteEndsUnnamed", { count: more })
             : t("deleteEndsMore", { count: more })}
-        </Text>
-      ) : null}
-      {documents > 1 ? (
-        <Text variant="caption">
-          {t("deleteEndsDocuments", { count: documents })}
         </Text>
       ) : null}
     </View>
