@@ -36,6 +36,11 @@ const createInstructedInvoice = createSafeHandler(
       consumesServices: false,
     },
     body: instructedInvoiceBody,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Creates a new draft without changing an existing invoice. The shared creation transaction locks timer owners before the matter and selected entries, checks the billing arrangement and claims unbilled work for the new invoice.",
+    },
   },
   async function* ({
     safeDb,

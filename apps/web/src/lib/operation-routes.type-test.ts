@@ -122,6 +122,7 @@ type AddedUnsavedText = { entityId: string; documentName: string } & (
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
   creditLimit?: {
     line: "changed" | "last";
