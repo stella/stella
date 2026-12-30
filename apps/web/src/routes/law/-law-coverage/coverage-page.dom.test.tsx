@@ -392,6 +392,64 @@ describe("the coverage page states what it counts", () => {
     );
   });
 
+  test("matching totals draw no full bar while the publisher's listing shows a gap", () => {
+    const page = (type: "known" | "unknown") =>
+      render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                sources: [
+                  {
+                    ...NEARLY_COMPLETE,
+                    completeness: {
+                      state: "complete",
+                      stored: 1000,
+                      reported: 1000,
+                      storedAsOf: "2026-09-17T00:00:00.000Z",
+                      reportedAsOf: "2026-09-15T00:00:00.000Z",
+                      reportedBy: "publisher",
+                      publisherStatement: { type: "stated-total" },
+                    },
+                    publisherCensus: {
+                      ...NEARLY_COMPLETE.publisherCensus,
+                      type,
+                    },
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+
+    expect(page("unknown")).toContain('aria-valuetext="100%"');
+    expect(page("known")).not.toContain('role="meter"');
+    expect(page("known")).toContain("1,000 of 1,000");
+  });
+
+  test("a country with no sync time leaves no empty line in its header", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              health: "current",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).not.toMatch(/<span[^>]*basis-full[^>]*><\/span>/u);
+  });
+
   test("a measured source short of the total states how many are missing", () => {
     const markup = render(<CaseLawCoveragePage coverage={COVERAGE} />);
 

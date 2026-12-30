@@ -622,6 +622,9 @@ const CountryFreshness = ({
           count: country.sourcesBehind,
         }),
   ].filter((fact) => fact !== null);
+  if (facts.length === 0) {
+    return null;
+  }
   return (
     <span className="text-muted-foreground basis-full text-sm sm:ms-auto sm:basis-auto">
       {facts.join(" · ")}
@@ -809,6 +812,7 @@ const SourceRows = ({
                 <SourceCompleteness
                   completeness={source.completeness}
                   knownGaps={source.knownGaps}
+                  publisherCensus={source.publisherCensus}
                 />
                 <SourcePublisherCensus census={source.publisherCensus} />
               </div>
@@ -889,10 +893,12 @@ const SourcePublisherCensus = ({
 const SourceCompleteness = ({
   completeness,
   knownGaps,
+  publisherCensus,
 }: {
   completeness: CaseLawSourceCompleteness;
   /** The source's own decision-by-decision reconciliation, when it has one. */
   knownGaps: CaseLawCoverageSource["knownGaps"];
+  publisherCensus: CaseLawCoverageSource["publisherCensus"];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -909,6 +915,7 @@ const SourceCompleteness = ({
           <CompletenessMeter
             completeness={completeness}
             knownGaps={knownGaps}
+            publisherCensus={publisherCensus}
           />
           <span>
             {t("caseLaw.coverage.countsMatch", {
@@ -920,7 +927,11 @@ const SourceCompleteness = ({
       );
     case "incomplete":
       return (
-        <CompletenessMeter completeness={completeness} knownGaps={knownGaps} />
+        <CompletenessMeter
+          completeness={completeness}
+          knownGaps={knownGaps}
+          publisherCensus={publisherCensus}
+        />
       );
     case "unverified":
       return (
@@ -928,6 +939,7 @@ const SourceCompleteness = ({
           <CompletenessMeter
             completeness={completeness}
             knownGaps={knownGaps}
+            publisherCensus={publisherCensus}
           />
           <CompletenessReasons reasons={completeness.reasons} />
         </>
@@ -942,9 +954,11 @@ const SourceCompleteness = ({
 const CompletenessMeter = ({
   completeness,
   knownGaps,
+  publisherCensus,
 }: {
   completeness: CaseLawMeasuredCompleteness;
   knownGaps: CaseLawCoverageSource["knownGaps"];
+  publisherCensus: CaseLawCoverageSource["publisherCensus"];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -955,11 +969,14 @@ const CompletenessMeter = ({
     knownMissing:
       knownGaps.type === "reconciled" ? knownGaps.summary.missing : null,
   });
+  // A full bar would deny the gap the publisher's listing shows.
+  const hasBar =
+    percent !== null && (percent < 100 || publisherCensus.type !== "known");
 
   return (
     <span className="text-foreground flex flex-wrap items-center gap-2">
       {t("caseLaw.coverage.completeness")}
-      {percent !== null && (
+      {hasBar && (
         <span
           role="meter"
           aria-label={t("caseLaw.coverage.completeness")}
