@@ -21,6 +21,7 @@ import {
 } from "@stll/legal-ast/case-law-reader";
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
+  allDocumentBlocks,
   isHeadMatterBlock,
   parseDocumentAst,
   startsDecisionBody,
@@ -314,25 +315,6 @@ const decisionTextFieldText = (field: TextField): string | null => {
   }
 };
 
-const paragraphsForSection = (
-  blocks: readonly Block[],
-  section: TopMatterSection,
-): ParagraphBlock[] => {
-  const leading: ParagraphBlock[] = [];
-  for (const block of blocks) {
-    if (startsDecisionBody(block)) {
-      break;
-    }
-    if (block.type === "paragraph" && sectionOf(block) === section) {
-      leading.push(block);
-    }
-  }
-  return leading;
-};
-
-const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
-  blocks.length === 0 ? null : { blocks, type: "blocks" };
-
 const textSource = (
   pieceId: SupplementField,
   field: TextField,
@@ -348,11 +330,6 @@ const textSource = (
       };
 };
 
-const firstAvailable = (
-  candidates: readonly (TopMatterSource | null)[],
-): TopMatterSource | null =>
-  candidates.find((candidate) => candidate !== null) ?? null;
-
 /**
  * What the reader shows above the decision: the headnote it is cited by, and
  * the publisher's abstract of it.
@@ -361,33 +338,62 @@ const firstAvailable = (
  * over, so a decision that shows a headnote in the table shows one here too.
  * Within a section the marked-up paragraphs win over the fields copied out of
  * the same publisher payload, and a field is read only where the parser marked
- * nothing.
+ * nothing in any edition. Only leading primary paragraphs move above the body.
  */
 export const decisionTopMatter = ({
-  blocks,
+  primary,
+  ast,
   textFields,
 }: {
-  blocks: readonly Block[];
+  primary: readonly Block[];
+  ast: DocumentAst | null;
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
-  const legalSentence = firstAvailable([
-    blockSource(paragraphsForSection(blocks, "legalSentence")),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.legalSentence,
-      textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
-    ),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.summary,
-      textFields[DECISION_TEXT_FIELD.SUMMARY],
-    ),
-  ]);
-  const abstract = firstAvailable([
-    blockSource(paragraphsForSection(blocks, "abstract")),
+  const allBlocks = ast === null ? [] : allDocumentBlocks(ast);
+  const sectionSource = (
+    section: TopMatterSection,
+    fallback: () => TopMatterSource | null,
+  ): TopMatterSource | null => {
+    const belongs = (block: Block) =>
+      block.type === "paragraph" &&
+      block.role !== undefined &&
+      SECTION_BY_BLOCK_ROLE[block.role] === section;
+    const leading: ParagraphBlock[] = [];
+    for (const block of primary) {
+      if (startsDecisionBody(block)) {
+        break;
+      }
+      if (
+        block.type === "paragraph" &&
+        belongs(block) &&
+        isHeadMatterBlock(block)
+      ) {
+        leading.push(block);
+      }
+    }
+    if (leading.length > 0) {
+      return { type: "blocks", blocks: leading };
+    }
+    return allBlocks.some(belongs) ? null : fallback();
+  };
+  const legalSentence = sectionSource(
+    "legalSentence",
+    () =>
+      textSource(
+        SUPPLEMENT_PIECE_IDS.legalSentence,
+        textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
+      ) ??
+      textSource(
+        SUPPLEMENT_PIECE_IDS.summary,
+        textFields[DECISION_TEXT_FIELD.SUMMARY],
+      ),
+  );
+  const abstract = sectionSource("abstract", () =>
     textSource(
       SUPPLEMENT_PIECE_IDS.abstract,
       textFields[DECISION_TEXT_FIELD.ABSTRACT],
     ),
-  ]);
+  );
 
   const liftedBlockIds = new Set<string>();
   for (const source of [legalSentence, abstract]) {
@@ -413,7 +419,7 @@ export const decisionBodyContent = ({
   textFields: ReadDecisionTextFields;
 }) => {
   const { primary, visibleBlocks } = visibleDecisionParts(ast);
-  const topMatter = decisionTopMatter({ blocks: primary, textFields });
+  const topMatter = decisionTopMatter({ primary, ast, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );

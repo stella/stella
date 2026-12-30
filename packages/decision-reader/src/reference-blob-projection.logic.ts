@@ -447,7 +447,8 @@ export const projectReferenceReaderPieces = (
       const ast = parseDocumentAst(decision.documentAst);
       const { primary, visibleBlocks: visible } = visibleDecisionParts(ast);
       const topMatter = decisionTopMatter({
-        blocks: primary,
+        primary,
+        ast,
         textFields: decision.textFields,
       });
       const pieces: ReferenceReaderPiece[] = [];

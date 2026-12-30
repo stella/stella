@@ -52,6 +52,7 @@ import {
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
 import type { ReaderMarkRange } from "./reader-search";
+import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -732,7 +733,17 @@ test("each additional edition is folded intact without supplying primary headnot
           }}
         >
           <DecisionText
-            decision={{ ...decision, documentAst }}
+            decision={{
+              ...decision,
+              documentAst,
+              textFields: {
+                ...decision.textFields,
+                legalSentence: {
+                  type: TEXT_FIELD_TYPE.PRESENT,
+                  text: "opinion-41-headnotes",
+                },
+              },
+            }}
             decisionId={decision.id}
             landingAnchorId={landingAnchorId}
             placements={{
@@ -775,6 +786,52 @@ test("each additional edition is folded intact without supplying primary headnot
     await GlobalRegistrator.unregister();
   }
 });
+
+for (const role of PUBLISHER_SUMMARY_ROLES) {
+  test(`late ${role} stays inline and takes precedence over publisher fields`, () => {
+    const printed = "Appeal dismissed.";
+    const late = {
+      type: "paragraph",
+      id: "late",
+      anchorId: "late",
+      role,
+      plainText: printed,
+      inlines: [{ type: "text", text: printed }],
+    } satisfies DocumentAst["blocks"][number];
+    for (const fieldText of [printed, "The order stands."]) {
+      const field = { type: TEXT_FIELD_TYPE.PRESENT, text: fieldText } as const;
+      const reading = {
+        ...decision,
+        documentAst: { ...ast, blocks: [...ast.blocks, late] },
+        textFields: {
+          ...decision.textFields,
+          ...(role === "headnotes"
+            ? { legalSentence: field, summary: field }
+            : { abstract: field }),
+        },
+      };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={reading}
+          decisionId={decision.id}
+          placements={{
+            anchorsByPieceId: {},
+            drawnAnswerIds: new Set(),
+            provisionsByAnchorId: new Map(),
+            failures: [],
+          }}
+        />,
+      );
+      expect(markup).not.toContain('data-slot="decision-top-matter"');
+      expect(markup.split(printed)).toHaveLength(2);
+      expect(markup.indexOf(printed)).toBeGreaterThan(markup.indexOf(text));
+      expect(decisionReaderTextPieces(reading)).toEqual([
+        ...decisionReaderTextPieces(decision),
+        { anchorId: late.anchorId, text: printed },
+      ]);
+    }
+  });
+}
 
 test("only leading publisher matter folds or moves above the ruling", async () => {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");

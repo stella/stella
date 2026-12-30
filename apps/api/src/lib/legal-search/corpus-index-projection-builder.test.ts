@@ -117,7 +117,9 @@ const LEGISLATION_INPUT = {
   ...EFFECTIVE_CONSOLIDATION,
 } as const satisfies LegislationV2ProjectionInput;
 
-test("stored late captions keep their desired projection fingerprints", () => {
+// The descriptor reads the stored content hash, metadata and manifest. A
+// reading rule alone cannot change that fingerprint and trigger a rebuild.
+test("projection fingerprints use the stored hash without reading the document tree", () => {
   const decision = uohsCaption();
   if (decision.metadata.type === "guidance") {
     panic("Expected decision metadata");
