@@ -179,6 +179,15 @@ const consistent = (a: Evidence, b: Evidence, kind: "part" | "ecli") => {
   return a.isDisjointFrom(b) ? null : a.intersection(b);
 };
 
+/**
+ * Whether an incoming text may replace the stored text of an attached ruling.
+ *
+ * Evidence that both sides state and that differs refuses it. Evidence that
+ * one side does not state never does. A docket that is present but cannot be
+ * read is neither: it keeps the stored text and parks the incoming one,
+ * unless the printed label is unchanged or a replay names the same leading
+ * docket and no later entry repeats it.
+ */
 export const keepsRulingIdentity = (
   stored: StoredRuling,
   incoming: IncomingRuling,
