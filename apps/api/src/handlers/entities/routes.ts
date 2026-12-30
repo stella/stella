@@ -16,6 +16,7 @@ import createDesktopEditHandoff, {
   readDesktopEditHandoffStatus,
 } from "@/api/handlers/entities/desktop-edit-handoffs";
 import duplicateEntity from "@/api/handlers/entities/duplicate";
+import readEndingText from "@/api/handlers/entities/ending-text/get";
 import listFiles from "@/api/handlers/entities/files/list";
 import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import createFolderFromSelection from "@/api/handlers/entities/folder-from-selection/create";
@@ -135,6 +136,7 @@ const entities = routes({
   "/entity/:entityId/legal-holds/:holdId/release": {
     POST: releaseEntityLegalHold,
   },
+  "/ending-text": { POST: readEndingText },
   "/recovery-drafts": { GET: listMatterDrafts },
   "/recovery-drafts/:sessionId": { GET: downloadMatterDraft },
   "/entity/:entityId/recovery-drafts": { GET: listDrafts },

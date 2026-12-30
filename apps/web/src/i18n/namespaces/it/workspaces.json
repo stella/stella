@@ -810,6 +810,18 @@
       "description": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
       "title": "Crea la tua prima pratica"
     },
+    "endingText": {
+      "deleteAnyway": "Elimina comunque",
+      "documents": "{count, plural, one {Riguarda # documento.} many {Riguarda # di documenti.} other {Riguarda # documenti.}}",
+      "failed": "Impossibile verificare se ci sono modifiche non pubblicate.",
+      "kept": "Qui sono salvate modifiche non pubblicate di {names}. Se continui, {count, plural, one {questa persona potrà} many {queste persone potranno} other {queste persone potranno}} scaricare le proprie modifiche da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "keptOwn": "Qui sono salvate le tue modifiche non pubblicate. Se continui, potrai scaricarle da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "lost": "{count, plural, one {Una copia non salvata di {names} verrà eliminata definitivamente. Non viene conservata.} many {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.} other {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.}}",
+      "lostOwn": "La tua copia non salvata verrà eliminata definitivamente. Non viene conservata.",
+      "more": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
+      "nothingDeletedYet": "Non è ancora stato eliminato nulla.",
+      "unnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}"
+    },
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "fields": {
       "calculating": "Calcolo in corso…",

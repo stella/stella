@@ -810,6 +810,18 @@
       "description": "Everything about one client's case in one place: documents, deadlines, time and invoices.",
       "title": "Create your first matter"
     },
+    "endingText": {
+      "deleteAnyway": "Delete anyway",
+      "documents": "{count, plural, one {This affects # document.} other {This affects # documents.}}",
+      "failed": "Could not check for unpublished changes.",
+      "kept": "Unpublished changes by {names} are saved here. If you continue, {count, plural, one {they} other {they}} can download their changes from Saved drafts in this matter for {days, plural, one {# day} other {# days}}. Then the changes are deleted.",
+      "keptOwn": "Your unpublished changes are saved here. If you continue, you can download your changes from Saved drafts in this matter for {days, plural, one {# day} other {# days}}. Then the changes are deleted.",
+      "lost": "{count, plural, one {An unsaved copy by {names} will be deleted for good. It is not kept.} other {Unsaved copies by {names} will be deleted for good. They are not kept.}}",
+      "lostOwn": "Your unsaved copy will be deleted for good. It is not kept.",
+      "more": "{count, plural, one {# other} other {# others}}",
+      "nothingDeletedYet": "Nothing has been deleted yet.",
+      "unnamed": "{count, plural, one {someone else} other {# other people}}"
+    },
     "entitiesCount": "{count, plural, one {# item} other {# items}}",
     "fields": {
       "calculating": "Calculating…",

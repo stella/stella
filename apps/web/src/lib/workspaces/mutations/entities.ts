@@ -27,9 +27,11 @@ import {
   resourceMutation,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
+  isUnsavedTextRefusal,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
 
@@ -102,12 +104,15 @@ export const useDeleteEntities = () => {
     onMutate: (selection: DeleteEntitiesVars) =>
       captureDeleteAttempt(queryClient, selection),
     mutationFn: async (selection: DeleteEntitiesVars) => {
-      const { workspaceId, entityIds } = selection;
+      const { workspaceId, entityIds, confirmedUnsavedText } = selection;
       const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .delete({
           entityIds: entityIds.map((entityId) => toSafeId<"entity">(entityId)),
+          ...(confirmedUnsavedText === undefined
+            ? {}
+            : { confirmedUnsavedText }),
         });
 
       unwrapApiResponse(response);
@@ -129,7 +134,16 @@ export const useDeleteEntities = () => {
         type: "success",
       });
     },
-    onError: (error, _selection, attempt): void => {
+    onError: (error, { workspaceId, entityIds, name }, attempt): void => {
+      // Text saved since the question: nothing was deleted, so ask again.
+      if (isUnsavedTextRefusal(error)) {
+        if (attempt?.isCurrent()) {
+          useEntityDeletionStore
+            .getState()
+            .ask({ workspaceId, entityIds, name, askedAgain: true });
+        }
+        return;
+      }
       analytics.captureError(error, {
         fingerprintKey: "useDeleteEntities:failure",
         scope: { type: "handler", handlerId: "useDeleteEntities:failure" },

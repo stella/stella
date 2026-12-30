@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/audit-log";
 
 import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiPost, apiStatus } from "../helpers/api";
 import { readOrganizationSession, test } from "../helpers/member-test";
@@ -305,7 +306,9 @@ test(
       const transcript = page
         .getByRole("log")
         .filter({ hasText: "Review the indemnity clause." });
-      const retry = transcript.getByRole("button", { name: "Retry" });
+      const retry = transcript.getByRole("button", {
+        name: messages.common.regenerate,
+      });
       const resend = transcript.getByRole("button", { name: "Resend" });
       await expect(transcript.getByText(teamSkillName)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,

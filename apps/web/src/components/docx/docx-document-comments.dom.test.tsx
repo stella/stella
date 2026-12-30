@@ -782,6 +782,20 @@ const offerDecision = async (
   return bar;
 };
 
+// The draft's alert and actions are siblings. The recovery copy check
+// can offer its own retry in a separate status above this panel.
+const draftRetry = () => {
+  const panel =
+    screen
+      .getByText(englishMessages.fileDetail.displayUnavailable)
+      .closest<HTMLElement>('[role="alert"]')?.parentElement ??
+    panic("Draft alert missing");
+  return within(panel).getByRole("button", {
+    name: englishMessages.common.tryAgain,
+    description: englishMessages.fileDetail.displayUnavailable,
+  });
+};
+
 const decisionStatus = () =>
   useReviewStore.getState().sessions[ENTITY_ID]?.[0]?.status;
 const decide = (bar: HTMLElement, label: string) => {
@@ -908,9 +922,7 @@ describe("suggestion review while opening a stored draft", () => {
       expect(opened.decisions).toHaveLength(0);
       expect(opened.uploads).toHaveLength(0);
       new Uint8Array(draft).set(new Uint8Array(PLAIN));
-      fireEvent.click(
-        screen.getByRole("button", { name: englishMessages.common.tryAgain }),
-      );
+      fireEvent.click(draftRetry());
       await waitFor(() => expect(opened.registration().editable).toBeTrue());
       const bar = await screen.findByRole("toolbar", {
         name: englishMessages.docxReview.barLabel,
@@ -1348,9 +1360,7 @@ describe("a change asked for while the document is locked", () => {
     });
     expect(opened.answersPosted()).toBe(0);
     expect(opened.uploads).toHaveLength(0);
-    const retry = screen.getByRole("button", {
-      name: englishMessages.common.tryAgain,
-    });
+    const retry = draftRetry();
     await act(async () => {
       retry.click();
     });
@@ -1718,7 +1728,10 @@ test("a Word file that cannot open keeps its original and offers a retry", async
       view.getByRole("button", { name: englishMessages.common.download }),
     ).toBeDefined();
     fireEvent.click(
-      view.getByRole("button", { name: englishMessages.common.tryAgain }),
+      view.getByRole("button", {
+        name: englishMessages.common.tryAgain,
+        description: `${englishMessages.fileDetail.wordOpenFailed} ${englishMessages.fileDetail.fileUnchanged}`,
+      }),
     );
     expect(retries).toBe(1);
     fireEvent.click(

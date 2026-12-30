@@ -810,6 +810,18 @@
       "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
     },
+    "endingText": {
+      "deleteAnyway": "Usuń mimo to",
+      "documents": "{count, plural, one {Dotyczy to # dokumentu.} few {Dotyczy to # dokumentów.} many {Dotyczy to # dokumentów.} other {Dotyczy to # dokumentu.}}",
+      "failed": "Nie udało się sprawdzić, czy są tu nieopublikowane zmiany.",
+      "kept": "Są tu zapisane nieopublikowane zmiany ({count, plural, one {autor: {names}} few {autorzy: {names}} many {autorzy: {names}} other {autorzy: {names}}}). Jeśli będziesz kontynuować, {count, plural, one {autor może} few {autorzy mogą} many {autorzy mogą} other {autorzy mogą}} pobrać swoje zmiany w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "keptOwn": "Są tu zapisane Twoje nieopublikowane zmiany. Jeśli będziesz kontynuować, możesz je pobrać w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "lost": "{count, plural, one {Niezapisana kopia (autor: {names}) zostanie trwale usunięta. Nie zostanie zachowana.} few {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} many {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} other {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.}}",
+      "lostOwn": "Twoja niezapisana kopia zostanie trwale usunięta. Nie zostanie zachowana.",
+      "more": "{count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
+      "nothingDeletedYet": "Nic jeszcze nie zostało usunięte.",
+      "unnamed": "{count, plural, one {ktoś inny} few {# inne osoby} many {# innych osób} other {# innej osoby}}"
+    },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "fields": {
       "calculating": "Obliczanie…",

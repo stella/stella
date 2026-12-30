@@ -810,6 +810,18 @@
       "description": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
       "title": "Vytvořte první spis"
     },
+    "endingText": {
+      "deleteAnyway": "Přesto smazat",
+      "documents": "{count, plural, one {Týká se to # dokumentu.} few {Týká se to # dokumentů.} many {Týká se to # dokumentu.} other {Týká se to # dokumentů.}}",
+      "failed": "Nepodařilo se ověřit, zda tu jsou nezveřejněné změny.",
+      "kept": "Jsou tu uložené nezveřejněné změny ({count, plural, one {autor: {names}} few {autoři: {names}} many {autoři: {names}} other {autoři: {names}}}). Když budete pokračovat, {count, plural, one {může si je autor} few {mohou si je autoři} many {mohou si je autoři} other {mohou si je autoři}} ještě {days, plural, one {# den} few {# dny} many {# dne} other {# dnů}} stáhnout v tomto spisu v části Uložené koncepty. Potom se změny smažou.",
+      "keptOwn": "Máte tu uložené nezveřejněné změny. Když budete pokračovat, můžete si je ještě {days, plural, one {# den} few {# dny} many {# dne} other {# dnů}} stáhnout v tomto spisu v části Uložené koncepty. Potom se změny smažou.",
+      "lost": "{count, plural, one {Neuložená kopie (autor: {names}) se smaže natrvalo. Nezachová se.} few {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} many {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} other {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.}}",
+      "lostOwn": "Vaše neuložená kopie se smaže natrvalo. Nezachová se.",
+      "more": "{count, plural, one {# další} few {# další} many {# dalšího} other {# dalších}}",
+      "nothingDeletedYet": "Zatím se nic nesmazalo.",
+      "unnamed": "{count, plural, one {někdo jiný} few {# jiní lidé} many {# jiného člověka} other {# jiných lidí}}"
+    },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
     "fields": {
       "calculating": "Načítá se…",

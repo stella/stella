@@ -810,6 +810,18 @@
       "description": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
       "title": "Izveidojiet pirmo lietu"
     },
+    "endingText": {
+      "deleteAnyway": "Tomēr dzēst",
+      "documents": "{count, plural, zero {Tas skar # dokumentu.} one {Tas skar # dokumentu.} other {Tas skar # dokumentus.}}",
+      "failed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas.",
+      "kept": "Šeit ir saglabātas nepublicētas izmaiņas ({count, plural, =1 {autors: {names}} zero {autori: {names}} one {autori: {names}} other {autori: {names}}}). Ja turpināsiet, {count, plural, =1 {autors varēs} zero {autori varēs} one {autori varēs} other {autori varēs}} lejupielādēt savas izmaiņas šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}. Pēc tam izmaiņas tiks dzēstas.",
+      "keptOwn": "Šeit ir saglabātas jūsu nepublicētās izmaiņas. Ja turpināsiet, varēsiet tās lejupielādēt šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}. Pēc tam izmaiņas tiks dzēstas.",
+      "lost": "{count, plural, =1 {Nesaglabātā kopija (autors: {names}) tiks neatgriezeniski dzēsta. Tā netiek paturēta.} zero {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} one {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} other {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.}}",
+      "lostOwn": "Jūsu nesaglabātā kopija tiks neatgriezeniski dzēsta. Tā netiek paturēta.",
+      "more": "{count, plural, zero {vēl # cilvēku} one {vēl # cilvēks} other {vēl # cilvēki}}",
+      "nothingDeletedYet": "Vēl nekas nav dzēsts.",
+      "unnamed": "{count, plural, =1 {kāds cits} zero {# citu cilvēku} one {# cits cilvēks} other {# citi cilvēki}}"
+    },
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",
     "fields": {
       "calculating": "Aprēķina…",

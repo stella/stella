@@ -1273,6 +1273,7 @@
       "sourceCode": "Forráskód",
       "statusWaiting": "Várakozik",
       "subagent": "Részfeladat végrehajtása",
+      "subagentExplore": "Fájlok átnézése folyamatban",
       "toggleDetails": "Részletek megjelenítése",
       "unrestoredFields": "Anonimizált módban {count, plural, one {# mezőt} other {# mezőt}} nem sikerült valódi értékekkel kitölteni. Ellenőrizze: {fields}",
       "updatePlan": "A terv frissítése",

@@ -1273,6 +1273,7 @@
       "sourceCode": "Zdrojový kód",
       "statusWaiting": "Čeká",
       "subagent": "Práce na dílčím úkolu",
+      "subagentExplore": "Prochází soubory",
       "toggleDetails": "Přepnout detaily",
       "unrestoredFields": "{count, plural, one {# pole se nepodařilo} few {# pole se nepodařilo} many {# pole se nepodařilo} other {# polí se nepodařilo}} v anonymizovaném režimu vyplnit skutečnými hodnotami. Zkontrolujte: {fields}",
       "updatePlan": "Aktualizace plánu",
