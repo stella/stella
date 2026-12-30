@@ -156,7 +156,7 @@ for (const { name, model, captured, text, did } of [
         }
       };
       await shown();
-      await page.reload();
+      await page.reload({ waitUntil: "commit" });
       await shown();
     },
   );
