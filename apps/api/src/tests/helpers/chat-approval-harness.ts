@@ -886,6 +886,7 @@ export const createApprovalHarness = ({
     answerAgain,
     consult,
     contextMatterIds = [],
+    editApplyMode,
     edits = false,
     message,
     regenerates = false,
@@ -902,6 +903,9 @@ export const createApprovalHarness = ({
     consult?: ChatSendRequest["consult"];
     /** The matters the request names; none by default. */
     contextMatterIds?: ChatSendRequest["contextMatterIds"];
+    /** How the turn's edits of an open Word file apply; the default when not
+     *  named. */
+    editApplyMode?: ChatSendRequest["editApplyMode"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
@@ -927,6 +931,7 @@ export const createApprovalHarness = ({
       ...(consult === undefined ? {} : { consult }),
       ...(runTarget === undefined ? {} : { runTarget }),
       ...(shownCallInputs === undefined ? {} : { shownCallInputs }),
+      ...(editApplyMode === undefined ? {} : { editApplyMode }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),

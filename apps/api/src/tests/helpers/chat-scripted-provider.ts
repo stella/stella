@@ -81,6 +81,8 @@ type ThreadScripts = {
   produced: ProducedStep[];
   /** The prompt of every model call the thread made, in order. */
   prompts: string[][];
+  /** Every model call as serialized JSON, its system prompt included. */
+  handedOver: string[];
   queue: ScriptedRun[];
   /** The model calls not yet taken by `takeRequests`, as handed to the
    *  provider. */
@@ -106,6 +108,7 @@ const newThreadScripts = (): ThreadScripts => {
     promptLedger: createPromptPrefixLedger(),
     produced: [],
     prompts: [],
+    handedOver: [],
     queue: [],
     requests: [],
     stalled: Promise.resolve(undefined),
@@ -272,6 +275,7 @@ const adapter: AnyTextAdapter = {
     if (scripts !== undefined) {
       recordToolResults(scripts, messages);
       scripts.prompts.push(promptOf(messages));
+      scripts.handedOver.push(JSON.stringify({ messages, systemPrompts }));
       scripts.offerMismatches.push(
         ...offerMismatchesOf(arrayOrEmpty(tools), scripts.offer),
       );
@@ -448,6 +452,10 @@ export const installScriptedProvider = ({
      *  message. */
     promptsOf: (threadId: string): readonly (readonly string[])[] =>
       scriptsOf(threadId).prompts,
+    /** Each of `threadId`'s model calls so far as serialized JSON, its system
+     *  prompt included. */
+    handedOverTo: (threadId: string): readonly string[] =>
+      scriptsOf(threadId).handedOver,
     /** The model each of `threadId`'s scripted calls asked since the last
      *  call, cleared on read. */
     takeModels: (threadId: string): string[] =>
