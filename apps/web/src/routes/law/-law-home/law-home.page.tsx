@@ -95,6 +95,9 @@ type LawHomeBrowseProps = {
   statuteCountry: ReturnType<typeof statuteCountryOf>;
 };
 
+/** The ways into the database are tapped first on a phone: full touch height. */
+const BROWSE_LINK_CLASS_NAME = "pointer-coarse:min-h-11";
+
 const LawHomeBrowse = ({
   countryParam,
   statuteCountry,
@@ -104,6 +107,7 @@ const LawHomeBrowse = ({
   return (
     <nav className="flex flex-wrap items-center gap-2">
       <Button
+        className={BROWSE_LINK_CLASS_NAME}
         render={<Link params={{ country: countryParam }} to="/law/$country" />}
         size="sm"
         variant="outline"
@@ -112,6 +116,7 @@ const LawHomeBrowse = ({
       </Button>
       {statuteCountry !== null && (
         <Button
+          className={BROWSE_LINK_CLASS_NAME}
           render={
             <Link
               params={{ country: statuteCountry }}
@@ -124,7 +129,12 @@ const LawHomeBrowse = ({
           {t("statutes.title")}
         </Button>
       )}
-      <Button render={<Link to="/law/coverage" />} size="sm" variant="outline">
+      <Button
+        className={BROWSE_LINK_CLASS_NAME}
+        render={<Link to="/law/coverage" />}
+        size="sm"
+        variant="outline"
+      >
         {t("caseLaw.coverage.title")}
       </Button>
     </nav>
