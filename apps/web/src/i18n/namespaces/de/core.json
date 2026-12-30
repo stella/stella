@@ -376,6 +376,9 @@
     "lastPageReached": "Sie befinden sich auf der letzten Seite.",
     "lastUpdated": "Zuletzt aktualisiert",
     "layoutResetAfterProblem": "Das Layout wurde nach einem Problem zurückgesetzt.",
+    "leaveUnsavedAction": "Ohne Speichern verlassen",
+    "leaveUnsavedDescription": "Ihre nicht gespeicherten Änderungen gehen verloren.",
+    "leaveUnsavedTitle": "Ohne Speichern verlassen?",
     "legalDatabase": "Rechtsdatenbank",
     "legislation": "Gesetzgebung",
     "letterhead": {

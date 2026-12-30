@@ -39,8 +39,8 @@ const { duringPageWork } = await import("@/lib/account/page-work");
 const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
 
 const STAY = englishMessages.common.goBackToEditing;
-const LEAVE = englishMessages.common.confirm;
-const QUESTION = englishMessages.common.unsavedLeaveConfirm;
+const LEAVE = englishMessages.common.leaveUnsavedAction;
+const QUESTION = englishMessages.common.leaveUnsavedDescription;
 
 const fileTab = (id: string) =>
   ({
@@ -96,7 +96,14 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   expect(openTabs()).toEqual(["first", "second"]);
 
   act(() => store().closeTab("first"));
-  await view.findByText(QUESTION);
+  expect(
+    view.getByRole("alertdialog", { name: "Leave without saving?" }),
+  ).toBeDefined();
+  expect(view.getByText("You will lose your unsaved changes.")).toBeDefined();
+  expect(
+    view.getByRole("button", { name: "Leave without saving", exact: true })
+      .className,
+  ).toContain("text-destructive");
   expect(openTabs()).toEqual(["first", "second"]);
   fireEvent.click(view.getByRole("button", { name: STAY }));
   await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));

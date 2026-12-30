@@ -376,6 +376,9 @@
     "lastPageReached": "Esate paskutiniame puslapyje.",
     "lastUpdated": "Paskutinis atnaujinimas",
     "layoutResetAfterProblem": "Po trikties atkurtas numatytasis išdėstymas.",
+    "leaveUnsavedAction": "Išeiti neišsaugojus",
+    "leaveUnsavedDescription": "Prarasite neišsaugotus pakeitimus.",
+    "leaveUnsavedTitle": "Išeiti neišsaugojus?",
     "legalDatabase": "Teisinė duomenų bazė",
     "legislation": "Teisės aktai",
     "letterhead": {

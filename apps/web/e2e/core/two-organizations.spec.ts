@@ -258,14 +258,17 @@ const typeWhileAnotherTabSwitches = async ({
   // Continuing would leave the draft behind. It must take a second decision.
   await others.goOn.click(ready);
   const question = other.getByRole("alertdialog", {
-    name: messages.common.confirmAction,
+    name: messages.common.leaveUnsavedTitle,
   });
   await expect(question).toContainText(
-    messages.common.unsavedLeaveConfirm,
+    messages.common.leaveUnsavedDescription,
     ready,
   );
   await question
-    .getByRole("button", { name: messages.common.confirm, exact: true })
+    .getByRole("button", {
+      name: messages.common.leaveUnsavedAction,
+      exact: true,
+    })
     .click(ready);
   await expectOrganizationHome(other);
   await expect(others.title).toBeHidden(ready);
@@ -608,11 +611,11 @@ test(
     await expect(text).toContainText(TYPED);
 
     const question = page.getByRole("alertdialog", {
-      name: messages.common.confirmAction,
+      name: messages.common.leaveUnsavedTitle,
     });
     await chooseOrganization(page, { email, name: second.name });
     await expect(question).toContainText(
-      messages.common.unsavedLeaveConfirm,
+      messages.common.leaveUnsavedDescription,
       ready,
     );
     await question

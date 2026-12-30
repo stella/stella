@@ -376,6 +376,9 @@
     "lastPageReached": "أنت في الصفحة الأخيرة.",
     "lastUpdated": "آخر تحديث",
     "layoutResetAfterProblem": "تمت إعادة ضبط التخطيط بعد حدوث مشكلة.",
+    "leaveUnsavedAction": "المغادرة دون حفظ",
+    "leaveUnsavedDescription": "ستفقد التغييرات التي لم تحفظها.",
+    "leaveUnsavedTitle": "هل تريد المغادرة دون حفظ؟",
     "legalDatabase": "قاعدة البيانات القانونية",
     "legislation": "التشريعات",
     "letterhead": {

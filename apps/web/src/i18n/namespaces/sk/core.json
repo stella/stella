@@ -376,6 +376,9 @@
     "lastPageReached": "Ste na poslednej strane.",
     "lastUpdated": "Naposledy aktualizované",
     "layoutResetAfterProblem": "Po probléme bolo obnovené predvolené rozloženie.",
+    "leaveUnsavedAction": "Odísť bez uloženia",
+    "leaveUnsavedDescription": "O neuložené zmeny prídete.",
+    "leaveUnsavedTitle": "Odísť bez uloženia?",
     "legalDatabase": "Právna databáza",
     "legislation": "Legislatíva",
     "letterhead": {

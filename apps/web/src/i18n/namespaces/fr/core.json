@@ -376,6 +376,9 @@
     "lastPageReached": "Vous êtes sur la dernière page.",
     "lastUpdated": "Dernière mise à jour",
     "layoutResetAfterProblem": "La disposition a été réinitialisée à la suite d’un problème.",
+    "leaveUnsavedAction": "Quitter sans enregistrer",
+    "leaveUnsavedDescription": "Vous perdrez vos modifications non enregistrées.",
+    "leaveUnsavedTitle": "Quitter sans enregistrer ?",
     "legalDatabase": "Base de données juridique",
     "legislation": "Législation",
     "letterhead": {

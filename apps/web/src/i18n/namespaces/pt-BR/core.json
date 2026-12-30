@@ -376,6 +376,9 @@
     "lastPageReached": "Você está na última página.",
     "lastUpdated": "Última atualização",
     "layoutResetAfterProblem": "O layout foi redefinido após um problema.",
+    "leaveUnsavedAction": "Sair sem salvar",
+    "leaveUnsavedDescription": "Você perderá as alterações que não salvou.",
+    "leaveUnsavedTitle": "Sair sem salvar?",
     "legalDatabase": "Base de dados jurídica",
     "legislation": "Legislação",
     "letterhead": {

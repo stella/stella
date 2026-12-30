@@ -376,6 +376,9 @@
     "lastPageReached": "Az utolsó oldalon van.",
     "lastUpdated": "Utoljára frissítve",
     "layoutResetAfterProblem": "Egy probléma miatt visszaállítottuk az alapértelmezett elrendezést.",
+    "leaveUnsavedAction": "Kilépés mentés nélkül",
+    "leaveUnsavedDescription": "A nem mentett módosítások elvesznek.",
+    "leaveUnsavedTitle": "Kilép mentés nélkül?",
     "legalDatabase": "Jogi adatbázis",
     "legislation": "Jogszabályok",
     "letterhead": {

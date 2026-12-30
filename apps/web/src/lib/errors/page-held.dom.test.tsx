@@ -913,7 +913,7 @@ const destinations = [
 test.each(
   destinations.flatMap((destination) => [
     { ...destination, answer: messages.common.goBackToEditing },
-    { ...destination, answer: messages.common.confirm },
+    { ...destination, answer: messages.common.leaveUnsavedAction },
   ]),
 )(
   "continuing to $goal asks once about the open dialog before $answer",
@@ -992,12 +992,12 @@ test("an answer for a previous hold cannot leave a later one", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await screen.findByText(messages.common.confirm);
+  await screen.findByText(messages.common.leaveUnsavedAction);
   server.open = SHOWN.id;
   await readSession();
   server.open = OTHER.id;
   await readSession();
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(leavePhase()).toBe("idle"));
   expect(opened).toEqual([]);
   expectTypedText();
@@ -1041,7 +1041,7 @@ test.each(["failure", "timeout"])(
       </IntlProvider>,
     );
     await continueFrom(CONTINUE);
-    await continueFrom(messages.common.confirm);
+    await continueFrom(messages.common.leaveUnsavedAction);
     await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   },
 );
@@ -1052,7 +1052,7 @@ test("one answer covers the dialog and other open work together", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
 });
 
@@ -1128,7 +1128,7 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expect(opened).toEqual([]);
 
   await continueFrom(messages.onboarding.continue);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });

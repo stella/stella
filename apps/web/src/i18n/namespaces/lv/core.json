@@ -376,6 +376,9 @@
     "lastPageReached": "Atvērta pēdējā lapa.",
     "lastUpdated": "Pēdējoreiz atjaunināts",
     "layoutResetAfterProblem": "Pēc kļūmes tika atjaunots noklusējuma izkārtojums.",
+    "leaveUnsavedAction": "Iziet nesaglabājot",
+    "leaveUnsavedDescription": "Nesaglabātās izmaiņas tiks zaudētas.",
+    "leaveUnsavedTitle": "Vai iziet nesaglabājot?",
     "legalDatabase": "Juridiskā datubāze",
     "legislation": "Normatīvie akti",
     "letterhead": {

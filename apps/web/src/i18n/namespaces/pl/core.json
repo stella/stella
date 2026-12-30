@@ -376,6 +376,9 @@
     "lastPageReached": "To ostatnia strona.",
     "lastUpdated": "Ostatnia aktualizacja",
     "layoutResetAfterProblem": "Po wystąpieniu problemu przywrócono domyślny układ.",
+    "leaveUnsavedAction": "Wyjdź bez zapisywania",
+    "leaveUnsavedDescription": "Utracisz niezapisane zmiany.",
+    "leaveUnsavedTitle": "Wyjść bez zapisywania?",
     "legalDatabase": "Baza danych prawnych",
     "legislation": "Legislacja",
     "letterhead": {

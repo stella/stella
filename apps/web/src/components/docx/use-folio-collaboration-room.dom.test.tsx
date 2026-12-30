@@ -279,11 +279,15 @@ test("the last words of a shared document are confirmed before the session chang
   const outcome = settleBeforeSessionChange(change);
   await screen.findByText(messages.common.saving);
   expect(change).not.toHaveBeenCalled();
-  expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
+  expect(
+    screen.queryByText(messages.common.leaveUnsavedDescription),
+  ).toBeNull();
 
   act(() => report(0));
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
-  expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
+  expect(
+    screen.queryByText(messages.common.leaveUnsavedDescription),
+  ).toBeNull();
   await waitFor(() =>
     expect(screen.queryByText(messages.common.saving) === null).toBe(true),
   );

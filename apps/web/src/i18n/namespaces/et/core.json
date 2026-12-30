@@ -376,6 +376,9 @@
     "lastPageReached": "Olete viimasel lehel.",
     "lastUpdated": "Viimati uuendatud",
     "layoutResetAfterProblem": "Pärast tõrget taastati vaikimisi paigutus.",
+    "leaveUnsavedAction": "Lahku salvestamata",
+    "leaveUnsavedDescription": "Salvestamata muudatused lähevad kaotsi.",
+    "leaveUnsavedTitle": "Kas lahkuda salvestamata?",
     "legalDatabase": "Õigusandmebaas",
     "legislation": "Õigusaktid",
     "letterhead": {
