@@ -16,7 +16,8 @@
       "refunded": "Reembolsado",
       "scope": "Todos los asuntos accesibles. Los pagos y reembolsos se contabilizan según su propia fecha.",
       "title": "Exportación contable mensual",
-      "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable."
+      "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable.",
+      "xmlRefusal": "Una sola factura que solicite el pago en efectivo o con tarjeta impide descargar todo el ZIP mensual con XML. Elige «{option}» para descargar el ZIP sin XML."
     },
     "addEntry": "Añadir entrada",
     "amount": "Importe",
@@ -245,6 +246,7 @@
       },
       "vatSummary": "Base {net} · IVA {vat}",
       "xmlBlocked": "Facturas que impiden la exportación XML",
+      "xmlChoices": "Si solicitas el pago en efectivo o con tarjeta, no podrás exportar la factura en XML para {formats}. Podrás seguir exportando archivos PDF y hojas de cálculo.",
       "xmlLimits": "Las facturas que solicitan el pago en efectivo o con tarjeta no se pueden exportar como factura electrónica ni XML contable. Los PDF y las hojas de cálculo siguen disponibles."
     },
     "invoiceNarrative": "Descripción de factura",

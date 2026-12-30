@@ -16,7 +16,8 @@
       "refunded": "Tagastatud",
       "scope": "Kõik juurdepääsetavad toimikud. Maksete ja tagasimaksete puhul kasutatakse nende enda kuupäevi.",
       "title": "Kuu eksport raamatupidajale",
-      "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita."
+      "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita.",
+      "xmlRefusal": "Kui kas või ühel arvel küsitakse sularaha- või kaardimakset, ei saa kogu kuu ZIP-arhiivi koos XML-failidega alla laadida. ZIP-arhiivi allalaadimiseks ilma XML-failideta valige „{option}“."
     },
     "addEntry": "Lisa kanne",
     "amount": "Summa",
@@ -245,6 +246,7 @@
       },
       "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}",
       "xmlBlocked": "XML-eksporti takistavad arved",
+      "xmlChoices": "Kui soovite tasumist sularahas või kaardiga, pole XML-eksport saadaval järgmiste valikute puhul: {formats}. PDF-faile ja arvutustabeleid saab endiselt eksportida.",
       "xmlLimits": "Sularaha- või kaardimakset nõudvaid arveid ei saa eksportida e-arve ega raamatupidamise XML-ina. PDF ja arvutustabelid on endiselt saadaval."
     },
     "invoiceNarrative": "Arve selgitus",

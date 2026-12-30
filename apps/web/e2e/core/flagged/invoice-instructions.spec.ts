@@ -43,7 +43,7 @@ test(
     await pressNext(button("Continue to issue"), ready);
     const method = page.getByRole("combobox", { name: "Payment method" });
     await expect(method).toHaveAccessibleDescription(
-      "Invoices requesting cash or card cannot be exported as e-invoice or accounting XML. PDF and spreadsheet exports remain available.",
+      /cash or card.*XML.*POHODA.*PDF.*spreadsheet/u,
       ready,
     );
     await method.click(ready);

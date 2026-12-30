@@ -335,6 +335,10 @@ async function checkReport(
       const refusal = await screen.findByRole("dialog", {
         name: messages.billing.invoiceComposer.xmlBlocked,
       });
+      expect(refusal.textContent).toContain("entire monthly ZIP");
+      expect(refusal.textContent).toContain(
+        messages.billing.accountant.noImport,
+      );
       expect(refusal.textContent).toContain("INV-C");
       expect(refusal.textContent).toContain("INV-T");
       expect(click).not.toHaveBeenCalled();

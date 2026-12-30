@@ -16,7 +16,8 @@
       "refunded": "Vrátené",
       "scope": "Všetky dostupné spisy. Platby a vratky sa riadia vlastným dátumom.",
       "title": "Mesačné podklady pre účtovníka",
-      "unsupported": "Niektoré doklady nemožno importovať v tomto formáte. Stiahnite podklady bez importu do účtovníctva."
+      "unsupported": "Niektoré doklady nemožno importovať v tomto formáte. Stiahnite podklady bez importu do účtovníctva.",
+      "xmlRefusal": "Aj jediná faktúra s požiadavkou na platbu v hotovosti alebo kartou znemožní stiahnutie celého mesačného archívu ZIP s XML. Na stiahnutie archívu bez XML vyberte „{option}“."
     },
     "addEntry": "Pridať záznam",
     "amount": "Čiastka",
@@ -245,6 +246,7 @@
       },
       "vatSummary": "Bez DPH {net} · DPH {vat}",
       "xmlBlocked": "Faktúry blokujúce export XML",
+      "xmlChoices": "Ak požadujete platbu v hotovosti alebo kartou, faktúru nemožno exportovať do XML pre tieto formáty a programy: {formats}. PDF a tabuľky môžete naďalej exportovať.",
       "xmlLimits": "Faktúry s požiadavkou na platbu v hotovosti alebo kartou nemožno exportovať ako elektronickú faktúru ani účtovné XML. PDF a tabuľky zostávajú dostupné."
     },
     "invoiceNarrative": "Popis faktúry",

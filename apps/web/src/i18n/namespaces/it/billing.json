@@ -16,7 +16,8 @@
       "refunded": "Rimborsato",
       "scope": "Tutte le pratiche accessibili. Pagamenti e rimborsi seguono le rispettive date.",
       "title": "Esportazione contabile mensile",
-      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile."
+      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile.",
+      "xmlRefusal": "Basta una fattura che richieda il pagamento in contanti o con carta per bloccare il download dell’intero archivio ZIP mensile con XML. Scegli «{option}» per scaricare lo ZIP senza XML."
     },
     "addEntry": "Aggiungi voce",
     "amount": "Importo",
@@ -245,6 +246,7 @@
       },
       "vatSummary": "Imponibile {net} · IVA {vat}",
       "xmlBlocked": "Fatture che impediscono l’esportazione XML",
+      "xmlChoices": "Se richiedi il pagamento in contanti o con carta, l’esportazione XML non è disponibile per {formats}. Puoi comunque esportare PDF e fogli di calcolo.",
       "xmlLimits": "Le fatture che richiedono il pagamento in contanti o con carta non possono essere esportate come fattura elettronica o XML contabile. PDF e fogli di calcolo restano disponibili."
     },
     "invoiceNarrative": "Descrizione in fattura",

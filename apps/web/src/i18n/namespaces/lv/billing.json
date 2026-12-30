@@ -16,7 +16,8 @@
       "refunded": "Atmaksāts",
       "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
       "title": "Mēneša eksports grāmatvedībai",
-      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa."
+      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa.",
+      "xmlRefusal": "Ja kaut vienā rēķinā pieprasīta samaksa skaidrā naudā vai ar karti, nevar lejupielādēt visu mēneša ZIP arhīvu ar XML failiem. Lai lejupielādētu arhīvu bez XML failiem, izvēlieties “{option}”."
     },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
@@ -245,6 +246,7 @@
       },
       "vatSummary": "Bez PVN {net} · PVN {vat}",
       "xmlBlocked": "Rēķini, kas liedz XML eksportu",
+      "xmlChoices": "Ja pieprasāt maksājumu skaidrā naudā vai ar karti, XML eksports nav pieejams šādām izvēlēm: {formats}. Joprojām varat eksportēt PDF failus un izklājlapas.",
       "xmlLimits": "Rēķinus ar pieprasījumu maksāt skaidrā naudā vai ar karti nevar eksportēt kā e-rēķinu vai grāmatvedības XML. PDF un izklājlapas joprojām ir pieejamas."
     },
     "invoiceNarrative": "Rēķina apraksts",
