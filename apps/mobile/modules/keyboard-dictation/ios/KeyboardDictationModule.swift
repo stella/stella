@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 /// The app's half of the stella keyboard (`keyboard-extension/`): the
 /// session that keeps the microphone warm, records what the keyboard asks
@@ -7,7 +8,26 @@ public class KeyboardDictationModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyboardDictation")
 
-    Events("onCapture", "onStatus")
+    Events("onCapture", "onStatus", "onInputModeChange")
+    OnAppEntersBackground { session.endPractice() }
+    OnStartObserving("onInputModeChange") { [weak self] in self?.observeInputMode() }
+    OnStopObserving("onInputModeChange") { [weak self] in self?.stopObservingInputMode() }
+    OnDestroy { [weak self] in
+      session.endPractice()
+      self?.stopObservingInputMode()
+    }
+    Function("keyboardAdded") { () -> Bool? in
+      guard let identifier = Bundle.main.bundleIdentifier,
+            let list = UserDefaults.standard.stringArray(forKey: "AppleKeyboards"),
+            !list.isEmpty else { return nil }
+      return list.contains(identifier + ".keyboard")
+    }
+    Function("startPractice") { (rules: ChunkRulesRecord, seconds: Int) in
+      session.start(
+        warmSeconds: 0, handoffJobId: nil, rules: rules.rules, practiceSeconds: seconds
+      ) == .started
+    }
+    Function("endPractice") { session.endPractice() }
 
     OnCreate { [self] in
       listen()
@@ -54,6 +74,24 @@ public class KeyboardDictationModule: Module {
         return false
       }
       return session.deliver(jobId: jobId, outcome: outcome, text: text)
+    }
+  }
+
+  private var inputModeObserver: NSObjectProtocol?
+
+  private func stopObservingInputMode() {
+    if let observer = inputModeObserver {
+      NotificationCenter.default.removeObserver(observer)
+      inputModeObserver = nil
+    }
+  }
+
+  private func observeInputMode() {
+    stopObservingInputMode()
+    inputModeObserver = NotificationCenter.default.addObserver(
+      forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.sendEvent("onInputModeChange", [:])
     }
   }
 

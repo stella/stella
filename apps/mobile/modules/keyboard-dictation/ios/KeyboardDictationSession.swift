@@ -44,6 +44,9 @@ final class KeyboardDictationSession {
   var observers: [NSObjectProtocol] = []
   var observedGroup: String?
 
+  private var practiceOnly = false
+  private var practiceUntil: Int64 = 0
+  var readyUntil: Int64 { max(warmUntil, practiceUntil) }
   var active = false
   var sessionId = UUID()
   var preferredMicrophone = "built-in"
@@ -95,7 +98,7 @@ final class KeyboardDictationSession {
   }
 
   func start(
-    warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules
+    warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules, practiceSeconds: Int? = nil
   ) -> KeyboardSessionStart {
     queue.sync {
       guard store != nil else {
@@ -109,12 +112,24 @@ final class KeyboardDictationSession {
       guard Self.recordingAllowed() else {
         return .denied
       }
+      // Borrow a warm session without changing its own expiry or the saved preference.
+      if let practiceSeconds {
+        let seconds = min(max(practiceSeconds, 0), 180)
+        practiceUntil = KeyboardDictationBridge.now() + Int64(seconds) * 1000
+        if active {
+          publish(notify: true)
+          return .started
+        }
+      }
+      practiceOnly = practiceSeconds != nil
       self.rules = rules
       warmMs = Int64(warmSeconds) * 1000
       if !active {
         do {
           try startEngine()
         } catch {
+          practiceUntil = 0
+          practiceOnly = false
           stopEngine(deactivate: true)
           return .failed
         }
@@ -127,6 +142,18 @@ final class KeyboardDictationSession {
       warmUntil = max(warmUntil, now + max(warmMs, Self.oneShotGraceMs))
       publish(notify: true)
       return .started
+    }
+  }
+
+  func endPractice() {
+    queue.sync {
+      guard practiceUntil != 0 else { return }
+      practiceUntil = 0
+      if practiceOnly || (audioState.phase == .ready && warmUntil <= KeyboardDictationBridge.now()) {
+        endSession()
+      } else {
+        publish(notify: true)
+      }
     }
   }
 
@@ -204,12 +231,15 @@ final class KeyboardDictationSession {
         value["selectedModelId"] = selectedModelId
       }
       if active {
-        value["warmUntil"] = warmUntil
+        value["warmUntil"] = readyUntil
       }
       value["audioLevel"] = audio.level
       value["failedStartJobId"] = failedStartJobId
       if let jobId = currentJob {
         value["jobId"] = jobId
+      }
+      if let receipt = store?.read(KeyboardInsertion.self, KeyboardDictationBridge.insertionKey) {
+        value["inserted"] = ["jobId": receipt.jobId, "at": receipt.at] as [String: Any]
       }
       if let seen = store?.read(Int64.self, KeyboardDictationBridge.keyboardSeenKey) {
         value["keyboardSeenAt"] = seen
@@ -245,6 +275,8 @@ final class KeyboardDictationSession {
       return
     }
     active = false
+    practiceUntil = 0
+    practiceOnly = false
     timer?.cancel()
     timer = nil
     if let jobId = captureJobId {
@@ -282,7 +314,7 @@ final class KeyboardDictationSession {
       KeyboardSnapshot(
         sessionId: sessionId, phase: audio.phase,
         heartbeatAt: active ? now : 0,
-        warmUntil: active ? warmUntil : 0,
+        warmUntil: active ? readyUntil : 0,
         jobId: currentJob,
         recordingStartedAt: audio.startedAt,
         audioLevel: audio.level

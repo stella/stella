@@ -12,7 +12,7 @@ extension KeyboardViewController {
             insertionTarget?.document == textDocumentProxy.documentIdentifier,
             let text = result.text, !text.isEmpty
       else { return }
-      insert(text)
+      insert(text, jobId: result.jobId, store: store)
     case .cancelled: break
     case .silent:
       showNotice(.silent)
@@ -59,7 +59,7 @@ extension KeyboardViewController {
           let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
           let text = result.text
     else { return }
-    insert(text)
+    insert(text, jobId: result.jobId, store: store)
     if result.outcome == .partial {
       showNotice(.failed)
     }
@@ -94,7 +94,7 @@ extension KeyboardViewController {
     keys.followCursor()
   }
 
-  private func insert(_ text: String) {
+  private func insert(_ text: String, jobId: String, store: KeyboardDictationStore) {
     let proxy = textDocumentProxy
     let beforeContext = proxy.documentContextBeforeInput ?? ""
     let afterContext = proxy.documentContextAfterInput ?? ""
@@ -103,6 +103,11 @@ extension KeyboardViewController {
     let runsOn = before.map { !$0.isWhitespace && !"([{„“‚'\"".contains($0) } ?? false
     let inserted = keys.field.takesWords && runsOn && opensWord ? " \(text)" : text
     proxy.insertText(inserted)
+    store.write(
+      KeyboardInsertion(jobId: jobId, at: KeyboardDictationBridge.now()),
+      KeyboardDictationBridge.insertionKey
+    )
+    KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
     lastUndo = KeyboardDictationUndo(text: inserted, before: beforeContext, after: afterContext)
     keys.followCursor()
   }

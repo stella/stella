@@ -27,8 +27,10 @@ import type {
   KeyboardTimerHost,
   KeyboardTimerNotice,
 } from "@/state/keyboard-dictation";
+import { parseGuideStatus, reportTrialResult } from "@/state/keyboard-guide";
 
 type KeyboardDictationEvents = {
+  onInputModeChange: () => void;
   /** Pieces are waiting in `takeCaptures`. */
   onCapture: () => void;
   /** The session's state changed. */
@@ -61,6 +63,10 @@ type KeyboardDictationModule = {
     selectedModelId: string | null,
   ) => boolean;
   setMicrophone?: (microphone: string) => boolean;
+  keyboardAdded?: () => boolean | null;
+  inputMethodState?: () => unknown;
+  startPractice?: (rules: typeof chunkRules, seconds: number) => boolean;
+  endPractice?: () => void;
   start: (
     warmSeconds: number,
     rules: {
@@ -125,6 +131,32 @@ const keyboardDictation = (): KeyboardDictationModule | null => {
 export const keyboardDictationAvailable = (): boolean =>
   keyboardDictation() !== null;
 
+const chunkRules = {
+  ...DICTATION_CHUNK_RULES,
+  totalMaxMs: DICTATION_TOTAL_MAX_MS,
+};
+
+export const keyboardInstallation = () => {
+  const native = keyboardDictation();
+  if (Platform.OS === "android") {
+    return parseGuideStatus(native?.inputMethodState?.());
+  }
+  const added = native?.keyboardAdded?.();
+  return parseGuideStatus({ added: added ?? undefined });
+};
+
+export const openTrialMicrophone = (seconds: number) =>
+  Platform.OS === "android" ||
+  keyboardDictation()?.startPractice?.(chunkRules, seconds) === true;
+export const closeTrialMicrophone = () => keyboardDictation()?.endPractice?.();
+export const observeKeyboardSwitch = (listener: () => void) => {
+  const native = keyboardDictation();
+  const subscription = native?.startPractice
+    ? native.addListener("onInputModeChange", listener)
+    : undefined;
+  return () => subscription?.remove();
+};
+
 /** How opening the microphone for the keyboard went. */
 export type KeyboardSessionStart = "started" | "denied" | "failed";
 
@@ -137,10 +169,7 @@ export const startKeyboardSession = (
   keepWarm: KeepWarm,
   handoffJobId?: string,
 ): KeyboardSessionStart => {
-  const rules = {
-    ...DICTATION_CHUNK_RULES,
-    totalMaxMs: DICTATION_TOTAL_MAX_MS,
-  };
+  const rules = chunkRules;
   const started =
     Platform.OS === "ios"
       ? keyboardDictation()?.start(keepWarm, rules, handoffJobId ?? null)
@@ -179,12 +208,19 @@ export const cancelKeyboardCapture = (jobId: string): boolean =>
 export const deliverKeyboardOutcome = (
   jobId: string,
   outcome: KeyboardOutcome,
-): boolean =>
-  keyboardDictation()?.deliver(
+): boolean => {
+  const delivered =
+    keyboardDictation()?.deliver(
+      jobId,
+      outcome.type,
+      "text" in outcome ? outcome.text : null,
+    ) ?? false;
+  reportTrialResult({
     jobId,
-    outcome.type,
-    "text" in outcome ? outcome.text : null,
-  ) ?? false;
+    outcome: delivered ? outcome : { type: "failed" },
+  });
+  return delivered;
+};
 
 /** The recorded pieces waiting for transcription, each handed over once. */
 export const takeKeyboardPieces = (): KeyboardPiece[] => {

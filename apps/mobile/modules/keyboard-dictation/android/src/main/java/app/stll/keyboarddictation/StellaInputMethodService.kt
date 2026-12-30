@@ -102,6 +102,7 @@ class StellaInputMethodService :
   private var lastTextAtMs: Long = 0L
 
   /** Whether a piece of `lastText` is missing, which its paste says too. */
+  private var lastTextJobId: String? = null
   private var lastTextPartial = false
   private var lastInsertedText: String? = null
   private var lastInsertedSessionId: Long? = null
@@ -237,8 +238,8 @@ class StellaInputMethodService :
         fg = textColor,
       ) {
         val text = validLastText()
-        if (text != null) {
-          currentInputConnection?.commitText(text, 1)
+        if (text != null && currentInputConnection?.commitText(text, 1) == true) {
+          lastTextJobId?.let { KeyboardDictationSession.inserted(it) }
           lastInsertedText = text
           lastInsertedSessionId = inputSessionId
           if (lastTextPartial) showTranscriptionFailure() else performHaptic(HapticKind.ACTION)
@@ -662,7 +663,10 @@ class StellaInputMethodService :
     when (outcome) {
       "text", "partial" -> {
         val partial = outcome == "partial"
-        val inserted = takeDictation(text?.trim().orEmpty(), partial, canAutoInsert)
+        val words = text?.trim().orEmpty()
+        if (words.isNotEmpty()) lastTextJobId = jobId
+        val inserted = takeDictation(words, partial, canAutoInsert)
+        if (inserted) KeyboardDictationSession.inserted(jobId)
         if (partial) {
           showTranscriptionFailure()
         } else if (inserted) {
@@ -707,6 +711,7 @@ class StellaInputMethodService :
     currentPhase = "ready"
     activeJobInputSessionId = null
     lastText = null
+    lastTextJobId = null
     lastTextAtMs = 0L
     lastInsertedText = null
     lastInsertedSessionId = null

@@ -12,7 +12,13 @@ import Security
 //
 // Times are milliseconds since 1970: both processes read the same clock.
 
+struct KeyboardInsertion: Codable {
+  let jobId: String
+  let at: Int64
+}
+
 enum KeyboardDictationBridge {
+  static let insertionKey = "keyboardDictation.insertion"
   static let commandsKey = "keyboardDictation.commands"
   static let snapshotKey = "keyboardDictation.snapshot"
   static let resultsKey = "keyboardDictation.results"
