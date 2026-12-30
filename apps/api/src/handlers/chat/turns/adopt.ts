@@ -521,7 +521,9 @@ const adoptChatTurn = async ({
   const usedSkillIds = new Set(pendingLawSkillIds);
   const production = produceChatTurn({
     usedSkillIds,
-    // An open page learns it at the answer's end, which is this task's.
+    // An open page learns it at the answer's end, which is this task's. The
+    // checkpoint has all of it: the computer got the version on screen before
+    // its run began, and the stella tools it calls know no screen.
     versionMetadata: () =>
       answeredFromVersion === undefined ? {} : { answeredFromVersion },
     readSkillLawNotices: async () =>

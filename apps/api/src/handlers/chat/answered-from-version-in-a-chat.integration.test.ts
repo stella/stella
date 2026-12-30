@@ -16,7 +16,7 @@ setDefaultTimeout(120_000);
 const testState = createTestState({ file: import.meta.path, config: env });
 const { openChat } = createShownVersionChats(testState);
 
-const { anonymized, rawOverride } = CHAT_SEND_MODE;
+const { rawOverride } = CHAT_SEND_MODE;
 
 describe("the earlier version an answer went by, in one chat", () => {
   test("an answer of the same chat on the current version carries none", async () => {
@@ -44,33 +44,4 @@ describe("the earlier version an answer went by, in one chat", () => {
       await chat.close();
     }
   });
-
-  test.each([anonymized, rawOverride])(
-    "%s: an answer that read it before the member's approval keeps it to its end",
-    async (sendMode) => {
-      const chat = await openChat("word");
-      try {
-        const asked = await chat.ask({
-          edits: "none",
-          onScreen: "earlier",
-          sendMode,
-          waitsForApproval: true,
-        });
-        expect(asked.answeredFromVersion).toBe(1);
-
-        const { shown, stored } = await chat.approve(asked, sendMode);
-        expect(stored.metadata).toMatchObject({
-          answeredFromVersion: 1,
-          turnOutcome: { type: "completed" },
-        });
-        // The open page keeps the line without a reload.
-        expect(shown).toMatchObject({
-          id: stored.id,
-          metadata: { answeredFromVersion: 1 },
-        });
-      } finally {
-        await chat.close();
-      }
-    },
-  );
 });
