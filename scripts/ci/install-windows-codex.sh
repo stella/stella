@@ -43,6 +43,6 @@ if [[ "$installed" != "codex-cli $version" ]]; then
 fi
 echo "Codex $version installed for Windows"
 if [[ -n "${GITHUB_PATH:-}" && -n "${GITHUB_ENV:-}" ]]; then
-  cygpath -w "$folder/$(dirname "$executable")" >> "$GITHUB_PATH"
-  echo "STELLA_REAL_HARNESS_CLIS=codex@$version" >> "$GITHUB_ENV"
+  cygpath -w "$folder/$(dirname "$executable")" >>"$GITHUB_PATH"
+  echo "STELLA_REAL_HARNESS_CLIS=codex@$version" >>"$GITHUB_ENV"
 fi
