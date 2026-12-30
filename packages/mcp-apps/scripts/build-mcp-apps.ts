@@ -14,6 +14,7 @@ import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plu
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
+import { NODE_ENV, readRuntimeMode } from "../../runtime-mode/src/index";
 import { assembleMcpAppDocument } from "../src/app-document";
 import type { McpAppDocumentParts } from "../src/app-document";
 import {
@@ -123,6 +124,7 @@ const tailwindBuild = Bun.spawnSync([
   "tailwindcss",
   "-i",
   styleInput,
+  ...(readRuntimeMode().nodeEnv === NODE_ENV.production ? ["--minify"] : []),
 ]);
 if (!tailwindBuild.success) {
   panic(
@@ -229,7 +231,7 @@ const inlineReaderFonts = {
 // legal-body emphasis uses the reader's separate serif face, not sans italics.
 const rawFonts = await sourceFile(path.join(webRoot, "src/fonts.css")).text();
 let fonts = rawFonts.replace(
-  /@font-face\s*\{[^}]*font-style\s*:\s*italic\s*;[^}]*\}\s*/gu,
+  /@font-face\s*\{[^}]*font-style\s*:\s*italic\s*(?:;|(?=\}))[^}]*\}\s*/gu,
   "",
 );
 const paths = [...fonts.matchAll(/url\("(\/fonts\/[^" ]+)"\)/gu)].map((match) =>

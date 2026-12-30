@@ -67,6 +67,33 @@ const encodeHeaderWord = (value: string): string => {
 const escapeQuotedString = (value: string): string =>
   value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 
+const stripAngleBrackets = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "<") {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === ">") {
+    end -= 1;
+  }
+  return value.slice(start, end);
+};
+
+const sanitizeEmailAddress = (value: string): string => {
+  const stripped = stripAngleBrackets(
+    value.replace(/\p{Cc}+/gu, "").trim(),
+  ).trim();
+  if (
+    stripped.length === 0 ||
+    !stripped.includes("@") ||
+    /[^\x21-\x7e]/u.test(stripped) ||
+    /[<>,]/u.test(stripped)
+  ) {
+    return FALLBACK_SENDER;
+  }
+  return stripped;
+};
+
 const formatMailbox = ({
   email,
   name,
@@ -74,7 +101,7 @@ const formatMailbox = ({
   email: string;
   name?: string | null;
 }): string => {
-  const cleanEmail = sanitizeHeaderValue(email);
+  const cleanEmail = sanitizeEmailAddress(email);
   const cleanName = name ? sanitizeHeaderValue(name) : "";
   if (cleanName.length === 0) {
     return `<${cleanEmail}>`;
@@ -177,7 +204,7 @@ const encodeRfc2231Param = (paramName: string, rawValue: string): string => {
 };
 
 const sanitizeMediaType = (value: string): string => {
-  const clean = sanitizeHeaderValue(value);
+  const clean = sanitizeHeaderValue(value).split(";")[0]?.trim() ?? "";
   return /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u.test(clean)
     ? clean
     : "application/octet-stream";
@@ -247,12 +274,17 @@ export const buildEmlFile = async ({
   snapshot: MailSnapshot;
   attachments: AttachmentDownloadResult[];
 }): Promise<File> => {
-  const sender = snapshot.from ?? {
-    email: snapshot.userEmail ?? FALLBACK_SENDER,
-  };
+  const fallbackEmail =
+    snapshot.userEmail && snapshot.userEmail.trim().length > 0
+      ? snapshot.userEmail
+      : FALLBACK_SENDER;
+  const sender = snapshot.from ?? { email: fallbackEmail };
   const headers: string[] = [];
   if (snapshot.sentAt) {
-    headers.push(`Date: ${new Date(snapshot.sentAt).toUTCString()}`);
+    const parsedDate = new Date(snapshot.sentAt);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      headers.push(`Date: ${parsedDate.toUTCString()}`);
+    }
   }
   headers.push(`From: ${formatMailbox(sender)}`);
 
@@ -270,7 +302,11 @@ export const buildEmlFile = async ({
   headers.push(`Subject: ${encodeHeaderWord(cleanSubject || "(No subject)")}`);
   if (snapshot.internetMessageId) {
     const cleanMessageId = sanitizeHeaderValue(snapshot.internetMessageId);
-    if (cleanMessageId.length > 0) {
+    if (
+      cleanMessageId.length > 0 &&
+      cleanMessageId.length <= 900 &&
+      /^[\x20-\x7e]+$/u.test(cleanMessageId)
+    ) {
       headers.push(`Message-ID: ${cleanMessageId}`);
     }
   }
@@ -288,38 +324,44 @@ export const buildEmlFile = async ({
   );
 
   const bodyPart = buildBodyPart(snapshot);
-  let raw: string;
+  let parts: string[];
   if (encodedAttachments.length === 0) {
-    raw = `${headers.join(CRLF)}${CRLF}${bodyPart}`;
+    parts = [headers.join(CRLF), CRLF, bodyPart];
   } else {
-    const mixedBoundary = uniqueBoundary(
-      "mix",
-      `${bodyPart}\n${encodedAttachments.map(({ data }) => data).join("\n")}`,
-    );
-    const attachmentParts = encodedAttachments.map(({ data, file }) => {
-      const contentType = sanitizeMediaType(file.type);
-      return [
-        `--${mixedBoundary}`,
-        `Content-Type: ${contentType}; ${encodeRfc2231Param("name", file.name)}`,
-        `Content-Disposition: attachment; ${encodeRfc2231Param("filename", file.name)}`,
-        "Content-Transfer-Encoding: base64",
-        "",
-        data,
-      ].join(CRLF);
-    });
-    raw = [
-      ...headers,
+    // The boundary contains "_", which base64 never emits, so checking
+    // bodyPart alone guarantees no collision with attachment payloads.
+    const mixedBoundary = uniqueBoundary("mix", bodyPart);
+    parts = [
+      headers.join(CRLF),
+      CRLF,
       `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
-      "",
+      CRLF,
+      CRLF,
       `--${mixedBoundary}`,
+      CRLF,
       bodyPart,
-      ...attachmentParts,
-      `--${mixedBoundary}--`,
-      "",
-    ].join(CRLF);
+      CRLF,
+    ];
+    for (const { data, file } of encodedAttachments) {
+      const contentType = sanitizeMediaType(file.type);
+      parts.push(
+        `--${mixedBoundary}`,
+        CRLF,
+        `Content-Type: ${contentType}; ${encodeRfc2231Param("name", file.name)}`,
+        CRLF,
+        `Content-Disposition: attachment; ${encodeRfc2231Param("filename", file.name)}`,
+        CRLF,
+        "Content-Transfer-Encoding: base64",
+        CRLF,
+        CRLF,
+        data,
+        CRLF,
+      );
+    }
+    parts.push(`--${mixedBoundary}--`, CRLF);
   }
 
-  return new File([raw], emlFileName(snapshot.subject), {
+  return new File(parts, emlFileName(snapshot.subject), {
     type: "message/rfc822",
   });
 };

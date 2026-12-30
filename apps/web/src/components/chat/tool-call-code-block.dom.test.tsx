@@ -193,4 +193,43 @@ describe("ToolCallCodeBlock", () => {
     expect(rows[1]?.textContent).toBe("\n");
     expect(rows[1]?.className).toContain("min-h-5");
   });
+
+  test("consumes unclosed strings, templates, and block comments as one token each", () => {
+    const escapedQuotes = '"\\'.repeat(500);
+    const jsonRender = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={escapedQuotes}
+          label="JSON"
+          language="json"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+    const jsonSpans =
+      jsonRender.container.querySelectorAll("pre > span > span");
+    expect(jsonSpans.length).toBe(1);
+    jsonRender.unmount();
+
+    const tsUnclosed = [
+      `"${'\\"'.repeat(200)}\\`,
+      `'${"\\'".repeat(200)}\\`,
+      `/* ${"unclosed comment ".repeat(100)}`,
+    ].join("\n");
+    const tsRender = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={tsUnclosed}
+          label="TS"
+          language="typescript"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+    const tsRows = tsRender.container.querySelectorAll("pre > span");
+    expect(tsRows.length).toBe(3);
+    for (const row of tsRows) {
+      expect(row.querySelectorAll("span").length).toBe(1);
+    }
+  });
 });

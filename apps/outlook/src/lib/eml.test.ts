@@ -50,8 +50,37 @@ const normalizeExpectedBody = (value: string): string =>
 
 const EXPECTED_MEDIA_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u;
 
+const FALLBACK_SENDER = "unknown@sender.invalid";
+
+const stripAngleBrackets = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "<") {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === ">") {
+    end -= 1;
+  }
+  return value.slice(start, end);
+};
+
+const expectedEmailAddress = (value: string): string => {
+  const stripped = stripAngleBrackets(
+    value.replace(/\p{Cc}+/gu, "").trim(),
+  ).trim();
+  if (
+    stripped.length === 0 ||
+    !stripped.includes("@") ||
+    /[^\x21-\x7e]/u.test(stripped) ||
+    /[<>,]/u.test(stripped)
+  ) {
+    return FALLBACK_SENDER;
+  }
+  return stripped;
+};
+
 const expectedMediaType = (value: string): string => {
-  const clean = sanitizeExpectedHeader(value);
+  const clean = sanitizeExpectedHeader(value).split(";")[0]?.trim() ?? "";
   return EXPECTED_MEDIA_TYPE.test(clean)
     ? clean.toLowerCase()
     : "application/octet-stream";
@@ -84,12 +113,16 @@ const assertRoundTrip = async (
     sanitizeExpectedHeader(snapshot.subject) || "(No subject)";
   expect(parsed.subject).toBe(expectedSubject);
 
+  const fallbackEmail =
+    snapshot.userEmail && snapshot.userEmail.trim().length > 0
+      ? snapshot.userEmail
+      : FALLBACK_SENDER;
   const sender: MailAddress = snapshot.from ?? {
-    email: snapshot.userEmail ?? "unknown@sender.invalid",
+    email: fallbackEmail,
     name: "",
   };
   expect(parsed.from).toEqual({
-    address: sanitizeExpectedHeader(sender.email),
+    address: expectedEmailAddress(sender.email),
     name: sender.name ? sanitizeExpectedHeader(sender.name) : "",
   });
 
@@ -103,7 +136,7 @@ const assertRoundTrip = async (
     }
     expect(actual).toEqual(
       expected.map(({ email, name }) => ({
-        address: sanitizeExpectedHeader(email),
+        address: expectedEmailAddress(email),
         name: name ? sanitizeExpectedHeader(name) : "",
       })),
     );
@@ -115,18 +148,25 @@ const assertRoundTrip = async (
 
   if (snapshot.internetMessageId) {
     const cleanId = sanitizeExpectedHeader(snapshot.internetMessageId);
-    expect(parsed.messageId).toBe(cleanId.length > 0 ? cleanId : undefined);
+    const validId =
+      cleanId.length > 0 &&
+      cleanId.length <= 900 &&
+      /^[\x20-\x7e]+$/u.test(cleanId);
+    expect(parsed.messageId).toBe(validId ? cleanId : undefined);
   }
 
   if (snapshot.sentAt) {
-    // RFC 5322 Date has 1-second resolution.
-    const expectedSeconds = Math.floor(
-      new Date(snapshot.sentAt).getTime() / 1000,
-    );
-    expect(parsed.date).toBeDefined();
-    expect(Math.floor(new Date(parsed.date ?? "").getTime() / 1000)).toBe(
-      expectedSeconds,
-    );
+    const parsedDate = new Date(snapshot.sentAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      expect(parsed.date).toBeUndefined();
+    } else {
+      // RFC 5322 Date has 1-second resolution.
+      const expectedSeconds = Math.floor(parsedDate.getTime() / 1000);
+      expect(parsed.date).toBeDefined();
+      expect(Math.floor(new Date(parsed.date ?? "").getTime() / 1000)).toBe(
+        expectedSeconds,
+      );
+    }
   }
 
   const expectedAttachments = attachments.filter(
@@ -191,12 +231,25 @@ const richTextArb = fc
   .array(fc.constantFrom(...multilingualTokens), { maxLength: 6, minLength: 1 })
   .map((parts) => parts.join(" "));
 
-const emailArb = fc
-  .tuple(
-    fc.stringMatching(/^[a-z0-9](?:[a-z0-9_-]{0,8}(?:\.[a-z0-9_-]{1,6})?)?$/u),
-    fc.constantFrom("example.com", "firm.example", "client.test"),
-  )
-  .map(([local, domain]) => `${local}@${domain}`);
+const emailArb = fc.oneof(
+  fc
+    .tuple(
+      fc.stringMatching(
+        /^[a-z0-9](?:[a-z0-9_-]{0,8}(?:\.[a-z0-9_-]{1,6})?)?$/u,
+      ),
+      fc.constantFrom("example.com", "firm.example", "client.test"),
+    )
+    .map(([local, domain]) => `${local}@${domain}`),
+  fc.constantFrom(
+    "<wrapped@example.com>",
+    "a@x.com>, <b@y.com",
+    "",
+    "   ",
+    "bad\x07@example.com",
+    "český@example.com",
+    "no-at-sign",
+  ),
+);
 
 const mailboxArb: fc.Arbitrary<MailAddress> = fc.record({
   email: emailArb,
@@ -206,6 +259,8 @@ const mailboxArb: fc.Arbitrary<MailAddress> = fc.record({
 const mediaTypeArb = fc.constantFrom(
   "application/pdf",
   "text/plain",
+  "text/plain; charset=utf-8",
+  "application/pdf; name=ignored",
   "image/png",
   "application/octet-stream",
   "",
@@ -250,9 +305,12 @@ const bodyHtmlArb = fc.oneof(
   fc.constant(`<p>${"a".repeat(1400)}</p>`),
 );
 
-const sentAtArb = fc
-  .integer({ max: 1_900_000_000, min: 1_600_000_000 })
-  .map((seconds) => new Date(seconds * 1000).toISOString());
+const sentAtArb = fc.oneof(
+  fc
+    .integer({ max: 1_900_000_000, min: 1_600_000_000 })
+    .map((seconds) => new Date(seconds * 1000).toISOString()),
+  fc.constant("not-a-date"),
+);
 
 describe("buildEmlFile", () => {
   test("produces a message/rfc822 file with the header set", async () => {
@@ -338,6 +396,8 @@ describe("buildEmlFile", () => {
           internetMessageId: fc.constantFrom(
             "<msg-1@example.com>",
             "<msg-2@example.com>\r\nX-Evil: 1",
+            "<český@example.com>",
+            `<${"a".repeat(905)}@example.com>`,
             null,
           ),
           sentAt: sentAtArb,
@@ -349,6 +409,7 @@ describe("buildEmlFile", () => {
             ),
           ),
           to: fc.array(mailboxArb, { maxLength: 3 }),
+          userEmail: fc.constantFrom("lawyer@firm.example", "   ", ""),
         }),
         async (input) => {
           const snapshot: MailSnapshot = {
@@ -362,6 +423,7 @@ describe("buildEmlFile", () => {
             sentAt: input.sentAt,
             subject: input.subject,
             to: input.to,
+            userEmail: input.userEmail,
           };
           const attachments = input.attachments.map(({ bytes, name, type }) =>
             downloaded(name, type, bytes),
