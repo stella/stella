@@ -4,6 +4,7 @@ import type { AgentInputRefusalReason } from "@stll/agent-input";
 
 import type { ACTION_ADMISSION_CODES } from "./action-admission";
 import { API_VALIDATION_CONSTRAINTS, API_VALIDATION_ERROR_CODE } from "./error";
+import type { BlockedInvoiceDocument } from "./invoice-report";
 import type { ProviderDiagnostic } from "./provider-setup";
 import type { ApiRefusalCode } from "./refusal-codes";
 
@@ -265,7 +266,8 @@ export type SafeErrorBody = {
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
-  /** Authorized selection only. Never put document numbers in diagnostics. */
+  /** Authorized billing view only. Keep both fields out of diagnostics. */
+  blockedInvoiceDocuments?: BlockedInvoiceDocument[];
   blockedInvoiceNumbers?: string[];
 };
 

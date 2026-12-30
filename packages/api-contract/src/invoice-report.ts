@@ -5,6 +5,7 @@ import {
   NUMBER_SERIES_DOCUMENT_TYPES,
 } from "./billing";
 import { moneySchema } from "./billing-money";
+import { uuidSchema } from "./uuid";
 
 export const INVOICE_EXPORT_FORMATS = [
   "xlsx",
@@ -49,6 +50,43 @@ export const INVOICE_XML_FORMAT = {
   InvoiceDownloadFormat | InvoiceReportFormat,
   boolean
 >;
+
+/** Older pages only consume the list of numbers. Both server versions return JSON. */
+export const INVOICE_XML_REVIEW_ACCEPT =
+  "application/vnd.stella.invoice-xml-refusal.v1+json, application/json";
+
+const blockedInvoiceDocumentSchema = v.object({
+  documentType: v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
+  invoiceId: uuidSchema,
+  number: v.pipe(v.string(), v.nonEmpty()),
+  sellerName: v.nullable(v.pipe(v.string(), v.nonEmpty())),
+  workspaceId: uuidSchema,
+});
+export type BlockedInvoiceDocument = v.InferOutput<
+  typeof blockedInvoiceDocumentSchema
+>;
+
+// A linked list must account for the entire refusal, including repeated numbers.
+export const invoiceXmlRefusalSchema = v.pipe(
+  v.object({
+    blockedInvoiceDocuments: v.optional(
+      v.pipe(v.array(blockedInvoiceDocumentSchema), v.nonEmpty()),
+    ),
+    blockedInvoiceNumbers: v.pipe(
+      v.array(v.pipe(v.string(), v.nonEmpty())),
+      v.nonEmpty(),
+    ),
+    code: v.literal("invoice_report_import_unsupported"),
+  }),
+  v.check(
+    ({ blockedInvoiceDocuments: documents, blockedInvoiceNumbers: numbers }) =>
+      documents === undefined ||
+      (documents.length === numbers.length &&
+        new Set(documents.map((item) => item.invoiceId)).size ===
+          documents.length &&
+        documents.every((item, index) => item.number === numbers[index])),
+  ),
+);
 
 export const INVOICE_REPORT_QUERY = v.strictObject({
   month: v.pipe(

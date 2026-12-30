@@ -100,6 +100,10 @@ export const visualRegistry = {
     label: "Payment method on a saved invoice draft",
     layout: "plain",
   },
+  "invoice-xml-review": {
+    label: "Invoices from two sellers",
+    layout: "plain",
+  },
   "invoice-removal": { label: "Invoice delete and correct", layout: "plain" },
   "table-chart": { label: "Answer tables", layout: "plain" },
   "oauth-consent": { label: "OAuth consent", layout: "plain" },

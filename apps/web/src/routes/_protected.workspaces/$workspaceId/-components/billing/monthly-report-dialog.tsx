@@ -59,7 +59,11 @@ import {
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
-import { PRODUCT_NAMES } from "@/features/billing/invoice-export-formats";
+import {
+  invoiceExportAccept,
+  PRODUCT_NAMES,
+} from "@/features/billing/invoice-export-formats";
+import { useInvoiceXmlRefusal } from "@/features/billing/invoice-xml-refusal";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
@@ -74,7 +78,6 @@ import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { downloadInvoiceFile } from "./invoice-download";
-import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 
 export const MonthlyReportDialog = ({
   grant,
@@ -237,7 +240,11 @@ const MonthlyReport = ({
             request,
             {
               ...options,
-              headers: { "Accept-Language": locale, ...options.headers },
+              headers: {
+                "Accept-Language": locale,
+                Accept: invoiceExportAccept(request.format),
+                ...options.headers,
+              },
               fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
             },
           );
