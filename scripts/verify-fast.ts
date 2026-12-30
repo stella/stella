@@ -188,6 +188,27 @@ const ledgerSteps = (changed: readonly string[]): FastPreflightStep[] => {
   if (
     changed.some(
       (file) =>
+        file.startsWith("packages/ui/src/") &&
+        !/\.(?:spec|test)\.tsx?$|\/(?:tests|__tests__|fixtures)\//u.test(file),
+    )
+  ) {
+    steps.push({
+      id: "ui-api-report",
+      name: "UI package API report",
+      command: [
+        "bun",
+        "--preload",
+        "./scripts/offline-network-preload.ts",
+        "scripts/package-api-report.ts",
+        "--check",
+        "--ui",
+      ],
+      unseen: "compatibility with the base and release intent",
+    });
+  }
+  if (
+    changed.some(
+      (file) =>
         DESIGN_LINT_BACKLOG_FILES.has(file) || isDesignLintDefinition(file),
     )
   ) {

@@ -1,12 +1,19 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { PARSER_VERSION_HOOK_GLOBS } from "./check-parser-versions";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
+import { pushedGuardErrors } from "./pre-push-guards";
 import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 
 const RATCHET_GLOB =
@@ -35,6 +42,11 @@ const assertLightweightPush = (config: unknown) => {
     parallel: true,
     commands: {
       changeset: checkout("--report bun scripts/changeset-guard.ts"),
+      "source-guards": {
+        files: pushFiles,
+        glob: "{.github/workflows/**,.github/actions/**,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}",
+        ...checkout("bun scripts/pre-push-guards.ts"),
+      },
       ratchet: {
         files: pushFiles,
         glob: RATCHET_GLOB,
@@ -238,6 +250,89 @@ test("checkout checks inspect every branch update before running", () => {
     ]);
     expect(push(deletion + ref(head))).toEqual([0, "checked", ""]);
     expect(push(ref(other), "true")).toEqual([0, "checked", ""]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("the pushed tree decides workflow, sparse dependency and transfer findings", () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "push-guards-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf-8",
+      maxBuffer: 65_536,
+    }).trim();
+  const write = (file: string, contents: string) => {
+    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    writeFileSync(path.join(cwd, file), contents);
+  };
+  const publish = () => {
+    git("add", ".");
+    git(
+      "update-ref",
+      "HEAD",
+      git("commit-tree", git("write-tree"), "-p", "HEAD", "-m", "fixture"),
+    );
+  };
+  try {
+    git("init", "-q", "-b", "topic");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.org");
+    write("scripts/transfer-read-guard-baseline.json", "[]");
+    write("scripts/ci-network-steps-allowlist.json", "[]");
+    write("package.json", '{"workspaces":[]}');
+    write(
+      ".github/workflows/test.yml",
+      `name: Test
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/root.ts
+      - name: Fetch
+        run: bash scripts/download.sh
+`,
+    );
+    git("add", ".");
+    const base = git("commit-tree", git("write-tree"), "-m", "base");
+    git("update-ref", "HEAD", base);
+    git("update-ref", "refs/remotes/origin/main", base);
+    const file = "apps/api/src/request.ts";
+    write(file, "export const count = 1;");
+    write("scripts/root.ts", "export const x = 1;");
+    write("scripts/download.sh", "echo ok");
+    publish();
+    write(
+      file,
+      'const load = async () => fetch("/export", { signal: AbortSignal.timeout(1000) }).then((r) => r.text());',
+    );
+    write("scripts/root.ts", 'import "./missing";');
+    write("scripts/download.sh", "curl https://example.org/archive");
+    expect(pushedGuardErrors(cwd)).toEqual([]);
+    git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+    git("add", "scripts/root.ts");
+    git(
+      "update-ref",
+      "HEAD",
+      git("commit-tree", git("write-tree"), "-p", "HEAD", "-m", "import"),
+    );
+    expect(pushedGuardErrors(cwd)).toEqual([
+      ".github/workflows/test.yml: sparse checkout lacks scripts/missing.ts",
+    ]);
+    publish();
+    write(file, "");
+    write("scripts/root.ts", "");
+    write("scripts/download.sh", "");
+    git("add", ".");
+    const errors = pushedGuardErrors(cwd).join("\n");
+    expect(errors).toContain("sparse checkout lacks scripts/missing.ts");
+    expect(errors).toContain("scripts/download.sh");
+    expect(errors).toContain(file);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

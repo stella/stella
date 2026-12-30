@@ -2179,17 +2179,12 @@ const baseAllowlist = (root: string, ref: string): string[] | null => {
   return parseAllowlist(shown.stdout.toString(), `${ref}:${ALLOWLIST_REL}`);
 };
 
-if (import.meta.main) {
-  const root = path.resolve(import.meta.dir, "..");
-  const args = process.argv.slice(2);
-  const baseIndex = args.indexOf("--base");
-  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
-  if (baseIndex !== -1 && (base === undefined || base === "")) {
-    process.stderr.write("--base requires a ref\n");
-    process.exit(2);
-  }
-  const repo = diskRepository(root);
-  const { workflows, actions, scripts } = repositoryFiles(root);
+export const checkNetworkSteps = (
+  root: string,
+  repo: Repository,
+  { workflows, actions, scripts }: ReturnType<typeof repositoryFiles>,
+  base?: string,
+) => {
   const allowlist = parseAllowlist(
     repo.read(ALLOWLIST_REL) ?? "[]",
     ALLOWLIST_REL,
@@ -2205,7 +2200,29 @@ if (import.meta.main) {
           (id) =>
             `${ALLOWLIST_REL}: ${id} is not in ${base}; the allowlist only shrinks, so retry the fetch and give the step a timeout instead`,
         );
-  const errors = [...report.errors, ...added];
+  return {
+    errors: [...report.errors, ...added],
+    allowlisted: report.allowlisted,
+  };
+};
+
+if (import.meta.main) {
+  const root = path.resolve(import.meta.dir, "..");
+  const args = process.argv.slice(2);
+  const baseIndex = args.indexOf("--base");
+  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
+  if (baseIndex !== -1 && (base === undefined || base === "")) {
+    process.stderr.write("--base requires a ref\n");
+    process.exit(2);
+  }
+  const repo = diskRepository(root);
+  const { workflows, actions, scripts } = repositoryFiles(root);
+  const { errors, allowlisted } = checkNetworkSteps(
+    root,
+    repo,
+    { workflows, actions, scripts },
+    base,
+  );
   for (const error of errors) {
     process.stderr.write(`${error}\n`);
   }
@@ -2213,6 +2230,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   process.stdout.write(
-    `CI network steps: OK. ${report.allowlisted} allowlisted ${report.allowlisted === 1 ? "entry" : "entries"}.\n`,
+    `CI network steps: OK. ${allowlisted} allowlisted ${allowlisted === 1 ? "entry" : "entries"}.\n`,
   );
 }
