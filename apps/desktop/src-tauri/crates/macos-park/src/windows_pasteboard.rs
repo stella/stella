@@ -145,6 +145,7 @@ mod native {
     Busy,
     Preparation,
     Replaced,
+    AlreadyRead,
     Cleared(isize),
   }
 
@@ -489,6 +490,29 @@ mod native {
     read: Arc<OnceLock<Instant>>,
     original: &Snapshot,
   ) -> Result<isize, WriteError> {
+    publish_inner(expected, text, read, None, original)
+  }
+
+  /// Replaces an unread dictation publication with `text` while holding
+  /// `OpenClipboard`, so no `WM_RENDERFORMAT` read can fall between the
+  /// unread check and `EmptyClipboard`.
+  pub fn publish_if_unread(
+    expected: isize,
+    text: &str,
+    read: Arc<OnceLock<Instant>>,
+    previous_read: &OnceLock<Instant>,
+    original: &Snapshot,
+  ) -> Result<isize, WriteError> {
+    publish_inner(expected, text, read, Some(previous_read), original)
+  }
+
+  fn publish_inner(
+    expected: isize,
+    text: &str,
+    read: Arc<OnceLock<Instant>>,
+    previous_read: Option<&OnceLock<Instant>>,
+    original: &Snapshot,
+  ) -> Result<isize, WriteError> {
     if text.contains('\0') {
       return Err(WriteError::Preparation);
     }
@@ -512,7 +536,13 @@ mod native {
         Block::new(&0u32.to_le_bytes()).ok_or(WriteError::Preparation)?,
       ));
     }
-    replace(expected, formats, Some((text, read)), original)
+    replace(
+      expected,
+      formats,
+      Some((text, read)),
+      previous_read,
+      original,
+    )
   }
 
   pub fn restore(expected: isize, snapshot: &Snapshot) -> Result<isize, WriteError> {
@@ -525,7 +555,7 @@ mod native {
           .ok_or(WriteError::Preparation)
       })
       .collect::<Result<_, _>>()?;
-    replace(expected, formats, None, snapshot)
+    replace(expected, formats, None, None, snapshot)
   }
 
   type Delayed = (Vec<u8>, Arc<OnceLock<Instant>>);
@@ -534,12 +564,16 @@ mod native {
     expected: isize,
     formats: Vec<(u32, Block)>,
     delayed: Option<Delayed>,
+    previous_read: Option<&OnceLock<Instant>>,
     original: &Snapshot,
   ) -> Result<isize, WriteError> {
     let hwnd = window().ok_or(WriteError::Preparation)?;
     let opened = Opened::new(hwnd).ok_or(WriteError::Busy)?;
     if change_count().ok_or(WriteError::Busy)? != expected {
       return Err(WriteError::Replaced);
+    }
+    if previous_read.is_some_and(|prev| prev.get().is_some()) {
+      return Err(WriteError::AlreadyRead);
     }
     // SAFETY: We have exclusive access and a non-null window. No mutex is
     // held here: EmptyClipboard can synchronously send WM_DESTROYCLIPBOARD.

@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-  dictation::InsertText,
+  dictation::{Failure, InsertText},
   dictation_continuation::typed_text,
   dictation_format::{AppClass, Key, Stroke},
   dictation_trace::TypingReason,
@@ -190,10 +190,195 @@ fn plan_delivery(preference: InsertText, class: AppClass) -> Result<(), TypingRe
   Ok(())
 }
 
-// Type instead only when no paste shortcut has been sent in this dictation.
-#[cfg(any(dictation, test))]
-fn replaced_fallback(first: bool, sent: bool) -> Option<TypingReason> {
-  (first && !sent).then_some(TypingReason::ClipboardReplaced)
+enum PublishOutcome {
+  Published,
+  Replaced,
+  Fallback(TypingReason),
+}
+
+enum PasteOutcome {
+  Sent,
+  Replaced,
+  Fallback(TypingReason),
+  Failed(Failure),
+}
+
+enum RunOutcome {
+  Continued,
+  Unread,
+  Replaced { read: bool },
+}
+
+enum UnreadReplaceOutcome {
+  AlreadyRead,
+  Replaced,
+  BoardReplaced { read: bool },
+  Failed(TypingReason),
+}
+
+enum RestPublishOutcome {
+  Published,
+  BoardReplaced,
+  Failed,
+}
+
+trait DeliveryOps {
+  fn guard(&mut self) -> Result<(), Failure>;
+  fn press_key(&mut self, key: &Stroke) -> Result<(), Failure>;
+  fn type_strokes(
+    &mut self,
+    strokes: &[Stroke],
+    reason: TypingReason,
+  ) -> Result<(), Failure>;
+  fn publish(&mut self, text: &str) -> Result<PublishOutcome, Failure>;
+  fn send_paste(&mut self) -> Result<PasteOutcome, Failure>;
+  fn wait_run(&mut self) -> RunOutcome;
+  fn replace_unread(
+    &mut self,
+    rest_text: &str,
+  ) -> Result<UnreadReplaceOutcome, Failure>;
+  fn place_rest_on_clipboard(
+    &mut self,
+    rest_text: &str,
+  ) -> Result<RestPublishOutcome, Failure>;
+  fn restore_owned(&mut self);
+  fn rollback_unread(&mut self);
+  fn leave_unread(&mut self);
+  fn unread_failure(&self) -> Failure;
+}
+
+fn handle_mid_run_guard(
+  err: Failure,
+  any_pasted: bool,
+  rest_strokes: &[Stroke],
+  ops: &mut impl DeliveryOps,
+) -> Result<(), Failure> {
+  if !any_pasted
+    || !matches!(
+      err,
+      Failure::FocusChanged | Failure::FocusUnconfirmed | Failure::ShortcutHeld
+    )
+    || !rest_strokes.iter().any(pastable)
+  {
+    return Err(err);
+  }
+  let rest_text = typed_text(rest_strokes);
+  match ops.place_rest_on_clipboard(&rest_text)? {
+    RestPublishOutcome::Published => {
+      ops.leave_unread();
+      Err(ops.unread_failure())
+    }
+    RestPublishOutcome::BoardReplaced => Err(Failure::PasteReplaced),
+    RestPublishOutcome::Failed => Err(err),
+  }
+}
+
+/// Core multi-run paste state machine. Guarantees every word not yet inserted
+/// is either on the clipboard or typed, and never inserted twice.
+fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Failure> {
+  let mut remaining = strokes;
+  let mut any_pasted = false;
+  for step in steps(strokes) {
+    let text = match step {
+      Step::Press(key) => {
+        if let Err(err) = ops.guard() {
+          return handle_mid_run_guard(err, any_pasted, remaining, ops);
+        }
+        ops.press_key(key)?;
+        remaining = &remaining[1..];
+        continue;
+      }
+      Step::Paste(text) => text,
+    };
+    let run_len = remaining.iter().take_while(|s| pastable(s)).count();
+    let run_and_rest = remaining;
+    let after_run = &remaining[run_len..];
+    let has_later_text = after_run.iter().any(pastable);
+
+    match ops.publish(&text)? {
+      PublishOutcome::Published => {}
+      PublishOutcome::Replaced => {
+        // Never touch the external copy; type this run and the rest if guard allows.
+        if let Err(err) = ops.guard() {
+          return Err(if any_pasted {
+            Failure::PasteReplaced
+          } else {
+            err
+          });
+        }
+        return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
+      }
+      PublishOutcome::Fallback(reason) => {
+        ops.restore_owned();
+        ops.guard()?;
+        return ops.type_strokes(run_and_rest, reason);
+      }
+    }
+
+    match ops.send_paste()? {
+      PasteOutcome::Sent => {
+        any_pasted = true;
+      }
+      PasteOutcome::Replaced => {
+        // Shortcut was not sent; never touch the external copy.
+        if let Err(err) = ops.guard() {
+          return Err(if any_pasted {
+            Failure::PasteReplaced
+          } else {
+            err
+          });
+        }
+        return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
+      }
+      PasteOutcome::Fallback(reason) => {
+        ops.restore_owned();
+        ops.guard()?;
+        return ops.type_strokes(run_and_rest, reason);
+      }
+      PasteOutcome::Failed(err) => {
+        return handle_mid_run_guard(err, any_pasted, run_and_rest, ops);
+      }
+    }
+
+    remaining = after_run;
+    match ops.wait_run() {
+      RunOutcome::Continued => {}
+      RunOutcome::Replaced { read } => {
+        let to_type = if read { after_run } else { run_and_rest };
+        if !to_type.is_empty() && ops.guard().is_ok() {
+          ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?;
+        }
+        return Err(Failure::PasteReplaced);
+      }
+      RunOutcome::Unread => {
+        if !has_later_text {
+          ops.leave_unread();
+          return Err(ops.unread_failure());
+        }
+        let rest_text = typed_text(run_and_rest);
+        match ops.replace_unread(&rest_text)? {
+          UnreadReplaceOutcome::AlreadyRead => {}
+          UnreadReplaceOutcome::Replaced => {
+            ops.leave_unread();
+            return Err(ops.unread_failure());
+          }
+          UnreadReplaceOutcome::BoardReplaced { read } => {
+            let to_type = if read { after_run } else { run_and_rest };
+            if !to_type.is_empty() && ops.guard().is_ok() {
+              ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?;
+            }
+            return Err(Failure::PasteReplaced);
+          }
+          UnreadReplaceOutcome::Failed(reason) => {
+            ops.rollback_unread();
+            ops.guard()?;
+            return ops.type_strokes(run_and_rest, reason);
+          }
+        }
+      }
+    }
+  }
+  Ok(())
 }
 
 fn prepare<S: Clone>(
@@ -405,7 +590,7 @@ pub mod delivery {
       Ok(count) | Err(WriteError::Cleared(count)) => Some(*count),
       Err(WriteError::Replaced | WriteError::Preparation) => None,
       #[cfg(target_os = "windows")]
-      Err(WriteError::Busy) => None,
+      Err(WriteError::Busy | WriteError::AlreadyRead) => None,
     }
   }
 
@@ -436,7 +621,7 @@ pub mod delivery {
           }
           Err(WriteError::Preparation) => Attempt::Retry,
           #[cfg(target_os = "windows")]
-          Err(WriteError::Busy) => Attempt::Retry,
+          Err(WriteError::Busy | WriteError::AlreadyRead) => Attempt::Retry,
         };
         (outcome, count)
       })
@@ -567,6 +752,393 @@ pub mod delivery {
     }
   }
 
+  enum AtomicUnreadPublish {
+    HistoryBusy,
+    AlreadyRead,
+    Written(Result<isize, WriteError>),
+  }
+
+  fn publish_if_unread_once(
+    app: &AppHandle,
+    expected: isize,
+    backup: &Arc<Snapshot>,
+    text: &Arc<String>,
+    new_signal: &Arc<OnceLock<Instant>>,
+    previous_signal: &Arc<OnceLock<Instant>>,
+  ) -> Result<AtomicUnreadPublish, Failure> {
+    let text = text.clone();
+    let signal = new_signal.clone();
+    let previous = previous_signal.clone();
+    let original = backup.clone();
+    on_board(app, move |app| {
+      #[cfg(target_os = "macos")]
+      if previous.get().is_some() {
+        return AtomicUnreadPublish::AlreadyRead;
+      }
+      let attempt = clipboard::with_dictation_write(app, expected, || {
+        #[cfg(target_os = "macos")]
+        let result = pasteboard::publish(expected, &text, signal.clone());
+        #[cfg(target_os = "windows")]
+        let result = pasteboard::publish_if_unread(
+          expected,
+          &text,
+          signal.clone(),
+          &previous,
+          &original,
+        );
+        let count = written(&result);
+        if let Some(count) = count {
+          *pending() = Some(Pending {
+            count,
+            original,
+            signal,
+          });
+        }
+        (result, count)
+      });
+      match attempt {
+        None => AtomicUnreadPublish::HistoryBusy,
+        #[cfg(target_os = "windows")]
+        Some(Err(WriteError::AlreadyRead)) => AtomicUnreadPublish::AlreadyRead,
+        Some(result) => AtomicUnreadPublish::Written(result),
+      }
+    })
+  }
+
+  struct RealOps<'a> {
+    app: &'a AppHandle,
+    focus: Option<&'a FocusTarget>,
+    class: AppClass,
+    #[cfg(target_os = "windows")]
+    shortcut: Shortcut,
+    expected: isize,
+    backup: Arc<Snapshot>,
+    owned: Option<Run>,
+    current_signal: Option<Arc<OnceLock<Instant>>>,
+    read: Option<Duration>,
+    early_read: bool,
+    method: &'a mut Method,
+  }
+
+  impl RealOps<'_> {
+    fn record_read(&mut self, sent: Instant, signal: &OnceLock<Instant>) {
+      if let Some(&at) = signal.get() {
+        if at <= sent {
+          self.early_read = true;
+        } else {
+          self.read = self.read.max(Some(at - sent));
+        }
+      }
+    }
+  }
+
+  impl DeliveryOps for RealOps<'_> {
+    fn guard(&mut self) -> Result<(), Failure> {
+      guard(self.app, self.focus)
+    }
+
+    fn press_key(&mut self, key: &Stroke) -> Result<(), Failure> {
+      dictation_input::send(std::slice::from_ref(key), Pacing::Local)
+        .map_err(|_post| Failure::Accessibility)
+    }
+
+    fn type_strokes(
+      &mut self,
+      strokes: &[Stroke],
+      reason: TypingReason,
+    ) -> Result<(), Failure> {
+      if !matches!(self.method, Method::Pasted { .. }) {
+        *self.method = Method::Typed(reason);
+      }
+      dictation_input::send(strokes, Pacing::of(self.class))
+        .map_err(|_post| Failure::Accessibility)
+    }
+
+    fn publish(&mut self, text: &str) -> Result<PublishOutcome, Failure> {
+      let signal = Arc::new(OnceLock::new());
+      let text = Arc::new(text.to_owned());
+      let mut attempt = publish(self.app, self.expected, &self.backup, &text, &signal)?;
+      if matches!(attempt, Some(Err(WriteError::Replaced))) {
+        let restored = *LAST_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((count, original)) =
+          recapture(self.expected, restored, || capture(self.class).ok())
+        {
+          self.expected = count;
+          self.backup = original;
+          guard(self.app, self.focus)?;
+          attempt = publish(self.app, self.expected, &self.backup, &text, &signal)?;
+        }
+      }
+      let Some(published) = attempt else {
+        return Ok(PublishOutcome::Fallback(TypingReason::HistoryBusy));
+      };
+      if written(&published).is_some() {
+        self.owned = Some(Run {
+          signal: signal.clone(),
+          sent: None,
+        });
+      }
+      match published {
+        Ok(count) => {
+          self.expected = count;
+          self.current_signal = Some(signal);
+          Ok(PublishOutcome::Published)
+        }
+        Err(WriteError::Replaced) => {
+          self.owned = None;
+          Ok(PublishOutcome::Replaced)
+        }
+        Err(WriteError::Preparation | WriteError::Cleared(_)) => {
+          Ok(PublishOutcome::Fallback(TypingReason::Preparation))
+        }
+        #[cfg(target_os = "windows")]
+        Err(WriteError::Busy | WriteError::AlreadyRead) => {
+          Ok(PublishOutcome::Fallback(TypingReason::ClipboardBusy))
+        }
+      }
+    }
+
+    fn send_paste(&mut self) -> Result<PasteOutcome, Failure> {
+      let expected = self.expected;
+      #[cfg(target_os = "windows")]
+      let shortcut = self.shortcut;
+      let start = Instant::now();
+      let sent = loop {
+        if let Err(err) = guard(self.app, self.focus) {
+          return Ok(PasteOutcome::Failed(err));
+        }
+        let posted = on_board(self.app, move |_| {
+          match ownership(expected, pasteboard::change_count()) {
+            Ownership::Unknown => return Ok(None),
+            Ownership::Replaced => return Err(Failure::PasteReplaced),
+            Ownership::Ours => {}
+          }
+          #[cfg(target_os = "macos")]
+          pasteboard::press_paste().map_err(|_post| Failure::Accessibility)?;
+          #[cfg(target_os = "windows")]
+          if !dictation_input::paste(shortcut) {
+            return Err(Failure::Accessibility);
+          }
+          Ok(Some(Instant::now()))
+        })?;
+        match posted {
+          Ok(Some(at)) => break at,
+          Ok(None) if start.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
+          Ok(None) => {
+            return Ok(PasteOutcome::Fallback(TypingReason::SnapshotUnavailable));
+          }
+          // SendInput inserted zero events. A higher-integrity destination
+          // can refuse Unicode input too, which the typing path reports.
+          #[cfg(target_os = "windows")]
+          Err(Failure::Accessibility) => {
+            return Ok(PasteOutcome::Fallback(TypingReason::ShortcutBlocked));
+          }
+          Err(Failure::PasteReplaced) => {
+            self.owned = None;
+            return Ok(PasteOutcome::Replaced);
+          }
+          Err(failure) => return Ok(PasteOutcome::Failed(failure)),
+        }
+      };
+      let signal = self.current_signal.take().unwrap_or_default();
+      self.owned = Some(Run {
+        signal,
+        sent: Some(sent),
+      });
+      *self.method = Method::Pasted {
+        read: self.read,
+        early_read: self.early_read,
+        clipboard: ClipboardEnd::Left,
+      };
+      Ok(PasteOutcome::Sent)
+    }
+
+    fn wait_run(&mut self) -> RunOutcome {
+      let Some(run) = self.owned.clone() else {
+        return RunOutcome::Replaced { read: false };
+      };
+      let Some(sent) = run.sent else {
+        return RunOutcome::Replaced { read: false };
+      };
+      loop {
+        match foreground(run.poll(), sent.elapsed(), run.signal.get().is_some()) {
+          Next::Wait => thread::sleep(POLL),
+          Next::Replaced => {
+            let read = run.signal.get().is_some();
+            self.record_read(sent, &run.signal);
+            self.owned = None;
+            *self.method = Method::Pasted {
+              read: self.read,
+              early_read: self.early_read,
+              clipboard: ClipboardEnd::Replaced,
+            };
+            return RunOutcome::Replaced { read };
+          }
+          Next::Unread => return RunOutcome::Unread,
+          Next::Continue => {
+            self.record_read(sent, &run.signal);
+            return RunOutcome::Continued;
+          }
+        }
+      }
+    }
+
+    fn replace_unread(
+      &mut self,
+      rest_text: &str,
+    ) -> Result<UnreadReplaceOutcome, Failure> {
+      let Some(prev_run) = self.owned.clone() else {
+        return Ok(UnreadReplaceOutcome::BoardReplaced { read: false });
+      };
+      let text = Arc::new(rest_text.to_owned());
+      let started = Instant::now();
+      let mut retries = 0usize;
+      loop {
+        let new_signal = Arc::new(OnceLock::new());
+        match publish_if_unread_once(
+          self.app,
+          self.expected,
+          &self.backup,
+          &text,
+          &new_signal,
+          &prev_run.signal,
+        )? {
+          AtomicUnreadPublish::AlreadyRead => {
+            if let Some(sent) = prev_run.sent {
+              self.record_read(sent, &prev_run.signal);
+            }
+            return Ok(UnreadReplaceOutcome::AlreadyRead);
+          }
+          AtomicUnreadPublish::Written(Ok(new_count)) => {
+            self.expected = new_count;
+            self.owned = Some(Run {
+              signal: new_signal,
+              sent: Some(Instant::now()),
+            });
+            return Ok(UnreadReplaceOutcome::Replaced);
+          }
+          AtomicUnreadPublish::Written(Err(WriteError::Replaced)) => {
+            let read = prev_run.signal.get().is_some();
+            if let Some(sent) = prev_run.sent {
+              self.record_read(sent, &prev_run.signal);
+            }
+            self.owned = None;
+            *self.method = Method::Pasted {
+              read: self.read,
+              early_read: self.early_read,
+              clipboard: ClipboardEnd::Replaced,
+            };
+            return Ok(UnreadReplaceOutcome::BoardReplaced { read });
+          }
+          AtomicUnreadPublish::HistoryBusy => {
+            if started.elapsed() >= HISTORY_WAIT {
+              return Ok(UnreadReplaceOutcome::Failed(TypingReason::HistoryBusy));
+            }
+            thread::sleep(POLL);
+          }
+          AtomicUnreadPublish::Written(Err(error)) => {
+            if let WriteError::Cleared(new_count) = error {
+              self.expected = new_count;
+              self.owned = Some(Run {
+                signal: new_signal,
+                sent: None,
+              });
+            }
+            let reason = match error {
+              #[cfg(target_os = "windows")]
+              WriteError::Busy => TypingReason::ClipboardBusy,
+              _ => TypingReason::Preparation,
+            };
+            let Some(&delay) = RESTORE_BACKOFF.get(retries) else {
+              return Ok(UnreadReplaceOutcome::Failed(reason));
+            };
+            retries += 1;
+            thread::sleep(Duration::from_millis(delay));
+          }
+        }
+      }
+    }
+
+    fn place_rest_on_clipboard(
+      &mut self,
+      rest_text: &str,
+    ) -> Result<RestPublishOutcome, Failure> {
+      let text = Arc::new(rest_text.to_owned());
+      let mut retries = 0usize;
+      loop {
+        let new_signal = Arc::new(OnceLock::new());
+        let Some(published) =
+          publish(self.app, self.expected, &self.backup, &text, &new_signal)?
+        else {
+          return Ok(RestPublishOutcome::Failed);
+        };
+        match published {
+          Ok(new_count) => {
+            self.expected = new_count;
+            self.owned = Some(Run {
+              signal: new_signal,
+              sent: Some(Instant::now()),
+            });
+            return Ok(RestPublishOutcome::Published);
+          }
+          Err(WriteError::Replaced) => {
+            self.owned = None;
+            *self.method = Method::Pasted {
+              read: self.read,
+              early_read: self.early_read,
+              clipboard: ClipboardEnd::Replaced,
+            };
+            return Ok(RestPublishOutcome::BoardReplaced);
+          }
+          Err(error) => {
+            if let WriteError::Cleared(new_count) = error {
+              self.expected = new_count;
+              self.owned = Some(Run {
+                signal: new_signal,
+                sent: None,
+              });
+            }
+            let Some(&delay) = RESTORE_BACKOFF.get(retries) else {
+              return Ok(RestPublishOutcome::Failed);
+            };
+            retries += 1;
+            thread::sleep(Duration::from_millis(delay));
+          }
+        }
+      }
+    }
+
+    fn restore_owned(&mut self) {
+      if let Some(run) = self.owned.take() {
+        run.restore(self.app);
+      }
+    }
+
+    fn rollback_unread(&mut self) {
+      if let Some(run) = self.owned.take() {
+        let rollback = Run {
+          signal: run.signal,
+          sent: None,
+        };
+        rollback.restore(self.app);
+      }
+    }
+
+    fn leave_unread(&mut self) {
+      if let Some(run) = self.owned.take() {
+        run.wait_late(self.app.clone(), 0);
+      }
+    }
+
+    fn unread_failure(&self) -> Failure {
+      #[cfg(target_os = "windows")]
+      if self.shortcut == Shortcut::ShiftInsert {
+        return Failure::PasteUnreadInsert;
+      }
+      Failure::PasteUnread
+    }
+  }
+
   pub fn send(
     app: &AppHandle,
     focus: Option<&FocusTarget>,
@@ -596,148 +1168,32 @@ pub mod delivery {
     };
     let prepared = capture(class);
     guard(app, focus)?;
-    let (mut expected, mut backup) = match prepared {
+    let (expected, backup) = match prepared {
       Ok(pair) => pair,
       Err(reason) => return type_instead(reason, method, strokes),
     };
-    let mut owned: Option<Run> = None;
-    let mut read = None;
-    let mut early_read = false;
-    let mut remaining = strokes;
-    let result = (|| {
-      for step in steps(strokes) {
-        let text = match step {
-          Step::Press(key) => {
-            guard(app, focus)?;
-            dictation_input::send(std::slice::from_ref(key), Pacing::Local)
-              .map_err(|_post| Failure::Accessibility)?;
-            remaining = &remaining[1..];
-            continue;
-          }
-          Step::Paste(text) => text,
-        };
-        let first = owned.is_none();
-        let signal = Arc::new(OnceLock::new());
-        let mut fallback = |reason, owned: Option<Run>| {
-          if let Some(run) = owned {
-            run.restore(app);
-          }
-          guard(app, focus)?;
-          type_instead(reason, method, remaining)
-        };
-        let text = Arc::new(text);
-        let mut attempt = publish(app, expected, &backup, &text, &signal)?;
-        if matches!(attempt, Some(Err(WriteError::Replaced))) {
-          let restored = *LAST_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
-          if let Some((count, original)) =
-            recapture(expected, restored, || capture(class).ok())
-          {
-            expected = count;
-            backup = original;
-            guard(app, focus)?;
-            attempt = publish(app, expected, &backup, &text, &signal)?;
-          }
-        }
-        let Some(published) = attempt else {
-          return fallback(TypingReason::HistoryBusy, owned.take());
-        };
-        if written(&published).is_some() {
-          owned = Some(Run {
-            signal: signal.clone(),
-            sent: None,
-          });
-        }
-        expected = match published {
-          Ok(count) => count,
-          Err(WriteError::Replaced) => {
-            if let Some(reason) = replaced_fallback(first, false) {
-              return fallback(reason, owned.take());
-            }
-            return Err(Failure::PasteReplaced);
-          }
-          Err(WriteError::Preparation | WriteError::Cleared(_)) => {
-            return fallback(TypingReason::Preparation, owned.take());
-          }
-          #[cfg(target_os = "windows")]
-          Err(WriteError::Busy) => {
-            return fallback(TypingReason::ClipboardBusy, owned.take());
-          }
-        };
-        let start = Instant::now();
-        let sent = loop {
-          guard(app, focus)?;
-          let posted = on_board(app, move |_| {
-            match ownership(expected, pasteboard::change_count()) {
-              Ownership::Unknown => return Ok(None),
-              Ownership::Replaced => return Err(Failure::PasteReplaced),
-              Ownership::Ours => {}
-            }
-            #[cfg(target_os = "macos")]
-            pasteboard::press_paste().map_err(|_post| Failure::Accessibility)?;
-            #[cfg(target_os = "windows")]
-            if !dictation_input::paste(shortcut) {
-              return Err(Failure::Accessibility);
-            }
-            Ok(Some(Instant::now()))
-          })?;
-          match posted {
-            Ok(Some(at)) => break at,
-            Ok(None) if start.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
-            Ok(None) => {
-              return fallback(TypingReason::SnapshotUnavailable, owned.take());
-            }
-            // SendInput inserted zero events. A higher-integrity destination
-            // can refuse Unicode input too, which the typing path reports.
-            #[cfg(target_os = "windows")]
-            Err(Failure::Accessibility) => {
-              return fallback(TypingReason::ShortcutBlocked, owned.take());
-            }
-            Err(Failure::PasteReplaced) => {
-              if let Some(reason) = replaced_fallback(first, false) {
-                return fallback(reason, owned.take());
-              }
-              return Err(Failure::PasteReplaced);
-            }
-            Err(failure) => return Err(failure),
-          }
-        };
-        remaining = &remaining[remaining.iter().take_while(|s| pastable(s)).count()..];
-        let run = Run {
-          signal,
-          sent: Some(sent),
-        };
-        owned = Some(run.clone());
-        *method = Method::Pasted {
-          read,
-          early_read,
-          clipboard: ClipboardEnd::Left,
-        };
-        loop {
-          match foreground(run.poll(), sent.elapsed(), run.signal.get().is_some()) {
-            Next::Wait => thread::sleep(POLL),
-            Next::Replaced => return Err(Failure::PasteReplaced),
-            Next::Unread => {
-              owned = None;
-              run.wait_late(app.clone(), 0);
-              #[cfg(target_os = "windows")]
-              if shortcut == Shortcut::ShiftInsert {
-                return Err(Failure::PasteUnreadInsert);
-              }
-              return Err(Failure::PasteUnread);
-            }
-            Next::Continue => break,
-          }
-        }
-        if let Some(&at) = run.signal.get() {
-          if at <= sent {
-            early_read = true;
-          } else {
-            read = read.max(Some(at - sent));
-          }
-        }
-      }
-      Ok(())
-    })();
+    let mut ops = RealOps {
+      app,
+      focus,
+      class,
+      #[cfg(target_os = "windows")]
+      shortcut,
+      expected,
+      backup,
+      owned: None,
+      current_signal: None,
+      read: None,
+      early_read: false,
+      method,
+    };
+    let result = deliver_runs(strokes, &mut ops);
+    let RealOps {
+      owned,
+      read,
+      early_read,
+      method,
+      ..
+    } = ops;
     if let Some(run) = owned {
       let clipboard = run.restore(app);
       if matches!(method, Method::Pasted { .. }) {
@@ -1154,20 +1610,415 @@ mod tests {
     }
   }
 
-  #[test]
-  fn clipboard_replacement_falls_back_to_typing_only_before_any_shortcut() {
-    for (first, sent, expected) in [
-      (true, false, Some(TypingReason::ClipboardReplaced)),
-      (true, true, None),
-      (false, false, None),
-      (false, true, None),
-    ] {
-      assert_eq!(
-        replaced_fallback(first, sent),
-        expected,
-        "first={first}, sent={sent}"
-      );
+  #[derive(Clone, Copy)]
+  enum RunScript {
+    Continue,
+    Unread,
+    UnreadThenReadBeforeReplace,
+    UnreadReplaceFails(TypingReason),
+    ReplacedBeforePublish,
+    ReplacedBeforeShortcut,
+    ReplacedAfterShortcutUnread,
+    ReplacedAfterShortcutRead,
+  }
+
+  struct FakeBoard {
+    scripts: std::collections::VecDeque<RunScript>,
+    current_script: Option<RunScript>,
+    clipboard: String,
+    original_clipboard: String,
+    external_clipboard: Option<String>,
+    inserted_text: String,
+    formatting_keys: usize,
+    guard_errors: std::collections::VecDeque<Result<(), Failure>>,
+    replace_calls: usize,
+    place_rest_calls: usize,
+    left_unread: bool,
+    restored: bool,
+  }
+
+  impl FakeBoard {
+    fn new(scripts: impl IntoIterator<Item = RunScript>) -> Self {
+      Self {
+        scripts: scripts.into_iter().collect(),
+        current_script: None,
+        clipboard: "prior user clipboard".into(),
+        original_clipboard: "prior user clipboard".into(),
+        external_clipboard: None,
+        inserted_text: String::new(),
+        formatting_keys: 0,
+        guard_errors: std::collections::VecDeque::new(),
+        replace_calls: 0,
+        place_rest_calls: 0,
+        left_unread: false,
+        restored: false,
+      }
     }
+
+    fn with_guards(
+      mut self,
+      guards: impl IntoIterator<Item = Result<(), Failure>>,
+    ) -> Self {
+      self.guard_errors = guards.into_iter().collect();
+      self
+    }
+
+    fn simulate_late_paste(&mut self) {
+      assert!(self.left_unread, "expected clipboard left unread");
+      self.inserted_text.push_str(&self.clipboard);
+      self.clipboard = self.original_clipboard.clone();
+      self.restored = true;
+    }
+  }
+
+  impl DeliveryOps for FakeBoard {
+    fn guard(&mut self) -> Result<(), Failure> {
+      self.guard_errors.pop_front().unwrap_or(Ok(()))
+    }
+
+    fn press_key(&mut self, _key: &Stroke) -> Result<(), Failure> {
+      self.formatting_keys += 1;
+      Ok(())
+    }
+
+    fn type_strokes(
+      &mut self,
+      strokes: &[Stroke],
+      _reason: TypingReason,
+    ) -> Result<(), Failure> {
+      for stroke in strokes {
+        match stroke {
+          Stroke::Text(_) => self
+            .inserted_text
+            .push_str(&typed_text(std::slice::from_ref(stroke))),
+          Stroke::Key(Key::Return) | Stroke::Shift(Key::Return) => {
+            self.inserted_text.push('\n')
+          }
+          _ => self.formatting_keys += 1,
+        }
+      }
+      Ok(())
+    }
+
+    fn publish(&mut self, text: &str) -> Result<PublishOutcome, Failure> {
+      let script = self.scripts.pop_front().unwrap_or(RunScript::Continue);
+      self.current_script = Some(script);
+      if matches!(script, RunScript::ReplacedBeforePublish) {
+        self.clipboard = "external copy".into();
+        self.external_clipboard = Some("external copy".into());
+        return Ok(PublishOutcome::Replaced);
+      }
+      self.clipboard = text.to_owned();
+      Ok(PublishOutcome::Published)
+    }
+
+    fn send_paste(&mut self) -> Result<PasteOutcome, Failure> {
+      if matches!(self.current_script, Some(RunScript::ReplacedBeforeShortcut)) {
+        self.clipboard = "external copy".into();
+        self.external_clipboard = Some("external copy".into());
+        return Ok(PasteOutcome::Replaced);
+      }
+      Ok(PasteOutcome::Sent)
+    }
+
+    fn wait_run(&mut self) -> RunOutcome {
+      match self.current_script.unwrap_or(RunScript::Continue) {
+        RunScript::Continue => {
+          self.inserted_text.push_str(&self.clipboard);
+          RunOutcome::Continued
+        }
+        RunScript::Unread
+        | RunScript::UnreadThenReadBeforeReplace
+        | RunScript::UnreadReplaceFails(_) => RunOutcome::Unread,
+        RunScript::ReplacedAfterShortcutUnread => {
+          self.clipboard = "external copy".into();
+          self.external_clipboard = Some("external copy".into());
+          RunOutcome::Replaced { read: false }
+        }
+        RunScript::ReplacedAfterShortcutRead => {
+          self.inserted_text.push_str(&self.clipboard);
+          self.clipboard = "external copy".into();
+          self.external_clipboard = Some("external copy".into());
+          RunOutcome::Replaced { read: true }
+        }
+        RunScript::ReplacedBeforePublish | RunScript::ReplacedBeforeShortcut => {
+          unreachable!("handled before wait_run")
+        }
+      }
+    }
+
+    fn replace_unread(
+      &mut self,
+      rest_text: &str,
+    ) -> Result<UnreadReplaceOutcome, Failure> {
+      self.replace_calls += 1;
+      match self.current_script {
+        Some(RunScript::UnreadThenReadBeforeReplace) => {
+          self.inserted_text.push_str(&self.clipboard);
+          Ok(UnreadReplaceOutcome::AlreadyRead)
+        }
+        Some(RunScript::UnreadReplaceFails(reason)) => {
+          Ok(UnreadReplaceOutcome::Failed(reason))
+        }
+        _ => {
+          self.clipboard = rest_text.to_owned();
+          Ok(UnreadReplaceOutcome::Replaced)
+        }
+      }
+    }
+
+    fn place_rest_on_clipboard(
+      &mut self,
+      rest_text: &str,
+    ) -> Result<RestPublishOutcome, Failure> {
+      self.place_rest_calls += 1;
+      if self.external_clipboard.is_some() {
+        return Ok(RestPublishOutcome::BoardReplaced);
+      }
+      self.clipboard = rest_text.to_owned();
+      Ok(RestPublishOutcome::Published)
+    }
+
+    fn restore_owned(&mut self) {
+      if self.external_clipboard.is_none() {
+        self.clipboard = self.original_clipboard.clone();
+        self.restored = true;
+      }
+    }
+
+    fn rollback_unread(&mut self) {
+      self.restore_owned();
+    }
+
+    fn leave_unread(&mut self) {
+      self.left_unread = true;
+    }
+
+    fn unread_failure(&self) -> Failure {
+      Failure::PasteUnread
+    }
+  }
+
+  fn three_formatted_runs() -> Vec<Stroke> {
+    plan(
+      &[
+        text("alpha ", false),
+        text("beta ", true),
+        text("gamma", false),
+      ],
+      AppClass::Rich,
+    )
+  }
+
+  #[test]
+  fn unread_first_run_replaces_clipboard_with_whole_rest_and_late_read_delivers_once() {
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([RunScript::Unread]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut board),
+      Err(Failure::PasteUnread)
+    );
+    assert_eq!(board.replace_calls, 1);
+    assert_eq!(board.inserted_text, "");
+    assert_eq!(board.clipboard, "alpha beta gamma ");
+    board.simulate_late_paste();
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+    assert_eq!(board.clipboard, "prior user clipboard");
+  }
+
+  #[test]
+  fn unread_middle_run_replaces_clipboard_with_middle_and_last_runs_once() {
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([RunScript::Continue, RunScript::Unread]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut board),
+      Err(Failure::PasteUnread)
+    );
+    assert_eq!(board.replace_calls, 1);
+    assert_eq!(board.inserted_text, "alpha ");
+    assert_eq!(board.clipboard, "beta gamma ");
+    board.simulate_late_paste();
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+    assert_eq!(board.clipboard, "prior user clipboard");
+  }
+
+  #[test]
+  fn unread_last_run_does_not_replace_clipboard() {
+    let strokes = three_formatted_runs();
+    let mut board =
+      FakeBoard::new([RunScript::Continue, RunScript::Continue, RunScript::Unread]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut board),
+      Err(Failure::PasteUnread)
+    );
+    assert_eq!(board.replace_calls, 0);
+    assert_eq!(board.inserted_text, "alpha beta");
+    assert_eq!(board.clipboard, " gamma ");
+    board.simulate_late_paste();
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+    assert_eq!(board.clipboard, "prior user clipboard");
+  }
+
+  #[test]
+  fn read_just_before_unread_replacement_continues_with_remaining_runs() {
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([
+      RunScript::UnreadThenReadBeforeReplace,
+      RunScript::Continue,
+      RunScript::Continue,
+    ]);
+    assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
+    assert_eq!(board.replace_calls, 1);
+    assert!(!board.left_unread);
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+  }
+
+  #[test]
+  fn failed_unread_replacement_rolls_back_and_types_remaining_runs() {
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([
+      RunScript::Continue,
+      RunScript::UnreadReplaceFails(TypingReason::Preparation),
+    ]);
+    assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+    assert_eq!(board.clipboard, "prior user clipboard");
+    assert!(board.restored);
+    assert!(!board.left_unread);
+    // Formatting key between run 1 & 2 pressed, plus closing bold key typed.
+    assert_eq!(board.formatting_keys, 2);
+  }
+
+  #[test]
+  fn replaced_before_shortcut_types_current_and_later_runs_without_touching_new_copy() {
+    let strokes = three_formatted_runs();
+    for scripts in [
+      vec![RunScript::ReplacedBeforePublish],
+      vec![RunScript::ReplacedBeforeShortcut],
+      vec![RunScript::Continue, RunScript::ReplacedBeforePublish],
+      vec![RunScript::Continue, RunScript::ReplacedBeforeShortcut],
+    ] {
+      let mut board = FakeBoard::new(scripts);
+      assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
+      assert_eq!(board.inserted_text, "alpha beta gamma ");
+      assert_eq!(board.clipboard, "external copy");
+      assert!(!board.restored);
+      assert_eq!(board.formatting_keys, 2);
+    }
+  }
+
+  #[test]
+  fn replaced_after_shortcut_while_unread_types_run_and_rest_and_reports_replaced() {
+    let strokes = three_formatted_runs();
+    for scripts in [
+      vec![RunScript::ReplacedAfterShortcutUnread],
+      vec![RunScript::Continue, RunScript::ReplacedAfterShortcutUnread],
+    ] {
+      let mut board = FakeBoard::new(scripts);
+      assert_eq!(
+        deliver_runs(&strokes, &mut board),
+        Err(Failure::PasteReplaced)
+      );
+      assert_eq!(board.inserted_text, "alpha beta gamma ");
+      assert_eq!(board.clipboard, "external copy");
+      assert!(!board.restored);
+      assert_eq!(board.formatting_keys, 2);
+    }
+  }
+
+  #[test]
+  fn replaced_after_shortcut_while_read_types_only_later_runs_and_reports_replaced() {
+    let strokes = three_formatted_runs();
+    let mut middle =
+      FakeBoard::new([RunScript::Continue, RunScript::ReplacedAfterShortcutRead]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut middle),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(middle.inserted_text, "alpha beta gamma ");
+    assert_eq!(middle.clipboard, "external copy");
+    assert_eq!(middle.formatting_keys, 2);
+
+    let mut last = FakeBoard::new([
+      RunScript::Continue,
+      RunScript::Continue,
+      RunScript::ReplacedAfterShortcutRead,
+    ]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut last),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(last.inserted_text, "alpha beta gamma ");
+    assert_eq!(last.clipboard, "external copy");
+  }
+
+  #[test]
+  fn mid_run_guard_refusal_puts_rest_on_clipboard_except_password_field() {
+    let strokes = three_formatted_runs();
+    for refusal in [
+      Failure::FocusChanged,
+      Failure::FocusUnconfirmed,
+      Failure::ShortcutHeld,
+    ] {
+      // Run 1 pastes cleanly; guard refuses before the formatting key for run 2.
+      let mut board = FakeBoard::new([RunScript::Continue]).with_guards([Err(refusal)]);
+      assert_eq!(
+        deliver_runs(&strokes, &mut board),
+        Err(Failure::PasteUnread)
+      );
+      assert_eq!(board.place_rest_calls, 1);
+      assert_eq!(board.inserted_text, "alpha ");
+      assert_eq!(board.clipboard, "beta gamma ");
+      board.simulate_late_paste();
+      assert_eq!(board.inserted_text, "alpha beta gamma ");
+      assert_eq!(board.clipboard, "prior user clipboard");
+    }
+
+    // Password field: never puts the rest on the clipboard; restores original.
+    let mut pw =
+      FakeBoard::new([RunScript::Continue]).with_guards([Err(Failure::PasswordField)]);
+    assert_eq!(deliver_runs(&strokes, &mut pw), Err(Failure::PasswordField));
+    assert_eq!(pw.place_rest_calls, 0);
+    assert!(!pw.left_unread);
+    assert_eq!(pw.inserted_text, "alpha ");
+  }
+
+  #[test]
+  fn external_copy_plus_guard_refusal_neither_overwrites_nor_types() {
+    let strokes = three_formatted_runs();
+    // Later run: clipboard replaced before publish AND guard refuses typing.
+    let mut mid =
+      FakeBoard::new([RunScript::Continue, RunScript::ReplacedBeforePublish])
+        .with_guards([Ok(()), Err(Failure::FocusChanged)]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut mid),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(mid.inserted_text, "alpha ");
+    assert_eq!(mid.clipboard, "external copy");
+    assert!(!mid.restored);
+
+    // Later run: clipboard replaced after shortcut (unread) AND guard refuses typing.
+    let mut after =
+      FakeBoard::new([RunScript::Continue, RunScript::ReplacedAfterShortcutUnread])
+        .with_guards([Ok(()), Err(Failure::ShortcutHeld)]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut after),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(after.inserted_text, "alpha ");
+    assert_eq!(after.clipboard, "external copy");
+    assert!(!after.restored);
+
+    // First run: clipboard replaced before publish AND guard refuses typing -> nothing typed.
+    let mut first = FakeBoard::new([RunScript::ReplacedBeforePublish])
+      .with_guards([Err(Failure::FocusChanged)]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut first),
+      Err(Failure::FocusChanged)
+    );
+    assert_eq!(first.inserted_text, "");
+    assert_eq!(first.clipboard, "external copy");
   }
 
   #[test]
