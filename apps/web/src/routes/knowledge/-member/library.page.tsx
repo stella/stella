@@ -111,6 +111,7 @@ import {
   type LibraryCollectionScope,
   LibraryCollectionsRail,
 } from "@/features/library/components/library-collections-rail";
+import { LibraryFilterBarFrame } from "@/features/library/components/library-frame.pending";
 import {
   LibraryImportStagingDialog,
   type StagedImportPreview,
@@ -1347,84 +1348,87 @@ const LibraryBooksFilterBar = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <TruncatedText className="text-xs font-medium">
-          {scopeTitle}
-        </TruncatedText>
-        <span className="text-muted-foreground text-2xs tabular-nums">
-          {filteredCount === null ? "" : format.number(filteredCount)}
-        </span>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <div className="w-fit max-w-76 min-w-0">
-          <Select
-            onValueChange={(val) => {
-              if (
-                val === "all" ||
-                val === "commentaries" ||
-                val === "references" ||
-                val === "processing"
-              ) {
-                onTabChange(val);
-              }
-            }}
-            value={activeTab}
-          >
-            <SelectTrigger aria-label={t("common.filter")} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="all">
-                {t("internalLibrary.allTypes")}
-              </SelectItem>
-              <SelectItem value="commentaries">
-                {shelfLabel("commentaries")}
-              </SelectItem>
-              <SelectItem value="references">
-                {shelfLabel("references")}
-              </SelectItem>
-              {(counts?.processing ?? 0) > 0 || activeTab === "processing" ? (
-                <SelectItem value="processing">
-                  {shelfLabel("processing")}
-                </SelectItem>
-              ) : null}
-            </SelectPopup>
-          </Select>
-        </div>
-
-        {jurisdictions.length > 1 ? (
-          <div className="w-fit max-w-56 min-w-0">
+    <LibraryFilterBarFrame
+      title={
+        <>
+          <TruncatedText className="text-xs font-medium">
+            {scopeTitle}
+          </TruncatedText>
+          <span className="text-muted-foreground text-2xs tabular-nums">
+            {filteredCount === null ? "" : format.number(filteredCount)}
+          </span>
+        </>
+      }
+      filters={
+        <>
+          <div className="w-fit max-w-76 min-w-0">
             <Select
               onValueChange={(val) => {
-                if (typeof val === "string") {
-                  onJurisdictionChange(val);
+                if (
+                  val === "all" ||
+                  val === "commentaries" ||
+                  val === "references" ||
+                  val === "processing"
+                ) {
+                  onTabChange(val);
                 }
               }}
-              value={jurisdictionFilter}
+              value={activeTab}
             >
-              <SelectTrigger
-                aria-label={t("internalLibrary.jurisdictionLabel")}
-                size="sm"
-              >
+              <SelectTrigger aria-label={t("common.filter")} size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
                 <SelectItem value="all">
-                  {t("internalLibrary.allJurisdictions")}
+                  {t("internalLibrary.allTypes")}
                 </SelectItem>
-                {namedJurisdictions.map(({ code, name }) => (
-                  <SelectItem key={code} value={code}>
-                    {name}
+                <SelectItem value="commentaries">
+                  {shelfLabel("commentaries")}
+                </SelectItem>
+                <SelectItem value="references">
+                  {shelfLabel("references")}
+                </SelectItem>
+                {(counts?.processing ?? 0) > 0 || activeTab === "processing" ? (
+                  <SelectItem value="processing">
+                    {shelfLabel("processing")}
                   </SelectItem>
-                ))}
+                ) : null}
               </SelectPopup>
             </Select>
           </div>
-        ) : null}
-      </div>
-    </div>
+
+          {jurisdictions.length > 1 ? (
+            <div className="w-fit max-w-56 min-w-0">
+              <Select
+                onValueChange={(val) => {
+                  if (typeof val === "string") {
+                    onJurisdictionChange(val);
+                  }
+                }}
+                value={jurisdictionFilter}
+              >
+                <SelectTrigger
+                  aria-label={t("internalLibrary.jurisdictionLabel")}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="all">
+                    {t("internalLibrary.allJurisdictions")}
+                  </SelectItem>
+                  {namedJurisdictions.map(({ code, name }) => (
+                    <SelectItem key={code} value={code}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          ) : null}
+        </>
+      }
+    />
   );
 };
 
@@ -1760,7 +1764,7 @@ const useLibraryList = ({
       : [];
   return {
     counts,
-    isOpening: worksView.type === "pending" && countsView.type === "pending",
+    isCounting: countsView.type === "pending",
     listedCount: listedCountOf({
       listed: works.length,
       isListedWhole:
@@ -1856,7 +1860,7 @@ const MemberLibraryPage = () => {
   const askLater = useDebouncedCallback(setAskedSearch, SEARCH_DELAY_MS);
   const [jurisdictionFilter, setJurisdictionFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<LibraryWorkSort>("updated");
-  const { counts, isOpening, listedCount, works, worksQuery, worksView } =
+  const { counts, isCounting, listedCount, works, worksQuery, worksView } =
     useLibraryList({
       organizationId,
       activeTab,
@@ -1926,7 +1930,9 @@ const MemberLibraryPage = () => {
     });
   };
 
-  if (isOpening) {
+  // Whether the library is empty decides what the page looks like, so it opens
+  // once that is known. The books and the rail have loading rows of their own.
+  if (isCounting) {
     return <LibraryPending />;
   }
 
