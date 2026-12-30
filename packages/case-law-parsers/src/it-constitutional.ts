@@ -107,15 +107,16 @@ const isText = (node: Node) =>
 
 const FIXED_WIDTH_LAST_YEAR = "2000";
 const DEFAULT_USUAL_WIDTH = 70;
+const MAX_FIXED_WIDTH = 100;
 const MIN_WRAP_LINE_CHARS = 45;
 const SHORT_LINE_RATIO = 0.78;
 const SENTENCE_END_RATIO = 0.88;
-const DEEP_INDENT = /^[ \t]{4,}/u;
+const DEEP_INDENT = /^(?:[ ]{3,}|\t)/u;
 const HYPHENATED_WORD_END = /\p{L}-$/u;
 const SENTENCE_END = /[.?!;]$/u;
 const JOINED_SENTENCE_END = /[.;:?]$/u;
 const PRESERVED_LINE_START =
-  /^(?:\d+(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|[«"“']|(?:presidente|giudic[ei]|il\s+(?:presidente|relatore|redattore|cancelliere|direttore\s+della\s+cancelleria)|depositata\s+in\s+cancelleria|cos[ìi]\s+deciso\s+in\s+roma|per\s+questi\s+motivi|sentenza|ordinanza|ritenuto\s+in\s+fatto|considerato\s+in\s+diritto|la\s+corte\s+costituzionale|repubblica\s+italiana|in\s+nome\s+del\s+popolo\s+italiano)\b)/iu;
+  /^(?:\d+(?:\.\d+)*(?:[.)°]|-(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?[.)]?)(?:\s|-|$)|[a-z]\)\s|[IVXLCDM]+\.\s|§\s*|[-–—•]\s|[«"“']|(?:(?:presidente|giudic[ei])\s*:|f\.to\b|il\s+(?:presidente|relatore|redattore|cancelliere|direttore\s+(?:della|di)\s+cancelleria)\b|depositat[ao]\s+in\s+cancelleria\b|cos[ìi]\s+deciso\s+in\s+roma\b|per\s+questi\s+motivi\b|sentenza\b|ordinanza\b|ritenuto\s+in\s+fatto\b|considerato\s+in\s+diritto\b|la\s+corte\s+costituzionale\b|repubblica\s+italiana\b|in\s+nome\s+del\s+popolo\s+italiano\b))/iu;
 
 const usualPrintedWidth = (lines: readonly string[]) => {
   const longLengths = lines
@@ -141,6 +142,13 @@ const unwrapFixedWidthRun = (run: string) => {
     };
   }
   const usualWidth = usualPrintedWidth(lines);
+  if (usualWidth > MAX_FIXED_WIDTH) {
+    return {
+      text: run,
+      hyphenatedLineBreaks: 0,
+      joinedSentenceEndBreaks: 0,
+    };
+  }
   const shortLineCutoff = Math.max(
     MIN_WRAP_LINE_CHARS,
     Math.floor(usualWidth * SHORT_LINE_RATIO),

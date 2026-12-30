@@ -1850,3 +1850,47 @@ test("walking many years keeps a constant bounded number of cached periods and a
     ),
   ).toBe(true);
 });
+
+test("already-unwrapped prose-per-paragraph decisions before 2001 are left untouched", () => {
+  const longPara1 =
+    "1. - Con ricorso notificato il 10 gennaio 1993 la Regione ha impugnato la legge statale ritenendo violata la competenza legislativa concorrente prevista dalla Costituzione e chiedendo la dichiarazione di illegittimità costituzionale dell'articolo impugnato in ogni sua parte.";
+  const longPara2 =
+    "2.- Si è costituito in giudizio il Presidente del Consiglio dei ministri deducendo l'infondatezza della questione sollevata e chiedendo il rigetto del ricorso con ogni conseguente statuizione di legge e di regolamento.";
+  const body = [
+    longPara1,
+    longPara2,
+    "Così deciso in Roma, nella sede della Corte costituzionale, Palazzo della Consulta, il 18 dicembre 1992.",
+    "F.to:",
+    "Mario Rossi, Presidente",
+  ].join("\n");
+  const xml = `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1993</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>${body}</testo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const [parsed] = parseItalianDecisions(xml).unwrap();
+  expect(parsed?.fullText).toBe(body);
+});
+
+test("three-space paragraph indents, dotted section numbers and F.to stay separate while mid-sentence Presidente joins", () => {
+  const body = [
+    "   1. - Nel corso di un procedimento penale il tribunale sollevava la",
+    " questione di legittimità costituzionale degli atti di intervento del",
+    " Presidente del Consiglio dei Ministri in riferimento all'art. 3 Cost.",
+    "   Nel prosieguo del dibattimento si procedeva all'esame delle parti e",
+    " si disponeva l'acquisizione dei verbali richiesti dalle difese stesse.",
+    "   1.1. - Si è costituito il resistente chiedendo il rigetto integrale",
+    " della questione proposta dal giudice rimettente nel giudizio a quo.",
+    "   Depositato in cancelleria il 10 gennaio 1998.",
+    "   F.to: Mario Rossi",
+  ].join("\n");
+  const xml = `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1998</anno_pronuncia><numero_pronuncia>361</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>${body}</testo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const [parsed] = parseItalianDecisions(xml).unwrap();
+  const lines = parsed?.fullText.split("\n") ?? [];
+  expect(lines).toHaveLength(5);
+  expect(lines[0]).toContain("intervento del Presidente del Consiglio");
+  expect(lines[1]?.trimStart().startsWith("Nel prosieguo")).toBe(true);
+  expect(lines[2]?.trimStart().startsWith("1.1. -")).toBe(true);
+  expect(lines[3]?.trimStart().startsWith("Depositato in cancelleria")).toBe(
+    true,
+  );
+  expect(lines[4]?.trimStart().startsWith("F.to:")).toBe(true);
+});
