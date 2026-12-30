@@ -16,7 +16,8 @@
       "refunded": "Zwrócono",
       "scope": "Wszystkie dostępne sprawy. Płatności i zwroty są rozliczane według własnych dat.",
       "title": "Miesięczny eksport dla księgowości",
-      "unsupported": "Niektórych dokumentów nie można zaimportować w tym formacie. Pobierz plik bez importu księgowego."
+      "unsupported": "Niektórych dokumentów nie można zaimportować w tym formacie. Pobierz plik bez importu księgowego.",
+      "xmlRefusal": "Wystarczy jedna faktura z prośbą o zapłatę gotówką lub kartą, aby zablokować pobieranie całego miesięcznego archiwum ZIP z plikami XML. Wybierz „{option}”, aby pobrać archiwum bez XML."
     },
     "addEntry": "Dodaj wpis",
     "amount": "Kwota",
@@ -191,6 +192,7 @@
       "flatFeeLine": "Uzgodnione wynagrodzenie ryczałtowe",
       "include": "Uwzględnij na tej fakturze",
       "instructionNotice": "Zapisz szkic i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
+      "instructionReview": "Potwierdź metodę płatności zapisaną w tym szkicu. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
       "instructionUnavailable": "Dla tej waluty lub tego nabywcy wybierz standardowe dane faktury.",
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
@@ -244,6 +246,7 @@
       },
       "vatSummary": "Netto {net} · VAT {vat}",
       "xmlBlocked": "Faktury blokujące eksport XML",
+      "xmlChoices": "Jeśli prosisz o zapłatę gotówką lub kartą, eksport XML jest niedostępny dla następujących opcji: {formats}. Nadal możesz eksportować pliki PDF i arkusze kalkulacyjne.",
       "xmlLimits": "Faktur z żądaniem płatności gotówką lub kartą nie można eksportować jako e-faktur ani księgowych plików XML. Pliki PDF i arkusze kalkulacyjne pozostają dostępne."
     },
     "invoiceNarrative": "Opis na fakturze",

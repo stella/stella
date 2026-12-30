@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { INVOICE_EXPORT_FORMATS } from "@stll/api-contract/invoice-report";
 import { InvoiceExportUnsupportedError } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal } from "@stll/time";
@@ -10,10 +11,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
-import {
-  buildInvoiceExportFile,
-  INVOICE_EXPORT_FORMATS,
-} from "@/api/lib/billing/invoice-export-file";
+import { buildInvoiceExportFile } from "@/api/lib/billing/invoice-export-file";
 import {
   invoiceAccountingRecords,
   loadInvoiceExport,

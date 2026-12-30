@@ -734,10 +734,12 @@ shipping — flipping `documentElement.dir` is not enough on its own.
   toggles) through `<DirectionalIcon icon={...} />` (`@stll/ui`), which
   centralizes the `rtl:-scale-x-100` mirror. Do NOT mirror brand marks/logos,
   the media play triangle, checkmarks, or anything whose meaning is
-  orientation-free. For disclosure chevrons that `rotate-90` on expand, pass
-  `flip={!isExpanded}` so the mirror applies only while collapsed — an
-  always-on mirror composes with the rotation and points the expanded state
-  the wrong way. [review]
+  orientation-free. [review]
+- **`>` expands here, `v` opens a menu.** Content that opens in place is
+  marked by `DisclosureChevron` (`@stll/ui/disclosure-chevron`): it points at
+  the text's end while closed and down while open, and owns its mirroring. A
+  chevron that points down while closed says a menu or picker opens.
+  [test: packages/ui/src/components/disclosure-chevron.test.tsx]
 - **Isolate embedded Latin & numerals.** Wrap Latin runs inside RTL text
   (case numbers, ECLI, citations, file names, emails) in `<bdi>` so bidi
   reordering doesn't scramble neighbouring punctuation; keep `tel`/`email`/`url`

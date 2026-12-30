@@ -25,8 +25,16 @@ const refusal = v.object({
   code: v.literal("invoice_report_import_unsupported"),
 });
 
+type InvoiceXmlRefusalOptions = {
+  selection: string;
+  description: string;
+};
+
 /** Keep the authorized list in this view, out of error reporting and download links. */
-export const useInvoiceXmlRefusal = (selection: string) => {
+export const useInvoiceXmlRefusal = ({
+  selection,
+  description,
+}: InvoiceXmlRefusalOptions) => {
   const t = useTranslations();
   const { id, activeOrganizationId } = useAuthenticatedUser();
   const key = JSON.stringify([id, activeOrganizationId, selection]);
@@ -62,9 +70,7 @@ export const useInvoiceXmlRefusal = (selection: string) => {
               <DialogTitle>
                 {t("billing.invoiceComposer.xmlBlocked")}
               </DialogTitle>
-              <DialogDescription>
-                {t("billing.invoiceComposer.xmlLimits")}
-              </DialogDescription>
+              <DialogDescription>{description}</DialogDescription>
             </DialogHeader>
             <DialogPanel>
               <p className="wrap-break-word whitespace-pre-wrap" dir="auto">

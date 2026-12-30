@@ -166,7 +166,7 @@ export const InvoiceTransitionButton = ({
           open={confirming}
           onOpenChange={setConfirming}
           title={t(`billing.invoices.payments.methods.${paymentInstruction}`)}
-          description={t("billing.invoiceComposer.instructionNotice")}
+          description={t("billing.invoiceComposer.instructionReview")}
           confirmLabel={t("billing.invoices.finalize")}
           onDone={onDone}
         />

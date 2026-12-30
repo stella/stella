@@ -17,8 +17,8 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { ChevronDownIcon } from "@stll/ui/icons";
 
 import { PageBackBar } from "@/components/page-back";
 import { PageBackBarFace, PageBackIcon } from "@/components/page-back.pending";
@@ -238,10 +238,7 @@ const MessageHead = ({ message, workspaceId }: MessageProps) => {
       <Collapsible>
         <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
           {t("common.details")}
-          <ChevronDownIcon
-            aria-hidden
-            className="transition-transform in-data-panel-open:rotate-180"
-          />
+          <DisclosureChevron />
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-4 pt-2">

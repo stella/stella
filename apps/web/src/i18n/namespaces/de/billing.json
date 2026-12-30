@@ -16,7 +16,8 @@
       "refunded": "Erstattet",
       "scope": "Alle zugänglichen Akten. Für Zahlungen und Erstattungen gilt das jeweilige Zahlungsdatum.",
       "title": "Monatsexport für die Buchhaltung",
-      "unsupported": "Einige Belege können in diesem Format nicht importiert werden. Laden Sie die Datei ohne Buchhaltungsimport herunter."
+      "unsupported": "Einige Belege können in diesem Format nicht importiert werden. Laden Sie die Datei ohne Buchhaltungsimport herunter.",
+      "xmlRefusal": "Schon eine Rechnung mit der Bitte um Bar- oder Kartenzahlung verhindert den Download der gesamten Monats-ZIP mit XML. Wählen Sie „{option}“, um die ZIP-Datei ohne XML herunterzuladen."
     },
     "addEntry": "Eintrag hinzufügen",
     "amount": "Betrag",
@@ -191,6 +192,7 @@
       "flatFeeLine": "Vereinbartes Pauschalhonorar",
       "include": "In diese Rechnung aufnehmen",
       "instructionNotice": "Speichern Sie einen Entwurf und prüfen Sie die Zahlungsart vor der Ausstellung. Die Rechnung enthält weder Bankdaten noch einen Zahlungs-QR-Code. Ein XML-Export ist nicht verfügbar. Es wird keine Zahlung erfasst.",
+      "instructionReview": "Bestätigen Sie die in diesem Entwurf gespeicherte Zahlungsart. Die Rechnung enthält weder Bankdaten noch einen Zahlungs-QR-Code. Ein XML-Export ist nicht verfügbar. Es wird keine Zahlung erfasst.",
       "instructionUnavailable": "Wählen Sie für diese Währung oder diesen Empfänger die Standardangaben der Rechnung.",
       "issueFailed": "Der Entwurf wurde gespeichert, konnte aber nicht ausgestellt werden.",
       "issueInvoice": "Rechnung ausstellen",
@@ -244,6 +246,7 @@
       },
       "vatSummary": "Netto {net} · USt. {vat}",
       "xmlBlocked": "Rechnungen, die den XML-Export verhindern",
+      "xmlChoices": "Wenn Sie Bar- oder Kartenzahlung anfordern, ist der XML-Export für {formats} nicht verfügbar. Sie können weiterhin PDFs und Tabellen exportieren.",
       "xmlLimits": "Rechnungen mit Bar- oder Kartenzahlung als Zahlungsanweisung lassen sich nicht als E-Rechnung oder Buchhaltungs-XML exportieren. PDF und Tabellen bleiben verfügbar."
     },
     "invoiceNarrative": "Rechnungstext",

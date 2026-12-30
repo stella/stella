@@ -16,6 +16,7 @@
     "@stll/ui/details-grid",
     "@stll/ui/details-list-face",
     "@stll/ui/directional-icon",
+    "@stll/ui/disclosure-chevron",
     "@stll/ui/effects-dom",
     "@stll/ui/field-trigger",
     "@stll/ui/fluted-glass",

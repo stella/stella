@@ -59,6 +59,7 @@ import {
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
+import { PRODUCT_NAMES } from "@/features/billing/invoice-export-formats";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
@@ -72,7 +73,7 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { downloadInvoiceFile } from "./invoice-download";
 import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 
 export const MonthlyReportDialog = ({
@@ -217,9 +218,12 @@ const MonthlyReport = ({
     monthlyReportOptions(grant, { organizationId, userId, month, basis }),
   );
   const refresh = () => detached(report.refetch(), "invoice-reports.refresh");
-  const refusal = useInvoiceXmlRefusal(
-    JSON.stringify([month, basis, report.data?.revision]),
-  );
+  const refusal = useInvoiceXmlRefusal({
+    selection: JSON.stringify([month, basis, report.data?.revision]),
+    description: t("billing.accountant.xmlRefusal", {
+      option: t("billing.accountant.noImport"),
+    }),
+  });
   const download = useMutation({
     mutationFn: async (
       request: Pick<InvoiceReport, "month" | "basis" | "revision"> & {

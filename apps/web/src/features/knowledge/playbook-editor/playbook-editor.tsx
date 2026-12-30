@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -961,9 +962,7 @@ const PlaybookDetailsToggle = ({
         onClick={onToggle}
       >
         {t("common.details")}
-        <ChevronDownIcon
-          className={cn("size-3.5", detailsOpen && "rotate-180")}
-        />
+        <DisclosureChevron className="size-3.5" open={detailsOpen} />
       </Button>
     </>
   );

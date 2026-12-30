@@ -1,14 +1,17 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { createTranslator } from "use-intl/core";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import { INVOICE_XML_FORMAT } from "@stll/api-contract/invoice-report";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import { FORMAT_GROUPS } from "@/features/billing/invoice-export-formats";
 import messages from "@/i18n/langs/en.json";
 import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
@@ -921,9 +924,20 @@ test("a cash request is saved for review without issuing or recording a payment"
   await click(copy.continueToIssue);
   const method = messages.billing.invoices.payments;
   const select = await screen.findByRole("combobox", { name: method.method });
-  const warning = screen.getByText(copy.xmlLimits);
-  expect(warning.id).toBeTruthy();
-  expect(select.getAttribute("aria-describedby")).toBe(warning.id);
+  const warningId =
+    select.getAttribute("aria-describedby") ?? panic("Missing XML warning ID");
+  const warning =
+    document.querySelector(`#${CSS.escape(warningId)}`) ??
+    panic("Missing XML warning");
+  const translate = createTranslator({ locale: "en", messages });
+  for (const { formats } of FORMAT_GROUPS) {
+    for (const [format, label] of formats) {
+      const name = typeof label === "string" ? translate(label) : label.name;
+      expect(warning.textContent.includes(name)).toBe(
+        INVOICE_XML_FORMAT[format],
+      );
+    }
+  }
   await act(async () => {
     fireEvent.mouseDown(select, { button: 0 });
   });

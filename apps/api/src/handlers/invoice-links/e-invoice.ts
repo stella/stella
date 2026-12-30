@@ -1,17 +1,15 @@
 import { Result } from "better-result";
 
+import type { InvoiceDownloadFormat } from "@stll/api-contract/invoice-report";
 import { invoiceCountryOf } from "@stll/invoicing";
 import type { InvoiceCountry } from "@stll/invoicing";
 
 import type { loadLinkedInvoiceData } from "@/api/handlers/invoice-links/document";
 import { buildInvoiceExportFile } from "@/api/lib/billing/invoice-export-file";
-import type { INVOICE_EXPORT_FORMATS } from "@/api/lib/billing/invoice-export-file";
 import { toExportRecords } from "@/api/lib/billing/invoice-export-records";
 import type { InvoiceDocumentSource } from "@/api/lib/billing/invoice-pdf/document";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-
-type InvoiceExportFormat = (typeof INVOICE_EXPORT_FORMATS)[number];
 
 /**
  * The structured e-invoice a recipient may download beside the PDF, by the
@@ -25,7 +23,7 @@ const E_INVOICE_FORMAT = {
   SK: "peppol_sk",
   PL: null,
   EU: "ubl",
-} as const satisfies Record<InvoiceCountry, InvoiceExportFormat | null>;
+} as const satisfies Record<InvoiceCountry, InvoiceDownloadFormat | null>;
 
 const eInvoiceFormatOf = (document: InvoiceDocumentSource) =>
   E_INVOICE_FORMAT[
