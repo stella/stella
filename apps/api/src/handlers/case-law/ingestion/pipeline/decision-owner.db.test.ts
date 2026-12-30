@@ -1359,6 +1359,26 @@ describe("a record that declares a held-decision attachment", () => {
     },
   );
 
+  test.each([
+    ["1 Cdo 1/2003, 1 Cdo 2/2003", "1 Cdo 1/2003", true],
+    ["1 Cdo 1/2003", "1 Cdo 1/2003, 1 Cdo 2/2003", true],
+    ["1 Cdo 1/2003, 1 Cdo 2/2003", "1 Cdo 3/2003", false],
+    ["8 To 90/03-24", "8 To 90/2003-24", true],
+    ["8 To 90/2003", "8 To 90/03-24", true],
+    ["8 To 90/03-24", "8 To 91/2003-24", false],
+    ["8 To 90/03-24", "8 To 90/1903-24", false],
+  ])("compares the dockets %s and %s", (caseNumber, next, same) => {
+    const stored = {
+      country: "CZE",
+      court: COURT,
+      caseNumber,
+      decisionDate: "2004-01-02",
+    };
+    expect(keepsRulingIdentity(stored, { ...stored, caseNumber: next })).toBe(
+      same,
+    );
+  });
+
   let ordinal = 6000;
   const corrections = ["alone", "supplement"];
   const compatible = ["same", "sheet", "year", "empty"];

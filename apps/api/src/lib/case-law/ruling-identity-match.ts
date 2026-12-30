@@ -1,9 +1,11 @@
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import {
   attachmentYearAlternative,
   docketFamilyKeysToRead,
+  readDecisionDocketReference,
 } from "@stll/api-contract/decision-docket-reference";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -78,22 +80,32 @@ export const keepsRulingIdentity = (
   if (stored.caseNumber === incoming.caseNumber) {
     return true;
   }
-  const keys = (number: string) =>
+  const keysOf = (number: string) =>
     docketFamilyKeysToRead(number, jurisdiction, "same_case");
+  // A row can still hold several dockets as one label; it is each of them.
+  const membersOf = (number: string) =>
+    keysOf(number).length > 0 ? [number] : number.split(/[,;]/u);
+  const keys = (number: string) => membersOf(number).flatMap(keysOf);
   const prior = keys(stored.caseNumber);
   const next = keys(incoming.caseNumber);
   const match = prior.some((key) => next.includes(key));
   if (match || !date) {
     return match;
   }
-  const alternate = (caseNumber: string, other: string[]) => {
-    const number = attachmentYearAlternative({
-      caseNumber,
-      jurisdiction,
-      decisionDate: date,
+  // A sheet names a page of the file, not another ruling of this court and day.
+  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
+  const alternate = (caseNumber: string, other: string[]) =>
+    membersOf(caseNumber).some((member) => {
+      const reference = readDecisionDocketReference(member, { grammar });
+      const number = attachmentYearAlternative({
+        caseNumber: reference?.family.formatted ?? member,
+        jurisdiction,
+        decisionDate: date,
+      });
+      return (
+        number !== null && keysOf(number).some((key) => other.includes(key))
+      );
     });
-    return number !== null && keys(number).some((key) => other.includes(key));
-  };
   return (
     alternate(stored.caseNumber, next) || alternate(incoming.caseNumber, prior)
   );
