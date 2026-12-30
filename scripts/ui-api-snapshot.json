@@ -1225,6 +1225,7 @@
       "DialogViewport"
     ],
     "./dialog-context": [
+      "DialogCopyContext",
       "DialogProvider",
       "useDialogLabels",
       "useDialogNoticePlace",
