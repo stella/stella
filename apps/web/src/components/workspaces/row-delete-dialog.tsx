@@ -6,21 +6,37 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 
+import {
+  EndingTextQuestion,
+  shownEndingText,
+} from "@/components/workspaces/ending-text-question";
+import type { EndingTextView } from "@/components/workspaces/ending-text-question";
+
 type RowDeleteDialogProps = {
+  /** The server refused this deletion once, because of newly saved text. */
+  askedAgain?: boolean;
+  /** Unpublished text the deletion would end; absent where there can be none. */
+  endingText?: EndingTextView | undefined;
+  /** Where the focus goes back to, when the opener is not enough. */
+  finalFocus?: HTMLElement | null | undefined;
   isBulk: boolean;
   name: string;
-  onConfirm: () => void;
+  onConfirm: (confirmedUnsavedText: string | undefined) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   selectedCount: number;
 };
 
 export const RowDeleteDialog = ({
+  askedAgain = false,
+  endingText,
+  finalFocus,
   isBulk,
   name,
   onConfirm,
@@ -31,7 +47,9 @@ export const RowDeleteDialog = ({
   const t = useTranslations();
   return (
     <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        {...(finalFocus ? { finalFocus: () => finalFocus } : {})}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {isBulk
@@ -45,20 +63,59 @@ export const RowDeleteDialog = ({
                 <br />
               </>
             )}
+            {askedAgain && (
+              <>
+                {t("workspaces.endingText.nothingDeletedYet")}
+                <br />
+              </>
+            )}
             {t("workspaces.deleteUndoHint")}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {endingText !== undefined && endingText.type !== "empty" && (
+          <AlertDialogPanel>
+            <EndingTextQuestion view={endingText} />
+          </AlertDialogPanel>
+        )}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>
             {t("common.cancel")}
           </AlertDialogClose>
-          <AlertDialogClose
-            render={<Button onClick={onConfirm} variant="destructive" />}
-          >
-            {t("common.delete")}
-          </AlertDialogClose>
+          <ConfirmDeletion endingText={endingText} onConfirm={onConfirm} />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
+  );
+};
+
+type ConfirmDeletionProps = {
+  endingText: EndingTextView | undefined;
+  onConfirm: (confirmedUnsavedText: string | undefined) => void;
+};
+
+/**
+ * Waits for the answer about unpublished text. When that cannot be read the
+ * deletion goes without one, and the server refuses it if there is any.
+ */
+export const ConfirmDeletion = ({
+  endingText,
+  onConfirm,
+}: ConfirmDeletionProps) => {
+  const t = useTranslations();
+  const asked = endingText === undefined ? null : shownEndingText(endingText);
+  return (
+    <AlertDialogClose
+      render={
+        <Button
+          loading={endingText?.type === "pending"}
+          onClick={() => onConfirm(asked?.confirmation)}
+          variant="destructive"
+        />
+      }
+    >
+      {asked === null
+        ? t("common.delete")
+        : t("workspaces.endingText.deleteAnyway")}
+    </AlertDialogClose>
   );
 };

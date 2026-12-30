@@ -22,6 +22,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { checkpointDesktopEditSessionHandler } from "@/api/handlers/entities/checkpoint-desktop-edit-session";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import type readEndingText from "@/api/handlers/entities/ending-text/get";
 import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
 import { isHttpStatusResponse } from "@/api/http/status";
@@ -36,6 +37,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
 import {
@@ -59,6 +61,7 @@ import {
   writeScalingViolations,
 } from "@/api/tests/read-scaling/measurement";
 import {
+  endingTextScalingScenario,
   unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,
@@ -142,6 +145,12 @@ const prepare = async () => {
       query: before ? { before } : {},
       params: { workspaceId: f.workspaceId, entityId },
     });
+  const endingInput = (as: Author) =>
+    createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
+      ...context(as),
+      body: { type: "items", entityIds: [entityId] },
+      params: { workspaceId: f.workspaceId },
+    });
   const downloadInput = (as: Author, copyId: CopyId, revision = 1) =>
     createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>({
       ...copyInput(as, copyId),
@@ -201,6 +210,7 @@ const prepare = async () => {
     rows,
     keyOf,
     joinMatter,
+    endingInput,
     listInput,
     hasCopies: async (as: Author) => {
       const answer = await readEntity.handler(
@@ -783,19 +793,28 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await fixture.seen(author)).toHaveLength(1);
     const keys = (await rows()).map(keyOf);
     expect(keys).toHaveLength(2);
-    const deleted = await Result.gen(() =>
-      deleteEntitiesHandler({
-        safeDb: safeDbFromScoped(scopedFor(colleagueId)),
-        organizationId: f.organizationId,
-        workspaceId: f.workspaceId,
-        deletedByUserId: colleagueId,
-        recordAuditEvent: f.recordAuditEvent,
-        body: { entityIds: [entityId] },
-        enqueueCleanup: async () => await Promise.resolve(),
-        flushSearchRepairs: async () =>
-          await Promise.resolve({ failed: 0, repaired: 0 }),
-      }),
-    );
+    const remove = async (confirmedUnsavedText?: string) =>
+      await Result.gen(() =>
+        deleteEntitiesHandler({
+          safeDb: safeDbFromScoped(scopedFor(colleagueId)),
+          organizationId: f.organizationId,
+          workspaceId: f.workspaceId,
+          deletedByUserId: colleagueId,
+          recordAuditEvent: f.recordAuditEvent,
+          body: { entityIds: [entityId], confirmedUnsavedText },
+          enqueueCleanup: async () => await Promise.resolve(),
+          flushSearchRepairs: async () =>
+            await Promise.resolve({ failed: 0, repaired: 0 }),
+        }),
+      );
+    const asked = await remove();
+    const error = asked.isErr() ? asked.error : null;
+    const refusal = HandlerError.is(error)
+      ? error
+      : panic("The unsaved copies were not asked about");
+    expect(refusal.code).toBe("unsaved_text_would_end");
+    expect((await rows()).map(keyOf)).toEqual(keys);
+    const deleted = await remove(refusal.endingText?.confirmation);
     expect(Result.isOk(deleted)).toBe(true);
     for (const reader of [author, colleagueId]) {
       const answer = await listCopies.handler(fixture.listInput(reader));
@@ -906,6 +925,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       author,
       deleteInput,
       downloadInput,
+      endingInput,
       entityId,
       f,
       keep,
@@ -934,6 +954,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       );
       return {
         page: await unsavedCopyListScalingScenario.measure(listInput(author)),
+        question: await endingTextScalingScenario.measure(endingInput(author)),
         file: await unsavedCopyDownloadScalingScenario.measure(
           downloadInput(author, id),
         ),
@@ -953,6 +974,14 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       readScalingViolations({
         small: small.page,
         large: large.page,
+        budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
+      }),
+    ).toEqual([]);
+    expect(
+      readScalingViolations({
+        small: small.question,
+        large: large.question,
+        // The scope of the transaction, the items, the edits and the copies.
         budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
       }),
     ).toEqual([]);

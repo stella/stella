@@ -69,6 +69,7 @@ import {
   createEntityFromBufferOnce,
   SameBytesFiledError,
 } from "@/api/lib/entities/create-from-buffer";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import {
   entityListCursorCondition,
   entityListTimestampCursorExpr,
@@ -2566,6 +2567,7 @@ const deleteDocumentArgsSchema = nullAsAbsent(
         ),
       ),
     ),
+    confirmed_unsaved_text: confirmedUnsavedTextSchema,
   }),
 );
 
@@ -2591,6 +2593,8 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
   }
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
+  const { confirmed_unsaved_text: confirmedUnsavedText } = parsed.output;
+
   // Deleting a single version is an entity update; deleting the whole document
   // needs the stronger delete permission.
   if (parsed.output.version_id !== undefined) {
@@ -2605,6 +2609,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
         entityId,
         versionId,
         deletedByUserId: context.userId,
+        confirmedUnsavedText,
         recordAuditEvent,
       }),
     );
@@ -2628,7 +2633,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
       workspaceId,
       deletedByUserId: context.userId,
       recordAuditEvent,
-      body: { entityIds: [entityId] },
+      body: { entityIds: [entityId], confirmedUnsavedText },
     }),
   );
   if (Result.isError(deleted)) {

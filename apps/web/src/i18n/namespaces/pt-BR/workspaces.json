@@ -808,6 +808,18 @@
       "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
+    "endingText": {
+      "deleteAnyway": "Excluir mesmo assim",
+      "documents": "{count, plural, one {Isso afeta # documento.} many {Isso afeta # de documentos.} other {Isso afeta # documentos.}}",
+      "failed": "Não foi possível verificar se há alterações não publicadas.",
+      "kept": "Há alterações não publicadas de {names} salvas aqui. Se você continuar, {count, plural, one {essa pessoa poderá} many {essas pessoas poderão} other {essas pessoas poderão}} baixar as próprias alterações em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "keptOwn": "Suas alterações não publicadas estão salvas aqui. Se você continuar, poderá baixá-las em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "lost": "{count, plural, one {Uma cópia não salva de {names} será excluída definitivamente. Ela não será mantida.} many {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.} other {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.}}",
+      "lostOwn": "Sua cópia não salva será excluída definitivamente. Ela não será mantida.",
+      "more": "{count, plural, one {mais # pessoa} many {mais # de pessoas} other {mais # pessoas}}",
+      "nothingDeletedYet": "Nada foi excluído ainda.",
+      "unnamed": "{count, plural, one {outra pessoa} many {outras # de pessoas} other {outras # pessoas}}"
+    },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
     "fields": {
       "calculating": "Calculando…",
