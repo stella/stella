@@ -66,7 +66,7 @@ export const PublicLawResultsToolbarFace = ({
     <div className="flex min-h-7 max-w-full min-w-0 grow flex-wrap items-center gap-1">
       {filters}
       {sort}
-      <div className="ms-auto flex items-center gap-1">
+      <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
         {find}
         {view}
         {actions}

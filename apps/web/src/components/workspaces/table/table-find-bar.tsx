@@ -156,7 +156,7 @@ export const TableFindBar = ({
           under an open bar every time. */}
       <div
         className={cn(
-          "flex items-center",
+          "flex max-w-full min-w-0 items-center",
           appliedTerm !== null && "bg-muted/50 rounded-md border",
         )}
       >
@@ -168,7 +168,9 @@ export const TableFindBar = ({
           }
           render={
             <Button
-              className={cn(appliedTerm !== null && "font-normal")}
+              className={cn(
+                appliedTerm !== null && "min-w-0 shrink font-normal",
+              )}
               size={appliedTerm === null ? "icon-xs" : "xs"}
               // The hint, not the name: this bar sits beside a control that
               // also narrows the rows, and what separates them is where each
@@ -290,12 +292,12 @@ const FindChipLabel = ({ columns, selection, term }: FindChipLabelProps) => {
           the rest of the toolbar off screen. */}
       <TruncatedText className="max-w-48">{term}</TruncatedText>
       {narrowedTo !== null && (
-        <span className="text-muted-foreground">
+        <TruncatedText className="text-muted-foreground max-w-32">
           {soleColumn?.label ??
             t("workspaces.views.findScopeColumns", {
               count: narrowedTo.length,
             })}
-        </span>
+        </TruncatedText>
       )}
     </>
   );

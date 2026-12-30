@@ -82,7 +82,7 @@ test.beforeEach(async ({ page }) => {
   });
   await expect(
     page.locator('[data-slot="public-law-results-toolbar"]'),
-  ).toHaveCount(BENCH_WIDTHS.length * 2);
+  ).toHaveCount(BENCH_WIDTHS.length * 3);
 });
 
 for (const width of BENCH_WIDTHS) {
@@ -106,6 +106,25 @@ for (const width of BENCH_WIDTHS) {
     expect(controlsBottom - controlsTop).toBeLessThanOrEqual(ONE_LINE_MAX_PX);
     if (width >= ONE_LINE_FROM_PX) {
       expect(toolbar.bottom - toolbar.top).toBeLessThanOrEqual(ONE_LINE_MAX_PX);
+    }
+  });
+
+  test(`keeps every control inside the row beside a long find at ${width}px`, async ({
+    page,
+  }) => {
+    const { controls, overflow, toolbar } = await readGeometry(
+      page,
+      `public-law-toolbar:find:${width}`,
+    );
+    // The find chip adds its own remove button.
+    expect(controls).toHaveLength(6);
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const [index, control] of controls.entries()) {
+      expect(control.left).toBeGreaterThanOrEqual(toolbar.left - TOLERANCE_PX);
+      expect(control.right).toBeLessThanOrEqual(toolbar.right + TOLERANCE_PX);
+      for (const other of controls.slice(index + 1)) {
+        expect(overlaps(control, other)).toBe(false);
+      }
     }
   });
 

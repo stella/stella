@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { SearchExcerpt } from "@stll/api-contract/search";
@@ -15,6 +15,8 @@ import {
 } from "@/components/public-law-table/public-law-results-toolbar.pending";
 import { NO_COLUMN_SIZING } from "@/components/public-law-table/public-law-table-layout.logic";
 import type { PublicLawTableLayout } from "@/components/public-law-table/public-law-table-layout.logic";
+import { TableFindBar } from "@/components/workspaces/table/table-find-bar";
+import type { TableFindPersistence } from "@/components/workspaces/table/table-find.logic";
 import { DecisionExcerptChoice } from "@/features/case-law/components/decision-toolbar-controls";
 import { SearchWidenedLine } from "@/features/case-law/components/search-widened-line";
 import type { CaseLawResultsLine } from "@/features/case-law/search-warnings.logic";
@@ -49,6 +51,17 @@ const SORT_OPTIONS = [
   { value: "newest", label: "Newest" },
 ] as const;
 
+const BENCH_FIND: TableFindPersistence = {
+  clear: () => undefined,
+  close: () => undefined,
+  key: "bench",
+  open: () => undefined,
+  setScope: () => undefined,
+  setTyped: () => undefined,
+  state: undefined,
+  submit: () => undefined,
+};
+
 /** What stands before the controls: a count, or a count and a long note. */
 const BENCH_SUMMARIES = {
   count: <p className="text-xs tabular-nums">60 results</p>,
@@ -60,10 +73,31 @@ const BENCH_SUMMARIES = {
   ),
 };
 
+/** An applied find, scoped to one column: the widest shape its bar takes. */
+const BenchFind = () => {
+  const paneRef = useRef<HTMLDivElement>(null);
+  return (
+    <TableFindBar
+      appliedTerm={BENCH_QUERY}
+      columns={[
+        {
+          icon: null,
+          id: "headnote",
+          label: "Rechtssatz und Fundstelle der Entscheidung",
+          searchable: true,
+        },
+      ]}
+      find={BENCH_FIND}
+      paneRef={paneRef}
+      selection={{ type: "columns", columnIds: ["headnote"] }}
+    />
+  );
+};
+
 /**
- * The public-law results toolbar at every bench width, with a plain count and
- * with a long query in its summary, so the geometry spec can measure the
- * summary against the controls beside it.
+ * The public-law results toolbar at every bench width: with a plain count,
+ * with a long query in its summary and with an applied find, so the geometry
+ * spec can measure the controls against the row and each other.
  */
 export const PublicLawToolbarPlayground = () => (
   <div className="flex flex-col gap-6 p-4">
@@ -74,6 +108,9 @@ export const PublicLawToolbarPlayground = () => (
         </div>
         <div data-playground-section={`public-law-toolbar:note:${width}`}>
           <BenchToolbar summary={BENCH_SUMMARIES.note} />
+        </div>
+        <div data-playground-section={`public-law-toolbar:find:${width}`}>
+          <BenchToolbar find={<BenchFind />} summary={BENCH_SUMMARIES.count} />
         </div>
       </div>
     ))}
@@ -88,7 +125,13 @@ const BENCH_COLUMN_GROUPS = [
   },
 ];
 
-const BenchToolbar = ({ summary }: { summary: ReactNode }) => {
+const BenchToolbar = ({
+  find,
+  summary,
+}: {
+  find?: ReactNode;
+  summary: ReactNode;
+}) => {
   const [layout, setLayout] = useState(BENCH_LAYOUT);
   const [sort, setSort] = useState<(typeof SORT_OPTIONS)[number]["value"]>(
     SORT_OPTIONS[0].value,
@@ -110,9 +153,16 @@ const BenchToolbar = ({ summary }: { summary: ReactNode }) => {
         </Button>
       }
       find={
-        <Button aria-label="Find" size="icon-xs" type="button" variant="ghost">
-          <SearchIcon aria-hidden="true" className="size-3.5" />
-        </Button>
+        find ?? (
+          <Button
+            aria-label="Find"
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <SearchIcon aria-hidden="true" className="size-3.5" />
+          </Button>
+        )
       }
       layout={layout}
       onLayoutChange={setLayout}
