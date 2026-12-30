@@ -374,17 +374,15 @@ test("a printed case number is shown, and never stands for the judgment", () => 
 
 test("a short publisher mark can follow its field into the matching section only", () => {
   for (const field of ["legalSentence", "summary", "abstract"] as const) {
-    const [source] = decisionReaderTextPieces({
-      documentAst: null,
-      fulltext: null,
-      textFields: {
-        ...textFields,
-        [field]: { type: "present", text: "Publisher summary." },
-      },
-    });
-    if (!source) {
-      return panic("Missing publisher piece");
-    }
+    const source =
+      decisionReaderTextPieces({
+        documentAst: null,
+        fulltext: null,
+        textFields: {
+          ...textFields,
+          [field]: { type: "present", text: "Publisher summary." },
+        },
+      }).at(0) ?? panic("Missing publisher piece");
     for (const role of PUBLISHER_SUMMARY_ROLES) {
       const pieces = decisionReaderTextPieces({
         documentAst: summaryAst([role]),
