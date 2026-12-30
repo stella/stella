@@ -507,8 +507,10 @@ const Payments = ({ invoice }: { invoice: EInvoice }) => {
       ),
     }))
     .filter(({ rows }) => rows.length > 0);
+  const reference = invoice.settlementReference ?? null;
   const dates = invoice.paymentTermDates;
-  const hasTerms = dates !== undefined && dates.length > 0;
+  const hasDates = dates !== undefined && dates.length > 0;
+  const hasTerms = reference !== null || hasDates;
   if (payments.length === 0 && !hasTerms) {
     return null;
   }
@@ -517,11 +519,17 @@ const Payments = ({ invoice }: { invoice: EInvoice }) => {
       <div className="divide-y">
         {hasTerms && (
           <DetailsGrid variant="list">
-            {keyed(dates).map(({ item, key }) => (
-              <DetailsItem key={key} label={t("eInvoice.paymentTermDate")}>
-                <bdi className="tabular-nums">{item}</bdi>
+            {reference !== null && (
+              <DetailsItem label={t("eInvoice.paymentReference")}>
+                <bdi className="wrap-break-word">{reference}</bdi>
               </DetailsItem>
-            ))}
+            )}
+            {hasDates &&
+              keyed(dates).map(({ item, key }) => (
+                <DetailsItem key={key} label={t("eInvoice.paymentTermDate")}>
+                  <bdi className="tabular-nums">{item}</bdi>
+                </DetailsItem>
+              ))}
           </DetailsGrid>
         )}
         {payments.map(({ key, rows }) => (

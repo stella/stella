@@ -223,6 +223,7 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ["payable", amount(invoice.totals.payableAmount)],
       ).join("; ") || null,
     ),
+    ...field("Payment reference", invoice.settlementReference ?? null),
     ...arrayOrEmpty(invoice.paymentTermDates).map(
       (day) => `Payment term due date: ${day}`,
     ),

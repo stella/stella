@@ -296,6 +296,81 @@ describe("structured invoice payment dates", () => {
     },
   );
 
+  test("CII retains a payment reference without inventing a payment method", async () => {
+    const xml = ciiXml({ paymentMeans: "" }).replace(
+      "<rsm:SupplyChainTradeTransaction>",
+      '<ext:SupplyChainTradeTransaction xmlns:ext="urn:example:terms"/><rsm:SupplyChainTradeTransaction>',
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      number: "CII-0099",
+      settlementReference: "000789",
+      payments: [],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Payment reference: 000789");
+    expect(text).not.toContain("Payment:");
+  });
+
+  test("CII shows one settlement reference across multiple payment accounts", async () => {
+    const xml = ciiXml({
+      paymentMeans: `
+        <ram:SpecifiedTradeSettlementPaymentMeans>
+          <ext:PayeePartyCreditorFinancialAccount xmlns:ext="urn:example:terms"><ram:ProprietaryID>other</ram:ProprietaryID></ext:PayeePartyCreditorFinancialAccount>
+          <ram:PayeePartyCreditorFinancialAccount><ram:ProprietaryID>001</ram:ProprietaryID></ram:PayeePartyCreditorFinancialAccount>
+        </ram:SpecifiedTradeSettlementPaymentMeans>
+        <ram:SpecifiedTradeSettlementPaymentMeans>
+          <ram:PayeePartyCreditorFinancialAccount><ram:ProprietaryID>002</ram:ProprietaryID></ram:PayeePartyCreditorFinancialAccount>
+          <ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>first</ram:BICID><ram:BICID>second</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>
+        </ram:SpecifiedTradeSettlementPaymentMeans>`,
+    }).replace(
+      "<ram:PaymentReference>",
+      '<ext:PaymentReference xmlns:ext="urn:example:terms">other</ext:PaymentReference><ram:PaymentReference>',
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      settlementReference: "000789",
+      payments: [
+        { accountNumber: "001", reference: null },
+        { accountNumber: "002", bic: null, reference: null },
+      ],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text.match(/000789/gu)).toHaveLength(1);
+    expect(text).not.toContain("Payment reference: other");
+  });
+
+  test.each([
+    "rsm:SupplyChainTradeTransaction",
+    "ram:ApplicableHeaderTradeSettlement",
+  ])("CII does not choose the first of two %s elements", async (element) => {
+    const close = `</${element}>`;
+    const xml = ciiXml().replace(close, () => `${close}<${element}/>`);
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      number: "CII-0099",
+      settlementReference: null,
+      dueDate: null,
+      payments: [],
+    });
+    expect(eInvoiceDocumentText(preview)).not.toContain("000789");
+  });
+
+  test("CII withholds conflicting references and keeps independent account details", async () => {
+    const xml = ciiXml().replace(
+      "<ram:PaymentReference>",
+      "<ram:PaymentReference>004321</ram:PaymentReference><ram:PaymentReference>",
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      settlementReference: null,
+      payments: [{ iban: "FR0000000000000000000000001", reference: null }],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).not.toContain("000789");
+    expect(text).not.toContain("004321");
+  });
+
   test("CII terms with different dates do not assign a deadline to a bank account", async () => {
     const xml = ciiXml().replace(
       "</ram:SpecifiedTradePaymentTerms>",
@@ -309,7 +384,8 @@ describe("structured invoice payment dates", () => {
     expect(preview.invoices.at(0)).toMatchObject({
       dueDate: null,
       paymentTermDates: ["2026-07-07", "2026-08-07"],
-      payments: [{ dueDate: null, reference: "CII-0099" }],
+      settlementReference: "000789",
+      payments: [{ dueDate: null, reference: null }],
     });
     const text = eInvoiceDocumentText(preview);
     expect(text).toContain("Payment term due date: 2026-07-07");
@@ -985,6 +1061,7 @@ describe("structured invoice reading", () => {
     expect(preview.invoices[0]).toMatchObject({
       documentType: "invoice",
       number: "CII-0099",
+      settlementReference: "000789",
       issueDate: "2026-06-07",
       dueDate: "2026-07-07",
       currency: "EUR",
@@ -1024,7 +1101,7 @@ describe("structured invoice reading", () => {
         {
           meansCode: "58",
           iban: "FR0000000000000000000000001",
-          reference: "CII-0099",
+          reference: null,
           dueDate: "2026-07-07",
         },
       ],
