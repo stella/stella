@@ -97,7 +97,6 @@ import {
   type RowMenuSection,
   type RowMenuSubject,
 } from "@/components/workspaces/row-actions.logic";
-import { RowDeleteDialog } from "@/components/workspaces/row-delete-dialog";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import {
@@ -150,10 +149,10 @@ import type {
 import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import {
   useCreateEntities,
   useCreateFolderFromSelection,
-  useDeleteEntities,
 } from "@/lib/workspaces/mutations/entities";
 import { useUploadVersion } from "@/lib/workspaces/mutations/use-upload-version";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
@@ -220,13 +219,6 @@ type GetRowFileTargetOptions = {
 
 type TranslationDialogState =
   { type: "closed" } | { target: TranslationTarget; type: "open" };
-
-/** What a confirmed deletion removes, captured when it was requested. */
-type DeleteRequest = {
-  ids: string[];
-  isBulk: boolean;
-  name: string;
-};
 
 const getRowFileTarget = ({
   cellMetadataTarget,
@@ -439,15 +431,12 @@ export const RowActions = ({
   const navigate = useNavigate();
   const viewParams = useWorkspaceViewParams(workspaceId);
   const queryClient = useQueryClient();
-  const deleteEntities = useDeleteEntities();
+  const askToDelete = useEntityDeletionStore((state) => state.ask);
   const uploadVersion = useUploadVersion();
   const requestChatAbout = useRequestChatAbout(workspaceId);
   const retryCell = useRetryCell(toSafeId<"workspace">(workspaceId));
   const canCreateEntity = usePermissions({ entity: ["create"] });
   const [copyToMatterOpen, setCopyToMatterOpen] = useState(false);
-  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(
-    null,
-  );
   const [copyToMatterEntities, setCopyToMatterEntities] = useState<
     CopyToMatterEntity[]
   >([]);
@@ -995,17 +984,11 @@ export const RowActions = ({
   // The menu clears the bulk selection as it closes, so the targets are
   // captured when deletion is requested, not when it is confirmed.
   const requestDelete = () => {
-    setDeleteRequest({
-      ids: bulkTargets.map((target) => target.entityId),
-      isBulk,
-      name: entity.kind === "task" ? taskName.label : name,
-    });
-  };
-  const handleDelete = ({ ids, isBulk: bulk, name: label }: DeleteRequest) => {
-    deleteEntities({
+    const label = entity.kind === "task" ? taskName.label : name;
+    askToDelete({
       workspaceId,
-      entityIds: ids,
-      name: bulk ? null : label,
+      entityIds: bulkTargets.map((target) => target.entityId),
+      name: isBulk ? null : label,
     });
   };
 
@@ -1301,20 +1284,6 @@ export const RowActions = ({
         open={copyToMatterOpen}
         sourceWorkspaceId={workspaceId}
       />
-      {deleteRequest !== null && (
-        <RowDeleteDialog
-          isBulk={deleteRequest.isBulk}
-          name={deleteRequest.name}
-          onConfirm={() => handleDelete(deleteRequest)}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) {
-              setDeleteRequest(null);
-            }
-          }}
-          open
-          selectedCount={deleteRequest.ids.length}
-        />
-      )}
       <RowTranslationDialog
         canCreateEntity={canCreateEntity}
         entity={entity}

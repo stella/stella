@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import readEndingText from "@/api/handlers/entities/ending-text/get";
 import deleteCopy from "@/api/handlers/entities/unsaved-copies/delete";
 import downloadCopy from "@/api/handlers/entities/unsaved-copies/download";
 import keepCopy from "@/api/handlers/entities/unsaved-copies/keep";
@@ -21,6 +22,24 @@ export const unsavedCopyListScalingScenario = {
         transactionRoundTrips: counter.transactions,
         responseBytes: Buffer.byteLength(JSON.stringify(result)),
         rows: result.copies.length,
+      };
+    }),
+};
+
+export const endingTextScalingScenario = {
+  name: "unpublished text a deletion would end",
+  definition: readEndingText,
+  measure: async (input: Parameters<typeof readEndingText.handler>[0]) =>
+    await runWithMeasuredQueryCounter(async (counter) => {
+      const result = await readEndingText.handler(input);
+      if (result instanceof HttpStatusResponse || result.endingText === null) {
+        return panic("Expected saved text to ask about");
+      }
+      return {
+        statements: counter.count,
+        transactionRoundTrips: counter.transactions,
+        responseBytes: Buffer.byteLength(JSON.stringify(result)),
+        rows: result.endingText.documents,
       };
     }),
 };

@@ -54,6 +54,7 @@ import type {
   SuggestionRefusal,
   SuggestionRejection,
 } from "@/api/lib/docx/suggestion-state";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/files/utils";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
@@ -950,9 +951,10 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
       const { rotatedSessionToken } = await fixture.save(opened, first);
       const saveAgain = async () =>
         await fixture.send(opened, second, rotatedSessionToken);
-      const withdrawVersion = async () =>
+      const withdrawVersion = async (confirmedUnsavedText?: string) =>
         await Result.gen(() =>
           deleteEntityVersionHandler({
+            confirmedUnsavedText,
             safeDb: f.safeDb,
             workspaceId: f.workspaceId,
             entityId: document.entityId,
@@ -962,10 +964,10 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             processPromotedVersion: async () => undefined,
           }),
         );
-      const deleteDocument = async () =>
+      const deleteDocument = async (confirmedUnsavedText?: string) =>
         await Result.gen(() =>
           deleteEntitiesHandler({
-            body: { entityIds: [document.entityId] },
+            body: { entityIds: [document.entityId], confirmedUnsavedText },
             deletedByUserId: colleagueId,
             enqueueCleanup: async () => undefined,
             flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
@@ -975,10 +977,21 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
             workspaceId: f.workspaceId,
           }),
         );
-      const end = async (): Promise<Result<unknown, unknown>> =>
+      const end = async (
+        confirmedUnsavedText?: string,
+      ): Promise<Result<unknown, unknown>> =>
         ending === "deletion"
-          ? await deleteDocument()
-          : await withdrawVersion();
+          ? await deleteDocument(confirmedUnsavedText)
+          : await withdrawVersion(confirmedUnsavedText);
+      // The answer names the edit, so the text saved after it stays covered.
+      const asked = await end();
+      const error = asked.isErr() ? asked.error : null;
+      const refusal = HandlerError.is(error)
+        ? error
+        : panic("The saved text was not asked about");
+      expect(refusal.code).toBe("unsaved_text_would_end");
+      const confirmed =
+        refusal.endingText?.confirmation ?? panic("The question has no value");
       // Both start while the edit's row is held, so neither ends before the
       // other has begun.
       const { saving, removing } = await rootDb.transaction(async (holder) => {
@@ -990,7 +1003,7 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
         const leader =
           leading === "save"
             ? { saving: saveAgain(), removing: undefined }
-            : { saving: undefined, removing: end() };
+            : { saving: undefined, removing: end(confirmed) };
         await waitForExternalState({
           description: `the ${leading} waits for the edit`,
           read: async () =>
@@ -1000,7 +1013,7 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
         });
         return {
           saving: leader.saving ?? saveAgain(),
-          removing: leader.removing ?? end(),
+          removing: leader.removing ?? end(confirmed),
         };
       });
       const answer = await saving;
