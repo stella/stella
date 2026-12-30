@@ -447,6 +447,10 @@ impl<T: Transcribe> Transcription<T> {
     if self.waiting.is_some() {
       self.upload();
     }
+    // Close any pre-pause gap window so a post-resume gap cannot splice into
+    // an index before `stop_phrase_from`.
+    self.repair_gaps();
+    self.gap_window.clear();
   }
 
   /// The speaker paused after `recorded` of recording: sends stella AI
@@ -1919,6 +1923,54 @@ mod tests {
     assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
     assert_eq!(ended, Ended::Text("Děkuji, konec diktatu".to_string()));
+  }
+
+  #[test]
+  fn gap_before_pause_does_not_block_post_resume_stop_phrase() {
+    struct GapReplay {
+      replies: VecDeque<&'static str>,
+    }
+    impl Transcribe for GapReplay {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self.local(samples)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some(self.replies.pop_front().unwrap_or_default().to_string())
+      }
+    }
+
+    let transcriber = GapReplay {
+      replies: VecDeque::from([
+        // Pre-pause stretch 0: ordinary words (enters gap_window at index 0).
+        "earlier words",
+        // Pre-pause stretch 1: gap (empty decode).
+        "",
+        // Repair of pre-pause [0, 1] on resume.
+        "earlier words before pause",
+        // Post-resume stretch 2: ordinary words (starts fresh gap_window at index 2).
+        "after resume",
+        // Post-resume stretch 3: gap (empty decode, holds stop phrase audio).
+        "",
+        // Post-resume stretch 4: follow-up word triggers repair of [2, 3, 4] into index 2.
+        "now",
+        // Re-decode of post-resume [2, 3, 4] recovers the stop phrase under index 2 >= 2.
+        "after resume now konec diktátu",
+      ]),
+    };
+    let mut transcription = Transcription::new(transcriber, Destination::Local, true)
+      .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.resume(2);
+    transcription.add(2, stretch(3), Speech::Sustained);
+    transcription.add(3, stretch(4), Speech::Sustained);
+    transcription.add(4, stretch(5), Speech::Sustained);
+    assert!(transcription.pause(Duration::from_secs(6)));
+    let (result, _) = transcription.finish();
+    assert_eq!(
+      result,
+      Ok("earlier words before pause after resume now konec diktátu".to_string())
+    );
   }
 
   /// Records speech, a pause on a quiet microphone and then `after` at a
