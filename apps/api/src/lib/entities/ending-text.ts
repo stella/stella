@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -31,10 +32,14 @@ export const confirmedUnsavedTextSchema = v.optional(
   ),
 );
 
-/** What a request would end: whole documents, or one version of one. */
+/**
+ * What a request would end: whole documents, one version of one, or the
+ * matter with everything in it, drafts of documents deleted before included.
+ */
 type TextEnding =
   | { type: "documents"; entityIds: readonly SafeId<"entity">[] }
-  | { type: "version"; versionId: SafeId<"entityVersion"> };
+  | { type: "version"; versionId: SafeId<"entityVersion"> }
+  | { type: "matter" };
 
 type ReadEndingTextOptions = {
   tx: Transaction;
@@ -56,6 +61,13 @@ type SavedText = {
 
 const KEPT_DAYS = UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS / DAY_IN_MS;
 
+/**
+ * Said for every matter, whatever was found: text the person cannot see is
+ * neither counted nor hinted at.
+ */
+const MATTER_DELETION_ENDS =
+  "Everything in this matter will be deleted for good, unpublished changes included. This cannot be undone.";
+
 /** Names a question lists before it only counts. */
 const MAX_NAMED_AUTHORS = 5;
 
@@ -63,6 +75,60 @@ const MAX_NAMED_AUTHORS = 5;
 const readableAuthorName = sql<
   string | null
 >`coalesce(nullif(trim(${user.name}), ''), ${user.email})`;
+
+/** The edits whose saved text this act would end. */
+const endingEdits = (ending: TextEnding) => {
+  switch (ending.type) {
+    case "documents":
+      return and(
+        inArray(desktopEditSessions.entityId, ending.entityIds),
+        // A draft kept before outlives its document, unless only some
+        // people may see the item: then it goes along.
+        or(
+          lifecycleIs(desktopEditSessions.status, "open"),
+          and(
+            retainedRecoveryDraft(),
+            ne(desktopEditSessions.entityFeatureGate, "open"),
+          ),
+        ),
+      );
+    case "version":
+      return and(
+        eq(desktopEditSessions.baseVersionId, ending.versionId),
+        lifecycleIs(desktopEditSessions.status, "open"),
+      );
+    case "matter":
+      return or(
+        lifecycleIs(desktopEditSessions.status, "open"),
+        retainedRecoveryDraft(),
+      );
+    default:
+      ending satisfies never;
+      return panic("Unknown kind of ending");
+  }
+};
+
+type EditOutcomeOptions = {
+  ending: TextEnding;
+  gate: (typeof desktopEditSessions.$inferSelect)["entityFeatureGate"];
+};
+
+const outcomeOfEdit = ({
+  ending,
+  gate,
+}: EditOutcomeOptions): SavedText["outcome"] => {
+  switch (ending.type) {
+    case "documents":
+      return gate === "open" ? "kept" : "lost";
+    case "version":
+      return "kept";
+    case "matter":
+      return "lost";
+    default:
+      ending satisfies never;
+      return panic("Unknown kind of ending");
+  }
+};
 
 const authorsOf = (
   texts: readonly SavedText[],
@@ -85,8 +151,9 @@ const authorsOf = (
  * Text people saved that no version holds and that this act would end, or
  * null. Saved text of an edit is kept for a while and offered to its author;
  * a copy the editor could not save goes with its document, and so does a
- * draft of an item only some people may see. A deletion reads this under its
- * locks, so nothing can be saved between the answer and the act.
+ * draft of an item only some people may see. A matter takes everything along.
+ * A deletion reads this under its locks, so nothing can be saved between the
+ * answer and the act.
  */
 export const readEndingText = async ({
   tx,
@@ -98,8 +165,8 @@ export const readEndingText = async ({
   if (ending.type === "documents" && ending.entityIds.length === 0) {
     return null;
   }
-  // SAFETY: only the edits and kept drafts of the documents or the version one request
-  // names; one left out by a cap would end without the question.
+  // SAFETY: only the edits and kept drafts of what one request ends; one left
+  // out by a cap would end without the question.
   const edits = await tx
     .select({
       id: desktopEditSessions.id,
@@ -120,23 +187,7 @@ export const readEndingText = async ({
     .where(
       and(
         eq(desktopEditSessions.workspaceId, workspaceId),
-        ending.type === "documents"
-          ? and(
-              inArray(desktopEditSessions.entityId, ending.entityIds),
-              // A draft kept before outlives its document, unless only some
-              // people may see the item: then it goes along.
-              or(
-                lifecycleIs(desktopEditSessions.status, "open"),
-                and(
-                  retainedRecoveryDraft(),
-                  ne(desktopEditSessions.entityFeatureGate, "open"),
-                ),
-              ),
-            )
-          : and(
-              eq(desktopEditSessions.baseVersionId, ending.versionId),
-              lifecycleIs(desktopEditSessions.status, "open"),
-            ),
+        endingEdits(ending),
         isNotNull(desktopEditSessions.checkpointUpdatedAt),
         isNotNull(desktopEditSessions.checkpointSha256Hex),
         isNotNull(desktopEditSessions.checkpointSizeBytes),
@@ -144,10 +195,10 @@ export const readEndingText = async ({
     );
   const texts: SavedText[] = edits.map(({ gate, ...edit }) => ({
     ...edit,
-    outcome: ending.type === "version" || gate === "open" ? "kept" : "lost",
+    outcome: outcomeOfEdit({ ending, gate }),
   }));
-  if (ending.type === "documents") {
-    // SAFETY: as above, only the copies of the documents one request names.
+  if (ending.type !== "version") {
+    // SAFETY: as above, only the copies one request ends.
     const copies = await tx
       .select({
         id: unsavedDocumentCopies.id,
@@ -167,7 +218,9 @@ export const readEndingText = async ({
       .where(
         and(
           eq(unsavedDocumentCopies.workspaceId, workspaceId),
-          inArray(unsavedDocumentCopies.entityId, ending.entityIds),
+          ending.type === "documents"
+            ? inArray(unsavedDocumentCopies.entityId, ending.entityIds)
+            : undefined,
         ),
       );
     pushEach(
@@ -237,8 +290,13 @@ export const refuseEndingText = async ({
       ...(lostBy === ""
         ? []
         : [`Would be deleted for good, text by: ${lostBy}.`]),
+      ...(options.ending.type === "matter" ? [MATTER_DELETION_ENDS] : []),
     ].join(" "),
-    hint: `Ask the person whether to continue. If so, repeat the request with "${confirmation}" as --confirmed-unsaved-text in the CLI, confirmed_unsaved_text in a tool, or confirmedUnsavedText over HTTP. If the CLI does not know the option, update it or delete in stella.`,
+    hint: `Ask the person whether to continue. If so, repeat the request with "${confirmation}" as --confirmed-unsaved-text in the CLI, confirmed_unsaved_text in a tool, or confirmedUnsavedText over HTTP. ${
+      options.ending.type === "matter"
+        ? "If the app or the CLI does not know this, update it or delete the matter in stella on the web."
+        : "If the CLI does not know the option, update it or delete in stella."
+    }`,
     endingText,
   });
 };

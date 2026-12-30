@@ -13,6 +13,7 @@ import { readEndingText } from "@/api/lib/entities/ending-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { WORKSPACE_DELETION_PERMISSIONS } from "@/api/lib/workspace-deletion";
 
 const config = {
   effect: "unverified",
@@ -24,8 +25,9 @@ const config = {
   },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:
-    "Whose saved, unpublished text deleting these items or this version would " +
-    "end, for the question before it. The deletion checks again itself.",
+    "Whose saved, unpublished text deleting these items, this version or the " +
+    "matter would end, for the question before it. The deletion checks again " +
+    "itself.",
   permissions: { workspace: ["read"] },
   mcp: { type: "internal", reason: "document_processing" },
   body: v.variant("type", [
@@ -41,6 +43,7 @@ const config = {
       type: v.literal("version"),
       versionId: resourceIdSchema("entityVersion"),
     }),
+    v.strictObject({ type: v.literal("matter") }),
   ]),
 } satisfies WorkspaceHandlerConfig;
 
@@ -48,6 +51,7 @@ const config = {
 const DELETION_PERMISSIONS = {
   items: deleteEntities.config.permissions,
   version: deleteVersion.config.permissions,
+  matter: WORKSPACE_DELETION_PERMISSIONS,
 } as const;
 
 const readEndingTextEndpoint = createSafeHandler(
@@ -69,6 +73,9 @@ const readEndingTextEndpoint = createSafeHandler(
           workspaceId,
           userId: user.id,
         };
+        if (body.type === "matter") {
+          return await readEndingText({ ...scope, ending: { type: "matter" } });
+        }
         if (body.type === "version") {
           return await readEndingText({
             ...scope,

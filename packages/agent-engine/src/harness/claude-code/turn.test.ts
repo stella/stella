@@ -12,7 +12,11 @@ import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { type HarnessRunPolicy, webSearchStandingPermission } from "../adapter";
-import { type HarnessEvent, harnessSessionId } from "../events";
+import {
+  harnessBoundary,
+  type HarnessEvent,
+  harnessSessionId,
+} from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import type { Detached } from "../turn-lifecycle";
 import { signInEndingNotice } from "./errors";
@@ -655,6 +659,65 @@ describe("calls the CLI takes back", () => {
 });
 
 describe("how a Claude Code result ends the turn", () => {
+  test("ignores non-error <synthetic> assistant frames without overwriting the turn boundary, while still classifying error <synthetic> frames", async () => {
+    const completed = await eventsOf([
+      {
+        type: "assistant",
+        uuid: "entry-real",
+        message: {
+          id: "msg-real",
+          model: "claude-sonnet-4-5",
+          content: [{ type: "text", text: "Real answer." }],
+        },
+      },
+      {
+        type: "assistant",
+        uuid: "entry-synthetic",
+        message: {
+          id: "msg-synthetic",
+          model: "<synthetic>",
+          content: [{ type: "text", text: "No response requested." }],
+        },
+      },
+    ]);
+    expect(
+      completed.flatMap((event) =>
+        event.type === "text.completed" ? [event.text] : [],
+      ),
+    ).toEqual(["Real answer."]);
+    expect(completed.at(-1)).toMatchObject({
+      type: "turn.completed",
+      boundary: harnessBoundary("entry-real"),
+    });
+
+    const message = "Invalid API key.";
+    const failed = await eventsOf(
+      [
+        {
+          type: "assistant",
+          error: "authentication_failed",
+          uuid: "entry-synthetic-error",
+          message: {
+            id: "msg-synthetic-error",
+            model: "<synthetic>",
+            content: [{ type: "text", text: message }],
+          },
+        },
+      ],
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        result: message,
+        api_error_status: 401,
+      },
+    );
+    expect(failed.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: { type: "auth_required", message },
+    });
+  });
+
   test.each([
     { status: 401, failure: { type: "auth_required" } },
     {

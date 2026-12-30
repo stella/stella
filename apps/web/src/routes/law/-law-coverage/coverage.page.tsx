@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { lateStoredCount } from "@stll/api-contract/case-law-coverage";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -814,6 +815,7 @@ const SourceRows = ({
                   knownGaps={source.knownGaps}
                   publisherCensus={source.publisherCensus}
                 />
+                <LateStoredCount source={source} />
                 <SourcePublisherCensus census={source.publisherCensus} />
               </div>
             </TableCell>
@@ -852,6 +854,29 @@ const SourceVerdict = ({ source }: { source: CaseLawCoverageSource }) => {
       {verdict.type === "missing"
         ? t("caseLaw.coverage.decisionsMissing", { count: verdict.missing })
         : t(CASE_LAW_SOURCE_VERDICT_LABEL_KEYS[verdict.type])}
+      {lateStoredCount(source) !== null && (
+        <span className="text-muted-foreground text-xs">
+          {t("common.outOfDate")}
+        </span>
+      )}
+    </span>
+  );
+};
+
+/** The date of a late stored count, unless the verdict's reasons state it. */
+const LateStoredCount = ({ source }: { source: CaseLawCoverageSource }) => {
+  const asOf = lateStoredCount(source)?.asOf ?? null;
+  const { completeness } = source;
+  if (
+    asOf === null ||
+    ("reasons" in completeness &&
+      completeness.reasons.some(({ type }) => type === "held-count-stale"))
+  ) {
+    return null;
+  }
+  return (
+    <span>
+      <CompletenessReasonLabel reason={{ type: "held-count-stale", asOf }} />
     </span>
   );
 };

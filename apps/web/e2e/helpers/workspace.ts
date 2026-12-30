@@ -6,6 +6,9 @@ import {
 } from "@playwright/test";
 import { panic, Result } from "better-result";
 import { randomUUID } from "node:crypto";
+import * as v from "valibot";
+
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { apiDeleteStatus, apiGet, apiPut } from "./api";
 
@@ -122,6 +125,16 @@ type DeleteTestWorkspaceOptions = {
   leave?: { page: Page; testInfo: TestInfo };
 };
 
+const unsavedTextRefusalSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({
+    code: v.literal("unsaved_text_would_end" satisfies ApiRefusalCode),
+    endingText: v.object({ confirmation: v.string() }),
+  }),
+);
+
+/** Deletes a matter a test made, with whatever text the test left in it. */
 export const deleteTestWorkspace = async (
   request: APIRequestContext,
   workspaceId: string,
@@ -136,11 +149,19 @@ export const deleteTestWorkspace = async (
   }
   const path = `/workspaces/${workspaceId}`;
   const outcome: { failure: Error | null } = { failure: null };
+  let confirmedUnsavedText: string | undefined;
   await expect
     .poll(
       async () => {
         const attempt = await Result.tryPromise(
-          async () => await apiDeleteStatus(request, path),
+          async () =>
+            await apiDeleteStatus(
+              request,
+              path,
+              confirmedUnsavedText === undefined
+                ? undefined
+                : { confirmedUnsavedText },
+            ),
         );
         // expect.poll retries thrown errors too; return before surfacing failures.
         if (Result.isError(attempt)) {
@@ -160,6 +181,11 @@ export const deleteTestWorkspace = async (
             "Wait for document processing or another deletion attempt to finish",
           )
         ) {
+          return false;
+        }
+        const unsavedText = v.safeParse(unsavedTextRefusalSchema, result.body);
+        if (result.status === 409 && unsavedText.success) {
+          confirmedUnsavedText = unsavedText.output.endingText.confirmation;
           return false;
         }
         outcome.failure = new Error(

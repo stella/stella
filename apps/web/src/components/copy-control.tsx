@@ -35,8 +35,14 @@ const COPY_CONTROL_OWNER = Symbol("copy-control");
 
 export type CopyControlState<Kind extends CopyControlKind = CopyControlKind> = {
   readonly copied: boolean;
-  /** Writes the content; resolves whether it reached the clipboard. */
-  readonly copy: (content: CopyContent | string) => Promise<boolean>;
+  /**
+   * Writes the content; resolves whether it reached the clipboard, and calls
+   * `onCopied` once it did.
+   */
+  readonly copy: (
+    content: CopyContent | string,
+    onCopied?: () => void,
+  ) => Promise<boolean>;
   readonly kind: Kind;
   readonly owner: typeof COPY_CONTROL_OWNER;
 };
@@ -149,7 +155,10 @@ const useCopyWrite = ({
   generationRef: RefObject<number>;
 }) => {
   const t = useTranslations();
-  return async (content: CopyContent | string): Promise<boolean> => {
+  return async (
+    content: CopyContent | string,
+    onCopied?: () => void,
+  ): Promise<boolean> => {
     const generation = generationRef.current;
     const { html, plain } =
       typeof content === "string"
@@ -167,6 +176,7 @@ const useCopyWrite = ({
       notifyUserError(written.error, t("errors.actionFailed"));
       return false;
     }
+    onCopied?.();
     // A write that settles after the reader selected other words is no
     // longer a copy of what the control now offers.
     if (generation !== generationRef.current) {
@@ -358,6 +368,7 @@ type CopyButtonParts = {
   /** Names the action by its current label whether or not it is visible. */
   currentLabel: string;
   feedback: CopyFeedbackOptions;
+  onCopied?: (() => void) | undefined;
 };
 
 const renderCopyButton = ({
@@ -366,13 +377,14 @@ const renderCopyButton = ({
   control,
   currentLabel,
   feedback,
+  onCopied,
 }: CopyButtonParts) => (
   <Button
     {...buttonProps}
     aria-label={currentLabel}
     data-copied={control.copied ? "" : undefined}
     onClick={() => {
-      detached(control.copy(content), "copy-control.copy");
+      detached(control.copy(content, onCopied), "copy-control.copy");
     }}
   >
     <CopyControlFeedback {...feedback} control={control} />
@@ -424,6 +436,8 @@ type CopyControlProps = CopyButtonProps & {
    * page: the visible label with what it copies ("Copy handle").
    */
   accessibleLabel?: string | undefined;
+  /** Runs once a press put the text on the clipboard. */
+  onCopied?: (() => void) | undefined;
 };
 
 /**
@@ -438,6 +452,7 @@ export const CopyControl = ({
   label,
   labelClassName,
   labelWidth,
+  onCopied,
   text,
   ...buttonProps
 }: CopyControlProps) => {
@@ -448,6 +463,7 @@ export const CopyControl = ({
     content: text,
     control,
     currentLabel,
+    onCopied,
     feedback: {
       icon,
       iconClassName,

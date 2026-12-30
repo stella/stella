@@ -13,6 +13,7 @@ import {
   readDeferredE2eCleanup,
 } from "./helpers/deferred-cleanup";
 import { cleanupSmokeWorlds } from "./helpers/smoke-world";
+import { deleteTestWorkspace } from "./helpers/workspace";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
@@ -26,7 +27,7 @@ const cleanupTarget = async (
       await apiDelete(request, `/contacts/${target.id}`);
       return;
     case E2E_CLEANUP_TARGET_TYPE.WORKSPACE:
-      await apiDelete(request, `/workspaces/${target.id}`);
+      await deleteTestWorkspace(request, target.id);
       return;
     default:
       target satisfies never;

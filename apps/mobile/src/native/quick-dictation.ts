@@ -74,6 +74,9 @@ export const discardQuickDictation = async (reader: string): Promise<void> => {
   await quickDictation?.discard(reader);
 };
 
+/** Whether this build can put text on the clipboard. */
+export const CAN_COPY_TEXT = quickDictation !== null;
+
 /** Puts text on the clipboard; false in a build that cannot. */
 export const copyText = async (text: string): Promise<boolean> => {
   if (quickDictation === null) {

@@ -108,6 +108,43 @@ describe("deleteTestWorkspace", () => {
     }
   });
 
+  test("confirms the unpublished text a test left behind", async () => {
+    const bodies: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const body = await request.text();
+        bodies.push(body);
+        return body === ""
+          ? Response.json(
+              {
+                code: "unsaved_text_would_end",
+                endingText: { confirmation: "asked" },
+              },
+              { status: 409 },
+            )
+          : new Response(null, { status: 204 });
+      },
+    });
+    const apiRequest = await playwrightRequest.newContext();
+    const originalDelete = apiRequest.delete.bind(apiRequest);
+    apiRequest.delete = async (url, options) => {
+      const localUrl = new URL(new URL(url).pathname, server.url);
+      return await originalDelete(localUrl.href, options);
+    };
+
+    try {
+      await deleteTestWorkspace(apiRequest, workspaceId);
+      expect(bodies).toEqual([
+        "",
+        JSON.stringify({ confirmedUnsavedText: "asked" }),
+      ]);
+    } finally {
+      await apiRequest.dispose();
+      await server.stop();
+    }
+  });
+
   test("treats an already deleted workspace as success", async () => {
     const responses = [{ status: 404, body: "Not found" }];
     const requests: string[] = [];

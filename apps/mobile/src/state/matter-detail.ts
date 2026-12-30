@@ -5,6 +5,7 @@ import {
   matchesMatterReferencePattern,
   renderMatterReference,
 } from "@stll/api-contract/matter-reference";
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import {
   CONTACT_TYPES,
   WORKSPACE_CONTACT_ROLES,
@@ -145,24 +146,72 @@ export const archiveMatter = async (request: MatterRequest) =>
 export const unarchiveMatter = async (request: MatterRequest) =>
   await matterAction(request, "unarchive");
 
-/** Deletes the matter and everything in it. */
-export const deleteMatter = async ({
+const matterEndingTextSchema = v.object({
+  /** Stands for exactly these changes; others need a new answer. */
+  confirmation: v.string(),
+  documents: v.number(),
+  lost: v.object({
+    own: v.boolean(),
+    names: v.array(v.string()),
+    others: v.number(),
+  }),
+});
+
+/** Whose unpublished changes a matter's deletion would end. */
+export type MatterEndingText = v.InferOutput<typeof matterEndingTextSchema>;
+
+/** The question before a matter is deleted; null when there are none. */
+export const readMatterEndingText = async ({
   fetch,
   matterId,
   source,
-}: MatterRequest): Promise<Result<void, ApiError>> =>
+}: MatterRequest): Promise<Result<MatterEndingText | null, ApiError>> =>
   await Result.gen(async function* () {
-    yield* Result.await(
+    const { endingText } = yield* Result.await(
       requestApi({
+        body: { type: "matter" },
         fetch,
-        method: "DELETE",
-        path: matterPath(matterId),
-        schema: emptySchema,
+        path: `/v1/entities/${encodeURIComponent(matterId)}/ending-text`,
+        schema: v.object({ endingText: v.nullable(matterEndingTextSchema) }),
         source,
       }),
     );
-    return Result.ok(undefined);
+    return Result.ok(endingText);
   });
+
+const UNSAVED_TEXT_CODE = "unsaved_text_would_end" satisfies ApiRefusalCode;
+
+/** "ask-again": changes nobody was asked about; nothing was deleted. */
+export type MatterDeletion = "deleted" | "ask-again";
+
+/** Deletes the matter and everything in it. */
+export const deleteMatter = async ({
+  confirmedUnsavedText,
+  fetch,
+  matterId,
+  source,
+}: MatterRequest & {
+  /** The answer to the question, if there was one. */
+  readonly confirmedUnsavedText: string | undefined;
+}): Promise<Result<MatterDeletion, ApiError>> => {
+  const deleted = await requestApi({
+    ...(confirmedUnsavedText === undefined
+      ? {}
+      : { body: { confirmedUnsavedText } }),
+    fetch,
+    method: "DELETE",
+    path: matterPath(matterId),
+    schema: emptySchema,
+    source,
+  });
+  if (Result.isOk(deleted)) {
+    return Result.ok("deleted");
+  }
+  const { error } = deleted;
+  return error._tag === "ApiRequestError" && error.code === UNSAVED_TEXT_CODE
+    ? Result.ok("ask-again")
+    : Result.err(error);
+};
 
 const duplicatedSchema = v.object({
   workspaceId: v.pipe(v.string(), v.minLength(1)),

@@ -7,7 +7,14 @@ import { Loader } from "./loader.native";
 import { Text } from "./text.native";
 
 type ButtonProps = Omit<PressableProps, "children" | "disabled"> &
-  ButtonContract & { className?: string | undefined };
+  ButtonContract & {
+    className?: string | undefined;
+    /**
+     * How far the person's text size may grow a string label, for a button
+     * whose words have to stay whole on their line.
+     */
+    maxLabelScale?: number | undefined;
+  };
 
 /**
  * The web's `Button` (./button.tsx) on a phone: the same variants and sizes,
@@ -26,6 +33,7 @@ export const Button = ({
   hitSlop,
   icon,
   loading = false,
+  maxLabelScale,
   selected: selectedProp,
   size,
   variant: variantProp,
@@ -57,7 +65,11 @@ export const Button = ({
     >
       {loading ? <Loader size="sm" variant="decorative" /> : icon}
       {typeof children === "string" || typeof children === "number" ? (
-        <Text className={look.label} variant="button">
+        <Text
+          className={look.label}
+          maxFontSizeMultiplier={maxLabelScale}
+          variant="button"
+        >
           {children}
         </Text>
       ) : (

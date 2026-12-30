@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { lateStoredCount } from "@stll/api-contract/case-law-coverage";
 import { compareByLocale } from "@stll/collation";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
@@ -111,12 +112,18 @@ export const caseLawSourceVerdict = ({
 /** Whether a source's details have anything to say behind its verdict. */
 export const hasCompletenessEvidence = ({
   completeness,
+  health,
   publisherCensus: { measurement },
+  storedAsOf,
 }: Pick<
   CaseLawCoverageSource,
-  "completeness" | "publisherCensus"
+  "completeness" | "health" | "publisherCensus" | "storedAsOf"
 >): boolean => {
-  if (measurement.publisher !== null || measurement.observedAt !== null) {
+  if (
+    measurement.publisher !== null ||
+    measurement.observedAt !== null ||
+    (lateStoredCount({ health, storedAsOf })?.asOf ?? null) !== null
+  ) {
     return true;
   }
   switch (completeness.state) {

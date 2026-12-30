@@ -3,7 +3,11 @@ import { panic } from "better-result";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiStatus } from "../helpers/api";
 import { createBilledClient } from "../helpers/billing";
-import { matterActions, openMatterInfo } from "../helpers/matter-page";
+import {
+  deleteMatterFromInfo,
+  matterActions,
+  openMatterInfo,
+} from "../helpers/matter-page";
 import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -209,16 +213,7 @@ test(
 
     // Delete the matter and confirm it is gone from lists and search while the contact stays.
     await openMatterInfo(page, ready);
-    await page
-      .getByRole("button", { name: "Delete matter", exact: true })
-      .click(ready);
-    const confirmDialog = page.getByRole("alertdialog");
-    await confirmDialog
-      .getByRole("textbox", { name: "Type the name to confirm", exact: true })
-      .fill(EDITED_NAME);
-    await confirmDialog
-      .getByRole("button", { name: "Delete", exact: true })
-      .click(ready);
+    await deleteMatterFromInfo(page, EDITED_NAME, ready);
 
     await page.waitForURL(/\/workspaces\/?$/u, ready);
     await page.reload({ waitUntil: "commit" });

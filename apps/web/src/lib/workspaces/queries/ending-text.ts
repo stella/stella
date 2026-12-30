@@ -1,4 +1,5 @@
-import { queryOptions } from "@tanstack/react-query";
+import { onlineManager, queryOptions } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
@@ -9,10 +10,31 @@ import { toSafeId } from "@/lib/safe-id";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-/** What a deletion is about to end: items of a matter, or one version. */
+/** What a deletion is about to end: the matter, items of it, or one version. */
 export type EndingTarget =
+  | { type: "matter" }
   | { type: "items"; entityIds: readonly string[] }
   | { type: "version"; versionId: string };
+
+const requestFor = (target: EndingTarget) => {
+  switch (target.type) {
+    case "matter":
+      return { type: "matter" as const };
+    case "items":
+      return {
+        type: "items" as const,
+        entityIds: target.entityIds.map((id) => toSafeId<"entity">(id)),
+      };
+    case "version":
+      return {
+        type: "version" as const,
+        versionId: toSafeId<"entityVersion">(target.versionId),
+      };
+    default:
+      target satisfies never;
+      return panic("Unhandled ending target");
+  }
+};
 
 type EndingTextKey = {
   organizationId: string;
@@ -44,27 +66,20 @@ export const endingTextOptions = ({
       // Each question is about the text there is now.
       gcTime: 0,
       staleTime: 0,
-      retry: shouldRetryAPIRequest,
+      // Without a network the question fails and says so; a paused one would
+      // look like a check that never ends.
+      networkMode: "always",
+      retry: (failureCount, error) =>
+        onlineManager.isOnline() && shouldRetryAPIRequest(failureCount, error),
       queryFn: async ({ signal }) => {
         const matter = api.entities({
           workspaceId: toSafeId<"workspace">(workspaceId),
         });
         return await invokeAppOnlyWrite("entities.ending-text.read", async () =>
           unwrapApiResponse(
-            await matter["ending-text"].post(
-              target.type === "items"
-                ? {
-                    type: "items",
-                    entityIds: target.entityIds.map((id) =>
-                      toSafeId<"entity">(id),
-                    ),
-                  }
-                : {
-                    type: "version",
-                    versionId: toSafeId<"entityVersion">(target.versionId),
-                  },
-              { fetch: { signal, cache: "no-store" } },
-            ),
+            await matter["ending-text"].post(requestFor(target), {
+              fetch: { signal, cache: "no-store" },
+            }),
           ),
         );
       },

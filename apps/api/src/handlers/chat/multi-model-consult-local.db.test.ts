@@ -1,12 +1,13 @@
 import { EventType } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
 
 import {
+  CHAT_CONSULT_ERROR_CODE,
   CHAT_CONSULT_LOCAL_MODE,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
@@ -19,15 +20,22 @@ import {
   type DesktopRunnerHarnessCapability,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { CHAT_TURN_BUDGET } from "@stll/chat-limits";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  chatThreads,
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunners,
+  userFiles,
+  workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { createChatTurnBudget } from "@/api/handlers/chat/chat-turn-budget";
 import {
   type ChatConsultPlan,
   type ConsultWorkersOutcome,
@@ -37,15 +45,29 @@ import {
   executeLocalConsultToolSubagent,
   type LocalConsultDeps,
 } from "@/api/handlers/chat/multi-model-consult-local";
+import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
+import { runConsultChatAttempt } from "@/api/handlers/chat/stream-chat";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { ChatSafePromptLayers } from "@/api/lib/chat/chat-prompt-layers";
+import {
+  guardModelSystemPrompt,
+  guardModelToolSchemas,
+} from "@/api/lib/chat/model-ingress-guard";
+import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
+import * as desktopRunnerRuntime from "@/api/lib/desktop-runner/runtime";
 import {
   type DesktopRunnerDb,
+  endRunsWithoutMatters,
+  markRunStartsSending,
   persistRunMessage,
   recordRunAccepted,
 } from "@/api/lib/desktop-runner/store";
+import { createUserFileKey } from "@/api/lib/file-key";
+import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -692,6 +714,445 @@ describe("local multi-model consult DB integration", () => {
       }
     } finally {
       await server.stop();
+      await disconnectComputer(desktop.desktopId);
+    }
+  });
+
+  test("runConsultChatAttempt records only the chat's drawn-on matters: losing history matter B ends the run and signs no attachment link, losing unrelated C does not, and a personal chat keeps []", async () => {
+    const matterA = createSafeId<"workspace">();
+    const matterB = createSafeId<"workspace">();
+    const matterC = createSafeId<"workspace">();
+    const matterThreadId = createSafeId<"chatThread">();
+    const personalThreadId = createSafeId<"chatThread">();
+    const attachmentFileId = createSafeId<"userFile">();
+
+    await testDb.insert(workspaces).values([
+      {
+        id: matterA,
+        organizationId: ids.orgA,
+        clientId: ids.contactA,
+        name: "Consult Matter A",
+        reference: "REF-CA",
+        status: "active",
+      },
+      {
+        id: matterB,
+        organizationId: ids.orgA,
+        clientId: ids.contactA,
+        name: "Consult Matter B",
+        reference: "REF-CB",
+        status: "active",
+      },
+      {
+        id: matterC,
+        organizationId: ids.orgA,
+        clientId: ids.contactA,
+        name: "Consult Matter C",
+        reference: "REF-CC",
+        status: "active",
+      },
+    ]);
+    await testDb.insert(workspaceMembers).values([
+      {
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: matterA,
+        userId: ids.userA1,
+      },
+      {
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: matterB,
+        userId: ids.userA1,
+      },
+      {
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: matterC,
+        userId: ids.userA1,
+      },
+    ]);
+    await testDb.insert(chatThreads).values([
+      {
+        id: matterThreadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: matterA,
+        dataWorkspaceIds: [matterB],
+        title: "Consult in A with history from B",
+      },
+      {
+        id: personalThreadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        workspaceId: null,
+        dataWorkspaceIds: [],
+        title: "Personal consult without a matter",
+      },
+    ]);
+    const attachmentS3Key = createUserFileKey({
+      fileId: attachmentFileId,
+      mimeType: "application/pdf",
+      organizationId: ids.orgA,
+    });
+    await testDb.insert(userFiles).values({
+      id: attachmentFileId,
+      userId: ids.userA1,
+      threadId: matterThreadId,
+      fileName: "exhibit.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 128,
+      sha256Hex: "0".repeat(64),
+      s3Key: attachmentS3Key,
+    });
+
+    const { bell, runBell, control } = createHarnessControl();
+    const controlSpy = spyOn(
+      desktopRunnerRuntime,
+      "getDesktopRunnerControl",
+    ).mockReturnValue({ control, runBell });
+    const desktop = await connectComputer({
+      lastSeenOffsetMs: 20_000,
+      harnesses: [
+        {
+          id: "claude-code",
+          capabilities: ["completion", "completion_attachments"],
+          approvalModes: ["ask"],
+          modelId: "sonnet",
+        },
+        {
+          id: "codex",
+          capabilities: ["completion", "completion_attachments"],
+          approvalModes: ["ask"],
+          modelId: "gpt-5.4",
+        },
+      ],
+    });
+    const sessionRow = (
+      await testDb
+        .select({ sessionId: desktopRunners.sessionId })
+        .from(desktopRunners)
+        .where(eq(desktopRunners.desktopId, desktop.desktopId))
+        .limit(1)
+    ).at(0);
+    const sessionId =
+      sessionRow?.sessionId ?? panic("expected connected desktop sessionId");
+
+    const db = asTestRaw<DesktopRunnerDb>(testDb);
+    const safeDb = asTestRaw<SafeDb>(
+      async (fn: (tx: TestDatabase) => Promise<unknown>) =>
+        Result.ok(await fn(testDb)),
+    );
+    const allAccessibleMatters: readonly SafeId<"workspace">[] = [
+      matterA,
+      matterB,
+      matterC,
+    ];
+    const plan: ChatConsultPlan = {
+      workers: [
+        {
+          id: "worker-1",
+          kind: "local",
+          target: {
+            kind: "local",
+            harness: "claude-code",
+            modelId: "sonnet",
+          },
+        },
+        {
+          id: "worker-2",
+          kind: "local",
+          target: {
+            kind: "local",
+            harness: "codex",
+            modelId: "gpt-5.4",
+          },
+        },
+      ],
+      synthesizer: {
+        kind: "local",
+        target: {
+          kind: "local",
+          harness: "claude-code",
+          modelId: "sonnet",
+        },
+        implicit: true,
+      },
+      localMode: CHAT_CONSULT_LOCAL_MODE.completion,
+    };
+
+    const makeAttemptProps = ({
+      threadId,
+      workspaceId,
+      attachments,
+      abortController,
+    }: {
+      threadId: SafeId<"chatThread">;
+      workspaceId: SafeId<"workspace"> | null;
+      attachments: {
+        path: string;
+        fileId: string;
+        fileName: string;
+        s3Key: string;
+        source: "message";
+      }[];
+      abortController: AbortController;
+    }) => ({
+      abortController,
+      abortSignal: abortController.signal,
+      browse: undefined,
+      chatTurnId: createSafeId<"chatTurn">(),
+      externalMcpToolSource: undefined,
+      handOverSignal: new AbortController().signal,
+      historyNotice: null,
+      modelAdmission: asTestRaw<ModelDispatchAdmission>({
+        modelTier: "standard",
+      }),
+      onAttemptStarted: () => {},
+      onContextNotice: () => {},
+      onModelDispatched: () => {},
+      organizationId: ids.orgA,
+      parentRunId: undefined,
+      promptCacheKey: "consult-matter-scope-test",
+      resume: undefined,
+      runId: `consult-run-${Bun.randomUUIDv7()}`,
+      safeDb,
+      scopedMatterIds: [],
+      source: {
+        type: "consult" as const,
+        cloud: undefined,
+        plan,
+        participants: {
+          attachments,
+          localAgentsEnabled: true,
+          readDesktopAIActionPolicy: async () => Result.ok("allow"),
+        },
+      },
+      surfaces: {
+        messages: guardProviderHistory({
+          messages: SAMPLE_HISTORY,
+          workspaceIds: [],
+        }),
+        system: guardModelSystemPrompt({
+          system: "Consult system prompt",
+          workspaceIds: [],
+        }),
+        systemLayers: asTestRaw<ChatSafePromptLayers>({
+          organization: "",
+          static: "Consult system prompt",
+        }),
+        tenantWorkspaceIds: allAccessibleMatters,
+        tools: guardModelToolSchemas({ tools: [], workspaceIds: [] }),
+      },
+      thirdPartyBoundary: { type: "raw" as const },
+      threadId,
+      toolCallIds: new ToolCallIdLedger([]),
+      turnBudget: createChatTurnBudget({
+        budget: CHAT_TURN_BUDGET,
+        owningMessage: undefined,
+      }),
+      userId: ids.userA1,
+      workspaceId,
+    });
+
+    const waitForAssignedRuns = async (
+      afterRunIds: ReadonlySet<string>,
+      expectedCount: number,
+    ) => {
+      const readFound = async () =>
+        (
+          await testDb
+            .select({
+              runId: desktopRunnerRuns.runId,
+              workspaceIds: desktopRunnerRuns.workspaceIds,
+              state: desktopRunnerRuns.state,
+              lostReason: desktopRunnerRuns.lostReason,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.desktopId, desktop.desktopId))
+        ).filter((row) => !afterRunIds.has(row.runId));
+
+      let found = await readFound();
+      while (found.length < expectedCount) {
+        await bell.next();
+        found = await readFound();
+      }
+      return found;
+    };
+
+    try {
+      // 1. Matter-scoped chat in A with history from B and attachment.
+      const matterAbort = new AbortController();
+      const matterChunks: unknown[] = [];
+      const matterAttemptDone = (async () => {
+        for await (const chunk of runConsultChatAttempt(
+          makeAttemptProps({
+            threadId: matterThreadId,
+            workspaceId: matterA,
+            attachments: [
+              {
+                path: "exhibit.pdf",
+                fileId: attachmentFileId,
+                fileName: "exhibit.pdf",
+                s3Key: attachmentS3Key,
+                source: "message",
+              },
+            ],
+            abortController: matterAbort,
+          }),
+        )) {
+          matterChunks.push(chunk);
+        }
+      })();
+
+      const matterRuns = await waitForAssignedRuns(new Set(), 2);
+      const matterRunIds = matterRuns.map((row) => row.runId);
+      for (const runRow of matterRuns) {
+        expect(new Set(runRow.workspaceIds)).toEqual(
+          new Set([matterA, matterB]),
+        );
+        expect(runRow.workspaceIds).not.toContain(matterC);
+      }
+
+      // Losing unrelated matter C must NOT end the runs or block sending.
+      await testDb
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, matterC),
+            eq(workspaceMembers.userId, ids.userA1),
+          ),
+        );
+      const afterLosingC = await db.transaction(
+        async (tx) =>
+          await endRunsWithoutMatters(tx, {
+            owner: { userId: ids.userA1, organizationId: ids.orgA },
+            now: new Date(clock.now()),
+          }),
+      );
+      for (const runId of matterRunIds) {
+        expect(afterLosingC.runIds).not.toContain(runId);
+      }
+      const sendAfterC = await markRunStartsSending(db, {
+        binding: desktop,
+        sessionId,
+        runIds: matterRunIds,
+        now: new Date(clock.now()),
+      });
+      expect(sendAfterC).toEqual({
+        type: "current",
+        open: new Set(matterRunIds),
+      });
+
+      // Losing history matter B blocks run.start / attachment link signing
+      // immediately and ends the open completion runs as access_removed.
+      await testDb
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, matterB),
+            eq(workspaceMembers.userId, ids.userA1),
+          ),
+        );
+      const sendAfterB = await markRunStartsSending(db, {
+        binding: desktop,
+        sessionId,
+        runIds: matterRunIds,
+        now: new Date(clock.now()),
+      });
+      expect(sendAfterB.type).toBe("current");
+      if (sendAfterB.type === "current") {
+        for (const runId of matterRunIds) {
+          expect(sendAfterB.open.has(runId)).toBe(false);
+        }
+      }
+
+      const afterLosingB = await db.transaction(
+        async (tx) =>
+          await endRunsWithoutMatters(tx, {
+            owner: { userId: ids.userA1, organizationId: ids.orgA },
+            now: new Date(clock.now()),
+          }),
+      );
+      for (const runId of matterRunIds) {
+        expect(afterLosingB.runIds).toContain(runId);
+        runBell.ring(runId);
+      }
+
+      await matterAttemptDone;
+      for (const runId of matterRunIds) {
+        const endedRow = (
+          await testDb
+            .select({
+              state: desktopRunnerRuns.state,
+              lostReason: desktopRunnerRuns.lostReason,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.runId, runId))
+            .limit(1)
+        ).at(0);
+        expect(endedRow).toEqual({
+          state: "lost",
+          lostReason: "access_removed",
+        });
+      }
+
+      let workerActivity: ReturnType<typeof parseChatConsultActivityContent> =
+        null;
+      for (const chunk of matterChunks) {
+        if (
+          typeof chunk === "object" &&
+          chunk !== null &&
+          "type" in chunk &&
+          chunk.type === EventType.ACTIVITY_SNAPSHOT &&
+          "content" in chunk
+        ) {
+          const parsed = parseChatConsultActivityContent(chunk.content);
+          if (parsed !== null) {
+            workerActivity = parsed;
+          }
+        }
+      }
+      expect(workerActivity?.workers.at(0)).toMatchObject({
+        status: CHAT_CONSULT_WORKER_STATUS.error,
+        errorCode: CHAT_CONSULT_ERROR_CODE.entitlementDenied,
+      });
+
+      // 2. Personal chat without a matter keeps workspaceIds = [] even though
+      // surfaces.tenantWorkspaceIds lists all accessible matters.
+      const personalAbort = new AbortController();
+      const personalServer = serveComputer({
+        binding: desktop,
+        runBell,
+        bell,
+        behaviourFor: () => ({
+          type: "stream_answer",
+          chunks: ["Personal answer"],
+        }),
+      });
+      try {
+        const personalAttemptDone = (async () => {
+          for await (const _chunk of runConsultChatAttempt(
+            makeAttemptProps({
+              threadId: personalThreadId,
+              workspaceId: null,
+              attachments: [],
+              abortController: personalAbort,
+            }),
+          )) {
+            // drain
+          }
+        })();
+        const personalRuns = await waitForAssignedRuns(
+          new Set(matterRunIds),
+          2,
+        );
+        for (const runRow of personalRuns) {
+          expect(runRow.workspaceIds).toEqual([]);
+        }
+        await personalAttemptDone;
+      } finally {
+        await personalServer.stop();
+      }
+    } finally {
+      controlSpy.mockRestore();
       await disconnectComputer(desktop.desktopId);
     }
   });
