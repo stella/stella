@@ -53,7 +53,8 @@
     }
 
     .dark {
-      --soft-surface-tint: 74%;
+      /* Quiet text keeps 4.5:1 over a white page. */
+      --soft-surface-tint: 78%;
       --soft-surface-edge: 100%;
     }
   }
