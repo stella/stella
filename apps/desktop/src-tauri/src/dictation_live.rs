@@ -773,7 +773,11 @@ impl<T: Transcribe> Transcription<T> {
       }
       let wait = self.cloud_budget.wait_for_slot(0);
       let remaining = FINAL_UPLOAD_MAX_WAIT.saturating_sub(waited);
-      if wait.is_zero() || remaining.is_zero() {
+      if wait.is_zero() {
+        // A slot opened since the attempt above: try again, never give up.
+        continue;
+      }
+      if remaining.is_zero() {
         if let Some(Waiting {
           index,
           samples,
@@ -2589,6 +2593,29 @@ mod tests {
         "exceeded 30 requests/min across two dictations: {in_minute} at {start:?}"
       );
     }
+  }
+
+  #[test]
+  fn final_upload_goes_out_when_a_slot_opens_between_asking_and_waiting() {
+    let budget_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let reads = Arc::clone(&budget_ms);
+    // Every look at the clock takes a millisecond.
+    let budget = CloudBudget::with_clock(move || {
+      Duration::from_millis(reads.fetch_add(1, Ordering::Relaxed))
+    });
+    for _ in 0..CLOUD_REQUESTS_PER_MINUTE {
+      assert!(budget.try_take(0));
+    }
+    // The oldest request, at 0 ms, leaves the window at 60 000 ms: the first
+    // attempt still finds it full, the question how long to wait does not.
+    budget_ms.store(59_999, Ordering::Relaxed);
+    let mut transcription =
+      Transcription::new(saying(vec![(1, "final words")]), Destination::Cloud, false)
+        .with_budget(budget)
+        .with_sleep(|_| panic!("a slot is open"));
+    transcription.add(0, stretch(1), Speech::Sustained);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("final words".to_string()));
   }
 
   #[test]
