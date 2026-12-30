@@ -15,6 +15,7 @@ import { Text } from "@stll/ui/text";
 
 import { DictationLevel } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
+import { KeyboardCaptureButtons } from "@/components/keyboard-capture-buttons";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { RetryButton } from "@/components/retry-button";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
@@ -244,7 +245,14 @@ const HandoffStatus = ({
             <DictationLevel level={session.audioLevel} />
           )}
           <Text>{t("keyboardDictation.recordingHere")}</Text>
-          <CaptureButtons jobId={outcome.jobId} />
+          <KeyboardCaptureButtons
+            onCancel={() => {
+              cancelKeyboardCapture(outcome.jobId);
+            }}
+            onStop={() => {
+              stopKeyboardCapture(outcome.jobId);
+            }}
+          />
         </View>
       );
     case "transcribing":
@@ -263,31 +271,6 @@ const HandoffStatus = ({
       session.phase satisfies never;
       return panic(`No status for the phase ${String(session.phase)}`);
   }
-};
-
-const CaptureButtons = ({ jobId }: { jobId: string }) => {
-  const t = useTranslations("keyboard");
-  return (
-    <View className="flex-row gap-3">
-      <Button
-        className="flex-1"
-        onPress={() => {
-          stopKeyboardCapture(jobId);
-        }}
-      >
-        {t("stop")}
-      </Button>
-      <Button
-        className="flex-1"
-        onPress={() => {
-          cancelKeyboardCapture(jobId);
-        }}
-        variant="outline"
-      >
-        {t("cancel")}
-      </Button>
-    </View>
-  );
 };
 
 export default KeyboardDictateScreen;
