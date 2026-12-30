@@ -180,7 +180,12 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
       <ComposerStatusRow
         // The row's empty middle carries the scroll-to-bottom action, so the
         // composer never grows a row for it and nothing floats over the chips.
-        center={<ConversationScrollButton />}
+        center={
+          <>
+            <span data-dictation-clock="" />
+            <ConversationScrollButton />
+          </>
+        }
         className={className}
         end={
           <div
