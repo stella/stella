@@ -98,7 +98,7 @@ export const endPageHoldOnNavigation = (
 ) => {
   let unblock: (() => void) | null = null;
   const stopListening = subscribeToPageHold(({ type }) => {
-    if (type !== "held") {
+    if (type !== "held" && type !== "emptied") {
       unblock?.();
       unblock = null;
       return;
