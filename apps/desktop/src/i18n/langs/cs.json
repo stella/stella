@@ -1116,7 +1116,7 @@
         "holdOrLock": "Dvojím stisknutím"
       },
       "description": "Stiskněte dvakrát {shortcut} a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
-      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo ji podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
+      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo klávesu podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
       "title": "Bez držení"
     },
     "language": {
