@@ -348,14 +348,46 @@ pub fn choose(id: Option<&str>) -> Result<MicrophonesSnapshot, String> {
   Ok(list())
 }
 
+struct RunningTest {
+  id: String,
+  #[allow(dead_code, reason = "dropping the sender stops the test thread")]
+  stop: std::sync::mpsc::Sender<()>,
+}
+
 /// The microphone test that is running, if any.
 #[derive(Default)]
-pub struct MicrophoneTest(std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>);
+pub struct MicrophoneTest(std::sync::Mutex<Option<RunningTest>>);
 
 impl MicrophoneTest {
-  fn replace(&self, next: Option<std::sync::mpsc::Sender<()>>) {
+  fn replace(&self, next: Option<RunningTest>) {
     // Dropping the previous sender stops its test.
     *self.0.lock().unwrap_or_else(|error| error.into_inner()) = next;
+  }
+
+  fn stop_if(&self, test_id: &str) -> bool {
+    let mut guard = self.0.lock().unwrap_or_else(|error| error.into_inner());
+    if guard.as_ref().is_some_and(|running| running.id == test_id) {
+      *guard = None;
+      true
+    } else {
+      false
+    }
+  }
+}
+
+/// One tick of the microphone test loop: either a reading to send, or `None`
+/// when the input device has gone away so the test ends early without a
+/// finished reading.
+fn step_test(
+  meter: &mut LevelMeter,
+  recorder_ended: bool,
+  samples: impl FnOnce() -> Vec<f32>,
+  now: Duration,
+) -> Option<LevelReading> {
+  if recorder_ended {
+    None
+  } else {
+    Some(meter.push(&samples(), now))
   }
 }
 
@@ -441,8 +473,14 @@ fn run_test(
     crate::dictation_audio::ChannelMixer::new(recorder.channels, recorder.rate);
   // A stop or a dropped sender ends it; a timeout is the next reading.
   while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(LEVEL_INTERVAL) {
-    let mono = mixer.mix(&recorder.take());
-    let reading = meter.push(&mono, started.elapsed());
+    let Some(reading) = step_test(
+      &mut meter,
+      recorder.has_ended(),
+      || mixer.mix(&recorder.take()),
+      started.elapsed(),
+    ) else {
+      break;
+    };
     let reading = if reading.status == TestStatus::Zeros {
       reading.with_permission(*permission.get_or_insert_with(microphone_status))
     } else {
@@ -492,7 +530,10 @@ pub async fn dictation_test_microphone_start(
       id,
     });
     let (stop, stopped) = std::sync::mpsc::channel();
-    app.state::<MicrophoneTest>().replace(Some(stop));
+    app.state::<MicrophoneTest>().replace(Some(RunningTest {
+      id: test_id.clone(),
+      stop,
+    }));
     let test_app = app.clone();
     let target = window.label().to_string();
     std::thread::Builder::new()
@@ -513,8 +554,12 @@ pub async fn dictation_test_microphone_start(
 #[tauri::command]
 pub async fn dictation_test_microphone_stop(
   app: tauri::AppHandle,
+  test_id: String,
 ) -> Result<(), String> {
-  stop_test(&app);
+  use tauri::Manager;
+  if let Some(test) = app.try_state::<MicrophoneTest>() {
+    test.stop_if(&test_id);
+  }
   Ok(())
 }
 
@@ -756,5 +801,67 @@ mod tests {
     let at_end = meter.push(&quiet_noise, TEST_LIMIT);
     assert!(at_end.finished);
     assert_eq!(at_end.status, TestStatus::Silent);
+  }
+
+  #[test]
+  fn a_late_stop_from_an_earlier_test_leaves_the_replacement_running() {
+    use std::sync::mpsc::{self, TryRecvError};
+
+    let state = MicrophoneTest::default();
+    let (stop_a, rx_a) = mpsc::channel();
+    let (stop_b, rx_b) = mpsc::channel();
+
+    state.replace(Some(RunningTest {
+      id: "test-a".to_string(),
+      stop: stop_a,
+    }));
+    state.replace(Some(RunningTest {
+      id: "test-b".to_string(),
+      stop: stop_b,
+    }));
+    assert_eq!(rx_a.try_recv(), Err(TryRecvError::Disconnected));
+
+    assert!(!state.stop_if("test-a"));
+    assert_eq!(rx_b.try_recv(), Err(TryRecvError::Empty));
+
+    assert!(state.stop_if("test-b"));
+    assert_eq!(rx_b.try_recv(), Err(TryRecvError::Disconnected));
+  }
+
+  #[test]
+  fn a_recorder_that_ends_mid_test_stops_without_a_reading() {
+    let mut meter = LevelMeter::default();
+    let listening = step_test(&mut meter, false, || tone(0.001, 640), ms(40));
+    assert_eq!(listening.map(|r| r.status), Some(TestStatus::Listening));
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        SILENCE_LIMIT
+      ),
+      None
+    );
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        TEST_LIMIT
+      ),
+      None
+    );
+
+    let heard = step_test(&mut meter, false, || tone(0.2, 640), ms(80));
+    assert_eq!(heard.map(|r| r.status), Some(TestStatus::Hearing));
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        ms(120)
+      ),
+      None
+    );
   }
 }

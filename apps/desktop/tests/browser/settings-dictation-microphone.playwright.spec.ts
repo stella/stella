@@ -95,10 +95,11 @@ test("the microphone test shows the level and says when it hears speech", async 
     "hearing",
   );
 
+  const startedId = await testId(page);
   await row.getByRole("button", { name: "Stop" }).click();
   await expect
     .poll(async () => calls(page, "dictation_test_microphone_stop"))
-    .not.toEqual([]);
+    .toEqual([{ testId: startedId }]);
   await expect(
     row.getByRole("button", { name: "Test microphone" }),
   ).toBeVisible();
