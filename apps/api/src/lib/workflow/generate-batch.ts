@@ -99,7 +99,7 @@ export const fetchAndPrepareFiles = async (
   resolvedFiles: ResolvedFile[],
   organizationId: SafeId<"organization">,
   workspaceId: SafeId<"workspace">,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
 ): Promise<PreparedInputFile[]> =>
   await Promise.all(
     resolvedFiles.map(async (meta, index): Promise<PreparedInputFile> => {
@@ -325,6 +325,7 @@ export const generateBatch = async (
             resolvedFiles,
             organizationId,
             workspaceId,
+            abortSignal,
           ),
         catch: (cause) =>
           new WorkflowIntegrationError({

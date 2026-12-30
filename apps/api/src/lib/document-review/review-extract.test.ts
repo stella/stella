@@ -248,12 +248,13 @@ describe("review extraction outcomes", () => {
   const extract = async (
     resolvedFiles: ResolvedFile[],
     output: WorkflowDataOutput,
+    abortSignal: AbortSignal = new AbortController().signal,
   ) =>
     await extractAskContents({
       usageMetering: testUsageMetering(),
       asks: [ask],
       resolvedFiles,
-      abortSignal: new AbortController().signal,
+      abortSignal,
       organizationId: ORGANIZATION_ID,
       admission: testModelAdmission(ORGANIZATION_ID),
       workspaceId: toSafeId<"workspace">(
@@ -266,7 +267,10 @@ describe("review extraction outcomes", () => {
       managedAIResidency: "eu",
       promptCachingEnabled: false,
       serviceTier: "standard",
-      fetchAndPrepareFiles: async () => [preparedDocx],
+      fetchAndPrepareFiles: async (_files, _organization, _matter, signal) => {
+        signal?.throwIfAborted();
+        return await Promise.resolve([preparedDocx]);
+      },
       generateWorkflowData: (async ({ properties }) =>
         await Promise.resolve(
           Result.ok({
@@ -314,6 +318,18 @@ describe("review extraction outcomes", () => {
     if (Result.isError(result)) {
       expect(WorkflowIntegrationError.is(result.error)).toBe(true);
     }
+  });
+
+  test("a cancelled review stops while its files are prepared", async () => {
+    const result = await extract(
+      [docx],
+      { [propertyId]: { answer: null, justification: [] } },
+      AbortSignal.abort(),
+    );
+
+    expect(result.isErr() && result.error.message).toBe(
+      "Failed to prepare review input files",
+    );
   });
 
   test("asks with no file the model can read fail extraction rather than reading as absent", async () => {
