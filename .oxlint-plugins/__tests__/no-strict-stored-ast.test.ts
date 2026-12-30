@@ -16,3 +16,17 @@ test("stored readers cannot use strict parser checks through aliases or namespac
     ),
   ).toEqual([1, 3, 4]);
 });
+
+test("stored readers may use the readable parser check", async () => {
+  expect(
+    await lintSingleRule(
+      "no-strict-stored-ast",
+      [
+        'import { hasReadableAst } from "@stll/legal-ast/document-ast";',
+        'import * as ast from "@stll/legal-ast/document-ast";',
+        "ast.hasReadableAst(row.payload);",
+        "hasReadableAst(row.payload);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
