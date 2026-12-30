@@ -17,6 +17,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { registerActiveTurnStop } from "@/components/active-turn-stop";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
+import { chatComposerPrompt } from "@/components/chat-composer-prompt";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
 import {
   dictationClock,
@@ -254,10 +255,9 @@ export const ChatComposer = ({
         text={
           dictation.phase === "idle" ? (
             <Textarea
-              accessibilityLabel={prompt}
               appearance="composer"
               {...field.inputProps}
-              placeholder={prompt}
+              {...chatComposerPrompt(Platform.OS, draft, prompt)}
               testID="chat-draft-input"
               value={draft}
             />
