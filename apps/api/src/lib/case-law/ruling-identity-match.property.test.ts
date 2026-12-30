@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -72,7 +72,8 @@ const otherThan = (ruling: Ruling, registers: readonly string[]) =>
     }),
   );
 
-for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
+describe.each(Object.entries(COUNTRIES))("%s", (country, source) => {
+  const { registers, docket } = source;
   const printed = (ruling: Ruling, caseNumber = docket(ruling)) => ({
     country,
     court: country === "CZE" ? "Nejvyšší soud" : "Najvyšší súd",
@@ -85,9 +86,9 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
         : `ECLI:XX:C:${ruling.year}:${ruling.number}.${ruling.ordinal}`,
   });
 
-  test(`${country}: printed parts survive storage normalization`, async () => {
+  test("printed parts survive storage normalization", async () => {
     await assertProperty(
-      `${country}: printed parts survive storage normalization`,
+      "printed parts survive storage normalization",
       fc.property(
         rulingOf(registers),
         rulingOf(registers),
@@ -135,9 +136,9 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
     );
   });
 
-  test(`${country}: ruling differences require stated evidence`, async () => {
+  test("ruling differences require stated evidence", async () => {
     await assertProperty(
-      `${country}: ruling differences require stated evidence`,
+      "ruling differences require stated evidence",
       fc.property(
         rulingOf(registers).chain((stored) =>
           fc.tuple(fc.constant(stored), otherThan(stored, registers)),
@@ -161,9 +162,9 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
     );
   });
 
-  test(`${country}: the same ruling is kept in each spelling`, async () => {
+  test("the same ruling is kept in each spelling", async () => {
     await assertProperty(
-      `${country}: the same ruling is kept in each spelling`,
+      "the same ruling is kept in each spelling",
       fc.property(
         rulingOf(registers),
         rulingOf(registers),
@@ -192,7 +193,7 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
       ),
     );
   });
-}
+});
 
 const spelling = fc.record({
   short: fc.boolean(),

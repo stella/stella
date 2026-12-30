@@ -2039,8 +2039,10 @@ const resolveDecisionIdentityOnceTx = async (
   // must leave the canonical id and its reservations untouched.
   const protectedReplacement = storedFence?.replacement;
   if (protectedReplacement === undefined) {
+    // An erased row holds no ruling to protect: its takedown settles the input,
+    // which must not be kept as a conflict.
     if (
-      existing &&
+      existing?.redactedAt === null &&
       (await conflictsWithAttachedRulingTx(tx, existing.id, options))
     ) {
       return { type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT } as const;

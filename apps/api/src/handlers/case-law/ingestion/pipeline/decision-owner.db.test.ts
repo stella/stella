@@ -1770,6 +1770,52 @@ describe("a record that declares a held-decision attachment", () => {
     },
   );
 
+  test.each([
+    { renamed: "keeps its id", sourceDocumentId: HOST_DOCUMENT_ID },
+    { renamed: "has a new id", sourceDocumentId: "new" },
+  ])(
+    "an erased attached ruling keeps nothing of another ruling that $renamed",
+    async ({ sourceDocumentId }) => {
+      const docket = `2 Cdon ${++ordinal}/1997`;
+      const { host, collection, declaration, hostRow } =
+        await heldSources(docket);
+      await store({
+        sourceId: collection.id,
+        input: collectionEntry("9586", docket),
+        order: 1,
+        declaration,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          redactedAt: new Date("2026-11-20T10:00:00.000Z"),
+          fulltext: null,
+          sections: null,
+          documentAst: null,
+          contentHash: null,
+          sourceRaw: null,
+        })
+        .where(eq(caseLawDecisions.id, hostRow.id));
+      const outcome = await store({
+        sourceId: host.id,
+        input: observation({
+          sourceDocumentId,
+          sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
+          court: "Krajský soud v Brně",
+          text: "Nové znění rozhodnutí.",
+        }),
+        order: 20,
+      });
+      expect(outcome).toMatchObject({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+      });
+      expect((await onlyRow(host.id)).fulltext).toBeNull();
+      expect(await failureKindsOf(host.id)).toEqual([]);
+      expect(await evidenceOrdersOf(host.id)).toEqual([]);
+    },
+  );
+
   test("still attaches to the decision it names without writing that row", async () => {
     const { host, collection, declaration, hostRow } = await heldSources();
     const outcome = await store({

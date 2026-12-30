@@ -421,6 +421,28 @@ const countedLegacyEcli = (
     ? `${listedEcli}.${counter}`
     : undefined;
 
+type BuiltLegacyEcliOptions = {
+  listedEcli: string | undefined;
+  listedCounter: number | undefined;
+  ecliCounter: number | undefined;
+  sz: string | undefined;
+};
+
+/**
+ * Earlier releases built the ECLI from the docket and the record's counter;
+ * only that exact counted form of the listed spelling counts.
+ */
+const builtLegacyEcli = (
+  builtEcli: string | undefined,
+  { listedEcli, listedCounter, ecliCounter, sz }: BuiltLegacyEcliOptions,
+): string | undefined =>
+  builtEcli !== undefined &&
+  (listedCounter === undefined || listedCounter === ecliCounter) &&
+  countedLegacyEcli(listedEcli, ecliCounter, sz)?.toUpperCase() ===
+    builtEcli.toUpperCase()
+    ? builtEcli
+    : undefined;
+
 const parseCounter = (raw: string | undefined): number | undefined => {
   if (raw === undefined) {
     return undefined;
@@ -1222,15 +1244,12 @@ const parseDecisionPage = ({
       ecliCounter,
       nalusSz,
     ),
-    // Earlier releases built the ECLI from the docket and the record's
-    // counter; only that exact counted form of the listed spelling counts.
-    legacyEcli:
-      builtEcli !== undefined &&
-      (listedCounter === undefined || listedCounter === ecliCounter) &&
-      countedLegacyEcli(listedEcli, ecliCounter, nalusSz)?.toUpperCase() ===
-        builtEcli.toUpperCase()
-        ? builtEcli
-        : undefined,
+    legacyEcli: builtLegacyEcli(builtEcli, {
+      listedEcli,
+      listedCounter,
+      ecliCounter,
+      sz: nalusSz,
+    }),
     ecli,
     court,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_US].country,
