@@ -54,7 +54,14 @@ import { runReconciliationWorkUnit } from "./reconciliation-engine";
 
 const clock = createTestClock();
 const url = process.env["DATABASE_URL"];
-if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
+const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+if (!url || !enabled) {
+  describe.skip("detail identity holds", () => {
+    test("requires an explicitly enabled Postgres database", () => {
+      expect(enabled && Boolean(url)).toBe(false);
+    });
+  });
+} else {
   registerSharedPublisherGate();
   for (const [odd, good, status] of [
     [10, 1, "down"],

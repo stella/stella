@@ -1,6 +1,11 @@
-import type { Context, Plugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
-import { isAstNode, memberPropertyName } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  isAstNode,
+  memberPropertyName,
+  repoRelativeFilename,
+} from "./utils.ts";
 
 // Catch both direct refusals and a counter checked several statements later.
 const identityEvidence =
@@ -52,26 +57,27 @@ export default {
         },
       },
       createOnce(context) {
+        const check = (node: ESTree.Node) => {
+          if (
+            (guardedByIdentity(context, node) ||
+              identityEvidence.test(context.sourceCode.getText(node))) &&
+            guardEnforcesLine({
+              file: repoRelativeFilename(context),
+              guard: "no-identity-page-abort",
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId: "abort" });
+          }
+        };
         return {
-          ThrowStatement(node) {
-            if (
-              guardedByIdentity(context, node) ||
-              identityEvidence.test(context.sourceCode.getText(node))
-            ) {
-              context.report({ node, messageId: "abort" });
-            }
-          },
+          ThrowStatement: check,
           CallExpression(node) {
             if (node.callee.type !== "MemberExpression") {
               return;
             }
-            const method = memberPropertyName(node.callee);
-            if (
-              method === "reject" &&
-              (guardedByIdentity(context, node) ||
-                identityEvidence.test(context.sourceCode.getText(node)))
-            ) {
-              context.report({ node, messageId: "abort" });
+            if (memberPropertyName(node.callee) === "reject") {
+              check(node);
             }
           },
         };
