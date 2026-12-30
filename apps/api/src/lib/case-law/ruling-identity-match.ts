@@ -81,6 +81,7 @@ type StoredRuling = RulingIdentity & {
 };
 
 type RulingWriteOptions = {
+  mode?: "attached" | "own-court";
   sourceId?: string;
   printedCaseNumber?: string | undefined;
   decisionDate?: string | null | undefined;
@@ -96,6 +97,19 @@ const ABSENT = { status: "unknown", reason: "absent" } as const;
 const UNREAD = { status: "unknown", reason: "unread" } as const;
 const SAME = { status: "same" } as const;
 const DIFFERENT = { status: "different" } as const;
+type Comparison =
+  typeof ABSENT | typeof UNREAD | typeof SAME | typeof DIFFERENT;
+const canCorrectCourt = ({
+  jurisdiction,
+  court,
+  docket,
+  date,
+  part,
+}: Record<"jurisdiction" | "court" | "docket" | "date" | "part", Comparison>) =>
+  jurisdiction === SAME &&
+  court === DIFFERENT &&
+  [docket, date, part].every((value) => value === SAME || value === ABSENT);
+
 const single = (value?: string | null) => new Set(value ? [value] : []);
 const dateOf = (value: string | null) =>
   value && !isApiDate(value) ? null : single(value);
@@ -192,6 +206,7 @@ export const keepsRulingIdentity = (
   stored: StoredRuling,
   incoming: IncomingRuling,
   {
+    mode,
     decisionDate = stored.decisionDate,
     replayCaseNumber,
     printedCaseNumber,
@@ -270,12 +285,33 @@ export const keepsRulingIdentity = (
   const aliases =
     incoming.ecli && current && legacy ? current.union(legacy) : current;
   const docket = compare("docket", priorKeys, keys(next));
+  const jurisdiction = compare(
+    "court",
+    single(country),
+    single(incoming.country),
+  );
+  const court = compare("court", courtOf(stored), courtOf(incoming));
+  const dateMatch = compare(
+    "date",
+    dateOf(stored.decisionDate),
+    dateOf(decisionDate),
+  );
+  const part = compare("part", parts, next.parts);
+  if (mode === "own-court") {
+    return canCorrectCourt({
+      jurisdiction,
+      court,
+      docket,
+      date: dateMatch,
+      part,
+    });
+  }
   const results = [
     docket,
-    compare("court", single(country), single(incoming.country)),
-    compare("court", courtOf(stored), courtOf(incoming)),
-    compare("date", dateOf(stored.decisionDate), dateOf(decisionDate)),
-    compare("part", parts, next.parts),
+    jurisdiction,
+    court,
+    dateMatch,
+    part,
     compare("ecli", ecli, aliases),
   ];
   if (results.includes(DIFFERENT)) {

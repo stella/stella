@@ -43,7 +43,7 @@ import type {
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
-import { hasAttachmentTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
+import { checkRulingWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
@@ -58,6 +58,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   admitDecisionRowWrite,
+  isSolePublisherHostTx,
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
@@ -86,7 +87,6 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import {
   lockCaseLawFallbackIdentities,
   lockCaseLawSourceRows,
@@ -806,13 +806,20 @@ const writeDecisionRow = async (
       if (
         !staleDatePolicyBasis &&
         replacedState &&
-        !keepsRulingIdentity(replacedState, result, {
+        (await checkRulingWriteTx(tx, {
+          id: existing.id,
+          binding: { where },
+          stored: replacedState,
+          incoming: result,
+          check: write.heldDecisionCheck && {
+            ...write.heldDecisionCheck,
+            isSolePublisherHostTx,
+          },
           sourceId,
           printedCaseNumber: write.printedCaseNumber,
           decisionDate: persistedDecisionDate,
           replayCaseNumber,
-        }) &&
-        (await hasAttachmentTx(tx, where))
+        })) === "conflict"
       ) {
         return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }

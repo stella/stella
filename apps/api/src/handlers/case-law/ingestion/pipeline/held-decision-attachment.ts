@@ -536,6 +536,20 @@ const readPublisherOwnersTx = async (
   );
 };
 
+export const isSolePublisherHostTx = async (
+  tx: Transaction,
+  { id, ...options }: HostMatchOptions & { id: HostDecision["id"] },
+) => {
+  const owners = await readPublisherOwnersTx(tx, options);
+  if (owners.type !== "complete" || owners.rows.at(0)?.id !== id) {
+    return false;
+  }
+  const match = await hostMatchTx(tx, options);
+  return (
+    match.type === "none" || (match.type === "one" && match.host.id === id)
+  );
+};
+
 const attachmentKey = (
   sourceId: SafeId<"caseLawSource">,
   sourceDocumentId: string,
@@ -889,6 +903,18 @@ const settleAttachmentConflictTx = async (
       type: "settled",
       step: settled(await parkWithdrawnTx(tx, stored, previousHost)),
     };
+  }
+  // A changed court can miss the record's own row. Leave its binding in
+  // place for the locked identity check instead of treating it as detached.
+  if (
+    match.type === "none" &&
+    previousHostAvailable &&
+    previousHost.sourceId === sourceId &&
+    owners.type === "complete" &&
+    owners.rows.at(0)?.id === previousHost.id &&
+    options.declaration.recordKind !== "companion"
+  ) {
+    return { type: "settled", step: { type: "own-row" } };
   }
   const ownershipConflict =
     owners.type === "overflow" ||

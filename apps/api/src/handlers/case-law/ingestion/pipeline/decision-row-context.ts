@@ -47,7 +47,10 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 import { recordRereadTx } from "../reread-proof";
 
 /** Everything one decision's row write reads, decided before it runs. */
-export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
+export type DecisionRowWrite = Omit<
+  DecisionIdentity,
+  "type" | "decisionId" | "ruling"
+> &
   Pick<
     ObservedDecision,
     "printedCaseNumber" | "persistedDecisionDate" | "storageIdentity"

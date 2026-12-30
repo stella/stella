@@ -36,7 +36,9 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { normalizeDecisionIdentifier } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  hasAttachmentTx,
+  attachmentBindingTx,
+  checkRulingWriteTx,
+  type PublisherHostCheck,
   replacedDecisionState,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
@@ -84,7 +86,6 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   lockCaseLawDecisionRows,
@@ -1597,6 +1598,7 @@ const isRetiredTwinTx = async (
 };
 
 type ResolveDecisionIdentityOptions = ObservedDecision & {
+  hostCheck?: PublisherHostCheck | undefined;
   dateContext?: {
     policy: SourceDatePolicy | undefined;
     provenance: DecisionInputProvenance;
@@ -1950,7 +1952,7 @@ const bindCanonicalSourceDocumentIdTx = async (
 
 // A publisher binding commits before payload preparation. Check the locked
 // host here as well as at refresh, before reserving even an alias.
-const conflictsWithAttachedRulingTx = async (
+const checkAttachedRulingTx = async (
   tx: Transaction,
   existing: RowClosure,
   options: ResolveDecisionIdentityOptions,
@@ -1972,26 +1974,38 @@ const conflictsWithAttachedRulingTx = async (
       existing,
       dateContext?.provenance ?? { type: "observation" },
       endsWithdrawal,
-    ) ||
-    !(await hasAttachmentTx(tx, eq(caseLawDecisions.id, id)))
+    )
   ) {
-    return false;
+    return "ordinary" as const;
+  }
+  const binding = await attachmentBindingTx(
+    tx,
+    eq(caseLawDecisions.id, id),
+    options.observed.sourceDocumentId,
+  );
+  if (!binding) {
+    return "ordinary" as const;
   }
   const stored = await replacedDecisionState(tx, id);
   if (!stored) {
     return panic("Locked decision disappeared during identity resolution");
   }
-  const { observed, persistedDecisionDate } = dateContext
+  const observation = dateContext
     ? applySourceDatePolicy({
         ...dateContext,
         storedDate: stored.decisionDate,
         observation: options,
       })
     : options;
-  return !keepsRulingIdentity(stored, observed, {
+  return await checkRulingWriteTx(tx, {
+    id,
+    binding,
+    stored,
+    incoming: observation.observed,
+    check: options.hostCheck && { ...options.hostCheck, observation },
     sourceId,
     printedCaseNumber,
-    decisionDate: persistedDecisionDate,
+    decisionDate: observation.persistedDecisionDate,
     replayCaseNumber: storedFence?.replayCaseNumber,
   });
 };
@@ -2087,6 +2101,7 @@ const resolveDecisionIdentityOnceTx = async (
         decisionId: existing?.id ?? storedFence.decisionId,
         persistedSourceDocumentId: existing?.sourceDocumentId ?? undefined,
         composition: null,
+        ruling: "ordinary" as const,
         ecliIdentity: { type: "not-applicable" as const },
       };
     }
@@ -2105,16 +2120,17 @@ const resolveDecisionIdentityOnceTx = async (
   // A protected re-read owns no publisher identities. Even a failed attempt
   // must leave the canonical id and its reservations untouched.
   const protectedReplacement = storedFence?.replacement;
+  const ruling =
+    existing && protectedReplacement === undefined
+      ? await checkAttachedRulingTx(tx, existing, options)
+      : "ordinary";
+  if (ruling === "conflict") {
+    return {
+      type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT,
+      decisionId,
+    } as const;
+  }
   if (protectedReplacement === undefined) {
-    if (
-      existing !== undefined &&
-      (await conflictsWithAttachedRulingTx(tx, existing, options))
-    ) {
-      return {
-        type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT,
-        decisionId: existing.id,
-      } as const;
-    }
     if (
       existing &&
       incomingSupersedesExisting &&
@@ -2158,6 +2174,7 @@ const resolveDecisionIdentityOnceTx = async (
     decisionId,
     persistedSourceDocumentId,
     composition,
+    ruling,
     ecliIdentity,
   };
 };

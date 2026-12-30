@@ -70,6 +70,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import {
   attachToHeldDecision,
+  isSolePublisherHostTx,
   stageOwnCollectionPart,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
@@ -594,6 +595,7 @@ type ResolveAttemptIdentityOptions = Pick<
   | "inputProvenance"
   | "endsWithdrawal"
   | "datePolicy"
+  | "heldDecisionAttachment"
 >;
 
 const SETTLED_BEFORE_WRITE = "settled-before-write";
@@ -712,6 +714,7 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
     inputProvenance,
     endsWithdrawal,
     datePolicy,
+    heldDecisionAttachment,
   },
   observation,
 ) => {
@@ -720,6 +723,9 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
     async (tx) =>
       await resolveDecisionIdentityTx(tx, {
         ...observation,
+        hostCheck: heldDecisionAttachment
+          ? { declaration: heldDecisionAttachment, isSolePublisherHostTx }
+          : undefined,
         dateContext: { policy: datePolicy, provenance: inputProvenance },
         endsWithdrawal,
         sourceId,
@@ -741,6 +747,7 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
     inputProvenance,
     endsWithdrawal,
     datePolicy,
+    heldDecisionAttachment,
   },
   observation,
 ) => {
@@ -754,6 +761,9 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
         async (tx) =>
           await resolveStoredDecisionIdentityTx(tx, {
             ...observation,
+            hostCheck: heldDecisionAttachment
+              ? { declaration: heldDecisionAttachment, isSolePublisherHostTx }
+              : undefined,
             dateContext: { policy: datePolicy, provenance: inputProvenance },
             endsWithdrawal,
             sourceId,
@@ -812,7 +822,7 @@ const prepareAttemptObservation = (
     ProcessDecisionAttemptOptions,
     "datePolicy" | "metadataUrlSchema" | "refresh" | "inputProvenance"
   >,
-  { existing, composition }: DecisionIdentity,
+  { existing, composition, ruling }: DecisionIdentity,
   incoming: ObservedDecision,
 ) => {
   const observation = applySourceDatePolicy({
@@ -834,13 +844,15 @@ const prepareAttemptObservation = (
     composedSupplements,
     result,
     shape,
-    refreshPolicy: sourceDatePolicyNeedsWrite({
-      metadataKeys: datePolicy?.metadataKeys,
-      incomingMetadata: observation.observed.metadata,
-      storedMetadata: existing?.metadata ?? null,
-    })
-      ? DECISION_REFRESH.ALWAYS
-      : refresh,
+    refreshPolicy:
+      ruling === "correct-court" ||
+      sourceDatePolicyNeedsWrite({
+        metadataKeys: datePolicy?.metadataKeys,
+        incomingMetadata: observation.observed.metadata,
+        storedMetadata: existing?.metadata ?? null,
+      })
+        ? DECISION_REFRESH.ALWAYS
+        : refresh,
     datePolicyWrite:
       datePolicy === undefined || shape.preservesExistingDetail
         ? {}
