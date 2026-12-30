@@ -455,6 +455,8 @@ type FileChatThreadFetchResult = {
   /** Null when no thread exists for this file yet; the query layer then
    *  mounts a local draft and the thread is materialized on first send. */
   threadId: ChatThreadId | null;
+  /** The document column the file belongs to; null once a thread exists. */
+  filePropertyId: string | null;
   activeTurnId: SafeId<"chatTurn"> | null;
   activeTurnApprovals: DesktopRunnerApprovalMode | null;
   /** The rest mirror `ChatThreadFetched` so the initial message page the
@@ -504,6 +506,7 @@ const fetchFileChatThread = async (
 
   return {
     threadId: data.threadId === null ? null : toChatThreadId(data.threadId),
+    filePropertyId: data.threadId === null ? data.filePropertyId : null,
     activeTurnId: data.activeTurnId,
     activeTurnApprovals: data.activeTurnApprovals,
     attachedFiles: data.attachedFiles,
@@ -791,10 +794,37 @@ const stubGetActiveFile = (): undefined => undefined;
 /** The thread identity `fileChatThreadOptions` resolves. `threadExists`
  *  false means `threadId` is a local draft id: the overlay must call
  *  `materializeFileChatThread` before its first send persists anything. */
-export type FileChatThreadBinding = {
-  threadId: ChatThreadId;
-  threadExists: boolean;
+export type FileChatThreadBinding =
+  | { threadId: ChatThreadId; threadExists: true }
+  | {
+      threadId: ChatThreadId;
+      threadExists: false;
+      /** The document column the draft belongs to, if the server knows it. */
+      filePropertyId: string | null;
+    };
+
+type FileThreadDraftsOptions = {
+  activeOrganizationId: string;
+  client: QueryClient;
+  key: FileChatThreadKey;
 };
+
+/** The local drafts this page holds for the document's files: a new version
+ *  stores its file under a new field, and asks for its chat anew. */
+const heldFileThreadDrafts = ({
+  activeOrganizationId,
+  client,
+  key,
+}: FileThreadDraftsOptions) =>
+  client
+    .getQueriesData<FileChatThreadBinding>({
+      queryKey: chatKeys.documentFileThreads(activeOrganizationId, key),
+    })
+    .flatMap(([queryKey, binding]) =>
+      binding === undefined || binding.threadExists
+        ? []
+        : [{ binding, queryKey }],
+    );
 
 /** Seed `chatThreadOptions`' pure-data cache with a message page the
  *  file-thread lookup already loaded server-side, so the overlay's own
@@ -810,7 +840,7 @@ const seedFileThreadMessageCache = ({
 }: {
   activeOrganizationId: string;
   client: QueryClient;
-  fetched: Omit<FileChatThreadFetchResult, "threadId">;
+  fetched: Omit<FileChatThreadFetchResult, "filePropertyId" | "threadId">;
   hasDocxEditSurface: boolean;
   threadId: ChatThreadId;
   workspaceId: string;
@@ -897,7 +927,8 @@ export const fileChatThreadOptions = ({
         // send calls `materializeFileChatThread` with this same id. A refetch
         // must reuse the draft id already bound for this key: the composer
         // keys its unsent draft on the thread id, so minting a fresh one here
-        // would remount the overlay and orphan typed-but-unsent text.
+        // would remount the overlay and orphan typed-but-unsent text. So must
+        // the same file of a new version.
         const previous = client.getQueryData(
           fileChatThreadOptions({
             activeOrganizationId,
@@ -905,11 +936,24 @@ export const fileChatThreadOptions = ({
             hasDocxEditSurface,
           }).queryKey,
         );
-        const threadId =
-          fetched.threadId ??
-          (previous !== undefined && !previous.threadExists
-            ? previous.threadId
-            : startChatThread());
+        const draftId = () => {
+          if (previous !== undefined && !previous.threadExists) {
+            return previous.threadId;
+          }
+          const sameFile =
+            fetched.filePropertyId === null
+              ? undefined
+              : heldFileThreadDrafts({
+                  activeOrganizationId,
+                  client,
+                  key,
+                }).findLast(
+                  ({ binding }) =>
+                    binding.filePropertyId === fetched.filePropertyId,
+                );
+          return sameFile?.binding.threadId ?? startChatThread();
+        };
+        const threadId = fetched.threadId ?? draftId();
 
         seedFileThreadMessageCache({
           activeOrganizationId,
@@ -937,7 +981,13 @@ export const fileChatThreadOptions = ({
           );
         }
 
-        return { threadId, threadExists: fetched.threadId !== null };
+        return fetched.threadId === null
+          ? {
+              threadId,
+              threadExists: false,
+              filePropertyId: fetched.filePropertyId,
+            }
+          : { threadId, threadExists: true };
       },
     }),
     {
@@ -990,6 +1040,16 @@ export const materializeFileChatThread = async ({
   chatAcceptedByServer(threadId, owner);
   const binding: FileChatThreadBinding = { threadId, threadExists: true };
 
+  // Other versions opened on the same draft go to the stored chat as well.
+  for (const held of heldFileThreadDrafts({
+    activeOrganizationId,
+    client,
+    key,
+  })) {
+    if (held.binding.threadId === draftThreadId) {
+      client.setQueryData(held.queryKey, binding);
+    }
+  }
   client.setQueryData(
     fileChatThreadOptions({ activeOrganizationId, key, hasDocxEditSurface })
       .queryKey,

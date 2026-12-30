@@ -297,6 +297,7 @@ const openSharedDocument = async (
       },
     }).queryKey,
     {
+      filePropertyId: null,
       threadExists: false,
       threadId: toChatThreadId("019a0000-0000-7000-8000-0000000000d1"),
     },

@@ -293,6 +293,19 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
     expect(await listedChatsOf(person)).toEqual([chats[person]]);
   });
 
+  test("before a chat begins every version names the same file column", async () => {
+    await forgetChat("editor");
+    const earlier = f.currentFieldId;
+    const current = await newVersion("ordinary save");
+
+    for (const shown of [earlier, current]) {
+      expect(await openPanel("editor", shown)).toMatchObject({
+        filePropertyId: f.propertyId,
+        threadId: null,
+      });
+    }
+  });
+
   test("another file of the same document has its own chat", async () => {
     const propertyId = createSafeId<"property">();
     const annex = createSafeId<"field">();

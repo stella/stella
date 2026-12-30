@@ -84,6 +84,31 @@ export const fileVersionFieldIds = (
       ),
     );
 
+/** The document column the file on screen belongs to; the same one on every
+ *  version. Absent for a file that is none of this document's. */
+export const readFilePropertyId = async (
+  tx: Transaction,
+  {
+    entityId,
+    fieldId,
+    workspaceId,
+  }: Pick<FileThreadLookupInput, "entityId" | "fieldId" | "workspaceId">,
+): Promise<SafeId<"property"> | null> => {
+  const rows = await tx
+    .select({ propertyId: fields.propertyId })
+    .from(fields)
+    .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
+    .where(
+      and(
+        eq(fields.id, fieldId),
+        eq(fields.workspaceId, workspaceId),
+        eq(entityVersions.entityId, entityId),
+      ),
+    )
+    .limit(1);
+  return rows.at(0)?.propertyId ?? null;
+};
+
 /** Newest message first; a chat nobody has written in comes last. */
 export const latestMessageFirst = sql`(SELECT max(${chatMessages.createdAt}) FROM ${chatMessages} WHERE ${chatMessages.threadId} = ${chatThreads.id}) DESC NULLS LAST`;
 

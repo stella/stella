@@ -84,6 +84,7 @@ import {
   listChatHistoryItems,
   matchesChatThread,
   matchesChatThreadAcrossScopes,
+  materializeFileChatThread,
   mergeGroupedChatThreadPages,
   modelOptionsOptions,
   nextChatThreadTick,
@@ -5640,6 +5641,78 @@ describe("file thread binding", () => {
         }).queryKey,
       ),
     ).toEqual({ grants: [] });
+  });
+
+  test("a chat not yet begun stays with its document over a new version", async () => {
+    const stored = "018f0000-0000-7000-8000-0000000000f2";
+    const columnOf: Record<string, string> = {
+      "field-1": "contract",
+      "field-2": "contract",
+      "field-annex": "annex",
+    };
+    globalThis.fetch = Object.assign(
+      async (...[input]: Parameters<typeof fetch>) => {
+        const url = new URL(
+          input instanceof Request ? input.url : input.toString(),
+        );
+        // A lookup names its file in the address, a first message in its body.
+        const shown = url.searchParams.get("fieldId");
+        return Response.json(
+          shown === null
+            ? fileThreadResponse(stored)
+            : {
+                ...fileThreadResponse(null),
+                filePropertyId: columnOf[shown],
+              },
+        );
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const client = new QueryClient();
+    const chatOf = async (key: typeof fileKey) =>
+      await client.query(
+        fileChatThreadOptions({
+          activeOrganizationId: "org-1",
+          key,
+          hasDocxEditSurface: true,
+        }),
+      );
+
+    const { threadId } = await chatOf(fileKey);
+    expect(await chatOf({ ...fileKey, fieldId: "field-2" })).toMatchObject({
+      threadExists: false,
+      threadId,
+    });
+    for (const other of [
+      { ...fileKey, fieldId: "field-annex" },
+      { ...fileKey, entityId: "entity-2" },
+    ]) {
+      expect((await chatOf(other)).threadId).not.toBe(threadId);
+    }
+
+    // The first message on the new version begins the chat of both.
+    await materializeFileChatThread({
+      activeOrganizationId: "org-1",
+      client,
+      draftThreadId: threadId,
+      hasDocxEditSurface: true,
+      key: { ...fileKey, fieldId: "field-2" },
+    });
+    const heldOn = (fieldId: string) =>
+      client.getQueryData(
+        fileChatThreadOptions({
+          activeOrganizationId: "org-1",
+          key: { ...fileKey, fieldId },
+          hasDocxEditSurface: true,
+        }).queryKey,
+      );
+    for (const version of ["field-1", "field-2"]) {
+      expect(heldOn(version)).toMatchObject({
+        threadExists: true,
+        threadId: stored,
+      });
+    }
+    expect(heldOn("field-annex")).toMatchObject({ threadExists: false });
   });
 
   test("a file with a thread starts its tool grants read with the binding", async () => {

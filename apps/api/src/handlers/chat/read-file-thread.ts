@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   type FileThreadLookupInput,
   readFileChatThreadMapping,
+  readFilePropertyId,
 } from "@/api/handlers/chat/file-thread-mapping";
 import {
   emptyMessagePage,
@@ -56,9 +57,13 @@ const config = {
   query: readFileThreadQuerySchema,
 } satisfies WorkspaceHandlerConfig;
 
-type ReadFileThreadResult = FileThreadMessagePage & {
-  threadId: SafeId<"chatThread"> | null;
-};
+type ReadFileThreadResult = FileThreadMessagePage &
+  (
+    | { threadId: SafeId<"chatThread"> }
+    /** No chat yet. The column lets the client keep one local draft for the
+     *  file while its versions change. */
+    | { threadId: null; filePropertyId: SafeId<"property"> | null }
+  );
 
 const readFileThread = createSafeHandler(
   config,
@@ -90,6 +95,7 @@ const readFileThread = createSafeHandler(
         if (!thread) {
           return {
             threadId: null,
+            filePropertyId: await readFilePropertyId(tx, input),
             ...emptyMessagePage(webResearch !== "none"),
           };
         }
