@@ -67,7 +67,7 @@ test("a slow first state read does not overwrite a newer state read", async () =
   let resolveFirst!: (value: unknown) => void;
   let calls = 0;
   mockIPC(
-    (command) => {
+    async (command) => {
       if (command === "dictation_notice_get_state") {
         calls += 1;
         if (calls === 1) {

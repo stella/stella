@@ -137,7 +137,6 @@ for (const language of ["en", "cs"] as const) {
     test(`pasteReplaced with retype fits the panel (${language}, ${scheme})`, async ({
       page,
     }) => {
-      const shotDir = process.env.STELLA_NOTICE_SHOT_DIR;
       await openDictationNoticeWindow(
         page,
         {
@@ -160,11 +159,6 @@ for (const language of ["en", "cs"] as const) {
           : "Napsat poslední diktát znovu";
       const button = page.getByRole("button", { name: label });
       await expect(button).toBeVisible();
-      if (shotDir) {
-        await page.screenshot({
-          path: `${shotDir}/notice-paste-replaced-retype-${language}-${scheme}.png`,
-        });
-      }
       await button.click();
       await expect
         .poll(async () => responses(page))

@@ -8,6 +8,7 @@ import type { AntigravityStatus } from "../../src/mainview/antigravity-status";
 import type { ChatGptStatus } from "../../src/mainview/chatgpt-status";
 import type { ClaudeCodeStatus } from "../../src/mainview/claude-code-status";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
+import type { DictationNoticeSnapshot } from "../../src/mainview/dictation-notice";
 import type { HarnessStatus } from "../../src/mainview/harness-install-status";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
 import type {
@@ -718,12 +719,7 @@ export const finishOpening = async (opening: Locator) => {
 /** Opens the panel dictation shows when it could not hear the microphone. */
 export const openDictationNoticeWindow = async (
   page: Page,
-  notice: {
-    fix: "chooseMicrophone" | "openSettings" | "openSound" | "request" | null;
-    inputDevice: string | null;
-    kind: "lidClosed" | "microphone" | "microphoneMissing" | "nothingHeard";
-    missing: string | null;
-  },
+  notice: DictationNoticeSnapshot,
   options: WindowVariant,
 ) => {
   await openWindow(page, {
