@@ -1,3 +1,6 @@
+// parser-output-unchanged: [case-law-citations] Only dated attachment queries request alternative years.
+// parser-output-unchanged: [case-law-reviews] Review extraction keeps the original docket family.
+// parser-output-unchanged: Attachment year alternatives are read only after parsing.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
@@ -555,3 +558,40 @@ export const decisionDocketTailSpellings = (family: string): string[] => [
     ),
   ),
 ];
+
+type AttachmentYearOptions = {
+  caseNumber: string;
+  jurisdiction: string;
+  decisionDate: string;
+};
+
+/** Only for an attachment constrained to the same court and decision date.
+ * The Czech grammar ends the family in a filing year. Elsewhere a slash
+ * can introduce a document number or another part of the case identifier.
+ */
+export const attachmentYearAlternative = ({
+  caseNumber,
+  jurisdiction,
+  decisionDate,
+}: AttachmentYearOptions): string | null => {
+  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
+  if (jurisdiction !== grammar.jurisdiction) {
+    return null;
+  }
+  const reference = readDecisionDocketReference(caseNumber, { grammar });
+  if (reference === null) {
+    return null;
+  }
+  const { family, selector } = reference;
+  const start = family.formatted.lastIndexOf("/") + 1;
+  const year = family.formatted.slice(start);
+  const century = decisionDate.slice(0, 2);
+  if (year.length !== 2 && !year.startsWith(century)) {
+    return null;
+  }
+  const alternate = year.length === 2 ? century + year : year.slice(2);
+  const parsed = grammar.parse(family.formatted.slice(0, start) + alternate);
+  return parsed === null
+    ? null
+    : formatDecisionDocketReference({ family: parsed, selector });
+};

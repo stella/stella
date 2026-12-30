@@ -19,6 +19,7 @@ import {
   docketReaderEntryArbitrary,
 } from "./decision-docket-identity.fixtures";
 import {
+  attachmentYearAlternative,
   DECISION_DOCKETS_STORED_WITH_SHEETS,
   decisionDocketFamilySpellings,
   decisionDocketTailSpellings,
@@ -1564,4 +1565,40 @@ test("an EU case numbered before 1989 is read under its bare and its C- key", ()
   expect(decisionDocketFamilySpellings("T-913/99", "EU", "every_case")).toEqual(
     ["T-913/99"],
   );
+});
+
+test("attachment year alternatives preserve selectors and never bridge explicit centuries", () => {
+  const alternate = (caseNumber: string, decisionDate = "2004-01-02") =>
+    attachmentYearAlternative({
+      caseNumber,
+      jurisdiction: "CZE",
+      decisionDate,
+    });
+  expect(alternate("8 To 90/03-24")).toBe("8 To 90/2003-24");
+  expect(alternate("8 To 90/2003 - II.")).toBe("8 To 90/03-II");
+  expect(alternate("8 To 90/1903")).toBeNull();
+  expect(alternate("8 To 90/03", "1904-01-02")).toBe("8 To 90/1903");
+  expect(alternate("8 To 90/2003", "1904-01-02")).toBeNull();
+  expect(docketFamilyKeysToRead("8 To 90/03", "CZE", "same_case")).toEqual([
+    "8to90/03",
+  ]);
+  expect(docketFamilyKeyOf("8 To 90/2003", "CZE")).toBe("8to90/2003");
+});
+
+test("attachment year alternatives leave other numbering conventions intact", () => {
+  for (const [jurisdiction, caseNumber] of [
+    ["AUT", "Ra 2003/01/2003"],
+    ["HUN", "Kfv.II.123.500/2003/03"],
+    ["POL", "XYZW9/999-9999/03-9/XY"],
+    ["CZE", "123/03"],
+    ["CZE", "8 To 90/2003/03"],
+  ] as const) {
+    expect(
+      attachmentYearAlternative({
+        caseNumber,
+        jurisdiction,
+        decisionDate: "2003-01-02",
+      }),
+    ).toBeNull();
+  }
 });

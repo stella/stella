@@ -1,7 +1,11 @@
 import { and, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import { decisionDocketFamilySpellings } from "@stll/api-contract/decision-docket-reference";
+import {
+  attachmentYearAlternative,
+  decisionDocketFamilySpellings,
+  docketFamilyKeysToRead,
+} from "@stll/api-contract/decision-docket-reference";
 import {
   isWholeEntryIdentifier,
   parseDecisionQuery,
@@ -128,6 +132,38 @@ const sameOrderPredicate = ({
   );
 };
 
+const candidateDocketPredicate = (
+  path: Exclude<CandidateIdentityPath, { basis: "ecli" }>,
+  country: string,
+) => {
+  const alternate =
+    path.basis === "court-docket-date"
+      ? attachmentYearAlternative({
+          caseNumber: path.caseNumber,
+          jurisdiction: country,
+          decisionDate: path.decisionDate,
+        })
+      : null;
+  const numbers = [path.caseNumber];
+  const keys = [...path.docketKeys];
+  if (alternate !== null) {
+    numbers.push(alternate);
+    for (const key of docketFamilyKeysToRead(alternate, country, "same_case")) {
+      keys.push(key);
+    }
+  }
+  const spellings = numbers.flatMap((number) => [
+    number,
+    ...decisionDocketFamilySpellings(number, country, "same_case"),
+  ]);
+  return heldDocketPredicate({
+    candidateKey: caseLawDecisions.docketFamilyKey,
+    candidateNumber: caseLawDecisions.caseNumber,
+    expectedKeys: heldDocketStrings(keys),
+    expectedSpellings: heldDocketStrings([...new Set(spellings)]),
+  });
+};
+
 type HeldDecisionCandidateQueryOptions = {
   country: string;
   court: string;
@@ -176,23 +212,7 @@ export const readHeldDecisionCandidates = async (
               courtId: caseLawDecisions.courtId,
             },
           ),
-          heldDocketPredicate({
-            candidateKey: caseLawDecisions.docketFamilyKey,
-            candidateNumber: caseLawDecisions.caseNumber,
-            expectedKeys: heldDocketStrings(path.docketKeys),
-            expectedSpellings: heldDocketStrings([
-              ...new Set([
-                path.caseNumber,
-                ...decisionDocketFamilySpellings(
-                  path.caseNumber,
-                  country,
-                  // A held decision is the case its docket names, never
-                  // another court's case of the number.
-                  "same_case",
-                ),
-              ]),
-            ]),
-          }),
+          candidateDocketPredicate(path, country),
           path.basis === "court-docket-date"
             ? eq(caseLawDecisions.decisionDate, path.decisionDate)
             : undefined,

@@ -450,3 +450,139 @@ test.each([
     expect(result).toMatchObject({ type: "complete", rows: [{ id }] });
   },
 );
+
+const highCourt =
+  directoryCourtIdentities("CZE").find(
+    ({ name }) => name === "Vrchní soud v Praze",
+  ) ?? panic("Czech high court fixture is absent");
+const czech = {
+  country: "CZE",
+  language: "cs",
+  court: highCourt.name,
+  courtId: highCourt.id,
+  decisionDate: "2003-05-21",
+};
+
+test.each([
+  { incoming: "8 To 90/03", stored: "8 To 90/2003", key: "8to90/2003" },
+  { incoming: "8 To 91/2003", stored: "8 To 91/03", key: "8to91/03" },
+  { incoming: "Ts 92/03", stored: "0 Ts 92/2003", key: "0ts92/2003" },
+  { incoming: "0 Ts 93/2003", stored: "Ts 93/03", key: null },
+  { incoming: "8 To 94/03", stored: "8 To 94/2003", key: null },
+])(
+  "dated Czech attachment from $incoming to $stored",
+  async ({ incoming, stored, key }) => {
+    const f = await fixture(30);
+    const id = await f.host({
+      ...czech,
+      caseNumber: stored,
+      docketFamilyKey: key,
+    });
+    expect(
+      await f.match({
+        ...f.input,
+        ...czech,
+        courtId: undefined,
+        caseNumber: incoming,
+      }),
+    ).toMatchObject({
+      type: "one",
+      basis: "court-docket-date",
+      host: { id },
+    });
+  },
+);
+
+test("year alternatives require the same court, day and century and leave competing orders for review", async () => {
+  const f = await fixture(31);
+  const input = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 95/03",
+  };
+  const full = {
+    ...czech,
+    caseNumber: "8 To 95/2003",
+    docketFamilyKey: "8to95/2003",
+  };
+  await f.host({ ...full, decisionDate: "2003-05-22" });
+  await f.host({ ...full, courtId: czechCourt.id, court: czechCourt.name });
+  await f.host({
+    ...full,
+    caseNumber: "8 To 95/1903",
+    docketFamilyKey: "8to95/1903",
+  });
+  expect(await f.match(input)).toEqual({ type: "none" });
+  const first = await f.host({ ...full, sheetNumber: "24" });
+  const second = await f.host({
+    ...czech,
+    caseNumber: input.caseNumber,
+    docketFamilyKey: "8to95/03",
+    sheetNumber: "25",
+  });
+  expect(await f.match(input)).toMatchObject({
+    type: "review",
+    candidateDecisionIds: [first, second].toSorted(),
+    evidence: { status: "ambiguous" },
+  });
+  expect(
+    await f.match(
+      { ...input, sheetNumber: "24" },
+      {
+        ...f.declaration,
+        orderMarkOf: ({ sheetNumber }) => ({
+          sheetNumber: sheetNumber ?? null,
+          filePosition: null,
+        }),
+      },
+    ),
+  ).toMatchObject({ type: "one", host: { id: first } });
+});
+
+test("dated attachment lookup can use both docket indexes", async () => {
+  const f = await fixture(32);
+  // With only a handful of decisions the country index covers the whole
+  // fixture cheaply. Give the planner a choice among many same-day files.
+  await db.execute(sql`
+    INSERT INTO ${caseLawDecisions}
+      (id, source_id, country, language, court, court_id, decision_date,
+       case_number, docket_family_key, created_at, updated_at)
+    SELECT gen_random_uuid(), ${f.publisher.id}, 'CZE', 'cs', ${czech.court},
+      ${czech.courtId}, ${czech.decisionDate}, '9 To ' || i || '/2003',
+      CASE WHEN i % 2 = 0 THEN '9to' || i || '/2003' END, now(), now()
+    FROM generate_series(1, 2500) g(i)
+  `);
+  await db.execute(sql`ANALYZE ${caseLawDecisions}`);
+  const queries: { text: string; params: unknown[] }[] = [];
+  const captured = drizzle({
+    client,
+    logger: {
+      logQuery(text, params) {
+        if (text.includes("held_candidate_canonical")) {
+          queries.push({ text, params });
+        }
+      },
+    },
+  });
+  await createIngestionRoleScopedDb(captured)(
+    async (tx) =>
+      await readHeldDecisionCandidates(tx, {
+        ...czech,
+        sourceId: f.collection.id,
+        collectionAdapterKeys: [f.collection.adapterKey],
+        role: "host",
+        path: {
+          basis: "court-docket-date",
+          decisionDate: czech.decisionDate,
+          caseNumber: "8 To 90/03",
+          docketKeys: ["8to90/03"],
+        },
+      }),
+  );
+  const { text, params } = queries.at(0) ?? panic("Missing candidate query");
+  const plan = await client.query(`EXPLAIN (COSTS OFF) ${text}`, params);
+  const lines = JSON.stringify(plan.rows);
+  expect(lines).toContain("case_law_decisions_docket_family_key_idx");
+  expect(lines).toContain("case_law_decisions_case_number_idx");
+});
