@@ -254,7 +254,7 @@ describe("source links in an answer", () => {
         : redirectTo(real(token));
     };
     await assertProperty(
-      "agent-engine.source-links.any-split",
+      "whatever the chunks, the text is the same and ends as it streamed",
       fc.property(
         fc.array(
           fc.record({
@@ -317,7 +317,7 @@ describe("source links in an answer", () => {
 
   test("text without such a link comes out unchanged, unasked", async () => {
     await assertProperty(
-      "agent-engine.source-links.other-text",
+      "text without such a link comes out unchanged, unasked",
       fc.property(
         fc.array(plainArbitrary, { maxLength: 10 }),
         cutsArbitrary,
