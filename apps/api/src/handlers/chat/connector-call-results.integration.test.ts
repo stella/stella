@@ -20,7 +20,7 @@ const { createThread, database, seedConnection } = registerConnectorCalls(
   import.meta.path,
 );
 
-/** A chat whose first turn read `RETURNED` from the connection. */
+/** A chat whose first turn read `RETURNED` from the connection and kept it. */
 const threadWithReturnedValue = async (connection: Connection) => {
   const { allow, call, harness, threadId } = createThread(connection, () => ({
     person: RETURNED,
@@ -32,6 +32,13 @@ const threadWithReturnedValue = async (connection: Connection) => {
   await allow(page, read, done);
   page.dispose();
   await harness.close();
+
+  const stored = await database()
+    .select()
+    .from(chatPlaceholderOrigins)
+    .where(eq(chatPlaceholderOrigins.threadId, threadId));
+  expect(stored.map(({ value }) => value)).toEqual([RETURNED]);
+  expect(JSON.stringify(stored)).not.toContain("secret-token");
   return threadId;
 };
 
@@ -95,16 +102,9 @@ describe("a value a connected service returned", () => {
     await harness.close();
   });
 
-  test("goes back in a later turn, and not once its connection is removed", async () => {
+  test("goes back in a later turn, and is deleted with its connection", async () => {
     const connection = await seedConnection();
     const threadId = await threadWithReturnedValue(connection);
-
-    const stored = await database()
-      .select()
-      .from(chatPlaceholderOrigins)
-      .where(eq(chatPlaceholderOrigins.threadId, threadId));
-    expect(stored.map(({ value }) => value)).toEqual([RETURNED]);
-    expect(JSON.stringify(stored)).not.toContain("secret-token");
 
     expect(await sentInLaterTurn(threadId, connection)).toEqual([
       { query: RETURNED },
