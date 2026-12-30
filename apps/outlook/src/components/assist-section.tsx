@@ -18,6 +18,7 @@ import {
 import { List, ListItem, ListItemTitle } from "@stll/ui/list";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { SkillMark } from "@stll/ui/skill-mark";
+import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 
 import { AssistTurnView } from "@/components/assist-turn";
 import type { MatterView } from "@/components/filing-section";
@@ -421,9 +422,9 @@ const PickedSkill = ({
     variant="secondary"
   >
     <SkillMark icon={skill.icon} size={16} />
-    <span className="truncate">
+    <TruncatedTextFace>
       <bdi>{skill.name}</bdi>
-    </span>
+    </TruncatedTextFace>
     <XIcon />
   </Button>
 );

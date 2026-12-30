@@ -41,6 +41,7 @@ const reportGroup = v.object({
   received: moneySchema,
   refunded: moneySchema,
   outstanding: moneySchema,
+  currentExcess: moneySchema,
   documents: v.array(
     v.object({
       id: v.string(),
@@ -51,6 +52,7 @@ const reportGroup = v.object({
       gross: moneySchema,
       vat: moneySchema,
       outstanding: moneySchema,
+      currentExcess: moneySchema,
     }),
   ),
   legacySettlements: v.array(

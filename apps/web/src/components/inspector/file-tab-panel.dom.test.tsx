@@ -127,6 +127,19 @@ globalThis.fetch = Object.assign(
         } satisfies EInvoicePreview,
       });
     }
+    if (url.includes("/e-invoice/field-e-invoice-remittance")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            { ...sampleInvoice, settlementReference: "000789", payments: [] },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
     if (url.includes("/e-invoice/field-e-invoice-terms")) {
       return Response.json({
         type: "invoice",
@@ -138,7 +151,12 @@ globalThis.fetch = Object.assign(
             {
               ...sampleInvoice,
               dueDate: null,
+              settlementReference: "TEST-REF-0001",
               paymentTermDates: ["2026-02-12", "2026-03-12"],
+              payments: sampleInvoice.payments.map((payment) => ({
+                ...payment,
+                reference: null,
+              })),
             },
           ],
         } satisfies EInvoicePreview,
@@ -1888,6 +1906,18 @@ test("distinguishes UBL document adjustments from prepaid amounts", async () => 
   expect(mounted.queryByText("Paid in advance")).toBeNull();
 });
 
+test("shows the CII settlement reference without any listed bank account", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-remittance"),
+    fileName: "remittance.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("000789")).toBeTruthy();
+  expect(mounted.getByText("Payment reference")).toBeTruthy();
+  expect(mounted.queryByText("XX00TEST0000000000000001")).toBeNull();
+});
+
 test("shows CII term dates without a single payment deadline", async () => {
   const mounted = renderFileTab({
     ...pdfTab,
@@ -1901,6 +1931,7 @@ test("shows CII term dates without a single payment deadline", async () => {
   expect(mounted.getAllByText("Payment term due date")).toHaveLength(2);
   expect(mounted.queryByText("Payment due date")).toBeNull();
   expect(mounted.getByText("TEST-REF-0001")).toBeTruthy();
+  expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
 });
 
 test("shows each invoice of an Italian batch under its own heading", async () => {

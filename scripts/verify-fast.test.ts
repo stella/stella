@@ -30,6 +30,30 @@ import {
 const ids = (steps: ReturnType<typeof planFastPreflightSteps>): string[] =>
   steps.map((step) => step.id);
 
+test("only UI production sources select the read-only UI report check", () => {
+  const ui = (file: string) =>
+    planFastPreflightSteps([file], "origin/main").find(
+      (step) => step.id === "ui-api-report",
+    );
+  expect(ui("packages/ui/src/components/dialog.tsx")?.command).toEqual([
+    "bun",
+    "--preload",
+    "./scripts/offline-network-preload.ts",
+    "scripts/package-api-report.ts",
+    "--check",
+    "--ui",
+  ]);
+  expect(ui("packages/ui/src/index.ts")).toBeDefined();
+  expect(ui("packages/ui/src/components/dialog.dom.test.tsx")).toBeUndefined();
+  expect(ui("packages/ui/src/tests/model.ts")).toBeUndefined();
+  expect(ui("packages/ui/src/calendar/day.playwright.spec.ts")).toBeUndefined();
+  expect(
+    ui("packages/ui/src/calendar/fixtures/day.fixture.tsx"),
+  ).toBeUndefined();
+  expect(ui("packages/ui/api-report.json")).toBeUndefined();
+  expect(ui("packages/workspace-ui/src/index.ts")).toBeUndefined();
+});
+
 test("planFastPreflightSteps returns empty plan for empty diff", () => {
   expect(planFastPreflightSteps([], "origin/main")).toEqual([]);
   expect(formatFastPreflightPlan([], [])).toEqual([

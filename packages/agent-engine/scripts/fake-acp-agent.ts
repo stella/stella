@@ -16,6 +16,9 @@ import { FAKE_STELLA_SERVER } from "./fake-stella-turn";
  */
 
 export const FAKE_ACP_SESSION = "fake-acp-session-1";
+/** A source as Antigravity links it. */
+export const FAKE_ACP_SOURCE_LINK =
+  "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_a-b=";
 export const FAKE_ACP_RESUMED_SESSION = "fake-acp-session-0";
 /** The child session a subagent works in, announced during the turn. */
 export const FAKE_ACP_CHILD_SESSION = "fake-acp-child-1";
@@ -211,6 +214,28 @@ const endTurn = (stopReason = "end_turn"): Step => ({
 const text = (sessionUpdate: string, value: string): Step => ({
   update: { sessionUpdate, content: { type: "text", text: value } },
 });
+
+const PROMPT_PARAMS = v.object({ sessionId: v.string() });
+
+/** A prompt whose turn asks to search the web twice. */
+const WEB_SEARCHES: Step[] = [
+  { expect: "session/prompt", hold: "prompt" },
+  ...["first query", "second query"].map((query, index) => ({
+    permission: {
+      toolCall: {
+        toolCallId: `call-search-${String(index)}`,
+        name: "search_web",
+        title: `"${query}" on Web`,
+        kind: "search",
+        status: "pending",
+        rawInput: { query },
+      },
+      options: PERMISSION_OPTIONS,
+    },
+  })),
+  endTurn(),
+  { expectNotification: "never" },
+];
 
 const FAKE_ACP_SCENARIOS = {
   probe: [...START],
@@ -512,6 +537,26 @@ const FAKE_ACP_SCENARIOS = {
     })),
     endTurn(),
     { expectNotification: "never" },
+  ],
+  /** Two web searches, as Antigravity sends them. */
+  web_searches: [...START, ...WEB_SEARCHES],
+  web_searches_resumed: [
+    { expect: "initialize", result: AGENT },
+    { expect: "session/resume", result: SESSION_STATE },
+    ...WEB_SEARCHES,
+  ],
+  /** The session to resume is gone: the searches run in a new one. */
+  web_searches_replaced: [
+    { expect: "initialize", result: AGENT },
+    {
+      expect: "session/resume",
+      error: { code: -32_002, message: "Session not found" },
+    },
+    {
+      expect: "session/new",
+      result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
+    },
+    ...WEB_SEARCHES,
   ],
   every_stella_tool: [
     ...START,
@@ -1031,6 +1076,17 @@ const FAKE_ACP_SCENARIOS = {
     endTurn(),
     { expectNotification: "never" },
   ],
+  source_link: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    text(
+      "agent_message_chunk",
+      `Open daily ([site](${FAKE_ACP_SOURCE_LINK.slice(0, 40)}`,
+    ),
+    text("agent_message_chunk", `${FAKE_ACP_SOURCE_LINK.slice(40)})).`),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
   blank_lines: [
     { raw: "" },
     { raw: "   " },
@@ -1158,6 +1214,8 @@ const run = async (scenario: FakeAcpScenario) => {
     );
   let permissions = 0;
   let session: unknown = undefined;
+  /** The session the prompt runs in: a resumed one keeps its own id. */
+  let prompted = FAKE_ACP_SESSION;
   const steps: readonly Step[] = FAKE_ACP_SCENARIOS[scenario];
   for (const step of steps) {
     if ("expect" in step) {
@@ -1168,6 +1226,9 @@ const run = async (scenario: FakeAcpScenario) => {
       const id = message.id ?? panic("A request without an id");
       if (step.expect === "session/new") {
         session = message.params;
+      }
+      if (step.expect === "session/prompt") {
+        prompted = v.parse(PROMPT_PARAMS, message.params).sessionId;
       }
       if (step.hold !== undefined) {
         held.set(step.hold, id);
@@ -1190,7 +1251,7 @@ const run = async (scenario: FakeAcpScenario) => {
         jsonrpc: "2.0",
         method: "session/update",
         params: {
-          sessionId: step.sessionId ?? FAKE_ACP_SESSION,
+          sessionId: step.sessionId ?? prompted,
           update: placed(step.update),
         },
       });
@@ -1201,7 +1262,7 @@ const run = async (scenario: FakeAcpScenario) => {
         id: `permission-${String(permissions)}`,
         method: "session/request_permission",
         params: {
-          sessionId: step.sessionId ?? FAKE_ACP_SESSION,
+          sessionId: step.sessionId ?? prompted,
           ...v.parse(
             v.record(v.string(), v.unknown()),
             placed(step.permission),

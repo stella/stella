@@ -197,6 +197,7 @@ describe("Antigravity over ACP", () => {
   test("execute commands outlive the prompt unless marked as a daemon", () => {
     const base = {
       id: "call-1",
+      name: "run_command",
       title: "Run tests",
       kind: "execute",
       status: "in_progress",

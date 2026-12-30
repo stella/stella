@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
     "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
     "displayTextPending": "Text wird gelesen…",
     "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
     "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
@@ -249,6 +250,7 @@
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
     "editLatestVersionDescription": "Dies ist nicht die aktuelle Version. Um sie im Browser zu bearbeiten, machen Sie sie zuerst zur neuesten Version und entsperren Sie sie dann zur Bearbeitung.",
     "editLatestVersionTitle": "Zum Bearbeiten zur neuesten Version machen",
+    "fileUnchanged": "Die Datei ist unverändert.",
     "generatingRedline": "Vergleich der nachverfolgten Änderungen wird erstellt…",
     "hideVersionList": "Versionsverlauf ausblenden",
     "inspectMode": "Untersuchen",
@@ -288,6 +290,7 @@
     "versionHistory": "Versionsverlauf",
     "viewVersionHistory": "Details und Verlauf anzeigen",
     "viewing": "Ansicht",
+    "wordOpenFailed": "Dieses Dokument konnte hier nicht geöffnet werden.",
     "wordsAdded": "Wörter hinzugefügt",
     "wordsRemoved": "Wörter entfernt"
   },
@@ -807,6 +810,18 @@
       "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
     },
+    "endingText": {
+      "deleteAnyway": "Trotzdem löschen",
+      "documents": "{count, plural, one {Betroffen ist # Dokument.} other {Betroffen sind # Dokumente.}}",
+      "failed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+      "kept": "Hier sind unveröffentlichte Änderungen gespeichert (von: {names}). Wenn Sie fortfahren, {count, plural, one {kann diese Person} other {können diese Personen}} die eigenen Änderungen noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "keptOwn": "Hier sind unveröffentlichte Änderungen von Ihnen gespeichert. Wenn Sie fortfahren, können Sie sie noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "lost": "{count, plural, one {Eine nicht gespeicherte Kopie (von: {names}) wird endgültig gelöscht. Sie wird nicht aufbewahrt.} other {Nicht gespeicherte Kopien (von: {names}) werden endgültig gelöscht. Sie werden nicht aufbewahrt.}}",
+      "lostOwn": "Ihre nicht gespeicherte Kopie wird endgültig gelöscht. Sie wird nicht aufbewahrt.",
+      "more": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
+      "nothingDeletedYet": "Es wurde noch nichts gelöscht.",
+      "unnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}"
+    },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {
       "calculating": "Berechnung…",
@@ -1274,8 +1289,8 @@
         "provenance": {
           "connected": "Über verbundenen Zugriff",
           "connectedBy": "Verbunden von {user}",
-          "delegated": "Von einem anderen Agenten delegiert",
-          "delegatedBy": "Von einem Agenten für {user} delegiert",
+          "delegated": "Von einer anderen KI-Aufgabe gestartet",
+          "delegatedBy": "Von einer KI-Aufgabe für {user} gestartet",
           "dispatched": "Von einem Benutzer beauftragt",
           "dispatchedBy": "Von {user} beauftragt",
           "dispatchedInChatBy": "Von {user} im Chat beauftragt",
@@ -1388,8 +1403,8 @@
           "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
         },
         "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
-        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
-        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
         "reasons": {
           "clipped": "Vom Rand eines Rahmens abgeschnitten",
           "covered": "Von etwas anderem verdeckt",

@@ -439,6 +439,10 @@ fn run_start(run_id: &str, model: &str) -> Value {
       "fs": "workspace",
       "approvals": "auto",
       "browserSiteGrants": ["https://example.com"],
+      "agentPermissions": {
+        "granted": [{"type": "web_search"}],
+        "offered": ["web_search"],
+      },
     },
     "mcp": {
       "serverName": "stella",
@@ -666,6 +670,10 @@ fn a_run_streams_through_the_runner_in_its_own_order_and_acks_the_holder_once_jo
       "fs": "workspace",
       "approvals": "auto",
       "browserSiteGrants": ["https://example.com"],
+      "agentPermissions": {
+        "granted": [{"type": "web_search"}],
+        "offered": ["web_search"],
+      },
     })
   );
   assert_eq!(start["reasoningEffort"], "high");

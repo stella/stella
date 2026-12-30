@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Se dopo l’accesso il browser mostra una pagina di errore, copia il suo indirizzo e incollalo qui.",
     "pasteSubmit": "Completa l’accesso",
-    "sectionDescription": "Gli agenti locali usano i tuoi piani AI. L’uso viene scalato da ciascun piano, non dal tuo abbonamento a stella.",
+    "sectionDescription": "Collega gli abbonamenti che hai già. L’utilizzo viene conteggiato su questi abbonamenti, non su quello di stella.",
     "signIn": "Accedi",
     "signOut": "Esci",
     "signedIn": "Accesso effettuato",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Usa un altro account"
   },
   "agentsEnding": {
-    "ending": "Arresto degli agenti su questo computer…",
+    "ending": "Interruzione delle attività di AI su questo computer…",
     "notEndedBody": "stella non è riuscita ad arrestarlo e continua a provare. Per arrestarlo subito, riavvia il computer.",
-    "severalStillWorking": "Alcuni agenti stanno ancora lavorando su questo computer.",
-    "stillWorking": "Un agente sta ancora lavorando su questo computer.",
+    "severalStillWorking": "Su questo computer ci sono ancora attività di AI in corso.",
+    "stillWorking": "Su questo computer c’è ancora un’attività di AI in corso.",
     "stopAllAndQuit": "Arrestali ed esci",
     "stopAndQuit": "Arrestalo ed esci"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Mentre un agente di programmazione lavora su questo computer, il computer non va in stop quando è inattivo, così le attività lunghe continuano. Lo schermo può comunque spegnersi. Un portatile può comunque andare in stop quando chiudi il coperchio.",
-    "enabled": "Mantieni attivo questo computer mentre gli agenti lavorano",
+    "description": "Mentre l’AI lavora su questo computer, il computer non va in stop quando è inattivo, così le attività lunghe continuano. Lo schermo può comunque spegnersi. Un portatile può comunque andare in stop quando chiudi il coperchio.",
+    "enabled": "Mantieni attivo questo computer mentre l’AI lavora",
     "errorSave": "Non è stato possibile salvare questa impostazione. Riprova.",
     "onBattery": "Anche a batteria",
-    "onBatteryDescription": "Se è disattivato, il computer va in stop come di consueto quando è a batteria, anche mentre un agente lavora.",
+    "onBatteryDescription": "Se è disattivato, il computer va in stop come di consueto quando è a batteria, anche mentre l’AI lavora.",
     "title": "Mantieni attivo"
   },
   "localLinkedFolders": {
     "add": "Collega cartella",
-    "description": "Cartelle su questo computer in cui può lavorare l’agente di programmazione di una chat. Una chat vede solo il nome della cartella; il percorso resta su questo computer.",
+    "description": "Cartelle su questo computer in cui può lavorare l’AI di una chat. Una chat vede solo il nome della cartella; il percorso resta su questo computer.",
     "notice": {
       "action_failed": "Operazione non riuscita. Riprova.",
       "network_folder": "Questa cartella si trova in una condivisione di rete. Collega una cartella presente sul disco di questo computer.",
       "not_a_folder": "Scegli una cartella.",
-      "protected": "Questa cartella contiene i dati di stella o una cartella di skill, quindi l’agente non può lavorarci.",
+      "protected": "Questa cartella contiene i dati di stella o una cartella di skill, quindi l’AI non può lavorarci.",
       "too_many": "Questo computer ha già il numero massimo di cartelle collegate. Scollegane una prima.",
       "unreadable": "Non è stato possibile leggere questa cartella. Controlla che esista ancora e che tu possa aprirla."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Questa cartella è stata spostata, rinominata o eliminata. Scollegala e collegala di nuovo.",
       "offline": "L’unità su cui si trova questa cartella non è connessa.",
-      "protected": "Questa cartella contiene i dati di stella o una cartella di skill, quindi l’agente non può lavorarci.",
+      "protected": "Questa cartella contiene i dati di stella o una cartella di skill, quindi l’AI non può lavorarci.",
       "unreadable": "Non è stato possibile leggere questa cartella. Controlla che esista ancora e che tu possa aprirla."
     },
     "title": "Cartelle collegate"
@@ -1302,7 +1302,7 @@
     "activityDescription": "Le app che colleghi possono leggere i giorni registrati, i titoli delle finestre e le pratiche. I titoli possono contenere nomi di clienti.",
     "activityTitle": "Condividi la cronologia di Activity",
     "configCopied": "Configurazione copiata",
-    "configDescription": "Aggiungi questo a Claude Desktop, Claude Code, Codex o Cursor perché possa leggere i dati che condividi qui.",
+    "configDescription": "Aggiungi questo a Claude Desktop, Claude Code o Codex perché possa leggere i dati che condividi qui.",
     "configTitle": "Configurazione dell’app",
     "copyConfig": "Copia configurazione",
     "description": "Consente alle app di AI che configuri su questo computer di leggere i dati che attivi qui. Ciò che leggono può essere inviato al loro fornitore di AI.",
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "Informazioni",
       "activity": "Attività",
-      "agents": "AI e agenti",
+      "agents": "AI",
       "clipboard": "Appunti",
       "dictation": "Dettatura",
       "general": "Generale",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "È disponibile la versione {version}.",
       "checkFailed": "La ricerca di aggiornamenti non ha funzionato. Controlla la connessione a internet e riprova.",
-      "deferredAgents": "La versione {version} viene installata quando nessun agente sta lavorando su questo computer.",
+      "deferredAgents": "La versione {version} viene installata quando l’AI smette di lavorare su questo computer.",
       "deferredEdits": "La versione {version} viene installata quando chiudi i documenti aperti in modifica.",
       "downloadProgress": "{percent}% scaricato",
       "downloading": "Download della versione {version} in corso. stella desktop si riavvia al termine dell’installazione.",

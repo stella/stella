@@ -2032,13 +2032,12 @@ export const useChatSession = ({
    * of that run: a browser step's website is then always allowed there.
    */
   const handleApproveForRun = useCallback(
-    async (id: string) => {
+    async (id: string) =>
       await liveChat().resolveToolApproval({
         id,
         approved: true,
         scope: "session",
-      });
-    },
+      }),
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(

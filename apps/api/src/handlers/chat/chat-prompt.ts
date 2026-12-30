@@ -72,10 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { decisionBlockTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
 import { isFolioAIContentBlock } from "@stll/folio-core/server";
 import { load } from "@stll/html";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
   createReaderTextQuoteLocator,
@@ -159,6 +159,7 @@ import type {
   LocalRunMcpTools,
   LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
+import { LOCAL_RUN_WEB_SEARCH } from "@/api/handlers/chat/local-run-web-search-prompt";
 import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
 import {
   fixedPromptSection,
@@ -796,17 +797,6 @@ const deliveredFilesSection = async (
 
 const LOCAL_RUN_IDENTITY =
   "You are a coding agent on the member's computer, working inside stella, a legal workspace. Answer directly; skip greetings and persona.";
-
-/**
- * What the agent is told about its own web search, which follows the
- * permission level: it must not claim it cannot search when a search only
- * waits for approval, nor search where it cannot.
- */
-const LOCAL_RUN_WEB_SEARCH = {
-  unasked: "You can search and read the web with your own web tools.",
-  asks: "You can search and read the web with your own web tools; at the current permission setting each web search waits for the member's approval, which shows them your query.",
-  off: "Your own web search is off at the current permission setting, because a search there cannot wait for the member's approval. You can still reach the web, for example by fetching a page you have the address of with a command. When a search would help, say that a higher permission setting turns web search on.",
-} as const satisfies Record<ChatLocalRunWebSearch, string>;
 
 const localRunCapabilities = (webSearch: ChatLocalRunWebSearch) =>
   `WHAT YOU CAN DO: You run with your own tools on the member's computer. You can read and change the files in your working folder and run commands. ${LOCAL_RUN_WEB_SEARCH[webSearch]} stella's own tools (matters, documents, tasks, contacts, case law and legislation) reach you from the stella MCP server; use them for anything in the member's stella workspace. Your permission setting decides what you do without asking; when you ask for approval, stella shows the request to the member.`;
@@ -3254,7 +3244,7 @@ const promptMarksHeading = (document: "decision" | "act"): string =>
 
 /** The anchored text a mark is placed in: what the prompt prints. */
 const promptTextPieces = (blocks: readonly Block[]) =>
-  blocks.flatMap(readerAnchorPiecesOf);
+  blocks.flatMap(decisionBlockTextPieces);
 
 /**
  * What the model reads of a highlight's look. The reader draws a style as

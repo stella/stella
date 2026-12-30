@@ -376,6 +376,9 @@
     "lastPageReached": "Sie befinden sich auf der letzten Seite.",
     "lastUpdated": "Zuletzt aktualisiert",
     "layoutResetAfterProblem": "Das Layout wurde nach einem Problem zurückgesetzt.",
+    "leaveUnsavedAction": "Ohne Speichern verlassen",
+    "leaveUnsavedDescription": "Ihre nicht gespeicherten Änderungen gehen verloren.",
+    "leaveUnsavedTitle": "Ohne Speichern verlassen?",
     "legalDatabase": "Rechtsdatenbank",
     "legislation": "Gesetzgebung",
     "letterhead": {
@@ -631,7 +634,7 @@
       "accountDeletionSoleOwner": "Übertragen Sie die Inhaberschaft oder löschen Sie Organisationen, deren alleiniger Inhaber Sie sind, bevor Sie Ihr Konto löschen.",
       "accountDeletionTaskReassignmentInvalid": "Prüfen Sie jede Neuzuweisung einer aktiven Aufgabe. Jede Zielperson muss eine andere Person sein, die die Akte der Aufgabe öffnen kann und der Aufgabe noch nicht zugewiesen ist.",
       "accountDeletionTaskReassignmentLimitExceeded": "Zu viele aktive Aufgabenzuweisungen müssen geändert werden. Schließen Sie einige Aufgaben ab oder weisen Sie sie neu zu, bevor Sie Ihr Konto löschen.",
-      "agentRunAnonymizedRefusal": "Der Agent liest Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an ihn nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
+      "agentRunAnonymizedRefusal": "Bei dieser Art von Aufgabe liest die KI Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an sie nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
       "aiConfigDecisionInvalid": "Die Konfiguration des Entscheidungsmodells ist ungültig. Prüfen Sie Anbieter und Modell.",
       "aiConfigDecisionValidationFailed": "Das Entscheidungsmodell hat die Konfiguration abgelehnt. Prüfen Sie API-Schlüssel und Modell.",
       "aiConfigModelInvalid": "Die KI-Modellkonfiguration ist ungültig. Prüfen Sie die ausgewählten Modelle.",
@@ -721,7 +724,7 @@
       "legalSourceFilePropertyMissing": "In dieser Akte fehlt eine Dateieigenschaft, daher konnte das Dokument nicht erstellt werden.",
       "letterheadNotApplied": "Das Briefpapier konnte nicht hinzugefügt werden. Prüfen Sie die Kopf- und Fußzeilen oder deaktivieren Sie das Briefpapier und versuchen Sie es erneut.",
       "libraryTitlePageUnreadable": "Die ersten Seiten dieser Datei enthalten keinen lesbaren Text. Geben Sie die Personen selbst ein.",
-      "localRunAnonymizedRefusal": "Der Coding-Agent auf Ihrem Computer liest Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an ihn nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
+      "localRunAnonymizedRefusal": "Die KI auf Ihrem Computer liest Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an sie nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
       "matterContactCapacityExceeded": "Diese Akte enthält mehr Kontakte, als angezeigt werden können. Entfernen Sie sichtbare Kontaktverknüpfungen, um die übrigen Kontakte anzuzeigen.",
       "matterContactCapacityReached": "Diese Akte hat die Höchstzahl an Kontakten erreicht. Entfernen Sie eine Kontaktverknüpfung, bevor Sie einen weiteren Kontakt hinzufügen.",
       "matterStewardHandoverRequired": "Wenn nur zugewiesene Personen eine Akte sehen, muss ihr mindestens ein Teammitglied zugewiesen bleiben. Weisen Sie zuerst jemanden zu.",
@@ -1095,21 +1098,24 @@
     "ended": "Ihre Sitzung ist beendet",
     "endedDescription": "Nach der Anmeldung kehren Sie auf diese Seite zurück.",
     "expired": "Ihre Sitzung ist abgelaufen",
-    "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
+    "expiredDescription": "Sie wurden abgemeldet. Ihr Text bleibt hier.",
+    "leaveAction": "Trotzdem verlassen",
+    "leaveTitle": "Trotzdem verlassen?",
     "noOrganization": {
       "description": "Ihr Text ist noch da. Wenn Sie ihn brauchen, kopieren Sie ihn, bevor Sie fortfahren.",
       "title": "Auf dieser Seite können Sie nicht mehr speichern"
     },
     "otherOrganization": {
-      "continueIn": "In der Organisation {organization} fortfahren",
+      "continueIn": "Weiter bei {organization}",
+      "notSent": "Nicht gesendet. Ihr Text ist noch hier.",
       "signInToSave": "Ihr Text gehört zu {organization}. Melden Sie sich an, um {organization} zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
       "signInToSaveUnnamed": "Ihr Text gehört zu einer anderen Organisation. Melden Sie sich an, um sie zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
-      "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
+      "stillShown": "Wechseln Sie zum Senden oder Speichern zurück zu {organization}.",
       "switchBack": "Zurückwechseln",
       "switchBackFailed": "Das Zurückwechseln ist fehlgeschlagen",
       "title": "In diesem Browser ist jetzt eine andere Organisation geöffnet",
       "unsaved": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten.",
-      "unsavedUntilSwitchBack": "Ihre Änderung wurde nicht gespeichert. Ihre Eingaben bleiben auf dieser Seite erhalten. Um sie zu speichern, wechseln Sie zurück zur Organisation {organization} und speichern Sie erneut."
+      "unsavedUntilSwitchBack": "Nicht gespeichert. Wechseln Sie zurück zu {organization} und versuchen Sie es erneut."
     },
     "rateLimitExceeded": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
@@ -1124,6 +1130,7 @@
       "onlyOpen": "Sie haben sich über {organization} angemeldet. Daher steht Ihnen nur {organization} zur Verfügung.",
       "openAnother": "Um eine andere Organisation zu öffnen, melden Sie sich {method} oder über diese Organisation an.",
       "openCreated": "Um {organization} zu öffnen, melden Sie sich {method} an.",
+      "pageNotice": "Ihre Kanzlei bittet Sie, sich mit Ihrem Arbeitskonto anzumelden.",
       "passwordMethod": "mit Ihrem Passwort",
       "providerMethod": "über {provider}",
       "signInRequiredDescription": "Melden Sie sich über diese Organisation an. Kehren Sie dann zu diesem Tab zurück und versuchen Sie es erneut.",
@@ -1131,9 +1138,11 @@
       "throughAnother": "Um eine andere Organisation zu öffnen, melden Sie sich über diese an."
     },
     "twoFactor": {
+      "pageNotice": "Ihre Kanzlei verlangt einen zweiten Schritt bei der Anmeldung.",
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",
       "setupRequiredDescription": "Diese Organisation verlangt Zwei-Faktor-Authentifizierung. Richten Sie eine Authenticator-App ein, um fortzufahren. Ihre anderen Organisationen sind nicht betroffen.",
-      "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich"
+      "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich",
+      "startSetup": "Einrichten"
     },
     "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen."
   },

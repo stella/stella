@@ -88,6 +88,7 @@ const draftLine = (overrides: Partial<InvoiceLine> = {}): InvoiceLine =>
     releasedAt: null,
     creditedLineId: null,
     creditedById: null,
+    unreservedLineNet: null,
     workspace: {
       id: toSafeId<"workspace">(WORKSPACE),
       name: "Lease",

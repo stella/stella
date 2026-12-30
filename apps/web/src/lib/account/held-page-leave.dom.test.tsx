@@ -43,8 +43,8 @@ const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 
 const STAY = messages.common.goBackToEditing;
-const LEAVE = messages.common.confirm;
-const QUESTION = messages.common.unsavedLeaveConfirm;
+const LEAVE = messages.common.leaveUnsavedAction;
+const QUESTION = messages.common.leaveUnsavedDescription;
 const DRAFT = "file";
 const TYPED = "Typed";
 

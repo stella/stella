@@ -1,6 +1,5 @@
 import { Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import * as v from "valibot";
 
 import {
   registerDomEnvironment,
@@ -12,6 +11,7 @@ import { ApiRequestError } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import type { CommentPerson } from "@/state/comments";
 import { device } from "@/test-support/device-modules";
+import { press } from "@/test-support/press";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
@@ -74,14 +74,6 @@ const Form = ({ reads }: { reads: Promise<Read>[] }) => {
       submitLabel="Send"
     />
   );
-};
-
-/** The web button drawn here knows no `onPress`; React still holds it. */
-const press = (button: Element | undefined) => {
-  const props: unknown = Object.entries(button ?? {}).find(([key]) =>
-    key.startsWith("__reactProps$"),
-  )?.[1];
-  v.parse(v.object({ onPress: v.function() }), props).onPress();
 };
 
 let unmount: () => Promise<void> = async () => undefined;

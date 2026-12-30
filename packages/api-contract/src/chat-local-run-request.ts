@@ -10,6 +10,7 @@ import {
   localRunAnsweredQuestionsOf,
   type LocalRunQuestionPause,
 } from "./chat-local-run-question";
+import { chatStandingPermissionSchema } from "./chat-standing-permission";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
 
 // A leaf beside `chat-local-run-question`: the phone reads a run's requests
@@ -81,6 +82,15 @@ const approvalAskSchema = v.object({
   toolName: v.nullable(v.pipe(v.string(), v.maxLength(256))),
   /** An ask that does not say has a name nothing stored may rest on. */
   toolNamedBy: v.optional(v.picklist(CHAT_LOCAL_RUN_TOOL_NAMED_BY), "agent"),
+  /**
+   * What a lasting answer may be stored as (`POST /chat/agent-permissions`,
+   * which checks for itself). Set only where the stored permission would
+   * hold; a kind this reader does not know reads as `null`, which unlike
+   * `undefined` can be stored.
+   */
+  standingPermission: v.exactOptional(
+    v.fallback(v.nullable(chatStandingPermissionSchema), null),
+  ),
   /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
   /**

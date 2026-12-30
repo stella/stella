@@ -30,6 +30,7 @@ import {
   INVOICE_DETAIL_RELATIONS,
   PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
+import { liveLineCreditBalances } from "@/api/lib/billing/invoice-document-type";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import { isNumberOnOtherInvoice } from "@/api/lib/billing/invoice-number";
 import {
@@ -225,7 +226,10 @@ const readInvoiceById = createSafeHandler(
       "voided or reverted to draft), and for an original its creditNotes, " +
       "each with final; each line's " +
       "creditedLineId (the original line a credited_line credits in full) and " +
-      "creditedById (the credit note crediting this line in full); and every " +
+      "creditedById (the credit note crediting this line in full). " +
+      "unreservedLineNet is the net left on a line with live credit links, " +
+      "including drafts, or null without links. The invoice total including VAT " +
+      "applies separately. Includes every " +
       "attached time entry and expense with its work item. advanceDeductions " +
       "lists the paid advances a final invoice deducts (gross amount and VAT " +
       "buckets; totals already subtract them); on a draft final invoice that " +
@@ -312,6 +316,10 @@ const readInvoiceById = createSafeHandler(
                     inArray(invoiceLines.creditedLineId, lineIds),
                   ),
                 );
+        const balances =
+          lineIds.length === 0 || invoice.documentType === "credit_note"
+            ? []
+            : await liveLineCreditBalances(tx, invoice.id);
         const original = await readOriginal(tx, invoice);
         const corrected =
           invoice.correctsInvoiceId === null
@@ -345,6 +353,7 @@ const readInvoiceById = createSafeHandler(
           invoice,
           links: {
             creditLinks,
+            balances,
             original,
             creditNotes,
             creditNoteFinal,
@@ -378,8 +387,12 @@ const readInvoiceById = createSafeHandler(
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
       numberDuplicate: _numberDuplicate,
+      paymentInstruction,
       ...detail
     } = invoice;
+    const lineBalances = new Map(
+      links.balances.map(({ id, left }) => [id, Math.max(0, left)] as const),
+    );
     const creditedBy = new Map(
       links.creditLinks.flatMap((link) =>
         link.creditedLineId === null
@@ -415,6 +428,7 @@ const readInvoiceById = createSafeHandler(
         : 0;
     return Result.ok({
       ...detail,
+      ...(paymentInstruction === null ? {} : { paymentInstruction }),
       netAmount: totals.netAmountMinor,
       vatAmount: totals.vatAmountMinor,
       lines: invoice.lines.map((line) => ({
@@ -423,6 +437,7 @@ const readInvoiceById = createSafeHandler(
         creditedLineId:
           invoice.documentType === "credit_note" ? line.creditedLineId : null,
         creditedById: creditedBy.get(line.id) ?? null,
+        unreservedLineNet: lineBalances.get(line.id) ?? null,
       })),
       originalInvoice: links.original
         ? {

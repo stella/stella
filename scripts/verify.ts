@@ -13,6 +13,7 @@ import {
   GIT_LIST_FILES,
   untrackedPaths,
 } from "../packages/scripts/src/git-tracked-paths";
+import { readLocalShfmtVersion } from "./shell-format";
 import {
   admitLocal,
   BOTH_GATES_REFUSED,
@@ -30,7 +31,6 @@ import {
   planFastPreflightSteps,
   planShellFormat,
   readCiShfmtVersion,
-  readLocalShfmtVersion,
   readRepositoryCheckGap,
   runFastPreflightSteps,
   uncheckedFamilies,

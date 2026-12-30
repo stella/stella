@@ -28,6 +28,7 @@ import {
   browseCourtsScalingScenario,
 } from "./case-law-browse-hubs";
 import { chatActiveRunsScalingScenario } from "./chat-active-runs";
+import { agentPermissionsScalingScenario } from "./chat-agent-permissions";
 import { chatBackgroundTasksScalingScenario } from "./chat-background-tasks";
 import { browserSiteGrantsScalingScenario } from "./chat-browser-site-grants";
 import { browserSiteNotesScalingScenario } from "./chat-browser-site-notes";
@@ -42,6 +43,7 @@ import {
 } from "./chat-queue";
 import { chatThreadShareScalingScenarios } from "./chat-thread-shares";
 import { chatPinnedThreadsScalingScenario } from "./chat-threads";
+import { chatWaitingCallInputScalingScenario } from "./chat-waiting-call-input";
 import { citationCheckApiScalingScenario } from "./citation-check";
 import { claimCommentScalingScenarios } from "./claim-comments";
 import { reviewHistoryScalingScenarios } from "./claim-review-history";
@@ -180,6 +182,7 @@ import {
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
+  endingTextScalingScenario,
   unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,
@@ -235,12 +238,14 @@ const measuredApiScenarios = [
   chatLocalFilesUndoScalingScenario,
   chatBackgroundTasksScalingScenario,
   chatLocalRunStepContentScalingScenario,
+  chatWaitingCallInputScalingScenario,
   chatActiveRunsScalingScenario,
   chatPinnedThreadsScalingScenario,
   ...chatThreadShareScalingScenarios,
   chatLimitReminderScalingScenario,
   chatQueueReadScalingScenario,
   chatQueuedMessageReadScalingScenario,
+  agentPermissionsScalingScenario,
   browserSiteGrantsScalingScenario,
   browserSiteNotesScalingScenario,
   conflictCheckListScalingScenario,
@@ -278,6 +283,7 @@ const measuredApiScenarios = [
   recoveryDraftDownloadScalingScenario,
   matterRecoveryDraftListScalingScenario,
   matterRecoveryDraftDownloadScalingScenario,
+  endingTextScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,

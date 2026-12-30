@@ -288,6 +288,7 @@ jobs:
       web_image_smoke_required: ${{ steps.changed-files.outputs.web_image_smoke_required }}
       windows_scripts_required: ${{ steps.changed-files.outputs.windows_scripts_required }}
       windows_cli_required: ${{ steps.changed-files.outputs.windows_cli_required }}
+      windows_installer_required: ${{ steps.changed-files.outputs.windows_installer_required }}
       desktop_windows_dry_run_required: ${{ steps.changed-files.outputs.desktop_windows_dry_run_required }}
     steps:
       - name: Resolve PR coverage pilot
@@ -1337,8 +1338,20 @@ jobs:
       - name: Generate API runtime sources for the planners
         id: api-runtime-sources
         if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
         run: |
-          if timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
+          # A merge group runs every API test, so only the Postgres selection
+          # follows the graph there. Any answer but this one generates.
+          answer=""
+          if [[ "$EVENT_NAME" == merge_group ]]; then
+            answer=$(timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts --changed-paths-only) || answer=""
+          fi
+          if [[ "$answer" == full-suite ]]; then
+            echo "API runtime sources not generated: the changed paths already keep the full Postgres suite."
+            echo "ready=not-needed" >> "$GITHUB_OUTPUT"
+          elif timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
             timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
@@ -1435,7 +1448,7 @@ jobs:
           RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
           if ! (
-            [[ "$RUNTIME_SOURCES_READY" == true ]] &&
+            [[ "$RUNTIME_SOURCES_READY" == true || "$RUNTIME_SOURCES_READY" == not-needed ]] &&
             timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts
           ); then
             {
@@ -7074,6 +7087,12 @@ jobs:
           CHANNEL: prod
         run: python3 scripts/desktop-starts/assets.py served
 
+      - name: Install the CLI with its Windows script
+        if: ${{ !cancelled() && needs.ci-plan.outputs.windows_installer_required == 'true' && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./scripts/ci/test-windows-installer.ps1
+
       # The Windows leg of publish-npm.yml, without its signing and upload;
       # ci-plan.test.ts keeps both commands equal to the release's.
       - name: Compile standalone CLI
@@ -7116,6 +7135,12 @@ jobs:
             "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
             diff -u source-schema.json standalone-schema.json
           done
+
+      - name: Update a running CLI
+        if: ${{ success() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && needs.ci-plan.outputs.windows_installer_required == 'true' && needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        shell: bash
+        timeout-minutes: 3
+        run: bun test packages/cli/src/commands/update.test.ts -t 'a running executable is replaced'
 
       - *merge_group_cancel
 

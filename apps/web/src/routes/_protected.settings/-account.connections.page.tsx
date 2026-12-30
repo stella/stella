@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { SearchField } from "@stll/ui/search-field";
@@ -11,6 +11,7 @@ import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-su
 import { usePermissions } from "@/hooks/use-permissions";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
+import { AlwaysAllowed } from "@/routes/_protected.settings/-components/account/connections/always-allowed";
 import {
   AppsGroup,
   useConnectedApps,
@@ -36,6 +37,10 @@ import { usePageFilter } from "@/routes/_protected.settings/-components/settings
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {
   const t = useTranslations();
+  const atPermissions = useRouterState({
+    select: ({ location }) =>
+      location.hash === "settings.connections.browserSiteAllowed",
+  });
   const [typed, setTyped] = usePageFilter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const trimmedQuery = toSearchQuery(typed);
@@ -55,6 +60,34 @@ export function ConnectionsPage() {
     <AssistantRow key={brand} brand={brand} restricted={apps.restricted} />
   ));
   const showSites = sites.visible.length > 0;
+  const showPermissions = usePermissions({ chat: ["create"] });
+  const noMatch = !showIntegrations &&
+    !showApps &&
+    !showSites &&
+    !sharepoint.visible && (
+      <div className="flex flex-col items-start gap-1 px-1">
+        <CollectionEmpty
+          filters={null}
+          elsewhere={null}
+          layout="inline"
+          noRecords={t("common.noResults")}
+          search={{
+            query: trimmedQuery,
+            onClear: () => setTyped(""),
+            field: searchFieldRef,
+          }}
+        />
+        {canAdd && (
+          <Link
+            className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+            search={{ kind: "mcp" }}
+            to="/knowledge/tools"
+          >
+            {t("settings.connections.browseIntegrations")}
+          </Link>
+        )}
+      </div>
+    );
 
   return (
     <ConnectionsPageShell
@@ -86,6 +119,7 @@ export function ConnectionsPage() {
       )}
       {!isSearching && (
         <DesktopConnectionGroup>
+          {showPermissions && <AlwaysAllowed defaultOpen={atPermissions} />}
           <LawSuggestionsOnComputerGroup />
           <ClientSetupGroups
             restricted={apps.restricted}
@@ -95,33 +129,14 @@ export function ConnectionsPage() {
           </ClientSetupGroups>
         </DesktopConnectionGroup>
       )}
+      {isSearching &&
+        (showPermissions ? (
+          <AlwaysAllowed query={trimmedQuery} noMatch={noMatch} />
+        ) : (
+          noMatch
+        ))}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
-
-      {!showIntegrations && !showApps && !showSites && !sharepoint.visible && (
-        <div className="flex flex-col items-start gap-1 px-1">
-          <CollectionEmpty
-            filters={null}
-            elsewhere={null}
-            layout="inline"
-            noRecords={t("common.noResults")}
-            search={{
-              query: trimmedQuery,
-              onClear: () => setTyped(""),
-              field: searchFieldRef,
-            }}
-          />
-          {canAdd && (
-            <Link
-              className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-              search={{ kind: "mcp" }}
-              to="/knowledge/tools"
-            >
-              {t("settings.connections.browseIntegrations")}
-            </Link>
-          )}
-        </div>
-      )}
     </ConnectionsPageShell>
   );
 }

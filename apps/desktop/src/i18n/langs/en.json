@@ -519,7 +519,7 @@
     },
     "pasteDescription": "If the browser shows an error page after you sign in, copy its address and paste it here.",
     "pasteSubmit": "Finish sign-in",
-    "sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan, not your stella subscription.",
+    "sectionDescription": "Connect your existing subscriptions. Usage counts toward them, not your stella subscription.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signedIn": "Signed in",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Use a different account"
   },
   "agentsEnding": {
-    "ending": "Stopping the agents on this computer…",
+    "ending": "Stopping AI tasks on this computer…",
     "notEndedBody": "stella could not stop it and keeps trying. To stop it now, restart the computer.",
-    "severalStillWorking": "Agents are still working on this computer.",
-    "stillWorking": "An agent is still working on this computer.",
+    "severalStillWorking": "AI tasks are still running on this computer.",
+    "stillWorking": "An AI task is still running on this computer.",
     "stopAllAndQuit": "Stop them and quit",
     "stopAndQuit": "Stop it and quit"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "While a coding agent works on this computer, it does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A laptop may still go to sleep when you close its lid.",
-    "enabled": "Keep this computer awake while agents work",
+    "description": "While AI works on this computer, the computer does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A laptop may still go to sleep when you close its lid.",
+    "enabled": "Keep this computer awake while AI works",
     "errorSave": "Could not save this setting. Try again.",
     "onBattery": "Also on battery",
-    "onBatteryDescription": "When this is off, the computer sleeps as usual on battery power, even while an agent works.",
+    "onBatteryDescription": "When this is off, the computer sleeps as usual on battery power, even while AI works.",
     "title": "Keep awake"
   },
   "localLinkedFolders": {
     "add": "Link folder",
-    "description": "Folders on this computer that a chat's coding agent can work in. A chat sees only a folder's name; its path stays on this computer.",
+    "description": "Folders on this computer that AI in a chat can work in. A chat sees only a folder's name; its path stays on this computer.",
     "notice": {
       "action_failed": "That did not work. Try again.",
       "network_folder": "This folder is on a network share. Link a folder on this computer's own disk.",
       "not_a_folder": "Choose a folder.",
-      "protected": "This folder holds stella's own data or a skill folder, so the agent cannot work in it.",
+      "protected": "This folder holds stella's own data or a skill folder, so AI cannot work in it.",
       "too_many": "This computer already has as many linked folders as it can keep. Unlink one first.",
       "unreadable": "This folder could not be read. Check that it still exists and that you can open it."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "This folder was moved, renamed or deleted. Unlink it and link it again.",
       "offline": "The drive this folder is on is not connected.",
-      "protected": "This folder holds stella's own data or a skill folder, so the agent cannot work in it.",
+      "protected": "This folder holds stella's own data or a skill folder, so AI cannot work in it.",
       "unreadable": "This folder could not be read. Check that it still exists and that you can open it."
     },
     "title": "Linked folders"
@@ -1302,7 +1302,7 @@
     "activityDescription": "Apps you connect can read recorded days, window titles and matters. Titles can name clients.",
     "activityTitle": "Share Activity timeline",
     "configCopied": "Config copied",
-    "configDescription": "Add this to Claude Desktop, Claude Code, Codex or Cursor so it can read the data you share here.",
+    "configDescription": "Add this to Claude Desktop, Claude Code or Codex so it can read the data you share here.",
     "configTitle": "App configuration",
     "copyConfig": "Copy config",
     "description": "Lets AI apps you set up on this computer read the data you turn on here. What they read may be sent to their AI provider.",
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "About",
       "activity": "Activity",
-      "agents": "AI and agents",
+      "agents": "AI",
       "clipboard": "Clipboard",
       "dictation": "Dictation",
       "general": "General",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Version {version} is available.",
       "checkFailed": "The check for updates did not work. Check your internet connection and try again.",
-      "deferredAgents": "Version {version} installs once no agent is working on this computer.",
+      "deferredAgents": "Version {version} installs once AI is no longer working on this computer.",
       "deferredEdits": "Version {version} installs once you close the documents open for editing.",
       "downloadProgress": "{percent}% downloaded",
       "downloading": "Downloading version {version}. stella desktop restarts once it is installed.",

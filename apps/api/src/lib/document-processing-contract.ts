@@ -50,7 +50,13 @@ export type DocumentOcrLine = {
   text: string;
 };
 
+/**
+ * One page of the composed text. A page the file has its own text for, or that
+ * is empty, comes from the file and holds that text as one line whose box is
+ * the whole page.
+ */
 export type DocumentOcrPage = {
+  origin?: "file";
   height: number;
   lines: DocumentOcrLine[];
   width: number;

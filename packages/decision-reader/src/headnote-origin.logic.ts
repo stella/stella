@@ -1,8 +1,8 @@
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { PublisherSummaryRole } from "@stll/legal-ast/document-ast";
+import { SUPPLEMENT_PIECE_IDS } from "@stll/legal-ast/reader-text-fields";
 
-import { SUPPLEMENT_PIECE_IDS } from "./reader-text-pieces.logic";
 import type { TopMatterSource } from "./reader-text-pieces.logic";
 
 /**

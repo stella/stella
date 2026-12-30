@@ -28,6 +28,7 @@ import { externalApiOrigin } from "@/lib/api-origins";
 import {
   GUIDE_ANCHOR,
   GUIDE_URL,
+  guideInstructions,
 } from "@/routes/_protected.settings/-components/assistant-setup";
 
 import { type Assistant, assistantName } from "./app-list.logic";
@@ -96,10 +97,7 @@ export const AssistantRow = ({
         <DialogPanel>
           {developer && (
             <CopyControl
-              text={t("agentSetup.instructions", {
-                guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
-                mcpUrl,
-              })}
+              text={t("agentSetup.instructions", guideInstructions(mcpUrl))}
               label={t("agentSetup.copy")}
             />
           )}

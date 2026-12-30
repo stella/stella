@@ -60,6 +60,7 @@ const CLOSES = {
   addService: { addService: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
+  chat: { role: undefined },
   citationCheck: { citationCheck: false },
   dataBoxes: { practice: [] },
   deleteOrganization: { deleteOrganization: false },
@@ -424,6 +425,8 @@ describe("the settings search", () => {
 
   test.each([
     ["Protect individuals", "settings.organization.activity.protect"],
+    ["web search", "settings.connections.browserSiteAllowed"],
+    ["always allow", "settings.connections.browserSiteAllowed"],
     ["CLI", "settings.connections.cliTitle"],
     ["check citations", "settings.account.checkCitationsWhileWriting"],
     ...MEMORY_TABS.map(

@@ -103,10 +103,11 @@ test("the repository config activates native syntax, JSX and test rules in one p
   }
 });
 
-test("every narrow config runs Bun's Oxlint reader on a real file", () => {
-  // Bun selects the reader by basename even with --flavor=oxlint. The
-  // ESLint reader can exit successfully after ignoring the entire input.
-  for (const config of ["design", "result-boundary", "tailwind"] as const) {
+test.each(["design", "result-boundary", "tailwind"] as const)(
+  "%s runs Bun's Oxlint reader on a real file",
+  (config) => {
+    // Bun selects the reader by basename even with --flavor=oxlint. The
+    // ESLint reader can exit successfully after ignoring the entire input.
     const result = Bun.spawnSync(
       lintCommand({ config }, ["--format=json", "apps/playground/src/App.tsx"]),
       { cwd: path.resolve(import.meta.dirname, "..") },
@@ -119,8 +120,8 @@ test("every narrow config runs Bun's Oxlint reader on a real file", () => {
       number_of_files: 1,
       number_of_rules: expect.any(Number),
     });
-  }
-});
+  },
+);
 
 test("the nested design config still enforces repository-relative overrides", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-"));

@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
-    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi, mitte stella tellimuse arvesse.",
+    "sectionDescription": "Ühendage oma olemasolevad tellimused. Kasutus läheb nende tellimuste arvestusse, mitte rakenduse stella tellimuse arvestusse.",
     "signIn": "Logi sisse",
     "signOut": "Logi välja",
     "signedIn": "Sisse logitud",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Kasuta teist kontot"
   },
   "agentsEnding": {
-    "ending": "Selles arvutis peatatakse agente…",
+    "ending": "Selles arvutis peatatakse AI ülesandeid…",
     "notEndedBody": "Rakendus stella ei saanud seda peatada ja proovib edasi. Selle kohe peatamiseks taaskäivitage arvuti.",
-    "severalStillWorking": "Selles arvutis töötavad endiselt agendid.",
-    "stillWorking": "Selles arvutis töötab endiselt agent.",
+    "severalStillWorking": "AI täidab selles arvutis veel ülesandeid.",
+    "stillWorking": "AI täidab selles arvutis veel üht ülesannet.",
     "stopAllAndQuit": "Peata need ja sulge rakendus",
     "stopAndQuit": "Peata see ja sulge rakendus"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kuni selles arvutis töötab agent, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Sülearvuti võib kaane sulgemisel siiski unerežiimi minna.",
-    "enabled": "Hoia see arvuti ärkvel, kui agendid töötavad",
+    "description": "Kuni selles arvutis töötab AI, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Sülearvuti võib kaane sulgemisel siiski unerežiimi minna.",
+    "enabled": "Hoia arvuti ärkvel, kuni AI töötab",
     "errorSave": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
     "onBattery": "Ka akutoitel",
-    "onBatteryDescription": "Kui see on välja lülitatud, läheb arvuti akutoitel tavapäraselt unerežiimi, isegi kui agent töötab.",
+    "onBatteryDescription": "Kui see on välja lülitatud, läheb arvuti akutoitel tavapäraselt unerežiimi, isegi kui AI töötab.",
     "title": "Hoia ärkvel"
   },
   "localLinkedFolders": {
     "add": "Lingi kaust",
-    "description": "Selle arvuti kaustad, milles vestluse agent saab töötada. Vestlus näeb ainult kausta nime; selle tee jääb sellesse arvutisse.",
+    "description": "Selle arvuti kaustad, milles vestluse AI saab töötada. Vestlus näeb ainult kausta nime; selle tee jääb sellesse arvutisse.",
     "notice": {
       "action_failed": "See ei õnnestunud. Proovige uuesti.",
       "network_folder": "See kaust asub võrguketta jagatud alal. Linkige kaust selle arvuti enda kettalt.",
       "not_a_folder": "Valige kaust.",
-      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa agent selles töötada.",
+      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa AI selles töötada.",
       "too_many": "Selles arvutis on juba nii palju lingitud kaustu, kui see hoida saab. Eemaldage kõigepealt üks link.",
       "unreadable": "Seda kausta ei õnnestunud lugeda. Kontrollige, kas see on endiselt olemas ja kas saate selle avada."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "See kaust on teisaldatud, ümber nimetatud või kustutatud. Eemaldage link ja linkige kaust uuesti.",
       "offline": "Ketas, millel see kaust asub, pole ühendatud.",
-      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa agent selles töötada.",
+      "protected": "Selles kaustas on stella enda andmed või oskuste kaust, seega ei saa AI selles töötada.",
       "unreadable": "Seda kausta ei õnnestunud lugeda. Kontrollige, kas see on endiselt olemas ja kas saate selle avada."
     },
     "title": "Lingitud kaustad"
@@ -1302,7 +1302,7 @@
     "activityDescription": "Teie ühendatud rakendused saavad lugeda salvestatud päevi, akende pealkirju ja toimikuid. Pealkirjades võib olla klientide nimesid.",
     "activityTitle": "Jaga Tegevuse ajajoont",
     "configCopied": "Seadistus kopeeritud",
-    "configDescription": "Lisage see Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et see saaks lugeda siin jagatud andmeid.",
+    "configDescription": "Lisage see Claude Desktopi, Claude Code'i või Codexisse, et see saaks lugeda siin jagatud andmeid.",
     "configTitle": "Rakenduse seadistus",
     "copyConfig": "Kopeeri seadistus",
     "description": "Võimaldab selles arvutis seadistatud tehisintellekti rakendustel lugeda andmeid, mille siin sisse lülitate. Loetu võidakse saata nende tehisintellekti teenusepakkujale.",
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "Teave",
       "activity": "Tegevus",
-      "agents": "AI ja agendid",
+      "agents": "AI",
       "clipboard": "Lõikelaud",
       "dictation": "Dikteerimine",
       "general": "Üldine",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Saadaval on versioon {version}.",
       "checkFailed": "Värskenduste kontrollimine ei õnnestunud. Kontrollige internetiühendust ja proovige uuesti.",
-      "deferredAgents": "Versioon {version} installitakse, kui selles arvutis ei tööta ükski agent.",
+      "deferredAgents": "Versioon {version} installitakse, kui selles arvutis ei tööta enam AI.",
       "deferredEdits": "Versioon {version} installitakse, kui sulgete muutmiseks avatud dokumendid.",
       "downloadProgress": "{percent}% alla laaditud",
       "downloading": "Laaditakse alla versiooni {version}. Pärast installimist taaskäivitub stella desktop.",

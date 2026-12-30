@@ -37,6 +37,16 @@ describe("a thread's context mode", () => {
     }
   });
 
+  test("a shared thread loads no connector", () => {
+    // Its connectors would act with one person's connections for everyone.
+    expect(
+      personalContextAllowed(
+        CHAT_THREAD_CONTEXT_MODE.shared,
+        "externalConnectors",
+      ),
+    ).toBe(false);
+  });
+
   test("every input off in a shared thread is asked about by a consumer", () => {
     // A decision nobody asks is a personal input that reaches the turn
     // unchecked: each `off` input must be named where a consumer asks.

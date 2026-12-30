@@ -29,6 +29,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { readEntityRepairOutlook } from "@/api/lib/search/projection-repair-queue";
+import {
+  unreadPagesOf,
+  type UnreadPagesRow,
+} from "@/api/lib/search/unread-pages";
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -49,7 +53,9 @@ const fileTextState = (
     id: SafeId<"field">;
     content: FieldContent | null;
   } | null,
-  currentExtracted: { sourceFieldId: string | null; charCount: number } | null,
+  currentExtracted:
+    | (UnreadPagesRow & { sourceFieldId: string | null; charCount: number })
+    | null,
   pendingFieldId: SafeId<"field"> | null,
 ) => {
   if (
@@ -58,7 +64,11 @@ const fileTextState = (
     currentExtracted?.sourceFieldId === extractionFileField.id &&
     currentExtracted.charCount > 0
   ) {
-    return { fieldId: extractionFileField.id, status: "ready" as const };
+    const fieldId = extractionFileField.id;
+    const unreadPages = unreadPagesOf(currentExtracted);
+    return unreadPages.length > 0
+      ? { fieldId, status: "partial" as const, unreadPages }
+      : { fieldId, status: "ready" as const };
   }
   return pendingFieldId
     ? { fieldId: pendingFieldId, status: "pending" as const }

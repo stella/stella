@@ -12,6 +12,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { InvoiceStatus } from "@stll/api-contract";
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { api } from "@/lib/api";
@@ -42,9 +43,10 @@ import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 type InvoiceEndpoint = ReturnType<ReturnType<typeof api.invoices>>;
 
-export type InvoiceTransitionAction = Parameters<
-  InvoiceEndpoint["transition"]["post"]
->[0]["action"];
+export type InvoiceTransitionAction = Exclude<
+  Parameters<InvoiceEndpoint["transition"]["post"]>[0]["action"],
+  "finalize_with_payment_instruction"
+>;
 
 /**
  * The statuses that show an action took effect. Issuing is the only way out of
@@ -63,6 +65,7 @@ type InvoiceTransitionTarget = {
   action: InvoiceTransitionAction;
   /** The `updatedAt` of the invoice the person decided on, once it was read. */
   seenVersion?: string | undefined;
+  confirmPaymentInstruction?: InvoicePaymentInstruction | undefined;
 };
 
 export type InvoiceDetail = Awaited<
@@ -247,7 +250,21 @@ export const transitionInvoice = async ({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
             .transition.post(
-              { action, expectedUpdatedAt: seenVersion },
+              {
+                action:
+                  target.confirmPaymentInstruction === undefined
+                    ? action
+                    : "finalize_with_payment_instruction",
+                expectedUpdatedAt: seenVersion,
+                ...(target.confirmPaymentInstruction === undefined
+                  ? {}
+                  : {
+                      confirmPaymentInstruction: {
+                        method: target.confirmPaymentInstruction,
+                        xml: "unavailable",
+                      },
+                    }),
+              },
               request,
             ),
         ),
@@ -325,7 +342,10 @@ const unreadStateOf = (
 
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
-  data: Pick<InvoiceDetail, "updatedAt"> | undefined;
+  data:
+    | (Pick<InvoiceDetail, "updatedAt"> &
+        Partial<Pick<InvoiceDetail, "paymentInstruction">>)
+    | undefined;
   dataUpdatedAt: number;
   error: unknown;
   isFetching: boolean;
@@ -363,9 +383,11 @@ type InvoiceTransitionRunOptions = {
   errorOwner: "toast" | "dialog";
   /** The version the person decided on, where it was shown earlier. */
   seenVersion?: string | undefined;
+  confirmPaymentInstruction?: InvoicePaymentInstruction | undefined;
 };
 
 export type InvoiceTransition = {
+  paymentInstruction?: InvoicePaymentInstruction | null | undefined;
   state: InvoiceTransitionState;
   /** The version of the shown invoice; undefined before it was read. */
   version: string | undefined;
@@ -488,8 +510,12 @@ export const useInvoiceTransition = ({
   return {
     state,
     version,
+    paymentInstruction: read.data?.paymentInstruction,
     isOutdated: isInvalidated && read.isFetching,
-    run: async (action, { errorOwner, seenVersion = version }) => {
+    run: async (
+      action,
+      { errorOwner, seenVersion = version, confirmPaymentInstruction },
+    ) => {
       // The rendered state trails a second press; the cache does not.
       if (
         unread !== null ||
@@ -506,6 +532,7 @@ export const useInvoiceTransition = ({
             action,
             errorOwner,
             seenVersion,
+            confirmPaymentInstruction,
           }),
         catch: (cause) => cause,
       });

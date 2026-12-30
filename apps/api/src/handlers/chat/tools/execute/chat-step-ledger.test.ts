@@ -420,6 +420,7 @@ describe("the step ledger", () => {
       name,
       kind: "document" as const,
       headline: null,
+      missingText: null,
     });
     await recordAnswer(recorder, "search_across_matters", {
       args: { query: "indemnity cap" },

@@ -553,7 +553,7 @@ test("a check that did not complete can be asked again from the card", async () 
   await act(async () => checks.at(0)?.answer({ message: "Unavailable" }, 503));
   await waitFor(() => expect(shownInFull()).toContain("did not complete"));
 
-  await press("Retry");
+  await press(messages.common.retry);
   await waitFor(() =>
     expect(checks.map(({ claim }) => claim)).toEqual([FIRST_PART, FIRST_PART]),
   );

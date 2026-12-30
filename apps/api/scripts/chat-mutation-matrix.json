@@ -739,7 +739,7 @@
       "behaviour": "A tool call id a provider reuses within the thread reaches the engine as a fresh one, so the new call never attaches to the earlier.",
       "status": "active",
       "file": "src/lib/chat/unique-tool-call-ids.ts",
-      "search": "        if (!taken.has(chunk.toolCallId)) {",
+      "search": "        if (!taken.has(chunk.toolCallId) && idFits(chunk.toolCallId)) {",
       "replace": "        if (true) {",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",

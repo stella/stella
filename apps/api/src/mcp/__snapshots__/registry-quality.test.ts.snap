@@ -531,7 +531,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -3134,7 +3134,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -3950,6 +3950,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -9045,7 +9050,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "delete_task": "0bb75d3674088351",
   "delete_time_entry": "aa7b3337581e97b9",
   "describe_capability": "de447808d45031e8",
-  "fetch": "58e8281fc8fdb83e",
+  "fetch": "138ebd7b984c2503",
   "fill_template": "d72492b3333fed46",
   "get_usage": "ea4d10de7624015d",
   "link_matter_contact": "d4e962d1ceb79a16",
@@ -9080,8 +9085,8 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_document_review": "4ee39608990ff837",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
@@ -9108,7 +9113,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
@@ -9657,7 +9662,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -12260,7 +12265,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -13076,6 +13081,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -17681,7 +17691,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "delete_reader_annotation": "0bb75d3674088351",
   "delete_task": "0bb75d3674088351",
   "delete_time_entry": "aa7b3337581e97b9",
-  "fetch": "58e8281fc8fdb83e",
+  "fetch": "138ebd7b984c2503",
   "fill_template": "d72492b3333fed46",
   "get_usage": "ea4d10de7624015d",
   "link_matter_contact": "d4e962d1ceb79a16",
@@ -17714,8 +17724,8 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
   "read_provision_history": "9fb09c9a73fc8463",
@@ -17739,7 +17749,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
@@ -17864,7 +17874,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -18680,6 +18690,11 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -19012,7 +19027,7 @@ exports[`MCP registry quality (documents surface) output schema digest snapshot 
   "open_file_comparison": "c409fc9f2fda9718",
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
-  "read_document": "ccda871104330dfa",
+  "read_document": "14385e881d093b20",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "save_document": "88d484032e0d99be",
   "set_field_value": "154646e7c6e49d34",
@@ -19552,7 +19567,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -20872,7 +20887,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -21799,7 +21814,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
 exports[`MCP registry quality (anonymized surface) output schema digest snapshot 1`] = `
 {
   "case_law_coverage": "26777fa54db690f8",
-  "fetch": "58e8281fc8fdb83e",
+  "fetch": "138ebd7b984c2503",
   "get_usage": "ea4d10de7624015d",
   "list_case_law_courts": "152b6e8f5dd79098",
   "list_clauses": "213014cbbf974bfe",
@@ -21821,8 +21836,8 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_guidance": "39b525e32b00af26",
   "read_provision_history": "9fb09c9a73fc8463",
   "read_site_notes": "447918b474b9b5be",
@@ -21832,7 +21847,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "resolve_law_citation": "0d9047d9913de887",
   "resolve_rate": "abbcf8f41f0fcd97",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",

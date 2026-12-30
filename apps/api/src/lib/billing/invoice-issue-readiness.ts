@@ -115,6 +115,7 @@ type ReadInvoiceIssueBlockersOptions = {
 type InvoiceIssueReading = {
   blockers: InvoiceIssueBlocker[];
   /** The seller profile's VAT-payer status; null when the invoice names no seller. */
+  sellerCountry: string | null;
   sellerVatPayer: boolean | null;
 };
 
@@ -210,6 +211,7 @@ export const readInvoiceIssueBlockers = async (
   };
   return {
     blockers: invoiceIssueBlockers(document),
+    sellerCountry: seller?.country ?? null,
     sellerVatPayer: seller?.vatPayer ?? null,
   };
 };

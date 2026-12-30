@@ -2,6 +2,14 @@ import { type Result, TaggedError } from "better-result";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import type {
+  ChatAgentPermissionSubject,
+  RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
+import {
+  type ChatLocalRunHarness,
+  localRunWebSearch,
+} from "@stll/api-contract/chat-run-target";
+import type {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_RUN_SANDBOX,
@@ -38,7 +46,35 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
 export type HarnessRunPolicy = HarnessRunNetwork & {
   fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
+  /** The member's standing permissions the run carries; absent means none. */
+  agentPermissions?: RunAgentPermissions;
 };
+
+/** How the turn's own web search runs in `harness`. */
+export const webSearchOf = <THarness extends ChatLocalRunHarness>(
+  harness: THarness,
+  { agentPermissions, approvals, network }: HarnessRunPolicy,
+) =>
+  localRunWebSearch({
+    approvals,
+    granted: agentPermissions?.granted ?? [],
+    harness,
+    network,
+  });
+
+/**
+ * What an approval of the agent's own web search may be stored as; `null`
+ * where a stored one would not hold. It changes Ask alone
+ * (`localRunWebSearch`), so no other level offers it.
+ */
+export const webSearchStandingPermission = ({
+  agentPermissions,
+  approvals,
+}: HarnessRunPolicy): ChatAgentPermissionSubject | null =>
+  approvals === "ask" &&
+  agentPermissions?.offered.includes("web_search") === true
+    ? { type: "web_search" }
+    : null;
 
 /** The turn's network; an allowlist and an ask network name hosts. */
 export type HarnessRunNetwork =

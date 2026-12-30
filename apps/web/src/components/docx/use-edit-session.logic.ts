@@ -4,7 +4,7 @@
  * owns what a response means, so the mapping is testable without a session.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { PageMember } from "@stll/api-contract/page-member";
 import {
@@ -19,8 +19,9 @@ import {
   retryAfterMsFrom,
 } from "@/lib/errors/api";
 
-import type { DocxDraft } from "./docx-draft-suggestions";
+import type { DocxDraft, DraftSuggestion } from "./docx-draft-suggestions";
 import type { UnsavedPart } from "./editor-snapshot";
+import type { HeldUnsavedCopy } from "./unsaved-copy-keeper";
 
 type DocumentMembership = {
   owner: PageMember;
@@ -63,6 +64,53 @@ export const notifyReturningOwner = (
   if (documentSaveAccess(membership) === "allowed") {
     listener?.();
   }
+};
+
+/** One save: the document, and the AI suggestions its bytes contain. */
+export type Upload = {
+  sessionId: string;
+  file: File;
+  suggestions: readonly DraftSuggestion[];
+  /** The kept text these bytes contain. A resend names the same state of it. */
+  held: HeldUnsavedCopy | null;
+};
+
+const isSameHeldCopy = (one: Upload["held"], other: Upload["held"]) =>
+  one === null || other === null
+    ? one === other
+    : one.id === other.id && one.revision === other.revision;
+
+/**
+ * Whether storing `stored` stored `next` as well. Any doubt answers no: one
+ * upload too many is harmless, one too few loses text.
+ */
+export const isSameUpload = async (
+  stored: Upload,
+  next: Upload,
+): Promise<boolean> => {
+  if (
+    stored.sessionId !== next.sessionId ||
+    stored.file.name !== next.file.name ||
+    stored.file.size !== next.file.size ||
+    !isSameHeldCopy(stored.held, next.held) ||
+    JSON.stringify(stored.suggestions) !== JSON.stringify(next.suggestions)
+  ) {
+    return false;
+  }
+  const read = await Result.tryPromise(
+    async () =>
+      await Promise.all([stored.file.arrayBuffer(), next.file.arrayBuffer()]),
+  );
+  if (Result.isError(read)) {
+    return false;
+  }
+  const [before, after] = read.value.map((buffer) => new Uint8Array(buffer));
+  return (
+    before !== undefined &&
+    after !== undefined &&
+    before.length === after.length &&
+    before.every((byte, index) => byte === after[index])
+  );
 };
 
 /** Only the final locked snapshot may ask to discard the local copy. */

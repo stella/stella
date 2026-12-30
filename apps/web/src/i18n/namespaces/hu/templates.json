@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "A másolatot nem sikerült törölni",
     "unsavedCopyNotKeptDescription": "A legutóbbi módosításai csak ebben az ablakban vannak meg. Hagyja nyitva, és próbálja újra.",
     "unsavedCopyNotKeptTitle": "Még nincs mentve",
+    "unsavedCopyOnlyInWindow": "A legutóbbi módosításai csak ebben az ablakban vannak meg. Hagyja nyitva.",
     "unsavedCopyPrivate": "Ezek a módosítások a saját másolatában vannak, a dokumentumban még nem.",
     "unsavedCopyReopen": "A dokumentum újbóli megnyitásakor új verzióként mentheti a másolatot.",
     "unsavedCopySafe": "A módosításai biztonságban vannak",

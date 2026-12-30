@@ -10,6 +10,7 @@ import {
   useLatest,
   useMountEffect,
 } from "../effects/effects";
+import { destructiveConfirmationState } from "../lib/destructive-confirmation";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -22,6 +23,7 @@ import {
   AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
+import { DecisionBar } from "./decision-bar";
 import { DestructiveActionConfirmation } from "./destructive-action-confirmation";
 import { stellaToast } from "./toast";
 
@@ -198,6 +200,10 @@ const DestructiveConfirmDialog = ({
   title,
 }: DestructiveConfirmDialogProps) => {
   const [typed, setTyped] = useKeyedState(open, "");
+  const { confirmed } = destructiveConfirmationState({
+    confirmation,
+    value: typed,
+  });
   const { changeOpen, phase, start } = useConfirmRun({
     isOpen: open,
     describeFailure,
@@ -224,21 +230,28 @@ const DestructiveConfirmDialog = ({
           ) : null}
         </AlertDialogPanel>
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending}
-            render={<Button variant="ghost" />}
-          >
-            {cancelLabel}
-          </AlertDialogClose>
-          <Button
-            disabled={typed !== confirmation}
-            disabledReason={inputLabel}
-            loading={loading || pending}
-            onClick={() => start("confirm", onConfirm)}
-            variant="destructive"
-          >
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending}
+                render={<Button variant="outline" />}
+              >
+                {cancelLabel}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                disabled={!confirmed}
+                disabledReason={inputLabel}
+                loading={loading || pending}
+                onClick={() => start("confirm", onConfirm)}
+                variant="destructive"
+              >
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

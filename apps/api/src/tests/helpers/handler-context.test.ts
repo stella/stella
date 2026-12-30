@@ -8,6 +8,7 @@ import {
   attenuateSafeDb,
   composeSafeDb,
   onLiveMembership,
+  onMatter,
   readInSnapshot,
 } from "@/api/db/scoped";
 import type { SnapshotSafeDb } from "@/api/db/scoped";
@@ -20,6 +21,7 @@ import {
   type AuditEvent,
   type AuditRecorder,
 } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -101,7 +103,7 @@ describe("handler contexts require explicit collaborators", () => {
     ).toMatchObject({ message: expect.stringContaining("toSafeDbMock") });
   });
 
-  test("an interceptor sees plain, snapshot, narrowed and live calls", async () => {
+  test("an interceptor sees plain, snapshot, narrowed, live and one-matter calls", async () => {
     const opened: string[] = [];
     const handle = (scope: string): SnapshotSafeDb =>
       composeSafeDb({
@@ -115,6 +117,7 @@ describe("handler contexts require explicit collaborators", () => {
         },
         narrow: () => handle("narrowed"),
         live: () => handle("live"),
+        matter: () => handle("matter"),
       });
     let seen = 0;
     const safeDb = interceptSafeDb(
@@ -125,7 +128,12 @@ describe("handler contexts require explicit collaborators", () => {
       },
     );
     const narrowed = attenuateSafeDb(safeDb, []);
-    for (const opener of [safeDb, narrowed, onLiveMembership(safeDb)]) {
+    for (const opener of [
+      safeDb,
+      narrowed,
+      onLiveMembership(safeDb),
+      onMatter(safeDb, createSafeId<"workspace">()),
+    ]) {
       await opener(async () => 1);
       await readInSnapshot(opener, async () => 1);
     }
@@ -136,8 +144,10 @@ describe("handler contexts require explicit collaborators", () => {
       "narrowed snapshot",
       "live plain",
       "live snapshot",
+      "matter plain",
+      "matter snapshot",
     ]);
-    expect(seen).toBe(6);
+    expect(seen).toBe(8);
   });
 
   test("each request has its own response status and headers", () => {

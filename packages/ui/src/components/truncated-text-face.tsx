@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { cn } from "../lib/utils";
+import { truncatedValueProps } from "./truncated-value";
 
 /**
  * How many lines the text may take before it is cut; `"none"` lets it take
@@ -45,6 +46,7 @@ const TruncatedTextFace = ({
   <span
     className={cn(TRUNCATED_TEXT_LINES_CLASS[lines], className)}
     data-slot="truncated-text"
+    {...truncatedValueProps(props.children)}
     {...props}
   />
 );

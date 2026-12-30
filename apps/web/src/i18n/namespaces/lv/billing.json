@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Avansa rēķini",
       "changed": "Summas ir mainījušās. Pirms lejupielādes pārbaudiet atjaunināto pārskatu.",
+      "currentExcess": "Pašreizējās pārmaksas",
       "download": "Lejupielādēt ZIP",
       "fallback": "Ja piegādes datums nav norādīts, izmanto rēķina datumu.",
       "large": "Pārskats ir pārāk liels. Eksportējiet katru lietu atsevišķi.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Turpināt uz izrakstīšanu",
       "datesAndPayment": "Datumi un apmaksa",
       "days": "{days, plural, zero {# dienas} one {# diena} other {# dienas}}",
+      "defaultInstruction": "Parastie rēķina dati",
       "draftSavedTitle": "Rēķina melnraksts saglabāts",
       "dueIn": "Apmaksas termiņš",
       "dueOn": "apmaksāt līdz {date}",
       "flatFee": "Šai lietai ir fiksēta atlīdzība: rēķinā tiek iekļauti nolīgtie {amount}, un tālāk norādītais laiks ir ar to segts.",
       "flatFeeLine": "Nolīgtā fiksētā atlīdzība",
       "include": "Iekļaut šajā rēķinā",
+      "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionUnavailable": "Šai valūtai vai pircējam izvēlieties parastos rēķina datus.",
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
       "issuedTitle": "Rēķins {number} izrakstīts",
@@ -238,7 +242,9 @@
         "reverseCharge": "Klienta PVN numurs ir reģistrēts citā valstī",
         "sellerNotVatPayer": "Pārdevējs nav PVN maksātājs"
       },
-      "vatSummary": "Bez PVN {net} · PVN {vat}"
+      "vatSummary": "Bez PVN {net} · PVN {vat}",
+      "xmlBlocked": "Rēķini, kas liedz XML eksportu",
+      "xmlLimits": "Rēķinus ar pieprasījumu maksāt skaidrā naudā vai ar karti nevar eksportēt kā e-rēķinu vai grāmatvedības XML. PDF un izklājlapas joprojām ir pieejamas."
     },
     "invoiceNarrative": "Rēķina apraksts",
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Pēdējās kreditētās rindas summa bez nodokļiem var būt ne vairāk kā {amount}. Ar lielāku summu kredītrēķini pārsniegtu sākotnējo rēķinu.",
         "exceedsOriginalNothingLeft": "Kredītrēķini jau aptver visu sākotnējā rēķina summu, tāpēc neko vairāk kreditēt nevar.",
         "full": "Pilnā apmērā",
-        "none": "Nekreditēt"
+        "none": "Nekreditēt",
+        "unreservedNet": "Pozīcijas atlikums bez PVN pēc kredītrēķiniem, ieskaitot melnrakstus: {amount}"
       },
       "creditExcess": "Pārmaksa {amount}",
       "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",

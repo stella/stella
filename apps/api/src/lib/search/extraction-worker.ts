@@ -19,6 +19,7 @@
 
 import { formatFromBytes, toMarkdownBytes } from "@firecrawl/anydoc";
 import {
+  type InferOk,
   panic,
   Result,
   TaggedError,
@@ -71,8 +72,12 @@ import { load } from "@stll/html";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
+import { cutTexts } from "@/api/lib/chat/text-head";
 import { docxReading } from "@/api/lib/document-understanding/layers";
-import { DOCUMENT_STRUCTURE_WORKER_MODE } from "@/api/lib/document-understanding/structure-protocol";
+import {
+  DOCUMENT_STRUCTURE_WORKER_MODE,
+  PDF_PAGES_WORKER_MODE,
+} from "@/api/lib/document-understanding/structure-protocol";
 import { readDocumentStructure } from "@/api/lib/document-understanding/structure-reader";
 import { dataBoxDocumentText } from "@/api/lib/email/correspondence/data-box/document-text";
 import { DATA_BOX_PREVIEW_MODE } from "@/api/lib/email/correspondence/data-box/preview-contract";
@@ -169,6 +174,7 @@ import type { SignedDossierParseError } from "@/api/lib/files/signed-dossier";
 import { signedDossierText } from "@/api/lib/files/signed-dossier-text";
 import { extractSignedDossierPreview } from "@/api/lib/files/signed-dossier-worker";
 import { extractStructuredDocument } from "@/api/lib/files/structured-document-worker";
+import type { PdfPageTexts } from "@/api/lib/files/visible-pdf";
 import { extractZipArchivePreview } from "@/api/lib/files/zip-archive-preview";
 import { zipArchiveText } from "@/api/lib/files/zip-archive-text";
 import { readWorkerZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
@@ -236,8 +242,6 @@ const ATTACHMENT_EXTENSION_MIME_TYPES = new Map<string, string>(
   }),
 );
 
-type PdfText = { status: "ok"; text: string } | { status: "ocr-required" };
-
 /** The codes the Office converter gives the same outcomes. */
 class PdfReadError extends TaggedError("PdfReadError")<{
   message: string;
@@ -259,58 +263,52 @@ const pdfReadErrorCode = (
     : "unsupported";
 };
 
-/**
- * A page that draws something but holds no text needs recognition before the
- * text is whole; an empty page among others does not.
- */
-const readPdfText = async (
-  pdfBytes: Uint8Array,
-): Promise<Result<PdfText, PdfEngineError>> => {
-  const opened = await openDarklineDocument(pdfBytes);
-  if (opened.isErr()) {
-    return Result.err(opened.error);
-  }
-  const document = opened.value;
-  try {
-    const pages: string[] = [];
-    for (let index = 0; index < document.pageCount; index += 1) {
-      const page = document.text(index);
-      if (page.isErr()) {
-        return Result.err(page.error);
-      }
-      if (page.value.trim() !== "") {
-        pages.push(page.value);
-        continue;
-      }
-      const empty = document.isEmptyPage(index);
-      if (empty.isErr()) {
-        return Result.err(empty.error);
-      }
-      if (!empty.value) {
-        return Result.ok({ status: "ocr-required" });
-      }
-    }
-    return Result.ok(
-      pages.length === 0
-        ? { status: "ocr-required" }
-        : { status: "ok", text: normalizeExtractedText(pages.join("\n\n")) },
-    );
-  } finally {
-    document.close();
-  }
-};
+type OpenPdf = InferOk<Awaited<ReturnType<typeof openDarklineDocument>>>;
 
 /** Rejects as the Office converter does, for the callers they share. */
-const extractPdfText = async (pdfBytes: Uint8Array): Promise<PdfText> => {
-  const read = await readPdfText(pdfBytes);
-  if (read.isErr()) {
+const readPdf = async <T>(
+  pdfBytes: Uint8Array,
+  read: (document: OpenPdf) => Result<T, PdfEngineError>,
+): Promise<T> => {
+  const opened = await openDarklineDocument(pdfBytes);
+  const result = opened.andThen((document) => {
+    try {
+      return read(document);
+    } finally {
+      document.close();
+    }
+  });
+  if (result.isErr()) {
     throw new PdfReadError({
       message: "The PDF cannot be read",
-      code: pdfReadErrorCode(read.error, pdfBytes),
+      code: pdfReadErrorCode(result.error, pdfBytes),
     });
   }
-  return read.value;
+  return result.value;
 };
+
+const pageTexts = (document: OpenPdf): Result<string[], PdfEngineError> =>
+  Result.gen(function* () {
+    const texts: string[] = [];
+    for (let index = 0; index < document.pageCount; index += 1) {
+      texts.push((yield* document.text(index)).trim());
+    }
+    return Result.ok(texts);
+  });
+
+const pageTextsAndUnreadPages = (
+  document: OpenPdf,
+): Result<PdfPageTexts, PdfEngineError> =>
+  Result.gen(function* () {
+    const texts = yield* pageTexts(document);
+    const unreadPages: number[] = [];
+    for (const [index, text] of texts.entries()) {
+      if (text === "" && !(yield* document.isEmptyPage(index))) {
+        unreadPages.push(index + 1);
+      }
+    }
+    return Result.ok({ texts, unreadPages });
+  });
 
 /**
  * Pages the PDFs inside one file may have checked, all together: they share the
@@ -319,26 +317,24 @@ const extractPdfText = async (pdfBytes: Uint8Array): Promise<PdfText> => {
 let containedPagesLeft = 60;
 
 /**
- * `extractPdfText` for a PDF inside another file, without the text its pages
- * do not show. The parent checks a PDF that is the file itself. One the check
- * cannot read, or that is too long for it here, is read as it is.
+ * The text of a PDF inside another file, without what its pages do not show.
+ * One the check cannot read, or that is too long for it here, is read as it
+ * is. No recognition reads such a PDF: it gives every page that has a text.
  */
 const extractContainedPdfText = async (
   pdfBytes: Uint8Array,
-): Promise<PdfText> => {
+): Promise<string | null> => {
   const scan = await scanVisiblePdf(pdfBytes, {
     maxPages: containedPagesLeft,
   });
   if (scan.isOk()) {
     containedPagesLeft -= scan.value.pageCount;
   }
-  if (scan.isErr() || scan.value.pages.size === 0) {
-    return await extractPdfText(pdfBytes);
-  }
-  const { scannedPages, texts } = scan.value;
-  return scannedPages.length > 0
-    ? { status: "ocr-required" }
-    : { status: "ok", text: normalizeExtractedText(texts.join("\n\n")) };
+  const texts =
+    scan.isOk() && scan.value.pages.size > 0
+      ? scan.value.texts
+      : await readPdf(pdfBytes, pageTexts);
+  return normalizeExtractedText(texts.join("\n\n")) || null;
 };
 
 /** Whatever type a file is stored under. */
@@ -365,8 +361,7 @@ const extractOfficeDocumentMarkdown = async (
   fileBytes: Uint8Array,
 ): Promise<string | null> => {
   if (holdsPdf(fileBytes)) {
-    const pdf = await extractContainedPdfText(fileBytes);
-    return pdf.status === "ok" ? pdf.text : null;
+    return await extractContainedPdfText(fileBytes);
   }
   return normalizeExtractedText(await toMarkdownBytes(Buffer.from(fileBytes)));
 };
@@ -789,11 +784,8 @@ const extract = async ({
   let text: string | null = null;
 
   if (normalizedMimeType === PDF_MIME_TYPE) {
-    const pdf =
-      nestingDepth > 0
-        ? await extractContainedPdfText(fileBytes)
-        : await extractPdfText(fileBytes);
-    text = pdf.status === "ok" ? pdf.text : null;
+    // The parent reads a PDF that is the file itself page by page.
+    text = await extractContainedPdfText(fileBytes);
   } else if (normalizedMimeType === DOCX_MIME_TYPE) {
     const [documentText, reviewer] = await Promise.all([
       extractDocxText(fileBytes),
@@ -914,11 +906,7 @@ const readEmbeddedPayload = async (
   const isOffice =
     mimeType === DOCX_MIME_TYPE || isOfficeDocumentMimeType(mimeType);
   if (mimeType === PDF_MIME_TYPE || (isOffice && holdsPdf(bytes))) {
-    const pdf = await extractContainedPdfText(bytes);
-    return {
-      text: pdf.status === "ok" ? pdf.text : null,
-      format: "plain",
-    };
+    return { text: await extractContainedPdfText(bytes), format: "plain" };
   }
   if (isOffice) {
     return {
@@ -1426,6 +1414,16 @@ try {
       exitWithWorkerError(preview.error);
     }
     process.exit(preview.value);
+  }
+  if (mimeType === PDF_PAGES_WORKER_MODE) {
+    const { texts, unreadPages } = await readPdf(
+      fileBytes,
+      pageTextsAndUnreadPages,
+    );
+    await writeWorkerStdout(
+      JSON.stringify({ texts: cutTexts(texts, maxChars), unreadPages }),
+    );
+    process.exit(0);
   }
   if (mimeType === DOCUMENT_STRUCTURE_WORKER_MODE) {
     const structureMimeType = process.argv[4] ?? "";

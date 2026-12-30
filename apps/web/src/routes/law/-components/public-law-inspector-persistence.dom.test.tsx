@@ -307,7 +307,7 @@ describe("a member returning to a decision on the public law surface", () => {
     });
     expect(useInspectorTabsStore.getState().tabs).toHaveLength(1);
     fireEvent.click(
-      await view.findByRole("button", { name: en.common.confirm }),
+      await view.findByRole("button", { name: en.common.leaveUnsavedAction }),
     );
     expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });

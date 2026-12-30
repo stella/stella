@@ -13,7 +13,6 @@ import type {
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
@@ -25,8 +24,9 @@ import type {
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
 
-const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+const modelPdf = await createTestModelPdf();
 
 const field = (id: string): SafeId<"field"> => toSafeId<"field">(id);
 
@@ -248,12 +248,13 @@ describe("review extraction outcomes", () => {
   const extract = async (
     resolvedFiles: ResolvedFile[],
     output: WorkflowDataOutput,
+    abortSignal: AbortSignal = new AbortController().signal,
   ) =>
     await extractAskContents({
       usageMetering: testUsageMetering(),
       asks: [ask],
       resolvedFiles,
-      abortSignal: new AbortController().signal,
+      abortSignal,
       organizationId: ORGANIZATION_ID,
       admission: testModelAdmission(ORGANIZATION_ID),
       workspaceId: toSafeId<"workspace">(
@@ -266,7 +267,10 @@ describe("review extraction outcomes", () => {
       managedAIResidency: "eu",
       promptCachingEnabled: false,
       serviceTier: "standard",
-      fetchAndPrepareFiles: async () => [preparedDocx],
+      fetchAndPrepareFiles: async (_files, _organization, _matter, signal) => {
+        signal?.throwIfAborted();
+        return await Promise.resolve([preparedDocx]);
+      },
       generateWorkflowData: (async ({ properties }) =>
         await Promise.resolve(
           Result.ok({
@@ -314,6 +318,18 @@ describe("review extraction outcomes", () => {
     if (Result.isError(result)) {
       expect(WorkflowIntegrationError.is(result.error)).toBe(true);
     }
+  });
+
+  test("a cancelled review stops while its files are prepared", async () => {
+    const result = await extract(
+      [docx],
+      { [propertyId]: { answer: null, justification: [] } },
+      AbortSignal.abort(),
+    );
+
+    expect(result.isErr() && result.error.message).toBe(
+      "Failed to prepare review input files",
+    );
   });
 
   test("asks with no file the model can read fail extraction rather than reading as absent", async () => {

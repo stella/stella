@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { WEB_SEARCH_TOOL_BY_HARNESS } from "@stll/api-contract/chat-agent-permission-subject";
 import { Temporal } from "@stll/time";
 
 import type {
@@ -396,6 +397,16 @@ export const ANTIGRAVITY: AcpAgentDefinition = {
   // later request of the saved session too.
   brokenSession: (message) => LOST_THINKING_SIGNATURE.test(message),
   toolOutlivesPrompt: antigravityCommandOutlivesPrompt,
+  // A connected server's tool comes as `call_mcp_tool` of kind `execute`,
+  // whatever its own name: that is in its input, as `ToolName` (1.6.5).
+  webSearchTool: {
+    name: WEB_SEARCH_TOOL_BY_HARNESS.antigravity,
+    kind: "search",
+    queryKey: "query",
+  },
+  // The site's name is only the link's text; the address behind it is opaque.
+  sourceLinkRedirect:
+    "https://vertexaisearch.cloud.google.com/grounding-api-redirect/",
   classifyErrorOutput: classifyAntigravityError,
   minimumVersion: null,
   // A probe's session would otherwise stay in the member's history.

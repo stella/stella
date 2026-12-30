@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
@@ -20,7 +20,9 @@ import {
 } from "@stll/api-contract/sso-entry";
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
@@ -50,9 +52,14 @@ let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
+  signedOut: false,
+  anotherPerson: false,
+  navigationReads: 0,
   needsCompany: false,
   sessionId: MEMBER_SESSION.session.id,
   contacts: new Map<string | null, unknown>(),
+  expired: false,
+  gate: undefined as Promise<void> | undefined,
   switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
   saved: [] as (string | null)[],
   switches: [] as unknown[],
@@ -60,6 +67,7 @@ const server = {
 
 const answerSwitch = async (request: Request): Promise<Response> => {
   server.switches.push(await request.json());
+  await server.gate;
   switch (server.switchAnswer) {
     case "opened":
       server.open = SHOWN.id;
@@ -114,7 +122,30 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(sessionIn(server.open, server.sessionId));
+        if (server.signedOut) {
+          return Response.json(null);
+        }
+        return Response.json(
+          server.anotherPerson
+            ? {
+                user: { ...MEMBER_SESSION.user, id: "different" },
+                session: {
+                  ...MEMBER_SESSION.session,
+                  userId: "different",
+                  activeOrganizationId: null,
+                },
+              }
+            : sessionIn(server.open, server.sessionId),
+        );
+      case "/v1/workspaces/navigation":
+        server.navigationReads += 1;
+        return Response.json(
+          { code: "permission_denied", message: "Sign in to continue." },
+          {
+            status: 401,
+            headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED },
+          },
+        );
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
       case "/api/auth/organization/list":
@@ -125,6 +156,12 @@ globalThis.fetch = Object.assign(
           headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
         });
       case "/v1/contacts":
+        if (server.expired) {
+          return Response.json(
+            { code: "permission_denied", message: "Sign in to continue." },
+            { status: 401 },
+          );
+        }
         if (request.headers.get(PAGE_ORGANIZATION_HEADER) !== server.open) {
           return Response.json(
             { code: PAGE_MEMBER_CHANGED_CODE, message: "Refused" },
@@ -160,6 +197,8 @@ const { QueryClientProvider, useSuspenseQuery } =
   await import("@tanstack/react-query");
 const { CLOUD_CHAT_SURFACE } =
   await import("@/__fixtures__/chat-surface-context");
+const { UnconfirmedDocumentNotice } =
+  await import("@/components/docx/kept-document-notice");
 const { useChatThreadRuntime } =
   await import("@/features/chat/hooks/use-chat-thread-runtime");
 const { __resetChatRequestStateForTests } =
@@ -169,9 +208,21 @@ const { buildThreadData, threadRef } =
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
+const { Dialog, DialogPopup, DialogTitle, DialogFooter, DialogClose } =
+  await import("@stll/ui/dialog");
+const {
+  AlertDialog,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  AlertDialogFooter,
+  AlertDialogClose,
+} = await import("@stll/ui/alert-dialog");
+const { Sheet, SheetPopup, SheetTitle, SheetFooter, SheetClose } =
+  await import("@stll/ui/sheet");
+const { within } = await import("@testing-library/react");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
-const { Dialog } = await import("@stll/ui/dialog");
 const { Form } = await import("@stll/ui/form");
 const { leavePhase, registerOpenWorkQuestion } =
   await import("@/hooks/open-work");
@@ -180,17 +231,21 @@ const { OpenWorkQuestionHost } =
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
-const { leaveHeldPage } = await import("@/lib/account/page-document");
+const { isDocumentEnding, leaveHeldPage, settlePageRefusal } =
+  await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { useCreateContact } = await import("@/lib/contacts/mutations");
+const { showPageHeldNotice } = await import("@/lib/errors/page-held");
 const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
 const { organizationListOptions } =
   await import("@/lib/organization/list-options");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 
@@ -254,15 +309,20 @@ afterEach(async () => {
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
+  server.signedOut = false;
+  server.anotherPerson = false;
+  server.navigationReads = 0;
   server.needsCompany = false;
   server.sessionId = MEMBER_SESSION.session.id;
   server.contacts.clear();
   listResponse = null;
   contactAnswer = null;
   server.switchAnswer = "opened";
+  server.expired = false;
   server.saved = [];
   threadReads.length = 0;
   server.switches = [];
+  server.gate = undefined;
 });
 
 afterAll(async () => {
@@ -272,15 +332,61 @@ afterAll(async () => {
 
 type OpenFormOptions = {
   question?: boolean;
+  modal?: "dialog" | "sheet" | "alertdialog";
   organizations?: (typeof SHOWN)[];
   notice?: Parameters<typeof installPageHeldNotice>[1];
 };
+
+const FirstDialog = ({
+  modal,
+  children,
+}: {
+  modal: NonNullable<OpenFormOptions["modal"]>;
+  children?: ReactNode;
+}) => (
+  <>
+    {modal === "dialog" && (
+      <Dialog defaultOpen>
+        <DialogPopup showCloseButton={false}>
+          <DialogTitle>{TYPED}</DialogTitle>
+          {children}
+          <DialogFooter>
+            <DialogClose>{messages.common.close}</DialogClose>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    )}
+    {modal === "sheet" && (
+      <Sheet defaultOpen>
+        <SheetPopup showCloseButton={false}>
+          <SheetTitle>{TYPED}</SheetTitle>
+          {children}
+          <SheetFooter>
+            <SheetClose>{messages.common.close}</SheetClose>
+          </SheetFooter>
+        </SheetPopup>
+      </Sheet>
+    )}
+    {modal === "alertdialog" && (
+      <AlertDialog defaultOpen>
+        <AlertDialogPopup>
+          <AlertDialogTitle>{TYPED}</AlertDialogTitle>
+          {children}
+          <AlertDialogFooter>
+            <AlertDialogClose>{messages.common.close}</AlertDialogClose>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    )}
+  </>
+);
 
 /** The form of the shown organization, with a name typed into it. */
 const openForm = ({
   question = true,
   organizations = [SHOWN, OTHER],
   notice,
+  modal,
 }: OpenFormOptions = {}) => {
   const queryClient = createAppQueryClient();
   queryClient.setQueryData(sessionOptions.queryKey, sessionIn(SHOWN.id));
@@ -318,7 +424,13 @@ const openForm = ({
   const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ContactForm />
+        {modal && (
+          <FirstDialog modal={modal}>
+            <ContactForm />
+          </FirstDialog>
+        )}
+        {!modal && <ContactForm />}
+        <PageNoticeSlot />
         {question && <OpenWorkQuestionHost />}
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
@@ -344,7 +456,9 @@ const openForm = ({
 
 // The notice appears before its actions and organization names load.
 const switchBack = async () =>
-  fireEvent.click(await screen.findByText(texts.switchBack));
+  fireEvent.click(
+    await screen.findByRole("button", { name: texts.switchBack }),
+  );
 
 const expectTypedText = () =>
   expect(screen.getByLabelText("Name")).toHaveProperty("value", TYPED);
@@ -380,15 +494,12 @@ test("a refused save shows one notice that names the way back", async () => {
   server.open = OTHER.id;
 
   await save();
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
   await save();
 
   expect(screen.getAllByText(texts.title)).toHaveLength(1);
   expect(screen.getAllByText(WAY_BACK)).toHaveLength(1);
   expect(screen.queryByText(messages.errors.actionFailed)).toBeNull();
-  expect(
-    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
-  ).toBeNull();
   expectTypedText();
   expect(server.saved).toEqual([]);
 });
@@ -424,7 +535,7 @@ test.each(["button", "other tab"])(
     await screen.findByText("First part");
     server.open = OTHER.id;
     await readSession();
-    await screen.findByText(STILL_SHOWN);
+    await findPageNotice(screen, STILL_SHOWN);
     expect(threadReads).toEqual([SHOWN.id]);
     if (via === "button") {
       await switchBack();
@@ -472,9 +583,7 @@ test("the original page keeps its text while the member signs back in through it
     expect(server.open).toBe(SHOWN.id);
     server.needsCompany = true;
     await save();
-    fireEvent.click(
-      await screen.findByText(messages.session.sso.continueWithSso),
-    );
+    fireEvent.click(await screen.findByText(messages.session.signIn));
     expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
       "/auth?sso=required&redirectTo=%2Fcontacts",
       "_blank",
@@ -504,7 +613,7 @@ test("the other company's session cannot switch back, so the page names its orig
     server.switchAnswer = "company";
     await readSession();
     await save();
-    await screen.findByText(CONTINUE);
+    await screen.findByRole("button", { name: CONTINUE });
     await switchBack();
     await screen.findByText(
       texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
@@ -546,17 +655,17 @@ test("a late list cannot remove sign-in when the original name is missing", asyn
   expectTypedText();
 });
 
-test("a notice the person closed comes back with the next refused save", async () => {
+test("the page notice stays when transient notifications are dismissed", async () => {
   const { save } = openForm();
   server.open = OTHER.id;
   await save();
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
   await act(async () => stellaToast.dismiss());
-  await expectNoNotice();
+  expect(screen.getAllByText(WAY_BACK)).toHaveLength(1);
 
   await save();
 
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
 });
 
 test("a refused way back is no longer offered, and what was typed stays", async () => {
@@ -566,7 +675,7 @@ test("a refused way back is no longer offered, and what was typed stays", async 
   await save();
 
   await switchBack();
-  await screen.findByText(texts.unsaved);
+  await findPageNotice(screen, texts.unsaved);
 
   const expectNoWayBack = () => {
     expect(screen.getByText(texts.title)).toBeDefined();
@@ -575,25 +684,67 @@ test("a refused way back is no longer offered, and what was typed stays", async 
     expectTypedText();
   };
   expectNoWayBack();
+  await act(async () => {
+    await settlePageRefusal("send");
+  });
+  await findPageNotice(screen, texts.notSent);
+  expectNoWayBack();
   await save();
   expectNoWayBack();
   expect(server.switches).toHaveLength(1);
 });
 
-test("a session that ended meanwhile asks to sign in first", async () => {
+test("another refused action cannot restart a pending switch", async () => {
   const { save } = openForm();
+  server.open = OTHER.id;
+  const gate = Promise.withResolvers<undefined>();
+  server.gate = gate.promise;
+  await save();
+  await switchBack();
+  try {
+    await waitFor(() => expect(server.switches).toHaveLength(1));
+    // A late organization lookup replaces the notice while the switch waits.
+    await act(async () => {
+      showPageHeldNotice({
+        reason: "send-refused",
+        organizationName: SHOWN.name,
+        switchBack: () => {
+          throw new Error("Repeated switch");
+        },
+        continueInOther: null,
+      });
+    });
+    await findPageNotice(screen, texts.notSent);
+    const retry = await screen.findByRole("button", { name: texts.switchBack });
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(retry);
+    expect(server.switches).toHaveLength(1);
+  } finally {
+    gate.resolve(undefined);
+  }
+  await expectNoNotice();
+  expectTypedText();
+});
+
+test("a session that ended meanwhile asks to sign in first", async () => {
+  const { save, readSession } = openForm();
   server.open = OTHER.id;
   server.switchAnswer = "session-ended";
   await save();
 
   await switchBack();
-  await screen.findByText(messages.session.expired);
+  await findPageNotice(screen, messages.session.expired);
   await expectNoNotice();
   expectTypedText();
 
-  // Signed in again, the page offers the way back with its next refused save.
+  // A refused save alone does not confirm a new session.
   await save();
-  await screen.findByText(WAY_BACK);
+  await expectNoNotice();
+  expect(screen.getByText(messages.session.expired)).toBeDefined();
+  // A fresh member read after sign-in lifts the session notice.
+  await readSession();
+  await save();
+  await findPageNotice(screen, WAY_BACK);
 });
 
 test("a way back that got no answer can be tried again", async () => {
@@ -605,9 +756,10 @@ test("a way back that got no answer can be tried again", async () => {
   await switchBack();
   await waitFor(() => expect(server.switches).toHaveLength(1));
   await screen.findByText(texts.switchBackFailed);
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
 
   server.switchAnswer = "opened";
+  server.expired = false;
   await switchBack();
   await expectNoNotice();
   await save();
@@ -620,7 +772,7 @@ test("Switch back keeps focus and a press while the other name arrives", async (
   const { save } = openForm({ organizations: [] });
   server.open = OTHER.id;
   await save();
-  const back = await screen.findByText(texts.switchBack);
+  const back = await screen.findByRole("button", { name: texts.switchBack });
   back.focus();
   expect(document.activeElement).toBe(back);
   fireEvent.pointerDown(back);
@@ -629,8 +781,8 @@ test("Switch back keeps focus and a press while the other name arrives", async (
     list.resolve(Response.json([OTHER]));
     await list.promise;
   });
-  await screen.findByText(CONTINUE);
-  expect(screen.getByText(texts.switchBack)).toBe(back);
+  await screen.findByRole("button", { name: CONTINUE });
+  expect(screen.getByRole("button", { name: texts.switchBack })).toBe(back);
   expect(document.activeElement).toBe(back);
   fireEvent.pointerUp(back);
   fireEvent.click(back);
@@ -644,34 +796,57 @@ test("a page that does not know its organization's name still offers the way bac
   server.open = OTHER.id;
   await save();
 
-  expect(screen.getByText(texts.unsaved)).toBeDefined();
+  await findPageNotice(screen, texts.unsaved);
   await switchBack();
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
 });
 
-test("ways on that could not be loaded come when the person is back on the page", async () => {
+/** Ways on whose first loads fail, and how often they were asked for. */
+const failingLoads = (failures: number) => {
   let loads = 0;
-  const { save } = openForm({
+  return {
+    count: () => loads,
     notice: {
       loadWaysOn: async () => {
         loads += 1;
-        return loads === 1
+        return loads <= failures
           ? await Promise.reject(new TypeError("The connection was lost"))
           : await import("@/lib/errors/page-held-ways-on");
       },
     },
-  });
+  };
+};
+
+test("ways on that could not be loaded are asked for once more by themselves", async () => {
+  const ways = failingLoads(1);
+  const { save } = openForm({ notice: ways.notice });
   server.open = OTHER.id;
   await save();
-  expect(screen.getByText(texts.unsaved)).toBeDefined();
+  const notice = await findPageNotice(screen, texts.unsaved);
+  expect(notice.textContent).toContain(texts.title);
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  await screen.findByText(texts.switchBack);
+  await findPageNotice(screen, WAY_BACK);
+  expect(ways.count()).toBe(2);
+  expectTypedText();
+});
+
+test("ways on that could not be loaded twice come when the person is back on the page", async () => {
+  const ways = failingLoads(2);
+  const { save } = openForm({ notice: ways.notice });
+  server.open = OTHER.id;
+  await save();
+  await findPageNotice(screen, texts.unsaved);
+  await waitFor(() => expect(ways.count()).toBe(2));
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   act(() => {
     window.dispatchEvent(new Event("focus"));
   });
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
   await switchBack();
   await expectNoNotice();
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
@@ -682,6 +857,7 @@ test("the notice goes with the page", async () => {
   const { save } = openForm();
   server.open = OTHER.id;
   await save();
+  await findPageNotice(screen, WAY_BACK);
 
   act(() => leaveHeldPage());
 
@@ -693,18 +869,18 @@ test("a page nothing was saved on says whose it still is", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  await screen.findByText(STILL_SHOWN);
+  await findPageNotice(screen, STILL_SHOWN);
   expect(screen.queryByText(WAY_BACK)).toBeNull();
   expectTypedText();
 
   await save();
-  await screen.findByText(WAY_BACK);
+  await findPageNotice(screen, WAY_BACK);
   expect(screen.queryByText(STILL_SHOWN)).toBeNull();
   expectTypedText();
 });
 
 const continueFrom = async (label: string) => {
-  const button = await screen.findByText(label);
+  const button = await screen.findByRole("button", { name: label });
   await act(async () => fireEvent.click(button));
 };
 
@@ -719,10 +895,11 @@ test("continuing after a refused switch asks before leaving the typed contact", 
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   await continueFrom(CONTINUE);
-  await screen.findByRole("alertdialog");
+  const asked = await screen.findByRole("alertdialog");
+  expect(asked.textContent).not.toContain(texts.title);
   expect(opened).toEqual([]);
   await continueFrom(messages.common.goBackToEditing);
-  await screen.findByText(CONTINUE);
+  await screen.findByRole("button", { name: CONTINUE });
   expect(opened).toEqual([]);
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
   expect(server.saved).toEqual([]);
@@ -736,7 +913,7 @@ const destinations = [
 test.each(
   destinations.flatMap((destination) => [
     { ...destination, answer: messages.common.goBackToEditing },
-    { ...destination, answer: messages.common.confirm },
+    { ...destination, answer: messages.common.leaveUnsavedAction },
   ]),
 )(
   "continuing to $goal asks once about the open dialog before $answer",
@@ -744,6 +921,13 @@ test.each(
     const { readSession, unmount } = openForm();
     server.open = target;
     await readSession();
+    if (target !== null) {
+      const proceed = await screen.findByRole("button", { name: CONTINUE });
+      const primary = screen.getByRole("button", { name: texts.switchBack });
+      const buttons = screen.getAllByRole("button");
+      // The keyboard reaches the way back before the way out.
+      expect(buttons.indexOf(primary)).toBeLessThan(buttons.indexOf(proceed));
+    }
     await continueFrom(button);
     await waitFor(() =>
       expect(opened.length > 0 || screen.queryByText(answer) !== null).toBe(
@@ -754,7 +938,10 @@ test.each(
     expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
     await continueFrom(answer);
     if (answer === messages.common.goBackToEditing) {
-      await screen.findByText(button);
+      await screen.findByRole("button", { name: button });
+      if (target !== null) {
+        await findPageNotice(screen, STILL_SHOWN);
+      }
       expect(opened).toEqual([]);
       expectTypedText();
       fireEvent.change(screen.getByLabelText("Name"), {
@@ -805,12 +992,12 @@ test("an answer for a previous hold cannot leave a later one", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await screen.findByText(messages.common.confirm);
+  await screen.findByText(messages.common.leaveUnsavedAction);
   server.open = SHOWN.id;
   await readSession();
   server.open = OTHER.id;
   await readSession();
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(leavePhase()).toBe("idle"));
   expect(opened).toEqual([]);
   expectTypedText();
@@ -854,7 +1041,7 @@ test.each(["failure", "timeout"])(
       </IntlProvider>,
     );
     await continueFrom(CONTINUE);
-    await continueFrom(messages.common.confirm);
+    await continueFrom(messages.common.leaveUnsavedAction);
     await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   },
 );
@@ -865,7 +1052,7 @@ test("one answer covers the dialog and other open work together", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
 });
 
@@ -930,7 +1117,7 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   await readSession();
 
   const { title, description } = messages.session.noOrganization;
-  expect(screen.getByText(title)).toBeDefined();
+  await findPageNotice(screen, title);
   expect(screen.getByText(description)).toBeDefined();
   expect(screen.queryByText(texts.title)).toBeNull();
   expect(screen.queryByText(texts.switchBack)).toBeNull();
@@ -941,7 +1128,202 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expect(opened).toEqual([]);
 
   await continueFrom(messages.onboarding.continue);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });
+
+test.each([
+  "signal first",
+  "refusal first",
+  "then sign out",
+  "clean page then sign out",
+  "clean page then another person",
+])(
+  "another tab is choosing a firm when navigation is refused: %s",
+  async (order) => {
+    const { queryClient, readSession, save, expectStored } = openForm();
+    if (order.startsWith("clean page")) {
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "" },
+      });
+    }
+    server.sessionId = "new-session";
+    server.open = null;
+    if (order === "signal first") {
+      await readSession();
+    }
+    const navigation = workspacesNavigationOptions({
+      userId: MEMBER_SESSION.user.id,
+      organizationId: SHOWN.id,
+    });
+    const readNavigation = async () => {
+      await act(async () => {
+        expect(
+          await rejectionOf(queryClient.query({ ...navigation, retry: false })),
+        ).toMatchObject({
+          status: 401,
+          code: "permission_denied",
+        });
+      });
+    };
+    await readNavigation();
+    expect(server.navigationReads).toBe(1);
+    expect(screen.queryByText(messages.session.expired)).toBeNull();
+    if (order.startsWith("clean page")) {
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
+      expect(isDocumentEnding()).toBe(true);
+      server.signedOut = order === "clean page then sign out";
+      server.anotherPerson = !server.signedOut;
+      await readNavigation();
+      await findPageNotice(screen, messages.session.expired);
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
+      return;
+    }
+    await findPageNotice(screen, messages.session.noOrganization.title);
+    expect(
+      screen.getAllByText(messages.session.noOrganization.title),
+    ).toHaveLength(1);
+    expectTypedText();
+    if (order === "then sign out") {
+      server.signedOut = true;
+      await readNavigation();
+      await findPageNotice(screen, messages.session.expired);
+      expectTypedText();
+      return;
+    }
+    server.open = SHOWN.id;
+    await readSession();
+    await save();
+    expectStored();
+  },
+);
+
+test("a held page offers a copy of its document until another person signs in", async () => {
+  const { readSession } = openForm();
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <UnconfirmedDocumentNotice
+        copy={{ isDownloading: false, onDownload: async () => undefined }}
+        retry={async () => undefined}
+      />
+    </IntlProvider>,
+  );
+  const copy = () =>
+    screen.queryByRole("button", { name: messages.common.downloadCopy });
+  expect(copy()).toBeNull();
+  server.open = OTHER.id;
+  await readSession();
+  await findPageNotice(screen, STILL_SHOWN);
+  expect(copy()).not.toBeNull();
+
+  server.anotherPerson = true;
+  await readSession();
+
+  expect(isDocumentEnding()).toBe(true);
+  await expectNoNotice();
+  expect(copy()).toBeNull();
+});
+
+for (const width of [390, 1280]) {
+  test(`a session notice wraps without clipping at ${width}px`, async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: width,
+    });
+    try {
+      const { save } = openForm();
+      server.expired = true;
+      await save();
+      const alert = await screen.findByRole("alert");
+      const title = within(alert).getByText(messages.session.expired);
+      const text = title.parentElement ?? panic("Missing notice text");
+      expect(text.classList.contains("wrap-anywhere")).toBe(true);
+      expect(text.className).not.toMatch(/truncate|line-clamp/u);
+      expect(
+        within(alert).getByRole("button", { name: messages.session.signIn }),
+      ).toBeDefined();
+    } finally {
+      if (original) {
+        Object.defineProperty(window, "innerWidth", original);
+      } else {
+        Reflect.deleteProperty(window, "innerWidth");
+      }
+    }
+  });
+}
+
+test("a refused save keeps the recovery action inside the open form", async () => {
+  const { save } = openForm({ modal: "dialog" });
+  const popup = await screen.findByRole("dialog");
+  server.expired = true;
+  await save();
+  const form = within(popup);
+  const action = await form.findByRole("button", {
+    name: messages.session.signIn,
+  });
+  expect(form.getAllByRole("alert")).toHaveLength(1);
+  expect(form.getByLabelText("Name")).toHaveProperty("value", TYPED);
+  act(() => action.focus());
+  expect(document.activeElement === action).toBe(true);
+});
+
+for (const { modal, role } of [
+  { modal: "dialog", role: "dialog" },
+  { modal: "sheet", role: "dialog" },
+  { modal: "alertdialog", role: "alertdialog" },
+] as const) {
+  const footerSelector =
+    '[data-slot="dialog-footer"],[data-slot="sheet-footer"],[data-slot="alert-dialog-footer"]';
+  test(`an existing notice follows the first ${modal} and releases it on close`, async () => {
+    const { save } = openForm();
+    server.expired = true;
+    await save();
+    const button = { name: messages.session.signIn };
+    const original = await screen.findByRole("button", button);
+    render(<FirstDialog modal={modal} />);
+    const popup = await screen.findByRole(role);
+    const inner = within(popup);
+    const action = await inner.findByRole("button", button);
+    const target = popup.querySelector(footerSelector)?.previousElementSibling;
+    expect(target?.contains(action)).toBe(true);
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    fireEvent.click(inner.getByText(messages.common.close));
+    await waitFor(() => expect(screen.queryByRole(role) === null).toBe(true));
+    expect(await screen.findByRole("button", button)).toBe(original);
+    expect(target?.parentElement).toBeNull();
+    expectTypedText();
+  });
+  for (const status of [401, 412]) {
+    test(`a ${status} saving a contact keeps the text and recovery inside the ${modal}`, async () => {
+      const { save } = openForm({ modal });
+      const popup = await screen.findByRole(role);
+      const form = within(popup);
+      server.expired = status === 401;
+      if (!server.expired) {
+        server.open = OTHER.id;
+      }
+      await save();
+      const label = server.expired ? messages.session.signIn : texts.switchBack;
+      const action = await form.findByRole("button", { name: label });
+      expect(form.getAllByRole("alert")).toHaveLength(1);
+      expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(
+        document
+          .querySelector(footerSelector)
+          ?.previousElementSibling?.contains(action),
+      ).toBe(true);
+      expect(form.getByLabelText("Name")).toHaveProperty("value", TYPED);
+      act(() => action.focus());
+      expect(document.activeElement === action).toBe(true);
+      fireEvent.click(form.getByText(messages.common.close));
+      await waitFor(() => expect(screen.queryByRole(role) === null).toBe(true));
+      expect(await screen.findByRole("button", { name: label })).toBeDefined();
+    });
+  }
+}

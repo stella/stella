@@ -170,6 +170,7 @@ const send = async (
     readLocalRunSettings: async () =>
       await readLocalRunSettings(safeDb(), ids.orgA),
     readBrowserSiteGrants: async () => await Promise.resolve(Result.ok([])),
+    readAgentPermissions: async () => await Promise.resolve(Result.ok([])),
     auditNetworkRefusal: async () => {
       await Promise.resolve();
     },
