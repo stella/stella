@@ -372,6 +372,7 @@
     "@emnapi/runtime@1.11.3": "patches/@emnapi%2Fruntime@1.11.3.patch",
     "@emnapi/runtime@2.0.0-beta.6": "patches/@emnapi%2Fruntime@2.0.0-beta.6.patch",
     "happy-dom@21.0.4": "patches/happy-dom@21.0.4.patch",
+    "re2-wasm@1.0.2": "patches/re2-wasm@1.0.2.patch",
     "@tanstack/ai-client@1.6.0": "patches/@tanstack%2Fai-client@1.6.0.patch",
     "@tanstack/ai@1.16.0": "patches/@tanstack%2Fai@1.16.0.patch",
     "@tanstack/ai-code-mode@1.2.0": "patches/@tanstack%2Fai-code-mode@1.2.0.patch",

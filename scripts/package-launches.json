@@ -16,7 +16,7 @@
   "packages/cli/src/auth/browser-open.ts": 1,
   "packages/cli/src/commands/update.test.ts": 1,
   "packages/cli/src/missing-dependency.test.ts": 1,
-  "packages/cli/src/runtime-asset-url.test.ts": 1,
+  "packages/cli/src/runtime-asset-url.test.ts": 2,
   "packages/decision-reader/src/reader-outline.test.ts": 3,
   "packages/errors/src/script-error.test.ts": 1,
   "packages/invoicing/src/ksef/client.test.ts": 1,
