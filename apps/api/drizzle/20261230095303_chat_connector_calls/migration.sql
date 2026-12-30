@@ -332,7 +332,9 @@ CREATE POLICY "chat_waiting_call_input_owner_update" ON "chat_waiting_call_input
 CREATE POLICY "chat_waiting_call_input_owner_delete" ON "chat_waiting_call_inputs" AS PERMISSIVE FOR DELETE TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass));--> statement-breakpoint
 -- Row level security shows a role that is not a table's owner no row and no
 -- error, which reads as nothing to clean or nothing held. A cleanup asks this
--- first for the role it reads as and ends with an error instead.
+-- first for the role it reads as and ends with an error instead. It lets the
+-- owner of a table that forces row security pass, though such a table shows its
+-- owner a row only by a policy: each table asked about here needs one.
 CREATE FUNCTION public."stella_require_visible_rows"(p_role name, p_tables regclass[])
 RETURNS void
 LANGUAGE plpgsql
@@ -393,6 +395,20 @@ BEGIN
 			'public.chat_thread_compactions'
 		]::regclass[]
 	);
+	-- The rule answers for the organization the transaction names, and "not held"
+	-- for any other. Only the owner may name none.
+	IF current_setting('app.organization_id', true) IS DISTINCT FROM p_organization_id
+		AND (
+			current_setting('role', true) = 'stella'
+			OR COALESCE(current_setting('app.organization_id', true), '') <> ''
+		)
+	THEN
+		RAISE EXCEPTION 'app.organization_id names % the chat''s, so its legal holds cannot be read',
+				CASE WHEN COALESCE(current_setting('app.organization_id', true), '') = ''
+					THEN 'no organization instead of' ELSE 'another organization than' END
+			USING ERRCODE = 'insufficient_privilege',
+				HINT = 'Set app.organization_id to the organization of the chat for this transaction.';
+	END IF;
 	RETURN EXISTS (
 		SELECT 1 FROM public.legal_holds AS hold
 		WHERE hold.organization_id = p_organization_id

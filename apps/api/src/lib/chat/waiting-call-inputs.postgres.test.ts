@@ -6,6 +6,7 @@ import type { SQL } from "drizzle-orm";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   accountExports,
   chatMessages,
@@ -22,7 +23,11 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createSafeDb,
+  markRlsDatabase,
+  runScopedWorkInTransaction,
+} from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import deleteThread from "@/api/handlers/chat/threads/delete";
@@ -1130,9 +1135,13 @@ describe.skipIf(!runPostgresTests)("the rows of a chat", () => {
   test("are the table owner's to read, withdraw and delete only", async () => {
     await withChat(async (chat, { db }) => {
       const [role] = await db.execute(
-        sql`SELECT rolsuper OR rolbypassrls AS bypasses, pg_has_role('stella', rolname, 'MEMBER') AS "isStella" FROM pg_roles WHERE rolname = current_user`,
+        sql`SELECT rolsuper OR rolbypassrls AS bypasses, pg_has_role('stella', rolname, 'MEMBER') AS "stellaMayActAsOwner", pg_has_role(rolname, 'stella', 'USAGE') AS "ownerHasPoliciesOfStella" FROM pg_roles WHERE rolname = current_user`,
       );
-      expect(role).toEqual({ bypasses: false, isStella: false });
+      expect(role).toEqual({
+        bypasses: false,
+        ownerHasPoliciesOfStella: false,
+        stellaMayActAsOwner: false,
+      });
       const undone = new Error("Undone");
       const asOwner = async (run: (tx: Queryable) => Promise<number>) => {
         let rows = 0;
@@ -1174,20 +1183,21 @@ const TABLES = [
   "chat_placeholder_origins",
 ] as const;
 
+const ENDS = {
+  "the end of the turn": async (chat: Chat, tx: GatedTestTransaction) => {
+    await chat.endTurn(tx);
+  },
+  "the removal of the connection": async (
+    chat: Chat,
+    tx: GatedTestTransaction,
+  ) => {
+    await disconnect(chat, tx);
+  },
+};
+
 describe.skipIf(!runPostgresTests)(
   "a cleanup that does not see its rows",
   () => {
-    const ENDS = {
-      "the end of the turn": async (chat: Chat, tx: GatedTestTransaction) => {
-        await chat.endTurn(tx);
-      },
-      "the removal of the connection": async (
-        chat: Chat,
-        tx: GatedTestTransaction,
-      ) => {
-        await disconnect(chat, tx);
-      },
-    };
     const OWNERS = {
       "its own table": { functions: CLEANUPS, tables: [] },
       "the holds": { functions: CLEANUPS, tables: TABLES },
@@ -1281,6 +1291,55 @@ describe.skipIf(!runPostgresTests)(
       });
     });
 
+    test("reads every table that forces row security by a policy of its owner", async () => {
+      await withGatedTestClients(
+        databaseUrl ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient();
+          const [source] = await db.execute<{ prosrc: string }>(
+            sql`SELECT prosrc FROM pg_proc WHERE oid = 'public.stella_chat_retained_now(text, uuid)'::regprocedure`,
+          );
+          const checked = new Set([
+            ...TABLES,
+            ...[
+              ...(source?.prosrc ?? panic("No retention function")).matchAll(
+                /'public\.(?<table>\w+)'/gu,
+              ),
+            ].map(({ groups }) => groups?.["table"] ?? panic("No table named")),
+          ]);
+          const forced = await db.execute<{ relname: string }>(
+            sql`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relforcerowsecurity`,
+          );
+          const policies = await db.execute<{
+            qual: string;
+            tablename: string;
+          }>(
+            sql`SELECT tablename, qual FROM pg_policies WHERE schemaname = 'public' AND permissive = 'PERMISSIVE' AND roles = '{public}' AND cmd IN ('SELECT', 'ALL') AND qual IS NOT NULL`,
+          );
+          const forcedAndChecked = forced
+            .map(({ relname }) => relname)
+            .filter((table) => checked.has(table));
+          expect(forcedAndChecked).toEqual(
+            expect.arrayContaining([...TABLES, "legal_holds"]),
+          );
+          const readByOwner = new Set(
+            policies.flatMap(({ qual, tablename }) => {
+              const compact = qual.replaceAll(/\s+/gu, " ");
+              // The whole condition is the owner's name, read from the catalog.
+              return /^\(CURRENT_USER = \( SELECT (?:pg_catalog\.)?pg_get_userbyid\(pg_class\.relowner\) AS pg_get_userbyid FROM (?:pg_catalog\.)?pg_class WHERE \(pg_class\.oid = \('(?:public\.)?(?<table>\w+)'::regclass\)::oid\)\)\)$/u.exec(
+                compact,
+              )?.groups?.["table"] === tablename
+                ? [tablename]
+                : [];
+            }),
+          );
+          expect(
+            forcedAndChecked.filter((table) => !readByOwner.has(table)),
+          ).toEqual([]);
+        },
+      );
+    });
+
     test("is told by every table the hold rule reads", async () => {
       await withGatedTestClients(
         databaseUrl ?? panic("DATABASE_URL required"),
@@ -1313,3 +1372,115 @@ describe.skipIf(!runPostgresTests)(
     });
   },
 );
+
+describe.skipIf(!runPostgresTests)("a cleanup asks about the holds", () => {
+  const NAMED = {
+    "no organization": () => "",
+    "another organization": () => mintAuthProviderId<"organization">(),
+  };
+  test.each(
+    Object.entries(ENDS).flatMap(([end, run]) => [
+      ...Object.entries(NAMED).map(([named, organizationOf]) => ({
+        end,
+        named,
+        organizationOf,
+        role: "stella",
+        run,
+      })),
+      {
+        end,
+        named: "another organization",
+        organizationOf: NAMED["another organization"],
+        role: "the owner",
+        run,
+      },
+    ]),
+  )(
+    "undoes $end where $role names $named",
+    async ({ organizationOf, role, run }) => {
+      await withChat(async (chat, { db }) => {
+        await chat.placeAndCommit();
+        const ended = await Result.tryPromise(
+          async () =>
+            await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`SELECT set_config('app.organization_id', ${organizationOf()}, true)`,
+              );
+              if (role !== "stella") {
+                await run(chat, tx);
+                return;
+              }
+              // Row policies hide the turn and the connection from `stella`
+              // then, so only a function that runs as the owner reaches them.
+              await tx.execute(sql`CREATE FUNCTION public.end_as_owner() RETURNS void
+                LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+                  ${
+                    run === ENDS["the end of the turn"]
+                      ? sql.raw(
+                          `UPDATE public.chat_turns SET status = 'cancelled', cancellation_reason = 'user-stop', execution_id = NULL, lease_expires_at = NULL, settled_at = now() WHERE id = '${chat.turnId}'`,
+                        )
+                      : sql.raw(
+                          `DELETE FROM public.mcp_user_connections WHERE id = '${chat.connectionId}'`,
+                        )
+                  }
+                $$`);
+              await tx.execute(
+                sql`GRANT EXECUTE ON FUNCTION public.end_as_owner() TO stella`,
+              );
+              await tx.execute(sql`SET LOCAL ROLE stella`);
+              await tx.execute(sql`SELECT public.end_as_owner()`);
+              await tx.execute(sql`RESET ROLE`);
+              await tx.execute(sql`DROP FUNCTION public.end_as_owner()`);
+            }),
+        );
+        expect({
+          code: Result.isError(ended)
+            ? getPgErrorCode(ended.error.cause)
+            : null,
+          kept: await chat.kept(),
+          origins: await chat.origins(),
+          shown: await chat.shown(),
+        }).toEqual({
+          code: REFUSED,
+          kept: [SENT],
+          origins: [{ value: SENT.query }],
+          shown: { input: SENT },
+        });
+        expect(
+          Result.isError(ended) ? Bun.inspect(ended.error.cause) : null,
+        ).toContain("app.organization_id names");
+      });
+    },
+  );
+
+  test("keeps what is held where the owner names no organization, also after work in another one", async () => {
+    await withChat(async (elsewhere) => {
+      await withChat(async (chat, { db }) => {
+        await chat.placeAndCommit();
+        await db.transaction(async (raw) => {
+          const tx = testTransaction(raw);
+          await runScopedWorkInTransaction({
+            tx,
+            organizationId: elsewhere.organizationId,
+            userId: elsewhere.userId,
+            workspaceScope: {
+              type: WORKSPACE_ACCESS_MODE.explicit,
+              workspaceIds: [elsewhere.matterId],
+            },
+            fn: async (scoped) => {
+              await elsewhere.endTurn(scoped);
+            },
+          });
+          await disconnect(elsewhere, raw);
+          await chat.endTurn(raw);
+          await disconnect(chat, raw);
+        });
+        expect(await elsewhere.kept()).toEqual([]);
+        expect(await elsewhere.origins()).toEqual([]);
+        expect(await chat.kept()).toEqual([SENT]);
+        expect(await chat.origins()).toEqual([{ value: SENT.query }]);
+        expect(await chat.shown()).toBeNull();
+      });
+    });
+  });
+});
