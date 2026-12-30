@@ -78,6 +78,7 @@ export const registerWireReplayedChat = ({
   const cassettes = loadProviderWireCassettes();
   const profile = createChatHarnessProfile(path.basename(file));
   let testDb: TestDatabase;
+  let fixtureRequested = false;
   const seededThreadIds: SafeId<"chatThread">[] = [];
 
   registerProviderWireReplay({
@@ -88,6 +89,8 @@ export const registerWireReplayedChat = ({
   testState.beforeAll(
     async () =>
       await profile.measure("fixture", async () => {
+        // The fixture counts a user from the call on, even if it then fails.
+        fixtureRequested = true;
         const fixture = await getRlsFixture();
         testDb = withQueryLogger(fixture.testDb, profile.logger);
         const { ids } = fixture;
@@ -108,13 +111,21 @@ export const registerWireReplayedChat = ({
   afterAll(async () => {
     try {
       await profile.measure("close", async () => {
-        if (seededThreadIds.length > 0) {
-          await testDb
-            .delete(chatThreads)
-            .where(inArray(chatThreads.id, seededThreadIds));
+        try {
+          if (seededThreadIds.length > 0) {
+            await testDb
+              .delete(chatThreads)
+              .where(inArray(chatThreads.id, seededThreadIds));
+          }
+        } finally {
+          try {
+            await cleanUp?.();
+          } finally {
+            if (fixtureRequested) {
+              await releaseRlsFixture();
+            }
+          }
         }
-        await cleanUp?.();
-        await releaseRlsFixture();
       });
     } finally {
       profile.report();
