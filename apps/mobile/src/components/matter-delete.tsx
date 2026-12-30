@@ -1,7 +1,7 @@
 import { Suspense, use, useState } from "react";
 
 import { Result } from "better-result";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
@@ -17,6 +17,15 @@ import type { MatterEndingText } from "@/state/matter-detail";
 
 /** Two buttons share a line; with large text each word keeps whole on its own. */
 const HALF_OR_OWN_LINE = "min-w-[48%] grow";
+
+/** The longest label of any language stays on one line of a narrow phone. */
+const MAX_LABEL_SCALE = 1.8;
+
+/**
+ * A line hardly higher than its words: iOS puts a line's spare room above the
+ * text, which cuts the lower edge of enlarged words.
+ */
+const ENLARGED_FIELD = "py-2 text-base leading-snug";
 
 type EndingTextRead = Promise<Result<MatterEndingText | null, ApiError>>;
 
@@ -50,6 +59,7 @@ export const MatterDelete = ({
     read: readEndingText(),
   }));
   const [typed, setTyped] = useState("");
+  const { fontScale } = useWindowDimensions();
   const named = typed.trim() === matterName;
   return (
     <View className="gap-2">
@@ -78,6 +88,7 @@ export const MatterDelete = ({
         autoCapitalize="none"
         autoCorrect={false}
         autoFocus
+        className={fontScale > 1 ? ENLARGED_FIELD : ""}
         disabled={saving}
         onChangeText={setTyped}
         placeholder={matterName}
@@ -87,6 +98,7 @@ export const MatterDelete = ({
         <Button
           className={HALF_OR_OWN_LINE}
           disabled={saving}
+          maxLabelScale={MAX_LABEL_SCALE}
           onPress={onCancel}
           variant="outline"
         >
@@ -98,6 +110,7 @@ export const MatterDelete = ({
               className={HALF_OR_OWN_LINE}
               disabled
               loading
+              maxLabelScale={MAX_LABEL_SCALE}
               variant="destructive"
             >
               {t("delete")}
@@ -202,6 +215,7 @@ const DeleteButton = ({
       className={HALF_OR_OWN_LINE}
       disabled={saving || checkFailed || !named}
       loading={saving}
+      maxLabelScale={MAX_LABEL_SCALE}
       onPress={() => {
         if (Result.isOk(answer)) {
           onConfirm(answer.value?.confirmation);

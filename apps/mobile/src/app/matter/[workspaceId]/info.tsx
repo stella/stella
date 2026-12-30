@@ -784,8 +784,13 @@ const MatterActions = ({
           }
         }}
       >
-        <SheetPopup>
-          <SheetPanel>
+        {/* The panel measures the keyboard from the sheet's own place on the
+            screen, so the last button scrolls clear of it. */}
+        <SheetPopup enabled={false}>
+          <SheetPanel
+            automaticallyAdjustKeyboardInsets
+            contentContainerClassName="pb-4"
+          >
             <SheetHeader>
               <SheetTitle>{t("actions")}</SheetTitle>
               <SheetClose disabled={saving}>{tabs("close")}</SheetClose>

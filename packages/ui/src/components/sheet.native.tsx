@@ -43,11 +43,15 @@ export const Sheet = ({
   );
 };
 
-/** The sheet's surface: the background, inset, and room for the keyboard. */
+/**
+ * The sheet's surface: the background, inset, and room for the keyboard. With
+ * `enabled` off, its panel makes that room (`automaticallyAdjustKeyboardInsets`).
+ */
 export const SheetPopup = ({
   className,
   ...props
-}: ViewProps & { className?: string | undefined }) => (
+}: Pick<ComponentProps<typeof KeyboardAvoidingView>, "enabled"> &
+  ViewProps & { className?: string | undefined }) => (
   <KeyboardAvoidingView
     behavior={Platform.OS === "ios" ? "padding" : undefined}
     className={cn("bg-background flex-1 gap-4 px-5 pt-5", className)}
