@@ -574,7 +574,9 @@ const collectionCourt = ({
     return { court, ecli };
   }
   const resolved = uniqueCourt(court);
-  const override = resolved?.id === "NS";
+  // A page that states no court leaves it to the citation, like one that
+  // states only the publisher.
+  const override = resolved?.id === "NS" || court === "";
   const identity =
     override && ecli?.startsWith("ECLI:CZ:NS:") ? undefined : ecli;
   const waiting = { court: undefined, ecli: identity };
@@ -594,10 +596,11 @@ const collectionCourt = ({
       if (candidate === undefined) {
         continue;
       }
-      if (cited && candidate.name !== cited.name) {
+      if (!cited || branchOf(candidate, cited)) {
+        cited = candidate;
+      } else if (candidate.name !== cited.name && !branchOf(cited, candidate)) {
         return waiting;
       }
-      cited = candidate;
     }
   }
   if (!override && !cited) {

@@ -349,6 +349,27 @@ describe("the collection citation identifies the deciding court", () => {
       "14 To 130/2004",
     );
     expect(observed(post([parent], title, branch).court)).toBe(branch);
+    const own = parent.replace(
+      "Budějovicích",
+      "Budějovicích – pobočka v Táboře",
+    );
+    expect(own).not.toBe(parent);
+    for (const lines of [
+      [parent, own],
+      [own, parent],
+    ]) {
+      expect(observed(post(lines, title, branch).court)).toBe(branch);
+      expect(observed(post(lines, title).court)).toBe(branch);
+    }
+  });
+
+  test("a citation answers where the page states no court", () => {
+    const title = heading
+      .replace(`${high} `, "")
+      .replace(docket, "25 Co 499/1997");
+    const line = citation(high).replace(docket, "25 Co 499/97 - 33");
+    expect(observed(post([line], title).court)).toBe(prague);
+    expectWaiting(post([], title));
   });
 
   test("a citation is matched with its sheet number", () => {

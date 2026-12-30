@@ -3747,6 +3747,7 @@ export const czNsSbirkaRecordedPage = (postId: CzNsSbirkaRecording): string =>
  */
 export const czNsSbirkaFixture = (): EnrolledAdapterFixture => ({
   rawFieldValues: {
+    Soud: "Nejvyšší soud",
     "Číslo rozhodnutí": "13",
     Rok: 2022,
     Sešit: "2",
