@@ -2784,6 +2784,8 @@ const runModelAttempts = async function* ({
     modelAdmission,
     ...models,
     promptCacheKey,
+    runId,
+    parentRunId,
     task: "reasoning",
     browse,
     safeDb,
@@ -2827,8 +2829,10 @@ type RunChatAttemptProps = {
   managedAIResidency: ManagedAIResidency;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
-  runId?: string | undefined;
-  parentRunId?: string | undefined;
+  /** The turn's run, which every attempt of the turn answers in: what an
+   *  attempt waits for is resumed under this id. */
+  runId: string;
+  parentRunId: string | undefined;
   resume?: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   task: ChatAttemptTask;
@@ -3020,7 +3024,7 @@ const runChatAttempt = async function* (
           agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
           abortController,
           threadId,
-          ...(runId === undefined ? {} : { runId }),
+          runId,
           ...(parentRunId === undefined ? {} : { parentRunId }),
           ...(resume === undefined ? {} : { resume }),
           middleware: [
@@ -3076,7 +3080,7 @@ const runChatAttempt = async function* (
         agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
         abortController,
         threadId,
-        ...(runId === undefined ? {} : { runId }),
+        runId,
         ...(parentRunId === undefined ? {} : { parentRunId }),
         ...(resume === undefined ? {} : { resume }),
         ...browseWebSubagents(props),
