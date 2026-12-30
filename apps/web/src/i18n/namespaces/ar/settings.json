@@ -731,13 +731,13 @@
         "description": "إذا أزلت إذنًا، فسيعود الذكاء الاصطناعي إلى طلب إذنك بدءًا من رسالتك التالية.",
         "limited": "هذه الأذونات غير سارية حاليًا.",
         "loadFailed": "تعذّر تحميل الأذونات.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, zero {+ # أخرى} one {+ # آخر} two {+ # آخران} few {+ # أخرى} many {+ # أخرى} other {+ # أخرى}}",
         "open": "البحث في الويب وفتح الصفحات التي تظهر في النتائج",
         "remove": "إزالة الإذن: {name}",
         "removeFailed": "تعذّرت إزالة الإذن. حاول مرة أخرى.",
         "search": "البحث في الويب",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "أي شيء، بما في ذلك الإرسال والحذف",
+        "serviceReading": "فقط ما تحدده الخدمة على أنه قراءة"
       },
       "privateCredentialOnly": "بيانات اعتماد خاصة فقط",
       "restricted": "يسمح مكتبك لأعضاء محددين فقط بربط التطبيقات. اسأل أحد المسؤولين.",

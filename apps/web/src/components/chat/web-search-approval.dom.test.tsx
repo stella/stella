@@ -181,10 +181,10 @@ const show = (
   waiting = false,
   tool: "harness_web_search" | "mcp__registry__send" = "harness_web_search",
 ) => {
-  const { wrap, calls, client } = fixture((request) =>
+  const { wrap, calls, client } = fixture(async (request) =>
     request.method === "GET" && new URL(request.url).pathname === path
       ? listOnCard()
-      : respond(request),
+      : await respond(request),
   );
   const input = { query: "court fees" };
   const answers: string[] = [];
@@ -449,6 +449,8 @@ test("the list names stella's steps and connected services and removes one", asy
   expect(view.container.textContent).not.toContain("create_matter_document");
   expect(view.container.textContent).not.toContain("example_notes");
   expect(view.getByText(words.serviceReading)).toBeTruthy();
+  // A second line says what the first does not; stella's own steps have none.
+  expect(view.queryByText("stella")).toBeNull();
   // The organization's limit is about programs, so only theirs is marked.
   expect(
     view.getAllByText(messages.admin.toolHints.setByOrganization),

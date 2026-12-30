@@ -27,12 +27,12 @@ import { detached } from "@/lib/detached";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 const ROWS_SHOWN = 5;
-const STELLA = "stella";
 
 type PermissionItemProps = {
   icon: typeof GlobeIcon;
   title: string;
-  /** Who acts on the permission, or what it covers of a service. */
+  /** Which program may do it, or what it covers of a service; stella's own
+   *  steps need none. */
   detail: string | undefined;
   /** Names the permission for a screen reader. */
   name: string;
@@ -132,7 +132,7 @@ const SERVICE_REACH_KEYS = {
   TranslationKey
 >;
 
-/** The step or the connected service a grant covers, and who or how far. */
+/** The step or the connected service a grant covers, and how far. */
 const useGrantWords = () => {
   const t = useTranslations();
   return ({
@@ -141,7 +141,7 @@ const useGrantWords = () => {
     toolName,
   }: StandingToolGrant) => {
     if (toolName !== null) {
-      return { title: t(stepPermissionNameKey(toolName)), detail: STELLA };
+      return { title: t(stepPermissionNameKey(toolName)), detail: undefined };
     }
     return {
       title: mcpConnectorName ?? "",

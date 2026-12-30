@@ -731,13 +731,13 @@
         "description": "Wenn Sie eine Berechtigung entfernen, fragt die KI ab Ihrer nächsten Nachricht wieder nach.",
         "limited": "Diese Berechtigungen gelten derzeit nicht.",
         "loadFailed": "Berechtigungen konnten nicht geladen werden.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, one {+ # weitere} other {+ # weitere}}",
         "open": "Im Web suchen und gefundene Seiten öffnen",
         "remove": "Berechtigung entfernen: {name}",
         "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
         "search": "Im Web suchen",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Alles, auch senden und löschen",
+        "serviceReading": "Nur was der Dienst als Lesen kennzeichnet"
       },
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "restricted": "In Ihrer Kanzlei können nur ausgewählte Mitglieder Apps verbinden. Fragen Sie einen Administrator.",

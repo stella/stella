@@ -731,13 +731,13 @@
         "description": "Kui eemaldate loa, hakkab AI alates Teie järgmisest sõnumist uuesti luba küsima.",
         "limited": "Need load praegu ei kehti.",
         "loadFailed": "Lubasid ei saanud laadida.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, one {+ # veel} other {+ # veel}}",
         "open": "Otsida veebist ja avada leitud lehti",
         "remove": "Eemalda luba: {name}",
         "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
         "search": "Otsida veebist",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Kõike, ka saata ja kustutada",
+        "serviceReading": "Ainult seda, mille teenus märgib lugemiseks"
       },
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",

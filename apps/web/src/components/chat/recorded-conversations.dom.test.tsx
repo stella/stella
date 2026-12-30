@@ -921,6 +921,7 @@ const storedToolGrant = ({
         : null,
     mcpConnectorToolNamespace: connector,
     mcpConnectorName: connector,
+    mcpConnectorCovers: connector === null ? null : "everything",
   };
 };
 

@@ -731,13 +731,13 @@
         "description": "Jeśli cofniesz uprawnienie, AI zacznie znowu pytać od Twojej następnej wiadomości.",
         "limited": "Te uprawnienia są teraz nieaktywne.",
         "loadFailed": "Nie udało się wczytać uprawnień.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, one {+ jeszcze #} few {+ jeszcze #} many {+ jeszcze #} other {+ jeszcze #}}",
         "open": "Wyszukiwanie w internecie i otwieranie znalezionych stron",
         "remove": "Cofnij uprawnienie: {name}",
         "removeFailed": "Nie udało się cofnąć uprawnienia. Spróbuj ponownie.",
         "search": "Wyszukiwanie w internecie",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Wszystko, także wysyłanie i usuwanie",
+        "serviceReading": "Tylko to, co usługa oznacza jako odczyt"
       },
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
       "restricted": "Tylko wybrani członkowie kancelarii mogą łączyć aplikacje. Poproś administratora o dostęp.",

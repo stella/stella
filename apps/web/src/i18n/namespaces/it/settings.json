@@ -731,13 +731,13 @@
         "description": "Se revochi un’autorizzazione, l’AI tornerà a chiedertela dal tuo prossimo messaggio.",
         "limited": "Queste autorizzazioni non sono attive.",
         "loadFailed": "Impossibile caricare le autorizzazioni.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, one {+ # altra} many {+ # altre} other {+ # altre}}",
         "open": "Cercare sul web e aprire le pagine trovate",
         "remove": "Revoca l’autorizzazione: {name}",
         "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
         "search": "Cercare sul web",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Qualsiasi cosa, anche inviare ed eliminare",
+        "serviceReading": "Solo ciò che il servizio indica come lettura"
       },
       "privateCredentialOnly": "Solo credenziale privata",
       "restricted": "Il tuo studio consente solo ad alcuni membri di collegare app. Chiedi a un amministratore.",

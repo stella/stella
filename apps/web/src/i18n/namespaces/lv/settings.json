@@ -731,13 +731,13 @@
         "description": "Ja atsauksiet atļauju, AI atkal prasīs atļauju, sākot ar jūsu nākamo ziņojumu.",
         "limited": "Šīs atļaujas pašlaik nav spēkā.",
         "loadFailed": "Neizdevās ielādēt atļaujas.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, zero {+ vēl #} one {+ vēl #} other {+ vēl #}}",
         "open": "Meklēt tīmeklī un atvērt atrastās lapas",
         "remove": "Atsaukt atļauju: {name}",
         "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
         "search": "Meklēt tīmeklī",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Jebko, arī sūtīt un dzēst",
+        "serviceReading": "Tikai to, ko pakalpojums atzīmē kā lasīšanu"
       },
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "restricted": "Jūsu birojs ļauj savienot lietotnes tikai izvēlētiem dalībniekiem. Sazinieties ar administratoru.",

@@ -731,13 +731,13 @@
         "description": "Panaikinus leidimą, DI vėl atsiklaus nuo kitos jūsų žinutės.",
         "limited": "Šie leidimai šiuo metu negalioja.",
         "loadFailed": "Nepavyko įkelti leidimų.",
-        "more": "{count, plural, one {+ # more} other {+ # more}}",
+        "more": "{count, plural, one {+ dar #} few {+ dar #} many {+ dar #} other {+ dar #}}",
         "open": "Ieškoti internete ir atverti rastus puslapius",
         "remove": "Panaikinti leidimą: {name}",
         "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
         "search": "Ieškoti internete",
-        "serviceEverything": "Anything, including sending and deleting",
-        "serviceReading": "Only what the service marks as reading"
+        "serviceEverything": "Viską, taip pat siųsti ir trinti",
+        "serviceReading": "Tik tai, ką paslauga pažymi kaip skaitymą"
       },
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "restricted": "Jūsų kontoroje programas gali prijungti tik pasirinkti nariai. Kreipkitės į administratorių.",
