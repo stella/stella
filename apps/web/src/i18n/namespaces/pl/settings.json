@@ -736,7 +736,7 @@
         "remove": "Cofnij uprawnienie: {name}",
         "removeFailed": "Nie udało się cofnąć uprawnienia. Spróbuj ponownie.",
         "search": "Wyszukiwanie w internecie",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",

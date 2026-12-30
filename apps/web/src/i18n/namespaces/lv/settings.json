@@ -736,7 +736,7 @@
         "remove": "Atsaukt atļauju: {name}",
         "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
         "search": "Meklēt tīmeklī",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",

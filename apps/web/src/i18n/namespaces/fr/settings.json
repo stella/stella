@@ -736,7 +736,7 @@
         "remove": "Retirer l’autorisation : {name}",
         "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
         "search": "Rechercher sur le Web",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Identifiant privé uniquement",

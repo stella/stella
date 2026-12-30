@@ -736,7 +736,7 @@
         "remove": "Odobrať povolenie: {name}",
         "removeFailed": "Povolenie sa nepodarilo odobrať. Skúste to znova.",
         "search": "Hľadať na webe",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",

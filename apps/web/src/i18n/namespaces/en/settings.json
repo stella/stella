@@ -736,7 +736,7 @@
         "remove": "Remove permission: {name}",
         "removeFailed": "Couldn’t remove the permission. Try again.",
         "search": "Search the web",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Private credential only",

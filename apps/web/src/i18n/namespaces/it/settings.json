@@ -736,7 +736,7 @@
         "remove": "Revoca l’autorizzazione: {name}",
         "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
         "search": "Cercare sul web",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Solo credenziale privata",

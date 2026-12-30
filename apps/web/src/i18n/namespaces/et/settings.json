@@ -736,7 +736,7 @@
         "remove": "Eemalda luba: {name}",
         "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
         "search": "Otsida veebist",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Ainult privaatne mandaat",

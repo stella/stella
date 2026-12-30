@@ -736,7 +736,7 @@
         "remove": "Berechtigung entfernen: {name}",
         "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
         "search": "Im Web suchen",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Nur private Zugangsdaten",

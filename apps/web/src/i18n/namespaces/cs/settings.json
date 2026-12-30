@@ -736,7 +736,7 @@
         "remove": "Odebrat povolení: {name}",
         "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
         "search": "Hledat na webu",
-        "serviceEverything": "Cokoli, i měnit a mazat",
+        "serviceEverything": "Cokoli, i odesílat a mazat",
         "serviceReading": "Jen to, co služba označuje jako čtení"
       },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",

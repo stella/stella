@@ -736,7 +736,7 @@
         "remove": "Panaikinti leidimą: {name}",
         "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
         "search": "Ieškoti internete",
-        "serviceEverything": "Anything, including changing and deleting",
+        "serviceEverything": "Anything, including sending and deleting",
         "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
