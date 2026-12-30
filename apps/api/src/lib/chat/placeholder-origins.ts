@@ -129,7 +129,7 @@ export const copyPlaceholderOriginsOnTx = async ({
     .from(chatPlaceholderOrigins)
     .where(eq(chatPlaceholderOrigins.threadId, from));
   const connectionIds = await holdMcpUserConnectionsOnTx({
-    connectionIds: named.flatMap(({ id }) => id ?? []),
+    connectionIds: named.flatMap(({ id }) => (id === null ? [] : [id])),
     tx,
   });
   if (connectionIds.length === 0) {
