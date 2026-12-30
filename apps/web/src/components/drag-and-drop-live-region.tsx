@@ -17,35 +17,62 @@ import {
   getDropAnnouncementDestination,
 } from "./drag-and-drop-live-region.logic";
 
-let liveRegionNode: HTMLDivElement | null = null;
+const ANNOUNCE_DELAY_MS = 1000;
 
-const announce = (message: string): void => {
-  if (typeof document === "undefined") {
-    return;
+let liveRegionNode: HTMLDivElement | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearPendingTimer = (): void => {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
   }
+};
+
+const ensureLiveRegionNode = (): HTMLDivElement => {
   if (!liveRegionNode || !liveRegionNode.isConnected) {
     const node = document.createElement("div");
-    node.setAttribute("role", "alert");
-    node.setAttribute("aria-live", "assertive");
-    node.setAttribute("aria-atomic", "true");
+    // role="status" queues announcements reliably across focus changes;
+    // role="alert" is often dropped when focus shifts immediately after.
+    node.setAttribute("role", "status");
     Object.assign(node.style, {
       border: "0",
-      clip: "rect(0, 0, 0, 0)",
+      clip: "rect(1px, 1px, 1px, 1px)",
       height: "1px",
-      margin: "-1px",
+      marginTop: "-1px",
       overflow: "hidden",
       padding: "0",
-      position: "fixed",
+      pointerEvents: "none",
+      position: "absolute",
       whiteSpace: "nowrap",
       width: "1px",
     });
     document.body.append(node);
     liveRegionNode = node;
   }
-  liveRegionNode.textContent = message;
+  return liveRegionNode;
+};
+
+const announce = (message: string): void => {
+  if (typeof document === "undefined") {
+    return;
+  }
+  // Create the node before setting text so it is already in the accessibility
+  // tree; delay the text update so an immediate focus change does not swallow
+  // the announcement.
+  const node = ensureLiveRegionNode();
+  clearPendingTimer();
+  if (node.textContent === message) {
+    node.textContent = "";
+  }
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    ensureLiveRegionNode().textContent = message;
+  }, ANNOUNCE_DELAY_MS);
 };
 
 const cleanup = (): void => {
+  clearPendingTimer();
   liveRegionNode?.remove();
   liveRegionNode = null;
 };
