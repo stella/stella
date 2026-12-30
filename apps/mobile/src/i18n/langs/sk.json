@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Vždy povoliť",
     "approvalBrowserNote": "Po povolení sa spustí vo vašom prehliadači na počítači, cez rozšírenie stella.",
     "approvalDeny": "Zamietnuť",
+    "approvalPlaceholders": "Tento text bude odoslaný tretej strane. Neuvidí, čo bolo pôvodne za zástupnými hodnotami ako {placeholder}.",
     "approvalTitle": "Povoliť túto akciu?",
     "attachFile": "Priložiť súbor",
     "attachment": "Príloha",

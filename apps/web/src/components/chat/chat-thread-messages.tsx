@@ -210,12 +210,11 @@ import {
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
-  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
-  finalChatRefusalKey,
   isChatMessageEditRefusal,
+  settledChatErrorKey,
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
@@ -2141,7 +2140,7 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     provider: providerDiagnostic?.provider,
   });
   const refusal = chatRefusal(error);
-  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
+  const refusalKey = settledChatErrorKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnostic?.code ?? null;

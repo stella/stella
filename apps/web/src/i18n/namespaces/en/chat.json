@@ -192,6 +192,7 @@
       "denied": "Denied",
       "deny": "Deny",
       "externalMcpDescription": "Only the information needed for this tool call will be sent.",
+      "externalMcpPlaceholders": "This text will be sent to a third party. They won't see what was originally behind labels like {placeholder}.",
       "externalMcpQuestion": "Can stella send this request to {provider}?",
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
       "memory": {

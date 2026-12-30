@@ -90,6 +90,7 @@ import {
   installPgliteCitationIdentifierMatchKey,
   installPgliteClientContactsRead,
   installPgliteConflictCheckRoutines,
+  installPgliteConnectorCallsEnd,
   installPgliteCorpusChangeLog,
   installPgliteCorpusIndexGenerationRetire,
   installPgliteCorpusIndexSeedingLifecycle,
@@ -1159,6 +1160,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
   await installPgliteWakeMemoryExtractionOnCloudReturn(db);
+  await installPgliteConnectorCallsEnd(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);

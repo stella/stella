@@ -55,6 +55,7 @@
     "approvalAlwaysAllow": "Sempre permitir",
     "approvalBrowserNote": "Se permitida, a ação roda no navegador do seu computador, pela extensão da stella.",
     "approvalDeny": "Negar",
+    "approvalPlaceholders": "Este texto será enviado a um terceiro. Esse terceiro não verá o que havia originalmente por trás de marcadores como {placeholder}.",
     "approvalTitle": "Permitir esta ação?",
     "attachFile": "Anexar arquivo",
     "attachment": "Anexo",

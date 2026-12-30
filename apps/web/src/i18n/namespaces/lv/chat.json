@@ -192,6 +192,7 @@
       "denied": "Noraidīts",
       "deny": "Noraidīt",
       "externalMcpDescription": "Tiks nosūtīta tikai šim rīka izsaukumam nepieciešamā informācija.",
+      "externalMcpPlaceholders": "Šis teksts tiks nosūtīts trešajai personai. Tā neredzēs, kas sākotnēji bija aiz tādiem vietturiem kā {placeholder}.",
       "externalMcpQuestion": "Vai stella drīkst nosūtīt šo pieprasījumu uz {provider}?",
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "memory": {

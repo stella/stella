@@ -192,6 +192,7 @@
       "denied": "Negado",
       "deny": "Negar",
       "externalMcpDescription": "Só serão enviadas as informações necessárias para esta chamada de ferramenta.",
+      "externalMcpPlaceholders": "Este texto será enviado a um terceiro. Esse terceiro não verá o que havia originalmente por trás de marcadores como {placeholder}.",
       "externalMcpQuestion": "A stella pode enviar esta solicitação para {provider}?",
       "externalMcpToolQuestion": "A stella pode executar “{tool}” em {provider}?",
       "memory": {
