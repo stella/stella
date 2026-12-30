@@ -259,6 +259,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
   "disabled-control": notComponent("a disabled-state check for DOM tests"),
+  "disclosure-chevron": noNative(
+    "the mark of content that opens in place; its trigger is the disclosure's",
+  ),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
@@ -828,6 +831,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
+  ),
+  "disclosure-chevron": webOnly(
+    "it reads the web trigger's open state; a phone row draws its own chevron",
   ),
   "dotted-detail": renderer("DottedDetail from @stll/ui/dotted-detail", []),
   "document-identity-badge": webOnly(
