@@ -158,7 +158,7 @@ const MicrophoneScreen = ({
         failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by
           // the failure, so a new one reads its action afresh.
-          <DictationInputFix key={failure} />
+          <DictationInputFix failure={failure} key={failure} />
         ) : null}
       </ScreenContent>
     </>

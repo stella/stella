@@ -692,3 +692,52 @@ test("the introduction ends in Done on the same screens, with Settings one click
   });
   expect(sentCommands(native)).not.toContain("onboarding_advance");
 });
+
+test("in onboarding, a repeated closed-lid failure after a silent dictation keeps the choose-microphone button", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_ON, failure: "lidClosed" },
+    dictationNotice: {
+      kind: "lidClosed",
+      fix: "chooseMicrophone",
+      inputDevice: null,
+      missing: null,
+    },
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+
+  await view.findByRole("button", { name: dictation.notice.chooseMicrophone });
+
+  // A silent dictation updates the rate-limited notice panel to `nothingHeard`.
+  native.dictation = { ...DICTATION_ON, failure: "nothingHeard" };
+  native.dictationNotice = {
+    kind: "nothingHeard",
+    fix: "openSound",
+    inputDevice: "USB Mic",
+    missing: null,
+  };
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  await view.findByRole("button", { name: /Sound settings/u });
+
+  // Closed lid repeats within 30s: `dictationNotice` stays `nothingHeard`,
+  // yet onboarding must show "Choose microphone…" under the closed-lid line.
+  native.dictation = { ...DICTATION_ON, failure: "lidClosed" };
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  const chooseButton = await view.findByRole("button", {
+    name: dictation.notice.chooseMicrophone,
+  });
+  expect(view.queryByRole("button", { name: /Sound settings/u })).toBeNull();
+  expect(view.queryByText(/USB Mic/u)).toBeNull();
+
+  fireEvent.click(chooseButton);
+  await waitFor(() => {
+    expect(native.calls).toContainEqual({
+      args: { action: "fix", kind: "lidClosed" },
+      command: "dictation_notice_respond",
+    });
+  });
+});
