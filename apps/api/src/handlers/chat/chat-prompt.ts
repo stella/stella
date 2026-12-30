@@ -168,7 +168,11 @@ import type {
   LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
 import { LOCAL_RUN_WEB_SEARCH } from "@/api/handlers/chat/local-run-web-search-prompt";
-import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
+import {
+  buildMemoryPromptParts,
+  fitMemoryBlocks,
+  NO_MEMORY_BLOCKS,
+} from "@/api/handlers/chat/memory-context";
 import {
   fixedPromptSection,
   promptSection,
@@ -1879,7 +1883,7 @@ export const buildChatSystemPromptParts = async ({
     // firm + own-user + accessible-matter rows. Without an authorized
     // session (e.g. anonymous prompt-preview builders) there is no
     // memory to inject.
-    const memorySection =
+    const memoryBlocks =
       organizationId && userId
         ? yield* Result.await(
             buildMemoryPromptParts({
@@ -1894,7 +1898,7 @@ export const buildChatSystemPromptParts = async ({
               workspaceId,
             }),
           )
-        : "";
+        : NO_MEMORY_BLOCKS;
 
     const untrustedParts: ChatUntrustedPromptParts = [
       // The workspace / global prompt builder may itself have
@@ -1938,7 +1942,7 @@ export const buildChatSystemPromptParts = async ({
       activeFileSection,
       activeTemplateSection,
       promptSection("memories", (maxChars) =>
-        memorySection.length <= maxChars ? memorySection : MEMORIES_LEFT_OUT,
+        fitMemoryBlocks(memoryBlocks, maxChars),
       ),
       ...(yield* Result.await(
         storedAnswerSections({
@@ -1960,9 +1964,6 @@ export const buildChatSystemPromptParts = async ({
       scopedMatterIds: scopedMatterIdsOf({ contextMatterIds, workspaceId }),
     });
   });
-
-const MEMORIES_LEFT_OUT =
-  "RELEVANT MEMORY: What is remembered for this chat did not fit here. Never say that nothing is remembered.";
 
 /** The matters a turn is about: the chat's own, then the pinned ones. */
 export const scopedMatterIdsOf = ({

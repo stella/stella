@@ -678,4 +678,23 @@ describe("styleDocumentCitations", () => {
     expect(footnotesXml).toContain("Unverified citation: supported claim");
     expect(footnotesXml).not.toContain("https://example.com/source");
   });
+
+  test.each(["footnotes", "inline", "none"] as const)(
+    "a cited memory leaves only its words (%s)",
+    async (style) => {
+      const memoryId = "01a0df7d-c93a-7105-99f9-c66cf1b14d1a";
+      const styled = styleDocumentCitations(
+        markdownToStellaDocument(
+          `Northstar is [being sold in Q4](#stella-memory=${memoryId}).`,
+        ),
+        style,
+        options,
+      );
+      const zip = await ZipArchive.read(await documentToDocx(styled));
+      const documentXml = await zip.entry("word/document.xml")?.text();
+      expect(documentXml).toContain("being sold in Q4");
+      expect(documentXml).not.toContain("footnoteReference");
+      expect(JSON.stringify(styled)).not.toContain(memoryId);
+    },
+  );
 });

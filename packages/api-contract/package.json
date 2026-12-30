@@ -170,6 +170,7 @@
     "./chat-prompt-improvement": "./src/chat-prompt-improvement.ts",
     "./request-id-header": "./src/request-id-header.ts",
     "./chat-message-content": "./src/chat-message-content.ts",
+    "./chat-memory-citation": "./src/chat-memory-citation.ts",
     "./chat-reference-href": "./src/chat-reference-href.ts",
     "./chat-member-wait": "./src/chat-member-wait.ts",
     "./reasoning-steps": "./src/reasoning-steps.ts",

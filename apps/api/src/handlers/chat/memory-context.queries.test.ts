@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
+import {
+  buildMemoryPromptParts,
+  NO_MEMORY_BLOCKS,
+} from "@/api/handlers/chat/memory-context";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -101,7 +104,7 @@ describe("memory injection query budget", () => {
       workspaceId: null,
       safeDb: db.safeDb,
     });
-    expect(result.unwrap()).toBe("");
+    expect(result.unwrap()).toEqual(NO_MEMORY_BLOCKS);
     expect(db.calls).toBe(0);
   });
   test("costs one round-trip per message", async () => {

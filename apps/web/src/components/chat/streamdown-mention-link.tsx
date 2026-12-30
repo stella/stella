@@ -14,6 +14,7 @@ import {
   parseChatCellCitationHref,
 } from "@stll/api-contract";
 import { isCaseLawDecisionId } from "@stll/api-contract/case-law-decision-route";
+import { parseChatMemoryCitationHref } from "@stll/api-contract/chat-memory-citation";
 import {
   isReferenceHref,
   referenceFromHref,
@@ -41,6 +42,7 @@ import {
 } from "@/components/chat/entity-open";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
 import { LegalCitationLink } from "@/components/chat/legal-citation-link";
+import { MemoryCitationChip } from "@/components/chat/memory-citation-chip";
 import type {
   CITATION_ABSORBED_COURT_ATTRIBUTE,
   CITATION_LEAD_IN_ATTRIBUTE,
@@ -287,6 +289,15 @@ export const StreamdownMentionLink = ({
       <CellCitationChip interactive={interactive} target={cellCitation}>
         {children}
       </CellCitationChip>,
+    );
+  }
+
+  const memoryId = parseChatMemoryCitationHref(href);
+  if (memoryId) {
+    return withAbsorbedCourt(
+      <MemoryCitationChip interactive={interactive} memoryId={memoryId}>
+        {children}
+      </MemoryCitationChip>,
     );
   }
 

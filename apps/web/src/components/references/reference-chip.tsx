@@ -506,6 +506,7 @@ export const useReferenceActivation = (reference: ChatReference) => {
     case "corpus":
     case "registry":
     case "connector":
+    case "memory":
       return undefined;
     default:
       reference satisfies never;
