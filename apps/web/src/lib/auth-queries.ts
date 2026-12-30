@@ -18,8 +18,9 @@ import type { BoundAuthQueryOwner } from "@/lib/account/auth-query-owner";
 import { readSessionForPage } from "@/lib/account/page-document";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
+import { detached } from "@/lib/detached";
 import type { toAuthClientError } from "@/lib/errors/auth";
-import { readQueryResult } from "@/lib/errors/query-result";
+import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
 import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
@@ -230,7 +231,10 @@ export const ensureMemberPermission = async (
  * session cookie cache, which can still hold the session from before the
  * write. The host finishes frame cleanup after unmount.
  */
-export const refreshAuthQueries = async (queryClient: QueryClient) => {
+export const refreshAuthQueries = async (
+  queryClient: QueryClient,
+  source?: "email-code",
+) => {
   // Load the reset owner at the call boundary; it reads these query options.
   const { settleAuthTransition } = await import("@/lib/session-cache-guard");
   const { SESSION_CHANGE, signalSessionChange } =
@@ -258,6 +262,34 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
       ),
     );
     await settleAuthTransition(queryClient);
+    // A profile write refreshes workspaces in other tabs. Wait until the
+    // session can read them, including when the picker opened in a new tab.
+    if (
+      session?.session.activeOrganizationId &&
+      session.user.timezoneId === "UTC" &&
+      (source === "email-code" ||
+        (previousSession?.user.id === session.user.id &&
+          !previousSession.session.activeOrganizationId))
+    ) {
+      detached(
+        import("@/lib/account/sign-in-time-zone").then(
+          async ({ saveSignInTimeZone }) => {
+            const saved = await saveSignInTimeZone(queryClient, session);
+            if (saved.isErr() && !saved.error.reported) {
+              captureQueryError(saved.error.cause, {
+                fingerprintKey: "session.sign-in-time-zone:failure",
+                scope: {
+                  type: "handler",
+                  handlerId: "session.sign-in-time-zone:failure",
+                },
+              });
+            }
+            return;
+          },
+        ),
+        "session.sign-in-time-zone",
+      );
+    }
     if (
       hadRole &&
       session?.session.activeOrganizationId &&

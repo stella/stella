@@ -1,6 +1,7 @@
 import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 
 import { getCoreTranslator } from "@/i18n/translator";
+import { isChoosingOrganization } from "@/lib/account/page-document";
 import { pageNotices } from "@/lib/account/page-notices";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
@@ -66,6 +67,10 @@ export const notifySessionExpired = (error: unknown): boolean => {
     isAuthFlowPathname(window.location.pathname)
   ) {
     return false;
+  }
+  // The page already offers the next step for this signed-in person.
+  if (!needsAnotherSignIn && APIError.is(error) && isChoosingOrganization()) {
+    return true;
   }
   const t = getCoreTranslator();
   pageNotices.setState({
