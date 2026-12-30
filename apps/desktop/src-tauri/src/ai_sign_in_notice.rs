@@ -13,13 +13,7 @@
 //! Notifications are shown only when notification permission is already
 //! granted, so no permission prompt appears unexpectedly.
 
-use std::{
-  collections::BTreeMap,
-  fs,
-  path::{Path, PathBuf},
-  sync::Mutex,
-  time::Duration,
-};
+use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -29,6 +23,7 @@ use crate::{
   chatgpt_auth::{ChatGptAuth, ChatGptState},
   claude_code_auth::{ClaudeCodeAuth, ClaudeCodeStatus},
   desktop_runner::member_agents::{self, AntigravityCliStatus},
+  device_preference::DevicePreference,
   feature_gate::{DesktopFeature, FeatureGates},
   permissions::{self, Permission, PermissionStatus},
 };
@@ -79,7 +74,9 @@ const NOTIFICATION_ID_CHATGPT: i32 = 0x5a10_0001;
 const NOTIFICATION_ID_CLAUDE_CODE: i32 = 0x5a10_0002;
 const NOTIFICATION_ID_ANTIGRAVITY: i32 = 0x5a10_0003;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+  Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AiTool {
   ChatGpt,
@@ -115,9 +112,9 @@ impl AiTool {
 
   const fn settings_view(self) -> SettingsView {
     match self {
-      Self::ChatGpt => SettingsView::Agents(AgentSettingsFocus::Row(
-        crate::AgentSettingsRow::Codex,
-      )),
+      Self::ChatGpt => {
+        SettingsView::Agents(AgentSettingsFocus::Row(crate::AgentSettingsRow::Codex))
+      }
       Self::ClaudeCode => SettingsView::Agents(AgentSettingsFocus::Row(
         crate::AgentSettingsRow::ClaudeCode,
       )),
@@ -168,32 +165,19 @@ pub struct NoticeStore {
 }
 
 impl NoticeStore {
-  pub fn load(path: &Path) -> Self {
-    fs::read_to_string(path)
-      .ok()
+  pub fn load(preference: &DevicePreference) -> Self {
+    preference
+      .read()
       .and_then(|raw| serde_json::from_str(&raw).ok())
       .unwrap_or_default()
   }
 
-  pub fn save(&self, path: &Path) {
-    let Some(parent) = path.parent() else {
+  pub fn save(&self, preference: &DevicePreference) {
+    let Ok(serialized) = serde_json::to_string_pretty(self) else {
       return;
     };
-    if let Err(error) = fs::create_dir_all(parent) {
-      tracing::warn!(%error, "ai sign-in notice directory could not be created");
-      return;
-    }
-    let Ok(bytes) = serde_json::to_vec_pretty(self) else {
-      return;
-    };
-    let tmp = path.with_extension("json.tmp");
-    if let Err(error) = fs::write(&tmp, bytes) {
-      tracing::warn!(%error, "ai sign-in notice state could not be written");
-      return;
-    }
-    if let Err(error) = fs::rename(&tmp, path) {
+    if let Err(error) = preference.write(&serialized) {
       tracing::warn!(%error, "ai sign-in notice state could not be saved");
-      let _ = fs::remove_file(&tmp);
     }
   }
 
@@ -352,25 +336,17 @@ fn now_secs() -> i64 {
 }
 
 pub struct AiSignInNoticeState {
-  path: PathBuf,
+  preference: DevicePreference,
   tracker: Mutex<NoticeTracker>,
-}
-
-fn store_path() -> Option<PathBuf> {
-  crate::app_data::system_data_dir()
-    .map(|dir| dir.join(crate::config::APP_DATA_DIR_NAME).join(STORE_FILE_NAME))
 }
 
 /// Manages persisted reminder state, registers click handling, and starts the
 /// startup + daily check loop.
 pub fn start(app: &AppHandle) {
-  let Some(path) = store_path() else {
-    tracing::warn!("ai sign-in notice has no data directory");
-    return;
-  };
-  let store = NoticeStore::load(&path);
+  let preference = DevicePreference::in_app_data(STORE_FILE_NAME);
+  let store = NoticeStore::load(&preference);
   app.manage(AiSignInNoticeState {
-    path,
+    preference,
     tracker: Mutex::new(NoticeTracker::new(store)),
   });
   listen_for_clicks(app);
@@ -425,7 +401,7 @@ pub fn record_signed_out(app: &AppHandle, tool: AiTool) {
   if let Ok(mut tracker) = state.tracker.lock()
     && tracker.record_signed_out(tool)
   {
-    tracker.store.save(&state.path);
+    tracker.store.save(&state.preference);
   }
 }
 
@@ -557,7 +533,7 @@ fn apply_observation(
     let (reservation, dirty) =
       tracker.observe_if_current(tool, generation, observed, now);
     if reservation.is_none() && dirty {
-      tracker.store.save(&state.path);
+      tracker.store.save(&state.preference);
     }
     reservation
   };
@@ -567,7 +543,7 @@ fn apply_observation(
       if !shown {
         tracker.release_reservation(reservation);
       }
-      tracker.store.save(&state.path);
+      tracker.store.save(&state.preference);
     }
   }
 }
@@ -609,7 +585,11 @@ mod tests {
       (None, false)
     );
     assert_eq!(
-      store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 1_000),
+      store.observe_and_reserve(
+        AiTool::Antigravity,
+        ObservedSignIn::NotSignedIn,
+        1_000
+      ),
       (None, false)
     );
   }
@@ -706,7 +686,12 @@ mod tests {
     // If sign-out itself had failed, a fresh check at gen1 seeing SignedIn
     // re-arms expiry detection normally.
     assert_eq!(
-      tracker.observe_if_current(AiTool::ClaudeCode, gen1, ObservedSignIn::SignedIn, 300),
+      tracker.observe_if_current(
+        AiTool::ClaudeCode,
+        gen1,
+        ObservedSignIn::SignedIn,
+        300
+      ),
       (None, true)
     );
     let (res, _) = tracker.observe_if_current(
@@ -766,17 +751,17 @@ mod tests {
       "stella-ai-sign-in-notice-test-{}",
       std::process::id()
     ));
-    let _ = fs::remove_dir_all(&dir);
-    let path = dir.join(STORE_FILE_NAME);
+    drop(std::fs::remove_dir_all(&dir));
+    let preference = DevicePreference::at(dir.join(STORE_FILE_NAME));
 
     let mut store = NoticeStore::default();
     let (res, _) =
       store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 1_000);
     assert!(res.is_some());
-    store.save(&path);
+    store.save(&preference);
 
-    let mut reloaded = NoticeStore::load(&path);
-    let _ = fs::remove_dir_all(&dir);
+    let mut reloaded = NoticeStore::load(&preference);
+    drop(std::fs::remove_dir_all(&dir));
     assert_eq!(
       reloaded.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 1_060),
       (None, false)
@@ -793,7 +778,10 @@ mod tests {
   fn notification_ids_are_distinct_and_map_to_their_settings_row() {
     let tools = [AiTool::ChatGpt, AiTool::ClaudeCode, AiTool::Antigravity];
     for tool in tools {
-      assert_eq!(AiTool::from_notification_id(tool.notification_id()), Some(tool));
+      assert_eq!(
+        AiTool::from_notification_id(tool.notification_id()),
+        Some(tool)
+      );
     }
     assert_ne!(
       AiTool::ChatGpt.notification_id(),
@@ -834,10 +822,16 @@ mod tests {
   #[test]
   fn daily_check_uses_wall_clock_and_fires_after_sleep() {
     let mut last = 1_000;
-    assert!(!daily_check_due(&mut last, 1_000 + DAILY_CHECK_INTERVAL_SECS - 1));
+    assert!(!daily_check_due(
+      &mut last,
+      1_000 + DAILY_CHECK_INTERVAL_SECS - 1
+    ));
     assert_eq!(last, 1_000);
     // Wall clock jumps forward by 24h (e.g. laptop slept overnight).
-    assert!(daily_check_due(&mut last, 1_000 + DAILY_CHECK_INTERVAL_SECS));
+    assert!(daily_check_due(
+      &mut last,
+      1_000 + DAILY_CHECK_INTERVAL_SECS
+    ));
     assert_eq!(last, 1_000 + DAILY_CHECK_INTERVAL_SECS);
     // Clock set back clamps baseline without stalling.
     assert!(!daily_check_due(&mut last, 500));

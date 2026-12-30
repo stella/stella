@@ -460,7 +460,8 @@ impl ChatGptAuth {
       Err(VaultUnavailable) => false,
     };
     if needs_refresh {
-      let _ = self.access(None).await;
+      // Any refresh outcome (renewed or NeedsReconnect) is reflected in status().
+      drop(self.access(None).await);
       return self.status().await;
     }
     current
