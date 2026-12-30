@@ -263,25 +263,29 @@ describe("a turn waiting for an approval", () => {
     expect(body.forwardedProps["resume"]).toEqual(body.resume);
   });
 
-  test("is allowed with the continuation the web sends", () => {
-    const allowed = recorded("single-approval");
-    const pending = answerable(pendingOfPage(exchange(allowed, 0)));
-    const { request } = exchange(allowed, 1);
-    const body = wireBody({
-      answer: {
-        type: "steps",
-        allowed: { "approval_call-1": true },
-        asked: {},
-        documents: {},
-      },
-      pending,
-      runId: request.runId,
-    });
-    expect(body.resume).toEqual(request.resume);
-    expect(body.forwardedProps.message.parts).toEqual(
-      request.forwardedProps.message.parts,
-    );
-  });
+  test.each(["single-approval", "second-model-approval"])(
+    "is allowed with the continuation the web sends: %s",
+    (scenario) => {
+      const allowed = recorded(scenario);
+      const pending = answerable(pendingOfPage(exchange(allowed, 0)));
+      const { request } = exchange(allowed, 1);
+      const body = wireBody({
+        answer: {
+          type: "steps",
+          allowed: { "approval_call-1": true },
+          asked: {},
+          documents: {},
+        },
+        pending,
+        runId: request.runId,
+      });
+      expect(body.parentRunId).toBe(request.parentRunId);
+      expect(body.resume).toEqual(request.resume);
+      expect(body.forwardedProps.message.parts).toEqual(
+        request.forwardedProps.message.parts,
+      );
+    },
+  );
 
   test("waits for every call of one step to be decided, and sends them together", () => {
     const both = recorded("approvals-in-one-step");

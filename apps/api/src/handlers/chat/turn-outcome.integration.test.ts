@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
@@ -44,6 +44,7 @@ import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
   createApprovalHarness,
+  pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import { createChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
@@ -934,6 +935,156 @@ test.each(["automatic", "explicit"] as const)(
   checkPinnedContinuationFallback,
   TURN_TIMEOUT_MS,
 );
+
+// The chat model says nothing, so the second model answers: with a call that
+// asks first.
+const openSecondModelCall = async (provider: TanStackAIProvider) => {
+  const threadId = newThreadId();
+  replay.forgetSignedCalls();
+  const answer = shapeAnswerOf(cassettes, provider, "tool-call");
+  if ("notApplicable" in answer) {
+    return panic("Every provider streams a call");
+  }
+  const chatModel = chatModelOf(cassettes, provider);
+  const secondModel = otherModelOf(provider);
+  const text = cassetteFor(cassettes, provider, "text");
+  const harness = createApprovalHarness({
+    ids,
+    model: replayedHarnessModel({
+      prompts: createPromptPrefixLedger(),
+      provider,
+      replay,
+    }),
+    organizationAIConfig: orgConfigOf(provider, { fallback: true }),
+    safeDb,
+    scopedDb,
+    testDb,
+  });
+  const client = await harness.openWebClient(threadId);
+  replay.takeFindings();
+  replay.answerSideCalls(
+    silentAnswerOf(provider, answersFor(provider, text.exchanges, chatModel))
+      .exchanges[0],
+  );
+  replay.serve(answersFor(provider, answer.exchanges, secondModel));
+  await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the draft");
+  await harness.expectSoundWebClient({ client, threadId });
+  expect(harness.executions).toEqual([]);
+  const [card, ...others] = client.cards();
+  expect(others).toEqual([]);
+  replay.serve(answersFor(provider, text.exchanges, secondModel));
+  return {
+    callId: card?.toolCallId ?? panic("The call waits on a card"),
+    client,
+    close: async () => {
+      client.dispose();
+      await harness.close();
+      replay.answerSideCalls(undefined);
+      replay.takeFindings();
+    },
+    harness,
+    threadId,
+  };
+};
+
+const latestTurnOf = async (threadId: SafeId<"chatThread">) => {
+  const [turn] = await testDb
+    .select({ runId: chatTurns.runId, status: chatTurns.status })
+    .from(chatTurns)
+    .where(eq(chatTurns.threadId, threadId))
+    .orderBy(...NEWEST_CHAT_TURN_FIRST)
+    .limit(1);
+  return turn ?? panic("The thread has a turn");
+};
+
+describe.each(TANSTACK_AI_PROVIDERS)(
+  "a call of the second model on %s",
+  (provider) => {
+    test.each([
+      { approved: true, page: "reached", runs: 1 },
+      { approved: false, page: "reached", runs: 0 },
+      { approved: true, page: "read again", runs: 1 },
+    ] as const)(
+      "answered $approved on the page it $page",
+      async ({ approved, page, runs }) => {
+        const { callId, client, close, harness, threadId } =
+          await openSecondModelCall(provider);
+        try {
+          if (page === "read again") {
+            // The page reads its chat again when one of its settings changes.
+            await client.setWebSearch(true);
+          }
+          await client.approve(callId, approved);
+          expect(client.takeErrors()).toEqual([]);
+          expect(harness.executions).toHaveLength(runs);
+          await harness.expectSoundWebClient({ client, threadId });
+          expect((await latestTurnOf(threadId)).status).toBe("completed");
+        } finally {
+          await close();
+        }
+      },
+    );
+  },
+);
+
+test("a call of the second model takes only its own answer, once", async () => {
+  const { callId, client, close, harness, threadId } =
+    await openSecondModelCall("openai");
+  try {
+    const asked = await harness.lastAssistant(threadId);
+    const interruptedRunId =
+      (await latestTurnOf(threadId)).runId ?? panic("The turn has a run");
+    const call = pendingApprovalCallOf(asked.parts);
+    const answerWith = async (approvalId: string) =>
+      await harness.sendUnchecked(
+        harness.approveContext({
+          call: { ...call, approval: { ...call.approval, id: approvalId } },
+          interruptedRunId,
+          messageId: asked.id,
+          parts: asked.parts,
+          threadId,
+        }),
+      );
+    expect(await answerWith("approval_of-another-call")).toMatchObject({
+      code: 400,
+    });
+    expect(harness.executions).toEqual([]);
+    await client.approve(callId, true);
+    expect(harness.executions).toHaveLength(1);
+    expect(await answerWith(call.approval.id)).toMatchObject({ code: 400 });
+    expect(harness.executions).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test("a stored call whose binding names its attempt is answered on a page opened anew", async () => {
+  const { callId, client, close, harness, threadId } =
+    await openSecondModelCall("openai");
+  try {
+    const { id } = await harness.lastAssistant(threadId);
+    const [stored] = await testDb
+      .update(chatMessages)
+      .set({
+        content: sql`regexp_replace(${chatMessages.content}::text, '("interruptedRunId": *)"[^"]+"', '\\1"chat-attempt"')::jsonb`,
+      })
+      .where(eq(chatMessages.id, id))
+      .returning({ content: chatMessages.content });
+    expect(JSON.stringify(stored)).toContain('"chat-attempt"');
+    client.dispose();
+    const opened = await harness.openWebClient(threadId);
+    try {
+      await opened.approve(callId, true);
+      expect(opened.takeErrors()).toEqual([]);
+      expect(harness.executions).toHaveLength(1);
+      expect((await latestTurnOf(threadId)).status).toBe("completed");
+    } finally {
+      opened.dispose();
+    }
+  } finally {
+    await close();
+  }
+});
 
 /** What a combination's turn owes: its settlement, and no violation. */
 const expectedResultOf = (combination: TurnCombination): TurnResult => {
