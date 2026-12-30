@@ -199,7 +199,6 @@ const FINGERPRINT_HEX = /^[a-f0-9]{64}$/u;
 export const PARSER_VERSION_HOOK_GLOBS = [
   `${PARSER_ENTRY_DIRECTORY}*.json`,
   PARSER_REGISTRY_OUTPUT,
-  LEGACY_REPLAY_FILE,
   `${REPLAY_DIRECTORY}/*.json`,
   `${PARSER_FINGERPRINT_DIRECTORY}/*.json`,
   `${ADAPTER_DIRECTORY}import-parser-versions.ts`,
