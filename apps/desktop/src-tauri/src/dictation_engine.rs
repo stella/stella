@@ -401,7 +401,11 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
         }) {
           lock(&recording.capture.recorder.tape).switch = Some((id, device));
         } else {
-          dictation_preview::switched(app, id, false);
+          dictation_preview::switched(
+            app,
+            id,
+            Err(dictation_preview::SwitchFailure::Microphone),
+          );
         }
       }
       Ok(Command::Retype(focus)) => {
@@ -2354,6 +2358,7 @@ impl Startup {
       warn(true);
     }
     if let Some(id) = id
+      && !device_cut_off_by_lid(Some(id), opened.lid_closed)
       && permission() == PermissionStatus::Granted
       && tried.len() < dictation_stream_format::MOST_TRIED
     {
@@ -2446,19 +2451,26 @@ fn capture(
         && let Some((app, cancelled)) = meter
         && !cancelled.load(Ordering::SeqCst)
       {
-        let switched = switch_microphone(
+        let outcome = switch_microphone(
           &opened,
           stream,
           *generation + 1,
           signals,
           device.as_deref(),
         );
-        if switched {
+        if outcome.is_ok() {
           active_choice = device;
           *generation += 1;
           startup = Startup::default();
         }
-        dictation_preview::switched(app, id, switched);
+        dictation_preview::switched(
+          app,
+          id,
+          outcome.map_err(|failure| match failure {
+            OpenFailure::LidClosed => dictation_preview::SwitchFailure::LidClosed,
+            OpenFailure::Microphone => dictation_preview::SwitchFailure::Microphone,
+          }),
+        );
         return;
       }
       if resumed {
@@ -2533,6 +2545,7 @@ fn capture(
         let input = lock(&opened.tape).input.clone();
         reopen_stream_into_tape(
           input.as_ref().map(|device| device.id.as_str()),
+          opened.lid_closed,
           &opened.tape,
           opened.channels,
           opened.rate,
@@ -3050,6 +3063,7 @@ fn wait_for_reopened_sound(
 #[allow(clippy::too_many_arguments)]
 fn reopen_stream_into_tape(
   device_id: Option<&str>,
+  lid_closed: bool,
   tape: &Shared,
   target_channels: usize,
   target_rate: u32,
@@ -3059,6 +3073,9 @@ fn reopen_stream_into_tape(
   generation: u64,
   deadline: Instant,
 ) -> Option<cpal::Stream> {
+  if device_cut_off_by_lid(device_id, lid_closed) {
+    return None;
+  }
   let device = pick_same_device(device_id)?;
   let key = device_id.map(str::to_string);
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
@@ -3129,6 +3146,29 @@ impl<'a> StallTarget<'a> {
   }
 }
 
+/// Resolves the device to reopen after a stall or pause, honoring the lid
+/// state captured at the press.
+fn resolve_stall_device<D>(
+  target: StallTarget<'_>,
+  current_id: Option<&str>,
+  lid_closed: bool,
+  pick_same: impl FnOnce(Option<&str>) -> Option<D>,
+  pick_choice: impl FnOnce(Option<&Choice>, bool) -> Option<D>,
+  pick_default: impl FnOnce(bool) -> Option<D>,
+  device_id: impl Fn(&D) -> Option<String>,
+) -> Option<(D, Option<String>)> {
+  let device = match target {
+    StallTarget::Current => pick_same(current_id)?,
+    StallTarget::Picked(choice) => pick_choice(choice, lid_closed)?,
+    StallTarget::Default(_) => pick_default(lid_closed)?,
+  };
+  let key = device_id(&device);
+  if device_cut_off_by_lid(key.as_deref(), lid_closed) {
+    return None;
+  }
+  Some((device, key))
+}
+
 /// Opens `target` onto the tape of a stalled recording. Only a stream that
 /// delivers counts: a stalled device often opens and starts all the same.
 /// Silence is no failure, as a muted microphone delivers it too.
@@ -3141,20 +3181,19 @@ fn reopen_after_stall(
   remaining: Duration,
 ) -> Option<cpal::Stream> {
   let deadline = Instant::now() + target.wait(remaining);
-  let device = match target {
-    StallTarget::Current => {
-      let input = lock(&opened.tape).input.clone()?;
-      pick_same_device(Some(&input.id))?
-    }
-    StallTarget::Picked(choice) => pick_device(choice, opened.lid_closed)?.0,
-    StallTarget::Default(_) => {
-      default_device(&cpal::default_host(), opened.lid_closed)?
-    }
-  };
-  let key = device.id().ok().map(|id| id.to_string());
-  if device_cut_off_by_lid(key.as_deref(), opened.lid_closed) {
-    return None;
-  }
+  let current_id = lock(&opened.tape)
+    .input
+    .as_ref()
+    .map(|input| input.id.clone());
+  let (device, key) = resolve_stall_device(
+    target,
+    current_id.as_deref(),
+    opened.lid_closed,
+    pick_same_device,
+    |choice, lid_closed| pick_device(choice, lid_closed).map(|(device, _)| device),
+    |lid_closed| default_device(&cpal::default_host(), lid_closed),
+    |device| device.id().ok().map(|id| id.to_string()),
+  )?;
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device.default_input_config().ok();
   let probe = !metered
@@ -3244,52 +3283,85 @@ fn listen_reopened(
   }
 }
 
+fn switch_input<D, S>(
+  opened: &Opened,
+  active: &mut LiveInput<S>,
+  id: Option<&str>,
+  resolve: impl FnOnce(Option<&str>, bool) -> Option<(D, InputDevice)>,
+  open: impl FnOnce(&D) -> Option<(S, Format, Arc<InputProbe>)>,
+  wait: impl FnOnce(&InputProbe) -> bool,
+  save: impl FnOnce() -> bool,
+) -> Result<(), OpenFailure> {
+  if device_cut_off_by_lid(id, opened.lid_closed) {
+    return Err(OpenFailure::LidClosed);
+  }
+  let (device, input) =
+    resolve(id, opened.lid_closed).ok_or(OpenFailure::Microphone)?;
+  if device_cut_off_by_lid(Some(&input.id), opened.lid_closed) {
+    return Err(OpenFailure::LidClosed);
+  }
+  let (stream, format, probe) = open(&device).ok_or(OpenFailure::Microphone)?;
+  if !wait(&probe) {
+    return Err(OpenFailure::Microphone);
+  }
+  if replace_input(active, &opened.tape, stream, input, format, &probe, save) {
+    Ok(())
+  } else {
+    Err(OpenFailure::Microphone)
+  }
+}
+
 fn switch_microphone(
   opened: &Opened,
   active: &mut LiveInput<cpal::Stream>,
   generation: u64,
   signals: &Signals,
   id: Option<&str>,
-) -> bool {
-  let device = match id {
-    Some(id) => pick_same_device(Some(id)),
-    None => default_device(&cpal::default_host(), opened.lid_closed),
-  };
-  let Some(device) = device else { return false };
-  let Some(input) = listed(&device) else {
-    return false;
-  };
-  let remembered = dictation_stream_format::remembered(&input.id);
-  let system = device.default_input_config().ok();
-  let candidate = formats(&device, remembered, system.as_ref()).find_map(|candidate| {
-    let probe = Arc::new(InputProbe::default());
-    let target = TapeTarget {
-      tape: opened.tape.clone(),
-      source_channels: usize::from(candidate.format.channels),
-      source_rate: candidate.format.rate,
-      target_channels: opened.channels,
-      target_rate: opened.rate,
-      limit: opened.limit,
-      metered: true,
-      signals: signals.sender.clone(),
-      generation,
-      heard_sound: Arc::default(),
-      probe: Some(probe.clone()),
-    };
-    let (stream, _) = play_stream(&device, candidate.format, target)?;
-    Some((stream, candidate.format, probe))
-  });
-  let Some((stream, format, probe)) = candidate else {
-    return false;
-  };
-  if !signals.wait_for_replacement(|| {
-    probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire)
-  }) {
-    return false;
-  }
-  replace_input(active, &opened.tape, stream, input, format, &probe, || {
-    dictation_microphone::choose(id).is_ok()
-  })
+) -> Result<(), OpenFailure> {
+  switch_input(
+    opened,
+    active,
+    id,
+    |id, lid_closed| {
+      let device = match id {
+        Some(id) => pick_same_device(Some(id)),
+        None => default_device(&cpal::default_host(), lid_closed),
+      }?;
+      let input = listed(&device)?;
+      Some((device, input))
+    },
+    |device| {
+      let remembered = device
+        .id()
+        .ok()
+        .and_then(|id| dictation_stream_format::remembered(&id.to_string()));
+      let system = device.default_input_config().ok();
+      formats(device, remembered, system.as_ref()).find_map(|candidate| {
+        let probe = Arc::new(InputProbe::default());
+        let target = TapeTarget {
+          tape: opened.tape.clone(),
+          source_channels: usize::from(candidate.format.channels),
+          source_rate: candidate.format.rate,
+          target_channels: opened.channels,
+          target_rate: opened.rate,
+          limit: opened.limit,
+          metered: true,
+          signals: signals.sender.clone(),
+          generation,
+          heard_sound: Arc::default(),
+          probe: Some(probe.clone()),
+        };
+        let (stream, _) = play_stream(device, candidate.format, target)?;
+        Some((stream, candidate.format, probe))
+      })
+    },
+    |probe| {
+      signals.wait_for_replacement(|| {
+        probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire)
+      })
+    },
+    || dictation_microphone::choose(id).is_ok(),
+  )
 }
 
 fn replace_input<S>(
@@ -4330,8 +4402,11 @@ mod tests {
             },
             |input, generation, _| {
               let request = lock(tape).switch.take();
-              if request.is_some() {
-                if opens() && input.keep(WatchedStream::open(watched)) {
+              if let Some((_, device)) = request {
+                if !device_cut_off_by_lid(device.as_deref(), true)
+                  && opens()
+                  && input.keep(WatchedStream::open(watched))
+                {
                   *generation += 1;
                   lock(tape).awaiting_input = false;
                 }
@@ -4365,10 +4440,19 @@ mod tests {
           let action = match choices.below(12) {
             0..=3 => Some(Action::Pause),
             4..=7 => Some(Action::Resume),
-            8 | 9 => {
+            8 => {
               if keying == Keying::Locked {
                 lock(tape).switch =
                   Some((DictationId::for_tests(seed), Some("usb".into())));
+              }
+              None
+            }
+            9 => {
+              if keying == Keying::Locked {
+                lock(tape).switch = Some((
+                  DictationId::for_tests(seed),
+                  Some("coreaudio:BuiltInMicrophoneDevice".into()),
+                ));
               }
               None
             }
@@ -5330,6 +5414,185 @@ mod tests {
     assert!(!device_cut_off_by_lid(headset, false));
     assert!(!device_cut_off_by_lid(None, true));
     assert!(!device_cut_off_by_lid(None, false));
+  }
+
+  #[test]
+  fn choosing_built_in_while_lid_closed_refuses_switch_and_keeps_recording() {
+    let built_in_id = "coreaudio:BuiltInMicrophoneDevice";
+    let built_in = InputDevice {
+      name: "Built-in Microphone".into(),
+      id: built_in_id.into(),
+      bluetooth: false,
+      built_in: true,
+    };
+    let mut input = FakeInput::new("earlier-input", true);
+    input.opened.lid_closed = true;
+    input.microphone.deliver(0.75);
+    let tape = &input.opened.tape;
+
+    for choice in [Some(built_in_id), None] {
+      let mut opened_new = false;
+      let mut saved = false;
+      let outcome = switch_input(
+        &input.opened,
+        &mut input.stream,
+        choice,
+        |requested, lid_closed| {
+          assert!(lid_closed);
+          assert_eq!(requested, None);
+          Some((built_in_id, built_in.clone()))
+        },
+        |_| {
+          opened_new = true;
+          Some((OTHER, OTHER, Arc::new(InputProbe::default())))
+        },
+        |_| true,
+        || {
+          saved = true;
+          true
+        },
+      );
+      assert_eq!(outcome, Err(OpenFailure::LidClosed));
+      assert!(!opened_new);
+      assert!(!saved);
+      assert_eq!(input.stream.stream(), Some(&SYSTEM));
+      assert_eq!(
+        lock(tape).input.as_ref().map(|d| d.id.as_str()),
+        Some("earlier-input")
+      );
+      assert_eq!(lock(tape).samples, [0.75]);
+    }
+
+    // Another microphone can be chosen right after.
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let mut saved = false;
+    let outcome = switch_input(
+      &input.opened,
+      &mut input.stream,
+      Some(&usb.id),
+      |requested, lid_closed| {
+        assert!(lid_closed);
+        assert_eq!(requested, Some("usb:mic"));
+        Some(("usb:mic", usb.clone()))
+      },
+      |_| {
+        let probe = Arc::new(InputProbe::default());
+        probe.delivered.store(true, Ordering::Release);
+        Some((OTHER, OTHER, probe))
+      },
+      |_| true,
+      || {
+        saved = true;
+        true
+      },
+    );
+    assert_eq!(outcome, Ok(()));
+    assert!(saved);
+    assert_eq!(input.stream.stream(), Some(&OTHER));
+    assert_eq!(
+      lock(tape).input.as_ref().map(|d| d.id.as_str()),
+      Some("usb:mic")
+    );
+    assert_eq!(lock(tape).samples, [0.75]);
+  }
+
+  #[test]
+  fn resume_uses_lid_state_from_press_and_never_falls_back_to_built_in() {
+    let built_in = "coreaudio:BuiltInMicrophoneDevice";
+    let headset = "coreaudio:headset";
+
+    // Lid closed at press: resume keeps the current headset.
+    let resolved = resolve_stall_device(
+      StallTarget::Current,
+      Some(headset),
+      true,
+      |id| id.map(str::to_owned),
+      |_, _| panic!("live resume must not resolve a choice"),
+      |_| panic!("live resume must not fall back to default"),
+      |device| Some(device.clone()),
+    );
+    assert_eq!(
+      resolved,
+      Some((headset.to_owned(), Some(headset.to_owned())))
+    );
+
+    // Lid closed at press, current headset gone: never falls back to built-in.
+    let missing = resolve_stall_device::<String>(
+      StallTarget::Current,
+      Some(headset),
+      true,
+      |_| None,
+      |_, _| panic!("live resume must not fall back to choice"),
+      |_| panic!("live resume must not fall back to built-in"),
+      |device| Some(device.clone()),
+    );
+    assert_eq!(missing, None);
+
+    // Lid closed at press, even though the lid opened since: opened.lid_closed
+    // stays true and refuses built-in on default/picked reopen.
+    let live_lid = Cell::new(true);
+    let pressed_closed = live_lid.get();
+    live_lid.set(false);
+    let refused = resolve_stall_device(
+      StallTarget::Picked(None),
+      None,
+      pressed_closed,
+      |_| None,
+      |_, lid_closed| {
+        assert!(lid_closed, "must use lid state from press, not live lid");
+        Some(built_in.to_owned())
+      },
+      |_| None,
+      |device| Some(device.clone()),
+    );
+    assert_eq!(refused, None);
+
+    // Lid open at press, even though the lid closed since: opened.lid_closed
+    // stays false and keeps the built-in device.
+    let live_lid = Cell::new(false);
+    let pressed_open = live_lid.get();
+    live_lid.set(true);
+    let kept = resolve_stall_device(
+      StallTarget::Current,
+      Some(built_in),
+      pressed_open,
+      |id| id.map(str::to_owned),
+      |_, _| None,
+      |_| None,
+      |device| Some(device.clone()),
+    );
+    assert_eq!(kept, Some((built_in.to_owned(), Some(built_in.to_owned()))));
+
+    // End-to-end resume through keep_capturing: audio before pause is kept
+    // and a missing headset never falls back to built-in.
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        if look == 1 {
+          microphone.deliver(0.25);
+          microphone.sender.send(CaptureSignal::Pause).unwrap();
+          microphone.sender.send(CaptureSignal::Resume).unwrap();
+        }
+      },
+      |_| {
+        resolve_stall_device::<()>(
+          StallTarget::Current,
+          Some(headset),
+          true,
+          |_| None,
+          |_, _| panic!("resume must not fall back"),
+          |_| panic!("resume must not fall back"),
+          |_| None,
+        )
+        .map(|(stream, _)| stream)
+      },
+    );
+    assert!(recorded.lost);
+    assert_eq!(recorded.samples, [0.25]);
   }
 
   #[cfg(unix)]

@@ -28,7 +28,7 @@ import type { DictationNoticeSnapshot } from "./dictation-notice";
 export const DictationInputFix = ({
   failure,
 }: {
-  failure: "microphone" | "microphoneSilent" | "nothingHeard";
+  failure: "lidClosed" | "microphone" | "microphoneSilent" | "nothingHeard";
 }) => {
   const t = useTranslations("dictation.notice");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(

@@ -40,8 +40,11 @@ const CHANGED_EVENT = "dictation-preview-changed";
 type Snapshot = {
   stage: string;
   text: string;
+  floating?: boolean;
+  id?: number | null;
   skipKey?: string;
   noSoundDevice?: string;
+  switchFailure?: "lidClosed" | "microphone" | null;
   finishKey?: string;
 };
 
@@ -59,7 +62,7 @@ const openPanel = (first: Snapshot) => {
             floating: false,
             paused: false,
             menuOpen: false,
-            microphoneFailed: false,
+            switchFailure: null,
             activeChoice: null,
             icon: null,
             id: null,
@@ -194,3 +197,36 @@ test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
     expect(region?.textContent).not.toContain("twice");
   },
 );
+
+test("refusing the built-in microphone while the lid is closed shows the lid-closed sentence", async () => {
+  const { container, change } = openPanel({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "lidClosed",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      defaultMessages.dictation.notice.lidClosedBody,
+    );
+  });
+  expect(container.textContent).not.toContain("Couldn’t switch");
+  expect(container.querySelector("[data-microphone-trigger]")).not.toBeNull();
+
+  await change({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "microphone",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain("Couldn’t switch");
+  });
+  expect(container.textContent).not.toContain(
+    defaultMessages.dictation.notice.lidClosedBody,
+  );
+});

@@ -51,6 +51,14 @@ const SKIP_KEYS = {
 
 type SkipKey = keyof typeof SKIP_KEYS;
 
+/** Mirrors `SwitchFailure` in `dictation_preview.rs`. */
+const SWITCH_FAILURES = {
+  lidClosed: "lidClosed",
+  microphone: "microphone",
+} as const;
+
+type SwitchFailure = keyof typeof SWITCH_FAILURES;
+
 export type PreviewSnapshot = {
   id: number | null;
   floating: boolean;
@@ -63,7 +71,7 @@ export type PreviewSnapshot = {
   finishKey: string | null;
   noSoundDevice: string | null;
   menuOpen: boolean;
-  microphoneFailed: boolean;
+  switchFailure: SwitchFailure | null;
   activeChoice: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
@@ -82,7 +90,7 @@ const HIDDEN: PreviewSnapshot = {
   finishKey: null,
   noSoundDevice: null,
   menuOpen: false,
-  microphoneFailed: false,
+  switchFailure: null,
   activeChoice: null,
   cancel: CANCEL_PROMPTS.hidden,
   skipKey: SKIP_KEYS.notTaken,
@@ -97,13 +105,17 @@ const isCancelPrompt = (value: unknown): value is CancelPrompt =>
 const isSkipKey = (value: unknown): value is SkipKey =>
   Object.keys(SKIP_KEYS).includes(String(value));
 
+const isSwitchFailure = (value: unknown): value is SwitchFailure | null =>
+  value === null ||
+  (typeof value === "string" && Object.keys(SWITCH_FAILURES).includes(value));
+
 const hasMicrophoneState = (value: object) =>
   "activeChoice" in value &&
   (value.activeChoice === null || typeof value.activeChoice === "string") &&
   "menuOpen" in value &&
   typeof value.menuOpen === "boolean" &&
-  "microphoneFailed" in value &&
-  typeof value.microphoneFailed === "boolean" &&
+  "switchFailure" in value &&
+  isSwitchFailure(value.switchFailure) &&
   "noSoundDevice" in value &&
   (value.noSoundDevice === null || typeof value.noSoundDevice === "string");
 
