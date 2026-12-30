@@ -16,6 +16,7 @@ afterAll(async () => {
 describe("shouldStopTurnOnComposerEscape", () => {
   const base = {
     key: "Escape",
+    repeat: false,
     defaultPrevented: false,
     isComposing: false,
     editorComposing: false,
@@ -44,7 +45,10 @@ describe("shouldStopTurnOnComposerEscape", () => {
     },
   );
 
-  test("returns false when already handled, modified, idle, or stopping", () => {
+  test("returns false when repeated, already handled, modified, idle, or stopping", () => {
+    expect(shouldStopTurnOnComposerEscape({ ...base, repeat: true })).toBe(
+      false,
+    );
     expect(
       shouldStopTurnOnComposerEscape({ ...base, defaultPrevented: true }),
     ).toBe(false);

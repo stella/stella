@@ -2024,7 +2024,16 @@ export const SearchDialog = ({
         onOpenChangeComplete={(nextOpen) => {
           closeActionQueue.complete(nextOpen);
         }}
-        onOpenChange={(nextOpen) => {
+        onOpenChange={(nextOpen, details) => {
+          if (
+            !nextOpen &&
+            details.reason === "escape-key" &&
+            details.event instanceof KeyboardEvent &&
+            details.event.repeat
+          ) {
+            details.cancel();
+            return;
+          }
           if (nextOpen) {
             closeActionQueue.cancel();
           }
@@ -2127,6 +2136,10 @@ export const SearchDialog = ({
                     onKeyDownCapture={(event) => {
                       if (
                         event.key === "Escape" &&
+                        !event.repeat &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.altKey &&
                         !event.nativeEvent.isComposing &&
                         !event.defaultPrevented
                       ) {
