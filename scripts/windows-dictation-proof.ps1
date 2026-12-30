@@ -285,7 +285,11 @@ public sealed class FocusWatcher {
 $script:stepResults = [System.Collections.Generic.List[object]]::new()
 $script:shotIndex = 0
 $script:focusLogPath = Join-Path $OutDir 'focus.log'
-$script:proofLogPath = Join-Path $OutDir 'dictation-proof.log'
+# The app writes only below plain directories, which the runner's temporary
+# folder need not be; the user's own data folder is.
+$script:proofLogDir = Join-Path $env:LOCALAPPDATA 'dictation-proof'
+New-Item -ItemType Directory -Path $script:proofLogDir -Force | Out-Null
+$script:proofLogPath = Join-Path $script:proofLogDir 'dictation-proof.log'
 $script:watcher = $null
 $script:appProc = $null
 $script:notepadProc = $null
@@ -621,12 +625,18 @@ try {
   $env:STELLA_DICTATION_PROOF_LOG = $script:proofLogPath
   $env:STELLA_DICTATION_PROOF_TEXT = $script:proofBaseText
 
+  # No published version may replace the build under test.
+  $policy = 'HKLM:\Software\Policies\stella\Desktop'
+  New-Item -Path $policy -Force | Out-Null
+  New-ItemProperty -Path $policy -Name 'DisableUpdates' -PropertyType DWord -Value 1 -Force | Out-Null
+  $builtHash = (Get-FileHash $exe).Hash
+
   $script:appProc = Start-Process -FilePath $exe -PassThru
   $started = Wait-Until 20000 'startup' {
     (Test-Path $script:proofLogPath) -and ((Get-Content $script:proofLogPath -Raw -ErrorAction SilentlyContinue) -match 'proof_enabled')
   }
   if (-not $started) {
-    Record-Step 'install' 'FAIL' 'Installed app did not signal proof_enabled within 20s'
+    Record-Step 'install' 'FAIL' "Installed app did not signal proof_enabled within 20s (exited=$($script:appProc.HasExited), log_exists=$(Test-Path $script:proofLogPath))"
     throw 'app startup failed'
   }
   Record-Step 'install' 'PASS' "Installed and started $exe (pid=$($script:appProc.Id))"
@@ -974,7 +984,7 @@ try {
     Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
     Set-Content -Path (Join-Path $appData $InsertModePreferenceFile) -Value '"type"' -NoNewline
-    if (Test-Path $script:proofLogPath) { Remove-Item $script:proofLogPath -Force }
+    if (Test-Path $script:proofLogPath) { Move-Item $script:proofLogPath (Join-Path $script:proofLogDir 'dictation-proof-paste.log') -Force }
     $script:appProc = Start-Process -FilePath $exe -PassThru
     $restarted = Wait-Until 20000 'pass3-startup' {
       (Test-Path $script:proofLogPath) -and ((Get-Content $script:proofLogPath -Raw -ErrorAction SilentlyContinue) -match 'proof_enabled')
@@ -1021,11 +1031,19 @@ try {
       }
     }
   }
+
+  $updaters = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'stella desktop-*installer*' })
+  if ((Get-FileHash $exe).Hash -eq $builtHash -and $updaters.Count -eq 0) {
+    Record-Step 'same-build-throughout' 'PASS' 'The installed build under test was not replaced'
+  } else {
+    Record-Step 'same-build-throughout' 'FAIL' "The build changed or an updater ran ($($updaters.Count))"
+  }
 } catch {
   Stop-FocusWatch | Out-Null
   Record-Step 'unhandled-error' 'FAIL' $_.Exception.Message
 } finally {
   Stop-FocusWatch | Out-Null
+  Copy-Item -Path (Join-Path $script:proofLogDir '*') -Destination $OutDir -ErrorAction SilentlyContinue
   if ($null -ne $script:notepadProc -and -not $script:notepadProc.HasExited) {
     Stop-Process -Id $script:notepadProc.Id -Force -ErrorAction SilentlyContinue
   }
