@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faturas de adiantamento",
       "changed": "Os valores mudaram. Confira o relatório atualizado antes de baixar.",
+      "currentExcess": "Pagamentos em excesso atuais",
       "download": "Baixar ZIP",
       "fallback": "Se a data da prestação estiver ausente, será usada a data da fatura.",
       "large": "O relatório é muito grande. Exporte cada caso separadamente.",
