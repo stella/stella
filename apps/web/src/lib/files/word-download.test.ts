@@ -199,6 +199,44 @@ test("one inspection and one notice for simultaneous saves, even if the check ca
   expect(saved).toEqual([doc]);
 });
 
+test("an unanswered inspection notice does not block the next question or survive a switch", async () => {
+  const saved: Blob[] = [];
+  const notice = Promise.withResolvers<(save: boolean) => void>();
+  const prompt = Promise.withResolvers<DownloadQuestion>();
+  let dismissed = false;
+  const visit = createDownloadVisit(
+    (question) => {
+      if (question) {
+        prompt.resolve(question);
+      }
+    },
+    (_file, answer) => {
+      notice.resolve(answer);
+      return () => {
+        dismissed = true;
+      };
+    },
+    async (blob) => (blob === doc ? { status: "unavailable" } : changed),
+    (blob) => {
+      saved.push(blob);
+    },
+  );
+  const first = visit.offer(matter, doc, name);
+  const oldAnswer = await notice.promise;
+  const other = new Blob(["second"]);
+  const second = visit.offer(matter, other, "Second.docx");
+  const question = await prompt.promise;
+  expect(question.batchName).toBeNull();
+  question.answer(true);
+  expect(await second).toBe(true);
+  expect(saved).toEqual([other]);
+  visit.close();
+  oldAnswer(true);
+  expect(await first).toBe(false);
+  expect(dismissed).toBe(true);
+  expect(saved).toEqual([other]);
+});
+
 test("a waiting report names both files without opening two questions", async () => {
   const { visit, ask, prompts, saved } = setup();
   const a = visit.offer(matter, doc, name);

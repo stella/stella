@@ -1,5 +1,7 @@
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
+import { getTranslator } from "@/i18n/i18n-store";
 import { isDocxFile } from "@/lib/consts";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   type DownloadReport,
   inspectDownload,
@@ -44,10 +46,26 @@ export const createDownloadVisit = (
   let cancel: (() => void) | undefined;
   let live = true;
   const current = () => live;
+  // An inspection notice has its own action. Only dialogs wait for one another.
+  const notices = new Set<() => void>();
+  const confirmUnchecked = async (fileName: string) => {
+    const answer = Promise.withResolvers<boolean>();
+    const dismiss = warn(fileName, answer.resolve);
+    const stop = () => {
+      answer.resolve(false);
+      dismiss();
+    };
+    notices.add(stop);
+    try {
+      return await answer.promise;
+    } finally {
+      notices.delete(stop);
+    }
+  };
   let tail = Promise.resolve();
   const decide = async (
     fileName: string,
-    report: DownloadReport,
+    report: DownloadQuestion["report"],
     target: DesktopOpenTarget | null,
   ) => {
     waiting++;
@@ -63,26 +81,17 @@ export const createDownloadVisit = (
       return false;
     }
     const answer = Promise.withResolvers<boolean>();
-    const dismiss =
-      report.status === "unavailable"
-        ? warn(fileName, answer.resolve)
-        : undefined;
-    cancel = () => {
-      answer.resolve(false);
-      dismiss?.();
+    cancel = () => answer.resolve(false);
+    visibleName = fileName;
+    sequence++;
+    visible = {
+      id: sequence,
+      report,
+      target,
+      answer: answer.resolve,
+      batchName: batch ? fileName : null,
     };
-    if (report.status === "checked") {
-      visibleName = fileName;
-      sequence++;
-      visible = {
-        id: sequence,
-        report,
-        target,
-        answer: answer.resolve,
-        batchName: batch ? fileName : null,
-      };
-      show(visible);
-    }
+    show(visible);
     try {
       return await answer.promise;
     } finally {
@@ -114,22 +123,27 @@ export const createDownloadVisit = (
     if (!current()) {
       return false;
     }
+    if (report.status === "unavailable") {
+      if (!(await confirmUnchecked(fileName)) || !current()) {
+        return false;
+      }
+      save(blob, fileName, "reviewed");
+      return true;
+    }
     const key = JSON.stringify([attempts.identity, report]);
-    if (report.status === "checked") {
-      const previous = attempts.decisions.get(key);
-      if (previous) {
-        return await previous;
-      }
-      if (
-        confirmed.has(key) ||
-        (!report.changes.length &&
-          !report.comments.length &&
-          !report.hidden.length)
-      ) {
-        save(blob, fileName, "reviewed");
-        attempts.decisions.set(key, Promise.resolve(true));
-        return true;
-      }
+    const previous = attempts.decisions.get(key);
+    if (previous) {
+      return await previous;
+    }
+    if (
+      confirmed.has(key) ||
+      (!report.changes.length &&
+        !report.comments.length &&
+        !report.hidden.length)
+    ) {
+      save(blob, fileName, "reviewed");
+      attempts.decisions.set(key, Promise.resolve(true));
+      return true;
     }
     const decision = decide(
       fileName,
@@ -144,14 +158,10 @@ export const createDownloadVisit = (
         return false;
       }
       save(blob, fileName, "reviewed");
-      if (report.status === "checked") {
-        confirmed.add(key);
-      }
+      confirmed.add(key);
       return true;
     });
-    if (report.status === "checked") {
-      attempts.decisions.set(key, completed);
-    }
+    attempts.decisions.set(key, completed);
     return await completed;
   };
   // Claim the outgoing bytes before starting a worker, including when
@@ -202,6 +212,9 @@ export const createDownloadVisit = (
     close: () => {
       live = false;
       cancel?.();
+      for (const stop of notices) {
+        stop();
+      }
       confirmed.clear();
     },
   };
@@ -224,15 +237,27 @@ export const registerDownloadVisit = (
 };
 
 // Bind before waiting for a file. Switching organization retires this visit.
-export const prepareDownload = (source: Destination) => {
+export const prepareDelivery = (source: Destination) => {
   const owner = visit;
-  return async (blob: Blob, fileName: string) => {
+  const isCurrent = () => {
     if (!owner) {
+      notifyUserProblem(
+        "file-download",
+        getTranslator()("workspaces.files.downloadFailed"),
+      );
       return false;
     }
-    return await owner.offer(source, blob, fileName);
+    return owner === visit;
   };
+  const offer = async (blob: Blob, fileName: string) =>
+    isCurrent() &&
+    owner !== undefined &&
+    (await owner.offer(source, blob, fileName));
+  return { offer, isCurrent };
 };
+
+export const prepareDownload = (source: Destination) =>
+  prepareDelivery(source).offer;
 
 // Reserve the immutable version before the URL request. Separate fetches
 // would create distinct blobs, including for files too large to inspect.

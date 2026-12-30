@@ -855,6 +855,27 @@ describe("confirmed file rename state", () => {
   });
 });
 
+test("a Word download without a mounted host shows a download failure", async () => {
+  using downloads = observeDownloads();
+  const toast = spyOn(stellaToast, "add");
+  const capture = spyOn(getAnalytics(), "captureError");
+  await downloadTabFile({
+    fieldId: "field-A",
+    fileName: "draft.docx",
+    workspaceId: "matter",
+    variant: "original",
+    onError: (message) => panic(message),
+  });
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: englishMessages.workspaces.files.downloadFailed,
+      type: "error",
+    }),
+  );
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(downloads.clicks).toEqual([]);
+});
+
 test("a stalled download reports the failure and a slow retry finishes while bytes keep arriving", async () => {
   using downloads = observeDownloads();
   render(<WordDownloadHost />);
