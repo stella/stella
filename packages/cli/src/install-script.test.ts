@@ -27,7 +27,10 @@ type FixtureOptions = {
   readonly shell?: string;
   readonly onPath?: boolean;
   readonly noModifyPath?: boolean;
+  /** What npm names as the latest version. */
+  readonly latest?: string;
   readonly version?: string;
+  readonly unreleased?: boolean;
   readonly mismatch?: boolean;
   readonly customInstallDir?: boolean;
 };
@@ -54,13 +57,20 @@ async function withInstaller(
     const arch = options.arch ?? "x86_64";
     const asset = `stella-${platform === "Darwin" ? "darwin" : "linux"}-${arch === "aarch64" || arch === "arm64" ? "arm64" : "x64"}`;
     const releases = path.join(root, "releases");
+    const latest = options.latest ?? "12.1.0";
     const release = path.join(
       releases,
-      options.version ? `download/v${options.version}` : "latest/download",
+      `download/cli-v${options.version ?? latest}`,
     );
+    const registry = path.join(root, "registry");
+    const tags = path.join(registry, "-/package/@stll/cli/dist-tags");
+    await mkdir(path.dirname(tags), { recursive: true });
+    await writeFile(tags, JSON.stringify({ beta: "13.0.0-rc.1", latest }));
     await mkdir(release, { recursive: true });
     const publishedScript = await readFile(INSTALL_SCRIPT, "utf-8");
     const releaseBase = "base=https://github.com/stella/stella/releases";
+    const registryBase = "registry=https://registry.npmjs.org";
+    expect(publishedScript.split(registryBase)).toHaveLength(2);
     const transport = "--proto '=https' --proto-redir '=https'";
     expect(publishedScript.split(releaseBase)).toHaveLength(2);
     expect(publishedScript.split(transport)).toHaveLength(2);
@@ -70,9 +80,12 @@ async function withInstaller(
       fixtureScript,
       publishedScript
         .replace(releaseBase, () => `base=${pathToFileURL(releases).href}`)
+        .replace(registryBase, () => `registry=${pathToFileURL(registry).href}`)
         .replace(transport, "--proto '=file' --proto-redir '=file'"),
     );
-    await writeFile(path.join(release, asset), PAYLOAD);
+    if (!options.unreleased) {
+      await writeFile(path.join(release, asset), PAYLOAD);
+    }
     const checksum = options.mismatch ? "0".repeat(64) : sha256Hex(PAYLOAD);
     await writeFile(
       path.join(release, "checksums.txt"),
@@ -212,10 +225,52 @@ describe("native install script", () => {
     });
   });
   test("uses the pinned version instead of latest", async () => {
-    await withInstaller({ version: "6.2.0" }, async ({ run }) => {
-      expect(run().exitCode).toBe(0);
-    });
+    for (const version of ["12.0.0", "12.0.10"]) {
+      await withInstaller({ version, latest: "" }, async ({ run }) => {
+        expect(run().exitCode).toBe(0);
+      });
+    }
   });
+  for (const { name, options, says } of [
+    {
+      name: "a version without standalone files names the npm way",
+      options: { unreleased: true },
+      says: "npm install -g @stll/cli@12.1.0",
+    },
+    {
+      name: "a stella release is not taken for a CLI version",
+      options: { version: "0.9.147" },
+      says: "STELLA_VERSION takes a version of the CLI",
+    },
+    {
+      name: "a pin outside X.Y.Z is refused",
+      options: { version: "12.0.0/../x" },
+      says: "Invalid CLI version",
+    },
+    {
+      name: "a malformed npm answer is refused",
+      options: { latest: "" },
+      says: "Invalid CLI version",
+    },
+  ]) {
+    test(`${name} and changes nothing`, async () => {
+      await withInstaller(options, async ({ home, installDir, run }) => {
+        await mkdir(installDir, { recursive: true });
+        await writeFile(path.join(installDir, "stella"), "existing");
+        const result = run();
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain(says);
+        expect(await readFile(path.join(installDir, "stella"), "utf-8")).toBe(
+          "existing",
+        );
+        expect(
+          await Bun.file(
+            path.join(home, ".config/stella/install-channel"),
+          ).exists(),
+        ).toBe(false);
+      });
+    });
+  }
   test("installs to the overridden directory", async () => {
     await withInstaller(
       { customInstallDir: true },
@@ -249,6 +304,9 @@ test("published installers expose only the canonical HTTPS release source", asyn
   for (const filename of [INSTALL_SCRIPT, POWERSHELL_SCRIPT]) {
     const script = await readFile(filename, "utf-8");
     expect(script).toContain("https://github.com/stella/stella/releases");
+    expect(script).toContain("https://registry.npmjs.org");
+    expect(script).toContain("$base/download/cli-v$version");
+    expect(script).not.toContain("latest/download");
     expect(script).not.toMatch(
       /STELLA_INSTALL_TEST|STELLA_RELEASE_BASE_URL|file:\/\//u,
     );

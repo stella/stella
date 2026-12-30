@@ -102,7 +102,7 @@ type World = {
   npm?: string;
 };
 
-const run = (command: "state" | "publish", world: World = {}) => {
+const run = (command: "check" | "state" | "publish", world: World = {}) => {
   const root = mkdtempSync(path.join(tmpdir(), "cli-release-"));
   const files = path.join(root, "files");
   const built = path.join(root, "native-cli");
@@ -134,7 +134,15 @@ const run = (command: "state" | "publish", world: World = {}) => {
   );
   chmodSync(gh, 0o755);
   const curl = path.join(root, "curl");
-  writeFileSync(curl, `#!/usr/bin/env bash\nprintf '${world.npm ?? "404"}'\n`);
+  writeFileSync(
+    curl,
+    `#!/usr/bin/env bash
+[[ "$*" == *"/@stll/cli/latest"* ]] || { printf '${world.npm ?? "404"}'; exit 0; }
+[[ '${world.npm ?? "200"}' == 200 ]] || exit 22
+while [[ "$1" != --output ]]; do shift; done
+printf '{"version":"12.0.0"}' > "$2"
+`,
+  );
   chmodSync(curl, 0o755);
   const result = Bun.spawnSync(
     [
@@ -142,8 +150,7 @@ const run = (command: "state" | "publish", world: World = {}) => {
       SCRIPT,
       command,
       "stella/stella",
-      TAG,
-      SHA,
+      ...(command === "check" ? [] : [TAG, SHA]),
       ...(command === "publish" ? [built] : []),
     ],
     {
@@ -273,6 +280,24 @@ test("a version npm lacks is only taken from the commit of its tag", () => {
   expect(run("state", { ...later, tagTarget: SHA }).stdout).toBe("published");
   // A later stella release may carry a CLI version that npm serves.
   expect(run("state", { ...later, npm: "200" }).stdout).toBe("published");
+});
+
+test("the hourly check wants a complete release for npm's latest version", () => {
+  const earlier = { ...release(false, old), id: 6, tag_name: "cli-v11.9.0" };
+  const passes = (world: World) => run("check", world).exitCode === 0;
+  expect(passes({ releases: [release(false, old)], served: old })).toBe(true);
+  expect(run("check").stdout).toBe("No CLI release exists yet");
+  expect(run("check", { releases: [earlier] }).stderr).toContain(
+    `${TAG} is not public`,
+  );
+  expect(passes({ releases: [earlier, release(true, old)], served: old })).toBe(
+    false,
+  );
+  expect(
+    passes({ releases: [release(false, old, EXECUTABLES)], served: old }),
+  ).toBe(false);
+  expect(passes({ npm: "503" })).toBe(false);
+  expect(passes({ failOn: "releases?per_page" })).toBe(false);
 });
 
 test("a failed upload leaves the version unpublished", () => {
