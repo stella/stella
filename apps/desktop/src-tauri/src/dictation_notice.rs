@@ -662,20 +662,20 @@ pub async fn dictation_notice_get_state(
 ) -> Result<NoticeSnapshot, String> {
   let shown = app.state::<DictationNotice>().shown();
   let permission = permissions::status(&app, Permission::Microphone);
-  let check_app = app.clone();
-  let held_generation = shown
-    .as_ref()
-    .and_then(|s| s.retype_generation)
-    .filter(|_| true);
-  let is_held = match held_generation {
-    #[cfg(dictation)]
-    Some(generation) => tokio::task::spawn_blocking(move || {
-      crate::dictation::is_temporary_generation_held(&check_app, generation)
-    })
-    .await
-    .unwrap_or(false),
-    _ => false,
+  #[cfg(dictation)]
+  let is_held = match shown.as_ref().and_then(|shown| shown.retype_generation) {
+    Some(generation) => {
+      let app = app.clone();
+      tokio::task::spawn_blocking(move || {
+        crate::dictation::is_temporary_generation_held(&app, generation)
+      })
+      .await
+      .unwrap_or(false)
+    }
+    None => false,
   };
+  #[cfg(not(dictation))]
+  let is_held = false;
   Ok(snapshot_for(
     shown,
     kind,
