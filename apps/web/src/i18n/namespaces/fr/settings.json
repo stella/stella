@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Vous êtes le dernier membre de l’équipe affecté à un dossier que seules les personnes affectées peuvent voir. Affectez-y un autre membre de l’équipe avant de partir.",
     "leaveRefusedLockedMonth": "Vous avez un chronomètre en cours dans un mois verrouillé. Demandez à un administrateur de déverrouiller ce mois avant de partir.",
     "leaveRefusedOnlyOwner": "Vous êtes le seul propriétaire. Désignez un autre membre comme propriétaire avant de partir.",
-    "leaveRefusedOrganizationChanged": "Une autre organisation est maintenant ouverte dans ce navigateur. Rechargez la page, puis réessayez.",
     "leavingOrganization": "Départ de l’organisation…",
     "modelsAndProviders": "Modèles et fournisseurs",
     "organizationChangeCompleted": "Votre accès à l’organisation a déjà changé.",

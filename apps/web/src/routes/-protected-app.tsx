@@ -83,7 +83,7 @@ import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-glob
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
 import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
-import { WorkspaceNoticeSlot } from "@/features/session/page-notice-row";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -537,9 +537,9 @@ function ProtectedContent() {
           </MenuPopup>
         </Menu>
       </header>
-      <WorkspaceNoticeSlot>
+      <PageNoticeSlot>
         <PaymentRetryBanner fallback={<SelfhostUpdateBanner />} />
-      </WorkspaceNoticeSlot>
+      </PageNoticeSlot>
     </>
   );
 }

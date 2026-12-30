@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Sei l’ultimo membro del team assegnato a una pratica visibile solo alle persone assegnate. Assegna un altro membro del team prima di andartene.",
     "leaveRefusedLockedMonth": "Hai un timer in corso in un mese bloccato. Chiedi a un amministratore di sbloccare quel mese prima di andartene.",
     "leaveRefusedOnlyOwner": "Sei l’unico proprietario. Nomina un altro membro proprietario prima di andartene.",
-    "leaveRefusedOrganizationChanged": "Ora in questo browser è aperta un’altra organizzazione. Ricarica la pagina, poi riprova.",
     "leavingOrganization": "Uscita dall’organizzazione…",
     "modelsAndProviders": "Modelli e provider",
     "organizationChangeCompleted": "Il tuo accesso all’organizzazione è già cambiato.",

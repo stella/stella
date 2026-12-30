@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "Nie udało się usunąć kopii",
     "unsavedCopyNotKeptDescription": "Twoje ostatnie zmiany są tylko w tym oknie. Pozostaw je otwarte i spróbuj ponownie.",
     "unsavedCopyNotKeptTitle": "Jeszcze nie zapisano",
+    "unsavedCopyOnlyInWindow": "Twoje ostatnie zmiany są tylko w tym oknie. Pozostaw je otwarte.",
     "unsavedCopyPrivate": "Te zmiany są w Twojej prywatnej kopii, a nie w dokumencie.",
     "unsavedCopyReopen": "Po ponownym otwarciu dokumentu możesz zapisać kopię jako nową wersję.",
     "unsavedCopySafe": "Twoje zmiany są bezpieczne",

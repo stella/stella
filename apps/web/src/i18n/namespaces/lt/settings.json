@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Esate paskutinis komandos narys, priskirtas bylai, kurią mato tik priskirti žmonės. Prieš išeidami priskirkite jai kitą komandos narį.",
     "leaveRefusedLockedMonth": "Turite veikiantį laikmatį užrakintame mėnesyje. Prieš išeidami paprašykite administratoriaus atrakinti tą mėnesį.",
     "leaveRefusedOnlyOwner": "Esate vienintelis savininkas. Prieš išeidami paskirkite savininku kitą narį.",
-    "leaveRefusedOrganizationChanged": "Šioje naršyklėje dabar atidaryta kita organizacija. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
     "leavingOrganization": "Paliekama organizacija…",
     "modelsAndProviders": "Modeliai ir teikėjai",
     "organizationChangeCompleted": "Jūsų prieiga prie organizacijos jau pasikeitė.",

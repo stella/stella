@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Olete viimane meeskonnaliige, kes on määratud toimikusse, mida näevad ainult määratud inimesed. Enne lahkumist määrake sellesse mõni teine meeskonnaliige.",
     "leaveRefusedLockedMonth": "Teil on lukustatud kuus töötav taimer. Enne lahkumist paluge administraatoril see kuu avada.",
     "leaveRefusedOnlyOwner": "Olete ainus omanik. Enne lahkumist määrake omanikuks mõni teine liige.",
-    "leaveRefusedOrganizationChanged": "Selles brauseris on nüüd avatud teine organisatsioon. Laadige leht uuesti ja proovige siis uuesti.",
     "leavingOrganization": "Organisatsioonist lahkumine…",
     "modelsAndProviders": "Mudelid ja pakkujad",
     "organizationChangeCompleted": "Teie juurdepääs organisatsioonile on juba muutunud.",
