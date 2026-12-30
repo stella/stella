@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Copy instructions",
     "convertSourceHint": "Your own AI will read the PDF or Word book and turn it into a file with links to the law.",
-    "convertSourceTitle": "Tell your agent to convert a source",
+    "convertSourceTitle": "Have your AI app convert a source",
     "createEmptyWork": "Create empty work manually",
     "createWorkManuallyHint": "Create a bibliographic record manually, or drop files directly onto the library to extract metadata automatically.",
     "deleteCollectionDescription": "Subcollections will also be removed. Books in this collection stay in your library.",

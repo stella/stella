@@ -7,7 +7,7 @@ computer until you turn a source on, and the agent can only read.
 
 ## 1. Turn on the local server
 
-In stella desktop, open Settings › AI and agents › Local MCP server and turn on
+In stella desktop, open Settings › AI › Developer access › Local MCP server and turn on
 "Share Activity timeline". "Share Transcribe history" is a separate switch.
 Both start off.
 

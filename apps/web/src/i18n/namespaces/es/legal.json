@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Copiar instrucciones",
     "convertSourceHint": "Tu propia IA leerá el libro en PDF o Word y lo convertirá en un archivo con enlaces a la legislación y la jurisprudencia.",
-    "convertSourceTitle": "Pídele a tu agente que convierta una fuente",
+    "convertSourceTitle": "Pide a tu aplicación de IA que convierta una fuente",
     "createEmptyWork": "Crear obra vacía manualmente",
     "createWorkManuallyHint": "Cree un registro bibliográfico manualmente o suelte archivos directamente en la biblioteca para extraer los metadatos de forma automática.",
     "deleteCollectionDescription": "Las subcolecciones también se eliminarán. Los libros de esta colección permanecerán en tu biblioteca.",

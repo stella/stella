@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Utasítások másolása",
     "convertSourceHint": "A saját AI-ja elolvassa a PDF- vagy Word-könyvet, és jogforrásokra mutató hivatkozásokkal ellátott fájlt készít belőle.",
-    "convertSourceTitle": "Kérje meg az ügynökét egy forrás átalakítására",
+    "convertSourceTitle": "Forrás átalakítása az AI-alkalmazással",
     "createEmptyWork": "Üres mű létrehozása kézzel",
     "createWorkManuallyHint": "Hozzon létre bibliográfiai rekordot kézzel, vagy húzza a fájlokat közvetlenül a könyvtárba a metaadatok automatikus kinyeréséhez.",
     "deleteCollectionDescription": "Az algyűjtemények is törlődnek. A gyűjteményben lévő könyvek megmaradnak a könyvtárban.",

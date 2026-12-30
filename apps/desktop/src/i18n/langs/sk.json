@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ak prehliadač po prihlásení zobrazí chybovú stránku, skopírujte jej adresu a vložte ju sem.",
     "pasteSubmit": "Dokončiť prihlásenie",
-    "sectionDescription": "Lokálni agenti používajú vaše plány AI. Využitie sa počíta do príslušného plánu, nie do predplatného stella.",
+    "sectionDescription": "Pripojte svoje existujúce predplatné. Využitie sa započíta doň, nie do predplatného aplikácie stella.",
     "signIn": "Prihlásiť sa",
     "signOut": "Odhlásiť sa",
     "signedIn": "Prihlásené",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Použiť iný účet"
   },
   "agentsEnding": {
-    "ending": "Ukončujú sa agenti na tomto počítači…",
+    "ending": "Zastavujú sa úlohy AI v tomto počítači…",
     "notEndedBody": "Aplikácia stella desktop ho zatiaľ nedokázala ukončiť a skúša to ďalej. Ak ho chcete ukončiť hneď, reštartujte počítač.",
-    "severalStillWorking": "Na tomto počítači stále pracujú agenti.",
-    "stillWorking": "Na tomto počítači stále pracuje agent.",
+    "severalStillWorking": "V tomto počítači stále bežia úlohy AI.",
+    "stillWorking": "V tomto počítači stále beží úloha AI.",
     "stopAllAndQuit": "Ukončiť ich a zavrieť aplikáciu",
     "stopAndQuit": "Ukončiť ho a zavrieť aplikáciu"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kým v tomto počítači pracuje agent, počítač pri nečinnosti nezaspí, takže dlhé úlohy dobehnú. Displej sa môže ďalej vypínať. Notebook môže po zatvorení veka zaspať aj tak.",
-    "enabled": "Nechať počítač zapnutý, kým pracujú agenti",
+    "description": "Kým v tomto počítači pracuje AI, počítač pri nečinnosti nezaspí, takže dlhé úlohy dobehnú. Displej sa môže ďalej vypínať. Notebook môže po zatvorení veka zaspať aj tak.",
+    "enabled": "Neuspávať tento počítač, kým pracuje AI",
     "errorSave": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
     "onBattery": "Aj na batérii",
-    "onBatteryDescription": "Keď je táto voľba vypnutá, počítač na batérii zaspáva ako zvyčajne, aj keď agent pracuje.",
+    "onBatteryDescription": "Keď je táto voľba vypnutá, počítač na batérii zaspáva ako zvyčajne, aj keď AI pracuje.",
     "title": "Udržať v prevádzke"
   },
   "localLinkedFolders": {
     "add": "Prepojiť priečinok",
-    "description": "Priečinky v tomto počítači, v ktorých môže pracovať agent chatu. Chat vidí len názov priečinka; jeho cesta zostáva v tomto počítači.",
+    "description": "Priečinky v tomto počítači, v ktorých môže pracovať AI v chate. Chat vidí len názov priečinka; jeho cesta zostáva v tomto počítači.",
     "notice": {
       "action_failed": "Nepodarilo sa to. Skúste to znova.",
       "network_folder": "Tento priečinok je na sieťovom úložisku. Prepojte priečinok na vlastnom disku tohto počítača.",
       "not_a_folder": "Vyberte priečinok.",
-      "protected": "Tento priečinok obsahuje vlastné údaje aplikácie stella alebo priečinok so zručnosťami, takže v ňom agent nemôže pracovať.",
+      "protected": "Tento priečinok obsahuje vlastné údaje aplikácie stella alebo priečinok so zručnosťami, takže v ňom AI nemôže pracovať.",
       "too_many": "Tento počítač už má toľko prepojených priečinkov, koľko ich udrží. Najprv jeden odpojte.",
       "unreadable": "Tento priečinok sa nepodarilo prečítať. Skontrolujte, či stále existuje a či ho môžete otvoriť."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Tento priečinok bol presunutý, premenovaný alebo odstránený. Odpojte ho a prepojte znova.",
       "offline": "Disk, na ktorom je tento priečinok, nie je pripojený.",
-      "protected": "Tento priečinok obsahuje vlastné údaje aplikácie stella alebo priečinok so zručnosťami, takže v ňom agent nemôže pracovať.",
+      "protected": "Tento priečinok obsahuje vlastné údaje aplikácie stella alebo priečinok so zručnosťami, takže v ňom AI nemôže pracovať.",
       "unreadable": "Tento priečinok sa nepodarilo prečítať. Skontrolujte, či stále existuje a či ho môžete otvoriť."
     },
     "title": "Prepojené priečinky"
@@ -1302,7 +1302,7 @@
     "activityDescription": "Aplikácie, ktoré pripojíte, môžu čítať zaznamenané dni, názvy okien a spisy. V názvoch sa môžu objaviť mená klientov.",
     "activityTitle": "Zdieľať časovú os Aktivity",
     "configCopied": "Konfigurácia skopírovaná",
-    "configDescription": "Pridajte túto konfiguráciu do Claude Desktop, Claude Code, Codex alebo Cursor, aby aplikácia mohla čítať údaje, ktoré tu zdieľate.",
+    "configDescription": "Pridajte túto konfiguráciu do Claude Desktop, Claude Code alebo Codex, aby aplikácia mohla čítať údaje, ktoré tu zdieľate.",
     "configTitle": "Konfigurácia aplikácie",
     "copyConfig": "Kopírovať konfiguráciu",
     "description": "Umožní AI aplikáciám, ktoré nastavíte v tomto počítači, čítať údaje, ktoré tu zapnete. Čo prečítajú, môžu odoslať svojmu poskytovateľovi AI.",
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "O aplikácii",
       "activity": "Aktivita",
-      "agents": "AI a agenti",
+      "agents": "AI",
       "clipboard": "Schránka",
       "dictation": "Diktovanie",
       "general": "Všeobecné",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Je k dispozícii verzia {version}.",
       "checkFailed": "Aktualizácie sa nepodarilo skontrolovať. Skontrolujte pripojenie na internet a skúste to znova.",
-      "deferredAgents": "Verzia {version} sa nainštaluje, keď v tomto počítači nebude pracovať žiadny agent.",
+      "deferredAgents": "Verzia {version} sa nainštaluje, keď v tomto počítači AI prestane pracovať.",
       "deferredEdits": "Verzia {version} sa nainštaluje, keď zatvoríte dokumenty otvorené na úpravy.",
       "downloadProgress": "Stiahnuté {percent} %",
       "downloading": "Sťahuje sa verzia {version}. Po inštalácii sa stella desktop reštartuje.",

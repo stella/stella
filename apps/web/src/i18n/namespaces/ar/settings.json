@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi>: حذف المستند أو الإصدار الذي كنت تحرّره. ستبقى مسودتك المحفوظة متاحة حتى {keptUntil}.",
       "inboundEmailRefused": "لم تُحفظ رسالة بريد إلكتروني من <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
-      "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
+      "localRunLimitReset": "يمكن للذكاء الاصطناعي على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
       "reportExportFailed": "فشل تصدير تقريرك",
       "reportExportSucceeded": "تقريرك جاهز",
@@ -162,8 +162,8 @@
           "title": "العناصر المحالة إليك"
         },
         "localRunLimitReset": {
-          "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
-          "title": "يمكن للوكيل المتابعة"
+          "description": "عندما يستطيع الذكاء الاصطناعي على حاسوبك متابعة دردشة سألت عنها.",
+          "title": "يمكن للذكاء الاصطناعي المتابعة"
         },
         "mention": {
           "description": "عندما يشير إليك أحد في تعليق.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "تحقق من مستندات الملف القانوني ادعاءً تلو الآخر مقابل وقائع قائمة",
       "betaInbox": "صندوق الوارد والإشعارات",
       "betaInboxDescription": "إظهار صندوق الوارد وجرس الإشعارات",
-      "betaLocalAgents": "الوكلاء على حاسوبك",
+      "betaLocalAgents": "الذكاء الاصطناعي على حاسوبك",
       "betaLocalAgentsDescription": "تشغيل الدردشات باستخدام Codex أو Claude Code على حاسوبك عبر stella desktop",
       "betaRequiresFeatures": "شغّل {features} أولًا",
       "betaTimeBillingDescription": "إظهار تتبع الوقت والفواتير والمصروفات",
@@ -725,7 +725,7 @@
       "mcpFullNote": "وصول كامل إلى ملفاتك القانونية ومستنداتك.",
       "mcpLawLabel": "نقطة نهاية للمصادر القانونية",
       "mcpLawShortNote": "السوابق القضائية والتشريعات العامة فقط، دون بيانات الملفات القانونية.",
-      "mcpSetupHint": "أضف عنوان URL كموصل مخصص في Claude أو Cursor أو أي عميل MCP آخر، ثم سجّل الدخول ووافق على الوصول.",
+      "mcpSetupHint": "أضف عنوان URL كموصّل مخصّص في Claude أو تطبيق ذكاء اصطناعي آخر، ثم سجّل الدخول ووافق على الوصول.",
       "mcpTitle": "خادم MCP",
       "mcpUrlLabel": "عنوان URL للخادم",
       "privateCredentialOnly": "بيانات اعتماد خاصة فقط",
@@ -899,7 +899,7 @@
       "auditLogsSentenceIssued": "إصدار: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "تم فرض احتفاظ قانوني",
       "auditLogsSentenceLegalHoldReleased": "تم رفع احتفاظ قانوني",
-      "auditLogsSentenceNetworkPolicyRefused": "تم رفض تشغيل وكيل البرمجة بسبب قيد الشبكة",
+      "auditLogsSentenceNetworkPolicyRefused": "تعذّر تشغيل الذكاء الاصطناعي على حاسوب أحد الأعضاء بسبب قيود الشبكة",
       "auditLogsSentenceRedeemed": "استرداد: {resource}",
       "auditLogsSentenceRefused": "رفض: {resource}",
       "auditLogsSentenceReview": "مراجعة: {resource}",
@@ -1208,7 +1208,7 @@
       "leaveSummary": "ستفقد إمكانية الوصول إلى بيانات المكتب، ولن تبقى مهامك المفتوحة مسندة إليك.",
       "legalPractice": "الممارسة القانونية",
       "localRuns": {
-        "description": "أقصى ما يمكن للدردشة فعله دون أن تسأل: وكيل البرمجة الذي يشغّل دردشة على حاسوب أحد الأعضاء، والخطوات في متصفح أحد الأعضاء. إذا خُفِّض الحد، يسري بدءًا من الرسالة التالية لكل عضو، ويحتفظ التشغيل الجاري بأذوناته.",
+        "description": "أقصى ما يمكن للدردشة فعله دون أن تسأل: الذكاء الاصطناعي الذي يشغّل دردشة على حاسوب أحد الأعضاء، والخطوات في متصفح أحد الأعضاء. إذا خُفِّض الحد، يسري بدءًا من الرسالة التالية لكل عضو، ويحتفظ التشغيل الجاري بأذوناته.",
         "title": "ما يمكن للدردشة فعله دون سؤال",
         "updated": "تم تحديث أذونات الدردشة"
       },

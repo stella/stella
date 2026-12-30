@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi>: smazání dokumentu nebo verze, kterou jste upravovali. Váš uložený koncept zůstane k dispozici do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebyl uložen do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
-      "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
+      "localRunLimitReset": "AI ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
@@ -162,8 +162,8 @@
           "title": "Položky předané vám"
         },
         "localRunLimitReset": {
-          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
-          "title": "Agent může pokračovat"
+          "description": "Když AI ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "AI může pokračovat"
         },
         "mention": {
           "description": "Když vás někdo zmíní v komentáři.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Kontrolujte dokumenty spisu tvrzení po tvrzení proti faktům ze seznamu",
       "betaInbox": "Agenda a oznámení",
       "betaInboxDescription": "Zobrazit agendu a zvonek oznámení",
-      "betaLocalAgents": "Agenti na vašem počítači",
+      "betaLocalAgents": "AI ve vašem počítači",
       "betaLocalAgentsDescription": "Spouštět chaty s Codexem nebo Claude Code na vašem počítači přes aplikaci stella desktop",
       "betaRequiresFeatures": "Nejprve zapněte {features}",
       "betaTimeBillingDescription": "Zobrazit sledování času, faktury a výdaje",
@@ -725,7 +725,7 @@
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
-      "mcpSetupHint": "Přidejte adresu jako vlastní konektor v Claude, Cursoru nebo jiném MCP klientovi, pak se přihlaste a schvalte přístup.",
+      "mcpSetupHint": "Přidejte adresu URL jako vlastní konektor v Claude nebo jiné AI aplikaci, pak se přihlaste a schvalte přístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
@@ -899,7 +899,7 @@
       "auditLogsSentenceIssued": "Vydáno: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nastaveno právní pozastavení",
       "auditLogsSentenceLegalHoldReleased": "Uvolněno právní pozastavení",
-      "auditLogsSentenceNetworkPolicyRefused": "Odmítnut běh programovacího agenta kvůli omezení sítě",
+      "auditLogsSentenceNetworkPolicyRefused": "Odmítnuto spuštění AI v počítači člena kvůli omezení sítě",
       "auditLogsSentenceRedeemed": "Uplatněno: {resource}",
       "auditLogsSentenceRefused": "Odmítnuto: {resource}",
       "auditLogsSentenceReview": "Zkontrolováno: {resource}",
@@ -1208,7 +1208,7 @@
       "leaveSummary": "Ztratíte přístup k datům kanceláře a vaše otevřené úkoly zůstanou bez řešitele.",
       "legalPractice": "Právní praxe",
       "localRuns": {
-        "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
+        "description": "Nejvíc, co smí chat udělat bez ptaní: práce AI, když chat běží v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Co smí chat bez ptaní",
         "updated": "Oprávnění chatu byla aktualizována"
       },

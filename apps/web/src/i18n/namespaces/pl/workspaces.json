@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Przez połączony dostęp",
           "connectedBy": "Połączono przez {user}",
-          "delegated": "Oddelegowane przez innego agenta",
-          "delegatedBy": "Oddelegowane przez agenta dla {user}",
+          "delegated": "Uruchomione przez inne zadanie AI",
+          "delegatedBy": "Uruchomione przez zadanie AI dla użytkownika {user}",
           "dispatched": "Zlecone przez użytkownika",
           "dispatchedBy": "Zlecone przez {user}",
           "dispatchedInChatBy": "Zlecone przez {user} na czacie",
@@ -1388,8 +1388,8 @@
           "unreadable": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ nie udało się odczytać jego treści. Prześlij plik ponownie lub poproś o inną kopię."
         },
         "notYetChecked": "Nie sprawdzono jeszcze, czy plik zawiera ukryty tekst.",
-        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
-        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. AI na Twoim komputerze nadal go odczytuje.",
+        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. AI na Twoim komputerze nadal go odczytuje.",
         "reasons": {
           "clipped": "Ucięty krawędzią ramki",
           "covered": "Zakryty innym elementem",

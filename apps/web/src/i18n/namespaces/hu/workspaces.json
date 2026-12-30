@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Csatlakoztatott hozzáféréssel",
           "connectedBy": "Csatlakoztatta: {user}",
-          "delegated": "Másik ügynök delegálta",
-          "delegatedBy": "Egy ügynök delegálta {user} számára",
+          "delegated": "Egy másik AI-feladat indította",
+          "delegatedBy": "Egy AI-feladat indította {user} számára",
           "dispatched": "Felhasználó indította",
           "dispatchedBy": "{user} indította",
           "dispatchedInChatBy": "{user} indította a csevegésben",
@@ -1388,8 +1388,8 @@
           "unreadable": "A fájlban nem lehetett rejtett szöveget keresni, mert a tartalma nem olvasható. Töltse fel újra a fájlt, vagy kérjen másik példányt."
         },
         "notYetChecked": "A rejtett szöveg ellenőrzése még nem történt meg.",
-        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
-        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
+        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
+        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
         "reasons": {
           "clipped": "Egy keret széle levágja",
           "covered": "Más elem takarja",

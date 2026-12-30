@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi> ištrynė dokumentą arba versiją, kurią redagavote. Jūsų įrašytas juodraštis saugomas iki {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: el. laiškas nebuvo išsaugotas byloje",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
-      "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
+      "localRunLimitReset": "DI jūsų kompiuteryje gali tęsti jūsų pokalbį",
       "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
       "reportExportFailed": "Nepavyko eksportuoti ataskaitos",
       "reportExportSucceeded": "Jūsų ataskaita paruošta",
@@ -162,8 +162,8 @@
           "title": "Jums perduoti elementai"
         },
         "localRunLimitReset": {
-          "description": "Kai programavimo agentas jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
-          "title": "Agentas gali tęsti"
+          "description": "Kai DI jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
+          "title": "DI gali tęsti"
         },
         "mention": {
           "description": "Kai kas nors jus pamini komentare.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Tikrinti bylos dokumentus teiginys po teiginio pagal sąrašo faktus",
       "betaInbox": "Gautieji ir pranešimai",
       "betaInboxDescription": "Rodyti gautuosius ir pranešimų varpelį",
-      "betaLocalAgents": "Agentai jūsų kompiuteryje",
+      "betaLocalAgents": "DI jūsų kompiuteryje",
       "betaLocalAgentsDescription": "Vykdyti pokalbius su Codex arba Claude Code jūsų kompiuteryje per stella desktop",
       "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
       "betaTimeBillingDescription": "Rodyti laiko stebėjimą, sąskaitas ir išlaidas",
@@ -725,7 +725,7 @@
       "mcpFullNote": "Visa prieiga prie jūsų bylų ir dokumentų.",
       "mcpLawLabel": "Teisės korpuso galutinis taškas",
       "mcpLawShortNote": "Tik vieša teismų praktika ir teisės aktai, be bylų duomenų.",
-      "mcpSetupHint": "Pridėkite URL kaip pasirinktinę jungtį Claude, Cursor ar kitame MCP kliente, tada prisijunkite ir patvirtinkite prieigą.",
+      "mcpSetupHint": "Programoje „Claude“ arba kitoje DI programoje pridėkite URL kaip pasirinktinę jungtį, tada prisijunkite ir suteikite prieigą.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Serverio URL",
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
@@ -899,7 +899,7 @@
       "auditLogsSentenceIssued": "Išduota: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nustatyta teisinio saugojimo prievolė",
       "auditLogsSentenceLegalHoldReleased": "Panaikinta teisinio saugojimo prievolė",
-      "auditLogsSentenceNetworkPolicyRefused": "Programavimo agento paleidimas atmestas dėl tinklo apribojimo",
+      "auditLogsSentenceNetworkPolicyRefused": "Dėl tinklo apribojimo neleista paleisti DI nario kompiuteryje",
       "auditLogsSentenceRedeemed": "Panaudota: {resource}",
       "auditLogsSentenceRefused": "Atmesta: {resource}",
       "auditLogsSentenceReview": "Peržiūrėta: {resource}",
@@ -1208,7 +1208,7 @@
       "leaveSummary": "Neteksite prieigos prie kontoros duomenų, o jūsų nebaigtos užduotys liks niekam nepriskirtos.",
       "legalPractice": "Teisinė praktika",
       "localRuns": {
-        "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
+        "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: DI, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Ką pokalbis gali daryti neklausdamas",
         "updated": "Pokalbio leidimai atnaujinti"
       },
