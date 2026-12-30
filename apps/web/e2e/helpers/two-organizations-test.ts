@@ -169,6 +169,7 @@ export const otherOrganizationNotice = (
   stillShown: page
     .getByText(NOTICE.stillShown.replace("{organization}", () => shown))
     .first(),
+  notSent: page.getByText(NOTICE.notSent, { exact: true }).first(),
   unsaved: page
     .getByText(
       NOTICE.unsavedUntilSwitchBack.replace("{organization}", () => shown),

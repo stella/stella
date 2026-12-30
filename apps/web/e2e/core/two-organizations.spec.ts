@@ -349,7 +349,7 @@ test(
       expect(await answer.json()).toMatchObject({
         code: PAGE_MEMBER_CHANGED_CODE,
       });
-      await expect(notice.unsaved).toBeVisible(ready);
+      await expect(notice.notSent).toBeVisible(ready);
       await expect(composer).toHaveText(question, ready);
       await expect(notice.title).toBeVisible(ready);
       await notice.switchBack.click(ready);
