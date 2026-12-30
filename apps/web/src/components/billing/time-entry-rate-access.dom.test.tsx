@@ -1080,3 +1080,74 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     expect(saves).toEqual([]);
   });
 });
+
+test("a rate draft belongs to one timer and is cleared by Cancel", async () => {
+  serve({ role: "owner", matterHasRate: false });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role: "owner" },
+  );
+  const open = async (id: string) => {
+    const view = render(
+      <TimeEntryFormsHost client={client} messages={messages}>
+        <TimerForm
+          initialMatter={{
+            id: TIME_ENTRY_MATTER.id,
+            name: TIME_ENTRY_MATTER.name,
+            clientName: null,
+            color: null,
+          }}
+          onCancel={() => undefined}
+          onDone={() => undefined}
+          timer={{ ...TIMER, id: toSafeId<"timeTimer">(id) }}
+        />
+      </TimeEntryFormsHost>,
+    );
+    const field = await screen.findByLabelText("Hourly rate (EUR)");
+    return { field, close: view.unmount };
+  };
+  const first = await open("first");
+  fireEvent.change(first.field, { target: { value: "250" } });
+  first.close();
+  const other = await open("second");
+  expect(other.field).toHaveProperty("value", "");
+  other.close();
+  const back = await open("first");
+  expect(back.field).toHaveProperty("value", "250");
+  fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+  back.close();
+  expect((await open("first")).field).toHaveProperty("value", "");
+});
+
+test("a moved timer keeps the words but requires choosing the matter again", async () => {
+  serve({ role: "owner", matterHasRate: false });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role: "owner" },
+  );
+  const open = (matterId: typeof TIMER.matterId, name: string) =>
+    render(
+      <TimeEntryFormsHost client={client} messages={messages}>
+        <TimerForm
+          initialMatter={{ id: matterId, name, clientName: null, color: null }}
+          onCancel={() => undefined}
+          onDone={() => undefined}
+          timer={{ ...TIMER, matterId }}
+        />
+      </TimeEntryFormsHost>,
+    );
+  const first = open(TIMER.matterId, TIME_ENTRY_MATTER.name);
+  fireEvent.change(await screen.findByLabelText(messages.billing.narrative), {
+    target: { value: "Review lease" },
+  });
+  first.unmount();
+  open(toSafeId<"workspace">("other"), "Other matter");
+  expect(
+    await screen.findByLabelText(messages.billing.narrative),
+  ).toHaveProperty("value", "Review lease");
+  expect(screen.queryByDisplayValue("Other matter") === null).toBe(true);
+  expect(screen.getByLabelText(messages.common.matter)).toHaveProperty(
+    "value",
+    "",
+  );
+});

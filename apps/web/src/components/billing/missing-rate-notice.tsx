@@ -13,6 +13,7 @@ import * as v from "valibot";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import {
   EMPTY_LOCALE_INPUT_TEXT,
+  type LocaleInputText,
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
@@ -482,22 +483,31 @@ const Price = ({
     </div>
   );
 };
+export type HourlyRateInput = {
+  amount: LocaleInputText;
+  currency: string;
+  currencyChanged: boolean;
+};
+type RateMemory = {
+  read: (key: string) => HourlyRateInput | undefined;
+  write: (key: string, value: HourlyRateInput) => void;
+};
 // Toggling Billable hides the field without changing who or what it prices.
-const useRateInput = ({
-  workspaceId,
-  userId,
-  date,
-  activityCode,
-}: Props["rate"]["target"]) => {
+const useRateInput = (
+  { workspaceId, userId, date, activityCode }: Props["rate"]["target"],
+  memory?: RateMemory,
+) => {
   const empty = {
     amount: EMPTY_LOCALE_INPUT_TEXT,
     currency: "",
     currencyChanged: false,
   };
-  const [draft, setDraft] = useKeyedState(
-    JSON.stringify([workspaceId, userId, date, activityCode]),
-    empty,
-  );
+  const key = JSON.stringify([workspaceId, userId, date, activityCode]);
+  const [draft, update] = useKeyedState(key, () => memory?.read(key) ?? empty);
+  const setDraft = (next: HourlyRateInput) => {
+    update(next);
+    memory?.write(key, next);
+  };
   const dirty =
     draft.amount !== EMPTY_LOCALE_INPUT_TEXT || draft.currencyChanged;
   return { draft, setDraft, dirty, discard: () => setDraft(empty) };
@@ -511,6 +521,7 @@ const rateAmount = (value: { hourlyRate: number; currency: string }) =>
     "\u00a0",
   );
 type Continuation = {
+  rateMemory?: RateMemory;
   pending: boolean;
   rate: Props["rate"];
   entryKey: string;
@@ -518,6 +529,7 @@ type Continuation = {
   saveTime: () => Promise<void>;
 };
 export const useTimeRateSave = ({
+  rateMemory,
   pending,
   rate,
   entryKey,
@@ -587,7 +599,7 @@ export const useTimeRateSave = ({
         })
       : message;
   return {
-    input: useRateInput(rate.target),
+    input: useRateInput(rate.target, rateMemory),
     write,
     message: !pending && notice && (
       <p role="alert" tabIndex={-1} ref={focusNotice} className="text-sm">
