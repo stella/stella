@@ -493,20 +493,18 @@ const uniqueCourt = (name: string) => {
 
 const GENERIC_DECISION_TYPE = "rozhodnutí";
 
+type CitedDecision = {
+  date: string;
+  decisionType: string | undefined;
+  keys: ParsedDecisionDocket[];
+};
+
 // Only a citation of this decision can refine its court. A joined entry
 // may be cited by a subset, but no member may belong to another decision.
 // A court the directory does not know contradicts nothing and is passed over.
 const ownCitation = (
   text: string,
-  {
-    date,
-    decisionType,
-    keys,
-  }: {
-    date: string;
-    decisionType: string | undefined;
-    keys: ParsedDecisionDocket[];
-  },
+  { date, decisionType, keys }: CitedDecision,
 ) => {
   if (!text.startsWith("(") || !(text.endsWith(")") || text.endsWith(")."))) {
     return undefined;
@@ -558,6 +556,33 @@ const branchOf = (branch: DirectoryCourt, parent: DirectoryCourt | undefined) =>
   branch.head === parent.head &&
   branch.seat?.nominative === parent.seat?.nominative;
 
+const isLowerDocket = ({ canonical }: ParsedDecisionDocket) =>
+  LOWER_REGISTERS.has(
+    canonical
+      .split("")
+      .filter((c) => c >= "a" && c <= "z")
+      .join(""),
+  );
+
+/** The court the page's own citations name; a branch outlasts its parent. */
+const citedCourt = (html: string, decision: CitedDecision) => {
+  const $ = load(html);
+  let cited: DirectoryCourt | undefined;
+  for (const paragraph of $("p").toArray()) {
+    const text = visibleHtmlText($(paragraph)).replace(/\s+/gu, " ").trim();
+    const candidate = ownCitation(text, decision);
+    if (candidate === undefined) {
+      continue;
+    }
+    if (!cited || branchOf(candidate, cited)) {
+      cited = candidate;
+    } else if (candidate.name !== cited.name && !branchOf(cited, candidate)) {
+      return "conflicting";
+    }
+  }
+  return cited;
+};
+
 type CollectionCourtOptions = {
   court: string;
   ecli: string | undefined;
@@ -582,16 +607,11 @@ const collectionCourt = ({
       DOCKET_SEPARATOR,
     ),
   );
-  if (
-    !keys?.every(({ canonical }) =>
-      LOWER_REGISTERS.has(
-        canonical
-          .split("")
-          .filter((c) => c >= "a" && c <= "z")
-          .join(""),
-      ),
-    )
-  ) {
+  if (!keys) {
+    return { court, ecli };
+  }
+  const lower = keys.every(isLowerDocket);
+  if (!lower && court !== "") {
     return { court, ecli };
   }
   const resolved = uniqueCourt(court);
@@ -599,7 +619,7 @@ const collectionCourt = ({
   // states only the publisher.
   const override = resolved?.id === "NS" || court === "";
   const identity =
-    override && ecli?.startsWith("ECLI:CZ:NS:") ? undefined : ecli;
+    lower && override && ecli?.startsWith("ECLI:CZ:NS:") ? undefined : ecli;
   const waiting = { court: undefined, ecli: identity };
   const names = printed.flatMap((name) => {
     if (!name) {
@@ -608,27 +628,16 @@ const collectionCourt = ({
     const named = uniqueCourt(name);
     return named && named.id !== "NS" ? [named] : [];
   });
-  let cited: DirectoryCourt | undefined;
-  if (date && html) {
-    const $ = load(html);
-    for (const paragraph of $("p").toArray()) {
-      const text = visibleHtmlText($(paragraph)).replace(/\s+/gu, " ").trim();
-      const candidate = ownCitation(text, { date, decisionType, keys });
-      if (candidate === undefined) {
-        continue;
-      }
-      if (!cited || branchOf(candidate, cited)) {
-        cited = candidate;
-      } else if (candidate.name !== cited.name && !branchOf(cited, candidate)) {
-        return waiting;
-      }
-    }
+  const cited =
+    date && html ? citedCourt(html, { date, decisionType, keys }) : undefined;
+  if (cited === "conflicting") {
+    return waiting;
   }
   if (!override && !cited) {
     return { court, ecli };
   }
   const chosen = cited ?? names.at(0);
-  if (!chosen || chosen.id === "NS") {
+  if (!chosen || (lower && chosen.id === "NS")) {
     return waiting;
   }
   for (const other of names) {

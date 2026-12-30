@@ -384,6 +384,9 @@ describe("the collection citation identifies the deciding court", () => {
     const line = citation(high).replace(docket, "25 Co 499/97 - 33");
     expect(observed(post([line], title).court)).toBe(prague);
     expectWaiting(post([], title));
+    const unnamed = heading.replace(`${high} `, "");
+    expect(observed(post([citation(supreme)], unnamed).court)).toBe(ns);
+    expectWaiting(post([citation(supreme).replace("2019", "2018")], unnamed));
   });
 
   test("a citation is matched with its sheet number", () => {
