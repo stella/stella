@@ -124,6 +124,7 @@
     "paymentDueDate": "Scadenza del pagamento",
     "paymentMeansCode": "Codice del mezzo di pagamento",
     "paymentReference": "Riferimento del pagamento",
+    "paymentTermDate": "Scadenza prevista dalle condizioni di pagamento",
     "precedingInvoice": "Fattura precedente",
     "prepaidAmount": "Pagato in anticipo",
     "quantity": "Quantità e unità",

@@ -14,6 +14,8 @@ import {
   isIbanShaped,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedQuantity,
   statedValues,
   textAt,
@@ -115,7 +117,23 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   );
   const taxTotals = aggregate.all(root, "TaxTotal");
   const total = aggregate.one(root, "LegalMonetaryTotal");
-  const payments = childrenOf(root, "PaymentMeans");
+  const payments = aggregate.all(root, "PaymentMeans").map((payment) => {
+    const account = at(payment, "PayeeFinancialAccount");
+    // BT-84 holds an IBAN for SEPA transfers and any other account
+    // identifier otherwise; only an IBAN is shown as one.
+    const accountId = textAt(account, "ID");
+    const isIban = accountId !== null && isIbanShaped(accountId);
+    return {
+      meansCode: textAt(payment, "PaymentMeansCode"),
+      dueDate: paymentCalendarDate(basic.text(payment, "PaymentDueDate")),
+      amount: null,
+      iban: isIban ? accountId : null,
+      bic: textAt(account, "FinancialInstitutionBranch", "ID"),
+      accountNumber: isIban ? null : accountId,
+      bankCode: null,
+      reference: textAt(payment, "PaymentID"),
+    };
+  });
   const documentType = documentTypeFromUnCode(typeCode);
   const invoice: EInvoice = {
     documentType:
@@ -137,11 +155,9 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate:
-      textAt(root, "DueDate") ??
-      payments
-        .map((payment) => textAt(payment, "PaymentDueDate"))
-        .find((date) => date !== null) ??
-      null,
+      basic.all(root, "DueDate").length > 0
+        ? paymentCalendarDate(basic.text(root, "DueDate"))
+        : sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
     currency,
     seller: party(at(root, "AccountingSupplierParty", "Party")),
     buyer: party(at(root, "AccountingCustomerParty", "Party")),
@@ -190,23 +206,7 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       prepaidAmount: amount(total, "PrepaidAmount"),
       payableAmount: amount(total, "PayableAmount"),
     },
-    payments: payments.map((payment) => {
-      const account = at(payment, "PayeeFinancialAccount");
-      // BT-84 holds an IBAN for SEPA transfers and any other account
-      // identifier otherwise; only an IBAN is shown as one.
-      const accountId = textAt(account, "ID");
-      const isIban = accountId !== null && isIbanShaped(accountId);
-      return {
-        meansCode: textAt(payment, "PaymentMeansCode"),
-        dueDate: textAt(payment, "PaymentDueDate"),
-        amount: null,
-        iban: isIban ? accountId : null,
-        bic: textAt(account, "FinancialInstitutionBranch", "ID"),
-        accountNumber: isIban ? null : accountId,
-        bankCode: null,
-        reference: textAt(payment, "PaymentID"),
-      };
-    }),
+    payments,
     notes: statedValues(
       [
         ...childrenOf(root, "Note"),

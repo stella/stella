@@ -124,6 +124,7 @@
     "paymentDueDate": "Apmokėjimo terminas",
     "paymentMeansCode": "Mokėjimo būdo kodas",
     "paymentReference": "Mokėjimo paskirtis",
+    "paymentTermDate": "Mokėjimo sąlygose nurodyta data",
     "precedingInvoice": "Ankstesnė sąskaita faktūra",
     "prepaidAmount": "Sumokėta avansu",
     "quantity": "Kiekis ir matavimo vienetas",

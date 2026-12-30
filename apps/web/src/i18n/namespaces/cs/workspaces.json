@@ -124,6 +124,7 @@
     "paymentDueDate": "Datum splatnosti",
     "paymentMeansCode": "Kód způsobu platby",
     "paymentReference": "Identifikace platby",
+    "paymentTermDate": "Datum splatnosti podle platebních podmínek",
     "precedingInvoice": "Předchozí faktura",
     "prepaidAmount": "Uhrazeno zálohou",
     "quantity": "Množství a jednotka",

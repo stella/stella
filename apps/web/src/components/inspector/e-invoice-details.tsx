@@ -462,12 +462,23 @@ const Payments = ({ invoice }: { invoice: EInvoice }) => {
       ),
     }))
     .filter(({ rows }) => rows.length > 0);
-  if (payments.length === 0) {
+  const dates = invoice.paymentTermDates;
+  const hasTerms = dates !== undefined && dates.length > 0;
+  if (payments.length === 0 && !hasTerms) {
     return null;
   }
   return (
     <Section title={t("eInvoice.paymentDetails")}>
       <div className="divide-y">
+        {hasTerms && (
+          <DetailsGrid variant="list">
+            {keyed(dates).map(({ item, key }) => (
+              <DetailsItem key={key} label={t("eInvoice.paymentTermDate")}>
+                <bdi className="tabular-nums">{item}</bdi>
+              </DetailsItem>
+            ))}
+          </DetailsGrid>
+        )}
         {payments.map(({ key, rows }) => (
           <div className="py-2 first:pt-0" key={key}>
             <DetailsGrid variant="list">

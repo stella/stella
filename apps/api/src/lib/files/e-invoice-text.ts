@@ -201,6 +201,9 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ["payable", amount(invoice.totals.payableAmount)],
       ).join("; ") || null,
     ),
+    ...arrayOrEmpty(invoice.paymentTermDates).map(
+      (day) => `Payment term due date: ${day}`,
+    ),
     ...invoice.payments.flatMap((payment) => {
       const details = fields(
         ["means", payment.meansCode],

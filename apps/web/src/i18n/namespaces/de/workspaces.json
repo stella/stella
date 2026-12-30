@@ -124,6 +124,7 @@
     "paymentDueDate": "Fälligkeitsdatum",
     "paymentMeansCode": "Code der Zahlungsart",
     "paymentReference": "Verwendungszweck",
+    "paymentTermDate": "Fälligkeit laut Zahlungsbedingungen",
     "precedingInvoice": "Vorherige Rechnung",
     "prepaidAmount": "Bereits gezahlt",
     "quantity": "Menge und Einheit",

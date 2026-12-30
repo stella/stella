@@ -58,6 +58,8 @@ export const eInvoiceSchema = v.object({
   issueDate: stated,
   taxPointDate: stated,
   dueDate: stated,
+  /** Term dates without a shared deadline or an association to a payment method. */
+  paymentTermDates: v.optional(v.array(v.string())),
   currency: stated,
   seller: partySchema,
   buyer: partySchema,
