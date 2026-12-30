@@ -95,38 +95,35 @@ test("HTML consumes complete comments and qualified elements", () => {
   );
 });
 
-for (const seed of [1, 2, 3]) {
-  const title = `printed words and signs keep their order outside markup (seed ${seed})`;
-  test(title, async () => {
-    const word = fc.stringMatching(/^[a-zA-Z]{1,14}$/u);
-    const printed = fc.oneof(
-      word,
-      fc.constantFrom("<<Slovo>>", "<", ">", "≤", "<obnova>", "a < b", "§"),
-    );
-    const token = fc.oneof(
-      printed.map((text) => ({ text, html: text })),
-      fc
-        .constantFrom(
-          "<b>",
-          "</b>",
-          "<span lang='cs'>",
-          "<w:t>",
-          "<!-- a > b -->",
-        )
-        .map((html) => ({ text: "", html })),
-    );
-    await assertProperty(
-      title,
-      fc.property(fc.array(token, { minLength: 1, maxLength: 60 }), (parts) => {
-        const html = parts.map((part) => part.html).join(" ");
-        expect(stripHtml({ html })).toBe(
-          parts
-            .map((part) => part.text)
-            .join(" ")
-            .trim(),
-        );
-      }),
-      { seed, numRuns: 150 },
-    );
-  });
-}
+test("printed words and signs keep their order outside markup", async () => {
+  const word = fc.stringMatching(/^[a-zA-Z]{1,14}$/u);
+  const printed = fc.oneof(
+    word,
+    fc.constantFrom("<<Slovo>>", "<", ">", "≤", "<obnova>", "a < b", "§"),
+  );
+  const token = fc.oneof(
+    printed.map((text) => ({ text, html: text })),
+    fc
+      .constantFrom(
+        "<b>",
+        "</b>",
+        "<span lang='cs'>",
+        "<w:t>",
+        "<!-- a > b -->",
+      )
+      .map((html) => ({ text: "", html })),
+  );
+  await assertProperty(
+    "printed words and signs keep their order outside markup",
+    fc.property(fc.array(token, { minLength: 1, maxLength: 60 }), (parts) => {
+      const html = parts.map((part) => part.html).join(" ");
+      expect(stripHtml({ html })).toBe(
+        parts
+          .map((part) => part.text)
+          .join(" ")
+          .trim(),
+      );
+    }),
+    { numRuns: 450 },
+  );
+});
