@@ -1186,12 +1186,14 @@
       "Configure flaky-test quarantine",
       "Install CLI build dependencies",
       "Install scripts workspace dependencies",
+      "Install the CLI with its Windows script",
       "Read the served desktop version as a release does",
       "Retry checkout",
       "Retry checkout of workflow actions",
       "Setup Bun",
       "Smoke test standalone CLI",
       "Test dev runner and process tree cleanup",
+      "Update a running CLI",
       "Upload failed Bun install logs"
     ],
     "steps": [

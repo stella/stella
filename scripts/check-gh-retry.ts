@@ -285,8 +285,10 @@ export const rawGithubCommands = (file: string, source: string): number[] => {
   return [...lines];
 };
 
-export const githubCommandProblems = (root: string) => {
-  const files = githubCommandFiles(root);
+export const githubCommandProblems = (
+  root: string,
+  files = githubCommandFiles(root),
+) => {
   const problems = files.flatMap((file) =>
     rawGithubCommands(file, readFileSync(path.join(root, file), "utf-8")).map(
       (line) => `${file}:${line}: use the GitHub API retry owner`,

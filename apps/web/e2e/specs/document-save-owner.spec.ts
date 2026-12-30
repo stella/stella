@@ -123,6 +123,12 @@ const watchSwitch = (
   };
 };
 
+/** The document's own label; the organization notice says "Not saved" too. */
+const documentNotSaved = (page: Page) =>
+  page
+    .getByRole("alert")
+    .and(page.getByText(messages.common.notSaved, { exact: true }));
+
 test("a document resumes saving when the other tab switches back", async ({
   page,
   request,
@@ -148,9 +154,7 @@ test("a document resumes saving when the other tab switches back", async ({
   await expect(notice.title).toBeVisible(ready);
   await line.click();
   await page.keyboard.type(typed);
-  await expect(
-    page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
-  ).toBeVisible(ready);
+  await expect(documentNotSaved(page)).toBeVisible(ready);
   expect(watch.posted).toHaveLength(0);
   const [saved] = await Promise.all([
     page.waitForResponse(
@@ -223,9 +227,7 @@ memberTest(
     });
     await line.click();
     await page.keyboard.type(typed);
-    await expect(
-      page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
-    ).toBeVisible(ready);
+    await expect(documentNotSaved(page)).toBeVisible(ready);
     await expect(line).toContainText(typed);
     const recovered = page.waitForResponse(
       (response) =>

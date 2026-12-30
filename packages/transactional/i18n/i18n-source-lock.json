@@ -80,7 +80,7 @@
   "pushAlert.draftKept": "Your saved draft is kept after a deletion",
   "pushAlert.inboundEmailRefused": "An email sent to a matter was not filed",
   "pushAlert.inboxItemPassedOn": "An item was passed on to you",
-  "pushAlert.localRunLimitReset": "The coding agent on your computer can continue your chat",
+  "pushAlert.localRunLimitReset": "AI on your computer can continue your chat",
   "pushAlert.mention": "You were mentioned in a comment",
   "pushAlert.requestAccepted": "Your request was accepted",
   "pushAlert.requestDeclined": "Your request was declined",

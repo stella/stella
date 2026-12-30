@@ -105,7 +105,7 @@ selected text is an ordinary system copy subject to local capture settings.
 
 ## Local MCP server (opt-in)
 
-When a member explicitly enables sharing in Desktop Settings (`AI and agents › Local MCP server`), the `stella-desktop mcp` headless `stdio` mode gives configured local MCP clients read-only access to the active linked account's retained Activity timeline and/or Transcribe history.
+When a member explicitly enables sharing in Desktop Settings (`AI › Developer access › Local MCP server`), the `stella-desktop mcp` headless `stdio` mode gives configured local MCP clients read-only access to the active linked account's retained Activity timeline and/or Transcribe history.
 
 - **Off by default, stored in Keychain.** Both toggles start disabled and are stored together with a random per-account `STELLA_LOCAL_MCP_TOKEN` directly in the OS Keychain (`local-mcp:consent:v1:<namespace>`), preventing on-disk ciphertext rollback. Turning both toggles off or disconnecting the account deletes the Keychain entry and revokes the token.
 - **Token and live-account verification.** Every tool call checks `STELLA_LOCAL_MCP_TOKEN` in constant time, verifies that the linked account credential is still live (`is_live_expiry`), and enforces managed policy (`DisableLocalMcp`, `DisableActivity`, `DisableActivityDetails`, `DisableActivityBrowserTitles`, `DisableDictation`).

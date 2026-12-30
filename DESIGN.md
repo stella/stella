@@ -388,6 +388,10 @@ When a screen needs a look the components lack, add it once here and in
 `DialogPopupSurface` only when the host already supplies those layers and
 needs the popup itself inside its existing dialog.
 
+`useDialogNoticeTarget` returns the place for a page notice just above the
+footer of the topmost dialog or sheet. The page owns the notice and its
+actions. Only the active copy announces the message.
+
 `HighlightedTextarea` owns an editable text layer and its highlighted backdrop.
 Both share text metrics, inherited direction and scrolling; callers supply the
 controlled value and matching inline highlights. Its `className` places the

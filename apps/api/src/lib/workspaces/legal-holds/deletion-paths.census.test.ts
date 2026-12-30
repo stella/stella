@@ -1133,13 +1133,16 @@ const mayDelete = (source: string): boolean =>
 const nameAt = (location: string): string =>
   location.slice(location.indexOf(":") + 1);
 
-const uncoveredModule = (path: string, source: string): string[] => {
+const uncoveredDeletions = (
+  path: string,
+  { deletions }: DeletionCensus,
+): string[] => {
   const excepted = EXCEPTIONS.has(path);
   const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
   const callerFenced = CALLER_FENCED.has(path);
   const owner = DELETE_OWNERS.get(path);
-  return censusSource(source, path)
-    .deletions.filter(
+  return deletions
+    .filter(
       ({ exemptible, guarded, location, passedTo, unfenced }) =>
         (owner !== undefined && unfenced && !passedTo.includes(owner)) ||
         (!guarded &&
@@ -1150,14 +1153,16 @@ const uncoveredModule = (path: string, source: string): string[] => {
     )
     .map(({ location }) => `${path}:${location}`);
 };
+const uncoveredModule = (path: string, source: string): string[] =>
+  uncoveredDeletions(path, censusSource(source, path));
 
 /**
  * The deletes of chats, and of what belongs to one, where nothing holds the
  * chat's row before the hold is read. One that runs through its module's owner is held there (`holdGovernedRows`).
  */
-const unheldChatDeletes = (path: string, source: string) =>
-  censusSource(source, path)
-    .deletions.filter(
+const unheldChatDeletions = (path: string, { deletions }: DeletionCensus) =>
+  deletions
+    .filter(
       ({ passedTo, unheldChat }) =>
         unheldChat && !passedTo.includes(DELETE_OWNERS.get(path) ?? ""),
     )
@@ -1165,6 +1170,8 @@ const unheldChatDeletes = (path: string, source: string) =>
       location: `${path}:${location}`,
       owner: `${path}#${within ?? "module"}`,
     }));
+const unheldChatDeletes = (path: string, source: string) =>
+  unheldChatDeletions(path, censusSource(source, path));
 
 // Test modules and isolated fixture helpers own disposable test databases;
 // production script modules remain in the census alongside application code.
@@ -1665,7 +1672,7 @@ describe("legal hold deletion path census", () => {
     }
   });
 
-  // timeout: the census parses every production module in the API and worker trees.
+  // timeout: the census parses each API and worker module that may delete, once.
   test("every production deletion module checks holds or names its guarded boundary", async () => {
     const uncovered: string[] = [];
     const exercisedExceptions = new Set<string>();
@@ -1688,7 +1695,7 @@ describe("legal hold deletion path census", () => {
         if (!mayDelete(source)) {
           continue;
         }
-        const census = censusSource(source, relativePath);
+        const census = censusSource(source, path);
         if (
           census.deletions.some(({ exemptible }) => exemptible) &&
           EXCEPTIONS.has(path)
@@ -1718,8 +1725,8 @@ describe("legal hold deletion path census", () => {
         ) {
           callerFencedModules.add(path);
         }
-        uncovered.push(...uncoveredModule(path, source));
-        for (const { location, owner } of unheldChatDeletes(path, source)) {
+        uncovered.push(...uncoveredDeletions(path, census));
+        for (const { location, owner } of unheldChatDeletions(path, census)) {
           if (CHAT_ROW_EXCEPTIONS.has(owner)) {
             unheldChats.add(owner);
           } else {

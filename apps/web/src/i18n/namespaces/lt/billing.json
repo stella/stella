@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Išankstinės sąskaitos",
       "changed": "Sumos pasikeitė. Prieš atsisiųsdami patikrinkite atnaujintą ataskaitą.",
+      "currentExcess": "Dabartinės permokos",
       "download": "Atsisiųsti ZIP",
       "fallback": "Jei tiekimo data nenurodyta, naudojama sąskaitos data.",
       "large": "Ataskaita per didelė. Eksportuokite kiekvieną bylą atskirai.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "Paskutinės kredituojamos eilutės suma be mokesčių gali būti daugiausia {amount}. Jei ji būtų didesnė, kreditinės sąskaitos viršytų pradinę sąskaitą.",
         "exceedsOriginalNothingLeft": "Kreditinės sąskaitos jau apima visą pradinės sąskaitos sumą, todėl daugiau nieko kredituoti negalima.",
         "full": "Visa suma",
-        "none": "Nekredituoti"
+        "none": "Nekredituoti",
+        "unreservedNet": "Eilutėje likusi suma be PVM po kreditinių sąskaitų, įskaitant juodraščius: {amount}"
       },
       "creditExcess": "Permoka {amount}",
       "creditFor": "Kreditinė sąskaita sąskaitai {invoiceNumber}",

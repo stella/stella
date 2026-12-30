@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Skopírovať pokyny",
     "convertSourceHint": "Vaša vlastná AI knihu v PDF alebo Worde prečíta a prevedie ju na súbor s odkazmi na právo.",
-    "convertSourceTitle": "Povedzte svojmu agentovi, nech prevedie zdroj",
+    "convertSourceTitle": "Nechajte svoju AI aplikáciu previesť zdroj",
     "createEmptyWork": "Vytvoriť prázdnu publikáciu ručne",
     "createWorkManuallyHint": "Vytvorte bibliografický záznam ručne alebo presuňte súbory priamo do knižnice a metadáta sa načítajú automaticky.",
     "deleteCollectionDescription": "Podkolekcie budú tiež odstránené. Knihy v tejto kolekcii zostanú v knižnici.",

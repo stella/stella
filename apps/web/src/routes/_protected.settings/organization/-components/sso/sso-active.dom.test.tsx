@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -74,7 +75,11 @@ const SETTINGS: OrganizationSsoSettingsResponse = {
 type PolicyRequest = { method: string; path: string; body: unknown };
 
 /** Answers a policy save or the provider's removal with `respond`; records every request sent. */
-const serve = (respond: () => Response) => {
+const serve = (
+  respond: () => Response,
+  capabilities: () => Response | Promise<Response> = () =>
+    Response.json({ emailOtp: false }),
+) => {
   const requests: PolicyRequest[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -83,6 +88,9 @@ const serve = (respond: () => Response) => {
         init,
       );
       const path = new URL(request.url).pathname;
+      if (request.method === "GET" && path.endsWith("/auth/capabilities")) {
+        return await capabilities();
+      }
       const text = await request.text();
       requests.push({
         method: request.method,
@@ -151,7 +159,7 @@ const mount = async (settings = SETTINGS) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { changed };
+  return { changed, client };
 };
 
 const chooseMode = async (label: string) => {
@@ -371,6 +379,106 @@ describe("a settings list with more entries than the page shows", () => {
   });
 });
 
+test.each([
+  {
+    offer: "enabled",
+    answer: () => Response.json({ emailOtp: true }),
+    status: "success",
+    visible: true,
+  },
+  {
+    offer: "disabled",
+    answer: () => Response.json({ emailOtp: false }),
+    status: "success",
+    visible: false,
+  },
+  {
+    offer: "unavailable",
+    answer: () => Response.json({}, { status: 500 }),
+    status: "error",
+    visible: false,
+  },
+])(
+  "provider removal explains access while email sign-in is $offer",
+  async ({ answer, status, visible }) => {
+    const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+    const pending = Promise.withResolvers<Response>();
+    const requests = serve(
+      () => panic("unexpected write"),
+      async () => await pending.promise,
+    );
+    const { client } = await mount();
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.delete }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const warning = t(
+      "settings.organization.sso.active.providerRemovalAccess",
+      {
+        provider: isolatedText("sso_saml_example"),
+      },
+    );
+    expect(dialog.textContent).toContain(warning);
+    expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
+    await act(async () => {
+      pending.resolve(answer());
+      await pending.promise;
+    });
+    await waitFor(() =>
+      expect(
+        client.getQueryState(authCapabilitiesOptions.queryKey)?.status,
+      ).toBe(status),
+    );
+    await waitFor(() =>
+      expect(dialog.textContent.includes(copy.providerRemovalCode)).toBe(
+        visible,
+      ),
+    );
+    expect(dialog.textContent).toContain(warning);
+    expect(dialog.textContent).toContain("example.test");
+    expect(requests).toEqual([]);
+  },
+);
+
+test("required SSO with another provider offers no return by email code", async () => {
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  serve(
+    () => panic("unexpected write"),
+    () => Response.json({ emailOtp: true }),
+  );
+  const { client } = await mount({
+    ...SETTINGS,
+    requirement: "required",
+    providers: [
+      provider,
+      {
+        ...provider,
+        id: "another-row",
+        providerId: "another",
+        domains: ["another.test"],
+      },
+    ],
+  });
+  const buttons = await screen.findAllByRole("button", {
+    name: messages.common.delete,
+  });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons.at(0) ?? panic("no delete button"));
+  const dialog = await screen.findByRole("alertdialog");
+  const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+  await waitFor(() =>
+    expect(
+      client.getQueryData(authCapabilitiesOptions.queryKey)?.emailOtp,
+    ).toBe(true),
+  );
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.providerRemovalAccess", {
+      provider: isolatedText(provider.providerId),
+    }),
+  );
+  expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
+});
+
 test("removing a provider members still need says to make SSO an option first", async () => {
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
   serve(() =>
@@ -389,14 +497,22 @@ test("removing a provider members still need says to make SSO an option first", 
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog.textContent).toContain(
     t("settings.organization.sso.active.providerRemoval", {
-      provider: provider.providerId,
+      provider: isolatedText(provider.providerId),
     }),
+  );
+  expect(dialog.textContent).toContain(
+    t("admin.deleteTypeToConfirm", { name: isolatedText(provider.providerId) }),
   );
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
   fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: provider.providerId },
+    target: { value: isolatedText(provider.providerId) },
   });
+  expect(
+    isDisabledControl(
+      within(dialog).getByRole("button", { name: messages.common.delete }),
+    ),
+  ).toBe(false);
   fireEvent.click(
     within(dialog).getByRole("button", { name: messages.common.delete }),
   );

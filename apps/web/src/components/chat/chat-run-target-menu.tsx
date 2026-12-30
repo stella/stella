@@ -573,7 +573,9 @@ export const ChatRunTargetMenu = ({
           <MenuRadioGroup
             value={chosen === null ? null : runOnPlaceValue(chosen)}
           >
-            <MenuGroupLabel>{t("chat.runOn.agent")}</MenuGroupLabel>
+            <MenuGroupLabel>
+              {t("settings.account.betaLocalAgents")}
+            </MenuGroupLabel>
             {runnersView.type === "error" && (
               <ReadinessRetry retry={runnersView.retry} />
             )}

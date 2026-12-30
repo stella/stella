@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Copia istruzioni",
     "convertSourceHint": "La tua AI leggerà il libro in PDF o Word e lo trasformerà in un file con link alle fonti giuridiche.",
-    "convertSourceTitle": "Chiedi al tuo agente di convertire una fonte",
+    "convertSourceTitle": "Chiedi alla tua app di AI di convertire una fonte",
     "createEmptyWork": "Crea opera vuota manualmente",
     "createWorkManuallyHint": "Crea una scheda bibliografica manualmente oppure trascina i file nella biblioteca per estrarre i metadati in automatico.",
     "deleteCollectionDescription": "Anche le sottoraccolte saranno rimosse. I libri in questa raccolta restano nella biblioteca.",

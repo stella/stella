@@ -577,7 +577,12 @@ export const ENUM_COLUMNS = {
   invoice_lines: ["billing_purpose", "source", "vat_treatment"],
   invoice_payments: ["method", "origin"],
   invoice_sends: ["language"],
-  invoices: ["billing_mode", "document_type", "language"],
+  invoices: [
+    "billing_mode",
+    "document_type",
+    "language",
+    "payment_instruction",
+  ],
   justifications: ["entity_feature_gate"],
   kept_transcript_deletions: ["environment"],
   legal_graph_edges: [

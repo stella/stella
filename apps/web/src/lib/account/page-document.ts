@@ -21,6 +21,7 @@ import { detached } from "@/lib/detached";
 type RefusedAs =
   /** A save was refused. */
   | "save-refused"
+  | "send-refused"
   /** Nothing was being saved. */
   | "elsewhere";
 
@@ -64,6 +65,7 @@ type DocumentPage =
       readonly member: PageMember;
       /** The page that is still to finish its step, if any. */
       readonly step: string | null;
+      readonly lastRead?: PageMember | null;
     };
 
 export type PageHoldChange =
@@ -187,8 +189,12 @@ const showPage = (member: PageMember) => {
   }
 };
 
-const leavePage = (member: PageMember, step: string | null) => {
-  page = { status: "leaving", member, step };
+const leavePage = (
+  member: PageMember,
+  step: string | null,
+  lastRead: PageMember | null = null,
+) => {
+  page = { status: "leaving", member, step, lastRead };
   tell({ type: "left" });
 };
 
@@ -214,9 +220,15 @@ type RefusedPage =
  * organization open. Answers once the page knows what that means for it.
  */
 export const settlePageRefusal = async (
-  request: "read" | "write",
+  request: "read" | "write" | "send",
 ): Promise<RefusedPage> => {
-  const refused: RefusedAs = request === "write" ? "save-refused" : "elsewhere";
+  const refused: RefusedAs = (
+    {
+      read: "elsewhere",
+      write: "save-refused",
+      send: "send-refused",
+    } as const
+  )[request];
   switch (page.status) {
     case "shown": {
       if (host === null) {
@@ -232,15 +244,19 @@ export const settlePageRefusal = async (
     }
     case "checking": {
       const { member, settled } = page;
-      if (request === "write") {
+      if (request !== "read") {
         page = { status: "checking", member, refused, settled };
       }
       await settled;
       break;
     }
     case "held":
-      // A held page says that a save was refused from the first one on.
-      if (request === "write" && page.hold.reason === "elsewhere") {
+      // Reads keep the last refused action. Never offer a return to a closed organization.
+      if (
+        request !== "read" &&
+        page.hold.reason !== "no-organization" &&
+        page.hold.reason !== refused
+      ) {
         holdPage(page.member, { ...page.hold, reason: refused });
       }
       return "stands";
@@ -327,7 +343,17 @@ export const memberOfSession = ({
 });
 
 /** What the page goes by after a read that found `member`. */
-const followRead = (found: PageMember): "found" | "shown" => {
+const followRead = (found: PageMember | null): "found" | "shown" => {
+  if (page.status === "leaving") {
+    page = { ...page, lastRead: found };
+  }
+  if (!found) {
+    if (page.status === "checking" || page.status === "held") {
+      // Nobody is signed in, which the page's own requests hear next.
+      showPage(page.member);
+    }
+    return "found";
+  }
   claimPage(found);
   if (page.status === "unclaimed") {
     return "found";
@@ -352,7 +378,7 @@ const followRead = (found: PageMember): "found" | "shown" => {
     found.userId !== member.userId ||
     (found.organizationId === null && host?.isTypedTextHeld() !== true)
   ) {
-    leavePage(member, step);
+    leavePage(member, step, found);
     return "found";
   }
   const held = page.status === "held" ? page.hold : null;
@@ -390,6 +416,21 @@ type ReadSessionForPageOptions<TSession extends StoredSession> = {
   shown: () => TSession | null | undefined;
 };
 
+const choosing = (found: PageMember | null | undefined) =>
+  found?.organizationId === null && found.userId === readPageMember()?.userId;
+
+export const isChoosingOrganization = (): boolean =>
+  currentPageHold()?.reason === "no-organization" ||
+  (page.status === "leaving" && choosing(page.lastRead));
+
+/** A refusal can arrive before the other tab's signal. Use the same decision
+ * for its fresh answer, including a later sign-out before the reload. */
+export const followRefusedSession = (found: PageMember | null): void => {
+  if (choosing(found) || isChoosingOrganization()) {
+    followRead(found);
+  }
+};
+
 /** Reads that joined an answer from before a change ask again, at most twice. */
 const MAX_READS = 3;
 
@@ -407,14 +448,7 @@ export const readSessionForPage = async <TSession extends StoredSession>({
     found = await read();
     reads += 1;
   } while (page !== askedFor && reads < MAX_READS);
-  if (found === null) {
-    if (page.status === "checking" || page.status === "held") {
-      // Nobody is signed in, which the page's own requests hear next.
-      showPage(page.member);
-    }
-    return null;
-  }
-  return followRead(memberOfSession(found)) === "shown"
+  return followRead(found && memberOfSession(found)) === "shown"
     ? (shown() ?? found)
     : found;
 };

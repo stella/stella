@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Facturas de anticipo",
       "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "currentExcess": "Pagos en exceso actuales",
       "download": "Descargar ZIP",
       "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
       "large": "El informe es demasiado grande. Exporta los asuntos por separado.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "La última línea abonada puede ser como máximo de {amount} sin impuestos. Con un importe mayor, las notas de crédito superarían la factura original.",
         "exceedsOriginalNothingLeft": "Las notas de crédito ya agotan el importe de la factura original, por lo que no se puede abonar nada más.",
         "full": "En su totalidad",
-        "none": "Sin abonar"
+        "none": "Sin abonar",
+        "unreservedNet": "Neto restante en esta línea tras los abonos, incluidos los borradores: {amount}"
       },
       "creditExcess": "Pago en exceso de {amount}",
       "creditFor": "Nota de crédito de {invoiceNumber}",

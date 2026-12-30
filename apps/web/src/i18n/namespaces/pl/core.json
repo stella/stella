@@ -631,7 +631,7 @@
       "accountDeletionSoleOwner": "Przed usunięciem konta przenieś własność organizacji, których jesteś jedynym właścicielem, lub je usuń.",
       "accountDeletionTaskReassignmentInvalid": "Sprawdź każde przeniesienie aktywnego zadania. Każda wskazana osoba musi być kimś innym, kto może otworzyć sprawę zadania i nie jest jeszcze do niego przypisany.",
       "accountDeletionTaskReassignmentLimitExceeded": "Zbyt wiele aktywnych zadań wymaga przeniesienia. Przed usunięciem konta ukończ lub przenieś część zadań.",
-      "agentRunAnonymizedRefusal": "Agent odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
+      "agentRunAnonymizedRefusal": "W tego typu zadaniach AI odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niej nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "aiConfigDecisionInvalid": "Konfiguracja modelu decyzyjnego jest nieprawidłowa. Sprawdź dostawcę i model.",
       "aiConfigDecisionValidationFailed": "Model decyzyjny odrzucił konfigurację. Sprawdź klucz API i model.",
       "aiConfigModelInvalid": "Konfiguracja modelu AI jest nieprawidłowa. Sprawdź wybrane modele.",
@@ -721,7 +721,7 @@
       "legalSourceFilePropertyMissing": "W tej sprawie brakuje właściwości pliku, dlatego nie można było utworzyć dokumentu.",
       "letterheadNotApplied": "Nie udało się dodać papieru firmowego. Sprawdź nagłówki i stopki lub wyłącz papier firmowy i spróbuj ponownie.",
       "libraryTitlePageUnreadable": "Pierwsze strony tego pliku nie zawierają tekstu do odczytania. Wpisz osoby ręcznie.",
-      "localRunAnonymizedRefusal": "Agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
+      "localRunAnonymizedRefusal": "AI na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niej nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "matterContactCapacityExceeded": "Ta sprawa zawiera więcej kontaktów, niż można wyświetlić. Usuń widoczne powiązania z kontaktami, aby wyświetlić pozostałe kontakty.",
       "matterContactCapacityReached": "Ta sprawa osiągnęła limit kontaktów. Usuń jedno powiązanie z kontaktem przed dodaniem kolejnego.",
       "matterStewardHandoverRequired": "Gdy sprawę widzą tylko osoby przypisane, musi pozostać do niej przypisany co najmniej jeden członek zespołu. Najpierw przypisz kogoś.",
@@ -1095,21 +1095,22 @@
     "ended": "Twoja sesja się zakończyła",
     "endedDescription": "Po zalogowaniu wrócisz na tę stronę.",
     "expired": "Twoja sesja wygasła",
-    "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
+    "expiredDescription": "Nastąpiło wylogowanie. Twój tekst pozostaje tutaj.",
     "noOrganization": {
       "description": "Twój tekst nadal tu jest. Jeśli go potrzebujesz, skopiuj go, zanim przejdziesz dalej.",
       "title": "Na tej stronie nie możesz już nic zapisać"
     },
     "otherOrganization": {
-      "continueIn": "Kontynuuj w organizacji {organization}",
+      "continueIn": "Kontynuuj w kancelarii {organization}",
+      "notSent": "Nie wysłano. Twój tekst nadal tu jest.",
       "signInToSave": "Twój tekst należy do organizacji {organization}. Zaloguj się, otwórz organizację {organization}, wróć na tę kartę i zapisz tekst ponownie.",
       "signInToSaveUnnamed": "Twój tekst należy do innej organizacji. Zaloguj się, otwórz ją, wróć na tę kartę i zapisz tekst ponownie.",
-      "stillShown": "Ta strona nadal należy do organizacji {organization}. Wpisana treść pozostaje tutaj. Aby dalej w niej pracować, przełącz się z powrotem.",
+      "stillShown": "Aby wysłać lub zapisać, wróć do kancelarii {organization}.",
       "switchBack": "Przełącz z powrotem",
       "switchBackFailed": "Nie udało się przełączyć z powrotem",
       "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
       "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",
-      "unsavedUntilSwitchBack": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie. Aby ją zapisać, przełącz się z powrotem na organizację {organization} i zapisz ponownie."
+      "unsavedUntilSwitchBack": "Nie zapisano. Wróć do kancelarii {organization} i spróbuj ponownie."
     },
     "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Po zalogowaniu przez organizację {organization} masz dostęp tylko do niej.",
       "openAnother": "Aby otworzyć inną organizację, zaloguj się {method} lub za pośrednictwem tej organizacji.",
       "openCreated": "Aby otworzyć organizację {organization}, zaloguj się {method}.",
+      "pageNotice": "Kancelaria prosi o zalogowanie się na konto służbowe.",
       "passwordMethod": "za pomocą hasła",
       "providerMethod": "przez konto {provider}",
       "signInRequiredDescription": "Zaloguj się przez tę organizację, wróć na tę kartę i spróbuj ponownie.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },
     "twoFactor": {
+      "pageNotice": "Kancelaria wymaga drugiego kroku przy logowaniu.",
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
       "setupRequiredDescription": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Aby kontynuować, skonfiguruj aplikację uwierzytelniającą. Nie dotyczy to Twoich pozostałych organizacji.",
-      "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe"
+      "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe",
+      "startSetup": "Skonfiguruj"
     },
     "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę."
   },

@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Anweisungen kopieren",
     "convertSourceHint": "Ihre eigene KI liest das Buch in PDF oder Word und macht daraus eine Datei mit Verweisen auf Rechtsquellen.",
-    "convertSourceTitle": "Lassen Sie Ihren Agenten eine Quelle umwandeln",
+    "convertSourceTitle": "Eine Quelle von Ihrer KI-App umwandeln lassen",
     "createEmptyWork": "Leeres Werk manuell anlegen",
     "createWorkManuallyHint": "Legen Sie einen bibliografischen Eintrag manuell an oder ziehen Sie Dateien direkt in die Bibliothek, um Metadaten automatisch auszulesen.",
     "deleteCollectionDescription": "Untersammlungen werden ebenfalls entfernt. Bücher in dieser Sammlung bleiben in Ihrer Bibliothek.",

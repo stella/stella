@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Zálohové faktúry",
       "changed": "Sumy sa zmenili. Pred stiahnutím skontrolujte aktualizovaný prehľad.",
+      "currentExcess": "Aktuálne preplatky",
       "download": "Stiahnuť ZIP",
       "fallback": "Pri dokladoch bez dátumu dodania sa použije dátum vystavenia.",
       "large": "Prehľad je príliš veľký. Exportujte jednotlivé spisy zvlášť.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "Posledná dobropisovaná položka môže byť najviac {amount} bez dane. Pri vyššej sume by dobropisy presiahli pôvodnú faktúru.",
         "exceedsOriginalNothingLeft": "Dobropisy už vyčerpali celú sumu pôvodnej faktúry, nič ďalšie preto dobropisovať nemožno.",
         "full": "V plnej výške",
-        "none": "Nedobropisovať"
+        "none": "Nedobropisovať",
+        "unreservedNet": "Zostáva na riadku po dobropisoch vrátane konceptov (bez DPH): {amount}"
       },
       "creditExcess": "Preplatok {amount}",
       "creditFor": "Dobropis k faktúre {invoiceNumber}",

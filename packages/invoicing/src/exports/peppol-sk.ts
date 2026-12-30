@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 
 import { invalidInput, type InvoicingResult } from "../errors";
-import { countryCodeOf, type InvoiceExportRecord } from "./record";
+import {
+  checkXmlInvoices,
+  countryCodeOf,
+  type InvoiceExportRecord,
+} from "./record";
 import { serializeUblFiles } from "./ubl";
 
 const CUSTOMIZATION_ID =
@@ -118,8 +122,9 @@ const validate = (record: InvoiceExportRecord): string | null =>
 export const buildPeppolSkFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   for (const record of records) {
     const reason = validate(record);

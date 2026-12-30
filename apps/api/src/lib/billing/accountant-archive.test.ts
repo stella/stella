@@ -18,6 +18,7 @@ const document = {
   gross: 12_100,
   vat: 2100,
   outstanding: 12_100,
+  currentExcess: 0,
 } as const;
 const group = {
   sellerId: "seller-1",
@@ -30,6 +31,7 @@ const group = {
   received: 0,
   refunded: 0,
   outstanding: 24_200,
+  currentExcess: 0,
   documents: [document, { ...document, id: "invoice-2", number: "FV_1" }],
   legacySettlements: [],
   payments: [],
@@ -121,6 +123,9 @@ test("the archive preserves the report groups, even with no documents or collidi
     '"Dvořáková, s.r.o.",JPY,0,0,0,0,123,42,0',
   );
   expect(zip.entry(`${first}/legacy-settlements.csv`)).toBeUndefined();
+  expect(zip.paths().some((path) => path.endsWith("current-excess.csv"))).toBe(
+    false,
+  );
   expect(await zip.entry(`${second}/legacy-settlements.csv`)?.text()).toBe(
     'settlement_id,number,record_date,currency,amount\r\nlegacy-1,"\t=CN",2026-03-03,JPY,"\t-201"\r\n',
   );

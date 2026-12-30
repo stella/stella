@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faturas de adiantamento",
       "changed": "Os valores mudaram. Confira o relatório atualizado antes de baixar.",
+      "currentExcess": "Pagamentos em excesso atuais",
       "download": "Baixar ZIP",
       "fallback": "Se a data da prestação estiver ausente, será usada a data da fatura.",
       "large": "O relatório é muito grande. Exporte cada caso separadamente.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "A última linha creditada pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
         "exceedsOriginalNothingLeft": "As notas de crédito já esgotam o valor da fatura original, portanto nada mais pode ser creditado.",
         "full": "Integralmente",
-        "none": "Não creditar"
+        "none": "Não creditar",
+        "unreservedNet": "Valor líquido restante nesta linha após as notas de crédito, incluindo rascunhos: {amount}"
       },
       "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",

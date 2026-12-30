@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Pomocí připojeného přístupu",
           "connectedBy": "Připojil(a) {user}",
-          "delegated": "Delegováno jiným agentem",
-          "delegatedBy": "Delegováno agentem pro uživatele {user}",
+          "delegated": "Spuštěno jinou úlohou AI",
+          "delegatedBy": "Spuštěno úlohou AI pro uživatele {user}",
           "dispatched": "Zadal uživatel",
           "dispatchedBy": "Zadal(a) {user}",
           "dispatchedInChatBy": "Zadal(a) {user} v Chatu",
@@ -1388,8 +1388,8 @@
           "unreadable": "Skrytý text v tomto souboru nelze zkontrolovat, protože se nepodařilo přečíst jeho obsah. Nahrajte soubor znovu nebo si vyžádejte jinou kopii."
         },
         "notYetChecked": "Kontrola skrytého textu zatím neproběhla.",
-        "onPage": "Strana {page} obsahuje text, který není vidět. Aplikace stella ho v odpovědích AI nepoužívá. Programovací agent ve vašem počítači ho ale čte.",
-        "onPages": "{count, plural, one {# strana obsahuje text, který není vidět.} few {# strany obsahují text, který není vidět.} many {# strany obsahuje text, který není vidět.} other {# stran obsahuje text, který není vidět.}} Aplikace stella ho v odpovědích AI nepoužívá. Programovací agent ve vašem počítači ho ale čte.",
+        "onPage": "Strana {page} obsahuje text, který není vidět. Aplikace stella ho v odpovědích AI nepoužívá. AI ve vašem počítači ho ale čte.",
+        "onPages": "{count, plural, one {# strana obsahuje text, který není vidět.} few {# strany obsahují text, který není vidět.} many {# strany obsahuje text, který není vidět.} other {# stran obsahuje text, který není vidět.}} Aplikace stella ho v odpovědích AI nepoužívá. AI ve vašem počítači ho ale čte.",
         "reasons": {
           "clipped": "Oříznutý okrajem rámečku",
           "covered": "Překrytý jiným prvkem",
