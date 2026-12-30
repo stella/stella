@@ -26,7 +26,15 @@ const STATEMENT = {
 
 type Statement = (typeof STATEMENT)[keyof typeof STATEMENT];
 
-type TableUse = { statement: Statement; table: string };
+/** A word an update looks for in a column, and the one it writes there. */
+type WordChange = { column: string; from: string; to: string };
+
+type TableUse = {
+  /** What an update moves from one word to another; none where it moves none. */
+  changes: readonly WordChange[];
+  statement: Statement;
+  table: string;
+};
 
 type SourceUses = {
   /** Statement forms this reader does not know, so a person has to. */
@@ -84,7 +92,50 @@ const lockedTables = (
         ({ alias, table }) =>
           only === undefined || only.includes(alias) || only.includes(table),
       )
-      .map(({ table }) => ({ statement: STATEMENT.lock, table }));
+      .map(({ table }) => ({ changes: [], statement: STATEMENT.lock, table }));
+  });
+};
+
+const WORD = "'(?<word>(?:[^']|'')*)'(?:::[\\w\\s\".()]+?)?";
+const WRITTEN_WORD = new RegExp(
+  `(?:\\bset|,)\\s+(?<column>"[^"]+"|\\w+)\\s*=\\s*\\(?${WORD}\\)?(?=\\s*(?:,|$))`,
+  "giu",
+);
+const SOUGHT_WORD = new RegExp(
+  `\\b(?:where|and)\\s+\\(*(?:(?<of>"[^"]+"|\\w+)\\.)?\\(?(?<column>"[^"]+"|\\w+)\\)?(?:::\\w+)?\\s*=\\s*${WORD}(?=[\\s)]*(?:\\band\\b|\\breturning\\b|$))`,
+  "giu",
+);
+const NEXT_WRITE = /\b(?:update|insert\s+into|delete\s+from)\s/iu;
+
+/**
+ * The columns an update moves from one word to another, by its own text:
+ * `SET state = 'done' WHERE state = 'open'`. A policy may admit only that
+ * step. A step this reads no words from is probed like any other update.
+ */
+const wordChangesOf = (update: string, names: readonly string[]) => {
+  const end = update.search(NEXT_WRITE);
+  const own = end === -1 ? update : update.slice(0, end);
+  const [assigned = "", ...conditions] = own.split(/(?=\bwhere\b)/iu);
+  const [set = ""] = assigned.split(/\bfrom\b/iu);
+  const sought = new Map(
+    [...conditions.join("").matchAll(SOUGHT_WORD)]
+      .filter(
+        ({ groups }) =>
+          groups?.["of"] === undefined ||
+          names.includes(foldName(groups["of"])),
+      )
+      .map(({ groups }) => [
+        foldName(groups?.["column"] ?? panic("A sought word has a column")),
+        groups?.["word"] ?? panic("A column is compared with a word"),
+      ]),
+  );
+  return [...set.matchAll(WRITTEN_WORD)].flatMap(({ groups }) => {
+    const column = foldName(
+      groups?.["column"] ?? panic("A written word has a column"),
+    );
+    const to = groups?.["word"] ?? panic("A column is set to a word");
+    const from = sought.get(column);
+    return from === undefined ? [] : [{ column, from, to }];
   });
 };
 
@@ -94,6 +145,7 @@ const statementUses = (statement: string): TableUse[] => {
     [...statement.matchAll(new RegExp(`\\b${keyword}\\s+${TABLE}`, "giu"))].map(
       (match) => ({
         alias: match[2]?.toLowerCase() ?? "",
+        after: statement.slice(match.index + match[0].length),
         kind,
         table: foldName(match[1] ?? panic("A named table was matched")),
       }),
@@ -103,13 +155,18 @@ const statementUses = (statement: string): TableUse[] => {
   const rewrites = answersConflict && /\bdo\s+update\b/iu.test(statement);
   const readsBack = answersConflict || /\breturning\b/iu.test(statement);
   return [
-    ...matches.flatMap(({ kind, table }) => [
-      { statement: kind, table },
+    ...matches.flatMap(({ after, alias, kind, table }) => [
+      {
+        changes:
+          kind === STATEMENT.update ? wordChangesOf(after, [alias, table]) : [],
+        statement: kind,
+        table,
+      },
       ...(kind === STATEMENT.insert && readsBack
-        ? [{ statement: STATEMENT.read, table }]
+        ? [{ changes: [], statement: STATEMENT.read, table }]
         : []),
       ...(kind === STATEMENT.insert && rewrites
-        ? [{ statement: STATEMENT.update, table }]
+        ? [{ changes: [], statement: STATEMENT.update, table }]
         : []),
     ]),
     ...lockedTables(
@@ -148,17 +205,17 @@ export const tableUsesOf = (
     .filter((name) => tables.has(name) && !used.has(name));
   const uses = [
     ...known,
-    ...mentioned.map((table) => ({ statement: STATEMENT.read, table })),
+    ...mentioned.map((table) => ({
+      changes: [],
+      statement: STATEMENT.read,
+      table,
+    })),
   ];
   return {
     unread: UNREAD_FORMS.filter(({ pattern }) => pattern.test(body)).map(
       ({ form }) => form,
     ),
-    uses: [
-      ...new Map(
-        uses.map((use) => [`${use.statement} ${use.table}`, use]),
-      ).values(),
-    ],
+    uses: [...new Map(uses.map((use) => [JSON.stringify(use), use])).values()],
   };
 };
 
@@ -464,14 +521,26 @@ const installProbe = async (tx: Tx) => {
     FOR EACH ROW EXECUTE FUNCTION pg_temp.reach_in_trigger()`);
 };
 
+const wordsOf = (
+  changes: readonly WordChange[],
+  word: "from" | "to",
+  separator: string,
+) =>
+  changes
+    .map((change) => `${quoted(change.column)} = '${change[word]}'`)
+    .join(separator);
+
 const probeStatement = (
-  { statement, table }: TableUse,
+  { changes, statement, table }: TableUse,
   columns: readonly Column[],
 ): string | null => {
   const target = quotedTable(table);
   if (statement === STATEMENT.insert) {
     const insertable = columns.filter((column) => column.insertable);
     return insertable.length === 0 ? null : insertRow(table, insertable);
+  }
+  if (changes.length > 0) {
+    return `UPDATE ${target} SET ${wordsOf(changes, "to", ", ")} WHERE ${wordsOf(changes, "from", " AND ")}`;
   }
   const column = columns.find(
     ({ readable, updatable }) =>
@@ -496,16 +565,30 @@ const probeStatement = (
   }
 };
 
+/** What the seeded row has to be before `use` can apply to it. */
+const prepareFor = (
+  { changes, statement, table }: TableUse,
+  forced: ReadonlySet<string>,
+) => {
+  const target = quotedTable(table);
+  if (statement === STATEMENT.insert) {
+    return `TRUNCATE ${target}`;
+  }
+  if (changes.length === 0) {
+    return "SELECT 1";
+  }
+  const seed = `UPDATE ${target} SET ${wordsOf(changes, "from", ", ")}`;
+  return forced.has(table)
+    ? `ALTER TABLE ${target} NO FORCE ROW LEVEL SECURITY; ${seed}; ALTER TABLE ${target} FORCE ROW LEVEL SECURITY`
+    : seed;
+};
+
 const runProbe = async (
   tx: Tx,
   { fires, owner, source }: OwnerFunction,
-  { statement, use }: { statement: string; use: TableUse },
+  { prepare, statement }: { prepare: string; statement: string },
 ) => {
   const settings = JSON.stringify(settingsOf(source));
-  const prepare =
-    use.statement === STATEMENT.insert
-      ? `TRUNCATE ${quotedTable(use.table)}`
-      : "SELECT 1";
   const call = sql`${owner}::text, ${settings}::text::jsonb, ${prepare}::text, ${statement}::text`;
   const answers = await rowsOf(
     tx,
@@ -539,11 +622,13 @@ const usesOfFunction = (
     unread: [],
     uses: [
       ...written.uses,
-      ...applied
-        .filter(atRunTime.covers)
-        .flatMap(({ table }) =>
-          atRunTime.statements.map((statement) => ({ statement, table })),
-        ),
+      ...applied.filter(atRunTime.covers).flatMap(({ table }) =>
+        atRunTime.statements.map((statement) => ({
+          changes: [],
+          statement,
+          table,
+        })),
+      ),
     ],
   };
 };
@@ -571,11 +656,12 @@ export const readOwnerFunctionReach = async (tx: Tx) => {
   const columnsOf = (owner: string, table: string) =>
     columns.get(columnKey(owner, table)) ?? panic(`${table} has no columns`);
   const anyOwner = owners.at(0) ?? panic("A database has owner functions");
+  const forced = new Set(
+    tables.filter((table) => table.forced).map(({ table }) => table),
+  );
   await seedRows(tx, {
     columnsOf: (table) => columnsOf(anyOwner, table),
-    forced: new Set(
-      tables.filter(({ forced }) => forced).map(({ table }) => table),
-    ),
+    forced,
     tables: seeded,
   });
   for (const owner of owners) {
@@ -599,7 +685,10 @@ export const readOwnerFunctionReach = async (tx: Tx) => {
       const outcome =
         statement === null
           ? "no permitted column"
-          : await runProbe(tx, routine, { statement, use });
+          : await runProbe(tx, routine, {
+              prepare: prepareFor(use, forced),
+              statement,
+            });
       const label = `${routine.name}: ${use.statement} ${use.table}`;
       if (outcome === REACHED) {
         reached.push(label);

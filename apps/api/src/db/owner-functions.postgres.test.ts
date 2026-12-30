@@ -82,6 +82,89 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
       PROBE_TIMEOUT_MS,
     );
+
+    const WITHDRAWS =
+      "stella_end_chat_waiting_call_inputs: update chat_waiting_call_inputs";
+    const OWNER = sql`current_user = (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass)`;
+    const admitOnly = async (tx: Tx, from: string, to: string) => {
+      await tx.execute(
+        sql`DROP POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs`,
+      );
+      await tx.execute(
+        sql`CREATE POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs FOR UPDATE USING (${OWNER} AND state = ${sql.raw(`'${from}'`)}) WITH CHECK (${OWNER} AND state = ${sql.raw(`'${to}'`)})`,
+      );
+    };
+    const rewrite = async (tx: Tx, word: string, by: string) => {
+      const [routine] = await tx.execute<{ definition: string }>(
+        sql`SELECT pg_get_functiondef('public.stella_end_chat_waiting_call_inputs()'::regprocedure) AS definition`,
+      );
+      const { definition } = routine ?? panic("The function exists");
+      expect(definition).toContain(`'${word}'`);
+      await tx.execute(
+        sql.raw(definition.replaceAll(`'${word}'`, () => `'${by}'`)),
+      );
+    };
+
+    // timeout: hundreds of statements run one after another
+    test.each([
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "waiting", "withdrawn");
+        },
+        name: "the step the function makes",
+        reports: false,
+      },
+      {
+        change: async (tx: Tx) => {
+          await tx.execute(
+            sql`DROP POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs`,
+          );
+        },
+        name: "no update",
+        reports: true,
+      },
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "waiting", "taken");
+        },
+        name: "a step to another word",
+        reports: true,
+      },
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "taken", "withdrawn");
+        },
+        name: "a step from another word",
+        reports: true,
+      },
+      {
+        change: async (tx: Tx) => {
+          await rewrite(tx, "withdrawn", "taken");
+        },
+        name: "another word than the function writes",
+        reports: true,
+      },
+      {
+        change: async (tx: Tx) => {
+          await rewrite(tx, "waiting", "taken");
+        },
+        name: "another word than the function looks for",
+        reports: true,
+      },
+    ])(
+      "are held to the step they make where their policy admits $name",
+      async ({ change, reports }) => {
+        await inspect(async (tx) => {
+          await change(tx);
+          const { gaps, reached } = await readOwnerFunctionReach(tx);
+          expect(gaps.map((gap) => gap.startsWith(`${WITHDRAWS}: `))).toEqual(
+            reports ? [true] : [],
+          );
+          expect(reached.includes(WITHDRAWS)).toBe(!reports);
+        });
+      },
+      PROBE_TIMEOUT_MS,
+    );
   },
 );
 
@@ -136,6 +219,44 @@ describe("the tables an owner function names", () => {
         .map(({ statement, table }) => `${statement} ${table}`)
         .toSorted(),
     ).toEqual(uses.toSorted());
+  });
+
+  test.each([
+    {
+      source:
+        "UPDATE public.entries AS e SET state = 'done' WHERE e.id = given AND e.state = 'open'",
+      changes: [{ column: "state", from: "open", to: "done" }],
+    },
+    {
+      source:
+        "UPDATE entries SET seen = now(), \"State\" = 'it''s done'::text WHERE (\"State\" = 'open'::text) RETURNING id",
+      changes: [{ column: "State", from: "open", to: "it''s done" }],
+    },
+    {
+      source:
+        "WITH gone AS (UPDATE entries SET state = 'done' WHERE state = 'open' RETURNING id) UPDATE ledgers SET kind = 'b' WHERE kind = 'a'",
+      changes: [
+        { column: "state", from: "open", to: "done" },
+        { column: "kind", from: "a", to: "b" },
+      ],
+    },
+  ])("the words $source moves a column between", ({ source, changes }) => {
+    expect(
+      tableUsesOf(source, TABLES).uses.flatMap((use) => use.changes),
+    ).toEqual([...changes]);
+  });
+
+  test.each([
+    "UPDATE entries SET state = 'done' WHERE id = given",
+    "UPDATE entries SET state = 'done' WHERE kind = 'open'",
+    "UPDATE entries SET state = given WHERE state = 'open'",
+    "UPDATE entries SET state = 'a' || given WHERE state = 'open'",
+    "UPDATE entries SET state = 'done' FROM ledgers l WHERE l.state = 'open'",
+    "UPDATE entries SET state = 'done' WHERE state = 'open' OR state = 'held'",
+  ])("%s moves no column between words", (source) => {
+    expect(
+      tableUsesOf(source, TABLES).uses.flatMap((use) => use.changes),
+    ).toEqual([]);
   });
 
   test.each([
