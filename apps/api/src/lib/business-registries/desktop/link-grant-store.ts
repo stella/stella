@@ -50,7 +50,17 @@ const issuingSessionSchema = v.object({
 // DELETE commits the claim independently of later credential issuance.
 export type LinkGrantDb = {
   insert: (table: typeof verification) => {
-    values: (row: typeof verification.$inferInsert) => PromiseLike<unknown>;
+    values: (row: typeof verification.$inferInsert) => {
+      onConflictDoUpdate: (config: {
+        target: typeof verification.id;
+        set: { expiresAt: Date };
+        setWhere: SQL;
+      }) => {
+        returning: (fields: {
+          id: typeof verification.id;
+        }) => PromiseLike<unknown>;
+      };
+    };
   };
   delete: (table: typeof verification) => {
     where: (condition: SQL | undefined) => {
@@ -58,6 +68,8 @@ export type LinkGrantDb = {
     };
   };
 };
+
+const storedGrantSchema = v.tuple([v.object({ id: v.string() })]);
 
 const sweepExpiredLinkGrants = async (db: LinkGrantDb, now: Date) => {
   const expired = sql`(select ${verification.id} from ${verification}
@@ -99,23 +111,34 @@ export const createDesktopLinkGrant = async ({
   if (Result.isError(access)) {
     return Result.err(access.error);
   }
-  return await Result.tryPromise({
+  const expiresAt = new Date(now.getTime() + LINK_GRANT_LIFETIME_MS);
+  const value = grantValue({
+    userId,
+    organizationId,
+    verifierHash,
+    deviceJkt,
+    sessionId,
+  });
+  const stored = await Result.tryPromise({
     try: async () => {
       await sweepExpiredLinkGrants(db, now);
-      const expiresAt = new Date(now.getTime() + LINK_GRANT_LIFETIME_MS);
-      await db.insert(verification).values({
-        id: `${LINK_GRANT_PREFIX}:${correlationId}`,
-        identifier: `${LINK_GRANT_PREFIX}:${correlationId}`,
-        value: grantValue({
-          userId,
-          organizationId,
-          verifierHash,
-          deviceJkt,
-          sessionId,
-        }),
-        expiresAt,
-      });
-      return { userId, organizationId, expiresAt: expiresAt.toISOString() };
+      // The desktop may show one challenge again while it waits, so the same
+      // claim from the same session renews its grant. Any other claim on the
+      // challenge leaves the stored grant as it is.
+      return await db
+        .insert(verification)
+        .values({
+          id: `${LINK_GRANT_PREFIX}:${correlationId}`,
+          identifier: `${LINK_GRANT_PREFIX}:${correlationId}`,
+          value,
+          expiresAt,
+        })
+        .onConflictDoUpdate({
+          target: verification.id,
+          set: { expiresAt },
+          setWhere: eq(verification.value, value),
+        })
+        .returning({ id: verification.id });
     },
     catch: (cause) =>
       new HandlerError({
@@ -124,6 +147,23 @@ export const createDesktopLinkGrant = async ({
         message: "Could not connect desktop account",
         cause,
       }),
+  });
+  if (stored.isErr()) {
+    return Result.err(stored.error);
+  }
+  if (!v.is(storedGrantSchema, stored.value)) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "conflict",
+        message: "Desktop connection request is already in use",
+      }),
+    );
+  }
+  return Result.ok({
+    userId,
+    organizationId,
+    expiresAt: expiresAt.toISOString(),
   });
 };
 
