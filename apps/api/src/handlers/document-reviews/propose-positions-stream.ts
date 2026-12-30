@@ -109,6 +109,7 @@ export const createProposePositionsStream = ({
         orgAIConfigStatus,
         organizationId,
         safeDb,
+        signal: request.signal,
         userId: user.id,
         workspaceId,
       });
