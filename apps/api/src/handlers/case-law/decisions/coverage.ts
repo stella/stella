@@ -270,7 +270,7 @@ type CaseLawCoverage = {
   totals: {
     addedLastWeek: number | null;
     searchable: number | null;
-    stored: { decisions: number; asOf: string | null };
+    stored: CaseLawCoverageCountryBase["stored"];
   };
   countries: readonly CaseLawCoverageCountry[];
 };
@@ -1466,14 +1466,14 @@ export const readCaseLawCoverageHandler = async (
       if (source.storedDecisions === null) {
         return source;
       }
-      // Older summaries date measured comparisons and the country's oldest
-      // count, but lack per-source dates for feeds without a publisher total.
-      const legacyDate =
-        "storedAsOf" in source.completeness
+      const observed =
+        source.storedAsOf ??
+        ("storedAsOf" in source.completeness
           ? source.completeness.storedAsOf
-          : country.stored.asOf;
-      const observed = source.storedAsOf ?? legacyDate;
-      if (observed && !countIsStale(new Date(observed), now)) {
+          : null);
+      // The oldest count can prove all legacy sources fresh, but cannot date one.
+      const lowerBound = observed ?? country.stored.asOf;
+      if (lowerBound && !countIsStale(new Date(lowerBound), now)) {
         return source;
       }
       return {

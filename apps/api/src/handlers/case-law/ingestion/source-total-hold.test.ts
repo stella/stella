@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { SQL } from "bun";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { eq, isNotNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
@@ -23,6 +23,7 @@ import {
 } from "./source-total-hold";
 import {
   createSourceStoredTotalMaintenanceRuntime,
+  invalidateSourceStoredTotalTx,
   recordSourceStoredTotalHold,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
@@ -41,6 +42,18 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
 }, 120_000);
+beforeEach(async () => {
+  // Each test owns the global spacing window and the hold census.
+  await db
+    .update(caseLawSources)
+    .set({ storedTotalAttemptedAt: null, storedTotalHeldSince: null })
+    .where(
+      or(
+        isNotNull(caseLawSources.storedTotalAttemptedAt),
+        isNotNull(caseLawSources.storedTotalHeldSince),
+      ),
+    );
+});
 afterAll(async () => {
   await client.close();
 });
@@ -50,6 +63,7 @@ const seed = async () => {
     id,
     adapterKey: `unknown-hold-${id}`,
     name: "Unknown hold fixture",
+    createdAt: NOW,
     storedTotalNextRefreshAt: NOW,
   });
   return id;
@@ -337,6 +351,76 @@ test("a granted refresh clears the durable hold and a stale UNKNOWN result canno
   }
 });
 
+test("alternating pre-claim and post-claim refusals reach the six-hour alarm", async () => {
+  const sourceId = await seed();
+  const halfHour = 30 * 60_000;
+  // db-await-in-loop: each refusal must observe the previous committed slot.
+  for (let step = 0; step <= 12; step += 1) {
+    const now = new Date(NOW.getTime() + step * halfHour);
+    let starts = 0;
+    expect(
+      await refreshSourceStoredTotal({
+        scopedDb,
+        sourceId,
+        deadline: roomyDeadline(),
+        readDatabaseNow: async () => now,
+        acquireAdmission: async (phase) =>
+          step % 2 === 0 || (phase === "start" && ++starts === 2)
+            ? "held"
+            : "granted",
+        countSource: async () => panic("Refused admission must not count"),
+      }),
+    ).toBe("held");
+    const { heldSince, attemptedAt, due } = await read(sourceId);
+    if (step % 2 === 1) {
+      expect(attemptedAt).toEqual(now);
+    }
+    expect(due).toEqual(new Date(now.getTime() + halfHour));
+    expect(heldSince).toEqual(NOW);
+    expect(
+      sourceStoredTotalHoldHeartbeat({ heldSince, now: now.getTime() })
+        .heldTooLong,
+    ).toBe(step === 12);
+  }
+  expect(
+    await refreshSourceStoredTotal({
+      scopedDb,
+      sourceId,
+      deadline: roomyDeadline(),
+      readDatabaseNow: async () => new Date(NOW.getTime() + 13 * halfHour),
+      acquireAdmission: async () => "granted",
+      countSource: async () => -1,
+    }),
+  ).toBe("unavailable");
+  expect((await read(sourceId)).heldSince).toBeNull();
+});
+
+test("without a durable invalidation date an old source retries from creation after 24 hours", async () => {
+  const sourceId = await seed();
+  const refresh = async (now: Date, total: number) =>
+    await refreshSourceStoredTotal({
+      scopedDb,
+      sourceId,
+      deadline: roomyDeadline(),
+      readDatabaseNow: async () => now,
+      acquireAdmission: async () => "granted",
+      countSource: async () => total,
+    });
+  expect(await refresh(NOW, 7)).toBe("refreshed");
+  await scopedDb(
+    async (tx) => await invalidateSourceStoredTotalTx(tx, sourceId),
+  );
+  const { due } = await read(sourceId);
+  if (!due) {
+    return panic("Invalidation must schedule a recount");
+  }
+  const now = new Date(due.getTime() + 1);
+  expect(await refresh(now, -1)).toBe("unavailable");
+  expect((await read(sourceId)).due).toEqual(
+    new Date(now.getTime() + 24 * 60 * 60_000),
+  );
+});
+
 test("the EMF hold gauge exposes the yielded alarm contract and clears after a grant", () => {
   const now = NOW.getTime() + 7 * 60 * 60_000;
   const held = sourceStoredTotalHoldHeartbeat({ heldSince: NOW, now });
@@ -471,11 +555,6 @@ test("a selection cut short by the cycle signal holds without observing a failur
 });
 
 test("the emitted fixed-dimension gauge includes only held sources due within the hold backoff on the database clock", async () => {
-  // This emission scenario owns its hold census; older fixture rows cannot contribute.
-  await db
-    .update(caseLawSources)
-    .set({ storedTotalHeldSince: null })
-    .where(isNotNull(caseLawSources.storedTotalHeldSince));
   const clock = await db.execute(
     sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS epoch_ms`,
   );

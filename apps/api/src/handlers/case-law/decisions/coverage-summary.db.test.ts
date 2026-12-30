@@ -16,6 +16,7 @@ import {
   readCaseLawCoverageHandler,
   readStoredCaseLawCoverage,
 } from "@/api/handlers/case-law/decisions/coverage";
+import { caseLawSourceHealthSentence } from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
 import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -259,9 +260,13 @@ test("coverage serves the last permitted answer as refresh pending until a refre
           continue;
         }
         expect(country.stored.decisions).toBe(150);
-        expect(country.sources.at(0)?.health).toMatchObject({
-          storedCount: "stale",
-        });
+        for (const source of country.sources) {
+          expect(source.health).toMatchObject({ storedCount: "stale" });
+          expect(source.storedAsOf).toBeNull();
+          expect(caseLawSourceHealthSentence(source)).toContain(
+            "Its date is unknown.",
+          );
+        }
       }
     }
 

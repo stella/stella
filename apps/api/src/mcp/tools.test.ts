@@ -11182,11 +11182,31 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "case_law_coverage",
       });
 
+    const expectChatCoverage = (payload: unknown) => {
+      expect(
+        projectForChat({
+          schema: CASE_LAW_COVERAGE_PROJECTION,
+          payload,
+          refRegistry: createChatRefRegistry(),
+          dehydration: {
+            args: { country: "CZ" },
+            resolvedMatterParams: {},
+            resolvedEntityParams: {},
+            dehydratedEntityRefs: new Map(),
+            inputTargets: [],
+          },
+          source: "run-registry-tool",
+          toolName: "case_law_coverage",
+        }),
+      ).toEqual(Result.ok(payload));
+    };
+
     test("reports every jurisdiction with only public coverage facts and the data timestamp", async () => {
       expect(v.is(coverageResponseSchema, CASE_LAW_COVERAGE_FIXTURE)).toBe(
         true,
       );
       const result = await call({});
+      expectChatCoverage(result.structuredContent);
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toEqual(CASE_LAW_COVERAGE_EXPECTED);
       expect(result.structuredContent).toHaveProperty(
@@ -11240,6 +11260,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
         ],
       }));
+      expectChatCoverage(result.structuredContent);
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         totals: {
@@ -11247,7 +11268,8 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         countries: [
           {
-            storedAsOf: "2026-09-20T12:00:00.000Z",
+            decisions: 100,
+            stored: { decisions: 150, asOf: "2026-09-20T12:00:00.000Z" },
             sources: [
               {
                 storedAsOf: "2026-09-20T12:00:00.000Z",
@@ -11277,7 +11299,9 @@ describe("OpenAI-compatible MCP tools", () => {
             sources: [
               {
                 ...source,
+                storedAsOf: "2026-09-20T12:00:00.000Z",
                 health: {
+                  storedCount: "stale",
                   state: "failing",
                   since: "2026-09-29T06:00:00.000Z",
                   failedAttempts: 3,
@@ -11286,6 +11310,10 @@ describe("OpenAI-compatible MCP tools", () => {
                 completeness: {
                   state: "unverified",
                   reasons: [
+                    {
+                      type: "held-count-stale",
+                      asOf: "2026-09-20T12:00:00.000Z",
+                    },
                     { type: "operator-stated" },
                     {
                       type: "published-count-unreadable",
@@ -11293,7 +11321,7 @@ describe("OpenAI-compatible MCP tools", () => {
                     },
                   ],
                   stored: 150,
-                  storedAsOf: "2026-09-30T12:00:00.000Z",
+                  storedAsOf: "2026-09-20T12:00:00.000Z",
                   reported: 200,
                   reportedAsOf: "2026-09-01T00:00:00.000Z",
                   reportedBy: "operator",
@@ -11304,6 +11332,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
         ],
       }));
+      expectChatCoverage(result.structuredContent);
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         ingestionRun: {
@@ -11321,12 +11350,17 @@ describe("OpenAI-compatible MCP tools", () => {
                 completeness: {
                   state: "unverified",
                   reasons: [
+                    {
+                      type: "held-count-stale",
+                      asOf: "2026-09-20T12:00:00.000Z",
+                    },
                     { type: "operator-stated" },
                     { type: "published-count-unreadable" },
                   ],
                 },
                 completenessSentences: [
                   "Not verified",
+                  "The stored count from 2026-09-20 is out of date.",
                   "Total recorded by hand",
                   "The publisher's total has not been readable since 2026-09-29",
                 ],
@@ -11394,22 +11428,7 @@ describe("OpenAI-compatible MCP tools", () => {
           },
         ],
       });
-      expect(
-        projectForChat({
-          schema: CASE_LAW_COVERAGE_PROJECTION,
-          payload: result.structuredContent,
-          refRegistry: createChatRefRegistry(),
-          dehydration: {
-            args: { country: "CZ" },
-            resolvedMatterParams: {},
-            resolvedEntityParams: {},
-            dehydratedEntityRefs: new Map(),
-            inputTargets: [],
-          },
-          source: "run-registry-tool",
-          toolName: "case_law_coverage",
-        }),
-      ).toEqual(Result.ok(result.structuredContent));
+      expectChatCoverage(result.structuredContent);
     });
 
     test("states a source nothing asks, with its last attempt or none", async () => {

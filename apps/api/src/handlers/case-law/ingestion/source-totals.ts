@@ -611,6 +611,7 @@ type SourceCountConnectionOptions = {
   signal?: AbortSignal;
   remainingStartWaitMs?: () => number;
   validateStart?: () => Promise<SourceStoredTotalAdmission>;
+  onCountStart?: () => void;
 };
 
 type SourceCountIngestionOptions = SourceCountConnectionOptions & {
@@ -624,6 +625,7 @@ export const countSourceThroughIngestionRole = async ({
   signal,
   remainingStartWaitMs,
   validateStart,
+  onCountStart,
 }: SourceCountIngestionOptions): Promise<
   Result<number, SourceStoredTotalAdmissionExpired>
 > => {
@@ -646,6 +648,7 @@ export const countSourceThroughIngestionRole = async ({
       );
     }
     signal?.throwIfAborted();
+    onCountStart?.();
     return Result.ok(
       v.parse(
         sourceCountRowsSchema,
@@ -662,6 +665,7 @@ export const countSourceOnDedicatedConnection = async (
     signal: cycleSignal,
     remainingStartWaitMs,
     validateStart,
+    onCountStart,
   }: SourceCountConnectionOptions = {},
 ): Promise<Result<number, SourceStoredTotalAdmissionExpired>> => {
   const { withLongRunningConnection } =
@@ -688,6 +692,7 @@ export const countSourceOnDedicatedConnection = async (
         sourceId,
         signal,
         ...(remainingStartWaitMs === undefined ? {} : { remainingStartWaitMs }),
+        ...(onCountStart === undefined ? {} : { onCountStart }),
         ...(validateStart === undefined ? {} : { validateStart }),
       });
     },
@@ -722,7 +727,6 @@ const refreshClaimWrite = ({
 }): SourceTotalsWrite => ({
   values: {
     storedTotalAttemptedAt: now,
-    storedTotalHeldSince: null,
     storedTotalNextRefreshAt: new Date(
       now.getTime() + sourceStoredTotalRetryMs({ due, now }),
     ),
@@ -768,6 +772,7 @@ export const sourceStoredTotalRefreshClaim = async ({
   if (!source) {
     return [];
   }
+  // Invalidation replaces the slot but leaves no durable origin once claimed.
   const due =
     source.asOf === null
       ? source.createdAt
@@ -895,12 +900,15 @@ const recordSourceStoredTotalOutcome = async ({
             tx,
             values: {
               ...storedTotalOutcomeValues(outcome, atSql),
+              ...(outcome === STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
+                ? { storedTotalHeldSince: null }
+                : {}),
               ...(fence.type === "claim" &&
               (outcome === STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE ||
                 outcome === STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE ||
                 outcome === STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE)
                 ? {
-                    storedTotalHeldSince: at,
+                    storedTotalHeldSince: sql`coalesce(${caseLawSources.storedTotalHeldSince}, ${atSql})`,
                     storedTotalNextRefreshAt: new Date(
                       at.getTime() + SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
                     ),
@@ -1017,6 +1025,7 @@ const claimSourceRefreshTx = async ({
 type RefreshProgress = {
   due?: { at: Date; slot: Date };
   claimed?: Date;
+  countStarted?: true;
 };
 
 /**
@@ -1053,7 +1062,7 @@ export const refreshSourceStoredTotal = async ({
   acquireAdmission,
   deadline,
   readDatabaseNow = readSourceRefreshDatabaseNow,
-  countSource = countSourceOnDedicatedConnection,
+  countSource,
   selected,
   onStep,
 }: RefreshSourceStoredTotalOptions): Promise<StoredTotalRefresh> => {
@@ -1066,8 +1075,7 @@ export const refreshSourceStoredTotal = async ({
   const holdDb: IngestionScopedDb = async (fn) =>
     await scopedDb(fn, { laneWaitMs: STORED_TOTAL_OUTCOME_WAIT_MS });
   // Where the refresh got to: an outcome is written only for a source read
-  // as due (see outcomeDateAndFence); after the committed claim a failure is
-  // the count's.
+  // as due (see outcomeDateAndFence). A claim still awaits final admission.
   const progress: RefreshProgress =
     selected === undefined ? {} : { due: selected };
   const recordOutcome = async (outcome: StoredTotalRefreshOutcome) => {
@@ -1158,11 +1166,21 @@ export const refreshSourceStoredTotal = async ({
         return "held" as const;
       }
       onStep?.(STORED_TOTAL_REFRESH_STEP.COUNT);
-      const counted = await countSource(sourceId, {
-        signal,
-        remainingStartWaitMs: startWaitMs,
-        validateStart: validStart,
-      });
+      // The dedicated connection can still decline admission before executing SQL.
+      if (countSource !== undefined) {
+        progress.countStarted = true;
+      }
+      const counted = await (countSource ?? countSourceOnDedicatedConnection)(
+        sourceId,
+        {
+          onCountStart: () => {
+            progress.countStarted = true;
+          },
+          signal,
+          remainingStartWaitMs: startWaitMs,
+          validateStart: validStart,
+        },
+      );
       if (typeof counted !== "number" && counted.isErr()) {
         await recordOutcome(heldAdmissionOutcome(counted.error.admission));
         return "held" as const;
@@ -1185,6 +1203,7 @@ export const refreshSourceStoredTotal = async ({
           tx,
           values: {
             storedTotal: total,
+            storedTotalHeldSince: null,
             storedTotalAsOf: claimed,
             storedTotalNextRefreshAt: sourceStoredTotalNextRefreshAt(
               sourceId,
@@ -1219,7 +1238,7 @@ export const refreshSourceStoredTotal = async ({
   if (Result.isError(attempt)) {
     if (signal.aborted) {
       await recordOutcome(
-        progress.claimed !== undefined
+        progress.countStarted
           ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
           : STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
       );
@@ -1236,7 +1255,7 @@ export const refreshSourceStoredTotal = async ({
       ...pgErrorFields(attempt.error),
     });
     await recordOutcome(
-      progress.claimed !== undefined
+      progress.countStarted
         ? STORED_TOTAL_REFRESH_OUTCOME.COUNT_FAILED
         : STORED_TOTAL_REFRESH_OUTCOME.UNAVAILABLE,
     );

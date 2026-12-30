@@ -3619,10 +3619,32 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
   );
 };
 
-type CaseLawCoverageToolSource = Exclude<
+type CaseLawCoverageToolCountry = Exclude<
   Awaited<ReturnType<typeof defaultReadCaseLawCoverageHandler>>,
   { message: string }
->["countries"][number]["sources"][number];
+>["countries"][number];
+type CaseLawCoverageToolSource = CaseLawCoverageToolCountry["sources"][number];
+
+// Keep the pair opaque here so a searchable count cannot replace its numerator.
+type CoverageHeadline<Stored> = Pick<
+  CaseLawCoverageToolCountry,
+  | "country"
+  | "health"
+  | "latestSourceSyncAt"
+  | "sourcesBehind"
+  | "censusVerdict"
+> & { stored: Stored };
+
+const caseLawCoverageHeadline = <Stored>(
+  entry: CoverageHeadline<Stored>,
+): CoverageHeadline<Stored> => ({
+  country: entry.country,
+  health: entry.health,
+  latestSourceSyncAt: entry.latestSourceSyncAt,
+  sourcesBehind: entry.sourcesBehind,
+  censusVerdict: entry.censusVerdict,
+  stored: entry.stored,
+});
 
 /** A source's verdict with its reasons as a plain list, as the tool states them. */
 const caseLawCoverageToolCompleteness = (
@@ -3723,16 +3745,12 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
     ingestionRun: coverage.ingestionRun,
     ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
     countries: countries.map((entry) => {
+      const headline = caseLawCoverageHeadline(entry);
       switch (entry.availability) {
         case "in-preparation":
           return {
-            country: entry.country,
+            ...headline,
             availability: entry.availability,
-            health: entry.health,
-            latestSourceSyncAt: entry.latestSourceSyncAt,
-            sourcesBehind: entry.sourcesBehind,
-            censusVerdict: entry.censusVerdict,
-            storedAsOf: entry.stored.asOf,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
@@ -3741,13 +3759,8 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           };
         case "searchable":
           return {
-            country: entry.country,
+            ...headline,
             availability: entry.availability,
-            health: entry.health,
-            latestSourceSyncAt: entry.latestSourceSyncAt,
-            sourcesBehind: entry.sourcesBehind,
-            censusVerdict: entry.censusVerdict,
-            storedAsOf: entry.stored.asOf,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,

@@ -78,11 +78,18 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
 
 export const caseLawSourceHealthSentence = (source: {
   health: CaseLawSourceHealth;
+  completeness: CaseLawSourceCompleteness;
   storedAsOf?: string | null | undefined;
 }): string => {
   const sync = sourceSyncSentence(source.health);
   const late = lateStoredCount(source);
-  if (late === null) {
+  if (
+    late === null ||
+    ("reasons" in source.completeness &&
+      source.completeness.reasons.some(
+        ({ type }) => type === CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+      ))
+  ) {
     return sync;
   }
   return late.asOf === null
@@ -107,7 +114,7 @@ export const caseLawCompletenessReasonSentence = (
     case CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER:
       return "The publisher counts in a different unit";
     case CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE:
-      return `Our count dates from ${dayOf(reason.asOf)}`;
+      return `The stored count from ${dayOf(reason.asOf)} is out of date.`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE:
       return `The publisher's total dates from ${dayOf(reason.asOf)}`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED:
