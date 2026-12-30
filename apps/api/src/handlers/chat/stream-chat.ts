@@ -37,7 +37,10 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  CHAT_CONSULT_ERROR_CODE,
+  type ChatConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -377,6 +380,7 @@ import type {
   LocalRunAttachment,
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
+import { readCompletionRunMatterIds } from "@/api/lib/desktop-runner/run-matters";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
@@ -1340,6 +1344,7 @@ export const streamChat = async ({
       resume: preparedResume,
       browse: browseTurn.value.turn,
       safeDb,
+      scopedMatterIds,
       surfaces: {
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
@@ -2522,6 +2527,7 @@ type RunChatAttemptsProps = {
   resume: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   safeDb: SafeDb;
+  scopedMatterIds: readonly SafeId<"workspace">[];
   surfaces: GuardedChatSurfaces;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
@@ -2627,7 +2633,7 @@ type RunSourceAttemptsProps<TType extends ChatAnswerSource["type"]> = Omit<
   "source"
 > & { source: Extract<ChatAnswerSource, { type: TType }> };
 
-const runConsultChatAttempt = async function* ({
+export const runConsultChatAttempt = async function* ({
   abortController,
   abortSignal,
   modelAdmission,
@@ -2639,6 +2645,7 @@ const runConsultChatAttempt = async function* ({
   promptCacheKey,
   runId,
   safeDb,
+  scopedMatterIds,
   source: { cloud, participants, plan: consultPlan },
   surfaces,
   thirdPartyBoundary,
@@ -2651,12 +2658,36 @@ const runConsultChatAttempt = async function* ({
   const usesLocal =
     consultPlan.workers.some((worker) => worker.kind === "local") ||
     consultPlan.synthesizer.kind === "local";
-  const localConsultWorkspaceIds = [
-    ...new Set([
-      ...(workspaceId === null ? [] : [workspaceId]),
-      ...surfaces.tenantWorkspaceIds,
-    ]),
-  ];
+  let localConsultWorkspaceIds: readonly SafeId<"workspace">[] = [];
+  if (usesLocal) {
+    const resolvedMatters = await readCompletionRunMatterIds({
+      safeDb,
+      threadId,
+      workspaceId,
+      scopedMatterIds,
+      attachmentFileIds:
+        participants.attachments === undefined
+          ? []
+          : participants.attachments.map((attachment) => attachment.fileId),
+    });
+    if (
+      Result.isError(resolvedMatters) ||
+      resolvedMatters.value.type === "unavailable"
+    ) {
+      yield {
+        type: EventType.RUN_ERROR,
+        code: Result.isError(resolvedMatters)
+          ? CHAT_CONSULT_ERROR_CODE.providerError
+          : CHAT_CONSULT_ERROR_CODE.entitlementDenied,
+        message: Result.isError(resolvedMatters)
+          ? "Unable to resolve matter scope for local consult."
+          : "Access to the chat or its attachments ended before the run started.",
+        timestamp: Temporal.Now.instant().epochMilliseconds,
+      };
+      return;
+    }
+    localConsultWorkspaceIds = resolvedMatters.value.workspaceIds;
+  }
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         metering: {

@@ -577,18 +577,22 @@ const awaitLocalCompletionRun = async ({
       }
 
       if (run.state === "lost" || run.state === "rejected") {
-        const code =
-          run.state === "lost"
-            ? CHAT_CONSULT_ERROR_CODE.desktopUnavailable
-            : CHAT_CONSULT_ERROR_CODE.providerError;
+        let code: ChatConsultErrorCode = CHAT_CONSULT_ERROR_CODE.providerError;
+        let message = "The local harness rejected the completion request.";
+        if (run.state === "lost" && run.lostReason === "access_removed") {
+          code = CHAT_CONSULT_ERROR_CODE.entitlementDenied;
+          message =
+            "Access to a matter used by this run ended before it finished.";
+        } else if (run.state === "lost") {
+          code = CHAT_CONSULT_ERROR_CODE.desktopUnavailable;
+          message =
+            "The connected computer disconnected before finishing the response.";
+        }
         await emitAudit(code, desktopId, runId);
         return {
           outcome: "failed",
           errorCode: code,
-          message:
-            run.state === "lost"
-              ? "The connected computer disconnected before finishing the response."
-              : "The local harness rejected the completion request.",
+          message,
           desktopId,
           runId,
         };
