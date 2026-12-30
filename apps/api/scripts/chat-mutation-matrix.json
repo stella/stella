@@ -162,8 +162,8 @@
       "behaviour": "A continuation maps every assistant message its run emits onto the message it resumes.",
       "status": "active",
       "file": "src/handlers/chat/stream-chat.ts",
-      "search": "mapMessageId: createTurnMessageIdMapper(owningAssistantMessageId),",
-      "replace": "mapMessageId: createTurnMessageIdMapper(undefined),",
+      "search": "const mapMessageId = createTurnMessageIdMapper(owningAssistantMessageId);",
+      "replace": "const mapMessageId = createTurnMessageIdMapper(undefined);",
       "scenario": {
         "file": "src/handlers/chat/approval-settlement.integration.test.ts",
         "test": "is stored on its owning message when the model answers in text"
