@@ -836,7 +836,7 @@ test("native release provenance covers final binaries and checksums before publi
   if (!record(upload) || !Array.isArray(upload["steps"])) {
     throw new TypeError("Expected native release upload job");
   }
-  expect(upload["needs"]).toEqual(["pack", "release-cli", "cli-native-sign"]);
+  expect(upload["needs"]).toEqual(["pack", "release-cli", "cli-native-smoke"]);
   expect(upload["permissions"]).toEqual({
     actions: "read",
     contents: "write",

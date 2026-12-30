@@ -1011,14 +1011,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The build job starts the binary next to the sources and package store it was
+  # compiled from, so a file read from there by mistake is still found. This job
+  # has neither: only the signed binary, an empty home and an empty folder.
+  cli-native-smoke:
+    name: Start standalone CLI on a clean runner (${{ matrix.platform }})
+    needs: cli-native-sign
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    strategy: *cli-native-strategy
+    steps:
+      - name: Download signed standalone CLI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-native-release-${{ matrix.platform }}
+          path: native-cli
+
+      - name: Start the CLI with an empty home
+        shell: bash
+        env:
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          cli="$PWD/native-cli/$CLI_ASSET"
+          chmod 755 "$cli"
+          mkdir -p clean/home clean/work
+          home="$PWD/clean/home"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            home="$(cygpath -w "$home")"
+          fi
+          export HOME="$home" USERPROFILE="$home" APPDATA="$home" LOCALAPPDATA="$home"
+          cd clean/work
+          "$cli" --version
+          # Schema checks load the pattern engine, whose WebAssembly is embedded.
+          "$cli" matter save --schema > schema.json
+          jq -e 'type == "object"' schema.json
+
   cli-native-upload:
     name: Publish standalone CLI assets
-    needs: [pack, release-cli, cli-native-sign]
+    needs: [pack, release-cli, cli-native-smoke]
     if: >-
       !cancelled()
       && needs.pack.result == 'success'
       && needs.release-cli.result == 'success'
-      && needs.cli-native-sign.result == 'success'
+      && needs.cli-native-smoke.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     permissions:
