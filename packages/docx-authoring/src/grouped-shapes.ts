@@ -94,13 +94,13 @@ const xmlParts = (manifest: string) => {
   return (path: string) => {
     const key = path.toLowerCase();
     const extension = key.slice(key.lastIndexOf(".") + 1);
-    return overrides.get(`/${key}`) ?? defaults.get(extension) ?? false;
+    return (
+      overrides.get(`/${key}`) ?? defaults.get(extension) ?? extension === "xml"
+    );
   };
 };
 
-// Remove editing checks only after Stella adopts Folio 0.111.0.
-// Keep checking both comparison inputs until a later Folio release
-// preserves grouped shapes in redlines.
+// Checks every XML part of the package; a comparison checks both inputs.
 export const canEditDocxShapes = async (
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<boolean> => {

@@ -119,3 +119,13 @@ test("a binary override takes precedence over an XML default", async () => {
   );
   expect(await canEditDocxShapes(await zip.generate())).toBe(true);
 });
+
+test("checks document.xml even without a declared content type", async () => {
+  const zip = new ZipArchive();
+  zip.set("[Content_Types].xml", `<Types xmlns="${OOXML_NS.ct}"/>`);
+  zip.set(
+    "word/document.xml",
+    part(`<word:pict><d:group>${shape}<d:line/></d:group></word:pict>`),
+  );
+  expect(await canEditDocxShapes(await zip.generate())).toBe(false);
+});
