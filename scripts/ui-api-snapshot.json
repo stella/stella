@@ -1220,7 +1220,11 @@
       "DialogTrigger",
       "DialogViewport"
     ],
-    "./dialog-context": ["DialogProvider", "useDialogLabels"],
+    "./dialog-context": [
+      "DialogProvider",
+      "useDialogLabels",
+      "useDialogNoticeTarget"
+    ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
     "./document-identity-badge": [

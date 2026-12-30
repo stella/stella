@@ -1095,21 +1095,22 @@
     "ended": "Tu sesión ha terminado",
     "endedDescription": "Después de iniciar sesión, volverás a esta página.",
     "expired": "Su sesión ha caducado",
-    "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "expiredDescription": "Se ha cerrado tu sesión. Tu texto sigue aquí.",
     "noOrganization": {
       "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
       "title": "Ya no puede guardar en esta página"
     },
     "otherOrganization": {
       "continueIn": "Continuar en {organization}",
+      "notSent": "No se ha enviado. Tu texto sigue aquí.",
       "signInToSave": "Tu texto pertenece a {organization}. Inicia sesión para abrir {organization}, vuelve a esta pestaña y guarda de nuevo.",
       "signInToSaveUnnamed": "Tu texto pertenece a otra organización. Inicia sesión para abrirla, vuelve a esta pestaña y guarda de nuevo.",
-      "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
-      "switchBack": "Volver a la organización",
+      "stillShown": "Vuelve a {organization} para enviar o guardar.",
+      "switchBack": "Volver",
       "switchBackFailed": "No se ha podido volver a la organización",
       "title": "Ahora hay otra organización abierta en este navegador",
       "unsaved": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página.",
-      "unsavedUntilSwitchBack": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página. Para guardarlo, vuelva a la organización {organization} y guarde de nuevo."
+      "unsavedUntilSwitchBack": "No se ha guardado. Vuelve a {organization} e inténtalo de nuevo."
     },
     "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Has iniciado sesión a través de {organization}, por lo que solo tienes acceso a {organization}.",
       "openAnother": "Para abrir otra organización, inicia sesión {method} o a través de esa organización.",
       "openCreated": "Para abrir {organization}, inicia sesión {method}.",
+      "pageNotice": "Tu despacho te pide que inicies sesión con tu cuenta de trabajo.",
       "passwordMethod": "con tu contraseña",
       "providerMethod": "con {provider}",
       "signInRequiredDescription": "Inicia sesión a través de esta organización, vuelve a esta pestaña e inténtalo de nuevo.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Para abrir otra organización, inicia sesión a través de ella."
     },
     "twoFactor": {
+      "pageNotice": "Tu despacho pide un segundo paso al iniciar sesión.",
       "setUp": "Configurar la autenticación en dos pasos",
       "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
-      "setupRequiredTitle": "Se requiere autenticación en dos pasos"
+      "setupRequiredTitle": "Se requiere autenticación en dos pasos",
+      "startSetup": "Configurar"
     },
     "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar."
   },

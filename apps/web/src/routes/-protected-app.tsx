@@ -16,6 +16,7 @@ import {
   resolveInspectorDockWidth,
   SIDE_RAIL_ICON_BUTTON_SIZE,
 } from "@stll/ui/inspector";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
@@ -81,6 +82,7 @@ import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-glob
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
 import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
+import { WorkspaceNoticeSlot } from "@/features/session/page-notice-row";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -480,9 +482,12 @@ function ProtectedContent() {
     <>
       <ApiVersionMismatchReporter />
       <UploadUnloadGuard />
-      <SelfhostUpdateBanner />
-      <PaymentRetryBanner />
-      <header className="border-sidebar-border @container/top-bar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
+      <header
+        className={cn(
+          "border-sidebar-border @container/top-bar flex shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
@@ -530,6 +535,9 @@ function ProtectedContent() {
           </MenuPopup>
         </Menu>
       </header>
+      <WorkspaceNoticeSlot>
+        <PaymentRetryBanner fallback={<SelfhostUpdateBanner />} />
+      </WorkspaceNoticeSlot>
     </>
   );
 }

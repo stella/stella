@@ -5,8 +5,8 @@ import type * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import { dialogViewportRef } from "../lib/dialog-viewport";
 import {
-  dialogViewportRef,
   NOTICE_ROOM_CORNER_CLASS_NAME,
   NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
 } from "../lib/notice-room";

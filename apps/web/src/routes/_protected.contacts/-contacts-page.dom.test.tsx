@@ -14,6 +14,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
@@ -48,6 +49,7 @@ const { installPageDocument, claimPageForSession } =
   await import("@/lib/account/page-document-install");
 const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { claimPage, readSessionForPage, setPageHost } =
   await import("@/lib/account/page-document");
@@ -675,6 +677,7 @@ test.each([412, 500])(
           <QueryClientProvider client={client}>
             <MembershipStatus />
           </QueryClientProvider>
+          <PageNoticeSlot />
           <ToastProvider closeLabel="Close notification" />
         </IntlProvider>,
       );
@@ -694,9 +697,16 @@ test.each([412, 500])(
         await refresh();
       });
       await testing.screen.findByText("error/error");
+      const contactDialog = () =>
+        testing.within(
+          testing.screen.getByRole("dialog", {
+            name: messages.contacts.newContact,
+          }),
+        );
       const notice = messages.session.otherOrganization;
       if (status === 412) {
-        await testing.screen.findByText(
+        await findPageNotice(
+          contactDialog(),
           notice.stillShown.replace("{organization}", () => office),
         );
       }
@@ -709,10 +719,11 @@ test.each([412, 500])(
       await testing.act(async () => submitWith(field));
       await testing.waitFor(() => expect(attempts).toBe(1));
       if (status === 412) {
-        await testing.screen.findByText(
+        await findPageNotice(
+          contactDialog(),
           notice.unsavedUntilSwitchBack.replace("{organization}", () => office),
         );
-        expect(testing.screen.getByText(notice.title)).toBeDefined();
+        expect(contactDialog().getByText(notice.title)).toBeDefined();
       }
       await testing.waitFor(() =>
         expect(field.closest("fieldset")?.disabled).toBe(false),

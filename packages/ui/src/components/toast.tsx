@@ -27,10 +27,6 @@ import { ScrollArea } from "./scroll-area";
 
 type ToastData = {
   tooltipStyle?: boolean;
-  /** Keep the action in place when a second choice may arrive later. */
-  actionPlacement?: "below";
-  /** The other choice beside the action, as `toastActionProps` made it. */
-  alternativeProps?: ToastActionProps;
   timeoutPolicy?: { type: "automatic" } | { type: "explicit"; timeout: number };
 };
 
@@ -110,11 +106,6 @@ type ToastType = keyof typeof TOAST_ICONS;
  * a second click, or a click on a toast already on its way out, does nothing.
  */
 type ToastAction = {
-  /** The other way to answer the toast; using either one uses up both. */
-  alternative?: {
-    label: React.ReactNode;
-    onClick: React.MouseEventHandler<HTMLButtonElement>;
-  };
   label: React.ReactNode;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
   /**
@@ -391,52 +382,30 @@ const Toasts = ({
               <div className="flex min-w-0 flex-1 gap-2">
                 <ToastIcon type={toastItem.type} />
 
-                <div
-                  className={
-                    toastItem.data?.actionPlacement === "below"
-                      ? "min-w-0 flex-1"
-                      : "contents"
-                  }
+                <ScrollArea
+                  axis="vertical"
+                  className={cn(
+                    "h-auto min-w-0 flex-1",
+                    // A long notice scrolls sooner, so the dialog keeps room.
+                    besideDialog
+                      ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
+                      : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
+                  )}
                 >
-                  <ScrollArea
-                    axis="vertical"
-                    className={cn(
-                      "h-auto min-w-0 flex-1",
-                      // A long notice scrolls sooner, so the dialog keeps room.
-                      besideDialog
-                        ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
-                        : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
-                    )}
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5 select-text">
-                      <Toast.Title
-                        className="font-medium wrap-anywhere whitespace-pre-wrap"
-                        data-slot="toast-title"
-                      />
-                      <Toast.Description
-                        className="text-muted-foreground wrap-anywhere whitespace-pre-wrap"
-                        data-slot="toast-description"
-                      />
-                      {toastItem.data?.alternativeProps &&
-                        toastItem.data.actionPlacement !== "below" && (
-                          <div className="flex flex-wrap gap-2 pt-2">
-                            <ToastActionButton toast={toastItem} />
-                            <ToastAlternative toast={toastItem} />
-                          </div>
-                        )}
-                    </div>
-                  </ScrollArea>
-                  {toastItem.data?.actionPlacement === "below" &&
-                    toastItem.actionProps && (
-                      <StackedActions toast={toastItem} isTop={isTop} />
-                    )}
-                </div>
+                  <div className="flex min-w-0 flex-col gap-0.5 select-text">
+                    <Toast.Title
+                      className="font-medium wrap-anywhere whitespace-pre-wrap"
+                      data-slot="toast-title"
+                    />
+                    <Toast.Description
+                      className="text-muted-foreground wrap-anywhere whitespace-pre-wrap"
+                      data-slot="toast-description"
+                    />
+                  </div>
+                </ScrollArea>
               </div>
               <div className="ms-auto flex shrink-0 items-center gap-2">
-                {toastItem.data?.actionPlacement !== "below" &&
-                  !toastItem.data?.alternativeProps && (
-                    <ToastActionButton toast={toastItem} />
-                  )}
+                <ToastActionButton toast={toastItem} />
                 <Toast.Close
                   className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none"
                   data-slot="toast-close"
@@ -454,52 +423,10 @@ const Toasts = ({
   );
 };
 
-const actionLabelClass = ({ data }: ToastObject<ToastData>) =>
-  data?.actionPlacement === "below" &&
-  "h-auto min-h-7 py-1 wrap-anywhere whitespace-normal sm:h-auto sm:min-h-6";
-
-const ToastAlternative = ({ toast }: { toast: ToastObject<ToastData> }) =>
-  toast.data?.alternativeProps !== undefined ? (
-    <button
-      {...toast.data.alternativeProps}
-      className={cn(
-        buttonVariants({ size: "xs", variant: "outline" }),
-        "select-none",
-        actionLabelClass(toast),
-      )}
-      data-slot="toast-alternative"
-      disabled={toast.transitionStatus === "ending"}
-      type="button"
-    />
-  ) : null;
-
-const StackedActions = ({
-  toast,
-  isTop,
-}: {
-  toast: ToastObject<ToastData>;
-  isTop: boolean;
-}) => {
-  // Grow away from the original action. Opening a dialog later must not
-  // reorder the buttons while the person is tabbing through them.
-  const [startedAtTop] = React.useState(isTop);
-  const primary = <ToastActionButton key="primary" toast={toast} />;
-  const alternative = <ToastAlternative key="alternative" toast={toast} />;
-  return (
-    <div className="flex flex-col items-start gap-2 pt-2.5">
-      {startedAtTop ? [primary, alternative] : [alternative, primary]}
-    </div>
-  );
-};
-
 const ToastActionButton = ({ toast }: { toast: ToastObject<ToastData> }) =>
   toast.actionProps === undefined ? null : (
     <Toast.Action
-      className={cn(
-        buttonVariants({ size: "xs" }),
-        "select-none",
-        actionLabelClass(toast),
-      )}
+      className={cn(buttonVariants({ size: "xs" }), "select-none")}
       data-slot="toast-action"
       disabled={toast.transitionStatus === "ending"}
     >
@@ -730,16 +657,11 @@ const readServerWindowFocus = () => true;
 function normalizeToastAddOptions(options: ToastAddOptions) {
   const { action: _action, data, timeout, type, ...addOptions } = options;
   const id = resolveToastId(options);
-  const { alternativeProps, ...actionUpdate } = toastActionUpdate(options, id);
   return {
     ...addOptions,
     id,
-    ...actionUpdate,
-    data: {
-      ...data,
-      ...(alternativeProps === undefined ? {} : { alternativeProps }),
-      timeoutPolicy: toastTimeoutPolicy(timeout),
-    },
+    ...toastActionUpdate(options, id),
+    data: { ...data, timeoutPolicy: toastTimeoutPolicy(timeout) },
     timeout: normalizeToastTimeout(timeout ?? getDefaultToastTimeout(options)),
     type,
   };
@@ -750,27 +672,15 @@ function normalizeToastUpdateOptions(
   previous: ToastObject<ToastData>,
 ) {
   const { action: _action, data, timeout, type, ...updateOptions } = options;
-  const { alternativeProps, ...actionUpdate } = toastActionUpdate(
-    options,
-    previous.id,
-  );
-  const { alternativeProps: previousAlternative, ...previousData } =
-    previous.data ?? {};
-  const shownAlternative = Object.hasOwn(options, "action")
-    ? alternativeProps
-    : previousAlternative;
   const update = {
     ...updateOptions,
-    ...actionUpdate,
+    ...toastActionUpdate(options, previous.id),
     ...(type === undefined ? {} : { type }),
   };
   return {
     ...update,
     data: {
-      ...(Object.hasOwn(options, "data") ? data : previousData),
-      ...(shownAlternative === undefined
-        ? {}
-        : { alternativeProps: shownAlternative }),
+      ...(Object.hasOwn(options, "data") ? data : previous.data),
       timeoutPolicy:
         timeout === undefined
           ? (previous.data?.timeoutPolicy ?? toastTimeoutPolicy(undefined))
@@ -830,13 +740,16 @@ function toastTimeoutPolicy(
 function toastActionUpdate(
   options: Pick<ToastOptions, "action">,
   toastId: string,
-): { actionProps?: ToastActionProps; alternativeProps?: ToastActionProps } {
+): { actionProps?: ToastActionProps } {
   if (!Object.hasOwn(options, "action")) {
     return {};
   }
-  return options.action === undefined
-    ? { actionProps: undefined }
-    : toastActionProps(options.action, toastId);
+  return {
+    actionProps:
+      options.action === undefined
+        ? undefined
+        : toastActionProps(options.action, toastId),
+  };
 }
 
 /**
@@ -849,16 +762,12 @@ function toastActionUpdate(
 function toastActionProps(
   action: ToastAction,
   toastId: string,
-): {
-  actionProps: NonNullable<ToastActionProps>;
-  alternativeProps?: ToastActionProps;
-} {
+): NonNullable<ToastActionProps> {
+  const { onClick } = action;
   let used = false;
-  const once =
-    (
-      onClick: ToastAction["onClick"],
-    ): React.MouseEventHandler<HTMLButtonElement> =>
-    (event) => {
+  return {
+    children: action.label,
+    onClick: (event) => {
       if (used) {
         return;
       }
@@ -870,18 +779,7 @@ function toastActionProps(
           toastManager.close(toastId);
         }
       }
-    };
-  const { alternative } = action;
-  return {
-    actionProps: { children: action.label, onClick: once(action.onClick) },
-    ...(alternative === undefined
-      ? {}
-      : {
-          alternativeProps: {
-            children: alternative.label,
-            onClick: once(alternative.onClick),
-          },
-        }),
+    },
   };
 }
 

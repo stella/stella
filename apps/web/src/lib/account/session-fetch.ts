@@ -178,7 +178,7 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 type Outgoing = {
   input: Parameters<SendRequest>[0];
   request: FetchWithTimeoutInit;
-  sentAs: "read" | "write";
+  sentAs: "read" | "write" | "send";
   /** The member the request names; none without the cookie or a claim. */
   sender: PageMember | null;
 };
@@ -222,7 +222,7 @@ const outgoing = (
 const pageRefusalOf = (
   { headers }: Response,
   sentAs: Outgoing["sentAs"],
-): "read" | "write" | null => {
+): Outgoing["sentAs"] | null => {
   const refused = headers.get(SESSION_REFUSED_HEADER);
   if (refused === SESSION_REFUSED_FOR_PAGE) {
     return sentAs;
@@ -309,9 +309,12 @@ const sendForMember = async (
 
 /** A write counts as under way until its answer begins (`page-work.ts`). */
 const sendCounted =
-  (send: SendRequest): SendRequest =>
+  (send: SendRequest, action?: "send"): SendRequest =>
   async (input, init) => {
     const out = outgoing(input, init);
+    if (action && out.sentAs === "write") {
+      out.sentAs = action;
+    }
     if (out.sentAs === "read") {
       return await sendForMember(send, out);
     }
@@ -323,6 +326,9 @@ const sendCounted =
   };
 
 export const sessionFetch = sendCounted(fetchWithTimeout);
+
+/** Chat identifies its command at the call site. Reads and replay still use the same path. */
+export const chatCommandFetch = sendCounted(fetchWithTimeout, "send");
 
 /**
  * {@link sessionFetch} for a file the server prepares, whatever its method: a
