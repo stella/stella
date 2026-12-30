@@ -14,17 +14,19 @@ import {
 } from "@/api/handlers/chat/chat-prompt";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
-import {
-  REGISTRY_READ_TOOL_HANDLERS,
-  runRegistryReadTool,
-} from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { runRegistryReadTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import { recordCurrentVersion } from "@/api/handlers/chat/tools/registry-adapter/version-read-note";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
+import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
+import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import {
   createShownVersionChats,
   holds,
@@ -208,9 +210,11 @@ describe("a version saved while a read runs", () => {
           }),
         },
         context: readContext(await shownVersionOf(document, "current")),
-        handler: async (call) => {
-          const read =
-            await REGISTRY_READ_TOOL_HANDLERS.read_content_across_matters(call);
+        handler: async ({ context }) => {
+          const read = await mcpToolHandler(
+            STELLA_TOOL_SET,
+            "read_content_across_matters",
+          )({ args: { document_id: document.entityId }, context });
           await saveNewVersion(document);
           return read;
         },
@@ -224,36 +228,65 @@ describe("a version saved while a read runs", () => {
     expect(read).not.toContain("versionRead");
   });
 
-  // A reformat has no template to go on with here: it has read its source by
-  // then, which is all that names the version.
+  type DirectRead = {
+    context: AuthorizedMcpRequestContext;
+    documentId: SafeId<"entity">;
+  };
+
+  // The reformat names a template that does not exist: it has read its source
+  // by then, which is all that names the version.
   test.each([
-    { toolName: "read_content_across_matters" },
-    { toolName: "read_document" },
-    { toolName: "reformat_into_template_download" },
-  ] as const)(
-    "$toolName reports the version it read itself",
-    async ({ toolName }) => {
-      const document = await seedDocument("word");
-      const shown = await shownVersionOf(document, "current");
-      const noteOfRead = async () => {
-        const recorded = recordCurrentVersion(
-          asTestRaw<AuthorizedMcpRequestContext>(readContext(shown)),
-        );
-        await REGISTRY_READ_TOOL_HANDLERS[toolName]({
-          args: { document_id: document.entityId },
-          context: recorded.context,
-        });
-        return recorded.savedSinceNote;
-      };
-
-      const before = await noteOfRead();
-      await saveNewVersion(document);
-      const after = await noteOfRead();
-
-      expect(before()).toBeUndefined();
-      expect(after()).toBe(SAVED_SINCE);
+    {
+      toolName: "read_content_across_matters",
+      readWith: async ({ context, documentId }: DirectRead) =>
+        await mcpToolHandler(
+          STELLA_TOOL_SET,
+          "read_content_across_matters",
+        )({ args: { document_id: documentId }, context }),
     },
-  );
+    {
+      toolName: "read_document",
+      readWith: async ({ context, documentId }: DirectRead) =>
+        await mcpToolHandler(
+          DOCUMENT_TOOL_SET,
+          "read_document",
+        )({ args: { document_id: documentId }, context }),
+    },
+    {
+      toolName: "reformat_into_template_download",
+      readWith: async ({ context, documentId }: DirectRead) =>
+        await mcpToolHandler(
+          TEMPLATE_TOOL_SET,
+          "reformat_into_template_download",
+        )({
+          args: {
+            document_id: documentId,
+            template_id: createSafeId<"template">(),
+          },
+          context,
+        }),
+    },
+  ])("$toolName reports the version it read itself", async ({ readWith }) => {
+    const document = await seedDocument("word");
+    const shown = await shownVersionOf(document, "current");
+    const noteOfRead = async () => {
+      const recorded = recordCurrentVersion(
+        asTestRaw<AuthorizedMcpRequestContext>(readContext(shown)),
+      );
+      await readWith({
+        context: recorded.context,
+        documentId: document.entityId,
+      });
+      return recorded.savedSinceNote;
+    };
+
+    const before = await noteOfRead();
+    await saveNewVersion(document);
+    const after = await noteOfRead();
+
+    expect(before()).toBeUndefined();
+    expect(after()).toBe(SAVED_SINCE);
+  });
 });
 
 describe("what the prompt says of an earlier version", () => {
