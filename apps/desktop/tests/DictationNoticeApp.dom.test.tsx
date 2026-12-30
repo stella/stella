@@ -110,3 +110,30 @@ test("a slow first state read does not overwrite a newer state read", async () =
   expect(view.queryByText("No sound from Old Mic.")).toBeNull();
   expect(view.getByText("Check your dictation")).toBeTruthy();
 });
+
+test("reads initial notice state even when event registration fails", async () => {
+  let stateReads = 0;
+  mockIPC((command) => {
+    if (command === "plugin:event|listen") {
+      throw new Error("listen unavailable");
+    }
+    if (command === "dictation_notice_get_state") {
+      stateReads += 1;
+      return {
+        fix: "retype",
+        inputDevice: null,
+        kind: "pasteReplaced",
+        missing: null,
+        retypeGeneration: 7,
+      };
+    }
+    return null;
+  });
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationNoticeApp />
+    </DesktopIntlProvider>,
+  );
+  await view.findByText("Check your dictation");
+  expect(stateReads).toBe(1);
+});

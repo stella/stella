@@ -765,6 +765,13 @@ const findBusyChatRuntimeEntryForThread = ({
   return undefined;
 };
 
+/** Whether a message of the chat is on its way or its turn still runs here. */
+export const isChatSendUnderway = (threadId: string): boolean =>
+  [...chatRuntimeRegistry.values()].some(
+    (entry) =>
+      entry.threadId === threadId && hasInFlightChatRuntimeWork(entry.runtime),
+  );
+
 const isChatThreadQueryKey = (queryKey: unknown): boolean =>
   Array.isArray(queryKey) &&
   queryKey.at(0) === "chat" &&

@@ -187,12 +187,20 @@ struct Shown {
   retype_generation: Option<u64>,
 }
 
+#[derive(Debug, Default)]
+struct NoticeState {
+  shown: Option<Shown>,
+  /// Monotonic notice number: renewed on every notice and invalidated on close,
+  /// so an earlier linger timer never closes a newer or reopened panel.
+  epoch: u64,
+}
+
 /// The gate, the start of its clock, and the notice on screen, kept for the
 /// life of the app.
 pub struct DictationNotice {
   epoch: Instant,
   gate: Mutex<NoticeGate>,
-  shown: Mutex<Option<Shown>>,
+  state: Mutex<NoticeState>,
 }
 
 impl Default for DictationNotice {
@@ -200,7 +208,7 @@ impl Default for DictationNotice {
     Self {
       epoch: Instant::now(),
       gate: Mutex::default(),
-      shown: Mutex::default(),
+      state: Mutex::default(),
     }
   }
 }
@@ -215,15 +223,34 @@ impl DictationNotice {
       .admit_kind(kind, now)
   }
 
-  fn set_shown(&self, shown: Shown) {
-    *self.shown.lock().unwrap_or_else(|error| error.into_inner()) = Some(shown);
+  fn set_shown(&self, shown: Shown) -> u64 {
+    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+    state.epoch = state.epoch.wrapping_add(1);
+    state.shown = Some(shown);
+    state.epoch
+  }
+
+  fn invalidate_epoch(&self) -> u64 {
+    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+    state.epoch = state.epoch.wrapping_add(1);
+    state.epoch
+  }
+
+  fn should_close(&self, epoch: u64) -> bool {
+    self
+      .state
+      .lock()
+      .unwrap_or_else(|error| error.into_inner())
+      .epoch
+      == epoch
   }
 
   fn shown(&self) -> Option<Shown> {
     self
-      .shown
+      .state
       .lock()
       .unwrap_or_else(|error| error.into_inner())
+      .shown
       .clone()
   }
 }
@@ -477,21 +504,36 @@ pub fn on_failure(app: &AppHandle, failure: Failure, input_device: Option<String
   on_failure_with_retype(app, failure, input_device, None);
 }
 
+pub(crate) fn notice_for_failure(
+  failure: Failure,
+  retype_generation: Option<u64>,
+) -> Option<(NoticeKind, Option<u64>)> {
+  if let Some(kind) = NoticeKind::of(failure) {
+    Some((
+      kind,
+      retype_generation.filter(|_| kind == NoticeKind::PasteReplaced),
+    ))
+  } else {
+    retype_generation.map(|generation| (NoticeKind::PasteReplaced, Some(generation)))
+  }
+}
+
 pub fn on_failure_with_retype(
   app: &AppHandle,
   failure: Failure,
   input_device: Option<String>,
   retype_generation: Option<u64>,
 ) {
-  if let Some(kind) = NoticeKind::of(failure) {
+  if let Some((kind, retype_generation)) =
+    notice_for_failure(failure, retype_generation)
+  {
     tell(
       app,
       Shown {
         kind,
         input_device: if kind.is_paste() { None } else { input_device },
         missing: None,
-        retype_generation: retype_generation
-          .filter(|_| kind == NoticeKind::PasteReplaced),
+        retype_generation,
       },
     );
   }
@@ -570,29 +612,37 @@ const fn panel_action(notified: bool, panel_open: bool) -> PanelAction {
   }
 }
 
+const fn schedules_close_timer(action: PanelAction) -> bool {
+  matches!(action, PanelAction::Show | PanelAction::EmitChanged)
+}
+
 fn tell(app: &AppHandle, shown: Shown) {
   let notice = app.state::<DictationNotice>();
   if notice.admit(shown.kind).is_none() {
     return;
   }
   let notified = shown.retype_generation.is_none() && notify(app, &shown);
-  notice.set_shown(shown);
-  match panel_action(
+  let epoch = notice.set_shown(shown);
+  let action = panel_action(
     notified,
     app.get_webview_window(NOTICE_WINDOW_LABEL).is_some(),
-  ) {
+  );
+  match action {
     PanelAction::EmitChanged => {
       crate::logging::best_effort(
         app.emit_to(NOTICE_WINDOW_LABEL, CHANGED_EVENT, ()),
         "emit dictation notice change",
       );
+      if schedules_close_timer(action) {
+        schedule_close(app, epoch);
+      }
     }
     PanelAction::None => {}
-    PanelAction::Show => show(app),
+    PanelAction::Show => show(app, epoch),
   }
 }
 
-fn show(app: &AppHandle) {
+fn show(app: &AppHandle, epoch: u64) {
   let size = LogicalSize::new(WIDTH, HEIGHT);
   let mut builder = crate::app_window::builder(
     app,
@@ -618,14 +668,26 @@ fn show(app: &AppHandle) {
     tracing::warn!("dictation notice could not be created");
     return;
   }
+  schedule_close(app, epoch);
+}
+
+fn schedule_close(app: &AppHandle, epoch: u64) {
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(LINGER).await;
-    close(&app);
+    close_if_current(&app, epoch);
   });
 }
 
+fn close_if_current(app: &AppHandle, epoch: u64) {
+  if !app.state::<DictationNotice>().should_close(epoch) {
+    return;
+  }
+  close(app);
+}
+
 fn close(app: &AppHandle) {
+  app.state::<DictationNotice>().invalidate_epoch();
   if let Some(window) = app.get_webview_window(NOTICE_WINDOW_LABEL)
     && window.close().is_err()
   {
@@ -1228,5 +1290,63 @@ mod tests {
     assert_eq!(panel_action(false, true), PanelAction::EmitChanged);
     assert_eq!(panel_action(true, false), PanelAction::None);
     assert_eq!(panel_action(false, false), PanelAction::Show);
+  }
+
+  #[test]
+  fn close_timer_renews_on_open_panel_and_ignores_stale_epochs() {
+    let notice = DictationNotice::default();
+    let e1 = notice.set_shown(Shown {
+      kind: NoticeKind::PasteReplaced,
+      input_device: None,
+      missing: None,
+      retype_generation: Some(1),
+    });
+    assert!(notice.should_close(e1));
+
+    // A second notice on an open panel gets a fresh epoch and timer.
+    assert!(schedules_close_timer(PanelAction::Show));
+    assert!(schedules_close_timer(PanelAction::EmitChanged));
+    assert!(!schedules_close_timer(PanelAction::None));
+
+    let e2 = notice.set_shown(Shown {
+      kind: NoticeKind::PasteReplaced,
+      input_device: None,
+      missing: None,
+      retype_generation: Some(2),
+    });
+    assert_ne!(e1, e2);
+    assert!(!notice.should_close(e1));
+    assert!(notice.should_close(e2));
+
+    // Dismissing invalidates e2, and reopening gets e3; earlier timers cannot close e3.
+    notice.invalidate_epoch();
+    assert!(!notice.should_close(e2));
+    let e3 = notice.set_shown(Shown {
+      kind: NoticeKind::PasteReplaced,
+      input_device: None,
+      missing: None,
+      retype_generation: Some(3),
+    });
+    assert_ne!(e2, e3);
+    assert!(!notice.should_close(e1));
+    assert!(!notice.should_close(e2));
+    assert!(notice.should_close(e3));
+  }
+
+  #[test]
+  fn accessibility_fallback_with_held_generation_shows_recovery_notice() {
+    // Reported failure remains Accessibility (NoticeKind::of is still None),
+    // but when this delivery held a temporary generation, show PasteReplaced
+    // bound to that exact generation.
+    assert_eq!(NoticeKind::of(Failure::Accessibility), None);
+    assert_eq!(
+      notice_for_failure(Failure::Accessibility, Some(42)),
+      Some((NoticeKind::PasteReplaced, Some(42)))
+    );
+    assert_eq!(notice_for_failure(Failure::Accessibility, None), None);
+    assert_eq!(
+      notice_for_failure(Failure::PasteReplaced, Some(7)),
+      Some((NoticeKind::PasteReplaced, Some(7)))
+    );
   }
 }

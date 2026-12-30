@@ -135,6 +135,8 @@ struct Active {
   password_watch: dictation_preview::PasswordWatch,
   /// When cleanup on this computer was last asked to be ready for the end.
   warmed: Option<Instant>,
+  /// Temporary-retention epoch captured at dictation start.
+  temporary_epoch: u64,
 }
 
 impl Active {
@@ -430,7 +432,6 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
-  recorded: Duration,
 ) {
   if !listening {
     return;
@@ -438,7 +439,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   if let Some(rest) = segmenter.cut_for_resume() {
     live.send_rest(rest);
   }
-  live.resume(recorded);
+  live.resume();
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
@@ -448,7 +449,6 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
-  recorded: Duration,
 ) -> bool {
   // Drain any outstanding answer even when paused. The next stream must
   // not act on a stop phrase heard before the microphone closed.
@@ -465,7 +465,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
       if let Some(stretch) = segmenter.cut_at_pause() {
         live.send(stretch);
       }
-      live.pause(recorded);
+      live.pause();
       false
     }
     StopStep::Finish => true,
@@ -567,6 +567,7 @@ fn press(
   let trace = Trace::pressed();
   // Any temporary in-memory dictation from a prior refusal ends on the next start.
   dictation::drop_temporary_last(app);
+  let temporary_epoch = dictation::temporary_epoch(app);
   // Read first, closest to the press.
   let continues = dictation_continuation::at_press();
   dictation::clear_failure(app);
@@ -602,6 +603,7 @@ fn press(
         trace,
         password_watch: dictation_preview::PasswordWatch::default(),
         warmed: None,
+        temporary_epoch,
       })
     }
     Err(failure) => {
@@ -748,6 +750,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     continues,
     context,
     mut trace,
+    temporary_epoch,
     ..
   } = active;
   dictation::set_phase(app, Phase::Transcribing);
@@ -777,6 +780,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
       context: &context,
       trace: &trace,
       ending,
+      temporary_epoch,
     },
     worker,
     &mut moved,
@@ -793,8 +797,16 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     }
     Ok(Delivered::Empty) => Outcome::Empty,
     Ok(Delivered::Cancelled) => Outcome::Cancelled,
-    Err(failed) => {
-      dictation::report_input_failure(app, failed, device);
+    Err(DeliveryFailure {
+      failed,
+      retype_generation,
+    }) => {
+      dictation::report_input_failure_with_retype(
+        app,
+        failed,
+        device,
+        retype_generation,
+      );
       Outcome::Failed(failed)
     }
   };
@@ -927,21 +939,15 @@ impl Capture {
     }
   }
 
-  fn recorded_duration(&self) -> Duration {
-    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
-  }
-
   /// Drains any pre-pause samples on the closed microphone's tape, flushes
   /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    let recorded = self.recorded_duration();
     resume_stop_phrases(
       &mut self.segmenter,
       &mut self.live,
       !self.stop_phrases.is_empty(),
-      recorded,
     );
   }
 
@@ -949,13 +955,11 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
-    let recorded = self.recorded_duration();
     check_stop_phrase(
       &mut self.segmenter,
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
-      recorded,
     )
   }
 
@@ -1040,6 +1044,7 @@ fn begin(
     },
   };
   let mut transcription = Transcription::new(engines, destination, local_installed)
+    .with_budget(crate::dictation_live::CloudBudget::shared())
     .listening_for(stop_phrases.clone());
   if initial != destination {
     transcription.use_local_fallback();
@@ -1078,6 +1083,30 @@ struct Delivery<'a> {
   context: &'a CleanupContext,
   trace: &'a Trace,
   ending: Ending,
+  temporary_epoch: u64,
+}
+
+struct DeliveryFailure {
+  failed: Failed,
+  retype_generation: Option<u64>,
+}
+
+impl From<Failed> for DeliveryFailure {
+  fn from(failed: Failed) -> Self {
+    Self {
+      failed,
+      retype_generation: None,
+    }
+  }
+}
+
+impl From<Failure> for DeliveryFailure {
+  fn from(failure: Failure) -> Self {
+    Self {
+      failed: failure.into(),
+      retype_generation: None,
+    }
+  }
 }
 
 fn finish(
@@ -1086,13 +1115,14 @@ fn finish(
   delivery: Delivery<'_>,
   worker: &mut LocalSpeech,
   moved: &mut Option<dictation_focus::Moved>,
-) -> Result<Delivered, Failed> {
+) -> Result<Delivered, DeliveryFailure> {
   let Delivery {
     focus,
     continues,
     context,
     trace,
     ending,
+    temporary_epoch,
   } = delivery;
   let Capture {
     recorder,
@@ -1187,7 +1217,9 @@ fn finish(
       return Ok(Delivered::Empty);
     }
     // A hold that heard nothing is told unless it was a tap.
-    return heard_nothing(held).map(|()| Delivered::Empty);
+    return heard_nothing(held)
+      .map(|()| Delivered::Empty)
+      .map_err(DeliveryFailure::from);
   }
   // A spoken instruction is split off next, before any pass reads it as
   // text: what follows its phrase is for cleanup, never typed.
@@ -1281,9 +1313,10 @@ fn finish(
         joining: &joining,
       },
       moved,
+      temporary_epoch,
     )
   });
-  let (result, insertion_trace, kept_in_history) = delivered;
+  let (result, insertion_trace, kept_in_history, retype_generation) = delivered;
   Line::Insert {
     duration: insert_took,
     trace: insertion_trace,
@@ -1297,7 +1330,12 @@ fn finish(
   {
     crate::dictation_notice::on_instruction_not_applied(app);
   }
-  result.map(|()| inserted(insertion_trace.method, lost, kept_in_history))
+  result
+    .map(|()| inserted(insertion_trace.method, lost, kept_in_history))
+    .map_err(|failed| DeliveryFailure {
+      failed,
+      retype_generation,
+    })
 }
 
 /// Whether a spoken instruction reached the typed text: sent with the
@@ -1324,7 +1362,8 @@ fn deliver(
   cleaned: Option<&[Segment]>,
   target: Target<'_>,
   moved: &mut Option<dictation_focus::Moved>,
-) -> (Result<(), Failed>, InsertionTrace, bool) {
+  temporary_epoch: u64,
+) -> (Result<(), Failed>, InsertionTrace, bool, Option<u64>) {
   let Target { focus, joining } = target;
   // Focus may have moved to a password field meanwhile: such text is
   // neither kept nor typed.
@@ -1333,6 +1372,7 @@ fn deliver(
       Err(Failure::PasswordField.into()),
       InsertionTrace::default(),
       false,
+      None,
     );
   }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
@@ -1359,17 +1399,20 @@ fn deliver(
     &mut insertion_trace,
     moved,
   );
-  if !kept_in_history
+  let retype_generation = if !kept_in_history
     && typed.is_err()
     && !matches!(typed, Err(Failure::PasswordField))
     && insertion_trace.paste_replaced_refused
   {
     dictation::remember_temporary_last(
       app,
+      temporary_epoch,
       text.to_string(),
       cleaned.map(<[Segment]>::to_vec),
-    );
-  }
+    )
+  } else {
+    None
+  };
   if let (Ok(typed), Some(target)) = (&typed, focus) {
     // What went into the field, joined to the dictation before.
     crate::dictation_edits::after_typing(app, typed, target.process_id());
@@ -1378,7 +1421,7 @@ fn deliver(
     failure,
     kept_in_history,
   });
-  (result, insertion_trace, kept_in_history)
+  (result, insertion_trace, kept_in_history, retype_generation)
 }
 
 /// Types the last dictation again into `asked_in`, the app focused when it
@@ -4347,29 +4390,17 @@ mod tests {
       false
     }
 
-    fn recorded_duration(&self) -> Duration {
-      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
-    }
-
     fn tick(&mut self) -> bool {
-      let recorded = self.recorded_duration();
       check_stop_phrase(
         &mut self.segmenter,
         &mut self.live,
         self.keying,
         self.listening,
-        recorded,
       )
     }
 
     fn resume_cut(&mut self) {
-      let recorded = self.recorded_duration();
-      resume_stop_phrases(
-        &mut self.segmenter,
-        &mut self.live,
-        self.listening,
-        recorded,
-      );
+      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
     }
 
     fn pause_and_resume(&mut self) {

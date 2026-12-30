@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import {
   afterEach,
-  beforeAll,
+  beforeEach,
   describe,
   expect,
   mock,
@@ -138,20 +138,19 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("case-law decision identity", () => {
-    const adapterKey = `identity-${Bun.randomUUIDv7()}`;
+    const sources: SafeId<"caseLawSource">[] = [];
     const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
     const scopedDb: ScopedDb = async (callback) =>
       await db.transaction(async (tx) => await callback(tx));
     let sourceId: SafeId<"caseLawSource">;
 
-    const storedCourts = async (): Promise<string[]> => {
-      const rows = await db.execute(sql<{ court: string }>`
-        SELECT court FROM case_law_decisions
-        WHERE source_id = ${sourceId}
-        ORDER BY court
-      `);
-      const list = Array.isArray(rows) ? rows : [];
-      return list.map((row) => (isRecord(row) ? String(row["court"]) : ""));
+    const storedCourts = async () => {
+      const rows = await db
+        .select({ court: caseLawDecisions.court })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+        .orderBy(caseLawDecisions.court);
+      return rows.map(({ court }) => court);
     };
 
     const storedSlugs = async (
@@ -173,7 +172,8 @@ if (!databaseUrl || !runPostgresTests) {
       return list.map((row) => (isRecord(row) ? String(row["slug"]) : ""));
     };
 
-    beforeAll(async () => {
+    beforeEach(async () => {
+      const adapterKey = `identity-${Bun.randomUUIDv7()}`;
       const [source] = await db
         .insert(caseLawSources)
         .values({ adapterKey, name: "Identity source", enabled: false })
@@ -182,10 +182,11 @@ if (!databaseUrl || !runPostgresTests) {
         throw new Error("expected source row");
       }
       sourceId = source.id;
+      sources.push(source.id);
     });
 
     cleanUp(async () => {
-      if (sourceId) {
+      if (sources.length > 0) {
         await db
           .delete(caseLawDecisionAliases)
           .where(
@@ -194,10 +195,12 @@ if (!databaseUrl || !runPostgresTests) {
               db
                 .select({ id: caseLawDecisions.id })
                 .from(caseLawDecisions)
-                .where(eq(caseLawDecisions.sourceId, sourceId)),
+                .where(inArray(caseLawDecisions.sourceId, sources)),
             ),
           );
-        await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+        await db
+          .delete(caseLawSources)
+          .where(inArray(caseLawSources.id, sources));
       }
     });
 
@@ -474,18 +477,22 @@ if (!databaseUrl || !runPostgresTests) {
     }, 15_000);
 
     test("treats the same publisher id as the same decision on replay", async () => {
-      const before = await storedCourts();
-      (
-        await processDecision({
-          input: decisionAt("Okresný súd Prievidza", "g1"),
-          observationOrder: 2n,
-          sourceId,
-          scopedDb,
-          observedAt: new Date("2026-07-31T12:00:01.000Z"),
-        })
-      ).unwrap();
+      const publisherId = "replayed-prievidza";
+      const write = async (observationOrder: bigint) =>
+        (
+          await processDecision({
+            input: decisionAt("Okresný súd Prievidza", publisherId),
+            observationOrder,
+            sourceId,
+            scopedDb,
+            observedAt: new Date("2026-07-31T12:00:01.000Z"),
+          })
+        ).unwrap();
 
-      expect(await storedCourts()).toEqual(before);
+      await write(1n);
+      expect(await storedCourts()).toEqual(["Okresný súd Prievidza"]);
+      await write(2n);
+      expect(await storedCourts()).toEqual(["Okresný súd Prievidza"]);
     });
 
     test("repoints an abandoned rollout reservation to the stored winner", async () => {

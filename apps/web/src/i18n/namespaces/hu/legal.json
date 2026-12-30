@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Hullámos vonal",
       "styleStrikethrough": "Áthúzás",
       "visibilityShared": "Megosztva a szervezettel",
-      "visibilitySharedWithMatter": "Megosztva az üggyel"
+      "visibilitySharedWithMatter": "Megosztva az üggyel",
+      "wordsUnavailable": "A kiemelések és megjegyzések most nem jeleníthetők meg a szövegben. El vannak mentve, és újra meg fognak jelenni."
     },
     "contents": {
       "aiSection": "{section} (AI által generált szakasz)",

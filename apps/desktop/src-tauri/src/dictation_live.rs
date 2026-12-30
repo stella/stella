@@ -36,12 +36,12 @@ use std::{
   collections::{BTreeMap, VecDeque},
   io, iter,
   sync::{
-    Arc,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, Sender},
   },
   thread::{self, JoinHandle},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use crate::{
@@ -62,16 +62,17 @@ const UPLOAD_MILLIS: usize = 5_000;
 /// The least audio the first request carries: the text starts to show, and a
 /// short dictation has less left to send at the release.
 const FIRST_UPLOAD_MILLIS: usize = 3_000;
-/// A pause sends stella AI what waits only while the dictation has made
-/// fewer requests than one per this much recording, the first one aside,
-/// so pausing often never spends more than fifteen requests a minute.
-const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
-/// Uploads forced per minute of recording to keep audio from before a resume
-/// apart from the speech after it. Two adjacent windows put at most ten into
-/// any minute; with the sixteen of the pause budget that leaves room for the
-/// last upload and its retries within thirty requests a minute.
-const RESUME_UPLOADS_PER_MINUTE: usize = 5;
-const RESUME_WINDOW: Duration = Duration::from_secs(60);
+/// Rolling window for stella AI's 30 requests/minute per-user limit.
+const CLOUD_WINDOW: Duration = Duration::from_secs(60);
+/// Server-enforced ceiling on cloud transcription requests in any 60 s window.
+const CLOUD_REQUESTS_PER_MINUTE: usize = 30;
+/// Slots reserved in the rolling 60 s window for regular 5 s uploads (up to
+/// 13/min), pause-deferred spillovers, and the final upload at finish.
+const PAUSE_BUDGET_RESERVE: usize = 17;
+/// Slot reserved in the rolling 60 s window for the final upload at finish.
+const FINAL_UPLOAD_RESERVE: usize = 1;
+/// Maximum time the final upload waits for a slot to open in a full 60 s window.
+const FINAL_UPLOAD_MAX_WAIT: Duration = CLOUD_WINDOW;
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
@@ -359,6 +360,112 @@ fn spoken_length(text: &str) -> usize {
   text.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
+struct CloudBudgetInner {
+  sent: VecDeque<Duration>,
+  retry_after: Duration,
+  clock: Box<dyn FnMut() -> Duration + Send>,
+}
+
+impl CloudBudgetInner {
+  fn prune(&mut self, now: Duration) {
+    while self
+      .sent
+      .front()
+      .is_some_and(|&at| now.saturating_sub(at) >= CLOUD_WINDOW)
+    {
+      let _ = self.sent.pop_front();
+    }
+  }
+}
+
+/// Shared rolling 60 s window over every cloud transcription HTTP request
+/// across an app run. Survives across dictations and account changes.
+#[derive(Clone)]
+pub(crate) struct CloudBudget {
+  inner: Arc<Mutex<CloudBudgetInner>>,
+}
+
+impl CloudBudget {
+  pub(crate) fn new() -> Self {
+    let started = Instant::now();
+    Self::with_clock_fn(move || started.elapsed())
+  }
+
+  fn with_clock_fn(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
+    Self {
+      inner: Arc::new(Mutex::new(CloudBudgetInner {
+        sent: VecDeque::new(),
+        retry_after: Duration::ZERO,
+        clock: Box::new(clock),
+      })),
+    }
+  }
+
+  #[cfg(test)]
+  pub(crate) fn with_clock(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
+    Self::with_clock_fn(clock)
+  }
+
+  /// App-wide shared budget for production dictations and recording uploads.
+  pub(crate) fn shared() -> Self {
+    static SHARED: OnceLock<CloudBudget> = OnceLock::new();
+    SHARED.get_or_init(Self::new).clone()
+  }
+
+  fn lock(&self) -> std::sync::MutexGuard<'_, CloudBudgetInner> {
+    self
+      .inner
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+  }
+
+  /// Reserves and records one cloud request if `reserve` other slots remain
+  /// in the rolling 60 s window and any server `Retry-After` has elapsed.
+  pub(crate) fn try_take(&self, reserve: usize) -> bool {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    if now < inner.retry_after
+      || inner.sent.len().saturating_add(reserve) >= CLOUD_REQUESTS_PER_MINUTE
+    {
+      return false;
+    }
+    inner.sent.push_back(now);
+    true
+  }
+
+  /// Records an HTTP request sent outside `try_take` (such as an extra WAV
+  /// piece, a model-refusal retry, or a recording-transcription piece).
+  pub(crate) fn record_now(&self) {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    inner.sent.push_back(now);
+  }
+
+  /// Honors a server `Retry-After` duration before any further cloud request.
+  pub(crate) fn note_retry_after(&self, delay: Duration) {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.retry_after = inner.retry_after.max(now + delay.min(CLOUD_WINDOW));
+  }
+
+  /// Time until a request with `reserve` other slots can be sent, or zero now.
+  pub(crate) fn wait_for_slot(&self, reserve: usize) -> Duration {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    let mut wait = inner.retry_after.saturating_sub(now);
+    if inner.sent.len().saturating_add(reserve) >= CLOUD_REQUESTS_PER_MINUTE
+      && let Some(&oldest) = inner.sent.front()
+    {
+      wait = wait.max((oldest + CLOUD_WINDOW).saturating_sub(now));
+    }
+    drop(inner);
+    wait
+  }
+}
+
 /// One dictation's transcription, stretch by stretch.
 pub struct Transcription<T> {
   transcriber: T,
@@ -367,8 +474,10 @@ pub struct Transcription<T> {
   attempt: Attempt,
   texts: Transcripts,
   /// Stretches not yet sent to stella AI, as one piece of audio at the place
-  /// of the first.
-  waiting: Option<Waiting>,
+  /// Audio queued for stella AI: at most two batches in recording order —
+  /// one before the newest resume (`index < stop_phrase_from`) and one at or
+  /// after it (`index >= stop_phrase_from`).
+  waiting: VecDeque<Waiting>,
   /// Audio stella AI answered, kept while this computer may still have to
   /// transcribe the whole dictation.
   kept: Vec<Kept>,
@@ -395,17 +504,33 @@ pub struct Transcription<T> {
   stop_phrases: Vec<String>,
   /// Earliest stretch index whose text may match a stop phrase.
   stop_phrase_from: usize,
-  /// Cloud uploads forced to separate pre-resume audio from post-resume speech;
-  /// excluded from the pause-upload budget.
-  resume_uploads: usize,
-  /// Recording time when the current 60 s forced-upload window began.
-  resume_window_start: Duration,
-  /// Forced cloud uploads used within the current 60 s window.
-  resume_window_uploads: usize,
+  /// Own post-resume text of a stretch whose audio was spliced into an
+  /// unresolved pre-resume gap, kept solely for stop-phrase matching.
+  bridge_stop_text: Option<(usize, String)>,
+  /// Rolling 60 s window over all cloud requests (shared across dictations).
+  cloud_budget: CloudBudget,
+  /// Wait hook used when the final upload must wait for a slot in a full window.
+  sleep: Box<dyn FnMut(Duration) + Send>,
 }
 
 impl<T: Transcribe> Transcription<T> {
   pub fn new(transcriber: T, destination: Destination, local_installed: bool) -> Self {
+    Self::with_budget_and_sleep(
+      transcriber,
+      destination,
+      local_installed,
+      CloudBudget::new(),
+      thread::sleep,
+    )
+  }
+
+  fn with_budget_and_sleep(
+    transcriber: T,
+    destination: Destination,
+    local_installed: bool,
+    cloud_budget: CloudBudget,
+    sleep: impl FnMut(Duration) + Send + 'static,
+  ) -> Self {
     let attempt = dictation_cloud::attempts(destination, local_installed)
       .first()
       .copied()
@@ -416,7 +541,7 @@ impl<T: Transcribe> Transcription<T> {
       local_installed,
       attempt,
       texts: Transcripts::default(),
-      waiting: None,
+      waiting: VecDeque::new(),
       kept: Vec::new(),
       seam_audio: BTreeMap::new(),
       seam_audio_samples: 0,
@@ -431,10 +556,31 @@ impl<T: Transcribe> Transcription<T> {
       previewed: String::new(),
       stop_phrases: Vec::new(),
       stop_phrase_from: 0,
-      resume_uploads: 0,
-      resume_window_start: Duration::ZERO,
-      resume_window_uploads: 0,
+      bridge_stop_text: None,
+      cloud_budget,
+      sleep: Box::new(sleep),
     }
+  }
+
+  /// Uses a shared app-wide cloud request budget across dictations.
+  pub(crate) fn with_budget(mut self, budget: CloudBudget) -> Self {
+    self.cloud_budget = budget;
+    self
+  }
+
+  #[cfg(test)]
+  pub fn with_clock(
+    mut self,
+    clock: impl FnMut() -> Duration + Send + 'static,
+  ) -> Self {
+    self.cloud_budget = CloudBudget::with_clock(clock);
+    self
+  }
+
+  #[cfg(test)]
+  pub fn with_sleep(mut self, sleep: impl FnMut(Duration) + Send + 'static) -> Self {
+    self.sleep = Box::new(sleep);
+    self
   }
 
   /// Pre-warms an idle local speech model when this dictation targets local
@@ -452,36 +598,60 @@ impl<T: Transcribe> Transcription<T> {
   }
 
   /// Marks stretches before `from_index` as predating a pause/resume: stop
-  /// phrases are matched only against text from `from_index` on.
-  pub fn resume(&mut self, from_index: usize, recorded: Duration) {
+  /// phrases are matched only against text from `from_index` on. Any older
+  /// queued batches before the new boundary may join into one pre-resume batch.
+  pub fn resume(&mut self, from_index: usize) {
     self.stop_phrase_from = self.stop_phrase_from.max(from_index);
-    if recorded.saturating_sub(self.resume_window_start) >= RESUME_WINDOW {
-      self.resume_window_start = recorded;
-      self.resume_window_uploads = 0;
+    if self.waiting.len() == 2
+      && let Some(newer) = self.waiting.pop_back()
+      && let Some(older) = self.waiting.back_mut()
+    {
+      older.samples.extend_from_slice(&newer.samples);
+      older.gated_only &= newer.gated_only;
     }
   }
 
-  /// The speaker paused after `recorded` of recording: sends stella AI
-  /// what waits while the request budget allows, then whether the text from
-  /// the last resume on, with nothing left waiting, ends with a stop phrase.
-  pub fn pause(&mut self, recorded: Duration) -> bool {
+  /// Text spoken from the last resume on, preserving a post-resume stretch's
+  /// own text even if it was spliced into an unresolved pre-resume gap.
+  fn post_resume_text(&self) -> String {
+    let rest = self.texts.joined_from(self.stop_phrase_from);
+    match &self.bridge_stop_text {
+      Some((idx, own)) if *idx >= self.stop_phrase_from && !own.is_empty() => {
+        if rest.is_empty() {
+          own.clone()
+        } else {
+          format!("{own} {rest}")
+        }
+      }
+      _ => rest,
+    }
+  }
+
+  /// The speaker paused: sends stella AI any waiting batches in order when
+  /// post-resume audio waits and the rolling 60 s budget still keeps its
+  /// reserve for regular and final uploads; then whether the text from the
+  /// last resume on, with no post-resume audio left waiting, ends with a stop
+  /// phrase.
+  pub fn pause(&mut self) -> bool {
     if self.stop_phrases.is_empty() || !self.wants_audio() {
       return false;
     }
-    let budget = 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS;
-    let pause_requests = self.tally.requests.saturating_sub(self.resume_uploads);
-    if self
+    while self
       .waiting
-      .as_ref()
+      .back()
       .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
-      && (pause_requests as u128) < budget
     {
-      self.upload();
+      if !self.upload_front(PAUSE_BUDGET_RESERVE) {
+        break;
+      }
     }
-    self.waiting.is_none()
+    self
+      .waiting
+      .back()
+      .is_none_or(|waiting| waiting.index < self.stop_phrase_from)
       && self.wants_audio()
       && dictation_voice_commands::ends_with_phrase(
-        &self.texts.joined_from(self.stop_phrase_from),
+        &self.post_resume_text(),
         &self.stop_phrases,
       )
   }
@@ -504,40 +674,31 @@ impl<T: Transcribe> Transcription<T> {
       speech == Speech::Gated && !holds_speech(&samples, Speech::Sustained);
     self.tally.stretches += 1;
     self.speech_samples += samples.len();
-    if self.attempt == Attempt::Cloud
-      && self.resume_window_uploads < RESUME_UPLOADS_PER_MINUTE
-      && self.waiting.as_ref().is_some_and(|waiting| {
-        waiting.index < self.stop_phrase_from && index >= self.stop_phrase_from
-      })
-    {
-      self.resume_uploads += 1;
-      self.resume_window_uploads += 1;
-      self.upload();
-      if !self.wants_audio() {
-        return;
-      }
-    }
     match self.attempt {
-      Attempt::Cloud => match self.waiting.as_mut() {
-        Some(waiting) => {
+      Attempt::Cloud => {
+        let post_resume = index >= self.stop_phrase_from;
+        if let Some(waiting) = self
+          .waiting
+          .back_mut()
+          .filter(|waiting| (waiting.index >= self.stop_phrase_from) == post_resume)
+        {
           waiting.samples.extend_from_slice(&samples);
           waiting.gated_only &= gated_only;
-        }
-        None => {
-          self.waiting = Some(Waiting {
+        } else {
+          self.waiting.push_back(Waiting {
             index,
             samples,
             gated_only,
           });
         }
-      },
+      }
       Attempt::Local => self.local(index, &samples, gated_only),
     }
   }
 
   /// Sends stella AI the stretches that wait, once they are worth a request
   /// while recording goes on: sooner for the first request of the
-  /// dictation.
+  /// dictation. Defers when only the final-upload reserve remains.
   pub fn upload_due(&mut self) {
     let millis = if self.tally.requests == 0 {
       FIRST_UPLOAD_MILLIS
@@ -545,24 +706,29 @@ impl<T: Transcribe> Transcription<T> {
       UPLOAD_MILLIS
     };
     let due = samples_in(millis, MODEL_SAMPLE_RATE);
-    if self
-      .waiting
-      .as_ref()
-      .is_some_and(|waiting| waiting.samples.len() >= due)
-    {
-      self.upload();
+    let total: usize = self.waiting.iter().map(|w| w.samples.len()).sum();
+    if total >= due {
+      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE);
     }
   }
 
-  /// Sends stella AI every stretch that waits, as one piece of audio.
-  fn upload(&mut self) {
+  /// Sends the oldest waiting batch to stella AI when `reserve` slots remain
+  /// in the rolling 60 s window. Returns `false` if nothing waited or the
+  /// budget deferred the upload (leaving the batch intact).
+  fn upload_front(&mut self, reserve: usize) -> bool {
+    if self.waiting.is_empty() || !self.wants_audio() {
+      return false;
+    }
+    if !self.cloud_budget.try_take(reserve) {
+      return false;
+    }
     let Some(Waiting {
       index,
       samples,
       gated_only,
-    }) = self.waiting.take()
+    }) = self.waiting.pop_front()
     else {
-      return;
+      return false;
     };
     self.tally.requests += 1;
     match self.transcriber.cloud(&samples) {
@@ -575,13 +741,62 @@ impl<T: Transcribe> Transcription<T> {
             gated_only,
           });
         }
+        true
       }
-      None => self.fall_back(index, samples, gated_only),
+      None => {
+        self.fall_back(index, samples, gated_only);
+        false
+      }
+    }
+  }
+
+  /// Sends all remaining waiting audio as one final request at finish, waiting
+  /// up to [`FINAL_UPLOAD_MAX_WAIT`] if the rolling 60 s window is full rather
+  /// than sending into a full window and getting refused.
+  fn upload_final(&mut self) {
+    if self.waiting.len() > 1
+      && let Some(mut merged) = self.waiting.pop_front()
+    {
+      while let Some(next) = self.waiting.pop_front() {
+        merged.samples.extend_from_slice(&next.samples);
+        merged.gated_only &= next.gated_only;
+      }
+      self.waiting.push_front(merged);
+    }
+    let mut waited = Duration::ZERO;
+    while !self.waiting.is_empty() && self.wants_audio() {
+      if self.upload_front(0) {
+        return;
+      }
+      if self.waiting.is_empty() || !self.wants_audio() {
+        return;
+      }
+      let wait = self.cloud_budget.wait_for_slot(0);
+      let remaining = FINAL_UPLOAD_MAX_WAIT.saturating_sub(waited);
+      if wait.is_zero() {
+        // A slot opened since the attempt above: try again, never give up.
+        continue;
+      }
+      if remaining.is_zero() {
+        if let Some(Waiting {
+          index,
+          samples,
+          gated_only,
+        }) = self.waiting.pop_front()
+        {
+          self.fall_back(index, samples, gated_only);
+        }
+        return;
+      }
+      let step = wait.min(remaining);
+      (self.sleep)(step);
+      waited += step;
     }
   }
 
   fn clear_recovery(&mut self) {
     self.gap_window.clear();
+    self.bridge_stop_text = None;
     self.recovery_audio.clear();
     self.recovery_chunks = 0;
     self.recovery_overflow = false;
@@ -608,11 +823,20 @@ impl<T: Transcribe> Transcription<T> {
     self.seam_audio_samples = 0;
     self.clear_recovery();
     let kept = std::mem::take(&mut self.kept);
-    for piece in kept.into_iter().chain([Kept {
-      index,
-      samples,
-      gated_only,
-    }]) {
+    let remaining = std::mem::take(&mut self.waiting);
+    for piece in kept
+      .into_iter()
+      .chain([Kept {
+        index,
+        samples,
+        gated_only,
+      }])
+      .chain(remaining.into_iter().map(|w| Kept {
+        index: w.index,
+        samples: w.samples,
+        gated_only: w.gated_only,
+      }))
+    {
       self.local(piece.index, &piece.samples, piece.gated_only);
       if !self.wants_audio() {
         return;
@@ -702,8 +926,37 @@ impl<T: Transcribe> Transcription<T> {
         .iter()
         .any(|span| span.index < self.stop_phrase_from)
     {
+      let trailing_gap = self
+        .gap_window
+        .last()
+        .filter(|span| self.texts.is_gap(span.index))
+        .map(|span| Span {
+          index: span.index,
+          samples: span.samples.clone(),
+        });
       self.repair_gaps();
       self.gap_window.clear();
+      if let Some(gap_span) = trailing_gap
+        && self.texts.is_gap(gap_span.index)
+        && !self.texts.is_gap(index)
+        && gap_span.samples.len().saturating_add(samples.len())
+          <= MAX_RECOVERY_AUDIO_SAMPLES
+      {
+        let own_text = self.texts.get(index).unwrap_or_default().to_string();
+        let mut clip = gap_span.samples;
+        clip.extend_from_slice(samples);
+        if let Some(text) = self.decode_again(&clip)
+          && spoken_length(&text) > spoken_length(&own_text)
+        {
+          self.texts.splice_window(&[gap_span.index, index], &text);
+          self.release_seam_audio(gap_span.index);
+          self.release_seam_audio(index);
+          self.retain_seam_audio(gap_span.index, &clip);
+          self.bridge_stop_text = Some((index, own_text));
+          self.refresh_preview();
+          return;
+        }
+      }
     }
     if !self.gap_window_fits(samples) {
       // The entry before a gap may already span several chunks; the gap then
@@ -787,6 +1040,9 @@ impl<T: Transcribe> Transcription<T> {
   fn decode_again(&mut self, clip: &[f32]) -> Option<String> {
     let text = match self.attempt {
       Attempt::Cloud => {
+        if !self.cloud_budget.try_take(0) {
+          return None;
+        }
         self.tally.requests += 1;
         self.transcriber.cloud(clip)
       }
@@ -920,7 +1176,7 @@ impl<T: Transcribe> Transcription<T> {
       self.local_installed,
     ));
     self.texts = Transcripts::default();
-    self.waiting = None;
+    self.waiting.clear();
     self.kept = Vec::new();
     self.seam_audio.clear();
     self.seam_audio_samples = 0;
@@ -945,7 +1201,7 @@ impl<T: Transcribe> Transcription<T> {
   /// text, or the failure the dictation reports, the transcriber back, and
   /// what the transcription did.
   pub fn finish_tallied(mut self) -> (Result<String, Failure>, T, Tally) {
-    self.upload();
+    self.upload_final();
     if self.failure.is_none() {
       if self.gap_window_is_whole_clip() {
         self.needs_whole_clip_retry |= self.gap_waits();
@@ -998,10 +1254,10 @@ pub enum Ended {
 /// What the recording thread hands the background thread.
 enum Input {
   Stretch(usize, Vec<f32>, Speech),
-  /// The speaker paused after this much recording.
-  Pause(Duration),
+  /// The speaker paused.
+  Pause,
   /// The recording resumed; stretches before this index cannot trigger a stop phrase.
-  Resume(usize, Duration),
+  Resume(usize),
   #[cfg(test)]
   Sync(Sender<()>),
 }
@@ -1055,13 +1311,13 @@ impl<T: Transcribe + Send + 'static> Live<T> {
                 }
               }
               // Unanswered once the dictation ended meanwhile.
-              Input::Pause(recorded) => {
-                if transcription.pause(recorded) && tell_heard.send(taken).is_err() {
+              Input::Pause => {
+                if transcription.pause() && tell_heard.send(taken).is_err() {
                   tracing::debug!("dictation ended before its stop phrase was heard");
                 }
               }
-              Input::Resume(from_index, recorded) => {
-                transcription.resume(from_index, recorded);
+              Input::Resume(from_index) => {
+                transcription.resume(from_index);
               }
               #[cfg(test)]
               Input::Sync(done) => {
@@ -1126,20 +1382,16 @@ impl<T: Transcribe + Send + 'static> Live<T> {
 
   /// Marks that recording resumed at the next stretch index so pre-pause
   /// text or late answers cannot finish the resumed dictation.
-  pub fn resume(&mut self, recorded: Duration) {
+  pub fn resume(&mut self) {
     self.stop_phrase_from = self.next;
-    if self
-      .inputs
-      .send(Input::Resume(self.next, recorded))
-      .is_err()
-    {
+    if self.inputs.send(Input::Resume(self.next)).is_err() {
       tracing::warn!("dictation transcription stopped early");
     }
   }
 
-  /// Tells the thread the speaker paused after `recorded` of recording.
-  pub fn pause(&self, recorded: Duration) {
-    if self.inputs.send(Input::Pause(recorded)).is_err() {
+  /// Tells the thread the speaker paused.
+  pub fn pause(&self) {
+    if self.inputs.send(Input::Pause).is_err() {
       tracing::warn!("dictation transcription stopped early");
     }
   }
@@ -1896,9 +2148,9 @@ mod tests {
       Destination::Local,
     );
     transcription.add(0, stretch(1), Speech::Sustained);
-    assert!(!transcription.pause(Duration::from_secs(2)));
+    assert!(!transcription.pause());
     transcription.add(1, stretch(2), Speech::Sustained);
-    assert!(transcription.pause(Duration::from_secs(4)));
+    assert!(transcription.pause());
   }
 
   #[test]
@@ -1906,36 +2158,67 @@ mod tests {
     let mut transcription =
       Transcription::new(saying(vec![(1, "konec diktátu")]), Destination::Local, true);
     transcription.add(0, stretch(1), Speech::Sustained);
-    assert!(!transcription.pause(Duration::from_secs(2)));
+    assert!(!transcription.pause());
+  }
+
+  fn fake_clock() -> (
+    Arc<std::sync::atomic::AtomicU64>,
+    impl FnMut() -> Duration + Send + 'static,
+  ) {
+    let ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let reader = Arc::clone(&ms);
+    (ms, move || {
+      Duration::from_millis(reader.load(Ordering::Relaxed))
+    })
   }
 
   #[test]
   fn a_pause_sends_stella_ai_what_waits_within_the_budget() {
-    let mut transcription =
-      listening(saying(vec![(2, "konec diktátu")]), Destination::Cloud);
-    transcription.add(0, stretch(1), Speech::Sustained);
-    // The first request is always in the budget.
-    assert!(!transcription.pause(Duration::from_secs(1)));
-    transcription.add(1, stretch(2), Speech::Sustained);
-    // One request in under four seconds of recording: what waits stays.
-    assert!(!transcription.pause(Duration::from_secs(3)));
-    assert_eq!(transcription.tally.requests, 1);
-    // The budget grows with the recording.
-    assert!(transcription.pause(Duration::from_secs(4)));
-    assert_eq!(transcription.tally.requests, 2);
-    let (result, fake) = transcription.finish();
-    assert_eq!(result, Ok("cloud1 konec diktátu".to_string()));
-    assert_eq!(fake.cloud_calls, vec![1, 2]);
+    let (clock_ms, clock) = fake_clock();
+    let max_pause_uploads = CLOUD_REQUESTS_PER_MINUTE - PAUSE_BUDGET_RESERVE;
+    let mut transcription = listening(
+      saying(vec![(max_pause_uploads + 1, "konec diktátu")]),
+      Destination::Cloud,
+    )
+    .with_clock(clock);
+    // Pause uploads succeed up to the rolling-window allowance, leaving the
+    // reserve for regular and final uploads.
+    for index in 0..max_pause_uploads {
+      clock_ms.store((index as u64 + 1) * 1_000, Ordering::Relaxed);
+      transcription.add(index, stretch(index + 1), Speech::Sustained);
+      assert!(!transcription.pause());
+    }
+    assert_eq!(transcription.tally.requests, max_pause_uploads);
+    // The next pause within the same 60 s window defers rather than spending
+    // the reserve; nothing is dropped.
+    clock_ms.store(30_000, Ordering::Relaxed);
+    transcription.add(
+      max_pause_uploads,
+      stretch(max_pause_uploads + 1),
+      Speech::Sustained,
+    );
+    assert!(!transcription.pause());
+    assert_eq!(transcription.tally.requests, max_pause_uploads);
+    // Once the first request ages out of the 60 s window, the deferred stretch
+    // uploads and matches the stop phrase.
+    clock_ms.store(61_000, Ordering::Relaxed);
+    assert!(transcription.pause());
+    assert_eq!(transcription.tally.requests, max_pause_uploads + 1);
+    let (result, _) = transcription.finish();
+    assert!(result.unwrap().ends_with("konec diktátu"));
   }
 
   #[test]
   fn pausing_often_stays_within_fifteen_requests_a_minute() {
-    let mut transcription = listening(Fake::default(), Destination::Cloud);
-    // A one-second stretch, then a pause, every two seconds.
+    let (clock_ms, clock) = fake_clock();
+    let mut transcription =
+      listening(Fake::default(), Destination::Cloud).with_clock(clock);
+    // A one-second stretch, then a pause, every two seconds over 58 s.
     for index in 0..30 {
+      clock_ms.store((index as u64) * 2_000, Ordering::Relaxed);
       transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
-      transcription.pause(Duration::from_secs(2 * (index as u64 + 1)));
+      transcription.pause();
     }
     assert!(
       transcription.tally.requests <= 16,
@@ -1953,7 +2236,7 @@ mod tests {
     let mut live =
       Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
     live.send(stretch(1));
-    live.pause(Duration::from_secs(2));
+    live.pause();
     // The answer counts the one stretch queued.
     assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
@@ -1999,15 +2282,20 @@ mod tests {
       ]),
       cloud_calls: 0,
     };
+    let (clock_ms, clock) = fake_clock();
     let mut transcription = Transcription::new(transcriber, Destination::Cloud, true)
-      .listening_for(vec!["konec diktátu".to_string()]);
+      .listening_for(vec!["konec diktátu".to_string()])
+      .with_clock(clock);
+    clock_ms.store(3_000, Ordering::Relaxed);
     transcription.add(0, long(1), Speech::Sustained);
     transcription.upload_due();
+    clock_ms.store(8_000, Ordering::Relaxed);
     transcription.add(1, long(2), Speech::Sustained);
     transcription.upload_due();
-    transcription.resume(2, Duration::from_secs(8));
+    transcription.resume(2);
+    clock_ms.store(10_000, Ordering::Relaxed);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(transcription.pause(Duration::from_secs(10)));
+    assert!(transcription.pause());
     let (result, fake) = transcription.finish();
     assert_eq!(fake.cloud_calls, 3);
     assert_eq!(result, Ok("first second konec diktátu".to_string()));
@@ -2015,34 +2303,461 @@ mod tests {
 
   #[test]
   fn cloud_resume_costs_no_request_without_speech_and_keeps_pause_budget() {
+    let (clock_ms, clock) = fake_clock();
     // "hello", pause, resume, 1 s silence (pause check): zero cloud requests;
     // then the stop phrase finishes after the normal quiet time.
     let mut transcription = listening(
       saying(vec![(1, "hello"), (2, "konec diktátu")]),
       Destination::Cloud,
-    );
+    )
+    .with_clock(clock);
+    clock_ms.store(1_000, Ordering::Relaxed);
     transcription.add(0, stretch(1), Speech::Sustained);
-    transcription.resume(1, Duration::from_millis(1_500));
-    assert!(!transcription.pause(Duration::from_millis(2_500)));
+    clock_ms.store(1_500, Ordering::Relaxed);
+    transcription.resume(1);
+    clock_ms.store(2_500, Ordering::Relaxed);
+    assert!(!transcription.pause());
     assert_eq!(transcription.tally.requests, 0);
+    clock_ms.store(3_000, Ordering::Relaxed);
     transcription.add(1, stretch(2), Speech::Sustained);
-    assert_eq!(transcription.tally.requests, 1);
-    assert_eq!(transcription.resume_uploads, 1);
-    assert!(transcription.pause(Duration::from_millis(3_500)));
+    clock_ms.store(3_500, Ordering::Relaxed);
+    assert!(transcription.pause());
+    assert_eq!(transcription.tally.requests, 2);
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("hello konec diktátu".to_string()));
   }
 
   #[test]
+  fn quiet_stretch_followed_by_rapid_pauses_stays_within_thirty_requests_a_minute() {
+    let (clock_ms, clock) = fake_clock();
+    struct RecordingCloud {
+      at: Vec<Duration>,
+      clock: Arc<std::sync::atomic::AtomicU64>,
+      words: usize,
+    }
+    impl Transcribe for RecordingCloud {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
+        let count = (samples.len() / SECOND).max(1);
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+          self.words += 1;
+          out.push(format!("w{}", self.words));
+        }
+        Some(out.join(" "))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let mut transcription = Transcription::new(
+      RecordingCloud {
+        at: Vec::new(),
+        clock: Arc::clone(&clock_ms),
+        words: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_clock(clock);
+    // Two minutes of quiet recording before any upload.
+    clock_ms.store(120_000, Ordering::Relaxed);
+    // 35 closely spaced 1 s stretches with pauses inside 10 seconds.
+    for index in 0..35 {
+      clock_ms.store(120_000 + (index as u64) * 250, Ordering::Relaxed);
+      transcription.add(index, stretch(index + 1), Speech::Sustained);
+      transcription.upload_due();
+      assert!(!transcription.pause());
+    }
+    clock_ms.store(130_000, Ordering::Relaxed);
+    let (result, cloud) = transcription.finish();
+    let expected = (1..=35)
+      .map(|i| format!("w{i}"))
+      .collect::<Vec<_>>()
+      .join(" ");
+    assert_eq!(result, Ok(expected));
+    for (i, &start) in cloud.at.iter().enumerate() {
+      let in_minute = cloud.at[i..]
+        .iter()
+        .take_while(|&&t| t < start + CLOUD_WINDOW)
+        .count();
+      assert!(
+        in_minute <= CLOUD_REQUESTS_PER_MINUTE,
+        "exceeded 30 requests/min: {in_minute} starting at {start:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn stop_phrase_works_after_ten_quick_resumes_and_never_matches_before_resume() {
+    let (clock_ms, clock) = fake_clock();
+    struct QueueCloud;
+    impl Transcribe for QueueCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("konec diktátu".to_string())
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let mut transcription = Transcription::new(QueueCloud, Destination::Cloud, false)
+      .listening_for(vec!["konec diktátu".to_string()])
+      .with_clock(clock);
+    // 10 quick resumes, each with a pre-resume word that even says the stop phrase.
+    for cycle in 0..10 {
+      clock_ms.store((cycle as u64 + 1) * 500, Ordering::Relaxed);
+      transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
+      transcription.resume(cycle + 1);
+      // Silence after each resume must never finish on the pre-resume stop phrase.
+      assert!(!transcription.pause());
+    }
+    assert_eq!(transcription.tally.requests, 0);
+    // Now say the stop phrase after the 10th resume: pre-resume batch uploads
+    // first, post-resume batch uploads second, and the stop phrase finishes.
+    clock_ms.store(6_000, Ordering::Relaxed);
+    transcription.add(10, stretch(11), Speech::Sustained);
+    assert!(transcription.pause());
+    assert_eq!(transcription.tally.requests, 2);
+  }
+
+  #[test]
+  fn unresolved_pre_resume_gap_recovers_with_post_resume_stretch_and_preserves_attribution()
+   {
+    struct ScriptedLocal {
+      replies: VecDeque<&'static str>,
+    }
+    impl Transcribe for ScriptedLocal {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self.local(samples)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some(self.replies.pop_front().unwrap_or_default().to_string())
+      }
+    }
+
+    // Case 1: whole-clip retry disabled (overflow), pre-resume gap fails to
+    // repair with earlier neighbour, then recovers with post-resume stop phrase.
+    let mut transcription = Transcription::new(
+      ScriptedLocal {
+        replies: VecDeque::from([
+          // Pre-resume stretch 0.
+          "earlier",
+          // Pre-resume stretch 1: unresolved gap.
+          "",
+          // Post-resume stretch 2: own text is the stop phrase.
+          "konec diktátu",
+          // Pre-resume repair of [0, 1] fails to recover the gap.
+          "earlier",
+          // Cross-boundary repair of [1, 2] recovers the gap + stop phrase.
+          "recovered gap konec diktátu",
+        ]),
+      },
+      Destination::Local,
+      true,
+    )
+    .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.recovery_overflow = true;
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.resume(2);
+    transcription.add(2, stretch(3), Speech::Sustained);
+    assert!(transcription.pause());
+    let (result, _) = transcription.finish();
+    assert_eq!(
+      result,
+      Ok("earlier recovered gap konec diktátu".to_string())
+    );
+
+    // Case 2: recovered pre-resume gap text ends with the stop phrase, while
+    // post-resume stretch's own text does not: must NOT end the dictation.
+    let mut transcription = Transcription::new(
+      ScriptedLocal {
+        replies: VecDeque::from([
+          "earlier",
+          "",
+          "ordinary",
+          "earlier",
+          "ordinary konec diktátu",
+        ]),
+      },
+      Destination::Local,
+      true,
+    )
+    .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.recovery_overflow = true;
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.resume(2);
+    transcription.add(2, stretch(3), Speech::Sustained);
+    assert!(!transcription.pause());
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("earlier ordinary konec diktátu".to_string()));
+  }
+
+  #[test]
+  fn two_back_to_back_dictations_share_budget_and_keep_all_text() {
+    let (clock_ms, clock) = fake_clock();
+    let shared_budget = CloudBudget::with_clock(clock);
+    let sent_at = Arc::new(Mutex::new(Vec::<Duration>::new()));
+
+    struct SharedCloud {
+      clock: Arc<std::sync::atomic::AtomicU64>,
+      sent_at: Arc<Mutex<Vec<Duration>>>,
+      tag: &'static str,
+      count: usize,
+    }
+    impl Transcribe for SharedCloud {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        let now = Duration::from_millis(self.clock.load(Ordering::Relaxed));
+        self.sent_at.lock().unwrap().push(now);
+        let stretches = (samples.len() / SECOND).max(1);
+        let mut out = Vec::with_capacity(stretches);
+        for _ in 0..stretches {
+          self.count += 1;
+          out.push(format!("{}{}", self.tag, self.count));
+        }
+        Some(out.join(" "))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let sleep_clock = Arc::clone(&clock_ms);
+    let sleep_fn = move |d: Duration| {
+      sleep_clock.fetch_add(d.as_millis() as u64, Ordering::Relaxed);
+    };
+
+    // Dictation 1: sends 20 requests within the first 25 s.
+    let mut first = Transcription::new(
+      SharedCloud {
+        clock: Arc::clone(&clock_ms),
+        sent_at: Arc::clone(&sent_at),
+        tag: "a",
+        count: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_budget(shared_budget.clone())
+    .with_sleep(sleep_fn.clone());
+    for i in 0..20 {
+      clock_ms.store((i as u64 + 1) * 1_000, Ordering::Relaxed);
+      first.add(i, long(i + 1), Speech::Sustained);
+      first.upload_due();
+    }
+    let (res1, _) = first.finish();
+    assert!(res1.is_ok());
+    assert!(res1.unwrap().contains("a20"));
+
+    // Dictation 2 starts immediately at t = 25 s with 20 more stretches:
+    // shares the same budget, never exceeds 30 in any 60 s window, keeps all text.
+    let mut second = Transcription::new(
+      SharedCloud {
+        clock: Arc::clone(&clock_ms),
+        sent_at: Arc::clone(&sent_at),
+        tag: "b",
+        count: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_budget(shared_budget)
+    .with_sleep(sleep_fn);
+    for i in 0..20 {
+      clock_ms.store(25_000 + (i as u64 + 1) * 1_000, Ordering::Relaxed);
+      second.add(i, long(i + 1), Speech::Sustained);
+      second.upload_due();
+    }
+    let (res2, _) = second.finish();
+    let text2 = res2.unwrap();
+    assert!(text2.contains("b1"));
+    assert!(text2.contains("b20"));
+
+    let times = sent_at.lock().unwrap().clone();
+    assert!(times.len() >= 25);
+    for (i, &start) in times.iter().enumerate() {
+      let in_minute = times[i..]
+        .iter()
+        .take_while(|&&t| t < start + CLOUD_WINDOW)
+        .count();
+      assert!(
+        in_minute <= CLOUD_REQUESTS_PER_MINUTE,
+        "exceeded 30 requests/min across two dictations: {in_minute} at {start:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn final_upload_goes_out_when_a_slot_opens_between_asking_and_waiting() {
+    let budget_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let reads = Arc::clone(&budget_ms);
+    // Every look at the clock takes a millisecond.
+    let budget = CloudBudget::with_clock(move || {
+      Duration::from_millis(reads.fetch_add(1, Ordering::Relaxed))
+    });
+    for _ in 0..CLOUD_REQUESTS_PER_MINUTE {
+      assert!(budget.try_take(0));
+    }
+    // The oldest request, at 0 ms, leaves the window at 60 000 ms: the first
+    // attempt still finds it full, the question how long to wait does not.
+    budget_ms.store(59_999, Ordering::Relaxed);
+    let mut transcription =
+      Transcription::new(saying(vec![(1, "final words")]), Destination::Cloud, false)
+        .with_budget(budget)
+        .with_sleep(|_| panic!("a slot is open"));
+    transcription.add(0, stretch(1), Speech::Sustained);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("final words".to_string()));
+  }
+
+  #[test]
+  fn final_upload_waits_for_full_window_and_retry_after_then_succeeds() {
+    let (clock_ms, clock) = fake_clock();
+    let budget = CloudBudget::with_clock(clock);
+    // Fill all 30 slots at t = 10 s..=39 s.
+    for i in 0..CLOUD_REQUESTS_PER_MINUTE {
+      clock_ms.store(10_000 + (i as u64) * 1_000, Ordering::Relaxed);
+      assert!(budget.try_take(0));
+    }
+    // Also set a server Retry-After of 5 s at t = 65 s -> blocks until t = 70 s.
+    clock_ms.store(40_000, Ordering::Relaxed);
+    let waited = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let waited_push = Arc::clone(&waited);
+    let sleep_clock = Arc::clone(&clock_ms);
+
+    let mut transcription =
+      Transcription::new(saying(vec![(1, "final words")]), Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_sleep(move |d| {
+          waited_push.lock().unwrap().push(d);
+          sleep_clock.fetch_add(d.as_millis() as u64, Ordering::Relaxed);
+        });
+    transcription.add(0, stretch(1), Speech::Sustained);
+    // Window is full (oldest at 10 s expires at 70 s): finish must wait 30 s then succeed.
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("final words".to_string()));
+    assert_eq!(*waited.lock().unwrap(), vec![Duration::from_secs(30)]);
+    assert_eq!(clock_ms.load(Ordering::Relaxed), 70_000);
+
+    // Server Retry-After also delays the next upload until it elapses.
+    budget.note_retry_after(Duration::from_secs(5));
+    assert!(!budget.try_take(0));
+    assert_eq!(budget.wait_for_slot(0), Duration::from_secs(5));
+    clock_ms.store(75_000, Ordering::Relaxed);
+    assert!(budget.try_take(0));
+  }
+
+  #[test]
+  fn random_ten_minute_sequence_never_exceeds_thirty_requests_a_minute_or_loses_speech()
+  {
+    let (clock_ms, clock) = fake_clock();
+    struct AccountingCloud {
+      at: Vec<Duration>,
+      clock: Arc<std::sync::atomic::AtomicU64>,
+      samples_seen: usize,
+    }
+    impl Transcribe for AccountingCloud {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
+        self.samples_seen += samples.len();
+        Some(format!("c{}", self.at.len()))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let mut transcription = Transcription::new(
+      AccountingCloud {
+        at: Vec::new(),
+        clock: Arc::clone(&clock_ms),
+        samples_seen: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_clock(clock);
+
+    let mut seed: u64 = 0x5EED_CAFE_1234_5678;
+    let mut next_rand = || {
+      seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+      seed >> 33
+    };
+    let mut now_ms: u64 = 0;
+    let mut stretch_index: usize = 0;
+    let mut total_samples_sent: usize = 0;
+    while now_ms < 600_000 {
+      let step_ms = 500 + (next_rand() % 3_500);
+      now_ms += step_ms;
+      clock_ms.store(now_ms, Ordering::Relaxed);
+      match next_rand() % 5 {
+        0 | 1 => {
+          // Speech stretch of 1..=3 seconds (AC wave so `holds_speech` admits it).
+          let secs = 1 + (next_rand() % 3) as usize;
+          let audio: Vec<f32> = (0..secs * SECOND)
+            .map(|i| if i % 2 == 0 { 0.4 } else { -0.4 })
+            .collect();
+          total_samples_sent += audio.len();
+          transcription.add(stretch_index, audio, Speech::Sustained);
+          stretch_index += 1;
+          transcription.upload_due();
+        }
+        2 => {
+          // Pause check.
+          assert!(!transcription.pause());
+        }
+        3 => {
+          // Pause + resume (monotonic clock keeps advancing across pause).
+          now_ms += 1_000 + (next_rand() % 4_000);
+          clock_ms.store(now_ms, Ordering::Relaxed);
+          transcription.resume(stretch_index);
+        }
+        _ => {
+          // Silence: monotonic clock advances with no speech.
+        }
+      }
+    }
+    now_ms += 1_000;
+    clock_ms.store(now_ms, Ordering::Relaxed);
+    let (result, cloud) = transcription.finish();
+    assert!(result.is_ok());
+    assert_eq!(cloud.samples_seen, total_samples_sent);
+    for (i, &start) in cloud.at.iter().enumerate() {
+      let in_minute = cloud.at[i..]
+        .iter()
+        .take_while(|&&t| t < start + CLOUD_WINDOW)
+        .count();
+      assert!(
+        in_minute <= CLOUD_REQUESTS_PER_MINUTE,
+        "exceeded 30 requests/min: {in_minute} starting at {start:?}"
+      );
+    }
+  }
+
+  #[test]
   fn quick_pause_resume_cycles_stay_within_thirty_requests_per_minute() {
+    let (clock_ms, clock) = fake_clock();
     struct CountingCloud {
       words: Vec<String>,
       at: Vec<Duration>,
-      now: Duration,
+      clock: Arc<std::sync::atomic::AtomicU64>,
     }
     impl Transcribe for CountingCloud {
       fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-        self.at.push(self.now);
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
         // Each 1 s stretch in `samples` contributes one word.
         let count = (samples.len() / SECOND).max(1);
         let mut out = Vec::with_capacity(count);
@@ -2063,22 +2778,21 @@ mod tests {
       CountingCloud {
         words: Vec::new(),
         at: Vec::new(),
-        now: Duration::ZERO,
+        clock: Arc::clone(&clock_ms),
       },
       Destination::Cloud,
       false,
     )
-    .listening_for(vec!["konec diktátu".to_string()]);
-    // One word a second, each followed by a pause, over several windows: every
-    // resume asks for an upload of its own.
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_clock(clock);
+    // One word a second, each followed by a pause, over several windows.
     const CYCLES: usize = 150;
     for cycle in 0..CYCLES {
-      let recorded = Duration::from_secs(cycle as u64 + 1);
-      transcription.transcriber.now = recorded;
+      clock_ms.store((cycle as u64 + 1) * 1_000, Ordering::Relaxed);
       transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
       transcription.upload_due();
-      assert!(!transcription.pause(recorded));
-      transcription.resume(cycle + 1, recorded);
+      assert!(!transcription.pause());
+      transcription.resume(cycle + 1);
     }
     let (result, cloud) = transcription.finish();
     let every_word = (1..=CYCLES)
@@ -2711,7 +3425,7 @@ mod tests {
             transcription.recovery_overflow = longer_than_recovery;
             for index in 0..alone.len() {
               transcription.add(index, stretch(index), Speech::Sustained);
-              transcription.upload();
+              let _sent = transcription.upload_front(0);
             }
             let (result, reader, tally) = transcription.finish_tallied();
             let expected = words((0..alone.len()).filter(|&index| {

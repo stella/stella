@@ -129,6 +129,22 @@ export const lastDelivery = (
   return undefined;
 };
 
+// A build takes half an hour, and its run counts as delivered only at the end.
+export const deliveriesUnderway = (rows: string, platform: string) => {
+  const underway: string[] = [];
+  for (const row of rows.split("\n")) {
+    const fields = row.split("\t");
+    if (fields[2] !== "active") {
+      continue;
+    }
+    const commit = deliveredSha(fields.slice(3).join("\t"), platform);
+    if (commit) {
+      underway.push(commit);
+    }
+  }
+  return underway;
+};
+
 const uploadStarted = (id: string, attempt: string) => {
   for (let number = Number(attempt); number > 0; number--) {
     const status = github(
@@ -143,8 +159,8 @@ const uploadStarted = (id: string, attempt: string) => {
   return false;
 };
 
-const deliveries = (platform: string) =>
-  ["release-mobile-ios.yml", "publish-mobile-update.yml"].flatMap(
+const deliveries = (platform: string) => {
+  const workflows = ["release-mobile-ios.yml", "publish-mobile-update.yml"].map(
     (workflow) => {
       const rows = github(
         `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=100`,
@@ -153,9 +169,17 @@ const deliveries = (platform: string) =>
         '.workflow_runs[] | [.id,.run_attempt,(.conclusion // "active"),.head_sha,.display_title] | @tsv',
       );
       const last = lastDelivery(rows, platform, uploadStarted);
-      return last ? [last] : [];
+      return {
+        delivered: last ? [last] : [],
+        underway: deliveriesUnderway(rows, platform),
+      };
     },
   );
+  return {
+    delivered: workflows.flatMap(({ delivered }) => delivered),
+    underway: workflows.flatMap(({ underway }) => underway),
+  };
+};
 
 const includes = (head: string, commit: string) =>
   sha.test(commit) && git("merge-base", head, commit) === commit;
@@ -164,6 +188,9 @@ type Preview = {
   main: string;
   live: { tag: string; commit: string } | undefined;
   delivered: readonly string[];
+  /** Commits a run is delivering now. Only a planner reads them: a delivery
+   *  would find itself. */
+  underway?: readonly string[];
   requested?: string | undefined;
 };
 
@@ -179,6 +206,7 @@ export const choosePreview = ({
   main,
   live,
   delivered,
+  underway = [],
   requested,
 }: Preview): Choice => {
   if (!live || !stable.test(live.tag)) {
@@ -223,6 +251,20 @@ export const choosePreview = ({
     return {
       status: "settled",
       reason: newest === main ? "This preview was already delivered." : wait,
+    };
+  }
+  // One the server has moved past will not upload, so it does not count.
+  if (
+    underway.some(
+      (commit) =>
+        includes(main, commit) &&
+        samePhone(commit, candidate) &&
+        (commit === newest || serverMatches(live.commit, commit)),
+    )
+  ) {
+    return {
+      status: "settled",
+      reason: "This preview is already being delivered.",
     };
   }
   return {
@@ -276,14 +318,15 @@ const check = async (): Promise<Choice> => {
     };
   }
   const platform = process.argv[4];
-  const delivered = live
+  const { delivered, underway } = live
     ? deliveries(platform === "android" ? "android" : "ios")
-    : [];
+    : { delivered: [], underway: [] };
 
   const result = choosePreview({
     main,
     live,
     delivered,
+    underway: stage === "plan" || stage === "dispatch" ? underway : [],
     requested:
       stage === "plan" ? undefined : expected || process.env["GITHUB_SHA"],
   });
@@ -291,7 +334,7 @@ const check = async (): Promise<Choice> => {
     const android = choosePreview({
       main,
       live,
-      delivered: deliveries("android"),
+      delivered: deliveries("android").delivered,
       requested: expected || process.env["GITHUB_SHA"],
     });
     if (android.status !== result.status) {

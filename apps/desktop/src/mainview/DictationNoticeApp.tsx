@@ -72,7 +72,10 @@ const DictationNoticeApp = () => {
       handler: () => {
         void read();
       },
-      onError: reportFailure,
+      onError: () => {
+        reportFailure();
+        void read();
+      },
       onSubscribed: () => {
         void read();
       },

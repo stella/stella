@@ -473,7 +473,9 @@ export type ReaderAnnotationStepResult =
     }
   | { status: "changed" }
   | { status: "failed" }
-  | { status: "gone" };
+  | { status: "gone" }
+  /** The mark is there, but its words cannot be read just now. */
+  | { status: "unavailable" };
 
 /**
  * A write to wherever the marks are kept. It has already told the reader when
@@ -488,6 +490,8 @@ export type ReaderAnnotationWrites = {
   remove: (id: string) => AnnotationWrite<void>;
   /** The freshest marks known: read at the moment a step is taken. */
   rows: () => readonly ReaderAnnotation[];
+  /** The rows whose words cannot be read just now, which `rows` leaves out. */
+  unavailableIds: () => readonly string[];
   update: (input: UpdateAnnotationInput) => AnnotationWrite<void>;
 };
 
@@ -500,6 +504,12 @@ export const performReaderAnnotationStep = async (
   inverse: ReaderAnnotationInverse,
 ): Promise<ReaderAnnotationStepResult> => {
   const plan = planReaderAnnotationStep(writes.rows(), inverse);
+  if (plan.status === "gone") {
+    const unavailable = writes.unavailableIds();
+    return inverse.rowIds.some((id) => unavailable.includes(id))
+      ? { status: "unavailable" }
+      : plan;
+  }
   if (plan.status !== "ready") {
     return plan;
   }
@@ -568,7 +578,8 @@ export const settleReaderAnnotationStep = ({
     case "gone": {
       return history;
     }
-    case "failed": {
+    case "failed":
+    case "unavailable": {
       return pushReaderAnnotationStep(history, direction, entry);
     }
     case "done": {

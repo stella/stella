@@ -1,0 +1,19 @@
+/* Tailwind v4 theme registrations for the shared shadow tokens defined in
+   `shadows.css`. Imported by `theme.css` and by Tailwind entries that do not
+   load `theme.css` (such as `apps/landing/src/styles/global.css`).
+   Plain CSS files (`shadows.css`, `soft-surface.css`) stay free of Tailwind
+   directives so non-Tailwind hosts can import them directly. */
+@theme inline {
+  /* Floating surfaces (soft surfaces, docked bars, review bar). */
+  --shadow-float: var(--elevation-float);
+  /* Popups, menus, dialogs, sheets and toasts. */
+  --shadow-popup: var(--elevation-popup);
+  /* 1px thin edge on controls and frames (bottom in light, top in dark). */
+  --shadow-edge: 0 var(--surface-edge-y)
+    color-mix(
+      in srgb,
+      var(--surface-edge-color) var(--surface-edge-alpha),
+      transparent
+    );
+  --inset-shadow-edge: var(--surface-edge-inset);
+}

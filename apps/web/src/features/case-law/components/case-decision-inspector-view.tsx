@@ -50,6 +50,7 @@ import {
   hasDecisionFacts,
 } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import type { DecisionFactsInput } from "@/features/case-law/components/case-viewer/decision-facts.logic";
+import { UnavailableMarksNotice } from "@/features/case-law/components/case-viewer/unavailable-marks-notice";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";
@@ -266,6 +267,10 @@ export const CaseDecisionInspectorView = ({
       <GuestAnnotationPrompt
         className="shrink-0"
         count={annotations.guestCount}
+      />
+      <UnavailableMarksNotice
+        className="shrink-0"
+        marks={annotations.unavailable}
       />
       <OrphanedAnnotationsNotice
         className="shrink-0"

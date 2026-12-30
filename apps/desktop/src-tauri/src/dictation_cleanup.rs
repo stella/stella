@@ -1024,7 +1024,7 @@ fn client() -> Result<&'static DesktopHttpClient, String> {
 
 /// What cleanup asks for besides the transcript.
 #[derive(Clone, Copy)]
-struct Asked<'a> {
+pub(crate) struct Asked<'a> {
   locale: Option<&'a str>,
   languages: &'a [&'a str],
   vocabulary: &'a [String],
@@ -1032,6 +1032,27 @@ struct Asked<'a> {
   form: CleanupForm,
   custom_instructions: Option<&'a str>,
   model: Option<&'a str>,
+}
+
+impl<'a> Asked<'a> {
+  pub(crate) fn from_preferences(
+    locale: Option<&'a str>,
+    languages: &'a [&'a str],
+    vocabulary: &'a [String],
+    context: &'a CleanupContext,
+    form: CleanupForm,
+    preferences: &'a CleanupPreferences,
+  ) -> Self {
+    Self {
+      locale,
+      languages,
+      vocabulary,
+      context,
+      form,
+      custom_instructions: preferences.custom_instructions.as_deref(),
+      model: preferences.model.as_deref(),
+    }
+  }
 }
 
 fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest<'a> {
@@ -1046,6 +1067,13 @@ fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest
     custom_instructions: asked.custom_instructions,
     model: asked.model,
   }
+}
+
+pub(crate) fn request_json(
+  transcript: &str,
+  asked: &Asked<'_>,
+) -> Result<serde_json::Value, serde_json::Error> {
+  serde_json::to_value(cleanup_request(transcript, asked))
 }
 
 async fn post(
@@ -1261,7 +1289,7 @@ async fn request_here(
     model: None,
     ..*asked
   };
-  let request = serde_json::to_value(cleanup_request(transcript, &here))
+  let request = request_json(transcript, &here)
     .map_err(|_error| LocalSkip::Missed(Missed::cold(LocalMiss::Failed)))?;
   let segments = dictation_local_cleanup::clean_up(app, permission, request).await?;
   accepted_here(transcript, segments, asked.form)
@@ -1336,15 +1364,14 @@ pub fn clean_up(
     return CleanedUp::none(Cleanup::Skipped);
   };
   let form = dictation::cleanup_form(app);
-  let asked = Asked {
-    locale: locale_hint(crate::i18n::active_locale()),
+  let asked = Asked::from_preferences(
+    locale_hint(crate::i18n::active_locale()),
     languages,
     vocabulary,
     context,
     form,
-    custom_instructions: preferences.custom_instructions.as_deref(),
-    model: preferences.model.as_deref(),
-  };
+    preferences,
+  );
   let place = dictation::local_cleanup_settings(app).place;
   let (_waiting, skipped) = Waiting::begin(app);
   let mut race = Race::start();

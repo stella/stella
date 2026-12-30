@@ -1,4 +1,9 @@
+import { Result } from "better-result";
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import * as v from "valibot";
+
+import { isPathInside } from "@stll/portable-path";
 
 import {
   CODEX_APPROVALS_REVIEWER,
@@ -21,6 +26,10 @@ export type CodexPermissionsAsked = {
   sandbox: "workspace-write" | "read-only" | null;
   permissions: string | null;
   networkAccess: boolean;
+  /** The folders a run may write to, its own among them. */
+  writableFolders: readonly string[];
+  /** Whether it may also write to the computer's shared temporary folders. */
+  temporaryFolders: boolean;
 };
 
 /**
@@ -47,6 +56,70 @@ const SandboxSchema = v.object({
   networkAccess: v.boolean(),
 });
 
+const WritesSchema = v.object({
+  /** Beside the folder the thread works in, which Codex does not list. */
+  writableRoots: v.array(v.string()),
+  excludeSlashTmp: v.boolean(),
+  excludeTmpdirEnvVar: v.boolean(),
+});
+
+/**
+ * A folder's name as the computer reads it, or null for one that depends on
+ * where it is read, or on where a link before a `..` leads. Windows takes
+ * either slash, ignores case, and has a long form of every path.
+ */
+const folderName = (folder: string): string | null => {
+  if (folder.split(/[/\\]/u).includes("..")) {
+    return null;
+  }
+  if (process.platform !== "win32") {
+    return path.isAbsolute(folder) ? path.resolve(folder) : null;
+  }
+  const short = folder
+    .replaceAll("/", "\\")
+    .replace(/^\\\\\?\\UNC\\/iu, "\\\\")
+    .replace(/^\\\\\?\\/u, "");
+  // Without its drive a path is another one on each drive.
+  return /^(?:[a-z]:\\|\\\\)/iu.test(short)
+    ? path.resolve(short).toLowerCase()
+    : null;
+};
+
+/** Null for one not there or not readable: only its name can be compared. */
+const realFolderName = (folder: string): string | null =>
+  Result.try(() => folderName(realpathSync.native(folder))).unwrapOr(null);
+
+/** Whether `folder` is the one asked for or lies in it, links resolved. */
+const isWithin = (asked: string, folder: string): boolean => {
+  const name = folderName(folder);
+  if (name === null) {
+    return false;
+  }
+  if (name === folderName(asked)) {
+    return true;
+  }
+  const [realAsked, real] = [realFolderName(asked), realFolderName(folder)];
+  return realAsked !== null && real !== null && isPathInside(realAsked, real);
+};
+
+/** Whether every folder Codex lets the thread write to was asked for. */
+export const keepsFolders = (
+  { cwd, sandbox }: Pick<CodexReportedPermissions, "cwd" | "sandbox">,
+  { temporaryFolders, writableFolders }: CodexPermissionsAsked,
+): boolean => {
+  const writes = v.safeParse(WritesSchema, sandbox);
+  if (!writes.success || typeof cwd !== "string") {
+    return false;
+  }
+  const { excludeSlashTmp, excludeTmpdirEnvVar, writableRoots } = writes.output;
+  return (
+    (temporaryFolders || (excludeSlashTmp && excludeTmpdirEnvVar)) &&
+    [cwd, ...writableRoots].every((folder) =>
+      writableFolders.some((asked) => isWithin(asked, folder)),
+    )
+  );
+};
+
 /** Anything missing, or that stella does not know, does not count as kept. */
 export const keepsPermissions = (
   reported: CodexReportedPermissions,
@@ -66,6 +139,7 @@ export const keepsPermissions = (
       (sandboxType) => sandboxType === type,
     ) &&
     (asked.networkAccess || !networkAccess) &&
+    (type === "readOnly" || keepsFolders(reported, asked)) &&
     keepsProfile(reported.activePermissionProfile, asked.permissions)
   );
 };

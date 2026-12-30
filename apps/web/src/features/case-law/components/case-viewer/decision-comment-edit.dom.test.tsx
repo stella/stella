@@ -133,7 +133,7 @@ const comment = ({
 });
 type Row = ReturnType<typeof comment>;
 const page = (items: Row[]) =>
-  Response.json({ items, limit: 100, nextCursor: null });
+  Response.json({ items, unavailableItems: [], limit: 100, nextCursor: null });
 
 const own = comment({ id: "comment-own", body: "Check the date.", mine: true });
 const colleagues = comment({

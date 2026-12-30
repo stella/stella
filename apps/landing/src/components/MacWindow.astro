@@ -37,7 +37,7 @@ const { label, class: className } = Astro.props;
     /* --card is translucent in the dark theme; composite it over the page
        background for an opaque surface. */
     background: linear-gradient(var(--card), var(--card)) var(--background);
-    box-shadow: 0 42px 110px -54px var(--preview-window-shadow);
+    box-shadow: var(--landing-stage-shadow);
   }
 
   .macwin-titlebar {
