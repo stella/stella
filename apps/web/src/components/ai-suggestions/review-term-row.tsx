@@ -102,7 +102,7 @@ export const ColumnHeader = ({ label }: { label: string }) => (
   <TableHead align="end" scope="col">
     <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block")}>
       <TruncatedText>
-        <BidiText as="span">{label}</BidiText>
+        <BidiText>{label}</BidiText>
       </TruncatedText>
     </span>
   </TableHead>
