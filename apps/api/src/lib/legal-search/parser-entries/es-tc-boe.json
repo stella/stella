@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "ES_TC_BOE",
   "key": "es-tc-boe",
-  "parserVersion": 1,
+  "parserVersion": 2,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Initial Tribunal Constitucional supplement import."
+    "reason": "Support abbreviated and bare-number titles and robots-withheld BOE listings."
   }
 }

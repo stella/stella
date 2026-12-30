@@ -441,6 +441,7 @@ if (!databaseUrl || !enabled) {
         decisionId,
         sourceId,
         result: observed.observed,
+        printedCaseNumber: observed.printedCaseNumber,
         persistedDecisionDate: observed.persistedDecisionDate,
         storageIdentity: observed.storageIdentity,
         composedSupplements: [],

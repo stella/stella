@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { use, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
 import {
@@ -47,6 +47,7 @@ import {
   useOpenChatThreadDecision,
 } from "@/components/chat/chat-thread-decision";
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
+import { ChatDictationHandoff } from "@/components/chat/dictation-handoff";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import Tooltip from "@/components/tooltip";
@@ -185,6 +186,7 @@ const MatterColleagues = ({
 
 export function ChatIndexPage() {
   const t = useTranslations();
+  const dictation = use(ChatDictationHandoff);
   const { focusThread } = useChatEditorManager();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -498,6 +500,7 @@ export function ChatIndexPage() {
         notifyNewThreadHandoffError(handoff.error);
         return CHAT_SEND_KEPT;
       }
+      dictation?.send(threadRef.threadId);
       await navigate({
         to: "/chat/$threadId",
         params: { threadId: threadRef.threadId },
@@ -576,6 +579,7 @@ export function ChatIndexPage() {
       return CHAT_SEND_KEPT;
     }
 
+    dictation?.send(threadRef.threadId);
     await navigate({
       to: "/chat/$threadId",
       params: {

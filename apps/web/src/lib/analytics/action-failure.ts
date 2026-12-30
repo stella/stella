@@ -16,6 +16,7 @@ export type ActionFailure =
   | "docx-open"
   | "docx-review"
   | "entity-open"
+  | "file-download"
   | "inspector-transfer"
   | "mcp-setup"
   | "memory"

@@ -8,7 +8,7 @@ import {
 } from "@stll/api-contract/public-country-capability";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
 import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_WINDOW_KIND,
   type DocumentWindowKind,
@@ -203,14 +203,16 @@ export const readPublicLegislationHandler = async (
   // reads `readVersionBlocks`, which keeps the two apart.
   const documentAst = storedAst.unwrapOr(null);
 
-  const fulltext = hasUsableAst(documentAst)
-    ? null
-    : await readVersionText({
-        surface,
-        row: { id: documentId, textS3Key, fulltext: pgText },
-        legislationDb,
-        step: "readLegislation.corpusText",
-      });
+  const readable = hasReadableAst(documentAst) ? documentAst : null;
+  const fulltext =
+    readable !== null
+      ? null
+      : await readVersionText({
+          surface,
+          row: { id: documentId, textS3Key, fulltext: pgText },
+          legislationDb,
+          step: "readLegislation.corpusText",
+        });
 
   if (window === DOCUMENT_WINDOW_KIND.whole) {
     return projectStatuteReader(
@@ -225,7 +227,7 @@ export const readPublicLegislationHandler = async (
     );
   }
   const windowed = windowDocumentText(
-    { documentAst: hasUsableAst(documentAst) ? documentAst : null, fulltext },
+    { documentAst: readable, fulltext },
     SERVER_RENDER_DOCUMENT_WINDOW,
   );
   return projectStatuteReader(

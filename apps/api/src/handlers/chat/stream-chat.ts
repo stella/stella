@@ -54,11 +54,13 @@ import {
 } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_NOT_SHARED_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   type ChatLocalRunContext,
   chatLocalRunContextSchema,
+  chatLocalRunFailedHarnessOf,
   chatLocalRunFilePartsOf,
   chatLocalRunFilesNotSharedSchema,
   chatLocalRunLimitSchema,
@@ -212,7 +214,8 @@ import {
 import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
-import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import { createAnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import type { AnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
 import {
   consultSynthesisInstructions,
   localRunInstructions,
@@ -1310,6 +1313,7 @@ export const streamChat = async ({
   });
   let servedTurnModel =
     cloud === undefined ? undefined : turnModelOf(cloud.primaryModel);
+  const reasoningStamp = createAnswerReasoningStamp(messages);
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1323,6 +1327,7 @@ export const streamChat = async ({
       historyNotice,
       onModelDispatched: (model) => {
         servedTurnModel = turnModelOf(model);
+        reasoningStamp.answerWith(model);
       },
       source: answerSource,
       externalMcpToolSource: connectorToolSource,
@@ -1433,6 +1438,7 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
+    beforeChunk: reasoningStamp.beforeChunk,
     source: keepWaitingCallInputs({
       calls: connectorCalls,
       source: stream,
@@ -1447,17 +1453,16 @@ export const streamChat = async ({
         answerSource.type === "consult" &&
         answerSource.plan.synthesizer.kind === "local"
       )
-        ? stampReasoningProvenance({
-            message: {
+        ? reasoningStamp.stamp(
+            {
               ...message,
               metadata: { ...message.metadata, turnModel: servedTurnModel },
             },
-            model: {
+            {
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: messages,
-          })
+          )
         : message,
     storedHistory,
     thirdPartyBoundary,
@@ -1664,6 +1669,9 @@ type ProduceChatTurnOptions = {
   dismissesAwaited: boolean;
   /** See `ProcessServerChatStreamProps.answerSoFar`. */
   answerSoFar: ChatTurnAnswerSoFar;
+  /** Reads the answer so far before the next chunk joins it, where a turn's
+   *  answer can pass from one model to another. */
+  beforeChunk?: AnswerReasoningStamp["beforeChunk"] | undefined;
   /** Names who answered the finished turn on its message. */
   stampAnswer: (
     message: StreamChatFinishEvent["responseMessage"],
@@ -1757,6 +1765,7 @@ const readTurnTiming = async ({
  * `ChatTurnRun.pump`).
  */
 export const produceChatTurn = ({
+  beforeChunk,
   usedSkillIds,
   versionMetadata,
   answerQuoteChecker,
@@ -1824,6 +1833,7 @@ export const produceChatTurn = ({
   });
   const timingPhase: { status: "running" | "settled" } = { status: "running" };
   const processedStream = processTurnForPersistence({
+    beforeChunk,
     visualOrigin,
     // Delivery detach does not reach the producer; Stop, ownership and budgets do.
     abortSignal:
@@ -3704,12 +3714,15 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
     kind === "local_runner_limit_reached"
       ? localRunLimitFromChunk(chunk)
       : undefined;
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
     ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
-    ...(providerDiagnostic === undefined && limit === undefined
+    ...(providerDiagnostic === undefined &&
+    limit === undefined &&
+    harness === null
       ? {}
       : {
           metadata: {
@@ -3717,6 +3730,9 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
             ...(limit === undefined
               ? {}
               : { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit }),
+            ...(harness === null
+              ? {}
+              : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness }),
           },
         }),
   };
@@ -4793,6 +4809,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
   }
   const providerDiagnostic = providerDiagnosticFromChunk(chunk);
   const limit = localRunLimitFromChunk(chunk);
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     chunk,
     usage: tokenUsageFromTerminalChunk(chunk),
@@ -4801,6 +4818,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
       error: classifyRunErrorChunk(sourceChunk),
       ...(providerDiagnostic === undefined ? {} : { providerDiagnostic }),
       ...(limit === undefined ? {} : { limitResetsAt: limit.resetsAt }),
+      ...(harness === null ? {} : { harness }),
     } as const satisfies ChatTurnOutcome,
   };
 };
@@ -5277,6 +5295,8 @@ type ProcessTurnForPersistenceProps = Omit<
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
   /** Filled while the stream runs; read once the response message ends. */
   restorationPairs: readonly ChatAnonRestoration[];
+  /** See `ProduceChatTurnOptions.beforeChunk`. */
+  beforeChunk: ProduceChatTurnOptions["beforeChunk"];
 };
 
 /**
@@ -5288,57 +5308,73 @@ type ProcessTurnForPersistenceProps = Omit<
  * own copy.
  */
 const processTurnForPersistence = ({
+  beforeChunk,
   visualOrigin,
   initialMessages,
   owningAssistantMessageId,
   restorationPairs,
+  source,
   ...stream
 }: ProcessTurnForPersistenceProps): AsyncIterable<PublicStreamChunk> => {
   const initialMessageIds = new Set(initialMessages.map(({ id }) => id));
   const processorRef: { current: ChatStreamProcessor | null } = {
     current: null,
   };
+  const capture = (streamed: UIMessage): ChatMessage | null => {
+    const allMessages =
+      processorRef.current === null ? [] : processorRef.current.getMessages();
+    const turnActivityParts = allMessages
+      .filter(
+        (entry) =>
+          entry.role === "activity" && !initialMessageIds.has(entry.id),
+      )
+      .flatMap((entry) =>
+        entry.parts.filter((part) => part.type === "activity"),
+      );
+    const streamedWithActivities =
+      turnActivityParts.length === 0
+        ? streamed
+        : {
+            ...streamed,
+            parts: [...turnActivityParts, ...streamed.parts],
+          };
+    const convertedMessage = toChatMessage(
+      withLocalRunFileParts(streamedWithActivities),
+      visualOrigin,
+    );
+    return convertedMessage === null
+      ? null
+      : attachRestorationMetadata({
+          message: withLocalRunAnswerMetadata(
+            convertedMessage,
+            streamedWithActivities,
+          ),
+          restorationPairs,
+        });
+  };
   const { processor, message } = createStreamMessageCapture({
     initialMessages,
-    capture: (streamed) => {
-      const allMessages =
-        processorRef.current === null ? [] : processorRef.current.getMessages();
-      const turnActivityParts = allMessages
-        .filter(
-          (entry) =>
-            entry.role === "activity" && !initialMessageIds.has(entry.id),
-        )
-        .flatMap((entry) =>
-          entry.parts.filter((part) => part.type === "activity"),
-        );
-      const streamedWithActivities =
-        turnActivityParts.length === 0
-          ? streamed
-          : {
-              ...streamed,
-              parts: [...turnActivityParts, ...streamed.parts],
-            };
-      const convertedMessage = toChatMessage(
-        withLocalRunFileParts(streamedWithActivities),
-        visualOrigin,
-      );
-      return convertedMessage === null
-        ? null
-        : attachRestorationMetadata({
-            message: withLocalRunAnswerMetadata(
-              convertedMessage,
-              streamedWithActivities,
-            ),
-            restorationPairs,
-          });
-    },
+    capture,
   });
   processorRef.current = processor;
+  const mapMessageId = createTurnMessageIdMapper(owningAssistantMessageId);
+  const readAnswer = (): ChatMessage | null => {
+    const id = mapMessageId(ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL);
+    const streamed = processor.getMessages().find((entry) => entry.id === id);
+    return streamed === undefined ? null : capture(streamed);
+  };
   return processServerChatStream({
     ...stream,
+    source:
+      beforeChunk === undefined
+        ? source
+        : mapChunks(source, (chunk) => {
+            beforeChunk(readAnswer);
+            return chunk;
+          }),
     getResponseMessage: message,
     initialMessages,
-    mapMessageId: createTurnMessageIdMapper(owningAssistantMessageId),
+    mapMessageId,
     processor,
   });
 };

@@ -1,14 +1,16 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
+import type { ComponentRef } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
+import type { TextInput } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { Button } from "@stll/ui/button";
-import { Input } from "@stll/ui/input";
+import { useLatestCallback } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
@@ -16,7 +18,12 @@ import { Text } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { ContactPicker } from "@/components/contact-picker";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MemberChooser } from "@/components/member-chooser";
+import { NameField } from "@/components/name-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -53,7 +60,6 @@ const NewMatterScreen = () => {
 
 const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("matters");
-  const tabs = useTranslations("tabs");
   const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
@@ -73,7 +79,13 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const [addingClient, setAddingClient] = useState(false);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [creating, startCreating] = useTransition();
-  const ready = name.trim() !== "" && !creating && !addingClient;
+  const nameField = useRef<ComponentRef<typeof TextInput>>(null);
+  const screen = useLinkedScreen({
+    beforeClose: () => intent.reset(),
+    busy: creating || addingClient,
+    fallback: "/matters",
+    presentation: "modal",
+  });
 
   const pickClient = (contact: ContactChoice | null) => {
     setClient(contact);
@@ -82,8 +94,12 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
     }
   };
 
-  const create = () => {
-    if (!ready) {
+  const create = useLatestCallback(() => {
+    if (creating || addingClient) {
+      return;
+    }
+    if (name.trim() === "") {
+      nameField.current?.focus();
       return;
     }
     const clientId = client?.id ?? null;
@@ -116,33 +132,19 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
       }
       setFailure(writeFailure(created.error));
     });
-  };
+  });
 
   return (
     <>
       <Stack.Screen
         options={{
           title: t("newMatter"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: creating || addingClient,
-              label: tabs("close"),
-              onPress: () => {
-                intent.reset();
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: !ready,
-              label: t("create"),
-              onPress: create,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            busy: creating || addingClient,
+            label: t("create"),
+            onPress: create,
+          }),
         }}
       />
       <ScrollView
@@ -152,14 +154,13 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <Input
-          accessibilityLabel={t("name")}
+        <NameField
           autoFocus
           disabled={creating}
+          label={t("name")}
+          ref={nameField}
           onChangeText={setName}
           onSubmitEditing={create}
-          placeholder={t("name")}
-          returnKeyType="done"
           value={name}
         />
         <WriteFailureNotice failure={failure} message={t("createFailed")} />

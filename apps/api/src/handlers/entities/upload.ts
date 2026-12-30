@@ -36,8 +36,12 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { hasPersistedGeneratedDocumentActiveDraftContext } from "@/api/lib/chat/active-draft-context";
-import { getGeneratedDocumentDraftState } from "@/api/lib/chat/created-draft";
+import {
+  type GeneratedDocumentDraftLocator,
+  getGeneratedDocumentDraftState,
+} from "@/api/lib/chat/created-draft";
 import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import {
   defaultVarcharSchema,
   fileSchema,
@@ -974,10 +978,7 @@ export const uploadEntityHandler = async function* ({
         await lockWorkspacesForEntityTransfer(tx, [workspaceId]);
         await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
 
-        let generatedDraftLocator: {
-          partIndex: number;
-          persistenceVersion: 2 | 3;
-        } | null = null;
+        let generatedDraftLocator: GeneratedDocumentDraftLocator | null = null;
         let generatedDraftThreadWorkspaceId: SafeId<"workspace"> | null = null;
         let draftChatThread: DraftChatThread | null = null;
         if (generatedDraft !== undefined) {
@@ -1143,10 +1144,6 @@ export const uploadEntityHandler = async function* ({
             mention: `[${resolvedName.value}](${href})`,
             workspaceId,
           } as const;
-          const outputPath =
-            generatedDraftLocator.persistenceVersion === 3
-              ? `{data,${generatedDraftLocator.partIndex},output,value}`
-              : `{data,${generatedDraftLocator.partIndex},output}`;
           // The destination reference becomes durable in this source chat
           // message. Widen the source thread first, in this transaction, so a
           // global thread can never retain destination-matter data without
@@ -1158,18 +1155,15 @@ export const uploadEntityHandler = async function* ({
             threadWorkspaceId: generatedDraftThreadWorkspaceId,
             tx,
           });
-          const linked = await tx
-            .update(chatMessages)
-            .set({
-              content: sql`jsonb_set(
-                ${chatMessages.content},
-                ${outputPath}::text[],
-                ${JSON.stringify(generatedOutput)}::text::jsonb,
-                false
-              )`,
-            })
-            .where(eq(chatMessages.id, generatedDraft.messageId))
-            .returning({ id: chatMessages.id });
+          const linked = await changeStoredMessageContentOnTx({
+            change: {
+              type: "draft-saved",
+              locator: generatedDraftLocator,
+              messageId: generatedDraft.messageId,
+              saved: generatedOutput,
+            },
+            tx,
+          });
           if (linked.length === 0) {
             return panic("A locked draft message was not updated");
           }

@@ -1909,6 +1909,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "cz-ns",
+    "parserVersion": 42,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-nss",
     "parserVersion": 56,
     "type": "pending-enrolment-wave",
@@ -2147,5 +2153,12 @@
     "parserVersion": 6,
     "type": "pending-enrolment-wave",
     "wave": "stored-collection-court-evidence"
+  },
+  {
+    "source": "es-tc-boe",
+    "parserVersion": 2,
+    "type": "no-stored-row-effect",
+    "reason": "newly-captured-raw-only",
+    "explanation": "Title parsing changes alter derived fields on replay; safe without backfill because es-tc-boe has zero stored rows."
   }
 ]

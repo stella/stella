@@ -56,7 +56,7 @@ import {
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
@@ -3001,22 +3001,24 @@ const textSideOf = (text: HeldRow["text"]): ReplayDocumentSide["text"] => {
     : { type: "read", length: value.length };
 };
 
-const treeSideOf = (tree: HeldRow["tree"]): ReplayDocumentSide["tree"] => {
+const treeSideOf = (
+  tree: HeldRow["tree"],
+  accepts: typeof hasReadableAst,
+): ReplayDocumentSide["tree"] => {
   if (tree.type === "unreadable") {
     return { type: "unreadable" };
   }
-  return hasUsableAst(tree.value)
+  return accepts(tree.value)
     ? { type: "read", blocks: tree.value.blocks.length }
     : { type: "none" };
 };
 
-const documentSideOf = ({
-  sections,
-  text,
-  tree,
-}: Pick<HeldRow, "sections" | "text" | "tree">): ReplayDocumentSide => ({
+const documentSideOf = (
+  { sections, text, tree }: Pick<HeldRow, "sections" | "text" | "tree">,
+  accepts: typeof hasReadableAst,
+): ReplayDocumentSide => ({
   text: textSideOf(text),
-  tree: treeSideOf(tree),
+  tree: treeSideOf(tree, accepts),
   sections:
     sections.type === "unreadable"
       ? { type: "unreadable" }
@@ -3060,14 +3062,17 @@ const previewReplayFields = async ({
   if (held === null) {
     return { type: "row-changed" };
   }
-  const before = documentSideOf(held);
+  const before = documentSideOf(held, hasReadableAst);
   const after = change.keepsStoredDocument
     ? before
-    : documentSideOf({
-        text: { type: "read", value: payload.text },
-        sections: { type: "read", value: payload.sections },
-        tree: { type: "read", value: payload.ast },
-      });
+    : documentSideOf(
+        {
+          text: { type: "read", value: payload.text },
+          sections: { type: "read", value: payload.sections },
+          tree: { type: "read", value: payload.ast },
+        },
+        hasUsableAst,
+      );
   const heldText = held.text.type === "read" ? (held.text.value ?? "") : null;
   const writtenText = change.keepsStoredDocument
     ? heldText
@@ -3515,10 +3520,9 @@ const verifyReplayRowIdentity = async ({
   // A legacy spelling the adapter vouched for stands in for the regenerated
   // docket, and only on a row the write locates by publisher document: one
   // keyed by its docket would be inserted again under the new spelling.
-  const identityCaseNumber =
-    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
-      ? reparsed.legacyCaseNumber
-      : reparsed.result.caseNumber;
+  const replayCaseNumber = reparsed.result.sourceDocumentId
+    ? reparsed.legacyCaseNumber
+    : undefined;
   // A null-id row may adopt a publisher document id only when the adapter
   // explicitly declares that exact id; a row holding an id never gets another.
   const adoptedSourceDocumentId =
@@ -3530,7 +3534,7 @@ const verifyReplayRowIdentity = async ({
   const { heldDecisionAttachment, languageIdentity } =
     await resolveSourceContract(sourceId);
   const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
-    caseNumber: identityCaseNumber,
+    caseNumber: replayCaseNumber ?? reparsed.result.caseNumber,
     country: reparsed.result.country,
     language: reparsed.result.language,
     sourceDocumentId:
@@ -3552,6 +3556,7 @@ const verifyReplayRowIdentity = async ({
   }
   return {
     type: "matched" as const,
+    replayCaseNumber,
     heldDecisionAttachment,
     languageIdentity,
     adoptedSourceDocumentId,
@@ -3851,6 +3856,7 @@ const replayRow = async ({
   const candidate = {
     outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
     result: reparsed.result,
+    replayCaseNumber: identityCheck.replayCaseNumber,
     raw,
     sourceRawContentType: row.sourceRawContentType,
     sourceRawS3Key: row.sourceRawS3Key,
@@ -4057,6 +4063,8 @@ const rowAfterWrite = ({
       let detail = `source document id ${disposition.sourceDocumentId} is already held by another decision`;
       if (disposition.retired === true) {
         detail = `decision ${row.id} is retired into an alias`;
+      } else if (disposition.attached === true) {
+        detail = `decision ${row.id} has an attached record and the input names another ruling`;
       } else if (disposition.ownerDecisionId !== undefined) {
         detail = `source document id ${disposition.sourceDocumentId} is already held by ${disposition.ownerDecisionId}`;
       }
@@ -4291,6 +4299,7 @@ const readCitationVerdict = async ({
 };
 
 type ReplayWriteCandidate = {
+  replayCaseNumber: string | undefined;
   outcome: typeof REPLAY_ROW_OUTCOME.WOULD_APPLY;
   result: IngestionResult;
   raw: Uint8Array;
@@ -4348,6 +4357,7 @@ const writeReplayCandidate = async ({
       // the key the row already holds and skips the re-upload.
       sourceRawS3Key: candidate.sourceRawS3Key,
       decisionId: candidate.decisionId,
+      replayCaseNumber: candidate.replayCaseNumber,
       input: {
         ...candidate.result,
         sourceRawBytes: candidate.raw,

@@ -16,6 +16,10 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -44,7 +48,6 @@ const SaveScanScreen = () => {
 
 const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("scan");
-  const tabs = useTranslations("tabs");
   const format = useFormatter();
   const router = useRouter();
   const navigation = useNavigation();
@@ -83,10 +86,16 @@ const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
     }
     return result;
   });
-  const ready = matterId !== null && !uploading;
+  const [tried, setTried] = useState(false);
+  const screen = useLinkedScreen({
+    busy: uploading,
+    fallback: "/matters",
+    presentation: "modal",
+  });
 
   const upload = () => {
     if (matterId === null) {
+      setTried(true);
       return;
     }
     startUploading(async () => {
@@ -134,25 +143,12 @@ const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
           // An upload in progress keeps the sheet up until it is done.
           gestureEnabled: !uploading,
           title: picked ? matterT("uploadDocument") : t("saveTitle"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: uploading,
-              label: tabs("close"),
-              onPress: () => {
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: !ready,
-              label: t("upload"),
-              onPress: upload,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            busy: uploading,
+            label: t("upload"),
+            onPress: upload,
+          }),
         }}
       />
       <ScrollView
@@ -187,6 +183,7 @@ const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
           <Suspense fallback={<Loader />}>
             <MatterPicker
               matters={matters}
+              missing={tried && matterId === null}
               onSelect={setMatterId}
               selected={matterId}
             />

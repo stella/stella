@@ -20,7 +20,6 @@ import {
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
-  caseLawDecisionIdentifiers,
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -40,6 +39,7 @@ import {
   recordParsedGenerationTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { replacedDecisionState } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
@@ -72,10 +72,7 @@ import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-iden
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
-import {
-  lockCaseLawDecisionRowsForRemoval,
-  lockCaseLawDecisionSnapshot,
-} from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -87,56 +84,6 @@ import {
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { sortDeep } from "@/api/lib/sort-deep";
-
-type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
-
-/** Decision state locked immediately before this transaction overwrites it. */
-const replacedDecisionState = async (
-  tx: CitationGraphTransaction<Transaction>,
-  id: SafeId<"caseLawDecision">,
-): Promise<{
-  citationKey: string | null;
-  country: string;
-  court: string;
-  docketFamilyKey: string | null;
-  language: string;
-  decisionDate: string | null;
-  holdsDocument: boolean;
-  metadata: Record<string, unknown> | null;
-  textWithdrawnAt: Date | null;
-  textS3Key: string | null;
-  normalizedS3Key: string | null;
-  astS3Key: string | null;
-  identifiers: {
-    type: IdentifierType;
-    normalizedValue: string;
-    value: string;
-    declaredAt: Date | null;
-    independentClaims: DecisionIdentifierClaim[];
-  }[];
-} | null> => {
-  const rows = await lockCaseLawDecisionSnapshot({
-    tx,
-    decisions: caseLawDecisions,
-    decisionId: id,
-    holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
-  });
-  const row = rows.at(0);
-  if (!row) {
-    return null;
-  }
-  const identifiers = await tx
-    .select({
-      type: caseLawDecisionIdentifiers.type,
-      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-      value: caseLawDecisionIdentifiers.value,
-      declaredAt: caseLawDecisionIdentifiers.declaredAt,
-      independentClaims: caseLawDecisionIdentifiers.independentClaims,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(eq(caseLawDecisionIdentifiers.decisionId, id));
-  return { ...row, identifiers };
-};
 
 /**
  * Lock the row with its neighbours before a refresh that may change what the

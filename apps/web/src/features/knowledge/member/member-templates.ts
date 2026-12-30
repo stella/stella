@@ -15,7 +15,7 @@ import {
   templateDetailOptions,
   templatesOptions,
 } from "@/lib/knowledge/queries";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import { openTemplateSource } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -224,7 +224,7 @@ const downloadTemplateSource = async ({
     });
     return;
   }
-  openIsolatedWindow(data.download.downloadUrl);
+  openTemplateSource(data.download.downloadUrl, "template-source");
 };
 
 export const memberTemplatesActions = {

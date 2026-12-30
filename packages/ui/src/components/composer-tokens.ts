@@ -28,7 +28,7 @@ export const COMPOSER_BOX_CLASS = "bg-background rounded-2xl border";
  * correct.
  */
 export const DOC_FLOAT_SURFACE_CLASS =
-  "[--doc-float-surface:var(--color-white)] dark:[--doc-float-surface:var(--popover)] bg-(--doc-float-surface)";
+  "soft-surface bg-transparent [--soft-surface-fill:var(--color-white)] dark:[--soft-surface-fill:var(--popover)]";
 
 /**
  * The most a composer's text region grows to before it scrolls: 16 lines of

@@ -175,6 +175,9 @@
       "errorNeedsLogin": "AI ve vašem počítači vyžaduje nové přihlášení. Přihlaste se přes aplikaci stella desktop a zkuste to znovu.",
       "errorNetworkPolicyUnavailable": "Vaše organizace omezuje, kam se AI smí na internetu připojit, a AI ve vašem počítači toto omezení dodržet neumí, takže se nic nespustilo. Aktualizujte Claude Code na Macu a zvolte ho pro tento chat, nebo se na omezení zeptejte správce, a pošlete to znovu.",
       "errorNotReached": "Váš počítač tuto odpověď nepřevzal. Ověřte, že je stella desktop spuštěný a připojený, a zkuste to znovu.",
+      "errorPermissionsChanged": "stella AI zastavila, mohla by udělat víc, než jste dovolili. Co už je hotové, zůstává.",
+      "errorPermissionsNotKept": "AI nezačala pracovat, protože by mohla udělat víc, než jste dovolili. Aktualizujte stella desktop. Když to nepomůže, ozvěte se správci.",
+      "errorPermissionsNotKeptBy": "AI nezačala pracovat, protože by mohla udělat víc, než jste dovolili. Aktualizujte stella desktop a program, který AI používá ({harness}). Když to nepomůže, ozvěte se správci.",
       "errorRelinked": "stella desktop byl ve vašem počítači znovu propojen, takže se tato odpověď zastavila. Odešlete ji znovu.",
       "errorRestoring": "Váš počítač ještě vrací změny souborů. Odešlete to znovu za chvíli.",
       "errorToolsUnavailable": "AI ve vašem počítači se nepodařilo připojit k nástrojům aplikace stella, takže tato odpověď neproběhla. Ověřte, že se váš počítač může připojit k aplikaci stella, a zkuste to znovu.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Ještě jeden spis, který nemůžete otevřít} few {Ještě # spisy, které nemůžete otevřít} many {Ještě # spisu, který nemůžete otevřít} other {Ještě # spisů, které nemůžete otevřít}}",
       "whoHasAccess": "Kdo má přístup"
     },
+    "shareAnswer": "Sdílet odpověď",
     "shareRefusal": {
       "alreadyParticipant": "Tento chat už je s touto osobou sdílený.",
       "coworkUnavailableForLocalRun": "Tento chat běží na počítači, takže ho lze sdílet jen ke čtení. Aby v něm šlo spolupracovat, spusťte ho v cloudu.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
       "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
     },
+    "push": {
+      "offer": "Dostávejte je i na telefon, i když je stella zavřená.",
+      "turnOn": "Zapnout"
+    },
     "title": "Oznámení",
     "unreadLabel": "{count, plural, one {# nepřečtené oznámení} few {# nepřečtená oznámení} other {# nepřečtených oznámení} many {# nepřečteného oznámení}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "Tyto připnuté položky jsou na klávesnici stella dostupné až 5 minut.",
     "failed": "Synchronizované připnuté položky se nepodařilo načíst. Zkuste skupiny znovu nasdílet z počítačové aplikace.",
     "keyboardFailed": "Přístup klávesnice se nepodařilo změnit.",
-    "unavailable": "Zatím se nesynchronizovaly žádné skupiny."
+    "unavailable": "Tady se zobrazí skupiny připnutých položek, které nasdílíte z aplikace stella v počítači."
   },
   "quickDictation": {
     "activityReady": "Diktát je připraven",

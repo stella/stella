@@ -6,10 +6,12 @@ import {
   caseLawFailureEvidenceRetryRecords,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
+import { decisionParkIdentities } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -50,6 +52,13 @@ export const parkAttachmentsOfErasedDecisionTx = async (
       },
     },
   );
+  const evidence = caseLawIngestionFailureEvidence;
+  // Inputs parked for this decision, under whatever id they came with. The
+  // sources drive the read, since the evidence is keyed by source first.
+  const parkedForDecision = sql`
+    ${evidence.sourceId} IN (SELECT ${caseLawSources.id} FROM ${caseLawSources})
+    AND ${inArray(evidence.recordIdentity, erasedIds.flatMap(decisionParkIdentities))}
+  `;
   // Rejected observations of a known publisher identity belong to the same
   // takedown, including copies another source had already attached.
   const sourceDocuments = sql`
@@ -63,6 +72,26 @@ export const parkAttachmentsOfErasedDecisionTx = async (
     UNION
     SELECT ${caseLawHeldDecisionAttachments.sourceId}, ${caseLawHeldDecisionAttachments.sourceDocumentId}
     FROM ${caseLawHeldDecisionAttachments} WHERE ${inArray(caseLawHeldDecisionAttachments.hostDecisionId, erasedIds)}
+    UNION
+    SELECT ${evidence.sourceId}, ${evidence.sourceDocumentId}
+    FROM ${evidence}
+    WHERE ${parkedForDecision}
+      AND NOT EXISTS (
+        SELECT 1 FROM ${caseLawDecisions}
+        WHERE ${caseLawDecisions.sourceId} = ${evidence.sourceId}
+          AND ${caseLawDecisions.sourceDocumentId} = ${evidence.sourceDocumentId}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM ${caseLawDecisionSourceIdentities}
+        WHERE ${caseLawDecisionSourceIdentities.sourceId} = ${evidence.sourceId}
+          AND ${caseLawDecisionSourceIdentities.sourceDocumentId} = ${evidence.sourceDocumentId}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM ${caseLawHeldDecisionAttachments}
+        WHERE ${caseLawHeldDecisionAttachments.sourceId} = ${evidence.sourceId}
+          AND ${caseLawHeldDecisionAttachments.sourceDocumentId} = ${evidence.sourceDocumentId}
+          AND ${caseLawHeldDecisionAttachments.hostDecisionId} IS NOT NULL
+      )
   `;
   // Reserve locks the ledger before the evidence row. Erasure takes the same
   // order and blanks the captured payload digest, keeping only a deny marker
@@ -85,6 +114,9 @@ export const parkAttachmentsOfErasedDecisionTx = async (
           FROM ${caseLawIngestionFailureEvidence}
           WHERE (${caseLawIngestionFailureEvidence.sourceId}, ${caseLawIngestionFailureEvidence.sourceDocumentId})
             IN (SELECT source_id, source_document_id FROM publisher_documents)
+          UNION
+          SELECT ${evidence.sourceId}, ${evidence.recordIdentity}
+          FROM ${evidence} WHERE ${parkedForDecision}
         `,
       },
     ],
@@ -108,8 +140,10 @@ export const parkAttachmentsOfErasedDecisionTx = async (
   await tx
     .delete(caseLawIngestionFailureEvidence)
     .where(
-      sql`(${caseLawIngestionFailureEvidence.sourceId}, ${caseLawIngestionFailureEvidence.sourceDocumentId}) IN (${sourceDocuments})`,
+      sql`(${evidence.sourceId}, ${evidence.sourceDocumentId}) IN (${sourceDocuments})`,
     );
+  // What is left is parked under an id another decision holds by now.
+  await tx.delete(evidence).where(parkedForDecision);
   const heldByErasedHost = inArray(
     caseLawHeldDecisionAttachments.hostDecisionId,
     erasedIds,

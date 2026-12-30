@@ -41,6 +41,8 @@ import {
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   type ChatCloudRunTarget,
+  chatLocalRunFailedHarnessOf,
+  type ChatLocalRunHarness,
   chatLocalRunSteerEventSchema,
   type ChatLocalRunSteerOutcome,
   chatLocalRunSteerOutcomeSchema,
@@ -314,6 +316,8 @@ export type StreamedAnswer = {
   readonly failure?: AIErrorKind;
   /** The provider the failure names, if it names one. */
   readonly failureProvider?: string;
+  /** The agent on the computer the failure names, if it names one. */
+  readonly failureHarness?: ChatLocalRunHarness;
 };
 
 export const EMPTY_ANSWER: StreamedAnswer = {
@@ -541,11 +545,13 @@ export const applyChatEvent = (
     }
     case "RUN_ERROR": {
       const failureProvider = streamedFailureProvider(event.metadata);
+      const failureHarness = chatLocalRunFailedHarnessOf(event.metadata);
       return {
         ...answer,
         status: "failed",
         failure: streamedTurnFailure(event.message),
         ...(failureProvider === undefined ? {} : { failureProvider }),
+        ...(failureHarness === null ? {} : { failureHarness }),
       };
     }
     // A steer's outcome and the turn's steering are the turn's to act on,

@@ -41,7 +41,7 @@ import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identi
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { AppliedAnchor, Block } from "@stll/legal-ast/document-ast";
 import {
-  hasUsableAst,
+  hasReadableAst,
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
 import { provisionHeadingChain } from "@stll/legal-ast/provision-preview";
@@ -879,7 +879,7 @@ const readStatutePageContext = async ({
       asOf,
     });
   }
-  const outlineRead = hasUsableAst(document.documentAst)
+  const outlineRead = hasReadableAst(document.documentAst)
     ? buildStatuteOutline(
         document.documentAst.blocks,
         statuteAnchorSchemeFor(document.country),
@@ -990,7 +990,7 @@ const readStatuteQuery = ({
 }: StatuteQueryMatchesOptions): InternalToolResult<
   v.InferInput<typeof READ_STATUTE_PROJECTION>
 > => {
-  if (!hasUsableAst(document.documentAst)) {
+  if (!hasReadableAst(document.documentAst)) {
     return errorResult(
       "This consolidation has no readable provision structure to search. Drop query and read its text instead.",
     );
@@ -1065,7 +1065,7 @@ type ServedStatuteWindowOptions = {
 const wholeStatuteText = (
   text: string,
   documentAst: StatuteDocument["documentAst"],
-) => placeGaps(text, hasUsableAst(documentAst) ? documentAst.blocks : []);
+) => placeGaps(text, hasReadableAst(documentAst) ? documentAst.blocks : []);
 
 /** One window of an act's text, its gaps marked and counted. */
 const servedStatuteWindow = ({
@@ -1144,7 +1144,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
 
   const storedText = toPlainCorpusText({
-    blocks: hasUsableAst(document.documentAst)
+    blocks: hasReadableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
     fulltext: document.fulltext,

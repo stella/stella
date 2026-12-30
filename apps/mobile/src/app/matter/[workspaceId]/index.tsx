@@ -1,5 +1,4 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { MatterName } from "@/components/matter-name";
@@ -60,8 +59,8 @@ const MatterActions = ({ workspaceId }: { workspaceId: string }) => {
           });
         }}
       >
-        {/* Android's bar draws a button by its image alone. */}
-        {Platform.OS === "android" ? barGlyph("sliders-horizontal") : null}
+        {/* A glyph, as a word would take its room from the matter's name. */}
+        {barGlyph("sliders-horizontal")}
         <Stack.Toolbar.Label>{t("details")}</Stack.Toolbar.Label>
       </Stack.Toolbar.Button>
       {canAdd ? (

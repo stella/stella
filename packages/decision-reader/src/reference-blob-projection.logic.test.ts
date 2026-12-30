@@ -90,7 +90,7 @@ const readerDecision = (blocks: Block[]): ReferenceReaderInput => {
   };
 };
 
-test("dark coordinates place publisher sections before body regardless of AST source order", () => {
+test("reference coordinates order leading publisher sections and keep late ones in place", () => {
   const body = paragraph("body", "Soud návrh odmítl.");
   const headnote = paragraph("headnote", "Právní věta soudu.", "headnotes");
   const abstract = paragraph("abstract", "Shrnutí rozhodnutí.", "summary");
@@ -110,19 +110,25 @@ test("dark coordinates place publisher sections before body regardless of AST so
         anchorId,
         blockId,
       })),
-    ).toEqual([
-      { field: "body", anchorId: "anchor-headnote", blockId: "headnote" },
-      { field: "body", anchorId: "anchor-abstract", blockId: "abstract" },
-      { field: "body", anchorId: "anchor-body", blockId: "body" },
-    ]);
-    // The existing production helper retains its source-order behavior.
+    ).toEqual(
+      [
+        ...[headnote, abstract].filter(
+          (block) => blocks.indexOf(block) < blocks.indexOf(body),
+        ),
+        ...blocks.slice(blocks.indexOf(body)),
+      ].map(({ anchorId, id }) => ({ field: "body", anchorId, blockId: id })),
+    );
+    const reader = decisionReaderTextPieces(decision);
     expect(
-      decisionReaderTextPieces(decision).map((piece) => piece.anchorId),
-    ).toEqual(blocks.map((block) => block.anchorId));
+      new Map(pieces.map(({ anchorId, kind }) => [anchorId, kind])),
+    ).toEqual(new Map(reader.map(({ anchorId, kind }) => [anchorId, kind])));
+    expect(reader.map((piece) => piece.anchorId)).toEqual(
+      blocks.map((block) => block.anchorId),
+    );
   }
 });
 
-test("metadata legal sentence precedes a lifted AST abstract without copying its field", () => {
+test("a late syllabus suppresses only the abstract field and stays after the body", () => {
   const decision = readerDecision([
     paragraph("body", "Soud návrh odmítl."),
     paragraph("abstract", "Shrnutí rozhodnutí.", "syllabus"),
@@ -136,8 +142,8 @@ test("metadata legal sentence precedes a lifted AST abstract without copying its
   const pieces = piecesOf(decision);
   expect(pieces.map(({ field, anchorId }) => [field, anchorId])).toEqual([
     ["supplement-legal-sentence", "supplement-legal-sentence:0"],
-    ["body", "anchor-abstract"],
     ["body", "anchor-body"],
+    ["body", "anchor-abstract"],
   ]);
   expect(pieces.map((piece) => piece.text)).not.toContain(metadataAbstract);
 });
@@ -577,9 +583,10 @@ test("coordinate refusal exports share one contract constructor and failure tag"
 // including sources that win over competing publisher fields and fallback text.
 const ownerProjectedPieceCount = (decision: ReferenceReaderInput): number => {
   const ast = parseDocumentAst(decision.documentAst);
-  const visible = caseLawReader.visibleDecisionBlocks(ast);
+  const { primary, visibleBlocks: visible } =
+    caseLawReader.visibleDecisionParts(ast);
   const topMatter = readerTextPieces.decisionTopMatter({
-    blocks: visible,
+    primary,
     textFields: decision.textFields,
   });
   const bodyCount = (blocks: readonly Block[]) =>

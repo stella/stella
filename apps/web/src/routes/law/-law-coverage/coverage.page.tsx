@@ -9,15 +9,10 @@ import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdicti
 import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Heading } from "@stll/ui/heading";
-import { ChevronRightIcon } from "@stll/ui/icons";
+import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
   Select,
@@ -66,11 +61,15 @@ import {
 import {
   CASE_LAW_COVERAGE_AVAILABILITY_LABEL_KEYS,
   CASE_LAW_COVERAGE_AVAILABILITY_TONES,
+  CASE_LAW_SOURCE_VERDICT_LABEL_KEYS,
+  CASE_LAW_SOURCE_VERDICT_TONES,
   type CaseLawCoverageCountry,
   type CaseLawCoverageResponse,
   type CaseLawCoverageSource,
   type CaseLawMeasuredCompleteness,
   type CaseLawSourceCompleteness,
+  caseLawSourceVerdict,
+  hasCompletenessEvidence,
   orderCoverageCountriesByName,
 } from "@/routes/law/-law-coverage/coverage.logic";
 import {
@@ -359,19 +358,23 @@ export const CaseLawCoveragePage = ({
   );
 };
 
+/**
+ * The palette step nearest to each jurisdiction's own flag. The palette has
+ * eight steps, so some share one; every bar stands under its name.
+ */
 const COLOR_BY_JURISDICTION = {
-  AUT: "var(--chart-1)",
-  BRA: "var(--chart-2)",
-  COE: "var(--chart-1)",
-  CZE: "var(--chart-2)",
-  ESP: "var(--chart-4)",
-  EU: "var(--chart-3)",
-  GBR: "var(--chart-4)",
-  HUN: "var(--chart-5)",
-  ITA: "var(--chart-3)",
-  POL: "var(--chart-6)",
+  AUT: "var(--chart-7)",
+  BRA: "var(--chart-6)",
+  COE: "var(--chart-5)",
+  CZE: "var(--chart-1)",
+  ESP: "var(--chart-2)",
+  EU: "var(--chart-5)",
+  GBR: "var(--chart-8)",
+  HUN: "var(--chart-6)",
+  ITA: "var(--chart-6)",
+  POL: "var(--chart-4)",
   SVK: "var(--chart-7)",
-  USA: "var(--chart-8)",
+  USA: "var(--chart-3)",
 } as const satisfies Record<CaseLawJurisdiction, string>;
 
 /**
@@ -513,7 +516,6 @@ const CountrySection = ({
   onToggle,
 }: CountrySectionProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const jurisdictionName = useCoverageJurisdictionName();
   const headingId = useId();
   const contentId = useId();
@@ -547,11 +549,7 @@ const CountrySection = ({
             size="icon"
             variant="ghost"
           >
-            <DirectionalIcon
-              icon={ChevronRightIcon}
-              flip={!expanded}
-              className={cn(expanded && "rotate-90")}
-            />
+            <DisclosureChevron open={expanded} />
           </Button>
           <Heading level={2} variant="section" id={headingId}>
             <CountryLink country={country}>
@@ -568,17 +566,15 @@ const CountrySection = ({
             </ReviewStatusBadge>
           )}
           {country.availability === "searchable" && (
-            <HeaderFigure label={t("caseLaw.coverage.searchable")}>
-              <span className="tabular-nums">
-                {format.number(country.searchable)}
-              </span>
-            </HeaderFigure>
-          )}
-          {country.availability === "searchable" && (
-            <DecisionYearsFigure
-              from={country.decisionYearFrom}
-              to={country.decisionYearTo}
-            />
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {t("caseLaw.citation.decisionCount", {
+                count: country.searchable,
+              })}
+              <DecisionYears
+                from={country.decisionYearFrom}
+                to={country.decisionYearTo}
+              />
+            </span>
           )}
           <CountryFreshness country={country} />
         </>
@@ -614,27 +610,30 @@ const CountryFreshness = ({
   }
   // The country's newest sync leads, as in the header badge, so it never
   // reads as the time of the sources the count names after it.
+  const facts = [
+    country.latestSourceSyncAt === null
+      ? null
+      : t("caseLaw.coverage.syncedAt", {
+          time: relativeTime(country.latestSourceSyncAt),
+        }),
+    country.sourcesBehind === 0
+      ? null
+      : t("caseLaw.coverage.sourceExceptions", {
+          count: country.sourcesBehind,
+        }),
+  ].filter((fact) => fact !== null);
+  if (facts.length === 0) {
+    return null;
+  }
   return (
     <span className="text-muted-foreground basis-full text-sm sm:ms-auto sm:basis-auto">
-      {country.latestSourceSyncAt !== null && (
-        <>
-          {t("caseLaw.coverage.syncedAt", {
-            time: relativeTime(country.latestSourceSyncAt),
-          })}
-          {" · "}
-        </>
-      )}
-      {country.sourcesBehind === 0
-        ? t("caseLaw.coverage.allCurrent")
-        : t("caseLaw.coverage.sourceExceptions", {
-            count: country.sourcesBehind,
-          })}
+      {facts.join(" · ")}
     </span>
   );
 };
 
 /** The span the index covers, omitted where the index states no year at all. */
-const DecisionYearsFigure = ({
+const DecisionYears = ({
   from,
   to,
 }: {
@@ -651,11 +650,11 @@ const DecisionYearsFigure = ({
   const toYear = format.number(to, YEAR_FORMAT);
 
   return (
-    <HeaderFigure label={t("caseLaw.coverage.decisionYears")}>
-      <bdi className="tabular-nums">
-        {from === to ? fromYear : `${fromYear}–${toYear}`}
-      </bdi>
-    </HeaderFigure>
+    <>
+      {" · "}
+      <span className="sr-only">{t("caseLaw.coverage.decisionYears")} </span>
+      <bdi>{from === to ? fromYear : `${fromYear}–${toYear}`}</bdi>
+    </>
   );
 };
 
@@ -717,9 +716,11 @@ const SourceRows = ({
   const t = useTranslations();
   const format = useFormatter();
   const [expanded, setExpanded] = useState(false);
-  const courtsId = useId();
+  const detailsId = useId();
   const toggleId = useId();
   const sourceNameId = useId();
+  const hasEvidence = hasCompletenessEvidence(source);
+  const hasDetails = hasEvidence || source.courts.length > 0;
 
   return (
     <>
@@ -731,42 +732,48 @@ const SourceRows = ({
             }
             scope="row"
           >
-            <Button
-              aria-expanded={expanded}
-              aria-controls={courtsId}
-              aria-label={t("common.court")}
-              aria-labelledby={`${toggleId} ${sourceNameId}`}
-              id={toggleId}
-              className="me-1"
-              onClick={() => setExpanded((value) => !value)}
-              size="icon"
-              variant="ghost"
-            >
-              <DirectionalIcon
-                icon={ChevronRightIcon}
-                flip={!expanded}
-                className={cn(expanded && "rotate-90")}
-              />
-            </Button>
-            <a
-              className="decoration-border underline underline-offset-2 hover:decoration-current"
-              href={sanitizeHref(source.publicHomeUrl)}
-              id={sourceNameId}
-              rel="noreferrer"
-            >
-              <bdi>{source.name}</bdi>
-              {qualifier !== null && (
-                <span className="text-muted-foreground">
-                  {" · "}
-                  <bdi>{qualifier}</bdi>
-                </span>
+            <div className="flex items-start gap-1">
+              {hasDetails ? (
+                <Button
+                  aria-expanded={expanded}
+                  aria-controls={detailsId}
+                  aria-label={t("common.details")}
+                  aria-labelledby={`${toggleId} ${sourceNameId}`}
+                  id={toggleId}
+                  className="shrink-0"
+                  onClick={() => setExpanded((value) => !value)}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <DisclosureChevron open={expanded} />
+                </Button>
+              ) : (
+                <span className="size-8 shrink-0" />
               )}
-            </a>
-            {source.health.state !== "current" && (
-              <div className="mt-1 ps-1 text-xs">
-                <SourceHealth source={source} />
+              {/* The name keeps its own column, so a long one wraps under itself;
+                  the inset centres its first line on the toggle. */}
+              <div className="min-w-0 py-1.5 leading-5">
+                <a
+                  className="decoration-border underline underline-offset-2 hover:decoration-current"
+                  href={sanitizeHref(source.publicHomeUrl)}
+                  id={sourceNameId}
+                  rel="noreferrer"
+                >
+                  <bdi>{source.name}</bdi>
+                  {qualifier !== null && (
+                    <span className="text-muted-foreground">
+                      {" · "}
+                      <bdi>{qualifier}</bdi>
+                    </span>
+                  )}
+                </a>
+                {source.health.state !== "current" && (
+                  <div className="mt-1 text-xs">
+                    <SourceHealth source={source} />
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </TableHead>
           <TableCell numeric>
             <span className="text-muted-foreground block text-xs sm:hidden">
@@ -790,39 +797,35 @@ const SourceRows = ({
                 {t("caseLaw.coverage.completeness")}
               </DottedDetail>
             </div>
-            <SourceCompleteness
-              completeness={source.completeness}
-              knownGaps={source.knownGaps}
-            />
-            {source.publisherCensus.type === "unknown" ? (
-              <Collapsible className="mt-1">
-                <CollapsibleTrigger className="flex">
-                  <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                    <DirectionalIcon
-                      icon={ChevronRightIcon}
-                      className="size-3"
-                    />
-                    {t("common.details")}
-                  </span>
-                </CollapsibleTrigger>
-                <CollapsiblePanel keepMounted>
-                  <SourcePublisherCensus census={source.publisherCensus} />
-                </CollapsiblePanel>
-              </Collapsible>
-            ) : (
-              <SourcePublisherCensus census={source.publisherCensus} />
-            )}
+            <SourceVerdict source={source} />
           </TableCell>
         </TableRow>
       </TableBody>
-      <TableBody hidden={!expanded} id={courtsId}>
+      <TableBody hidden={!expanded} id={detailsId}>
+        {hasEvidence && (
+          <TableRow className="max-sm:block">
+            <TableCell
+              className="whitespace-normal max-sm:block"
+              colSpan={SOURCE_COLUMN_COUNT}
+            >
+              <div className="text-muted-foreground flex max-w-prose flex-col gap-1 ps-9 text-xs wrap-anywhere">
+                <SourceCompleteness
+                  completeness={source.completeness}
+                  knownGaps={source.knownGaps}
+                  publisherCensus={source.publisherCensus}
+                />
+                <SourcePublisherCensus census={source.publisherCensus} />
+              </div>
+            </TableCell>
+          </TableRow>
+        )}
         {source.courts.map((row) => (
           <TableRow
             className="max-sm:flex max-sm:items-center max-sm:justify-between"
             key={row.court ?? "other-courts"}
           >
             <TableHead className="font-normal whitespace-normal" scope="row">
-              <span className="ps-8">
+              <span className="ps-9">
                 {row.court ?? t("caseLaw.corpusStatus.otherCourts")}
               </span>
             </TableHead>
@@ -838,95 +841,108 @@ const SourceRows = ({
   );
 };
 
+/** The one verdict a source's row states; its evidence is in the details. */
+const SourceVerdict = ({ source }: { source: CaseLawCoverageSource }) => {
+  const t = useTranslations();
+  const verdict = caseLawSourceVerdict(source);
+
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm">
+      <ReviewStatusDot tone={CASE_LAW_SOURCE_VERDICT_TONES[verdict.type]} />
+      {verdict.type === "missing"
+        ? t("caseLaw.coverage.decisionsMissing", { count: verdict.missing })
+        : t(CASE_LAW_SOURCE_VERDICT_LABEL_KEYS[verdict.type])}
+    </span>
+  );
+};
+
+/** What the publisher's own listing holds beside what the corpus does. */
 const SourcePublisherCensus = ({
-  census: { type, measurement },
+  census: { measurement },
 }: {
   census: CaseLawCoverageSource["publisherCensus"];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const labels = {
-    unknown: "caseLaw.coverage.notMeasuredYet",
-    "none-recorded": "caseLaw.coverage.censusComplete",
-    known: "caseLaw.coverage.censusIncomplete",
-  } as const;
-  const tones = {
-    unknown: "neutral",
-    "none-recorded": "success",
-    known: "warning",
-  } as const;
   return (
-    <div className="mb-1 flex flex-col gap-0.5 wrap-anywhere">
-      <ReviewStatusBadge
-        tone={tones[type]}
-        className="max-w-full whitespace-normal"
-      >
-        {t(labels[type])}
-      </ReviewStatusBadge>
+    <>
       {measurement.publisher !== null && (
-        <span className="text-muted-foreground text-xs tabular-nums">
-          {t("caseLaw.coverage.censusComparison", {
-            stored: format.number(measurement.stored),
-            publisher: format.number(measurement.publisher),
-            withText: format.number(measurement.withText),
-          })}
-          <span className="block">
-            {t("caseLaw.coverage.censusSliceMemberships")}
+        <>
+          <span className="tabular-nums">
+            {t("caseLaw.coverage.censusComparison", {
+              stored: format.number(measurement.stored),
+              publisher: format.number(measurement.publisher),
+              withText: format.number(measurement.withText),
+            })}
           </span>
-        </span>
+          <span>{t("caseLaw.coverage.censusSliceMemberships")}</span>
+        </>
       )}
       {measurement.observedAt !== null && (
-        <ObservedOn asOf={measurement.observedAt} />
+        <span>
+          {t("caseLaw.coverage.totalFrom", {
+            date: observedDate(measurement.observedAt, format),
+          })}
+        </span>
       )}
-    </div>
+    </>
   );
 };
 
+/** The ratio, and what a verdict of the two totals rests on. */
 const SourceCompleteness = ({
   completeness,
   knownGaps,
+  publisherCensus,
 }: {
   completeness: CaseLawSourceCompleteness;
   /** The source's own decision-by-decision reconciliation, when it has one. */
   knownGaps: CaseLawCoverageSource["knownGaps"];
+  publisherCensus: CaseLawCoverageSource["publisherCensus"];
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
 
   switch (completeness.state) {
     case "not-measured-yet":
-    case "not-counted-yet": {
-      const label = t(
-        completeness.state === "not-measured-yet"
-          ? "caseLaw.coverage.notMeasuredYet"
-          : "caseLaw.coverage.notCountedYet",
-      );
+    case "not-counted-yet":
       // Nothing to compare yet, but a publisher read that keeps failing
       // still says since when.
-      return completeness.reasons.length === 0 ? (
-        <span className="text-muted-foreground text-xs wrap-break-word">
-          {label}
-        </span>
-      ) : (
-        <div className="text-muted-foreground flex flex-col gap-0.5 text-xs wrap-break-word">
-          <span>{label}</span>
-          <ul>
-            {completeness.reasons.map((reason) => (
-              <li key={reason.type}>
-                <CompletenessReasonLabel reason={reason} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      );
-    }
+      return <CompletenessReasons reasons={completeness.reasons} />;
     case "complete":
-    case "incomplete":
-    case "unverified":
       return (
-        <MeasuredCompleteness
+        <>
+          <CompletenessMeter
+            completeness={completeness}
+            knownGaps={knownGaps}
+            publisherCensus={publisherCensus}
+          />
+          <span>
+            {t("caseLaw.coverage.countsMatch", {
+              storedDate: observedDate(completeness.storedAsOf, format),
+              reportedDate: observedDate(completeness.reportedAsOf, format),
+            })}
+          </span>
+        </>
+      );
+    case "incomplete":
+      return (
+        <CompletenessMeter
           completeness={completeness}
           knownGaps={knownGaps}
+          publisherCensus={publisherCensus}
         />
+      );
+    case "unverified":
+      return (
+        <>
+          <CompletenessMeter
+            completeness={completeness}
+            knownGaps={knownGaps}
+            publisherCensus={publisherCensus}
+          />
+          <CompletenessReasons reasons={completeness.reasons} />
+        </>
       );
     default: {
       completeness satisfies never;
@@ -935,32 +951,32 @@ const SourceCompleteness = ({
   }
 };
 
-/**
- * A measured source's ratio and the evidence that supports its verdict.
- */
-const MeasuredCompleteness = ({
+const CompletenessMeter = ({
   completeness,
   knownGaps,
+  publisherCensus,
 }: {
   completeness: CaseLawMeasuredCompleteness;
   knownGaps: CaseLawCoverageSource["knownGaps"];
+  publisherCensus: CaseLawCoverageSource["publisherCensus"];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const counts = {
+  const percent = caseLawCompletenessPercent({
     reported: completeness.reported,
     stored: completeness.stored,
     verdict: completeness.state,
     knownMissing:
       knownGaps.type === "reconciled" ? knownGaps.summary.missing : null,
-  };
-  const percent = caseLawCompletenessPercent(counts);
+  });
+  // A full bar would deny the gap the publisher's listing shows.
+  const hasBar =
+    percent !== null && (percent < 100 || publisherCensus.type !== "known");
 
   return (
-    <div className="flex min-w-0 flex-col gap-1 wrap-break-word">
-      {percent === null ? (
-        <span className="text-muted-foreground">{NO_VALUE}</span>
-      ) : (
+    <span className="text-foreground flex flex-wrap items-center gap-2">
+      {t("caseLaw.coverage.completeness")}
+      {hasBar && (
         <span
           role="meter"
           aria-label={t("caseLaw.coverage.completeness")}
@@ -968,7 +984,7 @@ const MeasuredCompleteness = ({
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-valuetext={format.number(percent / 100, PERCENT_FORMAT)}
-          className="bg-muted block h-1.5 w-full overflow-hidden rounded-full"
+          className="bg-muted block h-1.5 w-48 max-w-full overflow-hidden rounded-full"
         >
           <span
             className="bg-foreground-muted block h-full rounded-full"
@@ -976,8 +992,13 @@ const MeasuredCompleteness = ({
           />
         </span>
       )}
-      <CompletenessVerdict completeness={completeness} />
-    </div>
+      <span className="tabular-nums">
+        {t("common.stepProgress", {
+          current: format.number(completeness.stored),
+          total: format.number(completeness.reported),
+        })}
+      </span>
+    </span>
   );
 };
 
@@ -1005,7 +1026,6 @@ const COMPLETENESS_REASON_KEYS = {
   TranslationKey
 >;
 
-/** Why a measured source is not stated complete, one line per reason. */
 const CompletenessReasonLabel = ({
   reason,
 }: {
@@ -1042,66 +1062,21 @@ const CompletenessReasonLabel = ({
   }
 };
 
-/**
- * The verdict beside the ratio: complete, how many are missing, or not
- * verified with every reason. A ratio alone never states completeness.
- */
-const CompletenessVerdict = ({
-  completeness,
+/** Why a source is not stated complete, one line per reason. */
+const CompletenessReasons = ({
+  reasons,
 }: {
-  completeness: CaseLawMeasuredCompleteness;
-}) => {
-  const t = useTranslations();
-  const format = useFormatter();
-
-  switch (completeness.state) {
-    case "complete":
-      return (
-        <span className="text-xs">
-          {t("caseLaw.coverage.countsMatch", {
-            storedDate: observedDate(completeness.storedAsOf, format),
-            reportedDate: observedDate(completeness.reportedAsOf, format),
-          })}
-        </span>
-      );
-    case "incomplete":
-      return (
-        <span className="text-xs">
-          {t("caseLaw.coverage.decisionsMissing", {
-            count: completeness.missing,
-          })}
-        </span>
-      );
-    case "unverified":
-      return (
-        <div className="flex flex-col gap-0.5 text-xs">
-          <span>{t("caseLaw.coverage.notVerified")}</span>
-          <ul className="text-muted-foreground wrap-break-word">
-            {completeness.reasons.map((reason) => (
-              <li key={reason.type}>
-                <CompletenessReasonLabel reason={reason} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      );
-    default:
-      completeness satisfies never;
-      return panic("Unhandled case-law measured completeness state");
-  }
-};
-
-/** When the publisher's total was read, which is not when the corpus was counted. */
-const ObservedOn = ({ asOf }: { asOf: string }) => {
-  const t = useTranslations();
-  const format = useFormatter();
-
-  return (
-    <span className="text-muted-foreground text-xs wrap-break-word">
-      {t("caseLaw.coverage.totalFrom", { date: observedDate(asOf, format) })}
-    </span>
+  reasons: readonly CaseLawCompletenessReason[];
+}) =>
+  reasons.length === 0 ? null : (
+    <ul className="flex flex-col gap-1">
+      {reasons.map((reason) => (
+        <li key={reason.type}>
+          <CompletenessReasonLabel reason={reason} />
+        </li>
+      ))}
+    </ul>
   );
-};
 
 /** An observation instant as a calendar day; the hour it was read is nobody's fact. */
 const observedDate = (

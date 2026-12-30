@@ -1225,6 +1225,21 @@ describe("a listed item whose read stays unavailable", () => {
         await runSourceCycle(sourceId, {
           caseLawCorpus: { ...corpus, mode: "off" },
         });
+      // The page is held for the bound, and no held cycle touches the stored text.
+      const settleRefusal = async (
+        runCycle: typeof run,
+        refusedSourceId: typeof sourceId,
+        storedFulltext: string | null | undefined,
+      ) => {
+        for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+          // db-await-in-loop: each cycle starts from the checkpoint the last one left
+          expect((await runCycle()).outcome).toBe("failed");
+          expect(
+            (await decisionRow(refusedSourceId, base.dokumentId))?.fulltext,
+          ).toBe(storedFulltext);
+        }
+        expect((await runCycle()).outcome).toBe("completed");
+      };
       // 1. Initial valid crawl stores full text and headnote facts.
       expect((await run()).outcome).toBe("completed");
       const held = await decisionRow(sourceId, base.dokumentId);
@@ -1244,7 +1259,7 @@ describe("a listed item whose read stays unavailable", () => {
         .update(caseLawSources)
         .set({ syncCursor: null })
         .where(eq(caseLawSources.id, sourceId));
-      expect((await run()).outcome).toBe("completed");
+      await settleRefusal(run, sourceId, heldFulltext);
       expect(observed.at(-1)?.detailStatus).toBe("detail-identity-mismatch");
       const afterMismatch = await decisionRow(sourceId, base.dokumentId);
       expect(afterMismatch?.fulltext).toBe(heldFulltext);
@@ -1259,6 +1274,7 @@ describe("a listed item whose read stays unavailable", () => {
         .update(caseLawSources)
         .set({ syncCursor: null })
         .where(eq(caseLawSources.id, sourceId));
+      // The same page already spent its bound, so it passes at once.
       expect((await run()).outcome).toBe("completed");
       expect(observed.at(-1)?.detailStatus).toBe("detail-identity-missing");
       const afterMissing = await decisionRow(sourceId, base.dokumentId);
@@ -1296,7 +1312,7 @@ describe("a listed item whose read stays unavailable", () => {
           caseLawCorpus: { ...corpus, mode: "off" },
         });
       currentArchive = await zipFor(mismatchXml);
-      expect((await runListing()).outcome).toBe("completed");
+      await settleRefusal(runListing, listingSourceId, undefined);
       expect(
         (await decisionRow(listingSourceId, base.dokumentId))?.fulltext,
       ).toBeNull();

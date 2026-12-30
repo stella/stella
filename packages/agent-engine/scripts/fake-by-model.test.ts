@@ -159,6 +159,22 @@ describe("Codex by model", () => {
     expect(slow.map(({ type }) => type)).toEqual(fast.map(({ type }) => type));
   });
 
+  test("a session opened wider than asked starts no turn", async () => {
+    const { adapter, workspaceDir } = codex();
+    expect(
+      await adapter.startTurn(turnInput(workspaceDir, "opened_wider")),
+    ).toMatchObject({ error: { reason: "sandbox_unavailable" } });
+  });
+
+  test("a session that widens stops the turn after what it did", async () => {
+    const events = await codexTurn("settings_widened");
+    expect(events.map(({ type }) => type)).toContain("tool.completed");
+    expect(events.at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
   test("the usage limit model fails the turn with a reset in the future", async () => {
     const events = await codexTurn("usage_limit");
     const last = events.at(-1);

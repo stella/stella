@@ -16,11 +16,11 @@ import { markNotificationRead } from "@/state/notifications";
 import { openedPush } from "@/state/push-route";
 
 /**
- * Signed in, registers this phone for the person's notifications, which
- * asks their leave the first time, and tries again whenever the app comes
+ * Signed in, registers this phone for the person's notifications once they
+ * have allowed them, and tries again when they do and whenever the app comes
  * back to the front until that worked; and opens what a tapped notification
- * points at, from a cold start too, marking it read. Renders nothing; a build without push
- * skips it all.
+ * points at, from a cold start too, marking it read. Renders nothing; a build
+ * without push skips it all.
  */
 export const PushRegistration = () => {
   const { state } = useSession();
@@ -54,8 +54,10 @@ export const PushRegistration = () => {
             void getPhonePush().refresh();
           }
         });
+        const allowed = getPhonePush().subscribe(listener);
         return () => {
           returns.remove();
+          allowed();
         };
       },
     });

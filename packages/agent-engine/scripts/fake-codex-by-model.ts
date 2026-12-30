@@ -43,6 +43,8 @@ export const BY_MODEL_SCENARIOS = [
   "steered",
   "steered_over_approval",
   "usage_limit",
+  "opened_wider",
+  "settings_widened",
   "slow_text",
   "slow_tool_calls",
   "slow_approval",

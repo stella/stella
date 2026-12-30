@@ -568,7 +568,11 @@ const ActivityExportMenu = ({
       return;
     }
 
-    downloadFile(exportBlob(format, result.value), `matter-activity.${format}`);
+    downloadFile(
+      exportBlob(format, result.value),
+      `matter-activity.${format}`,
+      "non-word",
+    );
   };
 
   const startExport = (format: "csv" | "json") => {

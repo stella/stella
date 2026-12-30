@@ -1,9 +1,10 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { ChatThreadShareSheet } from "@/components/chat-thread-share-sheet";
 import { screenStyles } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { useSession } from "@/connection/session-provider";
 
 /**
@@ -12,8 +13,6 @@ import { useSession } from "@/connection/session-provider";
  */
 const ChatShareScreen = () => {
   const t = useTranslations("chat.share");
-  const tabs = useTranslations("tabs");
-  const router = useRouter();
   const { state } = useSession();
   const { matterId, threadId } = useLocalSearchParams<{
     matterId?: string;
@@ -22,19 +21,10 @@ const ChatShareScreen = () => {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: t("title"),
-          unstable_headerLeftItems: () => [
-            {
-              label: tabs("close"),
-              onPress: () => {
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-        }}
+      <LinkedScreenHeader
+        fallback="/"
+        presentation="modal"
+        title={t("title")}
       />
       <ScrollView
         alwaysBounceVertical={false}

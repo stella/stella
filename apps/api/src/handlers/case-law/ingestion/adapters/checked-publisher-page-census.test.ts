@@ -35,6 +35,7 @@ import {
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
+  ES_TC_BOE_ROBOTS,
   ES_TC_BOE_SUMMARY,
   EU_ECJ_BINDING,
   euEcjFixture,
@@ -860,8 +861,34 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   reconciliation("cz-ns-sbirka", endpoint(/\/year-collection\//u), "no-zero"),
   formexCase("xml", "application/xml"),
   formexCase("zip", "application/zip"),
-  crawl("es-tc-boe", boeSummary, zeroPage(noGazette)),
-  reconciliation("es-tc-boe", boeSummary, zeroPage(noGazette, emptyListing)),
+  {
+    ...crawl("es-tc-boe", boeSummary, zeroPage(noGazette)),
+    prerequisite: (request) =>
+      new URL(request.url).pathname === "/robots.txt"
+        ? new Response(ES_TC_BOE_ROBOTS, {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+            },
+          })
+        : undefined,
+  },
+  {
+    ...reconciliation(
+      "es-tc-boe",
+      boeSummary,
+      zeroPage(noGazette, emptyListing),
+    ),
+    prerequisite: (request) =>
+      new URL(request.url).pathname === "/robots.txt"
+        ? new Response(ES_TC_BOE_ROBOTS, {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+            },
+          })
+        : undefined,
+  },
   crawl("coe-echr", hudocListing, zeroPage(hudocZero)),
   reconciliation("coe-echr", hudocListing, zeroPage(hudocZero, emptyListing)),
 ];
@@ -1724,8 +1751,17 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "2025-07-14",
     ),
     path: "es-tc-boe/document",
-    prerequisite: (request) =>
-      boeSummary(request) ? Response.json(ES_TC_BOE_SUMMARY) : undefined,
+    prerequisite: (request) => {
+      if (new URL(request.url).pathname === "/robots.txt") {
+        return new Response(ES_TC_BOE_ROBOTS, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+          },
+        });
+      }
+      return boeSummary(request) ? Response.json(ES_TC_BOE_SUMMARY) : undefined;
+    },
   },
   {
     path: "coe-echr/document",

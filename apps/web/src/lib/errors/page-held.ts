@@ -89,6 +89,8 @@ const raise = (shown: PageHeldNotice) => {
   }
   if (shown.reason === "no-organization") {
     pageNotices.setState({
+      // The person is signed in: an empty page may have said otherwise.
+      expired: null,
       held: {
         title: t("session.noOrganization.title"),
         description: t("session.noOrganization.description"),

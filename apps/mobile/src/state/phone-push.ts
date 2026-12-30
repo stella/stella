@@ -1,23 +1,51 @@
 import { Result } from "better-result";
 
-/** Whether alerts can reach this phone, whatever other phones do. */
-type PhonePush =
-  /** The system has not said yet. */
-  | "checking"
-  /** This build carries no push. */
-  | "unsupported"
-  /** The person has not allowed notifications on this phone. */
+/** What the system says about alerts on this phone. */
+export type PushPermission =
+  /** The person has not decided, so the system's question can still open. */
+  | "undecided"
+  /** Turned off, and only the system settings can turn it on. */
   | "not-allowed"
   | "allowed";
 
+/** Whether alerts can reach this phone, whatever other phones do. */
+type PhonePush =
+  | PushPermission
+  /** The system has not said yet. */
+  | "checking"
+  /** This build carries no push. */
+  | "unsupported";
+
+type PhonePushSystem = {
+  /** Reads the permission; never opens the system's question. */
+  readonly read: () => Promise<PushPermission>;
+  /** Opens the system's question. */
+  readonly ask: () => Promise<PushPermission>;
+};
+
 /** This phone's own push state, read again whenever it may have changed. */
 export const createPhonePushStore = (
-  /** Asks the system without prompting; null in a build without push. */
-  readAllowed: (() => Promise<boolean>) | null,
+  /** Null in a build without push. */
+  system: PhonePushSystem | null,
 ) => {
-  let state: PhonePush = readAllowed === null ? "unsupported" : "checking";
+  let state: PhonePush = system === null ? "unsupported" : "checking";
   let latest = 0;
   const listeners = new Set<() => void>();
+  const update = async (
+    answer: () => Promise<PushPermission>,
+  ): Promise<void> => {
+    latest += 1;
+    const sent = latest;
+    const permission = await Result.tryPromise(answer);
+    // A failed read keeps the last answer; an older one never replaces it.
+    if (permission.isErr() || sent !== latest || permission.value === state) {
+      return;
+    }
+    state = permission.value;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -27,19 +55,14 @@ export const createPhonePushStore = (
     },
     read: (): PhonePush => state,
     refresh: async (): Promise<void> => {
-      if (readAllowed === null) {
-        return;
+      if (system !== null) {
+        await update(system.read);
       }
-      latest += 1;
-      const sent = latest;
-      const allowed = await Result.tryPromise(readAllowed);
-      // A failed read keeps the last answer; an older one never replaces it.
-      if (allowed.isErr() || sent !== latest) {
-        return;
-      }
-      state = allowed.value ? "allowed" : "not-allowed";
-      for (const listener of listeners) {
-        listener();
+    },
+    /** The person asked for alerts here, so the system's question may open. */
+    turnOn: async (): Promise<void> => {
+      if (system !== null) {
+        await update(system.ask);
       }
     },
   };
@@ -49,7 +72,7 @@ export type PhonePushStore = ReturnType<typeof createPhonePushStore>;
 
 type PushSettings = {
   /** What to tell the person about push on this phone. */
-  readonly guidance: "unsupported" | "not-allowed" | null;
+  readonly guidance: "unsupported" | "undecided" | "not-allowed" | null;
   readonly switches: "open" | "closed";
 };
 
@@ -65,6 +88,6 @@ export const pushSettings = ({
   readonly accountHasPhone: boolean;
   readonly phone: PhonePush;
 }): PushSettings => ({
-  guidance: phone === "unsupported" || phone === "not-allowed" ? phone : null,
+  guidance: phone === "allowed" || phone === "checking" ? null : phone,
   switches: accountHasPhone || phone === "allowed" ? "open" : "closed",
 });

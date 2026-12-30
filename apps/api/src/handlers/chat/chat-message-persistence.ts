@@ -112,6 +112,7 @@ import {
   type ThreadDataScopeRevision,
 } from "@/api/lib/chat/data-scope";
 import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import { lockedChatThreadOnTx } from "@/api/lib/chat/thread-access";
 import type { LockedChatThread } from "@/api/lib/chat/thread-access";
 import {
@@ -1422,17 +1423,21 @@ const runPersistMessage = async ({
       });
 
       const updatedMessageId = persistencePlan.messageId;
-      const storedMessages = await tx
-        .update(chatMessages)
-        .set({
-          role: persistencePlan.message.role,
+      const storedMessages = await changeStoredMessageContentOnTx({
+        change: {
+          type: "replace",
+          columns: {
+            role: persistencePlan.message.role,
+            ...(!(await isThreadMemoryEnabled({ tx, threadId, userId })) && {
+              memoryExtractionEligible: false,
+            }),
+          },
           content: chatMessageContentFromMessage(persistencePlan.message),
-          ...(!(await isThreadMemoryEnabled({ tx, threadId, userId })) && {
-            memoryExtractionEligible: false,
-          }),
-        })
-        .where(eq(chatMessages.id, updatedMessageId))
-        .returning({ id: chatMessages.id });
+          messageId: updatedMessageId,
+          threadId,
+        },
+        tx,
+      });
       const storedThreads = await tx
         .with(chatThreadSearchRepairMark(tx, threadId))
         .update(chatThreads)

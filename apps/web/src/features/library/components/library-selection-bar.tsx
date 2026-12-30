@@ -92,7 +92,7 @@ export const LibrarySelectionBar = ({
 
   return (
     <div
-      className="bg-popover text-popover-foreground fixed z-50 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
+      className="soft-surface text-popover-foreground fixed z-50 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md [--soft-surface-fill:var(--popover)]"
       onMouseDown={containedEventHandler((event) => {
         if (!(
           event.target instanceof HTMLTextAreaElement ||

@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId } from "react";
 
 import {
   useInfiniteQuery,
@@ -11,7 +11,7 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { useIsMounted, useMountEffect } from "@stll/ui/effects";
+import { useIsMounted } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import { DownloadIcon } from "@stll/ui/icons";
 import {
@@ -28,12 +28,10 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { ListItemMedia } from "@stll/ui/list-shell";
-import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DocumentIcon } from "@/components/document-icon";
-import { offerDownload } from "@/components/inspector/file-download-service";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -52,6 +50,7 @@ import {
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { downloadFile } from "@/lib/utils";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import type { RecoveryDraft } from "@/lib/workspaces/queries/entity-versions";
 
@@ -193,22 +192,12 @@ const useDraftDownload = ({
   const flight = useSingleFlight();
   const isMounted = useIsMounted();
   const isCurrent = () => isMounted() && canDownload(draft);
-  // A metadata warning's action retains the inspected bytes. Retire that
-  // action when the row disappears, including on an access change.
-  const warning = useRef<string | null>(null);
-  const closeWarning = () => {
-    if (warning.current !== null) {
-      stellaToast.close(warning.current);
-      warning.current = null;
-    }
-  };
-  useMountEffect(() => closeWarning);
   const download = async () =>
     await flight.run(async () => {
       if (!isCurrent()) {
         return;
       }
-      closeWarning();
+
       const result = await fetchAuthenticatedDownload({
         url: apiUrl(
           `/entities/${encodeURIComponent(workspaceId)}${entityId === null ? "" : `/entity/${encodeURIComponent(entityId)}`}/recovery-drafts/${encodeURIComponent(draft.id)}`,
@@ -227,16 +216,9 @@ const useDraftDownload = ({
         notifyUserProblem("expected", failure);
         return;
       }
-      const offered = await Result.tryPromise(async () =>
-        offerDownload(blob, name, isCurrent),
-      );
+      const offered = Result.try(() => downloadFile(blob, name, "recovery"));
       if (offered.isErr()) {
         notifyUserError(offered.error, failure);
-        return;
-      }
-      warning.current = offered.value;
-      if (!isCurrent()) {
-        closeWarning();
       }
     });
   return { download, pending: flight.pending };

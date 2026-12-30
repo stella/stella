@@ -17,6 +17,7 @@ type IngestionHealthRecordOptions = {
 const STOP_KIND_COUNT_FIELD = {
   [INGESTION_STOP_KIND.SOURCE_UNREACHABLE]: "sourceUnreachableCount",
   [INGESTION_STOP_KIND.PUBLISHER_REFUSAL]: "publisherRefusalCount",
+  [INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE]: "adapterStuckCount",
   [INGESTION_STOP_KIND.ADAPTER_ERROR]: "adapterStuckCount",
   [INGESTION_STOP_KIND.DEADLINE]: "deadlineCount",
   [INGESTION_STOP_KIND.INTERNAL_ERROR]: "internalErrorCount",

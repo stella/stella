@@ -333,6 +333,7 @@ const downloadOutput = ({
   downloadFile(
     new Blob([output], { type: "application/pdf" }),
     `${baseName}.pdf`,
+    "non-word",
   );
 };
 
