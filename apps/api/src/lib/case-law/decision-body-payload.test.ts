@@ -332,32 +332,36 @@ test("the host field keeps its marks and only distinct late commentary stays in 
   expect(merged.ast?.blocks.at(-1)).not.toHaveProperty("role");
 });
 
-test("a collection that is the whole body keeps the host field over late headnotes only", () => {
+test("a collection that is the whole body keeps the host field over distinct late headnotes only", () => {
   const textFields = { ...fields, legalSentence: hostField };
-  const late = [
-    ruling,
-    { anchorId: "same", role: "headnotes", text: hostField.text },
-    { anchorId: "other", role: "headnotes", text: "Commentary." },
-  ] as const;
-  const drawn = (ast: DocumentAst) =>
+  const other = {
+    anchorId: "other",
+    role: "headnotes",
+    text: "Commentary.",
+  } as const;
+  expect(
     decisionBodyTextPieces(
       decisionBodyContent({
-        ast: collectionAstBesideHostFields(ast, textFields),
+        ast: collectionAstBesideHostFields(
+          documentOf([ruling, other]),
+          textFields,
+        ),
         textFields,
         fulltext: null,
       }),
-    ).map(({ text }) => text);
-  expect(drawn(documentOf(late))).toEqual([
-    hostField.text,
-    judgment,
-    "Commentary.",
-  ]);
-  const leading = documentOf([
-    { anchorId: "leading", role: "headnotes", text: "Collection note." },
-    ...late,
-  ]);
-  expect(collectionAstBesideHostFields(leading, textFields)).toEqual(leading);
-  const unfiled = documentOf(late);
+    ).map(({ text }) => text),
+  ).toEqual([hostField.text, judgment, other.text]);
+  for (const blocks of [
+    // The field's words keep the paragraph, anchor and marks they have.
+    [ruling, { ...other, text: hostField.text }],
+    [ruling, { ...other, anchorId: "same", text: hostField.text }, other],
+    [{ ...other, anchorId: "leading" }, ruling, other],
+    [{ ...ruling, anchorId: "supplement-legal-sentence:0" }, other],
+  ] as const) {
+    const ast = documentOf(blocks);
+    expect(collectionAstBesideHostFields(ast, textFields)).toEqual(ast);
+  }
+  const unfiled = documentOf([ruling, other]);
   expect(collectionAstBesideHostFields(unfiled, fields)).toEqual(unfiled);
 });
 

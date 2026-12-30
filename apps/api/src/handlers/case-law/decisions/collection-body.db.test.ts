@@ -1178,7 +1178,7 @@ test("a host without text keeps its field over a late collection headnote", asyn
   const comment = "The collection adds a comment.";
   for (const { late, shown } of [
     { late: comment, shown: [field, ruling, comment] },
-    { late: field, shown: [field, ruling] },
+    { late: field, shown: [ruling, field] },
   ]) {
     const id = createSafeId<"caseLawDecision">();
     const caseNumber = "3 Cdo 3/2026";

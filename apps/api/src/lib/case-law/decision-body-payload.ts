@@ -9,6 +9,7 @@ import {
 } from "@stll/decision-reader/reader-text-pieces.logic";
 import { printedCaseNumber } from "@stll/legal-ast/case-law-reader";
 import {
+  allDocumentBlocks,
   documentParts,
   withUniqueBlockIdentities,
 } from "@stll/legal-ast/document-ast";
@@ -187,12 +188,17 @@ const besideHostSections = (
 
 /**
  * A collection document that becomes the whole body. Its leading marked
- * paragraphs serve their section; late ones never replace the host's field.
+ * paragraphs serve their section; late ones never replace the host's field,
+ * unless one already prints it, so its anchor and marks stay where they are.
  */
 export const collectionAstBesideHostFields = (
   ast: DocumentAst,
   textFields: ReadDecisionTextFields,
 ): DocumentAst => {
+  // A field shown above the document takes a reserved identity.
+  if (decisionSupplementDiagnostic(allDocumentBlocks(ast), []) !== null) {
+    return ast;
+  }
   const { topMatter: collectionMatter } = decisionBodyContent({
     ast,
     textFields,
@@ -203,6 +209,11 @@ export const collectionAstBesideHostFields = (
   );
   for (const section of TOP_MATTER_SECTIONS) {
     if (collectionMatter[section]?.type === "blocks") {
+      hostWords[section].clear();
+    }
+  }
+  for (const [block, section] of collectionMatter.sectionByBlock) {
+    if (hostWords[section].has(comparableWords(block.plainText))) {
       hostWords[section].clear();
     }
   }
