@@ -42,9 +42,9 @@ import { endRouterReadsWith } from "@/ssr-read-lifetime";
 import { renderSsrResponse } from "@/ssr-renderer";
 import { isServerRenderRequest, isSsrDocumentRequest } from "@/ssr-request";
 import {
+  applyDocumentStatus,
   documentStatus,
   markRetryableDocumentFailure,
-  SSR_STATUS_HEADER,
 } from "@/ssr-response-status";
 import { fetchBoundedSsrResponse } from "@/ssr-response-stream";
 import { createSingleFlight } from "@/ssr-single-flight";
@@ -193,7 +193,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
           const cachePolicy = (headers: Headers, upstreamStatus: number) =>
             responseCachePolicy({
               cacheClass: headers.get(SSR_CACHE_CLASS_HEADER),
-              status: documentStatus(headers, upstreamStatus),
+              status: documentStatus(headers, upstreamStatus).status,
               isHtml:
                 headers
                   .get("Content-Type")
@@ -217,7 +217,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
           }: PageRender): Promise<Response> => {
             if (isSsrDocumentRequest(request)) {
               // Set once the start handler has matched the request.
-              let readMatches = (): readonly { routeId: string }[] => [];
+              let readMatches = (): Parameters<typeof reportSsrError>[1] => [];
               const reportError = (error: unknown) =>
                 reportSsrError(error, readMatches());
               return await fetchBoundedSsrResponse({
@@ -273,7 +273,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                             // status the document is sent with.
                             reportSsrRouteFailure({
                               matches: router.state.matches,
-                              status: documentStatus(
+                              ...documentStatus(
                                 responseHeaders,
                                 getSsrStatus(router),
                               ),
@@ -316,8 +316,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
           const policy = cachePolicy(headers, response.status);
           // A route that rendered a degraded page names the status it wants; the
           // marker is consumed here so only the status crosses the wire.
-          const status = documentStatus(headers, response.status);
-          headers.delete(SSR_STATUS_HEADER);
+          const status = applyDocumentStatus(headers, response.status);
           headers.delete(SSR_CACHE_CLASS_HEADER);
           headers.set("Cache-Control", policy.cacheControl);
           if (policy.vary !== null) {

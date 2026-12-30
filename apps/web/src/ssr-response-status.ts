@@ -47,8 +47,12 @@ export const ssrStatusFromHeader = (value: string | null): number | null => {
 export const documentStatus = (
   headers: Pick<Headers, "get">,
   routerStatus: number,
-): number =>
-  ssrStatusFromHeader(headers.get(SSR_STATUS_HEADER)) ?? routerStatus;
+) => {
+  const requested = ssrStatusFromHeader(headers.get(SSR_STATUS_HEADER));
+  return requested === null
+    ? { status: routerStatus, source: "router" as const }
+    : { status: requested, source: "header" as const };
+};
 
 const ROUTER_ERROR_STATUS = 500;
 const RETRYABLE_DOCUMENT_STATUS = 503;
@@ -60,7 +64,7 @@ const RETRYABLE_DOCUMENT_STATUS = 503;
 export const RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS = 120;
 
 /**
- * Sends a document the router failed with 500 as 503 with `Retry-After`
+ * Sends a document the router failed with 500 as 503
  * when every loader failure was a read that asking again fixes (the API was
  * busy, slow or unreachable). A 500 tells a crawler the page is broken; a 503
  * tells it to come back. A status the route already asked for stands.
@@ -85,5 +89,18 @@ export const markRetryableDocumentFailure = ({
     return;
   }
   headers.set(SSR_STATUS_HEADER, String(RETRYABLE_DOCUMENT_STATUS));
-  headers.set("Retry-After", String(RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS));
+};
+
+/** Consume the internal marker only when constructing the outgoing response. */
+export const applyDocumentStatus = (headers: Headers, routerStatus: number) => {
+  const { status, source } = documentStatus(headers, routerStatus);
+  headers.delete(SSR_STATUS_HEADER);
+  if (
+    source === "header" &&
+    status === RETRYABLE_DOCUMENT_STATUS &&
+    !headers.has("Retry-After")
+  ) {
+    headers.set("Retry-After", String(RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS));
+  }
+  return status;
 };
