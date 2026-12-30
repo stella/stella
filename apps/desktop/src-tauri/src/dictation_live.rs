@@ -85,6 +85,10 @@ const LOCAL_FALLBACK_MAX_WAIT: Duration = Duration::from_secs(5);
 /// Maximum sleep step while waiting for a cloud slot so cancellation,
 /// sign-out, turning dictation off, and quit interrupt within 100 ms.
 pub(crate) const WAIT_POLL_STEP: Duration = Duration::from_millis(100);
+/// Poll interval while [`Live::finish_interruptible`] waits on the
+/// transcription thread, keeping normal completion latency small while still
+/// returning promptly on cancellation.
+const FINISH_POLL_STEP: Duration = Duration::from_millis(5);
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
@@ -1691,7 +1695,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   /// cancellation ends immediately even while a cloud or local request is
   /// still running (handing the thread over as [`Self::cancel`] does).
   pub fn finish_interruptible(self) -> FinishRun<T> {
-    self.finish_interruptible_with(|| thread::sleep(WAIT_POLL_STEP))
+    self.finish_interruptible_with(|| thread::sleep(FINISH_POLL_STEP))
   }
 
   fn finish_interruptible_with(self, mut poll: impl FnMut()) -> FinishRun<T> {

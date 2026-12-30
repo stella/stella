@@ -1252,17 +1252,13 @@ fn finish(
     Ended::Failed(failure) => return Err(failure.into()),
     Ended::Cancelled => return Ok(Delivered::Cancelled),
   };
-  // The stop phrase goes first, so no later pass reads it as text.
-  let stopped;
-  let text = match ending {
-    Ending::StopPhrase if partial_failure.is_none() => {
-      stopped = dictation_voice_commands::strip_trailing(&text, &stop_phrases);
-      stopped.as_deref().unwrap_or(text.as_str())
-    }
-    Ending::StopPhrase | Ending::Key | Ending::Capture(_) => text.as_str(),
-  }
-  .trim();
-  if text.is_empty() {
+  let Some((prepared, spoken)) = prepare_transcript(
+    &text,
+    ending,
+    partial_failure.is_some(),
+    &stop_phrases,
+    &dictation::instruction_phrases(app, &language.speaker),
+  ) else {
     if lost {
       return Err(Failure::Microphone.into());
     }
@@ -1274,24 +1270,9 @@ fn finish(
     return heard_nothing(held)
       .map(|()| Delivered::Empty)
       .map_err(DeliveryFailure::from);
-  }
-  // A spoken instruction is split off next, before any pass reads it as
-  // text: what follows its phrase is for cleanup, never typed. Skip this
-  // on a partial cloud transcript so a cut-off instruction is never applied.
-  let instructed = if partial_failure.is_some() {
-    None
-  } else {
-    dictation_voice_commands::split_instruction(
-      text,
-      &dictation::instruction_phrases(app, &language.speaker),
-    )
   };
-  let (text, spoken) = match &instructed {
-    Some(Instructed { text, instruction }) => {
-      (text.as_str(), Some(instruction.as_str()))
-    }
-    None => (text, None),
-  };
+  let text = prepared.as_str();
+  let spoken = spoken.as_deref();
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
   let learned = account.as_ref().map_or_else(
@@ -1403,6 +1384,39 @@ fn finish(
       failed,
       retype_generation,
     })
+}
+
+/// Prepares the raw transcript for delivery: strips the trailing stop phrase
+/// when the dictation ended by stop phrase, trims, and splits off a spoken
+/// cleanup instruction only when the transcript is complete. Returns `None`
+/// when nothing remains after stripping and trimming.
+fn prepare_transcript(
+  text: &str,
+  ending: Ending,
+  partial: bool,
+  stop_phrases: &[String],
+  instruction_phrases: &[String],
+) -> Option<(String, Option<String>)> {
+  // The stop phrase goes first, so no later pass reads it as text (also on
+  // partial text, so a trailing stop phrase is never typed into the document).
+  let stripped = match ending {
+    Ending::StopPhrase => dictation_voice_commands::strip_trailing(text, stop_phrases),
+    Ending::Key | Ending::Capture(_) => None,
+  };
+  let text = stripped.as_deref().unwrap_or(text).trim();
+  if text.is_empty() {
+    return None;
+  }
+  // A spoken instruction is split off next, before any pass reads it as
+  // text: what follows its phrase is for cleanup, never typed. Skip this
+  // on a partial cloud transcript so a cut-off instruction is never applied.
+  if partial {
+    return Some((text.to_string(), None));
+  }
+  match dictation_voice_commands::split_instruction(text, instruction_phrases) {
+    Some(Instructed { text, instruction }) => Some((text, Some(instruction))),
+    None => Some((text.to_string(), None)),
+  }
 }
 
 /// Whether a spoken instruction reached the typed text: sent with the
@@ -4831,6 +4845,73 @@ mod tests {
         ..
       }
     ));
+  }
+
+  #[test]
+  fn prepare_transcript_strips_stop_phrase_on_partial_and_skips_spoken_instruction() {
+    let stop = vec!["end dictation".to_string()];
+    let instructions = vec!["make it".to_string()];
+
+    // Partial + trailing stop phrase: stop phrase is stripped.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world".to_string(), None))
+    );
+
+    // Partial without trailing stop phrase: text is kept untouched.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions
+      ),
+      Some(("Hello world".to_string(), None))
+    );
+
+    // Partial with only the stop phrase: nothing remains to insert.
+    assert_eq!(
+      prepare_transcript(
+        "end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      None
+    );
+
+    // Partial with a spoken instruction (and trailing stop phrase): stop
+    // phrase is stripped, spoken instruction is NOT split off.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world make it formal end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world make it formal".to_string(), None))
+    );
+
+    // Complete transcript with spoken instruction: instruction is split off.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world make it formal",
+        Ending::Key,
+        false,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world".to_string(), Some("formal".to_string())))
+    );
   }
 
   #[test]
