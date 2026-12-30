@@ -372,6 +372,7 @@
       "oldestUnavailable": "A search is ordered by relevance or newest first. Clear the search to list the oldest decisions first.",
       "relevance": "Most relevant"
     },
+    "textTemporarilyUnavailable": "Decision text temporarily unavailable",
     "viewer": {
       "abstract": "Abstract",
       "abstractAndTopics": "Abstract and topics",

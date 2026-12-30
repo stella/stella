@@ -1,10 +1,19 @@
+import { Result } from "better-result";
+
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
+import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   getRequestContext,
   getRequestUiLocale,
 } from "@/api/lib/observability/request-context";
 
-import { readWithdrawnCopies } from "./withdrawn-copies";
+import {
+  readWithdrawnCopies,
+  unreadWithdrawalStatus,
+} from "./withdrawn-copies";
 import { decisionReferencesIn } from "./withdrawn-copy-projection";
 
 type ReadCopyOptions = Parameters<typeof readWithdrawnCopies>[0] & {
@@ -19,8 +28,7 @@ type RequestBatch = {
 };
 const requestBatches = new WeakMap<object, RequestBatch[]>();
 
-/** Read callbacks reject on unavailable status rather than serving unchecked copies. */
-export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
+const readCopyBatch = async (options: ReadCopyOptions): CopyRead => {
   const { snapshot, ...readOptions } = options;
   const locale = options.locale ?? getRequestUiLocale();
   const references = decisionReferencesIn(options.values);
@@ -55,7 +63,12 @@ export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
       requestBatches.set(scope, batches);
     }
   }
-  const read = await batch.read;
+  return await batch.read;
+};
+
+/** Read callbacks reject on unavailable status rather than serving unchecked copies. */
+export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
+  const read = await readCopyBatch(options);
   if (read.isErr()) {
     return abortTransaction(read.error);
   }
@@ -64,6 +77,47 @@ export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
 
 /** Injected where a test reads withdrawals from its own database. */
 export type ReadWithdrawnCopies = typeof readWithdrawnCopyProjection;
+
+const statusUnread = failureSink({
+  event: "case_law.withdrawal_status.unread",
+  expected: [],
+});
+const requestsWithUnreadStatus = new WeakSet();
+
+/**
+ * For a list a person reads: a failed status read hides every copy of a
+ * decision on it instead of failing the list. Never for a read whose result is
+ * stored, exported or handed to a model, where the hidden words would be lost
+ * or taken for the real ones; those use `readWithdrawnCopyProjection`.
+ *
+ * One request waits out one failed read, however many batches it makes.
+ */
+export const readWithdrawnCopyProjectionForList: ReadWithdrawnCopies = async (
+  options,
+) => {
+  const scope = getRequestContext();
+  const locale = options.locale ?? getRequestUiLocale();
+  if (scope !== undefined && requestsWithUnreadStatus.has(scope)) {
+    return unreadWithdrawalStatus(locale);
+  }
+  const read = await runWithPublicReadStatementTimeout(
+    { budgetMs: LIMITS.caseLawWithdrawalStatusListBudgetMs },
+    async () => await readCopyBatch(options),
+  );
+  if (Result.isError(read)) {
+    // Graded as it stands: the list answers 200, so this record is the only
+    // sign that the read is broken.
+    observeFailure(read.error, {
+      sink: statusUnread,
+      ctx: { step: "readWithdrawnCopyProjectionForList" },
+    });
+    if (scope !== undefined) {
+      requestsWithUnreadStatus.add(scope);
+    }
+    return unreadWithdrawalStatus(locale);
+  }
+  return read.value;
+};
 
 /** Fresh withdrawal status for a bounded maintenance batch. */
 export const readWithdrawnDecisionIds = async (

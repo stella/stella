@@ -66,6 +66,10 @@ import {
 } from "@/api/lib/account-export/pages";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
@@ -80,7 +84,9 @@ import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-captur
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
+import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import { PUBLIC_LAW_ANNOTATION_PLACEMENT } from "@/api/lib/legal-search/reader-annotations/target";
 import { LIMITS } from "@/api/lib/limits";
 import {
   openRequestContext,
@@ -106,10 +112,13 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
+import { readWithdrawnCopyProjectionForList } from "./withdrawn-copy-read";
 import type { DecisionCopyStore } from "./withdrawn-copy-registry";
+import withdrawnLabels from "./withdrawn-decision-labels.gen.json";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const secret = "Rozhodnutí Žofie Dvořákové";
@@ -3903,6 +3912,85 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
     expect(source?.title).toBe(own);
     expect(JSON.stringify(source?.messages)).toContain(marker);
     expect(JSON.stringify(source)).not.toContain(secret);
+  });
+
+  test("a status read that hangs hides the quote, keeps the note, and its stand-in is never stored", async () => {
+    const query = { targetType: "decision", targetId: decisionId } as const;
+    const listed = (
+      await request(async () =>
+        Result.gen(() =>
+          listReaderAnnotationsHandler({
+            ...scope,
+            query,
+            readCopies: async (options) =>
+              await readWithdrawnCopyProjectionForList({
+                ...options,
+                // Ends only by the read's own time limit.
+                caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+                  async <T>(
+                    read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+                  ) =>
+                    await caseLawPublicReadDb(async (tx) => {
+                      await tx.execute(sql`SELECT pg_sleep(20)`);
+                      return await read(tx);
+                    }),
+                ),
+              }),
+          }),
+        ),
+      )
+    ).unwrap();
+    const unavailable = withdrawnLabels.textUnavailable.cs;
+    expect(listed.items).toMatchObject([
+      {
+        quote: unavailable,
+        quotePrefix: unavailable,
+        quoteSuffix: unavailable,
+        body: own,
+        blockAnchorId: "p1",
+        startOffset: 0,
+        endOffset: secret.length,
+      },
+    ]);
+
+    const mark = listed.items.at(0) ?? panic("Expected the listed mark");
+    const storedMarks = async () =>
+      await db
+        .select()
+        .from(legalReaderAnnotations)
+        .where(eq(legalReaderAnnotations.organizationId, organizationId));
+    const before = await storedMarks();
+    const words = { quote: own, quotePrefix: "", quoteSuffix: "" };
+    for (const sentBack of [
+      { quote: mark.quote },
+      { quotePrefix: mark.quotePrefix },
+      { quoteSuffix: mark.quoteSuffix },
+    ]) {
+      const undone = await Result.gen(() =>
+        createReaderAnnotationHandler({
+          ...scope,
+          body: {
+            ...query,
+            kind: "comment",
+            body: own,
+            spans: [
+              {
+                blockAnchorId: "p1",
+                startOffset: 0,
+                endOffset: secret.length,
+                ...words,
+                ...sentBack,
+              },
+            ],
+          },
+          placement: PUBLIC_LAW_ANNOTATION_PLACEMENT,
+          recordAuditEvent: async () => undefined,
+          replayIdentity: "spans",
+        }),
+      );
+      expect(undone.isErr() && undone.error).toMatchObject({ status: 422 });
+    }
+    expect(await storedMarks()).toEqual(before);
   });
 
   test("10 and 100 distinct source identities have the same read cost and projected response size", async () => {

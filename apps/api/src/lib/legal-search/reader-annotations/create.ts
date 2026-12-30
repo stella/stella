@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { randomUUIDv7 } from "bun";
 import { and, eq } from "drizzle-orm";
 
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
 import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
@@ -10,6 +11,7 @@ import { legalReaderAnnotations } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isUnavailableTextMarker } from "@/api/lib/case-law/withdrawn-copies";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
@@ -197,6 +199,39 @@ const placementColumns = (
   }
 };
 
+const requireStorableSpans = ({
+  spans,
+  targetType,
+}: CreateAnnotationRequest): Result<void, HandlerError<400 | 422>> => {
+  if (spans.some((span) => span.endOffset <= span.startOffset)) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: API_VALIDATION_ERROR_CODE,
+        message: "An annotation must cover at least one character",
+      }),
+    );
+  }
+  // Undoing a removal sends back the quote the list showed. Stored, a stand-in
+  // would replace the words for good.
+  if (
+    targetType === "decision" &&
+    spans.some(({ quote, quotePrefix, quoteSuffix }) =>
+      [quote, quotePrefix, quoteSuffix].some(isUnavailableTextMarker),
+    )
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: API_VALIDATION_ERROR_CODE,
+        message:
+          "The quoted text was not available when this mark was read. Reload the decision and mark the passage again.",
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
+
 /**
  * Leaves a highlight or a comment on a passage of a decision, a statute or
  * matter content. A passage over several paragraphs (or pages) becomes one
@@ -229,14 +264,7 @@ export const createReaderAnnotationHandler = async function* ({
   ) {
     return panic("A matter mark must name the row its matter route read");
   }
-  if (body.spans.some((span) => span.endOffset <= span.startOffset)) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "An annotation must cover at least one character",
-      }),
-    );
-  }
+  yield* requireStorableSpans(body);
 
   const targetId = body.targetId;
   const groupId =

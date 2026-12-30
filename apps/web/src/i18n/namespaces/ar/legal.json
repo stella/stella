@@ -372,6 +372,7 @@
       "oldestUnavailable": "تُرتَّب نتائج البحث حسب الصلة أو الأحدث أولًا. امسح البحث لعرض أقدم الأحكام أولًا.",
       "relevance": "الأكثر صلة"
     },
+    "textTemporarilyUnavailable": "نص الحكم غير متاح مؤقتاً",
     "viewer": {
       "abstract": "الملخّص",
       "abstractAndTopics": "الملخّص والموضوعات",

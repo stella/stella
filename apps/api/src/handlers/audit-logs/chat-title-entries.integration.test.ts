@@ -23,6 +23,7 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { ChatAuditResourceType } from "@/api/lib/audit-log-details";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import withdrawnLabels from "@/api/lib/case-law/withdrawn-decision-labels.gen.json";
 import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -122,7 +123,7 @@ const seedOrganizationThread = async (
   return threadId;
 };
 
-const rename = async (threadId: SafeId<"chatThread">, title: string) => {
+const requestRename = async (threadId: SafeId<"chatThread">, title: string) => {
   const recordAuditEvent = createBackgroundAuditRecorder({
     organizationId: ids.orgA,
     workspaceId: null,
@@ -132,7 +133,7 @@ const rename = async (threadId: SafeId<"chatThread">, title: string) => {
       trigger: { type: "direct" },
     },
   });
-  const result = await renameThread.handler(
+  return await renameThread.handler(
     asTestRaw<RenameContext>({
       body: { title },
       getWorkspaceAccess: async () => {
@@ -149,7 +150,10 @@ const rename = async (threadId: SafeId<"chatThread">, title: string) => {
       user: { id: ids.userA1 },
     }),
   );
-  expect(result).toEqual({ title });
+};
+
+const rename = async (threadId: SafeId<"chatThread">, title: string) => {
+  expect(await requestRename(threadId, title)).toEqual({ title });
 };
 
 const readEntries = async (
@@ -242,6 +246,20 @@ describe("audit entries for chat titles follow thread visibility", () => {
     const entries = await readEntries(organizationReaderDb(), threadId);
     expect(entries.map((entry) => entry.action)).toEqual([AUDIT_ACTION.UPDATE]);
     expect(entries.map((entry) => entry.changes)).toEqual([titleUpdate]);
+  });
+
+  test("the stand-in for an unchecked title never replaces the stored title", async () => {
+    const threadId = await seedOrganizationThread([]);
+    for (const standIn of Object.values(withdrawnLabels.textUnavailable)) {
+      expect(await requestRename(threadId, standIn)).toMatchObject({
+        code: 422,
+      });
+    }
+    const [stored] = await testDb
+      .select({ title: chatThreads.title })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+    expect(stored?.title).toBe("New chat");
   });
 
   test("stored chat entries show only their listed change fields", async () => {

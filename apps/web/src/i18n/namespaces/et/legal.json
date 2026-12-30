@@ -372,6 +372,7 @@
       "oldestUnavailable": "Otsingu tulemused järjestatakse asjakohasuse järgi või uuemad enne. Vanimate lahendite esmalt nägemiseks tühjendage otsing.",
       "relevance": "Asjakohaseimad"
     },
+    "textTemporarilyUnavailable": "Lahendi tekst pole ajutiselt saadaval",
     "viewer": {
       "abstract": "Kokkuvõte",
       "abstractAndTopics": "Kokkuvõte ja teemad",

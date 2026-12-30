@@ -372,6 +372,7 @@
       "oldestUnavailable": "Una ricerca è ordinata per rilevanza o dalla più recente. Cancella la ricerca per elencare prima le decisioni più antiche.",
       "relevance": "Più pertinenti"
     },
+    "textTemporarilyUnavailable": "Testo della decisione temporaneamente non disponibile",
     "viewer": {
       "abstract": "Sintesi",
       "abstractAndTopics": "Sintesi e argomenti",
