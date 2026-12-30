@@ -304,6 +304,20 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
       .insert(mcpConnectorAuthorizationReviews)
       .values({ organizationId: orgAId, connectorId });
     expect(await offNow()).toEqual(new Set(["Example Notes", "web_search"]));
+    // A conversation's list does not look it up.
+    const inThread = await api.fetch(
+      new Request(`http://localhost/chat/tool-grants?threadId=${threadId}`, {
+        headers: {
+          cookie: ownerA.cookieHeader,
+          origin: "http://localhost:3000",
+        },
+      }),
+    );
+    const { grants: threadGrants } = v.parse(
+      v.object({ grants: v.array(v.object({ offByOrganization: v.null() })) }),
+      await inThread.json(),
+    );
+    expect(threadGrants.length).toBeGreaterThan(0);
     await db
       .update(mcpConnectorAuthorizationReviews)
       .set({

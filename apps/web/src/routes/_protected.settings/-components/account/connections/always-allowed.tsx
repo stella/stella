@@ -186,7 +186,7 @@ const GrantRow = ({ grant }: { grant: StandingToolGrant }) => {
       title={title}
       detail={detail}
       name={title}
-      limited={grant.offByOrganization}
+      limited={grant.offByOrganization === true}
       remove={remove}
       onRemove={() => remove.mutate(grant.id)}
     />
@@ -253,7 +253,7 @@ export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
   const rows = [
     ...list.steps.rows.map((grant) => ({
       id: grant.id,
-      off: grant.offByOrganization,
+      off: grant.offByOrganization === true,
       row: <GrantRow key={grant.id} grant={grant} />,
     })),
     ...list.programs.rows.map(({ permission, offByOrganization }) => ({

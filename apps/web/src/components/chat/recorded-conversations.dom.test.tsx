@@ -923,7 +923,7 @@ const storedToolGrant = ({
     scope,
     chatThreadId:
       scope === "conversation" ? toSafeId<"chatThread">(threadId) : null,
-    offByOrganization: false,
+    offByOrganization: null,
   };
   return connector === null
     ? {
