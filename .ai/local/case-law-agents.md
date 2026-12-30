@@ -275,11 +275,15 @@ and section boundaries are fidelity and may carry a known tail.
 
 Reproduce the court's text one to one. Two kinds of processing are
 allowed: categorising the text into the AST, and cleaning clear
-leftovers of the medium, such as page numbers inside the text.
+leftovers of the medium, such as page numbers, the site's own
+navigation (rule 9), source markup (rule 11a), a wrong character set
+(rule 11b), and line breaks that only the page width caused. When it
+is not clear whether something is a leftover, keep it (rule 10).
 
-Anonymization follows the same rule. Where the court hides a name,
-carry that over (rule 7). Where the court does not hide it, the text
-stays as published.
+Anonymization follows the same rule. Where the published document
+hides a name from its reader, it stays hidden here (rule 7). Where it
+does not, the text stays as published. A later removal or correction
+by the publisher is followed.
 
 ### 11. Emit a parse signal every stored decision is covered by
 
