@@ -92,7 +92,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
-          echo '{"plugins":{"updater":{"endpoints":["https://127.0.0.1:9/latest.json"]}}}' \
+          echo '{"bundle":{"createUpdaterArtifacts":false,"windows":{"signCommand":null}},"plugins":{"updater":{"endpoints":["https://127.0.0.1:9/latest.json"]}}}' \
             > "$RUNNER_TEMP/no-updates.json"
           bun --bun tauri build --target "$TARGET" --bundles nsis \
             --features proof-windows-dictation \
