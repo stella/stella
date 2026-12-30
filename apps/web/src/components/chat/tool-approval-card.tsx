@@ -1395,6 +1395,10 @@ const ToolApprovalSummary = ({
   const isRunToolCall =
     name === LOCAL_RUN_PERMISSIONS_TOOL ||
     (scope !== null && !isChatLocalRunToolName(name));
+  // What such a call sends may be kept apart from what the conversation holds,
+  // so its summary shows also where the conversation holds no arguments.
+  const waitsForService =
+    isAwaitingDecision && !isRunToolCall && isExternalMcpToolName(name);
   return (
     <>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
@@ -1414,7 +1418,7 @@ const ToolApprovalSummary = ({
           site={browserSite}
         />
       )}
-      {externalInput !== undefined && (
+      {(externalInput !== undefined || waitsForService) && (
         <SentInputSummary
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}

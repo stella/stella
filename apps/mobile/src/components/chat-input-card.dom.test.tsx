@@ -83,7 +83,14 @@ const showCard = async (
     | ChatWaitingCallInput
     | null
     | Promise<ChatWaitingCallInput | null>,
-  { query = TYPED, source = testSource() } = {},
+  {
+    query = TYPED,
+    source = testSource(),
+  }: {
+    /** `null` for a call that came without arguments. */
+    query?: string | null;
+    source?: ReturnType<typeof testSource>;
+  } = {},
 ) => {
   const asked: string[] = [];
   globalThis.fetch = Object.assign(
@@ -103,7 +110,7 @@ const showCard = async (
   );
   const decided: boolean[] = [];
   let shownCount = 0;
-  const input = { query };
+  const input = query === null ? undefined : { query };
   const container = document.createElement("div");
   const root = createRoot(container);
   unmount = async () => {
@@ -121,8 +128,8 @@ const showCard = async (
                 type: "tool-call",
                 id: "call-1",
                 name: toolName,
-                arguments: JSON.stringify(input),
-                input,
+                arguments: input === undefined ? "" : JSON.stringify(input),
+                ...(input === undefined ? {} : { input }),
                 state: "approval-requested",
               },
               input,
@@ -279,6 +286,31 @@ test("a connected service's call names itself and can be denied while what it se
   });
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([false, true]);
+});
+
+test("a connected service's call without arguments shows what is kept for it, or offers to read it again", async () => {
+  let fails = true;
+  const { button, container, pressButton, timesShown } = await showCard(
+    CONNECTOR_TOOL,
+    () =>
+      fails
+        ? null
+        : {
+            type: "kept",
+            input: { query: "Harbourline" },
+            placeholders: "none",
+          },
+    { query: null },
+  );
+  expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
+  expect(timesShown()).toBe(0);
+  fails = false;
+  await pressButton(messages.chat.retry);
+  expect(container.textContent).toContain("Harbourline");
+  expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(
+    false,
+  );
+  expect(timesShown()).toBe(1);
 });
 
 test("a connected service's call with nothing kept shows an argument of any length whole", async () => {

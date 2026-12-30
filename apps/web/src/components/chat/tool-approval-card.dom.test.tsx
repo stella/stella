@@ -1353,7 +1353,11 @@ const MEMBER = {
 
 /** A connected service's card whose arguments the conversation shows as the
  *  model wrote them. */
-const renderServiceCard = (toolCallId: string, query = "Tomáš Vrbický") => {
+const renderServiceCard = (
+  toolCallId: string,
+  /** `null` for a call that came without arguments. */
+  query: string | null = "Tomáš Vrbický",
+) => {
   const approved: string[] = [];
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1371,7 +1375,10 @@ const renderServiceCard = (toolCallId: string, query = "Tomáš Vrbický") => {
       { preconnect: () => undefined },
     ),
   );
-  const input = { query };
+  const written =
+    query === null
+      ? { arguments: "" }
+      : { arguments: JSON.stringify({ query }), input: { query } };
   const view = render(
     <AuthenticatedUserProvider user={MEMBER}>
       <QueryClientProvider client={queryClient}>
@@ -1386,15 +1393,15 @@ const renderServiceCard = (toolCallId: string, query = "Tomáš Vrbický") => {
               isAwaitingUser
               isTurnActive={false}
               part={{
-                ...pendingWebSearch,
                 approval: {
                   id: engineApprovalId(toolCallId),
                   needsApproval: true,
                 },
-                arguments: JSON.stringify(input),
+                ...written,
                 id: toolCallId,
-                input,
                 name: "mcp__registry__search",
+                state: "approval-requested",
+                type: "tool-call",
               }}
               asked={null}
             />
@@ -1420,7 +1427,7 @@ const renderServiceCard = (toolCallId: string, query = "Tomáš Vrbický") => {
             id: engineApprovalId(toolCallId),
             needsApproval: true,
           },
-          arguments: JSON.stringify(input),
+          arguments: written.arguments,
           id: toolCallId,
           name: "mcp__registry__search",
           state: "approval-responded",
@@ -1494,6 +1501,38 @@ test("a connected service's call with nothing kept shows its arguments as before
   openDetails();
   expect(view.getByText("Tomáš Vrbický")).toBeDefined();
   expect(namedAsShown(true)).toEqual([]);
+  queryClient.clear();
+});
+
+test("a connected service's call without arguments shows what is kept for it", async () => {
+  const { allow, namedAsShown, openDetails, queryClient, read, view } =
+    renderServiceCard("call-kept-alone", null);
+  read.resolve({
+    type: "kept",
+    input: { query: "Harbourline" },
+    placeholders: "none",
+  });
+  await waitFor(() => {
+    expect(isDisabledControl(allow())).toBe(false);
+  });
+  openDetails();
+  expect(view.getByText("Harbourline")).toBeDefined();
+  expect(namedAsShown(true)).toEqual(["call-kept-alone"]);
+  queryClient.clear();
+});
+
+test("a connected service's call without arguments offers to read again what could not be read", async () => {
+  const { allow, queryClient, read, view } = renderServiceCard(
+    "call-unread-alone",
+    null,
+  );
+  read.reject(new TypeError("offline"));
+  await waitFor(() => {
+    expect(
+      view.getByRole("button", { name: messages.common.retry }),
+    ).toBeDefined();
+  });
+  expect(isDisabledControl(allow())).toBe(true);
   queryClient.clear();
 });
 
