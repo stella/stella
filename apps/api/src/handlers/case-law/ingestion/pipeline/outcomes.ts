@@ -69,6 +69,12 @@ export const PROCESS_DECISION_KEPT = {
    * settled as a part held under another decision.
    */
   NOTHING: "nothing",
+  /**
+   * Nothing: the input names another ruling than the row, which an attached
+   * record depends on. The input is parked, and the same input ends here
+   * again.
+   */
+  RULING_IDENTITY: "ruling-identity",
 } as const;
 
 type ProcessDecisionKept =
@@ -109,6 +115,13 @@ export type StoredRederivation = {
   ) => Promise<DerivedOutputVersions>;
 };
 
+export type RulingIdentityKept = {
+  status: typeof PROCESS_DECISION_STATUS.COMPLETE;
+  inserted: false;
+  kept: typeof PROCESS_DECISION_KEPT.RULING_IDENTITY;
+  searchVectorFailed: false;
+};
+
 export type ProcessResult =
   | {
       status: typeof PROCESS_DECISION_STATUS.COMPLETE;
@@ -138,10 +151,12 @@ export type ProcessResult =
       inserted: false;
       kept: Exclude<
         ProcessDecisionKept,
-        typeof PROCESS_DECISION_KEPT.OBSERVATION
+        | typeof PROCESS_DECISION_KEPT.OBSERVATION
+        | typeof PROCESS_DECISION_KEPT.RULING_IDENTITY
       >;
       searchVectorFailed: boolean;
     }
+  | RulingIdentityKept
   | {
       status: typeof PROCESS_DECISION_STATUS.RETRYABLE;
       inserted: boolean;
@@ -156,14 +171,18 @@ export type StoredIdentityConflictResult = {
   sourceDocumentId: string;
   ownerDecisionId?: SafeId<"caseLawDecision">;
   retired?: boolean;
+  /** The decision has an attached record, and the input names another ruling. */
+  attached?: boolean;
 };
 
 /**
- * Stored-raw replay can also end with a typed identity conflict when adopting
- * a publisher document id already held or claimed by another decision of the
- * same source.
+ * Stored-raw replay can also end with a typed identity conflict: adopting a
+ * publisher document id already held or claimed by another decision of the
+ * same source, or naming another ruling than a decision an attached record
+ * depends on.
  */
-export type StoredProcessResult = ProcessResult | StoredIdentityConflictResult;
+export type StoredProcessResult =
+  Exclude<ProcessResult, RulingIdentityKept> | StoredIdentityConflictResult;
 
 /**
  * Why a raw-source write did not land: the failure's own tag, or `thrown`

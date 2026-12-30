@@ -1,7 +1,10 @@
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
-import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import {
+  canonicalDecisionIdentifierKey,
+  DECISION_DOCKET_GRAMMARS,
+} from "@stll/api-contract/decision-docket-grammar";
 import {
   attachmentYearAlternative,
   docketFamilyKeysToRead,
@@ -56,10 +59,22 @@ type RulingIdentity = {
   caseNumber: string;
 };
 
-const courtKey = ({ country, court, courtId }: RulingIdentity) =>
-  courtId ??
-  resolveDecisionCourtId({ country, court }).unwrapOr(null) ??
+const courtName = ({ court }: RulingIdentity) =>
   normalizeUnicode(court, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
+
+const courtKey = (identity: RulingIdentity) =>
+  identity.courtId ??
+  resolveDecisionCourtId({
+    country: identity.country,
+    court: identity.court,
+  }).unwrapOr(null) ??
+  courtName(identity);
+
+/** A row stored before its court had an id is that court by its name. */
+const sameCourt = (stored: RulingIdentity, incoming: RulingIdentity) =>
+  courtKey(stored) === courtKey(incoming) ||
+  ((stored.courtId ?? null) === null &&
+    courtName(stored) === courtName(incoming));
 
 /** A missing date in an update keeps the stored date. An explicit null clears it. */
 export const keepsRulingIdentity = (
@@ -67,33 +82,41 @@ export const keepsRulingIdentity = (
   incoming: RulingIdentity,
   decisionDate = stored.decisionDate,
 ): boolean => {
-  const { country: jurisdiction, decisionDate: date } = stored;
-  if (jurisdiction !== incoming.country || (date && date !== decisionDate)) {
-    return false;
-  }
+  const { country: jurisdiction } = stored;
   if (
-    (stored.courtId || stored.court.trim()) &&
-    courtKey(stored) !== courtKey(incoming)
+    jurisdiction !== incoming.country ||
+    (stored.decisionDate && stored.decisionDate !== decisionDate)
   ) {
     return false;
   }
-  if (stored.caseNumber === incoming.caseNumber) {
+  if ((stored.courtId || stored.court.trim()) && !sameCourt(stored, incoming)) {
+    return false;
+  }
+  if (
+    canonicalDecisionIdentifierKey(stored.caseNumber) ===
+    canonicalDecisionIdentifierKey(incoming.caseNumber)
+  ) {
     return true;
   }
   const keysOf = (number: string) =>
     docketFamilyKeysToRead(number, jurisdiction, "same_case");
-  // A row can still hold several dockets as one label; it is each of them.
+  // A Czech row can still hold several dockets as one label; it is each of
+  // them. No Czech docket contains a comma.
+  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
   const membersOf = (number: string) =>
-    keysOf(number).length > 0 ? [number] : number.split(/[,;]/u);
+    jurisdiction === grammar.jurisdiction && keysOf(number).length === 0
+      ? number.split(/[,;]/u)
+      : [number];
   const keys = (number: string) => membersOf(number).flatMap(keysOf);
   const prior = keys(stored.caseNumber);
   const next = keys(incoming.caseNumber);
   const match = prior.some((key) => next.includes(key));
+  // A first date the input supplies names the filing year as a stored one does.
+  const date = decisionDate;
   if (match || !date) {
     return match;
   }
   // A sheet names a page of the file, not another ruling of this court and day.
-  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
   const alternate = (caseNumber: string, other: string[]) =>
     membersOf(caseNumber).some((member) => {
       const reference = readDecisionDocketReference(member, { grammar });

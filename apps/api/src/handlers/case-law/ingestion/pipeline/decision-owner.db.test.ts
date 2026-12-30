@@ -1377,6 +1377,29 @@ describe("a record that declares a held-decision attachment", () => {
     expect(keepsRulingIdentity(stored, { ...stored, caseNumber: next })).toBe(
       same,
     );
+    // The first date a decision gets reads the filing year the same way.
+    expect(
+      keepsRulingIdentity(
+        { ...stored, decisionDate: null },
+        { ...stored, caseNumber: next },
+        stored.decisionDate,
+      ),
+    ).toBe(same);
+  });
+
+  test("a grouping comma is not a list of dockets", () => {
+    const stored = {
+      country: "USA",
+      court: "Supreme Court of the United States",
+      caseNumber: "No. 12,345; No. 21-111",
+      decisionDate: null,
+    };
+    const next = { ...stored, courtId: "scotus", caseNumber: "No. 12" };
+    expect(keepsRulingIdentity(stored, next)).toBe(false);
+    // The first court id of a row stored by name is not another court.
+    expect(
+      keepsRulingIdentity(stored, { ...next, caseNumber: stored.caseNumber }),
+    ).toBe(true);
   });
 
   let ordinal = 6000;
@@ -1473,7 +1496,13 @@ describe("a record that declares a held-decision attachment", () => {
           },
           async () => await Promise.resolve(contractFor(null)),
         );
-        replay.unwrap();
+        // The same stored input ends here every time, so a replay is done with it.
+        expect(replay.unwrap()).toEqual({
+          status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+          inserted: false,
+          sourceDocumentId: HOST_DOCUMENT_ID,
+          attached: true,
+        });
       } else {
         await store({ sourceId, input, order: 20 });
       }

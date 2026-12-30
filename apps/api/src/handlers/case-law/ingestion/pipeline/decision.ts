@@ -76,6 +76,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type {
   ProcessResult,
+  RulingIdentityKept,
   StoredIdentityConflictResult,
   StoredProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -150,6 +151,14 @@ const COMPLETE_WITHOUT_DECISION_WRITE = {
   kept: PROCESS_DECISION_KEPT.NOTHING,
   searchVectorFailed: false,
 } as const;
+
+/** Complete without a write: the decision keeps the ruling it is attached as. */
+const KEPT_RULING_IDENTITY = {
+  status: PROCESS_DECISION_STATUS.COMPLETE,
+  inserted: false,
+  kept: PROCESS_DECISION_KEPT.RULING_IDENTITY,
+  searchVectorFailed: false,
+} as const satisfies RulingIdentityKept;
 
 /** Retry later: the source raw payload could not be stored for this attempt. */
 const RETRY_SOURCE_RAW_WRITE = {
@@ -1191,11 +1200,12 @@ const runDecisionAttempt = async <
   const { write, writeStatus } = rowWrite.value;
   if (writeStatus === DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT) {
     await abandonRawWrite();
-    return await parkDecisionInput(options, {
+    const parked = await parkDecisionInput(options, {
       errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
       errorMessage:
         "Ruling identity differs from a decision with an attachment",
     });
+    return parked.map(() => KEPT_RULING_IDENTITY);
   }
   if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
@@ -1514,6 +1524,22 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
       })
   );
 
+/** A stored input that ends on the same conflict every time is final. */
+const storedOutcome = (
+  outcome: ProcessResult | StoredIdentityConflictResult,
+  sourceDocumentId: string | undefined,
+): StoredProcessResult =>
+  outcome.status === PROCESS_DECISION_STATUS.COMPLETE &&
+  !outcome.inserted &&
+  outcome.kept === PROCESS_DECISION_KEPT.RULING_IDENTITY
+    ? {
+        status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+        inserted: false,
+        sourceDocumentId: sourceDocumentId ?? "",
+        attached: true,
+      }
+    : outcome;
+
 export const processStoredDecision = async (
   options: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
@@ -1521,10 +1547,13 @@ export const processStoredDecision = async (
   const { sourceRawS3Key, decisionId, sourceId, scopedDb } = options;
   const stored = { type: "stored", sourceRawS3Key, decisionId } as const;
   if (options.mode !== "reread") {
-    return await processDecisionFromInput(
+    const refreshed = await processDecisionFromInput(
       { ...options, refresh: DECISION_REFRESH.ALWAYS, inputProvenance: stored },
       resolveStoredAttemptIdentity,
       resolveSourceContract,
+    );
+    return refreshed.map((outcome) =>
+      storedOutcome(outcome, options.input.sourceDocumentId),
     );
   }
   const { item, original, prior, gate, mode, ...attempt } = options;
@@ -1555,7 +1584,9 @@ export const processStoredDecision = async (
         (result.value.reason !== PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE &&
           result.value.reason !==
             PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE));
-    return result;
+    return result.map((outcome) =>
+      storedOutcome(outcome, options.input.sourceDocumentId),
+    );
   } finally {
     if (settle) {
       await finishPendingReplacement(scopedDb, owner);

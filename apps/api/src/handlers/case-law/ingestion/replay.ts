@@ -4057,6 +4057,8 @@ const rowAfterWrite = ({
       let detail = `source document id ${disposition.sourceDocumentId} is already held by another decision`;
       if (disposition.retired === true) {
         detail = `decision ${row.id} is retired into an alias`;
+      } else if (disposition.attached === true) {
+        detail = `decision ${row.id} has an attached record and the input names another ruling`;
       } else if (disposition.ownerDecisionId !== undefined) {
         detail = `source document id ${disposition.sourceDocumentId} is already held by ${disposition.ownerDecisionId}`;
       }
