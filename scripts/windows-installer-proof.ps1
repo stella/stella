@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $shell = $env:PROOF_SHELL
+$env:NO_COLOR = '1'
 $published = Join-Path $PWD 'apps/landing/public/install.ps1'
 $work = Join-Path $env:RUNNER_TEMP 'installer-proof'
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -33,10 +34,19 @@ function Invoke-Installer([string]$Script, [string]$HomeDir, [string]$Version, [
     $code = $LASTEXITCODE
     $text = ($output | ForEach-Object { "$_" }) -join "`n"
     Write-Host ($text -replace '(?m)^', '    | ')
-    # Error text is wrapped at the console width, so compare without spaces.
-    @{ Code = $code; Text = ($text -replace '\s', '') }
+    # Error views wrap at the console width, with a frame and colours in 7.
+    @{ Code = $code; Text = (Get-Plain $text) }
 }
-function Has($Result, [string]$Text) { $Result.Text.Contains(($Text -replace '\s', '')) }
+function Get-Plain([string]$Text) { $Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', '' }
+function Has($Result, [string]$Text) { $Result.Text.Contains((Get-Plain $Text)) }
+# The shell keeps files of its own in a fresh home. They are listed, and only
+# what the installer writes is judged: .local, .config and any stella name.
+function Get-InstallerItem([string]$HomeDir) {
+    $items = @(Get-ChildItem -Recurse -Force $HomeDir | ForEach-Object { $_.FullName.Substring($HomeDir.Length + 1) })
+    $own = @($items | Where-Object { $_ -match '^\.(local|config)(\\|$)' -or $_ -match 'stella' })
+    foreach ($item in $items) { if ($own -notcontains $item) { Write-Host "    other: $item" } }
+    $own
+}
 function Edit-Copy([string]$Name, [string]$From, [string]$To, [string]$Source) {
     $text = [System.IO.File]::ReadAllText($Source)
     if (($text -split [regex]::Escape($From)).Count -ne 2) { throw "Expected one '$From'" }
@@ -51,6 +61,13 @@ function Count-Entry([string]$Directory) {
 & $shell -NoProfile -Command '"shell: $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)"'
 $start = Get-StoredPath
 
+Write-Output 'Control: the shell alone in a fresh home'
+$empty = Join-Path $work 'empty.ps1'
+[System.IO.File]::WriteAllText($empty, 'exit 0')
+$dir = New-Home 'control'
+$r = Invoke-Installer $empty $dir ''
+Check 'control has no installer item' (@(Get-InstallerItem $dir).Count -eq 0)
+
 foreach ($piped in @($false, $true)) {
     Write-Output "Published script, no files for the version (piped: $piped)"
     $dir = New-Home "missing-$piped"
@@ -61,10 +78,11 @@ foreach ($piped in @($false, $true)) {
     $r = Invoke-Installer $published $dir '' -Piped:$piped
     Check 'exit code is not 0' ($r.Code -ne 0)
     Check 'names the npm command' (Has $r 'npm install -g @stll/cli@')
-    $files = @(Get-ChildItem -Recurse -Force -File $dir)
+    $items = @(Get-InstallerItem $dir) -join ','
     if ($piped) {
-        Check 'only the earlier stella.exe is there, unchanged' ($files.Count -eq 1 -and [System.IO.File]::ReadAllText($files[0].FullName) -ceq 'earlier file')
-    } else { Check 'no file is left' ($files.Count -eq 0) }
+        Check 'only the earlier stella.exe is there' ($items -eq '.local,.local\bin,.local\bin\stella.exe')
+        Check 'the earlier stella.exe is unchanged' ([System.IO.File]::ReadAllText((Join-Path $dir '.local\bin\stella.exe')) -ceq 'earlier file')
+    } else { Check 'only the empty install folder is left' ($items -eq '.local,.local\bin') }
     Check 'no staging folder is left' (@(Get-ChildItem -Recurse -Force -Directory -Filter '.stella-install-*' $dir).Count -eq 0)
     Check 'stored PATH is unchanged' ((Get-StoredPath) -ceq $start)
 }
@@ -75,7 +93,7 @@ foreach ($version in '0.9.146', '0.9.147') {
     $r = Invoke-Installer $published $dir $version
     Check 'exit code is not 0' ($r.Code -ne 0)
     Check 'has its own message' (Has $r 'No standalone file exists for 0.x. STELLA_VERSION takes a version of the CLI')
-    Check 'home is untouched' (@(Get-ChildItem -Recurse -Force $dir).Count -eq 0)
+    Check 'the installer wrote nothing' (@(Get-InstallerItem $dir).Count -eq 0)
 }
 
 $good = Edit-Copy 'good.ps1' '"$base/download/cli-v$version"' '"$base/download/v0.9.146"' $published
