@@ -77,6 +77,8 @@ const startedCallOutcome = (
         isDelegation(part)
         ? "unknown"
         : "done";
+    // A call cut off while it was written ends like one cut off while it ran,
+    // so without proof that it never started it may have run.
     case "error":
       return approvedCallEndingOf(part.output) === "not-started"
         ? null
