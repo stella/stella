@@ -774,19 +774,16 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
     await expect(page.getByRole("button")).toHaveCount(0);
     await expect(page.locator("[aria-live]")).toHaveText("");
 
-    const snapshotCount = () =>
-      tauriInvocations(page).then(
-        (calls) =>
-          calls.filter(
-            ({ command }) => command === "dictation_preview_get_snapshot",
-          ).length,
-      );
+    const snapshotCount = async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "dictation_preview_get_snapshot",
+      ).length;
     const initialSnapshots = await snapshotCount();
     expect(initialSnapshots).toBeGreaterThanOrEqual(1);
     expect(initialSnapshots).toBeLessThanOrEqual(2);
     await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
+      async () =>
+        await new Promise<void>((resolve) => {
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
               resolve();

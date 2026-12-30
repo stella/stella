@@ -951,7 +951,7 @@ fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: boo
           apply(app, |preview| preview.menu(id, false, 0));
         }
         let mut current = accepting;
-        if hit != accepting && window.set_ignore_cursor_events(!hit).is_ok() {
+        if hit != accepting && set_ignore_cursor_events(&window, !hit) {
           current = hit;
           if !hit {
             crate::logging::best_effort(
@@ -1108,13 +1108,12 @@ pub fn dictation_preview_drag(
   let movement =
     state.update(|preview| preview.drag(id, dx, dy, end, hint_clock(Instant::now())));
   if let Some(DragMovement { area, origin, save }) = movement {
-    crate::window_placement::place_window(
+    place_panel(
       &window,
       area,
       origin,
       tauri::LogicalSize::new(WIDTH, HEIGHT),
-    )
-    .map_err(|error| error.to_string())?;
+    )?;
     if let Some((file, offset)) = save {
       let json = serde_json::to_string(&offset).map_err(|error| error.to_string())?;
       crate::device_preference::DevicePreference::in_app_data(&file).write(&json)?;
@@ -1295,7 +1294,7 @@ fn place(app: &AppHandle) {
     return;
   };
   crate::logging::best_effort(
-    crate::window_placement::place_window(
+    place_panel(
       &window,
       screen,
       origin,
@@ -1303,6 +1302,49 @@ fn place(app: &AppHandle) {
     ),
     "dictation preview could not be placed",
   );
+}
+
+fn place_panel(
+  window: &tauri::WebviewWindow,
+  screen: WorkArea,
+  origin: LogicalPosition<f64>,
+  size: tauri::LogicalSize<f64>,
+) -> Result<(), String> {
+  #[cfg(target_os = "windows")]
+  {
+    let position: tauri::PhysicalPosition<i32> =
+      origin.to_physical(screen.scale_factor);
+    let physical: tauri::PhysicalSize<u32> = size.to_physical(screen.scale_factor);
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    let width = i32::try_from(physical.width).map_err(|error| error.to_string())?;
+    let height = i32::try_from(physical.height).map_err(|error| error.to_string())?;
+    if stella_desktop_macos::place_dictation_panel(
+      hwnd.0 as isize,
+      position.x,
+      position.y,
+      width,
+      height,
+    ) {
+      Ok(())
+    } else {
+      Err("SetWindowPos failed for dictation preview".to_owned())
+    }
+  }
+  #[cfg(not(target_os = "windows"))]
+  crate::window_placement::place_window(window, screen, origin, size)
+    .map_err(|error| error.to_string())
+}
+
+fn set_ignore_cursor_events(window: &tauri::WebviewWindow, ignore: bool) -> bool {
+  #[cfg(target_os = "windows")]
+  return window.hwnd().is_ok_and(|hwnd| {
+    stella_desktop_macos::set_dictation_panel_ignore_cursor_events(
+      hwnd.0 as isize,
+      ignore,
+    )
+  });
+  #[cfg(not(target_os = "windows"))]
+  window.set_ignore_cursor_events(ignore).is_ok()
 }
 
 /// Shows or hides the window, on the main thread and by what the panel shows
@@ -1358,7 +1400,7 @@ fn present_ignoring(
 #[cfg(not(target_os = "macos"))]
 fn present(window: &tauri::WebviewWindow) -> bool {
   present_ignoring(
-    || window.set_ignore_cursor_events(true).is_ok(),
+    || set_ignore_cursor_events(window, true),
     || {
       #[cfg(target_os = "windows")]
       return window.hwnd().is_ok_and(|hwnd| {
@@ -2097,10 +2139,12 @@ mod tests {
             builds.fetch_add(1, Ordering::SeqCst);
             *entered.0.lock().unwrap() = true;
             entered.1.notify_all();
-            let mut go = release.0.lock().unwrap();
-            while !*go {
-              go = release.1.wait(go).unwrap();
-            }
+            drop(
+              release
+                .1
+                .wait_while(release.0.lock().unwrap(), |go| !*go)
+                .unwrap(),
+            );
             *slot.lock().unwrap() = Some(42);
             Some(42)
           },
@@ -2109,12 +2153,12 @@ mod tests {
     };
 
     // Wait until the first caller is inside `build`, holding `gate`.
-    {
-      let mut started = entered.0.lock().unwrap();
-      while !*started {
-        started = entered.1.wait(started).unwrap();
-      }
-    }
+    drop(
+      entered
+        .1
+        .wait_while(entered.0.lock().unwrap(), |started| !*started)
+        .unwrap(),
+    );
 
     let second = {
       let gate = Arc::clone(&gate);

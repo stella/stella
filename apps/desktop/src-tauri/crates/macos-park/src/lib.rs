@@ -276,11 +276,21 @@ mod windows_selection;
 #[cfg(target_os = "windows")]
 pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 
+#[cfg_attr(
+  not(target_os = "windows"),
+  allow(
+    dead_code,
+    reason = "the Windows panel style helper is tested everywhere, used on Windows"
+  )
+)]
+mod panel_style;
+
 #[cfg(target_os = "windows")]
 mod windows_window;
 #[cfg(target_os = "windows")]
 pub use windows_window::{
-  focused_window_title, hide_dictation_panel, present_dictation_panel,
+  focused_window_title, hide_dictation_panel, place_dictation_panel,
+  present_dictation_panel, set_dictation_panel_ignore_cursor_events,
 };
 #[cfg(target_os = "windows")]
 mod windows_browser_page;
