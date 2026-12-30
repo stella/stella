@@ -361,6 +361,56 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
     }
   });
 
+  /** A chat that also drew on a matter its member is not in. */
+  const closeChat = async (threadId: SafeId<"chatThread">) => {
+    await db
+      .update(chatThreads)
+      .set({
+        dataWorkspaceIds: [f.workspaceId, createSafeId<"workspace">()],
+      })
+      .where(eq(chatThreads.id, threadId));
+  };
+
+  const setAside = async (threadId: SafeId<"chatThread">) => {
+    const [link] = await db
+      .select({ detachedAt: fileChatThreads.detachedAt })
+      .from(fileChatThreads)
+      .where(eq(fileChatThreads.chatThreadId, threadId));
+    return link === undefined
+      ? panic("The chat lost its file")
+      : link.detachedAt !== null;
+  };
+
+  test("a chat the member cannot open gives way to one on another version", async () => {
+    const earlier = await earlierFile();
+    const readable = await seedChat(people.editor, earlier);
+    await writeIn(chats.editor, people.editor);
+    await closeChat(chats.editor);
+
+    for (const shown of [f.currentFieldId, earlier]) {
+      expect((await panelOf("editor", shown)).threadId).toBe(readable);
+      expect(await sendTargetOf("editor", shown)).toBe(readable);
+    }
+    expect(await setAside(chats.editor)).toBe(false);
+  });
+
+  test("a chat the member cannot open makes room for one new chat on every version", async () => {
+    const earlier = f.currentFieldId;
+    const current = await newVersion("ordinary save");
+    await closeChat(chats.editor);
+
+    expect((await panelOf("editor", current)).threadId).toBeNull();
+    expect(await setAside(chats.editor)).toBe(false);
+
+    const started = await sendTargetOf("editor", current);
+    expect(started).not.toBe(chats.editor);
+    expect(await setAside(chats.editor)).toBe(true);
+    for (const shown of [earlier, current]) {
+      expect((await panelOf("editor", shown)).threadId).toBe(started);
+      expect(await sendTargetOf("editor", shown)).toBe(started);
+    }
+  });
+
   test("a member taken off the matter does not get the chat back", async () => {
     const current = await newVersion("ordinary save");
     await db
