@@ -430,6 +430,12 @@
     "editableFilePlaceholder": "Csevegés vagy szerkesztés: {title}",
     "editableFilePlaceholderAction": "Csevegés vagy szerkesztés",
     "editorLoading": "Szerkesztő betöltése…",
+    "emptyReply": {
+      "done": "Nem érkezett válasz. Már megtörtént: {done}. Az újabb próbálkozás megismételheti.",
+      "mixed": "Nem érkezett válasz. Már megtörtént: {done}. Lehet, hogy már megtörtént: {unknown}. Ellenőrizze, mielőtt újra próbálkozik, mert a műveletek megismétlődhetnek.",
+      "more": "{action} és még {count, plural, one {#} other {#}}",
+      "unknown": "Nem érkezett válasz. Lehet, hogy már megtörtént: {unknown}. Ellenőrizze, mielőtt újra próbálkozik."
+    },
     "emptyThreadDescription": "Kérdezzen erről az ügyről, fogalmazzon szöveget, vagy kérjen rövid kutatási jegyzetet.",
     "emptyThreadTitle": "Csevegés indítása",
     "enterAuthorName": "Adja meg a követett módosításokhoz használandó nevet.",

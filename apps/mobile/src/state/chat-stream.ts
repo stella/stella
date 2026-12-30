@@ -561,7 +561,7 @@ function finishedStatus(outcome: string | undefined): AnswerStatus {
  * belongs to do not read as still under way. A turn that waits for the
  * person keeps its open call: the stored thread, read next, says what for.
  */
-const endedParts = ({
+export const endedParts = ({
   parts,
   status,
 }: StreamedAnswer): readonly StreamedPart[] =>

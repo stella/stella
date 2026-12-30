@@ -430,6 +430,12 @@
     "editableFilePlaceholder": "Kalbėtis apie {title} arba redaguoti",
     "editableFilePlaceholderAction": "Kalbėtis arba redaguoti",
     "editorLoading": "Įkeliamas redaktorius…",
+    "emptyReply": {
+      "done": "Atsakymo negauta. Jau atlikta: {done}. Bandant dar kartą tai gali būti pakartota.",
+      "mixed": "Atsakymo negauta. Jau atlikta: {done}. Galbūt jau atlikta: {unknown}. Patikrinkite prieš bandydami dar kartą, nes veiksmai gali pasikartoti.",
+      "more": "{action} ir dar {count, plural, one {#} few {#} many {#} other {#}}",
+      "unknown": "Atsakymo negauta. Galbūt jau atlikta: {unknown}. Patikrinkite prieš bandydami dar kartą."
+    },
     "emptyThreadDescription": "Paklauskite apie šią bylą, parenkite tekstą arba paprašykite trumpos tyrimo pastabos.",
     "emptyThreadTitle": "Pradėti pokalbį",
     "enterAuthorName": "Įveskite vardą, kuris bus naudojamas sekant keitimus.",

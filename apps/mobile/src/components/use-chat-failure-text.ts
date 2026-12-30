@@ -1,14 +1,19 @@
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import { startedActionsText } from "@stll/api-contract/chat-started-actions";
 
+import { useAskedToolTitle } from "@/components/local-run-subtitle";
 import { useCan } from "@/components/role";
 import { accountFailure, CHAT_FAILURE_KEYS } from "@/state/chat-failure";
+import type { ChatEntry } from "@/state/chat-messages";
 
 type FailureTextOptions = {
   failure: AIErrorKind;
   /** The provider the failure names, if it names one. */
   provider: string | undefined;
+  /** The answer's parts, for what its turn did before it ended. */
+  answerParts: ChatEntry["answerParts"];
 };
 
 type FailureText = {
@@ -26,7 +31,27 @@ type FailureText = {
 export const useChatFailureText = () => {
   const t = useTranslations("chat");
   const mayChangeSettings = useCan({ organizationSettings: ["update"] });
-  return ({ failure, provider }: FailureTextOptions): FailureText => {
+  const format = useFormatter();
+  const title = useAskedToolTitle();
+  return ({
+    answerParts,
+    failure,
+    provider,
+  }: FailureTextOptions): FailureText => {
+    const started =
+      failure === "empty_completion" && answerParts !== undefined
+        ? startedActionsText(answerParts, {
+            title,
+            list: (names) => format.list(names, { type: "unit" }),
+            more: (values) => t("emptyReply.more", values),
+            done: (values) => t("emptyReply.done", values),
+            unknown: (values) => t("emptyReply.unknown", values),
+            mixed: (values) => t("emptyReply.mixed", values),
+          })
+        : null;
+    if (started !== null) {
+      return { reason: started, whereToChange: null };
+    }
     const account = accountFailure({ failure, mayChangeSettings, provider });
     if (account === null) {
       return {

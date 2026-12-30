@@ -151,6 +151,12 @@
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereUnreadable": "Aplikacja nie mogła wczytać kolejnego kroku. Odśwież czat lub otwórz go w przeglądarce, aby kontynuować.",
     "emptyDescription": "Pytaj o swoje sprawy i dokumenty, a do każdej odpowiedzi wracaj później.",
+    "emptyReply": {
+      "done": "Nie nadeszła żadna odpowiedź. Już wykonano: {done}. Ponowna próba może to powtórzyć.",
+      "mixed": "Nie nadeszła żadna odpowiedź. Już wykonano: {done}. Być może już wykonano: {unknown}. Sprawdź to, zanim spróbujesz ponownie, bo działania mogą się powtórzyć.",
+      "more": "{action} i jeszcze {count, plural, one {#} few {#} many {#} other {#}}",
+      "unknown": "Nie nadeszła żadna odpowiedź. Być może już wykonano: {unknown}. Sprawdź to, zanim spróbujesz ponownie."
+    },
     "failure": {
       "aiDeadlineExceeded": "AI nie odpowiedziała na czas. Spróbuj ponownie za chwilę.",
       "aiOutputInvalid": "Odpowiedź AI miała nieoczekiwany format. Spróbuj ponownie.",

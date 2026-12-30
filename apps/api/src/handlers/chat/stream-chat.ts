@@ -66,6 +66,7 @@ import {
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
 import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+import { isUnaskedReadTool } from "@stll/api-contract/chat-unasked-read";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -216,7 +217,6 @@ import {
   consultSynthesisInstructions,
   localRunInstructions,
 } from "@/api/handlers/chat/run-instructions";
-import { isUnaskedReadTool } from "@/api/handlers/chat/second-model";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,

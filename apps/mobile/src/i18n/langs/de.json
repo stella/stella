@@ -151,6 +151,12 @@
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
     "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
     "emptyDescription": "Fragen Sie zu Ihren Akten und Dokumenten, und kommen Sie später auf jede Antwort zurück.",
+    "emptyReply": {
+      "done": "Es kam keine Antwort. Bereits ausgeführt: {done}. Ein neuer Versuch kann dies wiederholen.",
+      "mixed": "Es kam keine Antwort. Bereits ausgeführt: {done}. Möglicherweise bereits ausgeführt: {unknown}. Prüfen Sie das, bevor Sie es erneut versuchen, da sich die Schritte wiederholen können.",
+      "more": "{action} und {count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
+      "unknown": "Es kam keine Antwort. Möglicherweise bereits ausgeführt: {unknown}. Prüfen Sie das, bevor Sie es erneut versuchen."
+    },
     "failure": {
       "aiDeadlineExceeded": "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es gleich noch einmal.",
       "aiOutputInvalid": "Die KI-Antwort hatte ein unerwartetes Format. Versuchen Sie es erneut.",

@@ -109,7 +109,7 @@ import {
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
 import type { ChatPlace } from "@/state/chat-place";
-import { answerEntry } from "@/state/chat-stream";
+import { answerEntry, endedParts } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import {
   DRAFT_TAKEN,
@@ -1411,6 +1411,7 @@ const LiveTurnView = ({
     turn.answer.failure === undefined
       ? null
       : failureText({
+          answerParts: endedParts(turn.answer),
           failure: turn.answer.failure,
           provider: turn.answer.failureProvider,
         });

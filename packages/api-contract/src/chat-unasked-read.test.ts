@@ -3,9 +3,8 @@ import { describe, expect, test } from "bun:test";
 import {
   BUILT_IN_CHAT_TOOL_POLICY_KINDS,
   CHAT_TOOL_POLICY_KIND,
-} from "@stll/api-contract/chat-tool-policy";
-
-import { isUnaskedReadTool } from "@/api/handlers/chat/second-model";
+} from "./chat-tool-policy";
+import { isUnaskedReadTool } from "./chat-unasked-read";
 
 describe("isUnaskedReadTool", () => {
   test.each(["list_templates", "read_document", "search_library"])(

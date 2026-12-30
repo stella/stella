@@ -1,11 +1,11 @@
 import { panic } from "better-result";
 
-import { getChatToolActivityCategory } from "@stll/api-contract/chat-tool-activity";
+import { getChatToolActivityCategory } from "./chat-tool-activity";
 import {
   BUILT_IN_CHAT_TOOL_POLICY_KINDS,
   CHAT_TOOL_POLICY_REQUIRES_APPROVAL,
-} from "@stll/api-contract/chat-tool-policy";
-import { isOwnKey } from "@stll/api-contract/own-key";
+} from "./chat-tool-policy";
+import { isOwnKey } from "./own-key";
 
 /**
  * Whether a call of this tool only reads, and needs no approval to. The tool

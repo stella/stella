@@ -56,10 +56,12 @@ type RowsProps = {
   ListHeaderComponent?: ReactNode;
   renderItem: (row: { index: number; item: unknown }) => ReactElement;
 };
-// The thread's rows and its end, which the device's stub leaves out.
+// The thread's rows and its end, and the reading direction a step's icon
+// follows, which the device's stub leaves out.
 const native = await import("react-native");
 void mock.module("react-native", () => ({
   ...native,
+  I18nManager: { isRTL: false },
   FlatList: ({ data = [], ListHeaderComponent, renderItem }: RowsProps) => (
     <div>
       {ListHeaderComponent}
@@ -261,3 +263,85 @@ for (const [arrival, chat] of [
     );
   }
 }
+
+const DELETE_CALL = {
+  type: "tool-call",
+  id: "call-delete",
+  name: "mcp__external__delete_file",
+};
+const SEARCH_CALL = {
+  type: "tool-call",
+  id: "call-search",
+  name: "web_search",
+};
+const READ_CALL = {
+  type: "tool-call",
+  id: "call-read",
+  name: "list_templates",
+  state: "complete",
+  output: {},
+};
+const { emptyReply, tool } = messages.chat;
+const DELETE = "Delete file (External)";
+
+test.each([
+  {
+    says: emptyReply.done.replace("{done}", () => DELETE),
+    parts: [READ_CALL, { ...DELETE_CALL, state: "complete", output: {} }],
+  },
+  {
+    says: emptyReply.unknown.replace("{unknown}", () => tool.web_search),
+    parts: [{ ...SEARCH_CALL, state: "error", output: { error: "No answer" } }],
+  },
+  { says: failure.sendErrorEmptyCompletion, parts: [READ_CALL] },
+])("a stored empty answer says beside its retry: $says", async (turn) => {
+  const container = await show(
+    page(
+      [
+        ASKED,
+        {
+          id: "a1",
+          role: "assistant",
+          createdAt: "2026-01-01T00:00:01.000Z",
+          parts: turn.parts,
+          metadata: {
+            turnOutcome: { type: "failed", error: "empty_completion" },
+          },
+        },
+      ],
+      null,
+    ),
+    "member",
+  );
+  expect(container.textContent).toContain(turn.says);
+  expect(container.textContent).toContain(messages.chat.resend);
+});
+
+test("an empty answer that has just arrived says what its turn did", async () => {
+  const events = [
+    {
+      type: "TOOL_CALL_START",
+      toolCallId: DELETE_CALL.id,
+      toolCallName: DELETE_CALL.name,
+    },
+    { type: "TOOL_CALL_END", toolCallId: DELETE_CALL.id },
+    { type: "TOOL_CALL_RESULT", toolCallId: DELETE_CALL.id, content: "{}" },
+    { type: "RUN_ERROR", ...aiRunFailure("empty_completion") },
+  ];
+  device.openEventStream = async () =>
+    await Promise.resolve(
+      new Response(
+        events
+          .map(
+            (event, index) =>
+              `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`,
+          )
+          .join(""),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+    );
+  const container = await show(page([ASKED], TURN_ID), "member");
+  expect(container.textContent).toContain(
+    emptyReply.done.replace("{done}", () => DELETE),
+  );
+});

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { startedActionsText } from "@stll/api-contract/chat-started-actions";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { createTestState } from "@stll/test-state";
 
@@ -214,6 +215,22 @@ const FAILED_AS_EMPTY = {
   status: "failed",
 } as const;
 
+/** What the notice of the turn's empty answer names, and as what. */
+const noticeOf = (
+  messages:
+    readonly Parameters<typeof startedActionsText>[0][number][] | undefined,
+) =>
+  startedActionsText(messages ?? [], {
+    title: ({ name }) => name,
+    list: (names) => names.join(", "),
+    more: ({ action, count }) => `${action} +${count}`,
+    done: ({ done }) => `done: ${done}`,
+    unknown: ({ unknown }) => `unknown: ${unknown}`,
+    mixed: ({ done, unknown }) => `done: ${done}; unknown: ${unknown}`,
+  });
+
+const DELETE_NAMED = "Delete (External)";
+
 const resultsIn = (
   messages: readonly { parts: readonly { type: string }[] }[],
 ) =>
@@ -228,6 +245,7 @@ const resultsIn = (
 const expectNoSecondModel = async (
   { harness, searches, threadId }: Chat,
   page: WebChatClient,
+  notice: string,
 ) => {
   const callsBefore = harness.promptsOf(threadId).length;
   harness.script(threadId, [EMPTY]);
@@ -248,9 +266,12 @@ const expectNoSecondModel = async (
   expect(page.runtimeState().hasError).toBe(true);
   const kept = [{ toolCallId: CALL_ID }];
   expect(resultsIn(page.messages())).toMatchObject(kept);
-  expect(resultsIn(await harness.readThreadMessages(threadId))).toMatchObject(
-    kept,
-  );
+  const stored = await harness.readThreadMessages(threadId);
+  expect(resultsIn(stored)).toMatchObject(kept);
+  expect({
+    shown: noticeOf(page.messages().at(-1)?.parts),
+    stored: noticeOf(stored.at(-1)?.parts),
+  }).toEqual({ shown: notice, stored: notice });
 };
 
 /** When the member answers, after the page has opened the chat. */
@@ -271,14 +292,14 @@ const moments = Object.entries(MOMENTS);
 
 describe("a second model does not follow a call that started", () => {
   describe.each([
-    ["a connected service's call", CONNECTOR_CALL],
-    ["a web search", SEARCH_CALL],
-  ] as const)("%s", (_name, call) => {
+    ["a connected service's call", CONNECTOR_CALL, `done: ${DELETE_NAMED}`],
+    ["a web search", SEARCH_CALL, `done: ${WEB_SEARCH_TOOL_NAME}`],
+  ] as const)("%s", (_name, call, notice) => {
     test.each(moments)("allowed %s", async (_moment, wait) => {
       await withChat({}, async (chat) => {
         const page = await reopenedWith(chat, call);
         await wait(page, call.toolName);
-        await expectNoSecondModel(chat, page);
+        await expectNoSecondModel(chat, page, notice);
         page.dispose();
       });
     });
@@ -288,7 +309,7 @@ describe("a second model does not follow a call that started", () => {
     await withChat({}, async (chat) => {
       const page = await reopenedWith(chat, CONNECTOR_CALL);
       await grantConnector(chat.threadId);
-      await expectNoSecondModel(chat, page);
+      await expectNoSecondModel(chat, page, `done: ${DELETE_NAMED}`);
       page.dispose();
     });
   });
@@ -311,7 +332,7 @@ describe("a second model does not follow a call that started", () => {
   test("a call that throws", async () => {
     await withChat({ failing: ["NDA"] }, async (chat) => {
       const page = await reopenedWith(chat, CONNECTOR_CALL);
-      await expectNoSecondModel(chat, page);
+      await expectNoSecondModel(chat, page, `unknown: ${DELETE_NAMED}`);
       page.dispose();
     });
   });
@@ -319,7 +340,7 @@ describe("a second model does not follow a call that started", () => {
   test("a call that times out", async () => {
     await withChat({ searchEnds: "times out" }, async (chat) => {
       const page = await reopenedWith(chat, SEARCH_CALL);
-      await expectNoSecondModel(chat, page);
+      await expectNoSecondModel(chat, page, `unknown: ${WEB_SEARCH_TOOL_NAME}`);
       page.dispose();
     });
   });

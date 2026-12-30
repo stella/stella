@@ -211,6 +211,8 @@ export type ChatEntry = {
   readonly failure?: AIErrorKind;
   /** The provider the failure names, if it names one. */
   readonly failureProvider?: string;
+  /** The failed answer's parts, for what its turn did before it ended. */
+  readonly answerParts?: Parameters<typeof answerBlocks>[0];
   /**
    * When the usage limit of the agent on the person's computer that stopped
    * the answer's turn resets; absent for any other answer.
@@ -395,7 +397,7 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
       message.role === "assistant"
         ? (contextNoticeIn(message.metadata) ?? null)
         : null,
-    ...(failure === undefined ? {} : { failure }),
+    ...(failure === undefined ? {} : { failure, answerParts: message.parts }),
     ...(failureProvider === undefined ? {} : { failureProvider }),
     ...(limitResetsAt === undefined ? {} : { limitResetsAt }),
     ...(ranOnModel === null ? {} : { ranOnModel }),
