@@ -151,13 +151,15 @@ const renderWithLoadedMarkdown = async (children: ReactNode) => {
   return new Response(stream).text();
 };
 
-const renderedText = (html: string) => {
+const renderedRoot = (html: string) => {
   const window = new Window();
   const root = window.document.createElement("div");
   // safe-html: React renderToStaticMarkup/renderToReadableStream output from this test's own components, parsed in a detached happy-dom document.
   root.innerHTML = html;
-  return root.textContent;
+  return root;
 };
+
+const renderedText = (html: string) => renderedRoot(html).textContent;
 
 /**
  * Whether the disclosure whose trigger reads `label` is open: its trigger's
@@ -400,8 +402,15 @@ describe("chat thread messages", () => {
     );
   });
 
-  test("renders every reloaded admission refusal with its recovery action", () => {
-    for (const code of Object.values(ACTION_ADMISSION_CODES)) {
+  test.each([
+    { retryable: true, expected: "one retry inside the notice" },
+    { retryable: false, expected: "no retry" },
+  ])("a reloaded admission refusal has $expected", ({ retryable }) => {
+    const codes = Object.values(ACTION_ADMISSION_CODES).filter(
+      (code) => ACTION_ADMISSION_REFUSALS[code].retryable === retryable,
+    );
+    expect(codes.length).toBeGreaterThan(0);
+    for (const code of codes) {
       const refusal = {
         code,
         ...ACTION_ADMISSION_REFUSALS[code],
@@ -436,6 +445,16 @@ describe("chat thread messages", () => {
         translateError(ACTION_ADMISSION_ERROR_KEYS[code]),
       );
       expect(html.includes(messages.common.tryAgain)).toBe(refusal.retryable);
+      const retries = [...renderedRoot(html).querySelectorAll("button")].filter(
+        (button) =>
+          [messages.common.retry, messages.common.tryAgain].includes(
+            button.textContent.trim(),
+          ),
+      );
+      expect(retries).toHaveLength(retryable ? 1 : 0);
+      if (retryable) {
+        expect(retries.at(0)?.closest('[role="status"]')).toBeTruthy();
+      }
       expect(html.includes('href="https://example.test/contact"')).toBe(
         refusal.status === 403,
       );
