@@ -5,17 +5,20 @@
  */
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
   chatMessages,
   chatThreads,
   entities,
+  entityVersions,
   fields,
   fileChatThreads,
+  properties,
   workspaceMembers,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
@@ -26,9 +29,11 @@ import getThreads from "@/api/handlers/chat/threads/list";
 import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockFileChatStart } from "@/api/lib/db/aggregate-lock";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { seedDocumentMatter } from "@/api/tests/helpers/document-matter-fixture";
@@ -40,6 +45,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -59,7 +65,26 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
   let people: Record<Person, SafeId<"user">>;
   let chats: Record<Person, SafeId<"chatThread">>;
 
-  const seedChat = async (userId: SafeId<"user">) => {
+  const writeIn = async (
+    threadId: SafeId<"chatThread">,
+    userId: SafeId<"user">,
+  ) => {
+    await db.insert(chatMessages).values({
+      id: createSafeId<"chatMessage">(),
+      threadId,
+      userId,
+      workspaceId: f.workspaceId,
+      role: "user",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Who bears the repairs?" }],
+      }),
+    });
+  };
+
+  const seedChat = async (
+    userId: SafeId<"user">,
+    fieldId: SafeId<"field"> = f.currentFieldId,
+  ) => {
     const threadId = createSafeId<"chatThread">();
     await db.insert(chatThreads).values({
       id: threadId,
@@ -75,20 +100,24 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
       workspaceId: f.workspaceId,
       userId,
       entityId: f.entityId,
-      fieldId: f.currentFieldId,
+      fieldId,
       chatThreadId: threadId,
     });
-    await db.insert(chatMessages).values({
-      id: createSafeId<"chatMessage">(),
-      threadId,
-      userId,
-      workspaceId: f.workspaceId,
-      role: "user",
-      content: toPersistedChatMessageContentV3({
-        data: [{ type: "text", content: "Who bears the repairs?" }],
-      }),
-    });
+    await writeIn(threadId, userId);
     return threadId;
+  };
+
+  /** The document's file as the version before the current one stores it. */
+  const earlierFile = async () => {
+    const [file] = await db
+      .select({ id: fields.id })
+      .from(fields)
+      .where(eq(fields.entityVersionId, f.earlierVersionId));
+    return file?.id ?? panic("The earlier version holds no file");
+  };
+
+  const forgetChat = async (person: Person) => {
+    await db.delete(chatThreads).where(eq(chatThreads.id, chats[person]));
   };
 
   beforeEach(async () => {
@@ -134,10 +163,11 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
     }
   });
 
+  /** No matter is vouched for, so the database decides who reaches it. */
   const requestDb = (person: Person) =>
     createMembershipSafeDb(markRlsDatabase(db), {
       organizationId: f.organizationId,
-      serverValidatedWorkspaceIds: [f.workspaceId],
+      serverValidatedWorkspaceIds: [],
       userId: people[person],
     });
 
@@ -199,15 +229,18 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
     return current?.fieldId ?? panic("The new version holds no file");
   };
 
-  /** The chat the document's panel opens with, and how much it shows. */
-  const panelOf = async (person: Person, fieldId: SafeId<"field">) => {
-    const read = await readFileThread.handler(
+  const openPanel = async (person: Person, fieldId: SafeId<"field">) =>
+    await readFileThread.handler(
       createTestHandlerContext<Parameters<typeof readFileThread.handler>[0]>({
         ...requestOf(person),
         audit: NO_AUDIT,
         query: { entityId: f.entityId, fieldId },
       }),
     );
+
+  /** The chat the document's panel opens with, and how much it shows. */
+  const panelOf = async (person: Person, fieldId: SafeId<"field">) => {
+    const read = await openPanel(person, fieldId);
     return "threadId" in read
       ? { threadId: read.threadId, messages: read.messages.length }
       : panic(`The panel refused: ${JSON.stringify(read)}`);
@@ -258,5 +291,155 @@ describe.skipIf(!enabled)("a document's chats after a new version", () => {
       expect(await sendTargetOf(person, shown)).toBe(chats[person]);
     }
     expect(await listedChatsOf(person)).toEqual([chats[person]]);
+  });
+
+  test("another file of the same document has its own chat", async () => {
+    const propertyId = createSafeId<"property">();
+    const annex = createSafeId<"field">();
+    await db.insert(properties).values({
+      id: propertyId,
+      workspaceId: f.workspaceId,
+      name: "Annex",
+      content: { type: "file", version: 1 },
+      tool: { type: "manual-input", version: 1 },
+      status: "fresh",
+      system: false,
+      kinds: ["document"],
+    });
+    await db.insert(fields).values({
+      id: annex,
+      entityVersionId: f.currentVersionId,
+      workspaceId: f.workspaceId,
+      propertyId,
+      content: {
+        type: "file",
+        version: 1,
+        id: allocateFileObject(),
+        fileName: "annex.docx",
+        mimeType: DOCX_MIME_TYPE,
+        sizeBytes: 10,
+        sha256Hex: "b".repeat(64),
+        encrypted: false,
+        pdfFileId: null,
+      },
+    });
+
+    expect((await panelOf("editor", annex)).threadId).toBeNull();
+    const annexChat = await sendTargetOf("editor", annex);
+    expect(annexChat).not.toBe(chats.editor);
+    expect((await panelOf("editor", annex)).threadId).toBe(annexChat);
+    expect((await panelOf("editor", f.currentFieldId)).threadId).toBe(
+      chats.editor,
+    );
+  });
+
+  test("of two chats on two versions the last written one opens", async () => {
+    const earlier = await earlierFile();
+    const older = await seedChat(people.editor, earlier);
+    const both = [older, chats.editor].toSorted();
+
+    for (const lastWritten of [older, chats.editor, older]) {
+      await writeIn(lastWritten, people.editor);
+      for (const shown of [earlier, f.currentFieldId]) {
+        expect((await panelOf("editor", shown)).threadId).toBe(lastWritten);
+        expect(await sendTargetOf("editor", shown)).toBe(lastWritten);
+      }
+      expect((await listedChatsOf("editor")).toSorted()).toEqual(both);
+    }
+  });
+
+  test("a member taken off the matter does not get the chat back", async () => {
+    const current = await newVersion("ordinary save");
+    await db
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, f.workspaceId),
+          eq(workspaceMembers.userId, people.colleague),
+        ),
+      );
+
+    for (const shown of [current, f.currentFieldId]) {
+      expect(await openPanel("colleague", shown)).toEqual({
+        code: 404,
+        response: { message: "Not found" },
+      });
+    }
+    expect(await listedChatsOf("colleague")).toEqual([]);
+  });
+
+  test("a member who may only read documents starts a chat too", async () => {
+    await forgetChat("colleague");
+    await db
+      .update(member)
+      .set({ role: "intern" })
+      .where(eq(member.userId, people.colleague));
+
+    const started = await sendTargetOf("colleague", f.currentFieldId);
+    const current = await newVersion("ordinary save");
+    expect(await sendTargetOf("colleague", current)).toBe(started);
+  });
+
+  test("the chat outlives the version it began on", async () => {
+    const current = await newVersion("ordinary save");
+    await db
+      .update(entityVersions)
+      .set({ deletedAt: sql`now()` })
+      .where(eq(entityVersions.id, f.currentVersionId));
+
+    expect((await panelOf("editor", current)).threadId).toBe(chats.editor);
+    expect(await sendTargetOf("editor", current)).toBe(chats.editor);
+  });
+
+  test("the chat stays in the list when the document is deleted", async () => {
+    await db.delete(entities).where(eq(entities.id, f.entityId));
+
+    expect(await listedChatsOf("editor")).toEqual([chats.editor]);
+  });
+
+  test("two first messages on two versions go to one chat", async () => {
+    await forgetChat("editor");
+    const earlier = await earlierFile();
+    const first = await db.transaction(async (holder) => {
+      await lockFileChatStart(holder, {
+        entityId: f.entityId,
+        fieldId: earlier,
+        userId: people.editor,
+        workspaceId: f.workspaceId,
+      });
+      const waiting = sendTargetOf("editor", f.currentFieldId);
+      await waitForExternalState({
+        description: "the second first message waits for the first",
+        read: async () =>
+          (await countHeldLockWaiters(
+            async (text) => await holder.execute(sql.raw(text)),
+            { locktypes: ["advisory"] },
+          )) > 0,
+      });
+      const threadId = createSafeId<"chatThread">();
+      await holder.insert(chatThreads).values({
+        id: threadId,
+        organizationId: f.organizationId,
+        userId: people.editor,
+        title: "Lease",
+        workspaceId: f.workspaceId,
+        dataWorkspaceIds: [f.workspaceId],
+      });
+      await holder.insert(fileChatThreads).values({
+        id: createSafeId<"fileChatThread">(),
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        userId: people.editor,
+        entityId: f.entityId,
+        fieldId: earlier,
+        chatThreadId: threadId,
+      });
+      return { threadId, waiting };
+    });
+
+    expect(await first.waiting).toBe(first.threadId);
+    expect(
+      await db.$count(chatThreads, eq(chatThreads.userId, people.editor)),
+    ).toBe(1);
   });
 });

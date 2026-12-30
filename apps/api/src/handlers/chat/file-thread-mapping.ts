@@ -16,7 +16,6 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { StoredChatRunTarget } from "@/api/lib/chat/run-target";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 export type FileThreadLookupInput = {
   entityId: SafeId<"entity">;
@@ -133,33 +132,6 @@ const fileChatThreadMappingQuery = (
     )
     .limit(1);
 
-/**
- * Lets one first message at a time give a member's file its chat. The unique
- * index holds one link for each stored file only, so two first messages on two
- * versions would each start a chat. An advisory lock, not a row's: a member who
- * may only read has a chat too, and no save of the document waits for it.
- */
-export const lockFileChatStart = async (
-  tx: Transaction,
-  { entityId, fieldId, userId, workspaceId }: FileThreadLookupInput,
-) => {
-  const file = (
-    await tx
-      .select({ propertyId: fields.propertyId })
-      .from(fields)
-      .where(and(eq(fields.id, fieldId), eq(fields.workspaceId, workspaceId)))
-      .limit(1)
-  ).at(0);
-  // Without the file there is no chat to start; the caller's own check says so.
-  if (file !== undefined) {
-    await withAggregateLock({
-      aggregate: "fileChatStart",
-      id: { userId, entityId, propertyId: file.propertyId },
-      tx,
-    });
-  }
-};
-
 /** Row-locking variant for the materializing POST: the link it resolves stays
  *  as it is for the duration of its transaction. */
 export const lockFileChatThreadMapping = async (
@@ -189,14 +161,14 @@ export const detachFileChats = async (
   tx: Transaction,
   input: FileThreadLookupInput,
   recordAuditEvent: AuditRecorder,
-) => {
+): Promise<void> => {
   const detached = await tx
     .update(fileChatThreads)
     .set({ detachedAt: sql`now()` })
     .where(openLinksOfFile(tx, input))
     .returning({ chatThreadId: fileChatThreads.chatThreadId });
   if (detached.length === 0) {
-    return panic("A locked file chat link was not detached");
+    panic("A locked file chat link was not detached");
   }
   await recordAuditEvent(
     tx,

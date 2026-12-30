@@ -28,6 +28,7 @@ import {
   onMatter,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
+import { readFileChatThreadMapping } from "@/api/handlers/chat/file-thread-mapping";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
@@ -289,7 +290,7 @@ describe.skipIf(!enabled)("callers that work on a document's matter", () => {
     ).toBe(1);
   });
 
-  test("an automatic edit takes the document's chat along", async () => {
+  test("an automatic edit keeps the document's chat", async () => {
     const chatThreadId = createSafeId<"chatThread">();
     await db.insert(chatThreads).values({
       id: chatThreadId,
@@ -351,12 +352,26 @@ describe.skipIf(!enabled)("callers that work on a document's matter", () => {
     });
 
     expect(Result.isOk(written)).toBe(true);
-    const followed = await db
-      .select({ version: entityVersions.versionNumber })
-      .from(fileChatThreads)
-      .innerJoin(fields, eq(fields.id, fileChatThreads.fieldId))
-      .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
-      .where(eq(fileChatThreads.chatThreadId, chatThreadId));
-    expect(followed).toEqual([{ version: 3 }]);
+    const [current] = await db
+      .select({ fieldId: fields.id })
+      .from(entityVersions)
+      .innerJoin(fields, eq(fields.entityVersionId, entityVersions.id))
+      .where(
+        and(
+          eq(entityVersions.entityId, f.entityId),
+          eq(entityVersions.versionNumber, 3),
+        ),
+      );
+    const opened = await safeDb(
+      async (tx) =>
+        await readFileChatThreadMapping(tx, {
+          entityId: f.entityId,
+          fieldId: current?.fieldId ?? panic("No version was saved"),
+          organizationId: f.organizationId,
+          userId: f.userId,
+          workspaceId: f.workspaceId,
+        }),
+    );
+    expect(opened.unwrap()?.thread?.id).toBe(chatThreadId);
   });
 });

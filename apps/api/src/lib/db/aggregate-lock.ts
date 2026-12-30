@@ -7902,6 +7902,14 @@ export const lockChatThreadWithLegalHoldFence = async ({
   return retainChatRow({ rows, threadId, tx });
 };
 
+type FileChatStartLockOptions = {
+  entityId: SafeId<"entity">;
+  /** The file on screen, of any version of the document. */
+  fieldId: SafeId<"field">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+};
+
 type FileChatThreadLinksLockOptions = {
   chatThreadId: SafeId<"chatThread">;
   entityId: SafeId<"entity">;
@@ -8215,6 +8223,33 @@ export const lockAccountDirectoryRows = async (
     .from(scimUser)
     .where(eq(scimUser.userId, userId))
     .for("update");
+};
+
+/**
+ * Lets one first message at a time give a member's file its chat. The unique
+ * index holds one link for each stored file only, so two first messages on two
+ * versions would each start a chat. An advisory lock, not a row's: a member who
+ * may only read has a chat too, and no save of the document waits for it.
+ */
+export const lockFileChatStart = async (
+  tx: Transaction,
+  { entityId, fieldId, userId, workspaceId }: FileChatStartLockOptions,
+) => {
+  const file = (
+    await tx
+      .select({ propertyId: fields.propertyId })
+      .from(fields)
+      .where(and(eq(fields.id, fieldId), eq(fields.workspaceId, workspaceId)))
+      .limit(1)
+  ).at(0);
+  // Without the file there is no chat to start; the caller's own check says so.
+  if (file !== undefined) {
+    await withAggregateLock({
+      aggregate: "fileChatStart",
+      id: { userId, entityId, propertyId: file.propertyId },
+      tx,
+    });
+  }
 };
 
 /** A link's unique keys: its chat, and the file its member opens it with. */
