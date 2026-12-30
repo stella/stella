@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { chatAgentPermissionSubjectSchema } from "./chat-agent-permission-subject";
+import { chatStandingPermissionSchema } from "./chat-agent-permission-subject";
 import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
   asksForSecret,
@@ -89,7 +89,7 @@ const approvalAskSchema = v.object({
    * `undefined` can be stored.
    */
   standingPermission: v.exactOptional(
-    v.fallback(v.nullable(chatAgentPermissionSubjectSchema), null),
+    v.fallback(v.nullable(chatStandingPermissionSchema), null),
   ),
   /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),

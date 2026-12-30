@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { CHAT_LOCAL_RUN_HARNESSES } from "./chat-run-target";
+
 /**
  * What a member lets one agent do without asking, in every conversation. A
  * subject names the action exactly, from what the harness itself says about a
@@ -17,6 +19,15 @@ export type ChatAgentPermissionSubject = v.InferOutput<
   typeof chatAgentPermissionSubjectSchema
 >;
 export type ChatAgentPermissionSubjectType = ChatAgentPermissionSubject["type"];
+
+/** The complete permission a card can store, named by the turn that asked. */
+export const chatStandingPermissionSchema = v.strictObject({
+  harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
+  subject: chatAgentPermissionSubjectSchema,
+});
+export type ChatStandingPermission = v.InferOutput<
+  typeof chatStandingPermissionSchema
+>;
 
 export const CHAT_AGENT_PERMISSION_SUBJECT_TYPES = [
   "web_search",

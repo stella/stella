@@ -3,13 +3,12 @@ import * as v from "valibot";
 import {
   CHAT_AGENT_PERMISSION_SUBJECT_TYPES,
   type ChatAgentPermissionSubject,
-  chatAgentPermissionSubjectSchema,
   type ChatAgentPermissionSubjectType,
+  chatStandingPermissionSchema,
   NO_RUN_AGENT_PERMISSIONS,
   type RunAgentPermissions,
 } from "./chat-agent-permission-subject";
 import {
-  CHAT_LOCAL_RUN_HARNESSES,
   type ChatLocalRunHarness,
   isApprovalModeWithin,
 } from "./chat-run-target";
@@ -26,12 +25,11 @@ export { CHAT_AGENT_PERMISSION_REFUSAL_CODE } from "./refusal-constants";
  *
  * A card's "always" does two things: it stores the permission
  * (`POST /v1/chat/agent-permissions`) for the runs that start later, and
- * answers the request `approve_for_session` for the run that asked.
+ * answers the request `approve_for_session` if offered, otherwise `approve`.
  */
 const chatAgentPermissionSchema = v.object({
   id: resourceIdSchema("chatAgentPermission"),
-  harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
-  subject: chatAgentPermissionSubjectSchema,
+  ...chatStandingPermissionSchema.entries,
 });
 
 /**
@@ -109,10 +107,7 @@ export const chatAgentPermissionList = {
 } as const;
 
 export const chatAgentPermissionCreate = {
-  body: v.strictObject({
-    harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
-    subject: chatAgentPermissionSubjectSchema,
-  }),
+  body: chatStandingPermissionSchema,
   response: { 200: chatAgentPermissionSchema },
 } as const;
 

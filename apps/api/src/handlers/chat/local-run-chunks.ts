@@ -258,6 +258,12 @@ export type LocalRunContext = {
   resourceOrigin?: LocalRunAppIssuer | undefined;
 };
 
+/** Chosen for this turn, even when another task continues the read after
+ * the thread's settings have changed. Never supplied by an approval event. */
+type TurnRunContext = LocalRunContext & {
+  readonly harness: ChatLocalRunHarness;
+};
+
 type LocalRunStreamInput = {
   /** The server-issued runner identity stays private to the usage ledger. */
   onAnswer?: (
@@ -1173,7 +1179,7 @@ const recordAskedCalls = async (
  * (`CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY`), which the stored answer keeps.
  */
 const createRunRequests = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   rewrite: RewriteContext,
 ) => {
   const requests = new Map<string, ChatLocalRunRequest>();
@@ -1202,7 +1208,12 @@ const createRunRequests = (
             toolName: metadata["toolName"] ?? null,
             toolNamedBy: metadata["toolNamedBy"],
             ...("standingPermission" in metadata
-              ? { standingPermission: metadata["standingPermission"] }
+              ? {
+                  standingPermission: {
+                    harness: context.harness,
+                    subject: metadata["standingPermission"],
+                  },
+                }
               : {}),
             input: metadata["input"],
             scope: metadata["scope"],
@@ -1840,7 +1851,7 @@ const createRunReports = (
 
 type ReadRunOptions = {
   onAnswer: LocalRunStreamInput["onAnswer"];
-  context: LocalRunContext;
+  context: TurnRunContext;
   runnerRunId: string;
   /** The chat turn reading the run, whose steering the read tells. */
   chatTurnId: SafeId<"chatTurn">;
@@ -2172,7 +2183,7 @@ const foldAdoptedRead = async ({
   throughSeq,
 }: {
   chatRunId: string;
-  context: LocalRunContext;
+  context: TurnRunContext;
   runnerRunId: string;
   throughSeq: number;
 }): Promise<Result<AdoptedRead, DatabaseError>> => {
@@ -2350,7 +2361,7 @@ const holdRun = (
  * provider run to every page joining it.
  */
 const readStartOf = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   rewrite: RewriteContext,
   adopted: AdoptedRead | undefined,
 ): Omit<AdoptedRead, "toolCalls"> & {
@@ -3085,7 +3096,7 @@ type StartOptions = {
   attachments: readonly LocalRunAttachment[];
   browserSiteGrants: readonly string[];
   network: LocalRunNetworkPolicy;
-  context: LocalRunContext;
+  context: TurnRunContext;
   target: LocalRunTarget;
   input: LocalRunStreamInput;
 };
@@ -3258,7 +3269,7 @@ async function* adoptLocalRun({
   context,
   input,
 }: {
-  context: LocalRunContext;
+  context: TurnRunContext;
   input: LocalRunStreamInput;
 }): AsyncGenerator<PublicStreamChunk> {
   const rewrite = {
@@ -3367,12 +3378,12 @@ async function* auditingNetworkRefusal(
 
 /** A local chat run for one turn. */
 const localChatRun = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   plan: LocalRunPlan,
   attachments: readonly LocalRunAttachment[],
 ): LocalChatRun => ({
   requestedModel: plan.type === "start" ? plan.target.model : undefined,
-  harness: plan.type === "start" ? plan.target.harness : plan.harness,
+  harness: context.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
   withOpenDocument: (openDocument) =>
     localChatRun({ ...context, openDocument }, plan, attachments),
@@ -3411,4 +3422,12 @@ const localChatRun = (
 export const createLocalChatRun = (
   context: LocalRunContext,
   plan: LocalRunPlan,
-): LocalChatRun => localChatRun(context, plan, []);
+): LocalChatRun =>
+  localChatRun(
+    {
+      ...context,
+      harness: plan.type === "start" ? plan.target.harness : plan.harness,
+    },
+    plan,
+    [],
+  );
