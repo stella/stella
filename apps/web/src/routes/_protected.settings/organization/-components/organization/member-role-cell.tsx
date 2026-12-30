@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { directedLine } from "@stll/api-contract/display-name";
 import { assignableRoles } from "@stll/permissions";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
@@ -114,9 +115,7 @@ export const RoleCell = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("organization.members.typeEmailToConfirm", {
-          email: memberEmail,
-        })}
+        inputLabel={t("common.typeEmailToConfirm")}
         loading={updateRole.isPending}
         onConfirm={handleConfirm}
         onOpenChange={(open) => {
@@ -125,7 +124,10 @@ export const RoleCell = ({
           }
         }}
         open={pendingRole !== null}
-        title={t("organization.members.confirmRoleChangeTitle")}
+        phrase="in-title"
+        title={t("organization.members.confirmRoleChangeTitle", {
+          email: directedLine(memberEmail, "ltr"),
+        })}
       />
     </>
   );

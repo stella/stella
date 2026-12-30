@@ -315,7 +315,7 @@ const SsoConnections = ({
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingDeleteLabel}
-        confirmLabel={t("common.delete")}
+        confirmLabel={t("common.remove")}
         description={
           <>
             {t("settings.organization.sso.active.providerRemoval", {
@@ -342,9 +342,7 @@ const SsoConnections = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: providerName,
-        })}
+        inputLabel={t("common.typeNameToConfirm")}
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
@@ -353,7 +351,10 @@ const SsoConnections = ({
           }
         }}
         open={pendingDelete !== null}
-        title={t("common.confirmAction")}
+        phrase="in-title"
+        title={t("settings.organization.sso.active.removeProviderTitle", {
+          name: providerName,
+        })}
       />
     </SettingsSection>
   );

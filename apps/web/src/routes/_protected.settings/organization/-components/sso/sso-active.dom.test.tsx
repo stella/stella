@@ -501,7 +501,9 @@ test("removing a provider members still need says to make SSO an option first", 
     }),
   );
   expect(dialog.textContent).toContain(
-    t("admin.deleteTypeToConfirm", { name: isolatedText(provider.providerId) }),
+    t("settings.organization.sso.active.removeProviderTitle", {
+      name: isolatedText(provider.providerId),
+    }),
   );
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
@@ -510,11 +512,11 @@ test("removing a provider members still need says to make SSO an option first", 
   });
   expect(
     isDisabledControl(
-      within(dialog).getByRole("button", { name: messages.common.delete }),
+      within(dialog).getByRole("button", { name: messages.common.remove }),
     ),
   ).toBe(false);
   fireEvent.click(
-    within(dialog).getByRole("button", { name: messages.common.delete }),
+    within(dialog).getByRole("button", { name: messages.common.remove }),
   );
 
   expect(

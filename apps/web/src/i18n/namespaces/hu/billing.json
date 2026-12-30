@@ -870,7 +870,7 @@
     "deleteBlockedCount": "El nem távolított névjegyek: {count}",
     "deleteContact": "Kapcsolat törlése",
     "deleteContactBlockedByMatters": "Ez a kapcsolat még ügyfélként szerepel ügyekben. A kapcsolat törlése előtt rendelje át vagy törölje ezeket az ügyeket.",
-    "deleteContactConfirmDescription": "Biztosan törölni szeretné ezt a kontaktot? Ez a művelet nem vonható vissza.",
+    "deleteContactTitle": "Törli a(z) „{name}” kapcsolatot?",
     "deleteNotFoundCount": "Nem található névjegyek: {count}.",
     "deleteSelected": "{count, plural, one {# névjegy törlése} other {# névjegy törlése}}",
     "deleteSelectedConfirm": "Véglegesen töröl {count, plural, one {# névjegyet} other {# névjegyet}}? Ez a művelet nem vonható vissza.",

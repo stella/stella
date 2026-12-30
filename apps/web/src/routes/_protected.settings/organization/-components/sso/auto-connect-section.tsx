@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import {
   queryOptions,
@@ -209,7 +209,10 @@ const TrustedIssuers = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", { name: pendingIssuer })}
+        inputLabel={t.rich("common.typeAddressToConfirm", {
+          address: pendingIssuer,
+          bdi: () => <IssuerAddress issuer={pendingIssuer} />,
+        })}
         loading={removeMutation.isPending}
         onConfirm={confirmRemove}
         onOpenChange={(open) => {
@@ -218,11 +221,28 @@ const TrustedIssuers = ({
           }
         }}
         open={pendingRemove !== null}
+        phrase="in-label"
         title={t("settings.organization.autoConnect.removeTitle")}
       />
     </>
   );
 };
+
+/**
+ * An address inside a sentence: read left to right in every language, and a
+ * line can break after a slash. `<wbr>` adds no character, so a selection
+ * copies the address as it is.
+ */
+const IssuerAddress = ({ issuer }: { issuer: string }) => (
+  <bdi dir="ltr">
+    {Array.from(issuer.matchAll(/(?:^[a-z]+:\/\/)?[^/]+\/?|\//giu), (part) => (
+      <Fragment key={part.index}>
+        {part.index > 0 && <wbr />}
+        {part[0]}
+      </Fragment>
+    ))}
+  </bdi>
+);
 
 const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
   const t = useTranslations();

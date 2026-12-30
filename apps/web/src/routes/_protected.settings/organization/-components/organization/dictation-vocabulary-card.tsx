@@ -390,6 +390,7 @@ export const DictationVocabularyCard = () => {
         onConfirm={removeSelected}
         onOpenChange={setConfirmingDelete}
         open={confirmingDelete}
+        phrase="in-label"
         title={t("settings.organization.dictation.deleteSelectedTitle", {
           count: selected.size,
         })}

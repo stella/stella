@@ -4,6 +4,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useSearch } from "@tanstack/react-router";
 import { useNow, useTranslations } from "use-intl";
 
+import { directedLine } from "@stll/api-contract/display-name";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
@@ -501,12 +502,15 @@ const MemberActions = ({
           describeFailure={(error) =>
             describeUserError(error, t("errors.actionFailed"))
           }
-          inputLabel={t("organization.members.typeEmailToConfirm", { email })}
+          inputLabel={t("common.typeEmailToConfirm")}
           loading={mutation.isPending}
           onConfirm={handleConfirm}
           onOpenChange={handleOpenChange}
           open
-          title={t("common.removeMember")}
+          phrase="in-title"
+          title={t("organization.members.removeTitle", {
+            email: directedLine(email, "ltr"),
+          })}
         />
       )}
     </>

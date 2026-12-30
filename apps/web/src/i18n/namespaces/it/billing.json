@@ -870,7 +870,7 @@
     "deleteBlockedCount": "Contatti non rimossi: {count}",
     "deleteContact": "Elimina contatto",
     "deleteContactBlockedByMatters": "Questo contatto è ancora assegnato come cliente in alcune pratiche. Riassegna o elimina quelle pratiche prima di eliminare il contatto.",
-    "deleteContactConfirmDescription": "Vuoi davvero eliminare questo contatto? Questa azione non può essere annullata.",
+    "deleteContactTitle": "Eliminare il contatto «{name}»?",
     "deleteNotFoundCount": "Contatti non trovati: {count}.",
     "deleteSelected": "Elimina {count, plural, one {# contatto} many {# contatti} other {# contatti}}",
     "deleteSelectedConfirm": "Eliminare definitivamente {count, plural, one {questo contatto} many {questi # contatti} other {questi # contatti}}? Questa azione non può essere annullata.",

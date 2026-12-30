@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
+import catalogue from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { readMailedCode } from "../helpers/auth-pages";
 import { readChatHistory } from "../helpers/chat-history";
@@ -39,7 +40,7 @@ const LEFT_OPEN = "Call the land registry";
 const REPORT = "Lease deposit report.docx";
 const PRIVATE_FILE = "Private notes.docx";
 const QUESTION = "Which of my notes mention the deposit?";
-const PHRASE = "Deletion is irreversible.";
+const PHRASE = catalogue.settings.account.deleteAccountConfirmationPhrase;
 const THREAD_ROUTE = /\/chat\/[0-9a-f-]{36}$/u;
 
 const deletionDialog = (page: Page) =>
@@ -53,7 +54,8 @@ const beginDeletion = async (page: Page) => {
   await page.getByRole("button", { exact: true, name: "Delete" }).click(ready);
   const dialog = deletionDialog(page);
   const phrase = dialog.getByRole("textbox", {
-    name: "Type this phrase to continue",
+    exact: true,
+    name: catalogue.common.typeWordsToConfirm.replace("{words}", () => PHRASE),
   });
   await expect(phrase).toBeVisible(ready);
   const send = dialog.getByRole("button", {

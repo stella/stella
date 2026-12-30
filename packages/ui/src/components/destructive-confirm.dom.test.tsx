@@ -214,10 +214,11 @@ const Typed = ({
       confirmLabel="Delete matter"
       describeFailure={() => "Not deleted."}
       description="Its documents go with it."
-      inputLabel="Type the name"
+      inputLabel={`Type “${confirmation}”`}
       onConfirm={onConfirm}
       onOpenChange={setOpen}
       open={open}
+      phrase="in-label"
       title="Delete matter?"
     />
   );
@@ -370,8 +371,9 @@ describe("the app's Copy beside the text to type", () => {
     const copy = button("Copy");
     const described = copy.getAttribute("aria-describedby") ?? "";
     expect(document.querySelector(`[id="${described}"]`)?.textContent).toBe(
-      "\u2068Example matter\u2069",
+      "Type “\u2068Example matter\u2069”",
     );
+    expect(field.hasAttribute("placeholder")).toBe(false);
     copy.focus();
     fireEvent.click(copy);
     expect(copied).toEqual(["Example matter"]);
@@ -446,6 +448,54 @@ describe("the app's Copy beside the text to type", () => {
     expect(button("Copy").textContent).toBe("Copy");
   });
 
+  test.each(["in-title", "in-label"] as const)(
+    "a copy that ends after the text has changed leaves the focus alone (%s)",
+    async (phrase) => {
+      const pending: (() => void)[] = [];
+      const dialogFor = (confirmation: string) => (
+        <DialogProvider
+          labels={labels}
+          renderCopy={({ onCopied }) => (
+            <Button
+              onClick={() => {
+                pending.push(onCopied);
+              }}
+            >
+              Copy
+            </Button>
+          )}
+        >
+          <DestructiveConfirmDialog
+            cancelLabel="Cancel"
+            confirmation={confirmation}
+            confirmLabel="Delete matter"
+            describeFailure={() => "Not deleted."}
+            inputLabel="Type the name"
+            onConfirm={async () => "done"}
+            onOpenChange={() => undefined}
+            open
+            phrase={phrase}
+            title={`Delete ${confirmation}?`}
+          />
+        </DialogProvider>
+      );
+      const { rerender } = render(dialogFor("Example matter"));
+      const field = await page().findByRole("textbox");
+      await waitFor(() => expect(document.activeElement === field).toBe(true));
+      fireEvent.click(button("Copy"));
+      rerender(dialogFor("Another matter"));
+      fireEvent.click(button("Copy"));
+      expect(pending.length).toBe(2);
+      const cancel = button("Cancel");
+      cancel.focus();
+
+      act(() => pending.at(0)?.());
+      expect(document.activeElement === cancel).toBe(true);
+      act(() => pending.at(1)?.());
+      expect(document.activeElement === field).toBe(true);
+    },
+  );
+
   test("comes before the field, which still has the focus when the dialog opens", async () => {
     render(
       <DialogProvider
@@ -510,6 +560,7 @@ describe("where the focus goes when the dialog stays open", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open={item !== null}
+        phrase="in-title"
         title={`Delete ${item ?? "nothing"}?`}
       />
       <DestructiveConfirm
@@ -587,6 +638,7 @@ describe("DestructiveConfirmDialog", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open={open}
+        phrase="in-title"
         title="Delete matter"
       />
     );
@@ -616,7 +668,9 @@ describe("DestructiveConfirmDialog", () => {
     render(
       <DialogProvider
         labels={labels}
-        renderCopy={({ onCopied }) => <Button onClick={onCopied}>Copy</Button>}
+        renderCopy={({ onCopied, text }) => (
+          <Button onClick={onCopied}>{`Copy ${text}`}</Button>
+        )}
       >
         <DestructiveConfirmDialog
           cancelLabel="Cancel"
@@ -625,9 +679,7 @@ describe("DestructiveConfirmDialog", () => {
           description="Its documents go with it."
           describeFailure={() => "It was not deleted."}
           inputLabel="Type the name"
-          nameCopyInTitle={({ onCopied, text }) => (
-            <Button onClick={onCopied}>{`Copy ${text}`}</Button>
-          )}
+          phrase="in-title"
           notice={<p>The list has changed.</p>}
           onConfirm={async () => await Promise.resolve("done" as const)}
           onOpenChange={() => undefined}
@@ -657,6 +709,77 @@ describe("DestructiveConfirmDialog", () => {
     expect(isDisabledControl(button("Delete matter"))).toBe(false);
   });
 
+  test("the title keeps its words while the dialog closes, and asks anew after", async () => {
+    // Holds the fade-out open, so the closing dialog can be read.
+    const fading = Promise.withResolvers<undefined>();
+    const dialog = (name: string | null) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={name ?? ""}
+        confirmLabel="Delete matter"
+        describeFailure={() => "Not deleted."}
+        inputLabel="Type the name"
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={name !== null}
+        phrase="in-title"
+        title={`Delete “${name ?? ""}”?`}
+      />
+    );
+    const { rerender } = render(dialog("First"));
+    const popup = await page().findByRole("alertdialog");
+    Object.defineProperty(popup, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: fading.promise }],
+    });
+    rerender(dialog(null));
+    expect(popup.isConnected).toBe(true);
+    expect(within(popup).queryAllByText("Delete “First”?").length).toBe(1);
+
+    rerender(dialog("Second"));
+    expect(page().queryAllByText("Delete “Second”?").length).toBe(1);
+    await act(async () => {
+      fading.resolve(undefined);
+      await fading.promise;
+    });
+  });
+
+  test("a label that holds the text keeps it while the dialog closes", async () => {
+    const dialogFor = (address: string | null) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={address ?? ""}
+        confirmLabel="Remove"
+        describeFailure={() => "Not removed."}
+        inputLabel={`Type “${address ?? ""}” to confirm`}
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={address !== null}
+        phrase="in-label"
+        title="Remove this address?"
+      />
+    );
+    const { rerender } = render(dialogFor("https://first.example"));
+    // Holds the fade-out open, so the closing dialog can be read.
+    const fading = Promise.withResolvers<undefined>();
+    const popup = await page().findByRole("alertdialog");
+    Object.defineProperty(popup, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: fading.promise }],
+    });
+    const label = () => popup.querySelector("label")?.textContent;
+    rerender(dialogFor(null));
+    expect(popup.isConnected).toBe(true);
+    expect(label()).toBe("Type “https://first.example” to confirm");
+
+    rerender(dialogFor("https://second.example"));
+    expect(label()).toBe("Type “https://second.example” to confirm");
+    await act(async () => {
+      fading.resolve(undefined);
+      await fading.promise;
+    });
+  });
+
   test("shows what the caller adds above the name, and says why it is off", () => {
     const onConfirm = mock(async () => await Promise.resolve("done" as const));
     const dialog = (disabledReason?: string) => (
@@ -671,6 +794,7 @@ describe("DestructiveConfirmDialog", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open
+        phrase="in-title"
         title="Delete matter"
       >
         <p>Two people have changes here.</p>

@@ -7,6 +7,8 @@ import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
 import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
 import {DialogFooter} from "../dialog";
+import {Input} from "../input";
+import {Menu, MenuItem, MenuPopup, MenuTrigger} from "../menu";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
 import {SheetFooter} from "../sheet";
 import {TooltipProvider} from "../tooltip";
@@ -26,7 +28,19 @@ const Confirmation = () => {
   };
   return (
     <TooltipProvider>
-      {controlled && <Button onClick={() => setOpen(true)}>Remove</Button>}
+      {controlled && (
+        <>
+          <Input aria-label="Name" />
+          <Button>Other</Button>
+          <Button onClick={() => setOpen(true)}>Remove</Button>
+          <Menu>
+            <MenuTrigger render={<Button />}>More</MenuTrigger>
+            <MenuPopup>
+              <MenuItem onClick={() => setOpen(true)}>Remove item</MenuItem>
+            </MenuPopup>
+          </Menu>
+        </>
+      )}
       <DestructiveConfirm
         {...(controlled
           ? { open, onOpenChange: setOpen }
@@ -79,6 +93,7 @@ const LongConfirmations = () => {
         inputLabel="Type the name"
         loading={false}
         onOpenChange={close}
+        phrase="in-title"
         open={open === "typed"}
         title="Delete “Lease”?"
       />

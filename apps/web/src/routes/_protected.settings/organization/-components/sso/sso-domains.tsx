@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { directedLine } from "@stll/api-contract/display-name";
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -139,13 +140,10 @@ export const SsoDomains = ({
         cancelLabel={t("common.cancel")}
         confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
-        description={pendingDeleteDomain}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: pendingDeleteDomain,
-        })}
+        inputLabel={t("common.typeDomainToConfirm")}
         loading={deleteDomainMutation.isPending}
         onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
@@ -154,7 +152,10 @@ export const SsoDomains = ({
           }
         }}
         open={pendingDelete !== null}
-        title={t("common.confirmAction")}
+        phrase="in-title"
+        title={t("settings.organization.sso.domains.removeTitle", {
+          domain: directedLine(pendingDeleteDomain, "ltr"),
+        })}
       />
     </div>
   );
