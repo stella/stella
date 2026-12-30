@@ -13,7 +13,11 @@
 //! Notifications are shown only when notification permission is already
 //! granted, so no permission prompt appears unexpectedly.
 
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{
+  collections::BTreeMap,
+  sync::{Arc, Mutex},
+  time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -280,12 +284,13 @@ impl NoticeStore {
 }
 
 /// Combines the persisted `NoticeStore` with per-tool in-memory generations
-/// bumped on intentional sign-out so an in-flight status check started before
-/// sign-out cannot re-mark the tool as signed in.
+/// and sign-out holds so observations started before or during an intentional
+/// sign-out cannot re-arm expiry detection.
 #[derive(Debug, Default)]
 pub struct NoticeTracker {
   pub store: NoticeStore,
   generations: BTreeMap<AiTool, u64>,
+  signing_out: BTreeMap<AiTool, usize>,
 }
 
 impl NoticeTracker {
@@ -293,17 +298,53 @@ impl NoticeTracker {
     Self {
       store,
       generations: BTreeMap::new(),
+      signing_out: BTreeMap::new(),
     }
+  }
+
+  pub fn is_signing_out(&self, tool: AiTool) -> bool {
+    self.signing_out.get(&tool).copied().unwrap_or(0) > 0
   }
 
   pub fn generation(&self, tool: AiTool) -> u64 {
     self.generations.get(&tool).copied().unwrap_or(0)
   }
 
-  pub fn record_signed_out(&mut self, tool: AiTool) -> bool {
+  /// Captures the current observation generation, or `None` while the tool is
+  /// held in "signing out" so observations started during sign-out are dropped.
+  pub fn begin_observation(&self, tool: AiTool) -> Option<u64> {
+    if self.is_signing_out(tool) {
+      return None;
+    }
+    Some(self.generation(tool))
+  }
+
+  /// Holds `tool` as signing out in memory and bumps its generation so any
+  /// observation started before the click is invalidated.
+  pub fn begin_sign_out(&mut self, tool: AiTool) {
+    *self.signing_out.entry(tool).or_insert(0) += 1;
     let next = self.generation(tool).wrapping_add(1);
     self.generations.insert(tool, next);
-    self.store.record_signed_out(tool)
+  }
+
+  /// Ends one sign-out hold for `tool` and bumps its generation so any
+  /// observation from during the hold cannot apply after it ends.
+  /// On success, clears the tool's persisted notice state; on failure, leaves
+  /// the state untouched. Returns whether persisted state changed.
+  pub fn finish_sign_out(&mut self, tool: AiTool, succeeded: bool) -> bool {
+    if let Some(count) = self.signing_out.get_mut(&tool) {
+      *count = count.saturating_sub(1);
+      if *count == 0 {
+        self.signing_out.remove(&tool);
+      }
+    }
+    let next = self.generation(tool).wrapping_add(1);
+    self.generations.insert(tool, next);
+    if succeeded {
+      self.store.record_signed_out(tool)
+    } else {
+      false
+    }
   }
 
   pub fn observe_if_current(
@@ -313,7 +354,7 @@ impl NoticeTracker {
     observed: ObservedSignIn,
     now_secs: i64,
   ) -> (Option<NotificationReservation>, bool) {
-    if self.generation(tool) != expected_generation {
+    if self.is_signing_out(tool) || self.generation(tool) != expected_generation {
       return (None, false);
     }
     self.store.observe_and_reserve(tool, observed, now_secs)
@@ -321,6 +362,64 @@ impl NoticeTracker {
 
   pub fn release_reservation(&mut self, reservation: NotificationReservation) {
     self.store.release_reservation(reservation);
+  }
+}
+
+struct NoticeRuntime {
+  preference: Option<DevicePreference>,
+  tracker: Mutex<NoticeTracker>,
+}
+
+/// Holds a tool in the "signing out" state from the click until the sign-out
+/// call returns. Calling `finish_signed_out` clears the tool's notice state
+/// and ends the hold; dropping the guard on any other path (error, early
+/// return, or dropped future) only ends the hold and leaves the state as it
+/// was.
+#[must_use = "keep the sign-out guard alive until sign-out returns"]
+pub struct SignOutGuard {
+  runtime: Option<Arc<NoticeRuntime>>,
+  tool: AiTool,
+  finished: bool,
+}
+
+impl SignOutGuard {
+  fn new(runtime: Option<Arc<NoticeRuntime>>, tool: AiTool) -> Self {
+    if let Some(runtime) = &runtime
+      && let Ok(mut tracker) = runtime.tracker.lock()
+    {
+      tracker.begin_sign_out(tool);
+    }
+    Self {
+      runtime,
+      tool,
+      finished: false,
+    }
+  }
+
+  /// Marks the sign-out as succeeded: clears the tool's notice state and ends
+  /// the hold.
+  pub fn finish_signed_out(mut self) {
+    self.finished = true;
+    if let Some(runtime) = &self.runtime
+      && let Ok(mut tracker) = runtime.tracker.lock()
+      && tracker.finish_sign_out(self.tool, true)
+      && let Some(preference) = &runtime.preference
+    {
+      tracker.store.save(preference);
+    }
+  }
+}
+
+impl Drop for SignOutGuard {
+  fn drop(&mut self) {
+    if self.finished {
+      return;
+    }
+    if let Some(runtime) = &self.runtime
+      && let Ok(mut tracker) = runtime.tracker.lock()
+    {
+      tracker.finish_sign_out(self.tool, false);
+    }
   }
 }
 
@@ -336,8 +435,7 @@ fn now_secs() -> i64 {
 }
 
 pub struct AiSignInNoticeState {
-  preference: DevicePreference,
-  tracker: Mutex<NoticeTracker>,
+  runtime: Arc<NoticeRuntime>,
 }
 
 /// Manages persisted reminder state, registers click handling, and starts the
@@ -346,8 +444,10 @@ pub fn start(app: &AppHandle) {
   let preference = DevicePreference::in_app_data(STORE_FILE_NAME);
   let store = NoticeStore::load(&preference);
   app.manage(AiSignInNoticeState {
-    preference,
-    tracker: Mutex::new(NoticeTracker::new(store)),
+    runtime: Arc::new(NoticeRuntime {
+      preference: Some(preference),
+      tracker: Mutex::new(NoticeTracker::new(store)),
+    }),
   });
   listen_for_clicks(app);
 
@@ -388,21 +488,18 @@ fn listen_for_clicks(app: &AppHandle) {
 
 fn current_generation(app: &AppHandle, tool: AiTool) -> Option<u64> {
   let state = app.try_state::<AiSignInNoticeState>()?;
-  let tracker = state.tracker.lock().ok()?;
-  Some(tracker.generation(tool))
+  let tracker = state.runtime.tracker.lock().ok()?;
+  tracker.begin_observation(tool)
 }
 
-/// Records an intentional sign-out so no expiry notification fires, and bumps
-/// the tool's generation so any in-flight status read is ignored.
-pub fn record_signed_out(app: &AppHandle, tool: AiTool) {
-  let Some(state) = app.try_state::<AiSignInNoticeState>() else {
-    return;
-  };
-  if let Ok(mut tracker) = state.tracker.lock()
-    && tracker.record_signed_out(tool)
-  {
-    tracker.store.save(&state.preference);
-  }
+/// Holds `tool` as signing out in memory until the returned guard completes or
+/// drops. Call `finish_signed_out` on success; dropping the guard on error or
+/// cancellation only ends the hold.
+pub fn begin_sign_out(app: &AppHandle, tool: AiTool) -> SignOutGuard {
+  let runtime = app
+    .try_state::<AiSignInNoticeState>()
+    .map(|state| Arc::clone(&state.runtime));
+  SignOutGuard::new(runtime, tool)
 }
 
 /// Called when ChatGPT auth state changes during normal app use.
@@ -527,23 +624,28 @@ fn apply_observation(
   };
   let now = now_secs();
   let reservation = {
-    let Ok(mut tracker) = state.tracker.lock() else {
+    let Ok(mut tracker) = state.runtime.tracker.lock() else {
       return;
     };
     let (reservation, dirty) =
       tracker.observe_if_current(tool, generation, observed, now);
-    if reservation.is_none() && dirty {
-      tracker.store.save(&state.preference);
+    if reservation.is_none()
+      && dirty
+      && let Some(preference) = &state.runtime.preference
+    {
+      tracker.store.save(preference);
     }
     reservation
   };
   if let Some(reservation) = reservation {
     let shown = show_notification(app, tool);
-    if let Ok(mut tracker) = state.tracker.lock() {
+    if let Ok(mut tracker) = state.runtime.tracker.lock() {
       if !shown {
         tracker.release_reservation(reservation);
       }
-      tracker.store.save(&state.preference);
+      if let Some(preference) = &state.runtime.preference {
+        tracker.store.save(preference);
+      }
     }
   }
 }
@@ -648,21 +750,44 @@ mod tests {
     assert!(retried.is_some());
   }
 
+  fn in_memory_runtime() -> Arc<NoticeRuntime> {
+    Arc::new(NoticeRuntime {
+      preference: None,
+      tracker: Mutex::new(NoticeTracker::default()),
+    })
+  }
+
   #[test]
   fn stale_observation_started_before_sign_out_is_dropped() {
-    let mut tracker = NoticeTracker::default();
-    let gen0 = tracker.generation(AiTool::ClaudeCode);
-    tracker.observe_if_current(AiTool::ClaudeCode, gen0, ObservedSignIn::SignedIn, 100);
+    let runtime = in_memory_runtime();
+    let gen0 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ClaudeCode,
+      gen0,
+      ObservedSignIn::SignedIn,
+      100,
+    );
 
     // A status check starts while signed in and captures gen0.
-    let in_flight_gen = tracker.generation(AiTool::ClaudeCode);
-    // User signs out on purpose while that check is still running.
-    assert!(tracker.record_signed_out(AiTool::ClaudeCode));
+    let in_flight_gen = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    // User clicks sign-out and it completes before the stale check returns.
+    let guard = SignOutGuard::new(Some(Arc::clone(&runtime)), AiTool::ClaudeCode);
+    guard.finish_signed_out();
 
-    // The stale in-flight check finishes with SignedIn: dropped because its
-    // generation is behind.
+    // The stale in-flight check finishes after sign-out with SignedIn: dropped
+    // because its generation is behind.
     assert_eq!(
-      tracker.observe_if_current(
+      runtime.tracker.lock().unwrap().observe_if_current(
         AiTool::ClaudeCode,
         in_flight_gen,
         ObservedSignIn::SignedIn,
@@ -672,9 +797,14 @@ mod tests {
     );
 
     // The next fresh check sees NotSignedIn and does NOT notify.
-    let gen1 = tracker.generation(AiTool::ClaudeCode);
+    let gen1 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
     assert_eq!(
-      tracker.observe_if_current(
+      runtime.tracker.lock().unwrap().observe_if_current(
         AiTool::ClaudeCode,
         gen1,
         ObservedSignIn::NotSignedIn,
@@ -682,23 +812,190 @@ mod tests {
       ),
       (None, false)
     );
+  }
 
-    // If sign-out itself had failed, a fresh check at gen1 seeing SignedIn
-    // re-arms expiry detection normally.
-    assert_eq!(
-      tracker.observe_if_current(
-        AiTool::ClaudeCode,
-        gen1,
-        ObservedSignIn::SignedIn,
-        300
-      ),
-      (None, true)
+  #[test]
+  fn check_between_click_and_logout_completion_does_not_rearm_notice() {
+    let runtime = in_memory_runtime();
+    let gen0 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ClaudeCode,
+      gen0,
+      ObservedSignIn::SignedIn,
+      100,
     );
-    let (res, _) = tracker.observe_if_current(
+
+    // Click sign-out: tool is held as signing out until the logout call returns.
+    let guard = SignOutGuard::new(Some(Arc::clone(&runtime)), AiTool::ClaudeCode);
+
+    // A status check that tries to start while logout is running is dropped.
+    assert_eq!(
+      runtime
+        .tracker
+        .lock()
+        .unwrap()
+        .begin_observation(AiTool::ClaudeCode),
+      None
+    );
+    // Even if an observation attempts to apply with the current generation while
+    // held, it is dropped and cannot re-arm the tool.
+    let held_gen = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .generation(AiTool::ClaudeCode);
+    assert_eq!(
+      runtime.tracker.lock().unwrap().observe_if_current(
+        AiTool::ClaudeCode,
+        held_gen,
+        ObservedSignIn::SignedIn,
+        150,
+      ),
+      (None, false)
+    );
+
+    // Logout finishes and clears the tool's state.
+    guard.finish_signed_out();
+
+    // The changed hook after logout sees NotSignedIn: must not notify.
+    let after_logout_gen = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    let (res, _) = runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ClaudeCode,
+      after_logout_gen,
+      ObservedSignIn::NotSignedIn,
+      200,
+    );
+    assert_eq!(res, None);
+  }
+
+  #[test]
+  fn failed_sign_out_ends_hold_and_preserves_state_for_later_expiry() {
+    let runtime = in_memory_runtime();
+    let gen0 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ChatGpt)
+      .unwrap();
+    runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ChatGpt,
+      gen0,
+      ObservedSignIn::SignedIn,
+      100,
+    );
+
+    // Sign-out starts, then returns an error (guard dropped without finish_signed_out).
+    {
+      let _guard = SignOutGuard::new(Some(Arc::clone(&runtime)), AiTool::ChatGpt);
+      assert!(
+        runtime
+          .tracker
+          .lock()
+          .unwrap()
+          .is_signing_out(AiTool::ChatGpt)
+      );
+    }
+
+    assert!(
+      !runtime
+        .tracker
+        .lock()
+        .unwrap()
+        .is_signing_out(AiTool::ChatGpt)
+    );
+
+    // A real expiry later still produces a notice because state was preserved.
+    let gen1 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ChatGpt)
+      .unwrap();
+    let (res, _) = runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ChatGpt,
+      gen1,
+      ObservedSignIn::NotSignedIn,
+      200,
+    );
+    assert!(res.is_some());
+  }
+
+  #[test]
+  fn dropped_sign_out_future_ends_hold_and_preserves_state() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let runtime = in_memory_runtime();
+    let gen0 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    runtime.tracker.lock().unwrap().observe_if_current(
+      AiTool::ClaudeCode,
+      gen0,
+      ObservedSignIn::SignedIn,
+      100,
+    );
+
+    let fut_runtime = Arc::clone(&runtime);
+    let mut fut = Box::pin(async move {
+      let guard = SignOutGuard::new(Some(fut_runtime), AiTool::ClaudeCode);
+      std::future::pending::<()>().await;
+      guard.finish_signed_out();
+    });
+
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    assert!(fut.as_mut().poll(&mut cx).is_pending());
+    assert!(
+      runtime
+        .tracker
+        .lock()
+        .unwrap()
+        .is_signing_out(AiTool::ClaudeCode)
+    );
+    assert_eq!(
+      runtime
+        .tracker
+        .lock()
+        .unwrap()
+        .begin_observation(AiTool::ClaudeCode),
+      None
+    );
+
+    // Dropping the in-flight future drops the guard and releases the hold.
+    drop(fut);
+    assert!(
+      !runtime
+        .tracker
+        .lock()
+        .unwrap()
+        .is_signing_out(AiTool::ClaudeCode)
+    );
+
+    let gen1 = runtime
+      .tracker
+      .lock()
+      .unwrap()
+      .begin_observation(AiTool::ClaudeCode)
+      .unwrap();
+    let (res, _) = runtime.tracker.lock().unwrap().observe_if_current(
       AiTool::ClaudeCode,
       gen1,
       ObservedSignIn::NotSignedIn,
-      400,
+      200,
     );
     assert!(res.is_some());
   }

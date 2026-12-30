@@ -480,8 +480,8 @@
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Pegue la dirección completa de la pestaña del navegador donde inició sesión.",
     "expiredNotice": {
-      "body": "Vuelve a iniciar sesión para seguir usándolo en stella.",
-      "title": "La sesión de {tool} ha caducado"
+      "body": "stella podrá volver a usarlo cuando inicies sesión.",
+      "title": "Vuelve a iniciar sesión en {tool}"
     },
     "failure": {
       "browserUnavailable": "No se pudo abrir el navegador. Inténtalo de nuevo.",

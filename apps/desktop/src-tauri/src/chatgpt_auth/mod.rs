@@ -438,9 +438,10 @@ impl ChatGptAuth {
 
   /// Cheaply checks whether a stored ChatGPT connection is still usable.
   /// When the access token is not yet near expiry, does nothing (no network
-  /// call, no token rotation, no plan usage). Only when the access token has
-  /// already expired and refresh is allowed does it attempt a renewal so a
-  /// revoked or expired refresh token transitions to `NeedsReconnect`.
+  /// call, no token rotation, no plan usage). When the access token is within
+  /// `RENEW_BEFORE_EXPIRY_MS` of expiry (or already expired) and refresh is
+  /// allowed, it attempts a renewal so a revoked or expired refresh token
+  /// transitions to `NeedsReconnect`.
   pub(crate) async fn check_session_health(&self) -> ChatGptStatus {
     let current = self.status().await;
     if !matches!(current.state, ChatGptState::Connected { .. }) {

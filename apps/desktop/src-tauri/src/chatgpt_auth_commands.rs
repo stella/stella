@@ -124,7 +124,7 @@ pub async fn chatgpt_auth_disconnect(
   gates: State<'_, FeatureGates>,
 ) -> Result<ChatGptDisconnected, ChatGptCommandError> {
   let auth = auth(&app, &gates)?;
-  crate::ai_sign_in_notice::record_signed_out(
+  let sign_out = crate::ai_sign_in_notice::begin_sign_out(
     &app,
     crate::ai_sign_in_notice::AiTool::ChatGpt,
   );
@@ -132,6 +132,7 @@ pub async fn chatgpt_auth_disconnect(
     .disconnect()
     .await
     .map_err(|_unavailable| ChatGptCommandError::Storage)?;
+  sign_out.finish_signed_out();
   Ok(ChatGptDisconnected {
     revocation_confirmed,
   })

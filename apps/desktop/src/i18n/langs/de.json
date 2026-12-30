@@ -480,8 +480,8 @@
     "continueAs": "Weiter als {email}",
     "enterCallbackAddress": "Fügen Sie die vollständige Adresse aus dem Anmelde-Tab im Browser ein.",
     "expiredNotice": {
-      "body": "Melden Sie sich erneut an, um es weiter in stella zu nutzen.",
-      "title": "Anmeldung bei {tool} abgelaufen"
+      "body": "stella kann es nach der Anmeldung wieder nutzen.",
+      "title": "Erneut bei {tool} anmelden"
     },
     "failure": {
       "browserUnavailable": "Ihr Browser konnte nicht geöffnet werden. Versuchen Sie es erneut.",

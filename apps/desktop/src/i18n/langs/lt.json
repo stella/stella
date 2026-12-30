@@ -480,8 +480,8 @@
     "continueAs": "Tęsti kaip {email}",
     "enterCallbackAddress": "Įklijuokite visą adresą iš naršyklės prisijungimo kortelės.",
     "expiredNotice": {
-      "body": "Prisijunkite dar kartą, kad galėtumėte toliau jį naudoti programoje stella.",
-      "title": "Prisijungimas prie {tool} baigė galioti"
+      "body": "Prisijungus stella vėl galės juo naudotis.",
+      "title": "Prisijunkite prie {tool} iš naujo"
     },
     "failure": {
       "browserUnavailable": "Nepavyko atidaryti naršyklės. Bandykite dar kartą.",

@@ -93,7 +93,7 @@ pub async fn claude_code_auth_sign_out(
   gates: State<'_, FeatureGates>,
 ) -> Result<(), ClaudeCodeCommandError> {
   let auth = auth(&app, &gates)?;
-  crate::ai_sign_in_notice::record_signed_out(
+  let sign_out = crate::ai_sign_in_notice::begin_sign_out(
     &app,
     crate::ai_sign_in_notice::AiTool::ClaudeCode,
   );
@@ -102,7 +102,9 @@ pub async fn claude_code_auth_sign_out(
     SignOutError::SigningIn => ClaudeCodeCommandError::SigningIn,
     SignOutError::NotInstalled => ClaudeCodeCommandError::NotInstalled,
     SignOutError::Failed => ClaudeCodeCommandError::SignOutFailed,
-  })
+  })?;
+  sign_out.finish_signed_out();
+  Ok(())
 }
 
 /// The managed CLI, leased so it stays installed while it runs.

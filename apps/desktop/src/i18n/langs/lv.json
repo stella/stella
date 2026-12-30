@@ -480,8 +480,8 @@
     "continueAs": "Turpināt kā {email}",
     "enterCallbackAddress": "Ielīmējiet pilnu adresi no pārlūka pierakstīšanās cilnes.",
     "expiredNotice": {
-      "body": "Pierakstieties vēlreiz, lai turpinātu to izmantot lietotnē stella.",
-      "title": "Pierakstīšanās {tool} ir beigusies"
+      "body": "Kad pierakstīsieties, stella to atkal varēs izmantot.",
+      "title": "Pierakstieties {tool} vēlreiz"
     },
     "failure": {
       "browserUnavailable": "Pārlūkprogrammu neizdevās atvērt. Mēģiniet vēlreiz.",

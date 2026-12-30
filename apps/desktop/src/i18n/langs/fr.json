@@ -480,8 +480,8 @@
     "continueAs": "Continuer en tant que {email}",
     "enterCallbackAddress": "Collez l’adresse complète depuis l’onglet de connexion du navigateur.",
     "expiredNotice": {
-      "body": "Reconnectez-vous pour continuer à l’utiliser dans stella.",
-      "title": "Connexion à {tool} expirée"
+      "body": "stella pourra à nouveau l’utiliser après votre connexion.",
+      "title": "Reconnectez-vous à {tool}"
     },
     "failure": {
       "browserUnavailable": "Votre navigateur n’a pas pu être ouvert. Réessayez.",

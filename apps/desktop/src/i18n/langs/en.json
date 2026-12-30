@@ -480,8 +480,8 @@
     "continueAs": "Continue as {email}",
     "enterCallbackAddress": "Paste the full address from the sign-in browser tab.",
     "expiredNotice": {
-      "body": "Sign in again to keep using it in stella.",
-      "title": "{tool} sign-in expired"
+      "body": "stella can use it again once you sign in.",
+      "title": "Sign in to {tool} again"
     },
     "failure": {
       "browserUnavailable": "Your browser could not be opened. Try again.",

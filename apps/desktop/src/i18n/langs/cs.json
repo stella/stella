@@ -480,8 +480,8 @@
     "continueAs": "Pokračovat jako {email}",
     "enterCallbackAddress": "Vložte celou adresu z karty prohlížeče, ve které jste se přihlásili.",
     "expiredNotice": {
-      "body": "Přihlaste se znovu, abyste ho mohli v aplikaci stella dál používat.",
-      "title": "Přihlášení k {tool} vypršelo"
+      "body": "stella ho pak bude moct znovu používat.",
+      "title": "Přihlaste se znovu do {tool}"
     },
     "failure": {
       "browserUnavailable": "Prohlížeč se nepodařilo otevřít. Zkuste to znovu.",
