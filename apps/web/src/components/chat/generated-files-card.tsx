@@ -40,6 +40,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { isDocxFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -51,6 +52,7 @@ import {
   fetchAuthenticatedDownload,
   fetchStoredFileByLink,
 } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import { downloadFile } from "@/lib/utils";
 
 const FALLBACK_ZIP_NAME = "stella-files.zip";
@@ -100,17 +102,19 @@ const resolveGeneratedFiles = (
     };
   });
 
-const downloadDataUrlFile = ({
+const downloadDataUrlFile = async ({
+  offer,
   url,
   fileName,
   mimeType,
   errorTitle,
 }: {
+  offer: ReturnType<typeof prepareDownload>;
   url: string;
   fileName: string;
   mimeType: string;
   errorTitle: string;
-}): void => {
+}): Promise<void> => {
   const decoded = decodeBase64DataUrl(url);
   if (decoded.isErr()) {
     getAnalytics().captureError(decoded.error, {
@@ -123,7 +127,7 @@ const downloadDataUrlFile = ({
     notifyUserError(decoded.error, errorTitle);
     return;
   }
-  downloadFile(
+  await offer(
     new Blob([decoded.value], { type: mimeType }),
     savedFileName(fileName, mimeType),
   );
@@ -145,21 +149,28 @@ const downloadZip = async ({
     downloadResult.value.contentDisposition,
     FALLBACK_ZIP_NAME,
   );
-  downloadFile(downloadResult.value.blob, fileName);
+  downloadFile(downloadResult.value.blob, fileName, "archive");
 };
 
 const downloadSingleGeneratedFile = async ({
+  messageId,
   item,
   errorTitle,
 }: {
   item: ResolvedGeneratedFile;
+  messageId: string | undefined;
   errorTitle: string;
 }): Promise<void> => {
   if (item.contentUrl === null) {
     return;
   }
+  const offer = prepareDownload({
+    kind: "chat",
+    id: item.fileId ?? JSON.stringify([messageId, item.key]),
+  });
   if (item.contentUrl.startsWith(DATA_URL_PREFIX)) {
-    downloadDataUrlFile({
+    await downloadDataUrlFile({
+      offer,
       url: item.contentUrl,
       fileName: item.title,
       mimeType: item.mimeType,
@@ -173,7 +184,7 @@ const downloadSingleGeneratedFile = async ({
     return;
   }
   // Storage answers no file name a page can read.
-  downloadFile(file.value, savedFileName(item.title, item.mimeType));
+  await offer(file.value, savedFileName(item.title, item.mimeType));
 };
 
 type SecondaryLineOptions = {
@@ -274,13 +285,14 @@ const GeneratedFiles = ({
   const canDownloadAll = downloadableItems.length === 1 || canBulkZip;
 
   const handleDownloadAll = async () => {
-    if (isDownloadingAll || !canDownloadAll) {
+    if (isDownloadingAll || downloadingKey !== null || !canDownloadAll) {
       return;
     }
     setIsDownloadingAll(true);
     const onlyItem = downloadableItems.at(0);
     if (downloadableItems.length === 1 && onlyItem !== undefined) {
       await downloadSingleGeneratedFile({
+        messageId,
         item: onlyItem,
         errorTitle: t("chat.generatedFiles.downloadFailed"),
       });
@@ -294,11 +306,16 @@ const GeneratedFiles = ({
   };
 
   const handleDownloadRow = async (item: ResolvedGeneratedFile) => {
-    if (downloadingKey !== null || item.contentUrl === null) {
+    if (
+      isDownloadingAll ||
+      downloadingKey !== null ||
+      item.contentUrl === null
+    ) {
       return;
     }
     setDownloadingKey(item.key);
     await downloadSingleGeneratedFile({
+      messageId,
       item,
       errorTitle: t("chat.generatedFiles.downloadFailed"),
     });
@@ -320,17 +337,21 @@ const GeneratedFiles = ({
         </div>
       );
     }
-    if (contentUrl.startsWith(DATA_URL_PREFIX)) {
+    if (
+      contentUrl.startsWith(DATA_URL_PREFIX) ||
+      isDocxFile({ name: item.title, type: item.mimeType })
+    ) {
       return (
         <Button
+          aria-label={item.title}
+          disabled={isDownloadingAll || downloadingKey !== null}
+          disabledReason={t("common.downloading")}
           className="flex min-w-0 flex-1"
           onClick={() => {
-            downloadDataUrlFile({
-              url: contentUrl,
-              fileName: item.title,
-              mimeType: item.mimeType,
-              errorTitle: t("errors.actionFailed"),
-            });
+            detached(
+              handleDownloadRow(item),
+              "generated-files-card.download-row",
+            );
           }}
           type="button"
           variant="plain"
@@ -366,7 +387,7 @@ const GeneratedFiles = ({
         {canDownloadAll && (
           <Button
             aria-label={t("chat.generatedFiles.downloadAll")}
-            disabled={isDownloadingAll}
+            disabled={isDownloadingAll || downloadingKey !== null}
             disabledReason={t("common.downloading")}
             onClick={() => {
               detached(
@@ -479,7 +500,7 @@ const GeneratedFiles = ({
                         ? "opacity-100"
                         : "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
                     )}
-                    disabled={isRowDownloading}
+                    disabled={isDownloadingAll || downloadingKey !== null}
                     disabledReason={t("common.downloading")}
                     onClick={() => {
                       detached(

@@ -129,7 +129,6 @@ test("new page + old server", async () => {
     });
     const markup = render(<CaseLawCoveragePage coverage={coverage} />);
     expect(markup).toContain("Checked on request");
-    expect(markup).not.toContain(messages.caseLaw.coverage.allCurrent);
     expect(markup).not.toContain(
       `>${messages.caseLaw.coverage.healthCurrent}<`,
     );
@@ -232,7 +231,9 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain("Checked on request");
     expect(markup).not.toContain(messages.caseLaw.coverage.lastSync);
-    expect(markup).not.toContain(messages.caseLaw.coverage.allCurrent);
+    expect(markup).not.toContain(
+      `>${messages.caseLaw.coverage.healthCurrent}<`,
+    );
     expect(markup).not.toContain(messages.caseLaw.coverage.sourcesCurrent);
   });
 
@@ -290,8 +291,9 @@ describe("the coverage page states what it counts", () => {
       />,
     );
     const legend = markup.slice(markup.indexOf("<ul"), markup.indexOf("</ul>"));
-    expect(legend.indexOf("--chart-2")).toBeLessThan(
-      legend.indexOf("--chart-4"),
+    expect(legend.indexOf("--chart-1")).toBeGreaterThan(-1);
+    expect(legend.indexOf("--chart-1")).toBeLessThan(
+      legend.indexOf("--chart-8"),
     );
     expect(legend.match(/background-color:var\(--chart-\d\)/gu)).toHaveLength(
       2,
@@ -330,9 +332,8 @@ describe("the coverage page states what it counts", () => {
         }}
       />,
     );
-    expect(
-      markup.match(/All regularly updated sources checked recently/gu),
-    ).toHaveLength(1);
+    expect(markup.match(/Synced /gu)).toHaveLength(1);
+    expect(markup).not.toContain("needs attention");
     expect(markup).not.toContain(
       `>${messages.caseLaw.coverage.healthCurrent}<`,
     );
@@ -389,6 +390,90 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain(
       messages.caseLaw.coverage.reasonHeldExceedsPublished,
     );
+  });
+
+  test("matching totals draw no full bar while the publisher's listing shows a gap", () => {
+    const page = (type: "known" | "unknown") =>
+      render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                sources: [
+                  {
+                    ...NEARLY_COMPLETE,
+                    completeness: {
+                      state: "complete",
+                      stored: 1000,
+                      reported: 1000,
+                      storedAsOf: "2026-09-17T00:00:00.000Z",
+                      reportedAsOf: "2026-09-15T00:00:00.000Z",
+                      reportedBy: "publisher",
+                      publisherStatement: { type: "stated-total" },
+                    },
+                    publisherCensus: {
+                      ...NEARLY_COMPLETE.publisherCensus,
+                      type,
+                    },
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+
+    expect(page("unknown")).toContain('aria-valuetext="100%"');
+    expect(page("known")).not.toContain('role="meter"');
+    expect(page("known")).toContain("1,000 of 1,000");
+  });
+
+  test("a partial bar stays while the publisher's listing shows a gap", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  publisherCensus: {
+                    ...NEARLY_COMPLETE.publisherCensus,
+                    type: "known",
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain('aria-valuetext="99%"');
+  });
+
+  test("a country with no sync time leaves no empty line in its header", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              health: "current",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).not.toMatch(/<span[^>]*basis-full[^>]*><\/span>/u);
   });
 
   test("a measured source short of the total states how many are missing", () => {
@@ -516,9 +601,6 @@ describe("the coverage page states what it counts", () => {
         />,
       );
       expect(markup).toContain("2 sources need attention");
-      expect(markup).not.toContain(
-        "All regularly updated sources checked recently",
-      );
       expect(markup.indexOf("Synced ")).toBeGreaterThan(-1);
       expect(markup.indexOf("Synced ")).toBeLessThan(
         markup.indexOf("2 sources need attention"),
@@ -552,9 +634,7 @@ describe("the coverage page states what it counts", () => {
         }}
       />,
     );
-    expect(
-      markup.match(/All regularly updated sources checked recently/gu),
-    ).toHaveLength(1);
+    expect(markup).not.toContain("needs attention");
     expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
     expect(markup).toContain("Regularly updated sources checked recently");
@@ -715,9 +795,7 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
     expect(markup).not.toContain("source needs attention");
-    expect(markup).not.toContain(
-      "All regularly updated sources checked recently",
-    );
+    expect(markup).not.toContain("Synced ");
     expect(markup).toContain('dateTime="2025-03-06"');
     expect(markup).toContain("Mar 6, 2025");
     // A live source states no such day.
@@ -827,7 +905,7 @@ describe("the coverage page states what it counts", () => {
     expect(markup).not.toContain(messages.caseLaw.coverage.courtsHeading);
   });
 
-  test("court toggles have distinct accessible names containing their source names", async () => {
+  test("source toggles have distinct accessible names containing their source names", async () => {
     GlobalRegistrator.register();
     const { document: testDocument } = globalThis;
     try {
@@ -837,10 +915,10 @@ describe("the coverage page states what it counts", () => {
       );
 
       const first = getByRole(testDocument.body, "button", {
-        name: `${messages.common.court} ${NEARLY_COMPLETE.name}`,
+        name: `${messages.common.details} ${NEARLY_COMPLETE.name}`,
       });
       const second = getByRole(testDocument.body, "button", {
-        name: `${messages.common.court} ${NEVER_MEASURED.name}`,
+        name: `${messages.common.details} ${NEVER_MEASURED.name}`,
       });
       expect(first).not.toBe(second);
     } finally {

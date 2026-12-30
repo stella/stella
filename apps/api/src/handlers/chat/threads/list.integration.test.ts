@@ -23,7 +23,10 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import { readWithdrawnCopyProjectionForList } from "@/api/lib/case-law/withdrawn-copy-read";
+import withdrawnLabels from "@/api/lib/case-law/withdrawn-decision-labels.gen.json";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -787,6 +790,34 @@ describe("chat thread list search over withdrawn titles", () => {
       .where(eq(chatThreads.id, threadId));
     return threadId;
   };
+
+  test("a failed status read lists every chat and hides only titles taken from a decision", async () => {
+    const generated = await seedWithdrawnTitle({
+      title: "Brackenholt ruling on delivery",
+    });
+    const own = await seedThread({ title: "Brackenholt call notes" });
+    const unread = createGetThreads({
+      readCopies: async (options) =>
+        await readWithdrawnCopyProjectionForList({
+          ...options,
+          caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+            async () =>
+              await Promise.reject(new TypeError("Fixture read failure")),
+          ),
+        }),
+      readDecisionBadges: async () => Result.ok(new Map()),
+    });
+
+    const listed = await listThreads(undefined, undefined, unread);
+    expect(findThread(listed, generated)?.title).toBe(
+      withdrawnLabels.textUnavailable.en,
+    );
+    expect(findThread(listed, own)?.title).toBe("Brackenholt call notes");
+
+    // A match would tell what the hidden title says.
+    const found = await listThreads("brackenholt", undefined, unread);
+    expect(found.global.map((thread) => thread.id)).toEqual([own]);
+  });
 
   const listPage = async ({
     cursor,

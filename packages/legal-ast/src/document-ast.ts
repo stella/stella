@@ -1591,7 +1591,7 @@ const headMatterOrderCheck = v.check(
 
 /** The writer contract without the head-matter order rule, which rows written
  * before that rule existed may break while every other rule still holds. */
-const documentAstAnyOrderSchema: v.GenericSchema<DocumentAst> = v.pipe(
+export const documentAstAnyOrderSchema: v.GenericSchema<DocumentAst> = v.pipe(
   v.object({
     version: v.literal(1),
     source: documentAstSourceSchema,
@@ -1747,5 +1747,12 @@ export const parseUsableDocumentAst = (raw: unknown): DocumentAst | null => {
   return ast !== null && ast.blocks.length > 0 ? ast : null;
 };
 
+// parser-output-unchanged: the stored reader combines existing checks without changing the parser schema.
+// parser-output-unchanged: [case-law-citations] the new guard does not change citation extraction or its inputs.
+/** A stored tree must have content and satisfy every rule except block order. */
+export const hasReadableAst = (val: unknown): val is DocumentAst =>
+  isDocumentAstInAnyBlockOrder(val) && val.blocks.length > 0;
+
+/** For parser output, including the head-matter order requirement. */
 export const hasUsableAst = (val: unknown): val is DocumentAst =>
   isDocumentAst(val) && val.blocks.length > 0;

@@ -105,6 +105,7 @@ export const unsettledItemBuildFailures = ({
       case ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED:
         typedClaims.push(failure);
         break;
+      case ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED:
       case ITEM_BUILD_FAILURE_KIND.READ_FAILED:
       case ITEM_BUILD_FAILURE_KIND.LISTING_INVALID:
       case ITEM_BUILD_FAILURE_KIND.UNKEYABLE:
@@ -175,7 +176,7 @@ export const rewalkSlicesOf = (
 ): string[] => {
   const slices = new Set<string>();
   for (const failure of failures) {
-    if (failure.kind !== ITEM_BUILD_FAILURE_KIND.READ_FAILED) {
+    if (!("rewalk" in failure)) {
       continue;
     }
     if (failure.rewalk === WALK_WINDOW_REWALK) {
@@ -210,6 +211,8 @@ const ITEM_BUILD_FAILURE_ERROR_PREFIX = "item_build_failed";
 
 const failureDetail = (failure: ItemBuildFailure): string => {
   switch (failure.kind) {
+    case ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED:
+      return failure.reason;
     case ITEM_BUILD_FAILURE_KIND.READ_FAILED: {
       const answer =
         failure.httpStatus === null

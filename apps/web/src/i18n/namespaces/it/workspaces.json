@@ -887,7 +887,6 @@
         "signReason": "La firma usa il certificato presente sul tuo computer, quindi viene eseguita in stella desktop.",
         "update": "Aggiorna stella desktop"
       },
-      "docxInspection": "Controlla questa copia prima di condividerla. Formattazioni nascoste: {hidden}. Commenti: {comments}. Campi di metadati: {metadata}.",
       "docxInspectionUnavailable": "Impossibile analizzare questa copia. Controllala prima di condividerla.",
       "downloadAs": "Scarica come…",
       "downloadAsZip": "Scarica come ZIP",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Carica qui come nuovo documento"
       },
       "versionUploadFailed": "Impossibile caricare la versione",
-      "versionUploaded": "Nuova versione caricata"
+      "versionUploaded": "Nuova versione caricata",
+      "wordDownload": {
+        "open": "Apri in Word",
+        "places": {
+          "body": "corpo del testo",
+          "comment": "commento",
+          "endnote": "nota di chiusura",
+          "equation": "equazione",
+          "footer": "piè di pagina",
+          "footnote": "nota a piè di pagina",
+          "header": "intestazione",
+          "textBox": "casella di testo"
+        },
+        "recipient": "Chi riceve il file vedrà anche questi elementi.",
+        "recipientHidden": "Chi riceve il file lo vedrà.",
+        "title": {
+          "all": "Il documento contiene ancora modifiche, commenti e testo nascosto",
+          "changes": "Il documento contiene ancora revisioni",
+          "changesComments": "Il documento contiene ancora modifiche e commenti",
+          "changesHidden": "Il documento contiene ancora modifiche e testo nascosto",
+          "comments": "Il documento contiene ancora commenti",
+          "commentsHidden": "Il documento contiene ancora commenti e testo nascosto",
+          "hidden": "Il documento contiene ancora testo nascosto"
+        },
+        "where": {
+          "changes": "Modifiche: {places}",
+          "comments": "Commenti: {places}",
+          "hidden": "Testo nascosto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Comprimi tutte le cartelle",

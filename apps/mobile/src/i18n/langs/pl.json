@@ -175,6 +175,9 @@
       "errorNeedsLogin": "AI na Twoim komputerze wymaga ponownego zalogowania. Zaloguj się w stella desktop i spróbuj ponownie.",
       "errorNetworkPolicyUnavailable": "Twoja organizacja ogranicza, do czego AI może sięgać w internecie, a AI na Twoim komputerze nie potrafi przestrzegać tego ograniczenia, więc się nie uruchomiła. Zaktualizuj Claude Code na Macu i wybierz go dla tego czatu albo zapytaj administratora o to ograniczenie, a potem wyślij to ponownie.",
       "errorNotReached": "Twój komputer nie przejął tej odpowiedzi. Upewnij się, że stella desktop jest otwarty i połączony, i spróbuj ponownie.",
+      "errorPermissionsChanged": "stella zatrzymała AI, ponieważ mogłaby zrobić więcej, niż na to pozwolono. To, co jest już gotowe, pozostaje.",
+      "errorPermissionsNotKept": "AI nie zaczęła pracy, ponieważ mogłaby zrobić więcej, niż na to pozwolono. Zaktualizuj stella desktop. Jeśli to nie pomoże, zwróć się do administratora.",
+      "errorPermissionsNotKeptBy": "AI nie zaczęła pracy, ponieważ mogłaby zrobić więcej, niż na to pozwolono. Zaktualizuj stella desktop oraz program, z którego korzysta AI ({harness}). Jeśli to nie pomoże, zwróć się do administratora.",
       "errorRelinked": "stella desktop został ponownie połączony na Twoim komputerze, więc ta odpowiedź została zatrzymana. Wyślij ją ponownie.",
       "errorRestoring": "Twój komputer wciąż cofa zmiany w plikach. Wyślij to ponownie za chwilę.",
       "errorToolsUnavailable": "AI na Twoim komputerze nie mogła połączyć się z narzędziami aplikacji stella, więc ta odpowiedź nie została wykonana. Sprawdź, czy Twój komputer może połączyć się z aplikacją stella, i spróbuj ponownie.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Jeszcze jedna sprawa, której nie możesz otworzyć} few {Jeszcze # sprawy, których nie możesz otworzyć} many {Jeszcze # spraw, których nie możesz otworzyć} other {Jeszcze # sprawy, której nie możesz otworzyć}}",
       "whoHasAccess": "Kto ma dostęp"
     },
+    "shareAnswer": "Udostępnij odpowiedź",
     "shareRefusal": {
       "alreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "coworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
       "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
     },
+    "push": {
+      "offer": "Otrzymuj je także na telefonie, nawet gdy stella jest zamknięta.",
+      "turnOn": "Włącz"
+    },
     "title": "Powiadomienia",
     "unreadLabel": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanego powiadomienia}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
     "failed": "Nie udało się wczytać zsynchronizowanych przypiętych elementów. Spróbuj ponownie udostępnić grupy z aplikacji komputerowej.",
     "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
-    "unavailable": "Nie zsynchronizowano żadnych grup."
+    "unavailable": "Tutaj pojawią się grupy przypiętych elementów udostępnione z aplikacji stella na komputerze."
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

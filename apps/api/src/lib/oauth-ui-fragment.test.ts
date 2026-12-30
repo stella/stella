@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
+
 import {
   OAUTH_UI_CONSENT_PATH,
   OAUTH_UI_LOGIN_PATH,
@@ -133,7 +135,9 @@ describe("OAuth UI fragment bridge", () => {
   );
 
   test("forwards a validated login provider hint only on the login page redirect", () => {
-    expect(parseOauthLoginProvider("google")).toBe("google");
+    for (const option of SIGN_IN_OPTIONS) {
+      expect(parseOauthLoginProvider(option)).toBe(option);
+    }
     expect(parseOauthLoginProvider("unknown")).toBeUndefined();
 
     const loginRedirect = bridgeOauthUiRedirect({

@@ -346,6 +346,7 @@ const openSkillFile = async ({
     getExportFileName(result.value.contentDisposition) ??
       path.split("/").at(-1) ??
       path,
+    "skill-resource",
   );
 };
 

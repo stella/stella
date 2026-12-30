@@ -59,6 +59,7 @@ const save = (data: unknown, name: string) =>
   downloadFile(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
     name,
+    "non-word",
   );
 
 const readJson = async (file: File): Promise<unknown> => {

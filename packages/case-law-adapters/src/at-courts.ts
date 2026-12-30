@@ -1,3 +1,14 @@
+// parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-lvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-asylgh] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-uvs] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-verg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-bks] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-courts] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-vfgh] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-vwgh] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-ubas] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-umse] This source already refused unverified details. Only crawl settlement changes.
 // parser-output-unchanged: census checks affect listing scope only. Decisions retain the original date and identity.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -54,6 +65,8 @@ import type {
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  crawlDecision,
+  DETAIL_IDENTITY,
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
@@ -138,8 +151,6 @@ const MEASURED_RIS_IDENTITY_SOURCES = new Set<string>([
   ADAPTER_KEYS.AT_UBAS,
   ADAPTER_KEYS.AT_UMSE,
 ]);
-
-const CONSECUTIVE_IDENTITY_MISMATCH_STOP = 3;
 
 const API_URL = "https://data.bka.gv.at/ris/api/v2.6/Judikatur";
 const LANGUAGE = "de";
@@ -1815,8 +1826,8 @@ const resolveRisIdentityDecision = ({
             item,
             reason:
               outcome === "mismatch"
-                ? "detail-identity-mismatch"
-                : "detail-identity-missing",
+                ? DETAIL_IDENTITY.MISMATCH
+                : DETAIL_IDENTITY.MISSING,
             source,
             rawDetail: documentXml,
             headnoteListing,
@@ -2176,19 +2187,6 @@ const listReconciliationSlicePage = async (
   };
 };
 
-const isConsecutiveIdentityLimitReached = (
-  decision: IngestionResult,
-  current: number,
-): { count: number; exceeded: boolean } => {
-  const status = decision.metadata["detailStatus"];
-  const count =
-    status === "detail-identity-mismatch" ||
-    status === "detail-identity-missing"
-      ? current + 1
-      : 0;
-  return { count, exceeded: count >= CONSECUTIVE_IDENTITY_MISMATCH_STOP };
-};
-
 const buildReconciliationDecision = async (
   source: AtRisSourceDefinition,
   dependencies: AtRisDependencies,
@@ -2435,7 +2433,6 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           const decisions: IngestionResult[] = [];
           const unreadItems: UnreadListedItem[] = [];
           const itemBuildFailures: ItemBuildFailure[] = [];
-          let consecutiveIdentityFailures = 0;
           for (const item of page.items.filter(
             (candidate) => !isExcludedItem(source, candidate),
           )) {
@@ -2461,25 +2458,10 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
             }
             switch (outcome.type) {
               case "built": {
-                const check = isConsecutiveIdentityLimitReached(
-                  outcome.value,
-                  consecutiveIdentityFailures,
-                );
-                consecutiveIdentityFailures = check.count;
-                if (check.exceeded) {
-                  return await Promise.reject(
-                    new AdapterFetchError({
-                      message: `RIS ${source.key} returned ${check.count} consecutive detail identity failures`,
-                      adapterKey: source.key,
-                      cursor,
-                    }),
-                  );
-                }
-                decisions.push(outcome.value);
+                decisions.push(crawlDecision(outcome.value, state.slice));
                 break;
               }
               case "item_build_failed":
-                consecutiveIdentityFailures = 0;
                 itemBuildFailures.push({
                   kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
                   reference: outcome.decision.sourceDocumentId ?? null,

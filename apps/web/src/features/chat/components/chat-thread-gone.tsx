@@ -89,7 +89,7 @@ const ChatThreadGone = ({ onNewChat, threadRef }: ChatThreadGoneProps) => {
         <Button
           className="max-w-full"
           key={id}
-          onClick={() => downloadFile(file, filename)}
+          onClick={() => downloadFile(file, filename, "user-attachment")}
           size="xs"
           variant="outline"
         >

@@ -1,0 +1,7 @@
+# Changing the content of a stored chat message
+
+Generated from `scripts/ownership/chat-message-content-write.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                   | Owner                                             | Enforcement                                                                      | Summary                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat-message-content-write` — Changing the content of a stored chat message | `apps/api/src/lib/chat/stored-message-content.ts` | change `chatMessages.content` in an update or conflict set (plus 1 allowed file) | Saving a drafted document and putting local files back leave their mark inside the message's content. changeStoredMessageContentOnTx keeps those marks, in the update itself, when a writer replaces the content it built earlier. |

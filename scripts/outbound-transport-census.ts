@@ -726,10 +726,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Downloads matter files through the configured API and its storage URLs.",
-    transports: [
-      "module:@stll/fetch",
-      "module:apps/web/src/lib/account/session-fetch",
-    ],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/inspector/review-export-menu.tsx",

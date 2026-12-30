@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -60,11 +61,17 @@ type MountOptions = {
   mode?: SignInMode;
   events?: string[];
   entryMethod?: SignInEntryMethod;
+  initialProvider?: SignInOption;
 };
 
 const mount = async (
   capabilities: AuthCapabilities,
-  { mode = SIGN_IN_MODE.signIn, events = [], entryMethod }: MountOptions = {},
+  {
+    mode = SIGN_IN_MODE.signIn,
+    events = [],
+    entryMethod,
+    initialProvider,
+  }: MountOptions = {},
 ) => {
   globalThis.fetch = stubFetch(capabilities);
   const client = new QueryClient({
@@ -78,6 +85,7 @@ const mount = async (
     component: () => (
       <SignInPanel
         entryMethod={entryMethod}
+        initialProvider={initialProvider}
         mode={mode}
         redirectTo="/account"
         singleSignOn="none"
@@ -156,6 +164,21 @@ test("opens on the password form when a link asks for it", async () => {
   ).toBeNull();
   expect(
     ui.getByRole("button", { name: messages.auth.useEmailCode }),
+  ).toBeDefined();
+});
+
+test("asks only for the address when email was chosen in the app", async () => {
+  const { ui } = await mount(emailOnly, { initialProvider: "email" });
+
+  expect(document.activeElement).toBe(ui.getByRole("textbox"));
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.auth.sso.allSignInOptions }),
+  );
+  expect(
+    ui.queryByRole("button", { name: messages.auth.sso.allSignInOptions }),
+  ).toBeNull();
+  expect(
+    ui.getByRole("button", { name: messages.auth.continueWithEmail }),
   ).toBeDefined();
 });
 

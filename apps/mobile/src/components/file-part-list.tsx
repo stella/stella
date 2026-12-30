@@ -22,6 +22,7 @@ import { ListItemContent } from "@stll/ui/list";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
+import { FileName } from "@/components/file-name";
 import {
   type FileGlyphFamily,
   fileTypeIcon,
@@ -125,24 +126,18 @@ export type FilePartRowItem = FilePartDescriptor & {
   readonly detail?: string | null | undefined;
 };
 
-/** A filename or type may start in Latin script even in a right-to-left list.
+/** A type may start in Latin script even in a right-to-left list.
  * Align the line to the icon without changing the text's reading direction. */
 const PartText = ({
   children,
-  title = false,
   lines = 1,
 }: {
   children: string;
-  title?: boolean;
   lines?: number;
 }) => {
   const textAlign = useTextStart();
   return (
-    <Text
-      numberOfLines={lines}
-      variant={title ? "rowTitle" : "caption"}
-      style={{ textAlign }}
-    >
+    <Text numberOfLines={lines} variant="caption" style={{ textAlign }}>
       {children}
     </Text>
   );
@@ -200,11 +195,7 @@ export const FilePartRow = ({
   );
   const text = (
     <ListItemContent
-      title={
-        <PartText title lines={2}>
-          {name}
-        </PartText>
-      }
+      title={<FileName name={name} variant="rowTitle" />}
       description={type ? <PartText>{type}</PartText> : null}
       trailing={size}
     >
@@ -305,11 +296,7 @@ export const FilePartSummary = ({
   title: string;
 }) => (
   <ListItemContent
-    title={
-      <PartText title lines={2}>
-        {title}
-      </PartText>
-    }
+    title={<FileName name={title} variant="rowTitle" />}
     trailing={size}
     description={
       details.length === 0 ? null : (

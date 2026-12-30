@@ -49,7 +49,7 @@ const EXPECTED_GRADING = {
   deadline: { grade: "defect", reason: "timeout_unbounded" },
   internal_error: { grade: "defect", reason: "tagged_failure" },
 } as const satisfies Record<
-  IngestionStopKind,
+  AdapterFetchError["stopKind"],
   { grade: FailureGrade; reason: FailureReason }
 >;
 
@@ -141,7 +141,10 @@ describe("ingestion failure kinds", () => {
     adapter_error: adapterError(new SyntaxError("Invalid source row")),
     deadline: adapterError(new DOMException("Canceled", "AbortError")),
   } satisfies Record<
-    Exclude<IngestionStopKind, "internal_error" | "publisher_refusal">,
+    Exclude<
+      AdapterFetchError["stopKind"],
+      "internal_error" | "publisher_refusal"
+    >,
     AdapterFetchError
   >;
 

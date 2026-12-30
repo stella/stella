@@ -147,13 +147,6 @@ const SettingsScreen = () => {
           </View>
         ) : null}
 
-        {session !== null && state.status === "signed-in" ? (
-          <LawSuggestionsOnComputerSetting
-            key={`law-suggestions-${session.signInId}`}
-            store={lawSuggestionComputerFor(state.source)}
-          />
-        ) : null}
-
         {session === null ? null : (
           <DevicePrivacySetting
             key={`privacy-${session.signInId}`}
@@ -163,6 +156,13 @@ const SettingsScreen = () => {
 
         {Platform.OS === "ios" && TIMER_ACTIVITY_PUSH && session !== null ? (
           <TimerDetailsSetting key={session.signInId} session={session} />
+        ) : null}
+
+        {session !== null && state.status === "signed-in" ? (
+          <LawSuggestionsOnComputerSetting
+            key={`law-suggestions-${session.signInId}`}
+            store={lawSuggestionComputerFor(state.source)}
+          />
         ) : null}
 
         <View className="gap-2">

@@ -7,13 +7,10 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { api } from "@/lib/api";
-import { observeDownloads } from "@/testing/browser-download.test-fixtures";
-import {
-  downloadDocxFixture,
-  downloadedDocumentXml,
-} from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/template-fill" });
+const { downloadDocxFixture, downloadedDocumentXml, observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 
 const TEMPLATE_ID = "00000000-0000-4000-8000-000000000001";
 const originalFetch = globalThis.fetch;
@@ -353,7 +350,7 @@ test("a required field that is left empty is marked until it is filled", async (
 test("submitting restored values copies nested paths and preserves existing numeric and repeat values", async () => {
   submittedFills.length = 0;
   filledDocument = await downloadDocxFixture("Main, Prague");
-  using saved = observeDownloads();
+  using saved = observeDocumentDownloads();
   const downloads: string[] = [];
   const restoredAddress = { city: "Prague" };
   const segments = Array.from(
@@ -427,7 +424,7 @@ test("submitting restored values copies nested paths and preserves existing nume
     // optional-field confirmation in the submission path.
     fireEvent.click(
       await view.findByRole("button", {
-        name: messages.templates.downloadAnyway,
+        name: messages.common.downloadAnyway,
       }),
     );
     await waitFor(() =>
@@ -482,7 +479,7 @@ test("submitting restored values copies nested paths and preserves existing nume
 test("template generation holds the submitted fields through refusal and downloads one corrected document after retry", async () => {
   submittedFills.length = 0;
   const completed: string[] = [];
-  using downloads = observeDownloads();
+  using downloads = observeDocumentDownloads();
   const held = Promise.withResolvers<Response>();
   const retry = Promise.withResolvers<undefined>();
   filledDocument = await downloadDocxFixture("Corrected party");
@@ -598,7 +595,7 @@ test("template generation holds the submitted fields through refusal and downloa
 
 test("a template form closes its own validation notice on valid submit without closing another form's notice", async () => {
   submittedFills.length = 0;
-  using _downloads = observeDownloads();
+  using _downloads = observeDocumentDownloads();
   filledDocument = await downloadDocxFixture("Valid party");
   const addSpy = spyOn(stellaToast, "add");
   const closeSpy = spyOn(stellaToast, "close");
@@ -686,7 +683,7 @@ test("a template form closes its own validation notice on valid submit without c
 
 test("a date draft blocks both the download menu and moving a template to a matter", async () => {
   submittedFills.length = 0;
-  using downloads = observeDownloads();
+  using downloads = observeDocumentDownloads();
   filledDocument = await downloadDocxFixture("2026-02-28");
   const { view, queryClient } = renderFillPage(
     <TemplateForm

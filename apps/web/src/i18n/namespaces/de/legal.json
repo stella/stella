@@ -111,7 +111,6 @@
       "supreme": "Oberste Gerichte"
     },
     "coverage": {
-      "allCurrent": "Alle regelmäßig aktualisierten Quellen wurden kürzlich abgefragt",
       "censusComparison": "{stored} gespeichert / {publisher} veröffentlicht · {withText} mit Text",
       "censusComplete": "Vollständig",
       "censusIncomplete": "Unvollständig",
@@ -120,6 +119,7 @@
       "completenessHelp": "Gespeicherte Entscheidungen im Verhältnis zur Gesamtzahl des Herausgebers, dessen Verzeichnis oder einer erfassten Gesamtzahl. Vom Herausgeber gelistete Entscheidungen, die beim Abgleich als fehlend festgestellt wurden, werden nicht mitgezählt.",
       "councilOfEurope": "Europarat",
       "countryNavigation": "Land auswählen",
+      "countsAgree": "Zahlen stimmen überein",
       "countsMatch": "Unsere Zählung vom {storedDate} stimmt mit der Gesamtzahl des Herausgebers vom {reportedDate} überein",
       "courtsHeading": "Nach Gericht",
       "decisionYears": "Entscheidungsjahre",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Eine Suche wird nach Relevanz oder mit den neuesten zuerst sortiert. Leeren Sie die Suche, um die ältesten Entscheidungen zuerst anzuzeigen.",
       "relevance": "Beste Treffer"
     },
+    "textTemporarilyUnavailable": "Entscheidungstext vorübergehend nicht verfügbar",
     "viewer": {
       "abstract": "Zusammenfassung",
       "abstractAndTopics": "Zusammenfassung und Themen",
@@ -1861,7 +1862,6 @@
     "importFailed": "Der lokale Verlauf konnte nicht importiert werden. Er ist weiterhin auf diesem Gerät gespeichert.",
     "inForceFrom": "In Kraft ab {date}",
     "newAndChangedLaws": "Neue und geänderte Gesetze",
-    "newFromHighestCourts": "Neues von den höchsten Gerichten",
     "noRecent": "Noch keine kürzlichen Aktivitäten",
     "recent": "Zuletzt verwendet",
     "recentCasesFilter": "Entscheidungen",

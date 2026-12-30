@@ -1459,7 +1459,7 @@ describe("Austrian RIS detail identity verification", () => {
     }
   });
 
-  it("archives already-fetched headnote listing on refusal and stops a crawl page on three consecutive mismatches", async () => {
+  it("archives already-fetched headnote listing on refusal and returns all three identity failures", async () => {
     const otherXml = await rawFixtureXml();
     const headnoteJson = JSON.stringify({
       OgdSearchResult: { OgdDocumentResults: { Hits: { "#text": "0" } } },
@@ -1479,7 +1479,6 @@ describe("Austrian RIS detail identity verification", () => {
     expect(envelope?.["document-xml"]).toBe(otherXml);
     expect(envelope?.["headnote-listing"]).toBe(headnoteJson);
 
-    // Three consecutive mismatches on a page halt the crawl.
     const threeItems = [1, 2, 3].map((n) =>
       listingItem(`JJT_20260115_OGH0002_0010OB0000${n}_26A0000_000`),
     );
@@ -1496,6 +1495,12 @@ describe("Austrian RIS detail identity verification", () => {
       readText: massMismatch.readText,
       sleep: async () => {},
     });
-    expect((await massAdapter.fetchPage(null, {})).isErr()).toBe(true);
+    const result = await massAdapter.fetchPage(null, {});
+    const page = result.unwrap();
+    expect(page.decisions).toHaveLength(3);
+    for (const decision of page.decisions) {
+      expect(decision.identityFailure?.reason).toBe("detail-identity-mismatch");
+      expect(decision.identityFailure?.slice).toBeTruthy();
+    }
   });
 });

@@ -19,6 +19,34 @@ export const splitFileName = (
   };
 };
 
+/** A break a line may take, drawn as nothing. */
+const LINE_BREAK_OPPORTUNITY = "\u200B";
+
+const EXTENSION = /^\.[\p{L}\p{N}]{1,8}$/u;
+
+/**
+ * A file name for a narrow line. A name without spaces has nowhere to break,
+ * so a phone cuts it at any letter, inside the extension too. This one may
+ * break after each `_` and `-`, so the extension stays with the last word; a
+ * name of one word may break before its extension. For display only: the break
+ * marks are part of the text.
+ */
+export const breakableFileName = (fileName: string): string => {
+  const { baseName, extension } = splitFileName(fileName);
+  const hasExtension = EXTENSION.test(extension);
+  const words = (hasExtension ? baseName : fileName).replaceAll(
+    /[_-](?=[^\s_-])/gu,
+    (separator) => separator + LINE_BREAK_OPPORTUNITY,
+  );
+  if (!hasExtension) {
+    return words;
+  }
+  const oneWord = words === baseName && !/\s/u.test(baseName);
+  return oneWord
+    ? words + LINE_BREAK_OPPORTUNITY + extension
+    : words + extension;
+};
+
 export type FileRenameSubmission =
   { type: "commit"; name: string } | { type: "discard" };
 

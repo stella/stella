@@ -111,7 +111,6 @@
       "supreme": "Tribunales supremos"
     },
     "coverage": {
-      "allCurrent": "Se han consultado recientemente todas las fuentes que se actualizan con regularidad",
       "censusComparison": "{stored} almacenadas / {publisher} publicadas · {withText} con texto",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -120,6 +119,7 @@
       "completenessHelp": "Resoluciones almacenadas respecto al total del editor, su listado o un recuento registrado. No se cuentan las resoluciones del listado del editor que la conciliación detectó como ausentes.",
       "councilOfEurope": "Consejo de Europa",
       "countryNavigation": "Ir a un país",
+      "countsAgree": "Los recuentos coinciden",
       "countsMatch": "Nuestro recuento del {storedDate} coincide con el total del editor del {reportedDate}",
       "courtsHeading": "Por tribunal",
       "decisionYears": "Años de las resoluciones",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Una búsqueda se ordena por relevancia o de la más reciente a la más antigua. Borre la búsqueda para ver primero las resoluciones más antiguas.",
       "relevance": "Más relevantes"
     },
+    "textTemporarilyUnavailable": "Texto de la resolución no disponible temporalmente",
     "viewer": {
       "abstract": "Resumen",
       "abstractAndTopics": "Resumen y temas",
@@ -1861,7 +1862,6 @@
     "importFailed": "No se ha podido importar el historial local. Sigue guardado en este dispositivo.",
     "inForceFrom": "En vigor desde el {date}",
     "newAndChangedLaws": "Leyes nuevas y modificadas",
-    "newFromHighestCourts": "Novedades de los tribunales superiores",
     "noRecent": "No hay actividad reciente",
     "recent": "Recientes",
     "recentCasesFilter": "Resoluciones",

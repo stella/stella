@@ -1,16 +1,34 @@
 {
-  "ar": "سحبه الناشر",
-  "cs": "Staženo vydavatelem",
-  "de": "Vom Herausgeber zurückgezogen",
-  "en": "Withdrawn by publisher",
-  "es": "Retirado por el editor",
-  "et": "Avaldaja on tagasi võtnud",
-  "fr": "Retiré par l’éditeur",
-  "hu": "A közzétevő visszavonta",
-  "it": "Ritirata dall’editore",
-  "lt": "Leidėjas atšaukė",
-  "lv": "Izdevējs atsaucis",
-  "pl": "Wycofane przez wydawcę",
-  "pt-BR": "Retirado pelo publicador",
-  "sk": "Stiahnuté vydavateľom"
+  "textUnavailable": {
+    "ar": "نص الحكم غير متاح مؤقتاً",
+    "cs": "Text rozhodnutí je dočasně nedostupný",
+    "de": "Entscheidungstext vorübergehend nicht verfügbar",
+    "en": "Decision text temporarily unavailable",
+    "es": "Texto de la resolución no disponible temporalmente",
+    "et": "Lahendi tekst pole ajutiselt saadaval",
+    "fr": "Texte de la décision temporairement indisponible",
+    "hu": "A határozat szövege átmenetileg nem érhető el",
+    "it": "Testo della decisione temporaneamente non disponibile",
+    "lt": "Sprendimo tekstas laikinai neprieinamas",
+    "lv": "Nolēmuma teksts īslaicīgi nav pieejams",
+    "pl": "Tekst orzeczenia chwilowo niedostępny",
+    "pt-BR": "Texto da decisão temporariamente indisponível",
+    "sk": "Text rozhodnutia je dočasne nedostupný"
+  },
+  "withdrawn": {
+    "ar": "سحبه الناشر",
+    "cs": "Staženo vydavatelem",
+    "de": "Vom Herausgeber zurückgezogen",
+    "en": "Withdrawn by publisher",
+    "es": "Retirado por el editor",
+    "et": "Avaldaja on tagasi võtnud",
+    "fr": "Retiré par l’éditeur",
+    "hu": "A közzétevő visszavonta",
+    "it": "Ritirata dall’editore",
+    "lt": "Leidėjas atšaukė",
+    "lv": "Izdevējs atsaucis",
+    "pl": "Wycofane przez wydawcę",
+    "pt-BR": "Retirado pelo publicador",
+    "sk": "Stiahnuté vydavateľom"
+  }
 }

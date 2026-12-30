@@ -35,7 +35,6 @@ const DecisionScreen = () => {
       <Stack.Screen
         options={{
           headerBackButtonDisplayMode: "minimal",
-          headerShown: true,
           headerStyle: { backgroundColor: colors.card },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },

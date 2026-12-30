@@ -22,6 +22,7 @@ import {
   PARAGRAPH_ROLES,
   PUBLISHER_SUMMARY_ROLES,
 } from "@stll/legal-ast/document-ast";
+import { SUPPLEMENT_PIECE_IDS } from "@stll/legal-ast/reader-text-fields";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   euProvisionSourceUrl,
@@ -52,6 +53,7 @@ import {
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
 import type { ReaderMarkRange } from "./reader-search";
+import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -721,20 +723,347 @@ test("each additional edition is folded intact without supplying primary headnot
       ["Further text of this decision from the source", undefined],
       ["نص إضافي لهذا القرار من المصدر", "opinion-72-dissent"],
     ] as const) {
-      const markup = renderToStaticMarkup(
-        <DecisionReaderProvider
-          adapters={{
-            ...fakeReaderAdapters,
-            messages: {
-              ...fakeReaderAdapters.messages,
-              "caseLaw.reader.otherEdition": label,
-            },
+      for (const legalSentence of [
+        absent,
+        { type: TEXT_FIELD_TYPE.PRESENT, text: "Primary note." },
+      ] as const) {
+        const markup = renderToStaticMarkup(
+          <DecisionReaderProvider
+            adapters={{
+              ...fakeReaderAdapters,
+              messages: {
+                ...fakeReaderAdapters.messages,
+                "caseLaw.reader.otherEdition": label,
+              },
+            }}
+          >
+            <DecisionText
+              decision={{
+                ...decision,
+                documentAst,
+                textFields: {
+                  ...decision.textFields,
+                  legalSentence,
+                },
+              }}
+              decisionId={decision.id}
+              landingAnchorId={landingAnchorId}
+              placements={{
+                anchorsByPieceId: {},
+                drawnAnswerIds: new Set(),
+                provisionsByAnchorId: new Map(),
+                failures: [],
+              }}
+            />
+          </DecisionReaderProvider>,
+        );
+        const document = new DOMParser().parseFromString(markup, "text/html");
+        const folds = document.querySelectorAll(".reader-apparatus");
+        expect(folds).toHaveLength(editions.length);
+        const topMatter = document.querySelector(
+          '[data-slot="decision-top-matter"]',
+        );
+        if (legalSentence.type === TEXT_FIELD_TYPE.ABSENT) {
+          expect(topMatter).toBeNull();
+        } else {
+          expect(topMatter?.textContent).toContain(legalSentence.text);
+        }
+        for (const [index, { blocks }] of editions.entries()) {
+          const fold = folds[index];
+          const trigger = fold?.querySelector(
+            '[data-slot="collapsible-trigger"]',
+          );
+          expect(trigger?.textContent).toBe(label);
+          const landsHere = blocks.some(
+            ({ anchorId }) => anchorId === landingAnchorId,
+          );
+          expect(trigger?.getAttribute("aria-expanded")).toBe(
+            String(landsHere),
+          );
+          const panel = fold?.querySelector('[data-slot="collapsible-panel"]');
+          expect(panel?.hasAttribute("hidden")).toBe(!landsHere);
+          expect(panel?.textContent).not.toContain(text);
+          for (const block of blocks) {
+            expect(panel?.textContent).toContain(block.plainText);
+            expect(
+              document.body.textContent.split(block.plainText),
+            ).toHaveLength(2);
+          }
+        }
+      }
+    }
+  } finally {
+    await GlobalRegistrator.unregister();
+  }
+});
+
+const publisherParagraph = (
+  id: string,
+  role: ParagraphRole | undefined,
+  plainText: string,
+) => ({
+  type: "paragraph" as const,
+  id,
+  anchorId: id,
+  role,
+  plainText,
+  inlines: plainText === "" ? [] : [{ type: "text" as const, text: plainText }],
+});
+
+const contents = (role: ParagraphRole) => [
+  publisherParagraph("contents", role, "Grounds\nCosts"),
+  ...["Grounds", "Costs"].map((title) => ({
+    type: "heading" as const,
+    id: title,
+    anchorId: title,
+    level: 2 as const,
+    plainText: title,
+    inlines: [{ type: "text" as const, text: title }],
+  })),
+];
+
+const presentField = (value: string) =>
+  ({ type: TEXT_FIELD_TYPE.PRESENT, text: value }) as const;
+
+const renderPublisherMatter = (
+  documentAst: DocumentAst,
+  fields: Partial<ReaderDecision["textFields"]>,
+) => {
+  const reading = {
+    ...decision,
+    documentAst,
+    textFields: { ...decision.textFields, ...fields },
+  };
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={reading}
+      decisionId={decision.id}
+      placements={{
+        anchorsByPieceId: {},
+        drawnAnswerIds: new Set(),
+        provisionsByAnchorId: new Map(),
+        failures: [],
+      }}
+    />,
+  );
+  return { markup, pieces: decisionReaderTextPieces(reading) };
+};
+
+const judgment = publisherParagraph("body", undefined, "Judgment.");
+
+test("a hidden source contents list leaves the publisher headnote visible", () => {
+  const { markup } = renderPublisherMatter(
+    { ...ast, blocks: contents("headnotes") },
+    { legalSentence: presentField("Appeal dismissed.") },
+  );
+  expect(markup).not.toContain('data-anchor="contents"');
+  expect(markup).toContain("Appeal dismissed.");
+});
+
+test("empty or whitespace headnotes before or after judgment leave the field visible", () => {
+  for (const value of ["", "   "]) {
+    const blank = publisherParagraph("blank", "headnotes", value);
+    for (const blocks of [
+      [judgment, blank],
+      [blank, judgment],
+    ]) {
+      const { markup } = renderPublisherMatter(
+        { ...ast, blocks },
+        { legalSentence: presentField("Appeal dismissed.") },
+      );
+      expect(markup).toContain("Appeal dismissed.");
+    }
+  }
+});
+
+test("a folded edition keeps its own headnote alongside the primary field", () => {
+  const { markup } = renderPublisherMatter(
+    {
+      ...ast,
+      blocks: [judgment],
+      furtherEditions: [
+        {
+          sourceRowId: "2",
+          blocks: [publisherParagraph("eh", "headnotes", "Ed2 note")],
+        },
+      ],
+    },
+    { legalSentence: presentField("Primary note.") },
+  );
+  expect(markup).toContain("Ed2 note");
+  expect(markup).toContain("Primary note.");
+});
+
+test("only printed primary sections replace fields and every drawn anchor has one text piece", async () => {
+  const role = fc.constantFrom(...PUBLISHER_SUMMARY_ROLES);
+  const field = (value: string) =>
+    fc.constantFrom(absent, presentField("   "), presentField(value));
+  await assertProperty(
+    "only printed primary sections replace fields and every drawn anchor has one text piece",
+    fc.property(
+      fc.record({
+        paragraphs: fc.array(
+          fc.tuple(fc.option(role), fc.constantFrom("", "   ", "Printed")),
+          { maxLength: 10 },
+        ),
+        hidden: fc.option(role),
+        secondary: role,
+        legalSentence: field("Publisher sentence."),
+        abstract: field("Publisher abstract."),
+      }),
+      ({ paragraphs, hidden, secondary, legalSentence, abstract }) => {
+        const primary = paragraphs.map(([kind, words], index) =>
+          publisherParagraph(
+            `p-${index}`,
+            kind ?? undefined,
+            words.trim() ? `${words} ${index}.` : words,
+          ),
+        );
+        const { markup, pieces } = renderPublisherMatter(
+          {
+            ...ast,
+            blocks: [...(hidden ? contents(hidden) : []), ...primary, judgment],
+            furtherEditions: [
+              {
+                sourceRowId: "2",
+                blocks: [
+                  publisherParagraph("other", secondary, "Other edition."),
+                ],
+              },
+            ],
+          },
+          { legalSentence, abstract },
+        );
+        for (const paragraph of primary) {
+          if (paragraph.plainText.trim()) {
+            expect(markup).toContain(paragraph.plainText);
+          }
+        }
+        for (const [section, source] of Object.entries({
+          legalSentence,
+          abstract,
+        })) {
+          if (source.type === TEXT_FIELD_TYPE.ABSENT || !source.text.trim()) {
+            continue;
+          }
+          const marked = primary.some(
+            ({ role: kind, plainText }) =>
+              plainText.trim() &&
+              (section === "legalSentence"
+                ? kind === "headnotes"
+                : kind === "summary" || kind === "syllabus"),
+          );
+          expect(markup.split(source.text)).toHaveLength(marked ? 1 : 2);
+        }
+        const drawn = markup.match(/data-anchor="[^"]+"/gu) ?? [];
+        expect(pieces).toHaveLength(drawn.length);
+        expect(new Set(drawn).size).toBe(drawn.length);
+        expect(new Set(drawn)).toEqual(
+          new Set(pieces.map(({ anchorId }) => `data-anchor="${anchorId}"`)),
+        );
+      },
+    ),
+  );
+});
+
+for (const role of PUBLISHER_SUMMARY_ROLES) {
+  test(`late ${role} stays inline and takes precedence over publisher fields`, () => {
+    const printed = "Appeal dismissed.";
+    const late = {
+      type: "paragraph",
+      id: "late",
+      anchorId: "late",
+      role,
+      plainText: printed,
+      inlines: [{ type: "text", text: printed }],
+    } satisfies DocumentAst["blocks"][number];
+    for (const fieldText of [printed, "The order stands."]) {
+      const field = { type: TEXT_FIELD_TYPE.PRESENT, text: fieldText } as const;
+      const reading = {
+        ...decision,
+        documentAst: { ...ast, blocks: [...ast.blocks, late] },
+        textFields: {
+          ...decision.textFields,
+          ...(role === "headnotes"
+            ? { legalSentence: field, summary: field }
+            : { abstract: field }),
+        },
+      };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={reading}
+          decisionId={decision.id}
+          placements={{
+            anchorsByPieceId: {},
+            drawnAnswerIds: new Set(),
+            provisionsByAnchorId: new Map(),
+            failures: [],
           }}
-        >
+        />,
+      );
+      expect(markup).not.toContain('data-slot="decision-top-matter"');
+      expect(markup.split(printed)).toHaveLength(2);
+      expect(markup.indexOf(printed)).toBeGreaterThan(markup.indexOf(text));
+      expect(decisionReaderTextPieces(reading)).toEqual([
+        ...decisionReaderTextPieces(decision),
+        {
+          anchorId: late.anchorId,
+          kind: {
+            fields:
+              role === "headnotes"
+                ? [
+                    SUPPLEMENT_PIECE_IDS.legalSentence,
+                    SUPPLEMENT_PIECE_IDS.summary,
+                  ]
+                : [SUPPLEMENT_PIECE_IDS.abstract],
+          },
+          text: printed,
+        },
+      ]);
+    }
+  });
+}
+
+test("only leading publisher matter folds or moves above the ruling", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  const previous = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const publisherLine = (
+    id: string,
+    role: "apparatus" | "headnotes" | "summary" | "syllabus",
+  ) =>
+    ({
+      type: "paragraph",
+      id,
+      anchorId: id,
+      role,
+      plainText: id,
+      inlines: [{ type: "text", text: id }],
+    }) satisfies DocumentAst["blocks"][number];
+  const late = [
+    publisherLine("UOHSX001MSSZ", "apparatus"),
+    publisherLine("Late headnote", "headnotes"),
+    publisherLine("Late summary", "summary"),
+    publisherLine("Late syllabus", "syllabus"),
+  ];
+  const blocks = [
+    publisherLine("Publication information", "apparatus"),
+    ...ast.blocks,
+    ...late,
+  ];
+  try {
+    act(() =>
+      root.render(
+        <DecisionReaderProvider adapters={fakeReaderAdapters}>
           <DecisionText
-            decision={{ ...decision, documentAst }}
+            decision={{ ...decision, documentAst: { ...ast, blocks } }}
             decisionId={decision.id}
-            landingAnchorId={landingAnchorId}
             placements={{
               anchorsByPieceId: {},
               drawnAnswerIds: new Set(),
@@ -743,35 +1072,32 @@ test("each additional edition is folded intact without supplying primary headnot
             }}
           />
         </DecisionReaderProvider>,
-      );
-      const document = new DOMParser().parseFromString(markup, "text/html");
-      const folds = document.querySelectorAll(".reader-apparatus");
-      expect(folds).toHaveLength(editions.length);
-      expect(
-        document.querySelector('[data-slot="decision-top-matter"]'),
-      ).toBeNull();
-      for (const [index, { blocks }] of editions.entries()) {
-        const fold = folds[index];
-        const trigger = fold?.querySelector(
-          '[data-slot="collapsible-trigger"]',
-        );
-        expect(trigger?.textContent).toBe(label);
-        const landsHere = blocks.some(
-          ({ anchorId }) => anchorId === landingAnchorId,
-        );
-        expect(trigger?.getAttribute("aria-expanded")).toBe(String(landsHere));
-        const panel = fold?.querySelector('[data-slot="collapsible-panel"]');
-        expect(panel?.hasAttribute("hidden")).toBe(!landsHere);
-        expect(panel?.textContent).not.toContain(text);
-        for (const block of blocks) {
-          expect(panel?.textContent).toContain(block.plainText);
-          expect(document.body.textContent.split(block.plainText)).toHaveLength(
-            2,
-          );
-        }
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>(
+      ".reader-apparatus button",
+    );
+    for (const expanded of [false, true]) {
+      if (expanded) {
+        act(() => trigger?.click());
+      }
+      expect(trigger?.getAttribute("aria-expanded")).toBe(String(expanded));
+      const fold = container.querySelector(".reader-apparatus");
+      expect(fold?.textContent).toContain("Publication information");
+      const shown = container.textContent;
+      let position = shown.indexOf("Odůvodnění");
+      expect(position).toBeGreaterThanOrEqual(0);
+      for (const { plainText } of late) {
+        expect(fold?.textContent).not.toContain(plainText);
+        expect(shown.split(plainText)).toHaveLength(2);
+        expect(shown.indexOf(plainText)).toBeGreaterThan(position);
+        position = shown.indexOf(plainText);
       }
     }
   } finally {
+    act(() => root.unmount());
+    container.remove();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous);
     await GlobalRegistrator.unregister();
   }
 });

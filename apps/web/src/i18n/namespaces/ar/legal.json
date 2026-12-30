@@ -111,7 +111,6 @@
       "supreme": "المحاكم العليا"
     },
     "coverage": {
-      "allCurrent": "فُحصت مؤخرًا جميع المصادر التي تُحدَّث بانتظام",
       "censusComparison": "{stored} محفوظة / {publisher} منشورة · {withText} بنص متاح",
       "censusComplete": "مكتمل",
       "censusIncomplete": "غير مكتمل",
@@ -120,6 +119,7 @@
       "completenessHelp": "عدد القرارات المحفوظة مقارنةً بالعدد الذي تعلنه الجهة الناشرة أو قائمتها أو بإجمالي مسجّل. لا تُحتسب القرارات التي تدرجها الجهة الناشرة وتبيّن عند المطابقة أنها مفقودة.",
       "councilOfEurope": "مجلس أوروبا",
       "countryNavigation": "الانتقال إلى بلد",
+      "countsAgree": "الأعداد متطابقة",
       "countsMatch": "عددنا بتاريخ {storedDate} يطابق إجمالي الجهة الناشرة بتاريخ {reportedDate}",
       "courtsHeading": "حسب المحكمة",
       "decisionYears": "سنوات الأحكام",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "تُرتَّب نتائج البحث حسب الصلة أو الأحدث أولًا. امسح البحث لعرض أقدم الأحكام أولًا.",
       "relevance": "الأكثر صلة"
     },
+    "textTemporarilyUnavailable": "نص الحكم غير متاح مؤقتاً",
     "viewer": {
       "abstract": "الملخّص",
       "abstractAndTopics": "الملخّص والموضوعات",
@@ -1861,7 +1862,6 @@
     "importFailed": "تعذّر استيراد السجل المحلي. ما يزال محفوظًا على هذا الجهاز.",
     "inForceFrom": "نافذ اعتبارًا من {date}",
     "newAndChangedLaws": "القوانين الجديدة والمعدّلة",
-    "newFromHighestCourts": "أحدث قرارات المحاكم العليا",
     "noRecent": "لا يوجد نشاط حديث",
     "recent": "الأخيرة",
     "recentCasesFilter": "الأحكام",

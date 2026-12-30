@@ -51,6 +51,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
+import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -2168,6 +2169,29 @@ describe("the anonymized audience", () => {
       expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
     });
   });
+});
+
+test("compat fetch reads a late authority without a plaintext fallback", async () => {
+  await withPublicLaw(
+    { featurePublicLaw: true, localDevOpen: false },
+    async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...statuteHit,
+        id: statuteHit.documentId,
+        documentAst: ecfrAuthority,
+        fulltext: null,
+        allowsDerivedAi: true,
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      });
+      expect(
+        await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
+      ).toMatchObject({
+        type: "read",
+        text: expect.stringContaining("15 U.S.C. 78j"),
+      });
+    },
+  );
 });
 
 test("compat statute read answers unavailable when neither structure nor text could be read", async () => {

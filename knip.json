@@ -237,7 +237,10 @@
         "src/*/app.tsx",
         "src/**/*.{test,spec}.{ts,tsx}",
         "scripts/**/*.ts"
-      ]
+      ],
+      // scripts/build-mcp-apps.ts and scripts/mcp-app-styles.test.ts invoke the
+      // Tailwind CLI through `bun --bun tailwindcss`, which knip does not trace.
+      "ignoreDependencies": ["@tailwindcss/cli"]
     },
     "packages/mcp-kit": {
       "entry": ["src/**/*.test.ts"]
@@ -346,6 +349,7 @@
       // development would pull the React Native graph into every install of
       // this package (scripts/ci-scoped-install.test.ts).
       "ignoreDependencies": [
+        "@tailwindcss/cli",
         "lucide-react-native",
         "react-native",
         "react-native-svg",

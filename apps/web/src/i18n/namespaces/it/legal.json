@@ -111,7 +111,6 @@
       "supreme": "Corti supreme"
     },
     "coverage": {
-      "allCurrent": "Tutte le fonti aggiornate regolarmente sono state consultate di recente",
       "censusComparison": "{stored} conservate / {publisher} pubblicate · {withText} con testo",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -120,6 +119,7 @@
       "completenessHelp": "Decisioni conservate a confronto con il conteggio dell’editore, con il suo elenco o con un totale registrato. Le decisioni elencate dall’editore che la riconciliazione ha trovato mancanti non sono conteggiate.",
       "councilOfEurope": "Consiglio d’Europa",
       "countryNavigation": "Sfoglia i paesi",
+      "countsAgree": "I conteggi coincidono",
       "countsMatch": "Il nostro conteggio del {storedDate} corrisponde al totale dell’editore del {reportedDate}",
       "courtsHeading": "Per autorità giudiziaria",
       "decisionYears": "Anni delle decisioni",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Una ricerca è ordinata per rilevanza o dalla più recente. Cancella la ricerca per elencare prima le decisioni più antiche.",
       "relevance": "Più pertinenti"
     },
+    "textTemporarilyUnavailable": "Testo della decisione temporaneamente non disponibile",
     "viewer": {
       "abstract": "Sintesi",
       "abstractAndTopics": "Sintesi e argomenti",
@@ -1861,7 +1862,6 @@
     "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
     "inForceFrom": "In vigore dal {date}",
     "newAndChangedLaws": "Leggi nuove e modificate",
-    "newFromHighestCourts": "Ultime decisioni delle corti supreme",
     "noRecent": "Nessuna attività recente",
     "recent": "Recenti",
     "recentCasesFilter": "Decisioni",

@@ -1,17 +1,25 @@
 import { useTranslations } from "use-intl";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import { AGENT_HARNESS_NAMES } from "@stll/api-contract/ai-execution";
+import type { ChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { startedActionsText } from "@stll/api-contract/chat-started-actions";
 
 import { useAskedToolTitle } from "@/components/local-run-subtitle";
 import { useCan } from "@/components/role";
-import { accountFailure, CHAT_FAILURE_KEYS } from "@/state/chat-failure";
+import {
+  accountFailure,
+  CHAT_FAILURE_KEYS,
+  harnessFailureKey,
+} from "@/state/chat-failure";
 import type { ChatEntry } from "@/state/chat-messages";
 
 type FailureTextOptions = {
   failure: AIErrorKind;
   /** The provider the failure names, if it names one. */
   provider: string | undefined;
+  /** The agent on the computer the failure names, if it names one. */
+  harness: ChatLocalRunHarness | undefined;
   /** The answer's parts, for what its turn did before it ended. */
   answerParts: ChatEntry["answerParts"];
 };
@@ -35,6 +43,7 @@ export const useChatFailureText = () => {
   return ({
     answerParts,
     failure,
+    harness,
     provider,
   }: FailureTextOptions): FailureText => {
     const started =
@@ -51,6 +60,15 @@ export const useChatFailureText = () => {
         : null;
     if (started !== null) {
       return { reason: started, whereToChange: null };
+    }
+    const named = harnessFailureKey(failure);
+    if (named !== null && harness !== undefined) {
+      return {
+        reason: t(`failure.${named}`, {
+          harness: AGENT_HARNESS_NAMES[harness],
+        }),
+        whereToChange: null,
+      };
     }
     const account = accountFailure({ failure, mayChangeSettings, provider });
     if (account === null) {

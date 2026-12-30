@@ -50,7 +50,7 @@ export const OrganizationPendingBody = ({ rowCount }: { rowCount: number }) => (
     }
   >
     {Array.from({ length: rowCount }, (_, index) => (
-      <ListItemSkeleton index={index} key={index} media />
+      <ListItemSkeleton description={false} index={index} key={index} media />
     ))}
   </OrganizationPickerShell>
 );

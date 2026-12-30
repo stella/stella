@@ -14,6 +14,7 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { LoadFailedCard } from "@/components/load-failure";
+import { PushOffer } from "@/components/push-offer";
 import { SettingSwitch } from "@/components/setting-switch";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import { notificationCell } from "@/state/notification-preferences";
@@ -108,7 +109,13 @@ export const NotificationPreferencesSetting = ({
         contentContainerStyle={{ paddingBottom: 24 }}
         showsVerticalScrollIndicator={false}
       >
-        {channel === NOTIFICATION_CHANNEL.PUSH && push.guidance !== null ? (
+        {channel === NOTIFICATION_CHANNEL.PUSH &&
+        push.guidance === "undecided" ? (
+          <PushOffer phonePush={phonePush} />
+        ) : null}
+        {channel === NOTIFICATION_CHANNEL.PUSH &&
+        push.guidance !== null &&
+        push.guidance !== "undecided" ? (
           <PushOffNotice
             reason={push.guidance}
             accountRegistered={view.pushDeviceRegistered}

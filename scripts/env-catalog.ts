@@ -1679,6 +1679,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_MCP_TOKEN",
   // The skill folder the fake harness CLIs' `reads_skill` scenario touches.
   "FAKE_SKILL_PATH",
+  // The settings the fake Codex reports in effect, in place of those asked.
+  "FAKE_CODEX_IN_EFFECT",
   // The pause between a paced fake Codex scenario's outputs.
   "FAKE_CODEX_PACE_MS",
   // The profile acknowledged by the fixture app server.

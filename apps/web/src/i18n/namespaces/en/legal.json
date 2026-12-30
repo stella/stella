@@ -111,7 +111,6 @@
       "supreme": "Supreme courts"
     },
     "coverage": {
-      "allCurrent": "All regularly updated sources checked recently",
       "censusComparison": "{stored} held / {publisher} published · {withText} with text",
       "censusComplete": "Complete",
       "censusIncomplete": "Incomplete",
@@ -120,6 +119,7 @@
       "completenessHelp": "Stored decisions compared with the publisher’s own count, its listing or a recorded total. Decisions the publisher lists that reconciliation found missing are not counted.",
       "councilOfEurope": "Council of Europe",
       "countryNavigation": "Browse countries",
+      "countsAgree": "Counts match",
       "countsMatch": "Our count from {storedDate} matches the publisher’s total from {reportedDate}",
       "courtsHeading": "By court",
       "decisionYears": "Decision years",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "A search is ordered by relevance or newest first. Clear the search to list the oldest decisions first.",
       "relevance": "Most relevant"
     },
+    "textTemporarilyUnavailable": "Decision text temporarily unavailable",
     "viewer": {
       "abstract": "Abstract",
       "abstractAndTopics": "Abstract and topics",
@@ -1861,7 +1862,6 @@
     "importFailed": "Local history could not be imported. It is still saved on this device.",
     "inForceFrom": "In force from {date}",
     "newAndChangedLaws": "New and changed laws",
-    "newFromHighestCourts": "New from the highest courts",
     "noRecent": "No recent activity",
     "recent": "Recent",
     "recentCasesFilter": "Cases",

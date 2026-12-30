@@ -21,7 +21,10 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import {
+  createAnswerReasoningStamp,
+  stampReasoningProvenance,
+} from "@/api/handlers/chat/reasoning-provenance-stamp";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildClosedTranscript } from "@/api/lib/chat/closed-transcript";
@@ -135,6 +138,168 @@ describe("reasoning provenance survives transcript boundaries", () => {
       initialMessages: [initial],
     });
     expect(stamped.parts.at(0)).toEqual({ ...thinking, provenance });
+  });
+
+  test.each([
+    { signed: "signed", signature: "first-signature" },
+    { signed: "unsigned", signature: undefined },
+  ])(
+    "$signed reasoning carries the model that wrote it when another goes on",
+    ({ signature: firstSignature }) => {
+      const first = {
+        provider: "google",
+        modelId: "gemini-3.6-flash",
+      } as const;
+      const second = {
+        provider: "google",
+        modelId: "gemini-3.8-flash",
+      } as const;
+      const stored = { type: "thinking", content: "Stored" } as const;
+      const firstThought = {
+        type: "thinking",
+        content: "First",
+        ...(firstSignature === undefined ? {} : { signature: firstSignature }),
+      } as const;
+      const answers = createAnswerReasoningStamp([message([stored])]);
+      const neverRead = () => panic("One model writes the answer");
+      answers.answerWith(first);
+      answers.beforeChunk(neverRead);
+      answers.answerWith(second);
+      answers.beforeChunk(() => message([stored, firstThought]));
+      answers.beforeChunk(neverRead);
+      const { parts } = answers.stamp(
+        message([
+          stored,
+          firstThought,
+          { type: "thinking", content: "Second" },
+        ]),
+        second,
+      );
+      expect(
+        parts.map((part) =>
+          part.type === "thinking" ? part.provenance?.model : part.type,
+        ),
+      ).toEqual([undefined, first.modelId, second.modelId]);
+    },
+  );
+
+  test("reasoning keeps its model when the next one is relieved before it writes", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const silent = { provider: "google", modelId: "gemini-3.7-flash" } as const;
+    const last = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const firstThought = { type: "thinking", content: "First" } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(silent);
+    answers.answerWith(last);
+    answers.beforeChunk(() => message([firstThought]));
+    const { parts } = answers.stamp(
+      message([firstThought, { type: "thinking", content: "Last" }]),
+      last,
+    );
+    expect(
+      parts.map((part) =>
+        part.type === "thinking" ? part.provenance?.model : part.type,
+      ),
+    ).toEqual([first.modelId, last.modelId]);
+  });
+
+  test("reasoning keeps its model when the next one ends before it writes", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const silent = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.beforeChunk(() => panic("One model writes the answer"));
+    answers.answerWith(silent);
+    const { parts } = answers.stamp(
+      message([{ type: "thinking", content: "First" }]),
+      silent,
+    );
+    expect(parts.at(0)).toMatchObject({ provenance: { model: first.modelId } });
+  });
+
+  test("the same words of two models keep each model", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const words = { type: "thinking", content: "Let me think." } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(second);
+    answers.beforeChunk(() => message([words, words]));
+    const { parts } = answers.stamp(message([words, words, words]), second);
+    expect(
+      parts.map((part) =>
+        part.type === "thinking" ? part.provenance?.model : part.type,
+      ),
+    ).toEqual([first.modelId, first.modelId, second.modelId]);
+  });
+
+  test("the same words after a labelled thought are the new model's", () => {
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const words = { type: "thinking", content: "Let me think." } as const;
+    const labelled = {
+      ...words,
+      provenance: knownProvenance({
+        provider: "google",
+        modelId: "gemini-3.6-flash",
+      }),
+    };
+    const { parts } = stampReasoningProvenance({
+      message: message([labelled, words]),
+      model: second,
+      initialMessages: [message([labelled])],
+    });
+    expect(parts.at(0)).toEqual(labelled);
+    expect(parts.at(1)).toMatchObject({
+      provenance: { model: second.modelId },
+    });
+  });
+
+  test("a thought that grew answers for itself alone", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const stored = {
+      type: "thinking",
+      content: "Let me think.",
+      provenance: knownProvenance(first),
+    } as const;
+    const { parts } = stampReasoningProvenance({
+      message: message([
+        { type: "thinking", content: "Let me think. More." },
+        { type: "thinking", content: "Let me think." },
+      ]),
+      model: second,
+      initialMessages: [message([stored])],
+    });
+    expect(parts).toMatchObject([
+      { provenance: { model: first.modelId } },
+      { provenance: { model: second.modelId } },
+    ]);
+  });
+
+  test("a signed call keeps the model that made it when another goes on", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const call = (id: string): ChatPart => ({
+      type: "tool-call",
+      id,
+      name: "boe_get_law",
+      arguments: "{}",
+      state: "input-complete",
+      metadata: { thoughtSignature: `signature-${id}` },
+    });
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(second);
+    answers.beforeChunk(() => message([call("first")]));
+    const { parts } = answers.stamp(
+      message([call("first"), call("second")]),
+      second,
+    );
+    expect(parts).toMatchObject([
+      { metadata: { reasoningProvenance: { model: first.modelId } } },
+      { metadata: { reasoningProvenance: { model: second.modelId } } },
+    ]);
   });
 
   test("adopting an unsigned historical part during streaming never invents its provenance", () => {

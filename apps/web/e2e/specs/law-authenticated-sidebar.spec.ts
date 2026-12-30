@@ -187,9 +187,10 @@ for (const theme of ["light", "dark"] as const) {
     );
     // The locator re-resolves on every read, so a sidebar that hydration or
     // the jurisdiction redirect replaces is read again instead of detached.
+    // The soft surface paints its fill on a layer behind the content.
     const sidebarFill = async () =>
       await inner.evaluate(
-        (element) => getComputedStyle(element).backgroundColor,
+        (element) => getComputedStyle(element, "::before").backgroundColor,
       );
     const openPage = async (url: string) => {
       await page.goto(url, { waitUntil: "domcontentloaded" });

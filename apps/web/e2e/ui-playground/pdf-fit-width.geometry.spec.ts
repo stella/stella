@@ -157,7 +157,7 @@ test("docked controls remain readable over black and white pages", async ({
     (dark) => document.documentElement.classList.toggle("dark", dark),
     colorScheme === "dark",
   );
-  // Let the browser resolve theme variables and composite the two layers
+  // Let the browser resolve theme variables and composite the layers
   // over either page colour, independent of glyph antialiasing.
   const samples = await label.evaluate((text) => {
     const surface = text.closest('[data-slot="docked-chat-composer"]');
@@ -175,6 +175,8 @@ test("docked controls remain readable over black and white pages", async ({
     };
     return ["black", "white"].map((paper) => {
       paint(paper);
+      // Soft paints a layer of its own behind the controls.
+      paint(getComputedStyle(surface, "::before").backgroundColor);
       const background = paint(getComputedStyle(surface).backgroundColor);
       const foreground = paint(getComputedStyle(text).color);
       return { paper, background, foreground };

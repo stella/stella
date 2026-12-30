@@ -83,6 +83,7 @@ import {
 } from "@/lib/redirect";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
+import { organizationListDetail } from "./-organization-list.logic";
 import {
   OrganizationPageShell,
   OrganizationPending,
@@ -348,6 +349,7 @@ const OrganizationList = ({
       {/* A link may suggest a membership. Only the member can switch to it. */}
       {(created ? [created] : organizations).map((org) => {
         const logo = organizationLogoSrc(org.logo);
+        const detail = organizationListDetail(org, organizations);
         const surface = created ? "chosen" : "plain";
         return (
           <ListItem
@@ -368,7 +370,9 @@ const OrganizationList = ({
             </Avatar>
             <ListItemContent>
               <ListItemTitle>{org.name}</ListItemTitle>
-              <ListItemDescription>{org.slug}</ListItemDescription>
+              {detail !== null && (
+                <ListItemDescription>{detail}</ListItemDescription>
+              )}
             </ListItemContent>
           </ListItem>
         );
