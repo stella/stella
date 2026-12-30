@@ -1,9 +1,6 @@
 import * as v from "valibot";
 
-import {
-  CHAT_LOCAL_RUN_HARNESSES,
-  type ChatLocalRunHarness,
-} from "./chat-run-target";
+import type { ChatLocalRunHarness } from "./chat-run-target";
 
 /**
  * What a member lets one agent do without asking, in every conversation. A
@@ -30,15 +27,6 @@ export const WEB_SEARCH_TOOL_BY_HARNESS = {
   "claude-code": "WebSearch",
   codex: null,
 } as const satisfies Record<ChatLocalRunHarness, string | null>;
-
-/** The complete permission a card can store, named by the turn that asked. */
-export const chatStandingPermissionSchema = v.strictObject({
-  harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
-  subject: chatAgentPermissionSubjectSchema,
-});
-export type ChatStandingPermission = v.InferOutput<
-  typeof chatStandingPermissionSchema
->;
 
 export const CHAT_AGENT_PERMISSION_SUBJECT_TYPES = [
   "web_search",

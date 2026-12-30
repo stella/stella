@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permission-subject";
+import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permissions";
 import { Button, buttonVariants } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { CogIcon, GlobeIcon } from "@stll/ui/icons";
@@ -84,33 +84,34 @@ export const WebSearchApproval = ({
   const blockReason = useApprovalBlockReason(name);
   const allowReason = posting ? t("common.loading") : blockReason;
   const busy = useRef(false);
+  const saveAndAnswer = async (grant: ChatStandingPermission) => {
+    const saved = await store(grant);
+    if (!saved) {
+      setFailed(true);
+    } else {
+      const answer = await Result.tryPromise(
+        async () =>
+          await (forRun ? handleApproveForRun(id) : handleApprove(id, name)),
+      );
+      if (
+        answer.isErr() ||
+        (answer.value !== "sent" && answer.value !== "closed")
+      ) {
+        onUnconfirmed(id);
+      }
+    }
+  };
   const allow = async (grant: ChatStandingPermission) => {
     if (busy.current || blockReason !== null) {
       return;
     }
     busy.current = true;
-    try {
-      setPosting(true);
-      setFailed(false);
-      const saved = await store(grant);
-      if (!saved) {
-        setFailed(true);
-      } else {
-        const answer = await Result.tryPromise(
-          async () =>
-            await (forRun ? handleApproveForRun(id) : handleApprove(id, name)),
-        );
-        if (
-          answer.isErr() ||
-          (answer.value !== "sent" && answer.value !== "closed")
-        ) {
-          onUnconfirmed(id);
-        }
-      }
-    } finally {
+    setPosting(true);
+    setFailed(false);
+    await saveAndAnswer(grant).finally(() => {
       busy.current = false;
       setPosting(false);
-    }
+    });
   };
   const deny = (
     <Button

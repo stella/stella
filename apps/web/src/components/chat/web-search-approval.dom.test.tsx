@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permission-subject";
+import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permissions";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -297,9 +297,9 @@ test("a failed answer after storage reports the saved permission and never resen
 test("the list reads again on remount and never shows the previous member's rows", async () => {
   let reads = 0;
   const other = Promise.withResolvers<Response>();
-  const { wrap, calls } = fixture(() =>
+  const { wrap, calls } = fixture(async () =>
     ++reads === 3
-      ? other.promise
+      ? await other.promise
       : Response.json({
           permissions: reads === 1 ? [] : [stored],
           organizationLimit: "none",
@@ -351,9 +351,9 @@ test.each(["network", "approvals"])(
 test("a read error offers retry and a failed removal leaves the permission visible", async () => {
   let unavailable = true;
   const removal = Promise.withResolvers<Response>();
-  const { wrap, calls } = fixture((request) => {
+  const { wrap, calls } = fixture(async (request) => {
     if (request.method === "DELETE") {
-      return removal.promise;
+      return await removal.promise;
     }
     if (unavailable) {
       return Response.json({}, { status: 503 });

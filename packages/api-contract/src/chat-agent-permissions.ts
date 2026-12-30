@@ -4,7 +4,6 @@ import {
   CHAT_AGENT_PERMISSION_SUBJECT_TYPES,
   type ChatAgentPermissionSubject,
   type ChatAgentPermissionSubjectType,
-  chatStandingPermissionSchema,
   NO_RUN_AGENT_PERMISSIONS,
   type RunAgentPermissions,
 } from "./chat-agent-permission-subject";
@@ -12,10 +11,12 @@ import {
   type ChatLocalRunHarness,
   isApprovalModeWithin,
 } from "./chat-run-target";
+import { chatStandingPermissionSchema } from "./chat-standing-permission";
 import type { DesktopRunnerApprovalMode } from "./desktop-runner-stored";
 import type { LocalRunNetworkMode } from "./local-run-network";
 import { resourceIdSchema } from "./resource-id";
 
+export type { ChatStandingPermission } from "./chat-standing-permission";
 export { CHAT_AGENT_PERMISSION_REFUSAL_CODE } from "./refusal-constants";
 
 /**

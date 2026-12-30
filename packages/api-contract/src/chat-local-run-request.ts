@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { chatStandingPermissionSchema } from "./chat-agent-permission-subject";
 import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
   asksForSecret,
@@ -11,6 +10,7 @@ import {
   localRunAnsweredQuestionsOf,
   type LocalRunQuestionPause,
 } from "./chat-local-run-question";
+import { chatStandingPermissionSchema } from "./chat-standing-permission";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
 
 // A leaf beside `chat-local-run-question`: the phone reads a run's requests

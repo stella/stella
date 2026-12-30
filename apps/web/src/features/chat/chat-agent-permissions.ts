@@ -2,7 +2,7 @@ import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permission-subject";
+import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permissions";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
