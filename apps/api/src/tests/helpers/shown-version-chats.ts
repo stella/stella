@@ -47,6 +47,7 @@ import { resolveShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { createFileKey } from "@/api/lib/file-key";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { sseResponse } from "@/api/lib/sse";
 import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
@@ -62,6 +63,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -501,9 +503,10 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
         capture: (message) => message,
       });
       for (const chunk of await readClientStreamChunks({
-        response: new Response(streamed, {
-          headers: { "content-type": "text/event-stream" },
-        }),
+        response: sseResponse(
+          new Blob([streamed]).stream(),
+          HELD_TEST_STREAM_BINDING,
+        ),
         runId: approval.body.runId,
         threadId,
       })) {
