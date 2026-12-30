@@ -236,6 +236,8 @@ export type SafeErrorBody = {
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
+  /** Authorized selection only. Never put document numbers in diagnostics. */
+  blockedInvoiceNumbers?: string[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

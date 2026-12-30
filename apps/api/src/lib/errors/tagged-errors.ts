@@ -132,6 +132,7 @@ type HandlerErrorBaseProps<
   providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   /** What a credit note could still credit (`HandlerErrorCreditLimit`). */
   creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  blockedInvoiceNumbers?: SafeErrorBody["blockedInvoiceNumbers"] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -174,6 +175,8 @@ export class HandlerError<
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  declare blockedInvoiceNumbers?:
+    SafeErrorBody["blockedInvoiceNumbers"] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -198,6 +201,7 @@ export class HandlerError<
     this.taskLinks = props.taskLinks;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
+    this.blockedInvoiceNumbers = props.blockedInvoiceNumbers;
   }
 }
 

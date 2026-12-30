@@ -22,6 +22,10 @@ import {
   readIssueNumbering,
 } from "@/api/lib/billing/invoice-issue-readiness";
 import {
+  paymentInstructionWritesEnabled,
+  supportsPaymentInstruction,
+} from "@/api/lib/billing/invoice-payment-instruction";
+import {
   readInvoicePrefillContext,
   resolveInvoicePrefillContext,
 } from "@/api/lib/billing/invoice-prefill";
@@ -314,6 +318,15 @@ export const readMatterInvoicePrefills = async (
     return {
       workspaceId,
       prefill: {
+        ...(paymentInstructionWritesEnabled() &&
+        currency !== null &&
+        supportsPaymentInstruction({
+          currency,
+          buyerCountry: prefill.buyer.buyerCountry,
+          sellerCountry: prefill.seller?.country ?? null,
+        })
+          ? { paymentInstructionCurrency: currency }
+          : {}),
         currency,
         language: prefill.language,
         invoiceDate: loaded.invoiceDate,

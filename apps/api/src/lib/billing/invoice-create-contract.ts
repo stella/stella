@@ -6,6 +6,7 @@ import { INVOICE_NOTES_MAX_LENGTH } from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
+import { paymentInstructionRequest } from "@/api/lib/billing/invoice-payment-instruction";
 import {
   invoiceLanguageSchema,
   minorUnitAmountSchema,
@@ -119,3 +120,23 @@ true satisfies [CreditLineType] extends [InvoiceLineCreditType]
     ? true
     : never
   : never;
+
+// An instruction belongs only on the dedicated creation route. Other
+// unrecognized fields retain the legacy request decoder's behavior.
+export const standardInvoiceBody = v.object({
+  ...createInvoiceBodySchema.entries,
+  paymentInstruction: v.exactOptional(v.never()),
+});
+
+// A separate PUT path keeps earlier servers from treating the request
+// as an ordinary draft after stripping an unknown field.
+export const instructedInvoiceBody = v.strictObject({
+  ...v.omit(createInvoiceBodySchema, [
+    "documentType",
+    "originalInvoiceId",
+    "creditLines",
+  ]).entries,
+  paymentInstruction: paymentInstructionRequest,
+  sellerProfileId: resourceIdSchema("sellerProfile"),
+  currency: v.literal("CZK"),
+});

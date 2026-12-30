@@ -98,6 +98,21 @@ export type InvoiceExportRecord = {
 };
 
 /**
+ * Keep every affected document in selection order, including distinct
+ * invoices that happen to carry the same number. The caller can present
+ * them to the person exporting without putting their numbers in errors.
+ */
+export const invoiceXmlPaymentConflicts = <
+  T extends Pick<InvoiceExportRecord, "paymentInstruction">,
+>(
+  documents: readonly T[],
+) =>
+  documents.filter(
+    ({ paymentInstruction }) =>
+      paymentInstruction !== null && paymentInstruction !== undefined,
+  );
+
+/**
  * Check the entire batch before writing any file. The XML writers either
  * supply transfer details or cannot express an explicit cash/card request.
  * POHODA also needs the first issuer for the enclosing data pack.
@@ -107,12 +122,10 @@ export const checkXmlInvoices = (records: readonly InvoiceExportRecord[]) => {
   if (!first) {
     return invalidInput("There are no issued invoices to export");
   }
-  for (const { number, paymentInstruction } of records) {
-    if (paymentInstruction !== null && paymentInstruction !== undefined) {
-      return invalidInput(
-        `Invoice ${number} requests payment by ${paymentInstruction}. This XML export cannot preserve that instruction. Export the PDF or spreadsheet instead.`,
-      );
-    }
+  if (invoiceXmlPaymentConflicts(records).length > 0) {
+    return invalidInput(
+      "XML cannot preserve cash or card payment instructions. Export the PDF or spreadsheet instead.",
+    );
   }
   return Result.ok(first);
 };

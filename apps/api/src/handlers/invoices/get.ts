@@ -275,8 +275,6 @@ const readInvoiceById = createSafeHandler(
       // The answers about the invoice are of the invoice as it is returned.
       readInSnapshot(safeDb, async (tx) => {
         const invoice = await tx.query.invoices.findFirst({
-          // Document readers carry the instruction before draft editing supports it.
-          columns: { paymentInstruction: false },
           where: {
             id: { eq: params.invoiceId },
             RAW: (table) => invoiceInMatter(table, workspaceId),
@@ -389,6 +387,7 @@ const readInvoiceById = createSafeHandler(
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
       numberDuplicate: _numberDuplicate,
+      paymentInstruction,
       ...detail
     } = invoice;
     const lineBalances = new Map(
@@ -429,6 +428,7 @@ const readInvoiceById = createSafeHandler(
         : 0;
     return Result.ok({
       ...detail,
+      ...(paymentInstruction === null ? {} : { paymentInstruction }),
       netAmount: totals.netAmountMinor,
       vatAmount: totals.vatAmountMinor,
       lines: invoice.lines.map((line) => ({

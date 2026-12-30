@@ -6,7 +6,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import { readXlsxRows } from "@stll/spreadsheet/read-xlsx";
 
-import { user as authUser } from "@/api/db/auth-schema";
+import { member, user as authUser } from "@/api/db/auth-schema";
 import {
   featureEnrolments,
   INVOICE_STATUS,
@@ -234,6 +234,97 @@ const writtenText = (data: unknown) =>
   new TextDecoder().decode(writtenBytes(data));
 
 describe("invoice export", () => {
+  test("XML reports every blocked number only for an authorized, complete selection", async () => {
+    const { testDb } = fixture;
+    const [source] = await testDb
+      .select()
+      .from(invoices)
+      .where(eq(invoices.id, issuedId));
+    if (!source) {
+      throw new TypeError("Missing issued fixture");
+    }
+    const cashId = createSafeId<"invoice">();
+    const cardId = createSafeId<"invoice">();
+    await testDb.insert(invoices).values([
+      {
+        ...source,
+        id: cashId,
+        invoiceNumber: "20260017",
+        paymentInstruction: "cash",
+      },
+      {
+        ...source,
+        id: cardId,
+        invoiceNumber: "20260018",
+        paymentInstruction: "card",
+      },
+    ]);
+    try {
+      const events: AuditEvent[] = [];
+      const { handler, writes } = capturingExport();
+      const invoiceIds = [cardId, issuedId, cashId];
+      const deniedBeforeGrant = await handler.handler(
+        context("own", { format: "isdoc", invoiceIds }, events),
+      );
+      expect(deniedBeforeGrant).toMatchObject({ code: 404 });
+      expect(JSON.stringify(deniedBeforeGrant)).not.toMatch(
+        /blockedInvoiceNumbers|20260017|20260018/u,
+      );
+      await testDb
+        .update(member)
+        .set({ billingAccess: true })
+        .where(eq(member.id, fixture.ids.memberA1org));
+      const refusal = await handler.handler(
+        context("own", { format: "isdoc", invoiceIds }, events),
+      );
+      expect(refusal).toMatchObject({
+        code: 409,
+        response: {
+          code: "invoice_report_import_unsupported",
+          blockedInvoiceNumbers: ["20260017", "20260018"],
+        },
+      });
+      const subset = await handler.handler(
+        context("own", { format: "ksef_fa3", invoiceIds: [cardId] }, events),
+      );
+      expect(subset).toMatchObject({
+        code: 409,
+        response: { blockedInvoiceNumbers: ["20260018"] },
+      });
+      expect(JSON.stringify(subset)).not.toContain("20260017");
+      const denied = await Promise.all([
+        handler.handler(
+          context(
+            "own",
+            { format: "ubl", invoiceIds: [...invoiceIds, draftId] },
+            events,
+          ),
+        ),
+        handler.handler(
+          context("neighbour", { format: "ubl", invoiceIds }, events),
+        ),
+        handler.handler(
+          context("other", { format: "ubl", invoiceIds }, events),
+        ),
+      ]);
+      for (const response of denied) {
+        expect(response).toHaveProperty("code");
+        expect(JSON.stringify(response)).not.toMatch(
+          /blockedInvoiceNumbers|20260017|20260018/u,
+        );
+      }
+      expect(writes).toHaveLength(0);
+      expect(events).toHaveLength(0);
+    } finally {
+      await testDb
+        .update(member)
+        .set({ billingAccess: false })
+        .where(eq(member.id, fixture.ids.memberA1org));
+      await testDb
+        .delete(invoices)
+        .where(inArray(invoices.id, [cashId, cardId]));
+    }
+  });
   test.each([
     "xlsx",
     "xlsx_lines",
