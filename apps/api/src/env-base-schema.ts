@@ -163,9 +163,11 @@ export const envBaseServerSchema = {
     positiveIntegerValueSchema,
     "30",
   ),
+  // One step of a reader costs up to three: a filter is checked, its results
+  // are read, and so is the page after them. An office shares one address.
   PUBLIC_CORPUS_SEARCH_ADDRESS_MAX: v.optional(
     positiveIntegerValueSchema,
-    "30",
+    "60",
   ),
   PUBLIC_CORPUS_SEARCH_GLOBAL_MAX: v.optional(
     v.pipe(positiveIntegerValueSchema, v.minValue(2)),

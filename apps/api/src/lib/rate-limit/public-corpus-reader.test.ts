@@ -155,6 +155,38 @@ describe("public corpus reads of a built page", () => {
     },
   );
 
+  test("a refusal is counted by its limit, apart for a built page and a direct read, without who asked or what for", async () => {
+    corpusState.setConfig("PUBLIC_CORPUS_SEARCH_ADDRESS_MAX", 1);
+    testState.setConfig("RATE_LIMIT_API_API_MAX", 1);
+    await using server = servePublicLaw();
+    const WORDS = "GET /law/statutes?query=neighbours";
+    for (const route of [WORDS, BROWSE]) {
+      for (const seal of [sealFor(READER_A), undefined]) {
+        expect(await statusesOf(server, route, [seal, seal])).toEqual([
+          200, 429,
+        ]);
+      }
+    }
+    const refusals = log.records.filter(
+      ({ message }) => message === "rate_limit.rejected",
+    );
+    expect(
+      refusals.map(({ attributes }) => [
+        attributes?.["budget"],
+        attributes?.["client.address_source"],
+      ]),
+    ).toEqual([
+      ["api.public_corpus.search.address", "page_build"],
+      ["api.public_corpus.search.address", "peer"],
+      ["api.address", "page_build"],
+      ["api.address", "peer"],
+    ]);
+    const lines = JSON.stringify(refusals);
+    for (const hidden of [READER_A, "127.0.0.1", "neighbours"]) {
+      expect(lines).not.toContain(hidden);
+    }
+  });
+
   test("a reader's budget is one under both values and over one IPv6 network", async () => {
     await using server = servePublicLaw();
     expect(
