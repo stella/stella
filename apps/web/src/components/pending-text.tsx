@@ -393,7 +393,6 @@ type PendingTextMessageKey =
   | "knowledge.skills.commandLabel"
   | "knowledge.skills.commandPlaceholder"
   | "lawHome.newAndChangedLaws"
-  | "lawHome.newFromHighestCourts"
   | "lawHome.recent"
   | "lawHome.searchLabel"
   | "lawHome.searchPlaceholder"

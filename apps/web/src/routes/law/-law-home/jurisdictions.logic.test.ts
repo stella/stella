@@ -14,7 +14,7 @@ import {
   lawHomeDescriptor,
   type LawScope,
   statuteCountryOf,
-} from "@/routes/law/-law-home/jurisdictions";
+} from "@/routes/law/-law-home/jurisdictions.logic";
 
 const ALL_SCOPES: readonly LawScope[] = ["decisions", "statutes"];
 
