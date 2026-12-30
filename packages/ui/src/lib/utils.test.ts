@@ -19,7 +19,9 @@ const readThemeTokens = (
       continue;
     }
     const css = readFileSync(path.join(stylesDir, entry), "utf-8");
-    for (const block of css.matchAll(/@theme(?:\s+inline)?\s*\{([^}]*)\}/gu)) {
+    for (const block of css.matchAll(
+      /@theme(?:\s+(?:inline|static))?\s*\{([^}]*)\}/gu,
+    )) {
       const body = block[1] ?? "";
       for (const match of body.matchAll(tokenPattern)) {
         const name = match[1];

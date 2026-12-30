@@ -1630,6 +1630,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ui/src/styles/theme.css",
+      "packages/ui/src/styles/text-scale-theme.css",
       // The sign-in sky's phases, which the generator reads the tints for.
       "packages/ui/src/lib/auth-sky.logic.ts",
       "scripts/generate-mobile-ui-theme.ts",

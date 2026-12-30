@@ -81,7 +81,7 @@
   gap: var(--speech-gap);
 }
 [data-dictation="listening"] [role="status"] {
-  font-size: 13px;
+  font-size: var(--text-desc);
   line-height: 16px;
 }
 [data-dictation-clock]:not(:empty) {

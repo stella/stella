@@ -120,7 +120,7 @@ function referenceLabelMark(
     <span
       className={cn(
         "@container/document-identity inline-flex max-w-full shrink-0 items-center justify-center font-mono font-semibold tabular-nums",
-        labels.short.length > 7 ? "text-[9px]" : "text-[10px]",
+        labels.short.length > 7 ? "text-[9px]" : "text-3xs leading-normal",
       )}
       style={{ width: `${labels.long.length + 0.25}ch` }}
       aria-label={labels.long}
