@@ -1,4 +1,4 @@
-import { use, useMemo, useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
 import {
@@ -13,7 +13,11 @@ import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { NewChatIcon, PinIcon, PlusIcon } from "@stll/ui/icons";
 import {
   LANDING_ROW_CLASS,
@@ -66,6 +70,10 @@ import {
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
 import {
+  holdNewChatDraft,
+  openNewChatDraft,
+} from "@/features/chat/new-chat-draft";
+import {
   invalidateGroupedChatThreads,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
@@ -75,10 +83,12 @@ import { TeamAvatars } from "@/features/workspaces/team-avatars";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { ChatAnonymizationLayer } from "@/lib/anonymize/use-chat-anonymization-layer";
+import { optionalReadonlyArray } from "@/lib/arrays";
 import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
+import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -192,14 +202,21 @@ export function ChatIndexPage() {
   const queryClient = useQueryClient();
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const threadIdRef = useRef<ChatThreadRef["threadId"] | null>(null);
-  threadIdRef.current ??= startChatThread();
-  // `/new` rotates the ref above; bump a render so `threadRef` (and the
-  // composer bound to it via `useChatEditor`) rebind to the fresh id instead
-  // of staying on the abandoned draft.
-  const [, rotateDraftThread] = useState(0);
-  // oxlint-disable-next-line react/refs -- draft-thread identity held in a ref and rotated imperatively (each rotation is paired with rotateDraftThread to force the dependent render); reading the current id here to derive this render's threadRef and query key is intentional
-  const draftThreadId = threadIdRef.current;
+  const activeOrganizationId = protectedRouteApi.useRouteContext({
+    select: (ctx) => ctx.user.activeOrganizationId,
+  });
+  const userId = protectedRouteApi.useRouteContext({
+    select: (ctx) => ctx.user.id,
+  });
+  // Each person has one in each organization; `/new` starts another.
+  const [newChat, setNewChat] = useKeyedState(
+    `${activeOrganizationId}:${userId}`,
+    () => openNewChatDraft(activeOrganizationId),
+  );
+  const draftThreadId = newChat.threadId;
+  useExternalSyncEffect(() => {
+    holdNewChatDraft(activeOrganizationId, draftThreadId);
+  }, [activeOrganizationId, draftThreadId]);
   const threadRef: ChatThreadRef = {
     scope: "global",
     threadId: draftThreadId,
@@ -210,12 +227,6 @@ export function ChatIndexPage() {
   const pinnedOrder = usePinnedStore((s) => s.pinnedOrder);
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
-  const activeOrganizationId = protectedRouteApi.useRouteContext({
-    select: (ctx) => ctx.user.activeOrganizationId,
-  });
-  const userId = protectedRouteApi.useRouteContext({
-    select: (ctx) => ctx.user.id,
-  });
   const workspacesDataQuery = useQuery(
     workspacesNavigationOptions({
       organizationId: activeOrganizationId,
@@ -234,13 +245,20 @@ export function ChatIndexPage() {
     groupedThreadPagesView.type === "items"
       ? groupedThreadPagesView.items
       : undefined;
-  const groupedThreads = useMemo(
-    () => mergeGroupedChatThreadPages(groupedThreadPages?.pages),
-    [groupedThreadPages?.pages],
-  );
+  const groupedThreads = mergeGroupedChatThreadPages(groupedThreadPages?.pages);
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
-  const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
+  // Kept with the chat's draft, so they come back with its text.
+  const contextMatterIds = [
+    ...optionalReadonlyArray(useDraftMatters(getChatThreadKey(threadRef))),
+  ];
+  const setContextMatterIds = (matterIds: readonly string[]) => {
+    const threadKey = getChatThreadKey(threadRef);
+    const { changeDraftMatters, holdDraftMatters } =
+      useChatDraftStore.getState();
+    holdDraftMatters(threadKey, matterIds);
+    changeDraftMatters(threadKey, matterIds);
+  };
   const { draftMetaView, draftMetaQueryKey, holdDraftMeta } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
@@ -305,7 +323,7 @@ export function ChatIndexPage() {
       await writeChatWebSearch(
         {
           scope: "global",
-          threadId: threadIdRef.current ?? startChatThread(),
+          threadId: draftThreadId,
         },
         true,
       ),
@@ -319,9 +337,9 @@ export function ChatIndexPage() {
   const seededDraftRef = useRef<string | null>(null);
   const seedingDraftRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
-    const threadId = threadIdRef.current;
+    const { origin, threadId } = newChat;
     if (
-      threadId === null ||
+      origin === "kept" ||
       seededDraftRef.current === threadId ||
       seedingDraftRef.current === threadId
     ) {
@@ -361,54 +379,50 @@ export function ChatIndexPage() {
     chatDraftMeta?.webSearchAvailable,
     chatDraftMeta?.webSearchEnabled,
     enabledPreference,
+    newChat,
     queryClient,
     seedDraftWebSearch,
   ]);
 
-  const pinnedMatters = useMemo(() => {
-    const workspaceById = new Map<string, PinnedMatter>();
-    if (workspaces) {
-      for (const workspace of workspaces) {
-        workspaceById.set(workspace.id, {
-          status: workspace.status,
-          color: workspace.color,
-          id: workspace.id,
-          lastActivityAt: workspace.lastActivityAt,
-          name: workspace.name,
-          client: workspace.client,
-        });
-      }
-    }
-    const matters: PinnedMatter[] = [];
-    for (const workspaceId of pinnedOrder) {
-      const workspace = workspaceById.get(workspaceId);
-      if (workspace) {
-        matters.push(workspace);
-      }
-    }
-    return matters.slice(0, 5);
-  }, [pinnedOrder, workspaces]);
-
-  const lastAccessedMatters = useMemo(() => {
-    if (!workspaces) {
-      return [];
-    }
-    return workspaces
-      .toSorted(
-        (left, right) =>
-          new Date(right.lastActivityAt).getTime() -
-          new Date(left.lastActivityAt).getTime(),
-      )
-      .slice(0, 5)
-      .map((workspace) => ({
+  const workspaceById = new Map<string, PinnedMatter>();
+  if (workspaces) {
+    for (const workspace of workspaces) {
+      workspaceById.set(workspace.id, {
         status: workspace.status,
         color: workspace.color,
         id: workspace.id,
         lastActivityAt: workspace.lastActivityAt,
         name: workspace.name,
         client: workspace.client,
-      }));
-  }, [workspaces]);
+      });
+    }
+  }
+  const foundPinnedMatters: PinnedMatter[] = [];
+  for (const workspaceId of pinnedOrder) {
+    const workspace = workspaceById.get(workspaceId);
+    if (workspace) {
+      foundPinnedMatters.push(workspace);
+    }
+  }
+  const pinnedMatters = foundPinnedMatters.slice(0, 5);
+
+  const lastAccessedMatters = workspaces
+    ? workspaces
+        .toSorted(
+          (left, right) =>
+            new Date(right.lastActivityAt).getTime() -
+            new Date(left.lastActivityAt).getTime(),
+        )
+        .slice(0, 5)
+        .map((workspace) => ({
+          status: workspace.status,
+          color: workspace.color,
+          id: workspace.id,
+          lastActivityAt: workspace.lastActivityAt,
+          name: workspace.name,
+          client: workspace.client,
+        }))
+    : [];
 
   const visibleMatters =
     pinnedMatters.length > 0 ? pinnedMatters : lastAccessedMatters;
@@ -428,10 +442,7 @@ export function ChatIndexPage() {
       ? t("chat.landing.pinnedMatters")
       : t("chat.landing.lastAccessedMatters");
 
-  const recentChats = useMemo(
-    () => listChatHistoryItems(groupedThreads).slice(0, 5),
-    [groupedThreads],
-  );
+  const recentChats = listChatHistoryItems(groupedThreads).slice(0, 5);
   const openChatThreadDecision = useOpenChatThreadDecision();
   const openDecisionChatOnClick =
     (chat: ChatHistoryItem) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -451,8 +462,14 @@ export function ChatIndexPage() {
           return;
         }
         controller.setContent(composerText(""));
-        threadIdRef.current = startChatThread();
-        rotateDraftThread((value) => value + 1);
+        const threadId = startChatThread();
+        useChatDraftStore
+          .getState()
+          .holdDraftMatters(
+            getChatThreadKey({ scope: "global", threadId }),
+            contextMatterIds,
+          );
+        setNewChat({ origin: "new", threadId });
       },
       "rename-chat": () => {
         // Nothing persisted to rename yet: this composer only ever holds an
