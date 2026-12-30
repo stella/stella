@@ -180,10 +180,7 @@ fn retry_restore(
   attempt()
 }
 
-fn plan_delivery(
-  preference: InsertText,
-  class: AppClass,
-) -> Result<(), TypingReason> {
+fn plan_delivery(preference: InsertText, class: AppClass) -> Result<(), TypingReason> {
   if preference == InsertText::Type {
     return Err(TypingReason::Preference);
   }
