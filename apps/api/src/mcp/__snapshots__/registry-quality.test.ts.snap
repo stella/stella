@@ -3954,7 +3954,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirmed_unsaved_text": {
           "type": "string",
           "maxLength": 64,
-          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -13085,7 +13085,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirmed_unsaved_text": {
           "type": "string",
           "maxLength": 64,
-          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -18694,7 +18694,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
         "confirmed_unsaved_text": {
           "type": "string",
           "maxLength": 64,
-          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }

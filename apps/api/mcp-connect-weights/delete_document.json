@@ -2,8 +2,8 @@
   "name": "delete_document",
   "nameChars": 15,
   "descriptionChars": 216,
-  "inputSchemaChars": 680,
-  "totalChars": 911,
-  "estimatedTokens": 361,
-  "modelVisibleTokens": 395
+  "inputSchemaChars": 584,
+  "totalChars": 815,
+  "estimatedTokens": 321,
+  "modelVisibleTokens": 355
 }

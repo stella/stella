@@ -7,7 +7,7 @@ import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.log
  * the deletion starts only after its notice closes: by then the row or menu it
  * came from can be gone, and the server may still have to ask again.
  */
-export type EntityDeletionRequest = {
+type EntityDeletionRequest = {
   workspaceId: string;
   entityIds: readonly string[];
   /** Null for several items at once. */

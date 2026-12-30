@@ -1,5 +1,5 @@
 {
   "metric": "mcp-model-visible-tokens",
-  "delta": 94,
-  "reason": "delete_document takes confirmed_unsaved_text, the answer to the question whose unpublished text a deletion ends; a model has to know from the input that it may set the value only after the person was asked. The names and the value itself are in the refusal."
+  "delta": 54,
+  "reason": "delete_document takes confirmed_unsaved_text, the answer to a refusal that names whose unpublished text a deletion ends. The input says only where the value comes from and that the person has to agree; everything else is in the refusal."
 }

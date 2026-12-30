@@ -18,21 +18,21 @@ import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 
-/** The answer a deletion carries once the person was asked. */
+/**
+ * The answer a deletion carries once the person was asked. Every cloud chat
+ * request pays for this text; whose text ends and how to go on is in the
+ * refusal, where it is needed.
+ */
 export const confirmedUnsavedTextSchema = v.optional(
   v.pipe(
     v.string(),
     v.maxLength(64),
-    v.description(
-      "The confirmation from an unsaved_text_would_end refusal. Set it only " +
-        "after the person was told whose unpublished text would end and chose " +
-        "to continue.",
-    ),
+    v.description("The value a 409 refusal gives, once the person agrees."),
   ),
 );
 
 /** What a request would end: whole documents, or one version of one. */
-export type TextEnding =
+type TextEnding =
   | { type: "documents"; entityIds: readonly SafeId<"entity">[] }
   | { type: "version"; versionId: SafeId<"entityVersion"> };
 
