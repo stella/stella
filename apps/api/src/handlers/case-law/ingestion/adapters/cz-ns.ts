@@ -504,7 +504,7 @@ const LEADING_DEGREES_RE = /^(?:\p{L}{1,6}\.\s?){0,4}$/u;
  * they run into the signature in a text without line breaks.
  */
 const CLOSING_DATE_RE =
-  /\sdne\s\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{4,10})\s?\d{4}\s{1,20}(?:\p{L}{1,6}\.\s?){0,4}$/u;
+  /\s(?:dne|Brně) \d{1,2}\. ?(?:\d{1,2}\.|\p{L}{4,10}) ?\d{4} (?:\p{L}{1,6}\. ?){0,4}$/u;
 /** A sentence going on behind the office: a senate number, a lower-case word. */
 const SENTENCE_GOES_ON_RE = /^(?:\d|(?!v\.\s?r)\p{Ll})/u;
 /** The signature mark and punctuation a print sets behind the office. */
@@ -566,7 +566,8 @@ const extractJudge = (text: string): string | undefined => {
         : signerIn({
             printed: before.slice(-JUDGE_LOOKBACK_CHARS),
             mayPrecede: (lead) =>
-              CLOSING_DATE_RE.test(lead) ||
+              // The print sets the signature apart with runs of spaces.
+              CLOSING_DATE_RE.test(lead.replaceAll(/\s+/gu, " ")) ||
               (LEADING_DEGREES_RE.test(lead) && SIGNATURE_TAIL_RE.test(after)),
           });
     if (signer !== undefined) {

@@ -635,6 +635,16 @@ describe("the judge a decision is signed by", () => {
     },
   );
 
+  test("is read from a text without line breaks closed without dne", async () => {
+    expect(
+      await metadataOf(
+        await printOf([
+          `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně 13. září  2006 JUDr. Roman Fiala předseda senátu`,
+        ]),
+      ),
+    ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+  });
+
   test.each([
     [
       "the genitive on the name's line",
@@ -671,6 +681,10 @@ describe("the judge a decision is signed by", () => {
     [
       "a degree before the title",
       "30. 4. 2024 Ing. JUDr. Roman Fiala předseda senátu",
+    ],
+    [
+      "a wide gap before the name",
+      `30. 4. 2024${" ".repeat(40)}JUDr. Roman Fiala${" ".repeat(40)}předseda senátu`,
     ],
     [
       "the docket repeated below",
