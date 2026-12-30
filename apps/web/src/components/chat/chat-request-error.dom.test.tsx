@@ -12,7 +12,6 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 
 const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: en } = await import("@/i18n/langs/en.json");
 const { default: cs } = await import("@/i18n/langs/cs.json");
 const { ChatRequestError } = await import("@/features/chat/chat-request-error");
@@ -74,9 +73,7 @@ for (const { locale, messages } of [
       });
       const view = render(
         <IntlProvider locale={locale} messages={messages} timeZone="UTC">
-          <FormattingProvider locale={locale} timeZone="UTC">
-            <ChatErrorMessage error={wrapped} isGenerating={false} />
-          </FormattingProvider>
+          <ChatErrorMessage error={wrapped} isGenerating={false} />
         </IntlProvider>,
       );
 

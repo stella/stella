@@ -19,7 +19,6 @@ export {
   createSseParser,
   editChatTurn,
   EMPTY_ANSWER,
-  endedParts,
   joinChatTurn,
   parseChatEvent,
   probeChatTurn,
@@ -28,6 +27,7 @@ export {
   sayMessage,
   steerChatTurn,
   streamConnectTimeout,
+  turnParts,
 } from "@/state/chat-stream";
 export const sendChatMessage = sendToFixture(
   origin,

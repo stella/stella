@@ -13,7 +13,6 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 
 const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { postChatRequest } = await import("@/features/chat/chat-fetch");
 const { ChatErrorMessage } =
@@ -53,13 +52,11 @@ const refusedChatRequest = async (body: unknown): Promise<Error> => {
 const renderError = (error: Error) =>
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <FormattingProvider locale="en" timeZone="UTC">
-        <ChatErrorMessage
-          error={error}
-          isGenerating={false}
-          onResend={() => {}}
-        />
-      </FormattingProvider>
+      <ChatErrorMessage
+        error={error}
+        isGenerating={false}
+        onResend={() => {}}
+      />
     </IntlProvider>,
   );
 

@@ -1,8 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import { aiRunFailure } from "@stll/api-contract/ai-errors";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -191,6 +195,22 @@ const streamed = ({ kind, provider }: RefusedChat) => {
   return page([ASKED], TURN_ID);
 };
 
+/** Presses the innermost element that reads `label`. */
+const press = (container: Element, label: string) => {
+  const pressable = v.object({ onPress: v.function() });
+  const handler = [...container.querySelectorAll("*")]
+    .filter(({ textContent }) => textContent === label)
+    .flatMap((element) => Object.entries(element))
+    .flatMap(([key, props]) => {
+      const parsed = v.safeParse(pressable, props);
+      return key.startsWith("__reactProps$") && parsed.success
+        ? [parsed.output.onPress]
+        : [];
+    })
+    .at(-1);
+  (handler ?? panic(`Nothing to press reads ${label}`))();
+};
+
 const show = async (chat: Response, role: string) => {
   const reads = [chat];
   answer = (pathname) => {
@@ -354,5 +374,84 @@ test("an empty answer that has just arrived says what its turn did", async () =>
   const container = await show(page([ASKED], TURN_ID), "member");
   expect(container.textContent).toContain(
     emptyReply.done.replace("{done}", () => DELETE),
+  );
+});
+
+test("an answer that continues an allowed call names it, and what ran before", async () => {
+  const stepOf = (id: string) => ({
+    stellaStepId: id,
+    stellaToolExecutor: "server",
+  });
+  const paused = {
+    id: "00000000-0000-7000-8000-0000000000c1",
+    role: "assistant",
+    createdAt: "2026-01-01T00:00:01.000Z",
+    parts: [
+      {
+        ...SEARCH_CALL,
+        arguments: "{}",
+        input: {},
+        state: "complete",
+        output: {},
+        metadata: stepOf("step-1"),
+      },
+      {
+        ...DELETE_CALL,
+        arguments: "{}",
+        input: {},
+        state: "approval-requested",
+        approval: { id: engineApprovalId(DELETE_CALL.id), needsApproval: true },
+        metadata: stepOf("step-2"),
+      },
+    ],
+    metadata: {
+      turnOutcome: {
+        type: "awaiting-user",
+        interaction: { type: "tool-approval", toolCallId: DELETE_CALL.id },
+      },
+      resumeSnapshot: {
+        resumeState: { threadId: THREAD_ID, runId: "run-1" },
+        pendingInterrupts: [
+          {
+            id: engineApprovalId(DELETE_CALL.id),
+            reason: "tool_call",
+            toolCallId: DELETE_CALL.id,
+            metadata: { kind: "approval" },
+          },
+        ],
+      },
+    },
+  };
+  // The thread cannot be read again, so the notice stands as it arrived.
+  device.openEventStream = async () =>
+    await Promise.resolve(
+      new Response(
+        [
+          {
+            type: "TOOL_CALL_RESULT",
+            toolCallId: DELETE_CALL.id,
+            content: "{}",
+          },
+          { type: "RUN_ERROR", ...aiRunFailure("empty_completion") },
+        ]
+          .map(
+            (event, index) =>
+              `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`,
+          )
+          .join(""),
+        {
+          headers: {
+            "Content-Type": "text/event-stream",
+            [CHAT_RESPONSE_HEADER.turnId]: TURN_ID,
+          },
+        },
+      ),
+    );
+  const container = await show(page([ASKED, paused], null), "member");
+  await act(async () => {
+    press(container, messages.chat.approvalAllowOnce);
+  });
+  expect(container.textContent).toContain(
+    emptyReply.done.replace("{done}", () => `${tool.web_search}, ${DELETE}`),
   );
 });

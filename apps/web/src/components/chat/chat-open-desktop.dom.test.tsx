@@ -28,7 +28,6 @@ const { cleanup, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { getChatAssistantTurnError } =
   await import("@/components/chat/chat-ui-tools");
@@ -115,17 +114,15 @@ test("a turn that failed with no computer connected offers Open stella desktop, 
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={user}>
-            <ChatErrorMessage
-              error={error}
-              isGenerating={false}
-              onResend={() => {
-                resends.push(resends.length);
-              }}
-            />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
+        <AuthenticatedUserProvider user={user}>
+          <ChatErrorMessage
+            error={error}
+            isGenerating={false}
+            onResend={() => {
+              resends.push(resends.length);
+            }}
+          />
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -189,15 +186,13 @@ test("a turn that failed for another reason offers no Open stella desktop", asyn
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={user}>
-            <ChatErrorMessage
-              error={error}
-              isGenerating={false}
-              onResend={() => undefined}
-            />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
+        <AuthenticatedUserProvider user={user}>
+          <ChatErrorMessage
+            error={error}
+            isGenerating={false}
+            onResend={() => undefined}
+          />
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -231,17 +226,15 @@ const renderHeldRefusal = async () => {
   const card = (error: Error) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider user={user}>
-            <ChatErrorMessage
-              error={error}
-              isGenerating={false}
-              onResend={() => {
-                resends.push(resends.length);
-              }}
-            />
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
+        <AuthenticatedUserProvider user={user}>
+          <ChatErrorMessage
+            error={error}
+            isGenerating={false}
+            onResend={() => {
+              resends.push(resends.length);
+            }}
+          />
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>
   );
@@ -328,11 +321,9 @@ test.each(AI_ERROR_KINDS.filter(isFixedInDesktopSettings))(
     const view = render(
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <FormattingProvider locale="en" timeZone="UTC">
-            <AuthenticatedUserProvider user={user}>
-              <ChatErrorMessage error={failedTurn(kind)} isGenerating={false} />
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
+          <AuthenticatedUserProvider user={user}>
+            <ChatErrorMessage error={failedTurn(kind)} isGenerating={false} />
+          </AuthenticatedUserProvider>
         </IntlProvider>
       </QueryClientProvider>,
     );

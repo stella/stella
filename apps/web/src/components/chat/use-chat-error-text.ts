@@ -9,7 +9,6 @@ import {
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
-import { useFormatter } from "@/i18n/formatting-context";
 
 type ChatErrorTextOptions = {
   /** The answer that failed, for what its turn did before it ended. */
@@ -20,7 +19,6 @@ type ChatErrorTextOptions = {
 /** Why an answer failed; an empty one also says what its turn already did. */
 export const useChatErrorText = () => {
   const t = useTranslations();
-  const format = useFormatter();
   return ({ answer, error }: ChatErrorTextOptions): string => {
     const started =
       answer?.role === "assistant" &&
@@ -29,8 +27,8 @@ export const useChatErrorText = () => {
             title: (call) =>
               toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
             delegated: () => t("chat.emptyReply.delegated"),
-            // Commas alone: a joining word would follow the formatting locale.
-            list: (names) => format.list(names, { type: "unit" }),
+            // `Intl.ListFormat` would join by the formatting locale's words.
+            list: (names) => names.join(", "),
             more: (values) => t("chat.emptyReply.more", values),
             done: (values) => t("chat.emptyReply.done", values),
             unknown: (values) => t("chat.emptyReply.unknown", values),
