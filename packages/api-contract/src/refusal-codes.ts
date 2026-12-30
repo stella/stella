@@ -411,6 +411,7 @@ export type StructuralApiRefusalCode =
   | "contact_export_too_large"
   | "conflict"
   | "consult_local_target_conflict"
+  | "copy_target_id_in_use"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
