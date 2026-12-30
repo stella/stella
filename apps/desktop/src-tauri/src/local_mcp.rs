@@ -1893,10 +1893,7 @@ mod tests {
     assert_eq!(res["structuredContent"]["code"], "consent_required");
     assert_eq!(
       res["structuredContent"]["hint"],
-      format!(
-        "Open stella desktop: {} and enable Activity timeline sharing.",
-        local_mcp_path()
-      )
+      "Open stella desktop: Settings › AI › Developer access › Local MCP server and enable Activity timeline sharing."
     );
   }
 

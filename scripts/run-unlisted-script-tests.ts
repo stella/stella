@@ -45,6 +45,17 @@ import { API_TEST_ENVIRONMENT_PATH } from "./api-test-environment";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { changedFilesSince, comparisonBase } from "./ci-comparison-base";
+import {
+  GLOBAL_SCRIPT_TEST_INPUT,
+  hasScriptTestDeclaration,
+  SCRIPT_TEST_INPUTS_PATH,
+  scriptTestDeclarationError,
+  type ScriptTestDeclarations,
+  scriptTestDeclarationsSchema,
+  type ScriptTestExemptions,
+  type ScriptTestInputMap,
+  TEST_GLOB,
+} from "./script-test-declarations";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
 
 const declaredInputs = new Map(Object.entries(scriptTestInputs.inputs));
@@ -316,14 +327,11 @@ export const prepareStrace = ({
   }
   return installed;
 };
-const TEST_GLOB = "scripts/**/*.test.{ts,sh}";
-const GLOBAL_SCRIPT_TEST_INPUT = "**";
 const DEPTH_TESTS = Object.keys(
   await Bun.file(new URL("depth-script-tests.json", import.meta.url)).json(),
 );
 const RUNNER_PATH = "scripts/run-unlisted-script-tests.ts";
 export const SCAN_PRELOAD_PATH = "scripts/script-test-scan-preload.ts";
-export const SCRIPT_TEST_INPUTS_PATH = "scripts/script-test-inputs.json";
 
 const MODULE_INPUT = /\.(?:[cm]?[jt]sx?)$/u;
 const GLOB_SYNTAX = /[*?[\]{}()!]/u;
@@ -401,49 +409,6 @@ type SelectScriptTestsOptions = {
    * selects only its own test; without this, it selects every test.
    */
   readonly declarationChanges?: DeclarationChanges;
-};
-
-type ScriptTestInputMap = Readonly<Record<string, readonly string[]>>;
-type ScriptTestExemptions = Readonly<Record<string, string>>;
-
-const scriptTestDeclarationsSchema = v.object({
-  inputs: v.optional(v.record(v.string(), v.array(v.string()))),
-  noTrackedInputs: v.optional(v.record(v.string(), v.string())),
-});
-
-type ScriptTestDeclarations = {
-  readonly inputs?: ScriptTestInputMap | undefined;
-  readonly noTrackedInputs?: ScriptTestExemptions | undefined;
-};
-
-const hasScriptTestDeclaration = (
-  test: string,
-  inputs: ScriptTestInputMap,
-  exemptions: ScriptTestExemptions,
-): boolean => Object.hasOwn(inputs, test) || Object.hasOwn(exemptions, test);
-
-export const scriptTestDeclarationError = (
-  tests: readonly string[],
-  {
-    inputs = {},
-    noTrackedInputs = {},
-  }: ScriptTestDeclarations = scriptTestInputs,
-): string | undefined => {
-  const missing = tests.filter(
-    (test) => !hasScriptTestDeclaration(test, inputs, noTrackedInputs),
-  );
-  if (missing.length === 0) {
-    return undefined;
-  }
-  return [
-    `Script tests with undeclared inputs. Add these entries to "inputs" in ${SCRIPT_TEST_INPUTS_PATH}:`,
-    ...missing
-      .toSorted()
-      .map(
-        (test) =>
-          `  ${JSON.stringify(test)}: ${JSON.stringify([GLOBAL_SCRIPT_TEST_INPUT])},`,
-      ),
-  ].join("\n");
 };
 
 /**
@@ -1613,7 +1578,7 @@ if (import.meta.main) {
     process.exitCode = 2;
   } else if (options.mode === SCRIPT_TEST_MODES.checkDeclarations) {
     const tests = discoverScriptTests();
-    const error = scriptTestDeclarationError(tests);
+    const error = scriptTestDeclarationError(tests, scriptTestInputs);
     if (error === undefined) {
       console.log(
         `Checked input declarations for ${tests.length} script test file(s).`,

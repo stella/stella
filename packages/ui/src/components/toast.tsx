@@ -378,8 +378,15 @@ const Toasts = ({
             })()}
             toast={toastItem}
           >
-            <Toast.Content className="pointer-events-auto flex items-center gap-3 px-3.5 py-3 text-sm transition-opacity duration-250 select-text data-behind:opacity-0 data-behind:not-data-expanded:pointer-events-none data-expanded:opacity-100">
-              <div className="flex min-w-0 flex-1 gap-2">
+            {/* Leave the close icon its own column. The message and action
+                share the other space and wrap before the text gets too narrow. */}
+            <Toast.Content
+              className={cn(
+                "pointer-events-auto flex items-center gap-3 px-3.5 py-3 text-sm transition-opacity duration-250 select-text data-behind:opacity-0 data-behind:not-data-expanded:pointer-events-none data-expanded:opacity-100",
+                toastItem.actionProps && "relative flex-wrap pe-10.5",
+              )}
+            >
+              <div className="flex min-w-0 grow basis-44 gap-2">
                 <ToastIcon type={toastItem.type} />
 
                 <ScrollArea
@@ -404,16 +411,17 @@ const Toasts = ({
                   </div>
                 </ScrollArea>
               </div>
-              <div className="ms-auto flex shrink-0 items-center gap-2">
-                <ToastActionButton toast={toastItem} />
-                <Toast.Close
-                  className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none"
-                  data-slot="toast-close"
-                  aria-label={closeLabel}
-                >
-                  <XIcon className="size-4" />
-                </Toast.Close>
-              </div>
+              <ToastActionButton toast={toastItem} />
+              <Toast.Close
+                className={cn(
+                  "text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none",
+                  toastItem.actionProps && "absolute end-3.5",
+                )}
+                data-slot="toast-close"
+                aria-label={closeLabel}
+              >
+                <XIcon className="size-4" />
+              </Toast.Close>
               <ToastCountdown toast={toastItem} />
             </Toast.Content>
           </Toast.Root>
@@ -426,7 +434,10 @@ const Toasts = ({
 const ToastActionButton = ({ toast }: { toast: ToastObject<ToastData> }) =>
   toast.actionProps === undefined ? null : (
     <Toast.Action
-      className={cn(buttonVariants({ size: "xs" }), "select-none")}
+      className={cn(
+        buttonVariants({ size: "xs" }),
+        "ms-auto h-auto min-h-7 wrap-anywhere whitespace-normal select-none sm:h-auto sm:min-h-6",
+      )}
       data-slot="toast-action"
       disabled={toast.transitionStatus === "ending"}
     >

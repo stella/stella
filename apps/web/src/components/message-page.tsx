@@ -3,12 +3,13 @@ import type { ReactNode, Ref } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import {
-  Accordion,
-  AccordionItem,
-  AccordionPanel,
-  AccordionTrigger,
-} from "@stll/ui/accordion";
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import { ChevronDownIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
@@ -68,15 +69,21 @@ export const MessagePage = ({
 const MessageDetails = ({ children }: { children: ReactNode }) => {
   const t = useTranslations();
   return (
-    <Accordion className="mx-auto mt-6 w-full max-w-xs">
-      <AccordionItem value="details">
-        <AccordionTrigger align="center" size="compact" variant="muted">
-          {t("common.details")}
-        </AccordionTrigger>
-        <AccordionPanel size="compact">
-          <div className="flex flex-col items-center gap-3">{children}</div>
-        </AccordionPanel>
-      </AccordionItem>
-    </Accordion>
+    <Collapsible className="mx-auto mt-6 w-full max-w-xs">
+      <CollapsibleTrigger
+        render={<Button className="w-full" size="xs" variant="ghost" />}
+      >
+        {t("common.details")}
+        <ChevronDownIcon
+          aria-hidden
+          className="transition-transform in-data-panel-open:rotate-180"
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="text-muted-foreground flex flex-col items-center gap-3 pt-2 pb-3 text-sm">
+          {children}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 };

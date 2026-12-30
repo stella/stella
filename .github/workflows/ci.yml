@@ -288,6 +288,7 @@ jobs:
       web_image_smoke_required: ${{ steps.changed-files.outputs.web_image_smoke_required }}
       windows_scripts_required: ${{ steps.changed-files.outputs.windows_scripts_required }}
       windows_cli_required: ${{ steps.changed-files.outputs.windows_cli_required }}
+      windows_installer_required: ${{ steps.changed-files.outputs.windows_installer_required }}
       desktop_windows_dry_run_required: ${{ steps.changed-files.outputs.desktop_windows_dry_run_required }}
     steps:
       - name: Resolve PR coverage pilot
@@ -7074,6 +7075,12 @@ jobs:
           CHANNEL: prod
         run: python3 scripts/desktop-starts/assets.py served
 
+      - name: Install the CLI with its Windows script
+        if: ${{ !cancelled() && needs.ci-plan.outputs.windows_installer_required == 'true' && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./scripts/ci/test-windows-installer.ps1
+
       # The Windows leg of publish-npm.yml, without its signing and upload;
       # ci-plan.test.ts keeps both commands equal to the release's.
       - name: Compile standalone CLI
@@ -7116,6 +7123,12 @@ jobs:
             "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
             diff -u source-schema.json standalone-schema.json
           done
+
+      - name: Update a running CLI
+        if: ${{ success() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && needs.ci-plan.outputs.windows_installer_required == 'true' && needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        shell: bash
+        timeout-minutes: 3
+        run: bun test packages/cli/src/commands/update.test.ts -t 'a running executable is replaced'
 
       - *merge_group_cancel
 

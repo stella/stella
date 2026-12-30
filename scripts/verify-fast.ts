@@ -7,6 +7,12 @@ import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
 import { RATCHET_SOURCE_RE } from "./ratchet-sources";
+import {
+  ciShfmtVersion,
+  isShellSource,
+  SHFMT_FLAGS,
+  SOURCE_TOOLS_FILE,
+} from "./shell-format";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -840,34 +846,8 @@ export const planFastPreflightSteps = (
   return steps;
 };
 
-/** The shell files scripts/ci/check-sources.sh gives to shfmt. */
-const isShellSource = (file: string): boolean =>
-  file.endsWith(".sh") || file === "apps/api/docker/collab";
-
-const SOURCE_TOOLS_FILE = "scripts/ci/source-tools.sh";
-
-/** The shfmt release CI installs. */
-export const readCiShfmtVersion = (repo: string): string => {
-  const version =
-    /mvdan\/sh\/releases\/download\/v(?<version>[\d.]+)\/shfmt_/u.exec(
-      readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"),
-    )?.groups?.["version"];
-  if (version === undefined) {
-    throw new VerifyError(`${SOURCE_TOOLS_FILE} names no shfmt release`);
-  }
-  return version;
-};
-
-/** The version of the shfmt on this machine; null without a working one. */
-export const readLocalShfmtVersion = (): string | null => {
-  const command = Bun.which("shfmt");
-  if (command === null) {
-    return null;
-  }
-  const result = Bun.spawnSync([command, "--version"], { stderr: "ignore" });
-  const version = result.stdout.toString().trim().replace(/^v/u, "");
-  return result.exitCode === 0 && version !== "" ? version : null;
-};
+export const readCiShfmtVersion = (repo: string) =>
+  ciShfmtVersion(readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"));
 
 export type ShellFormatPlan = {
   steps: FastPreflightStep[];
@@ -913,9 +893,7 @@ export const planShellFormat = ({
         name: "shell format (shfmt)",
         command: [
           "shfmt",
-          "-i",
-          "2",
-          "-ci",
+          ...SHFMT_FLAGS,
           "-d",
           ...files.map((file) => `./${file}`),
         ],

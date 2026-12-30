@@ -164,6 +164,7 @@ const DEFAULT_CHANGED_FILE_OUTPUTS = {
   web_image_smoke_required: "false",
   windows_scripts_required: "false",
   windows_cli_required: "false",
+  windows_installer_required: "false",
 } satisfies Record<ScopeOutput, string>;
 
 const PLAN_BOOLEAN_OUTPUTS = [
