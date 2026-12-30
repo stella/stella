@@ -44,6 +44,8 @@ import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import { readAdapterFailureRunsIn } from "./adapter-park";
 import { atFindokAdapter } from "./adapters/at-findok";
+import { czNsAdapter } from "./adapters/cz-ns";
+import { checkAdapterHealth } from "./adapters/health-check";
 import { registerSharedPublisherGate } from "./adapters/publisher-request-gate";
 import { SLICE_LISTING_UNFINISHED } from "./coverage-ledger";
 import { runIngestionPipeline } from "./pipeline";
@@ -53,6 +55,42 @@ const clock = createTestClock();
 const url = process.env["DATABASE_URL"];
 if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
   registerSharedPublisherGate();
+  for (const [odd, good, status] of [
+    [10, 1, "down"],
+    [2, 1, "healthy"],
+    [2, 0, "down"],
+  ] as const) {
+    test(`health with ${odd} refused and ${good} verified`, async () => {
+      const decisions = Array.from({ length: odd }, (_, i) =>
+        crawlDecision(
+          plainTextIngestionResult({
+            ...listingOf(String(i)),
+            metadata: { detailStatus: DETAIL_IDENTITY.MISSING },
+          }),
+          "2024-01",
+        ),
+      );
+      if (good > 0) {
+        decisions.push(fullDecision("11"));
+      }
+      const result = await checkAdapterHealth(
+        {
+          ...czNsAdapter,
+          fetchPage: async () =>
+            Result.ok({
+              decisions,
+              nextCursor: null,
+              publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            }),
+        },
+        { publisherGate: getPublisherRequestGate() },
+      );
+      expect(result).toMatchObject({ status, decisionCount: good });
+      expect(result.fields.find((f) => f.field === "caseNumber")?.present).toBe(
+        good,
+      );
+    });
+  }
   for (const [adapter, slice] of [
     [atBvwgAdapter, "2024-01"],
     [atCourtsAdapter, "2024-01"],
@@ -61,14 +99,23 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
     describe(adapter.key, () => {
       const { db } = openGatedTestDatabase(url);
       const scopedDb = transactionScopedDb(db);
-      const fixture = async () => {
+      const fixture = async ({
+        config,
+        hold,
+      }: { config?: Record<string, unknown>; hold?: string } = {}) => {
+        const requests: string[] = [];
         const sourceId = createSafeId<"caseLawSource">();
         const adapterKey = adapter.key;
+        const controls = controlledSourceRowFields(adapterKey);
         await db.insert(caseLawSources).values({
           id: sourceId,
           adapterKey,
           name: adapterKey,
-          ...controlledSourceRowFields(adapterKey),
+          ...controls,
+          config: {
+            ...controls.config,
+            ...config,
+          },
         });
         const run = async (
           pattern: string | IngestionResult[],
@@ -96,14 +143,39 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
                   );
                 });
           const fetch = spyOn(adapter, "fetchPage").mockImplementation(
-            async () =>
-              Result.ok({
+            async () => {
+              for (const decision of decisions) {
+                requests.push(decision.sourceDocumentId ?? panic("Missing id"));
+              }
+              return Result.ok({
+                ...(hold !== undefined && offset === 0
+                  ? {
+                      unreadItemsHoldCursor: hold,
+                      orderedDocumentHold: {
+                        listing: listingOf("7"),
+                        state: {
+                          documentId: "7",
+                          marker: {
+                            type: "document-held",
+                            scope: "document",
+                            stopKind: "source_unreachable",
+                            consecutiveCycles: 1,
+                            reason: "Archive unavailable",
+                          },
+                        },
+                      },
+                    }
+                  : {}),
                 decisions,
                 nextCursor,
                 publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-              }),
+              });
+            },
           );
+          // No publisher pacing between synthetic pages under separate leases.
+          const interval = adapter.minRequestIntervalMs;
           try {
+            adapter.minRequestIntervalMs = 0;
             return (
               (await withCaseLawSourceIngestionLease(
                 { scopedDb, sourceId },
@@ -121,12 +193,14 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
               )) ?? panic("Source lease busy")
             );
           } finally {
+            adapter.minRequestIntervalMs = interval;
             fetch.mockRestore();
           }
         };
         return {
           sourceId,
           run,
+          requests,
           async bounded(
             pattern: string,
             {
@@ -141,11 +215,14 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
               cycle++
             ) {
               // db-await-in-loop: each retry starts from the committed checkpoint
-              expect((await run(pattern, next, offset)).nextCursor).toBe(
-                cursor,
-              );
+              const retry = await run(pattern, next, offset);
+              expect(retry.nextCursor).toBe(cursor);
+              expect(retry.stopKind).toBe("adapter_error");
             }
-            expect((await run(pattern, next, offset)).nextCursor).toBe(next);
+            const settled = await run(pattern, next, offset);
+            expect(settled.nextCursor).toBe(next);
+            expect(settled.stopKind).not.toBe("detail_identity_failure");
+            return settled;
           },
           rows: async () =>
             await db
@@ -271,7 +348,7 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
                   return panic("Expected document id");
                 }
                 asked.push(payload);
-                return { type: "detail-unavailable" };
+                return { type: "built", decision: fullDecision(payload) };
               },
             },
             reparseStoredRaw: adapter.reparseStoredRaw,
@@ -287,6 +364,11 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
         });
         await reconcile();
         expect(asked.toSorted()).toEqual(["2", "3", "4"]);
+        expect((await f.rows()).map((row) => row.fulltext)).toEqual(
+          ["1", "2", "3", "4", "5"].map(
+            (id) => fullDecision(id).fulltext ?? panic("Missing text"),
+          ),
+        );
       });
       test("a repaired run releases without ledger entries", async () => {
         await using f = await fixture();
@@ -321,69 +403,89 @@ if (url && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
         expect(await f.rows()).toHaveLength(19);
         expect(await f.ledger()).toHaveLength(18);
       });
-      test("retries do not multiply a committed suffix", async () => {
+      test("twelve visits to the same last page each settle within the bound", async () => {
         await using f = await fixture();
-        await f.bounded("----", { offset: 0, cursor: null, next: "next" });
-        await f.bounded("-----", { offset: 4, cursor: "next", next: "end" });
-        expect(await f.ledger()).toHaveLength(9);
-        expect((await f.run("+", "done", 9)).nextCursor).toBe("done");
-      });
-      for (const across of [false, true]) {
-        test(
-          across
-            ? "ten across three small pages stop"
-            : "ten unproved files stop the source",
-          async () => {
-            await using f = await fixture();
-            if (across) {
-              await f.bounded("---", {
-                offset: 0,
-                cursor: null,
-                next: "second",
-              });
-              await f.bounded("----", {
-                offset: 3,
-                cursor: "second",
-                next: "next",
-              });
-            }
-            for (let n = 0; n <= UNAVAILABLE_CYCLES_BEFORE_MARKING; n++) {
-              // db-await-in-loop: each lease reloads the committed cursor and trailing run
-              const result = await f.run(
-                across ? "---+" : "-".repeat(10),
-                "end",
-                across ? 7 : 0,
-              );
-              expect(result.nextCursor).toBe(across ? "next" : null);
-              expect(result.stopKind).toBe("detail_identity_failure");
-              expect(result.outcome).toBe("failed");
-              if (n === 0) {
-                const now = new Date(clock.now());
-                // db-await-in-loop: mirror the runner's event for the first attempt
-                await db.insert(caseLawIngestionEvents).values({
-                  id: createSafeId<"caseLawIngestionEvent">(),
-                  sourceId: f.sourceId,
-                  status: "failed",
-                  errorMessage: result.haltReason,
-                  pagesProcessed: result.pagesProcessed,
-                  durationMs: 1,
-                  startedAt: now,
-                  finishedAt: now,
-                });
-              }
-            }
-            expect(
-              (
-                await scopedDb(
-                  async (tx) =>
-                    await readAdapterFailureRunsIn(tx, [f.sourceId]),
-                )
-              ).get(f.sourceId)?.failedCycles,
-            ).toBe(1);
-            expect(await f.ledger()).toHaveLength(across ? 7 : 0);
-          },
+        for (let visit = 0; visit < 12; visit++) {
+          // db-await-in-loop: each visit starts after the previous checkpoint
+          await f.bounded("-?", {
+            offset: 0,
+            cursor: visit === 0 ? null : "tip",
+            next: "verify",
+          });
+          // db-await-in-loop: the verification page returns to the same tip
+          expect((await f.run("", "tip")).nextCursor).toBe("tip");
+        }
+        expect(f.requests).toEqual(
+          Array.from({ length: 12 * UNAVAILABLE_CYCLES_BEFORE_MARKING }, () => [
+            "1",
+            "2",
+          ]).flat(),
         );
-      }
+        expect(await f.rows()).toHaveLength(2);
+        expect(await f.ledger()).toHaveLength(2);
+      });
+      test("six before an ordered hold and four after settle independently", async () => {
+        await using f = await fixture({ hold: "held" });
+        const held = await f.bounded("------", {
+          offset: 0,
+          cursor: null,
+          next: "held",
+        });
+        expect(held.stopKind).toBe("source_unreachable");
+        await f.bounded("----", { offset: 6, cursor: "held", next: "end" });
+        expect(await f.rows()).toHaveLength(10);
+        expect(await f.ledger()).toHaveLength(10);
+      });
+      test("ten across three pages pass after bounded retries", async () => {
+        await using f = await fixture();
+        await f.bounded("---", { offset: 0, cursor: null, next: "second" });
+        await f.bounded("----", { offset: 3, cursor: "second", next: "third" });
+        await f.bounded("---", { offset: 7, cursor: "third", next: "end" });
+        expect(await f.rows()).toHaveLength(10);
+        expect(await f.ledger()).toHaveLength(10);
+      });
+      test("stored identity counts have no effect", async () => {
+        await using f = await fixture({
+          config: { detailIdentityTail: "invalid" },
+        });
+        await f.bounded("--", { offset: 0, cursor: null, next: "end" });
+      });
+      test("ten unproved files stop the source and preserve stored texts", async () => {
+        await using f = await fixture();
+        await f.run("++++++++++");
+        const before = (await f.rows()).map((row) => row.fulltext);
+        expect(before).toHaveLength(10);
+        for (let n = 0; n <= UNAVAILABLE_CYCLES_BEFORE_MARKING; n++) {
+          // db-await-in-loop: retry the stopped page under a fresh lease
+          const result = await f.run("-".repeat(10), "end");
+          expect(result.nextCursor).toBe("next");
+          expect(result.stopKind).toBe("detail_identity_failure");
+          expect(result.outcome).toBe("failed");
+          if (n === 0) {
+            const now = new Date(clock.now());
+            // db-await-in-loop: mirror the runner's event for the first attempt
+            await db.insert(caseLawIngestionEvents).values({
+              id: createSafeId<"caseLawIngestionEvent">(),
+              sourceId: f.sourceId,
+              status: "failed",
+              errorMessage: result.haltReason,
+              pagesProcessed: result.pagesProcessed,
+              durationMs: 1,
+              startedAt: now,
+              finishedAt: now,
+            });
+          }
+        }
+        expect(
+          (
+            await scopedDb(
+              async (tx) => await readAdapterFailureRunsIn(tx, [f.sourceId]),
+            )
+          ).get(f.sourceId)?.failedCycles,
+        ).toBe(1);
+        expect(await f.ledger()).toHaveLength(0);
+        expect((await f.rows()).map((row) => row.fulltext)).toEqual(before);
+      });
     });
   }
 }

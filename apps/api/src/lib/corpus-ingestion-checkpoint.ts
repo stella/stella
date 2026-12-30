@@ -1,8 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { IDENTITY_TAIL_KEY } from "@stll/case-law-ingestion-core/item-build-failure";
-
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawSources,
@@ -62,7 +60,6 @@ type CorpusSource =
       id: SafeId<"caseLawSource">;
       leaseToken: SafeId<"caseLawSourceIngestionLease">;
       observationOrder: bigint;
-      identityTail?: number;
       publisherCheck: PublisherCheck;
       type: typeof CORPUS_SOURCE_TYPE.CASE_LAW;
     }
@@ -136,15 +133,6 @@ export const advanceCorpusIngestionCheckpoint = async ({
               ? { lastCompleteListingAt: sql`now()` }
               : {}),
             checkpointObservationOrder: source.observationOrder,
-            // The suffix and cursor must survive a restart as one observation.
-            ...(source.identityTail === undefined
-              ? {}
-              : {
-                  config:
-                    source.identityTail === 0
-                      ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${IDENTITY_TAIL_KEY}::text`
-                      : sql`coalesce(${caseLawSources.config}, '{}'::jsonb) || jsonb_build_object(${IDENTITY_TAIL_KEY}::text,${source.identityTail}::integer)`,
-                }),
           })
           .where(
             and(

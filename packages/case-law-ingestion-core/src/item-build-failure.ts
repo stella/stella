@@ -161,35 +161,15 @@ export const crawlDecision = (
   return { ...decision, identityFailure: { reason, slice } };
 };
 
-export const IDENTITY_TAIL_KEY = "detailIdentityTail";
 const IDENTITY_RUN_LIMIT = 10;
 
-export const loadIdentityTail = (config: Record<string, unknown> | null) => {
-  const stored = config?.[IDENTITY_TAIL_KEY];
-  if (stored === undefined) {
-    return 0;
+/** A caught-up source can revisit the same page on every walk. Only
+ * consecutive refusals observed together can establish a source stop. */
+export const planIdentityFailures = (decisions: IngestionResult[]) => {
+  if (!decisions.some((decision) => decision.identityFailure)) {
+    return { stop: false, ready: decisions, held: [], unsettled: [] };
   }
-  if (
-    typeof stored !== "number" ||
-    !Number.isSafeInteger(stored) ||
-    stored < 1 ||
-    stored >= IDENTITY_RUN_LIMIT
-  ) {
-    return panic("Invalid identity run at source checkpoint");
-  }
-  return stored;
-};
-
-/** Only an advanced page contributes to the next page's prefix. A replay
- * cannot extend its own run. Empty verification pages supply no evidence. */
-export const planIdentityFailures = (
-  decisions: IngestionResult[],
-  prior: number,
-) => {
-  if (prior === 0 && !decisions.some((decision) => decision.identityFailure)) {
-    return { stop: false, tail: 0, ready: decisions, held: [], unsettled: [] };
-  }
-  let tail = prior;
+  let run = 0;
   let stop = false;
   const ready: IngestionResult[] = [];
   const held: IngestionResult[] = [];
@@ -201,13 +181,13 @@ export const planIdentityFailures = (
         !decision.isListingOnly &&
         decision.plainTextOutcome.type === "accepted"
       ) {
-        tail = 0;
+        run = 0;
       }
       ready.push(decision);
       continue;
     }
-    tail++;
-    stop ||= tail >= IDENTITY_RUN_LIMIT;
+    run++;
+    stop ||= run >= IDENTITY_RUN_LIMIT;
     held.push(decision);
     unsettled.push({
       kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,
@@ -217,5 +197,5 @@ export const planIdentityFailures = (
       rewalk: { fromSlice: failure.slice, toSlice: failure.slice },
     });
   }
-  return { stop, tail, ready, held, unsettled };
+  return { stop, ready, held, unsettled };
 };

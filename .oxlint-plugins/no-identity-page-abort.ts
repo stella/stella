@@ -7,7 +7,8 @@ const identityEvidence =
   /(?:identity[\s_-]*(?:mismatch|missing|fail|unproved|check)|missing[\s_-]*identity|consecutive[\s_-]*identity|detail[\s_-]*identity)/iu;
 
 const guardedByIdentity = (context: Context, node: unknown) => {
-  let branch = isAstNode(node) ? node.parent : null;
+  let child = node;
+  let branch = isAstNode(child) ? child.parent : null;
   while (isAstNode(branch)) {
     if (
       branch.type === "ArrowFunctionExpression" ||
@@ -18,13 +19,21 @@ const guardedByIdentity = (context: Context, node: unknown) => {
     }
     if (
       (branch.type === "IfStatement" ||
-        branch.type === "ConditionalExpression" ||
-        branch.type === "SwitchCase") &&
+        branch.type === "ConditionalExpression") &&
+      branch.consequent === child &&
       isAstNode(branch.test) &&
       identityEvidence.test(context.sourceCode.getText(branch.test))
     ) {
       return true;
     }
+    if (
+      branch.type === "SwitchCase" &&
+      isAstNode(branch.test) &&
+      identityEvidence.test(context.sourceCode.getText(branch.test))
+    ) {
+      return true;
+    }
+    child = branch;
     branch = branch.parent;
   }
   return false;
@@ -58,17 +67,9 @@ export default {
             }
             const method = memberPropertyName(node.callee);
             if (
-              (method === "reject" || method === "err") &&
-              guardedByIdentity(context, node)
-            ) {
-              context.report({ node, messageId: "abort" });
-            }
-          },
-          NewExpression(node) {
-            if (
-              node.callee.type === "Identifier" &&
-              node.callee.name === "AdapterFetchError" &&
-              identityEvidence.test(context.sourceCode.getText(node))
+              method === "reject" &&
+              (guardedByIdentity(context, node) ||
+                identityEvidence.test(context.sourceCode.getText(node)))
             ) {
               context.report({ node, messageId: "abort" });
             }

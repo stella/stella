@@ -15,10 +15,7 @@ import type {
   CheckPublisherProceedings,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import {
-  loadIdentityTail,
-  planIdentityFailures,
-} from "@stll/case-law-ingestion-core/item-build-failure";
+import { planIdentityFailures } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   type CanaryPublisherPart,
   cooldownOf,
@@ -559,8 +556,6 @@ const runScopedIngestionPipeline = async ({
     adapterKey: adapter.key,
     config: source.config,
   });
-  const storedTail = loadIdentityTail(source.config);
-  let identityTail = storedTail;
   let orderedHold = orderedDocumentHoldState(source.config);
   // Only crawl-origin holds participate in the adapter's publication cursor.
   const sourceConfig = source.config ?? {};
@@ -1798,7 +1793,7 @@ const runScopedIngestionPipeline = async ({
     const skippedBefore = skipped;
     const s3FailuresBefore = s3UploadFailures;
     try {
-      const identity = planIdentityFailures(page.decisions, identityTail);
+      const identity = planIdentityFailures(page.decisions);
       haltReason = await applyPage({
         identity,
         page,
@@ -1852,7 +1847,6 @@ const runScopedIngestionPipeline = async ({
       progress.completeListingObserved ||=
         Number.isSafeInteger(completeListingCount) && completeListingCount > 0;
       cursor = cursorAfterPage(page, canary);
-      identityTail = identity.tail;
       return true;
     } finally {
       if (dbSlot && pageSlot === PAGE_SLOT.HELD) {
@@ -1912,7 +1906,6 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
-      ...(identityTail === storedTail ? {} : { identityTail }),
       publisherCheck: publisherCheckOf(
         publisherAnsweredPages,
         progress.completeListingObserved &&
