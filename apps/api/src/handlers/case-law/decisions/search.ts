@@ -259,6 +259,7 @@ import {
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
 import {
+  CorpusIndexError,
   type CorpusIndexHit,
   corpusSearchHasRoomFor,
 } from "@/api/lib/legal-search/corpus-index-client";
@@ -377,6 +378,7 @@ import type {
   ScoredCandidate,
 } from "@/api/lib/legal-search/rerank";
 import {
+  corpusIndexReadRefusal,
   searchIndexUnavailableError,
   searchIndexUnavailableResponse,
 } from "@/api/lib/legal-search/search-index-unavailable";
@@ -5819,6 +5821,15 @@ const answerCorpusIndexSearch = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
+      const cause =
+        outcome.error instanceof Error ? outcome.error.cause : undefined;
+      // A read the request itself ended says nothing of the index.
+      if (
+        CorpusIndexError.is(cause) &&
+        (cause.reach === "caller_aborted" || cause.reach === "budget_expired")
+      ) {
+        throw corpusIndexReadRefusal(cause, searchIndexUnavailableError);
+      }
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
         answer: searchIndexUnavailableResponse(outcome.error),

@@ -33,11 +33,13 @@ import {
 } from "@/api/lib/legal-search/corpus-query-variant-policy";
 import { corpusRankingCursorTarget } from "@/api/lib/legal-search/corpus-ranking-policy";
 import { encodeCorpusSearchCursor } from "@/api/lib/legal-search/corpus-search-cursor";
+import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import {
   SEARCH_INDEX_UNAVAILABLE_CODE,
   searchIndexUnavailableError,
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import { runWithinRequestLatencyCap } from "@/api/lib/load/request-latency-budget";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -632,3 +634,102 @@ test("a description refused for an unreadable aggregation observes the facet rea
   );
   expect(refusal?.attributes?.["error.class"]).toBe("CorpusSearchFacetsError");
 });
+
+test.each([
+  {
+    label: "its caller's abort",
+    query: "describe a read its caller ends",
+    abortsCaller: true,
+    budgetMs: 10_000,
+    expected: { status: 400, code: "request_aborted" },
+  },
+  {
+    label: "its latency budget",
+    query: "describe a read its budget ends",
+    abortsCaller: false,
+    budgetMs: 50,
+    expected: { status: 503, code: PUBLIC_READ_TIMEOUT_CODE },
+  },
+])(
+  "a description ended by $label is refused as that",
+  async ({ query, abortsCaller, budgetMs, expected }) => {
+    const originalFetch = globalThis.fetch;
+    const caller = new AbortController();
+    testFetchState.set(
+      Object.assign(
+        async (
+          _input: string | URL | Request,
+          init?: Parameters<typeof fetch>[1],
+        ) => {
+          const signal = init?.signal ?? panic("Expected a bounded read");
+          const ended = Promise.withResolvers<never>();
+          signal.addEventListener("abort", () => {
+            ended.reject(signal.reason);
+          });
+          if (abortsCaller) {
+            caller.abort();
+          }
+          return await ended.promise;
+        },
+        { preconnect: originalFetch.preconnect },
+      ),
+    );
+    const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+    const resolution = corpusIndexReadTarget({
+      manifest,
+      jurisdiction: "CZE",
+      attestedGroups: new Set(),
+      enrolledGroups: new Set(),
+    });
+    if (resolution.type !== "ready") {
+      panic("Expected the base Czech corpus group to be ready");
+    }
+    const target = {
+      ...resolution.target,
+      manifest,
+      serving: {
+        family: "case_law",
+        generation: manifest.generation,
+        cluster: manifest.cluster,
+      },
+    } as const satisfies ServingCorpusIndexTarget;
+
+    const refusal = await rejectionOf(
+      runWithinRequestLatencyCap(
+        { label: "description", budgetMs },
+        async () =>
+          await searchCorpusIndexDecisions({
+            body: {
+              query,
+              country: "CZE",
+              limit: 1,
+              strict: true,
+              facets: ["court"],
+              describeOnly: true,
+            },
+            caseLawDb: Object.assign(
+              async () =>
+                panic("A description alone must not read decision rows"),
+              caseLawPublicReadDb,
+            ),
+            observer: "unobserved",
+            signal: caller.signal,
+            dependencies: {
+              loadCourtWeights: async () =>
+                await Promise.resolve(courtWeightMapFromSeed()),
+              readServingTarget: async () =>
+                await Promise.resolve(Result.ok(target)),
+              readSourceRegistry: async () =>
+                await Promise.resolve(
+                  Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+                ),
+            },
+          }),
+      ),
+    ).finally(() => {
+      testFetchState.restore();
+    });
+
+    expect(resolveHandlerError(refusal)).toMatchObject(expected);
+  },
+);
