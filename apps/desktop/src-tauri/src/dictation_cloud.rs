@@ -400,10 +400,27 @@ fn refuses_model(status: reqwest::StatusCode, body: &[u8]) -> bool {
 }
 
 /// A chunk's answer, or [`MODEL_REFUSED`] when the API refused its model.
+fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+  let value = headers
+    .get(reqwest::header::RETRY_AFTER)?
+    .to_str()
+    .ok()?
+    .trim();
+  let secs = value.parse::<u64>().ok()?;
+  Some(Duration::from_secs(secs))
+}
+
 async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, String> {
   let status = response.status();
   if status.is_success() {
     return read_body(response, MAX_RESPONSE_BYTES).await;
+  }
+  if matches!(
+    status,
+    reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+  ) && let Some(delay) = parse_retry_after(response.headers())
+  {
+    crate::dictation_live::CloudBudget::shared().note_retry_after(delay);
   }
   let body = read_body(response, MAX_REFUSAL_BYTES)
     .await
@@ -530,6 +547,7 @@ async fn send_recording_chunk(
   chunk: ChunkRequest<'_>,
 ) -> Result<String, String> {
   let form = chunk_form(wav, &chunk)?;
+  crate::dictation_live::CloudBudget::shared().record_now();
   let response = crate::http_client::device_proof_request(
     client(chunk.timeout)?
       .post(format!(
@@ -890,18 +908,30 @@ impl CloudSession {
     let stored = self.stored_model.as_deref();
     let refused_model = model.borrow().clone();
     let binding = self.binding.as_ref().ok_or(UNAVAILABLE)?;
+    let extra_requests = Cell::new(0usize);
     let text = upload(
       pieces,
       DEADLINE,
       || dictation::cloud_chosen(app),
       |piece| {
+        let extra = &extra_requests;
         send_replacing(
           piece,
           &model,
           &may_read_again,
           &replacement,
-          |piece, model| async move {
-            send_piece(app, binding, piece, &model, language, words).await
+          |piece, model| {
+            // The first HTTP request in `transcribe()` was already reserved by
+            // `Transcription`'s `CloudBudget`; record any extra WAV piece or
+            // model-refusal retry into the same shared budget.
+            let count = extra.get();
+            extra.set(count + 1);
+            if count > 0 {
+              crate::dictation_live::CloudBudget::shared().record_now();
+            }
+            async move {
+              send_piece(app, binding, piece, &model, language, words).await
+            }
           },
           || replacing(app, stored, &refused_model),
         )
@@ -2319,6 +2349,9 @@ mod tests {
     ));
     assert!(!refuses_model(StatusCode::SERVICE_UNAVAILABLE, b"<html>"));
     assert!(!refuses_model(StatusCode::TOO_MANY_REQUESTS, unavailable));
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::RETRY_AFTER, "12".parse().unwrap());
+    assert_eq!(parse_retry_after(&headers), Some(Duration::from_secs(12)));
     assert!(!refuses_model(StatusCode::FORBIDDEN, unavailable));
   }
 
