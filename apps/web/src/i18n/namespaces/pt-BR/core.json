@@ -1116,12 +1116,6 @@
     "signIn": "Faça login",
     "sso": {
       "accessLost": "Este login não permite mais abrir sua organização. Entre de outra forma para continuar.",
-      "accountApp": "Para usar {app} com sua conta, entre {method}.",
-      "accountRequired": "Este aplicativo exige um login que não passe por uma organização.",
-      "appAccess": "Este aplicativo pode acessar {organization}. Para criar outra organização, entre {method} e conecte o aplicativo novamente.",
-      "appOnly": "Este aplicativo só pode acessar {organization}.",
-      "chooseCode": "Para abrir outra organização, use um código recebido por e-mail.",
-      "chooseProvider": "Ao entrar por {organization}, você abre apenas essa organização.",
       "continueWithSso": "Continuar com SSO",
       "created": "Você criou {organization}.",
       "different": "Este login não permite abrir esta organização.",

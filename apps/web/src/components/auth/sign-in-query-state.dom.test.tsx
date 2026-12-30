@@ -358,7 +358,7 @@ const returnFromPicker = async (discovery: "found" | "slow" | "failed") => {
     await waitFor(() => expect(asked).toBe(true));
     if (discovery === "found") {
       await ui.findByRole("button", { name: "Continue with Microsoft" });
-      ui.getByText(messages.session.sso.chooseCode);
+      ui.getByText(messages.auth.sso.chooseCode);
       ui.getByText(
         /Signing in through .*Harbrook.* opens only that organization/u,
       );

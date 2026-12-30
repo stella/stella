@@ -1116,12 +1116,6 @@
     "signIn": "Zaloguj się",
     "sso": {
       "accessLost": "Ten sposób logowania nie otwiera już Twojej organizacji. Zaloguj się inaczej, aby kontynuować.",
-      "accountApp": "Aby używać aplikacji {app} ze swoim kontem, zaloguj się {method}.",
-      "accountRequired": "Ta aplikacja wymaga zalogowania się bez pośrednictwa organizacji.",
-      "appAccess": "Aplikacja ma dostęp do organizacji {organization}. Aby utworzyć nową organizację, zaloguj się {method} i ponownie połącz aplikację.",
-      "appOnly": "Aplikacja ma dostęp tylko do organizacji {organization}.",
-      "chooseCode": "Aby otworzyć inną organizację, użyj kodu z wiadomości e-mail.",
-      "chooseProvider": "Logowanie przez organizację {organization} otwiera tylko tę organizację.",
       "continueWithSso": "Kontynuuj przez SSO",
       "created": "Utworzono organizację {organization}.",
       "different": "Ten sposób logowania nie pozwala otworzyć tej organizacji.",

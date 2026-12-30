@@ -1116,12 +1116,6 @@
     "signIn": "Přihlásit se",
     "sso": {
       "accessLost": "Tímto způsobem přihlášení už svou organizaci neotevřete. Přihlaste se jiným způsobem.",
-      "accountApp": "Pokud chcete se svým účtem používat aplikaci {app}, přihlaste se {method}.",
-      "accountRequired": "Tato aplikace vyžaduje přihlášení bez použití účtu organizace.",
-      "appAccess": "Aplikace může pracovat s organizací {organization}. Pokud chcete vytvořit novou organizaci, přihlaste se {method} a aplikaci znovu připojte.",
-      "appOnly": "Aplikace může pracovat jen s organizací {organization}.",
-      "chooseCode": "Jinou organizaci otevřete pomocí kódu z e‑mailu.",
-      "chooseProvider": "Přes organizaci {organization} se dostanete jen do ní.",
       "continueWithSso": "Pokračovat přes SSO",
       "created": "Organizace {organization} byla vytvořena.",
       "different": "S tímto přihlášením nelze organizaci otevřít.",

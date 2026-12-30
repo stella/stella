@@ -637,7 +637,7 @@ const EmailCodeSignInForm = ({
       <div aria-live="polite" className="empty:hidden">
         {emailEntry === "choose" && organization ? (
           <p className="text-sm">
-            {t("session.sso.chooseProvider", {
+            {t("auth.sso.chooseProvider", {
               organization: `\u2068${organization}\u2069`,
             })}
           </p>
@@ -671,7 +671,7 @@ const EmailCodeSignInForm = ({
         </>
       )}
       {emailEntry === "choose" && detectedProviders.length > 0 && (
-        <p className="text-sm">{t("session.sso.chooseCode")}</p>
+        <p className="text-sm">{t("auth.sso.chooseCode")}</p>
       )}
       {(detectedProviders.length === 0 || emailEntry === "choose") && (
         <form.Subscribe

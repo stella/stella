@@ -57,11 +57,11 @@ export const OrganizationSignInNotice = (props: NoticeProps) => {
   const method = methodName();
   if (props.purpose === "account") {
     return method === null ? (
-      <p>{t("session.sso.accountRequired")}</p>
+      <p>{t("auth.sso.accountRequired")}</p>
     ) : (
       <>
         <p>
-          {t("session.sso.accountApp", {
+          {t("auth.sso.accountApp", {
             app: `\u2068${props.app}\u2069`,
             method,
           })}
@@ -86,8 +86,8 @@ export const OrganizationSignInNotice = (props: NoticeProps) => {
     return (
       <p className="text-muted-foreground text-sm">
         {method === null || purpose === "limited"
-          ? t("session.sso.appOnly", name)
-          : t("session.sso.appAccess", { ...name, method })}
+          ? t("auth.sso.appOnly", name)
+          : t("auth.sso.appAccess", { ...name, method })}
       </p>
     );
   }

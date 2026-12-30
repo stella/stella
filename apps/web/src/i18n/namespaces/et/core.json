@@ -1116,12 +1116,6 @@
     "signIn": "Logi sisse",
     "sso": {
       "accessLost": "Selle sisselogimisviisiga ei saa enam teie organisatsiooni avada. Jätkamiseks logige sisse muul viisil.",
-      "accountApp": "Rakenduse {app} kasutamiseks oma kontoga logige sisse {method}.",
-      "accountRequired": "See rakendus nõuab sisselogimist ilma organisatsiooni vahenduseta.",
-      "appAccess": "Rakendusel on juurdepääs organisatsioonile {organization}. Uue organisatsiooni loomiseks logige sisse {method} ja ühendage rakendus uuesti.",
-      "appOnly": "Rakendusel on juurdepääs ainult organisatsioonile {organization}.",
-      "chooseCode": "Teise organisatsiooni avamiseks kasutage e-postiga saadetud koodi.",
-      "chooseProvider": "Kui logite sisse organisatsiooni {organization} kaudu, avaneb ainult see organisatsioon.",
       "continueWithSso": "Jätka SSO-ga",
       "created": "Lõite organisatsiooni {organization}.",
       "different": "Sellise sisselogimisega ei saa seda organisatsiooni avada.",

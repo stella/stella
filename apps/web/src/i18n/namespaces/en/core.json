@@ -1116,12 +1116,6 @@
     "signIn": "Sign in",
     "sso": {
       "accessLost": "This sign-in no longer opens your organization. Sign in another way to continue.",
-      "accountApp": "To use {app} with your account, sign in {method}.",
-      "accountRequired": "This app needs a sign-in that does not go through an organization.",
-      "appAccess": "This app can work with {organization}; to create a new organization, sign in {method} and connect it again.",
-      "appOnly": "This app can work with {organization} only.",
-      "chooseCode": "Use an email code to open another organization.",
-      "chooseProvider": "Signing in through {organization} opens only that organization.",
       "continueWithSso": "Continue with SSO",
       "created": "You created {organization}.",
       "different": "This sign-in doesn’t open this organization.",
