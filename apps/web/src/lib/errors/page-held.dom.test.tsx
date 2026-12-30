@@ -708,6 +708,27 @@ const continueFrom = async (label: string) => {
   await act(async () => fireEvent.click(button));
 };
 
+test("continuing after a refused switch asks before leaving the typed contact", async () => {
+  const { save } = openForm();
+  server.open = OTHER.id;
+  server.switchAnswer = "not-a-member";
+  await save();
+  await screen.findByText(WAY_BACK);
+  await switchBack();
+  await screen.findByText(texts.unsaved);
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  await continueFrom(CONTINUE);
+  await screen.findByRole("alertdialog");
+  expect(opened).toEqual([]);
+  await continueFrom(messages.common.goBackToEditing);
+  await screen.findByText(CONTINUE);
+  expect(opened).toEqual([]);
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expect(server.saved).toEqual([]);
+  expectTypedText();
+});
+
 const destinations = [
   { goal: "B", target: OTHER.id, button: CONTINUE },
   { goal: "selection", target: null, button: messages.onboarding.continue },
