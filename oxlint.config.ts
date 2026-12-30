@@ -1632,6 +1632,7 @@ const customCssClassNames = [
   "showcase-title",
   "soft-band",
   "soft-scrim",
+  "soft-solid",
   "soft-surface",
   "soft-veil",
   "stella-office-spreadsheet",

@@ -419,6 +419,7 @@ export const ChatThreadCard = ({
         className={cn(
           "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
           FLOATING_SURFACE_CLASS,
+          "soft-solid",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
         ref={watchOutsidePresses}

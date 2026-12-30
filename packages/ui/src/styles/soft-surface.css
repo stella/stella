@@ -7,6 +7,8 @@
    - `soft-surface`: a bar, card or notice that floats over content.
    - `soft-surface soft-band`: a bar attached to an edge; content passes under
      it, so it keeps the host's own border and has no softened end.
+   - `soft-surface soft-solid`: the same edge and shadow on solid ground, for
+     a surface people read in.
    - `soft-veil`: quiets the text behind controls that have a surface of their
      own. The host shapes it with a mask.
    - `soft-scrim`: the dimmed layer behind a dialog.
@@ -54,6 +56,10 @@
     border-radius: inherit;
     background: var(--soft-surface-fill, var(--background));
     pointer-events: none;
+  }
+
+  .soft-solid {
+    --soft-surface-tint: 100%;
   }
 
   .soft-band {
