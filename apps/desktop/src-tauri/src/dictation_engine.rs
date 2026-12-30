@@ -429,7 +429,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
-  recorded: Duration,
+  _recorded: Duration,
 ) {
   if !listening {
     return;
@@ -437,7 +437,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   if let Some(rest) = segmenter.cut_for_resume() {
     live.send_rest(rest);
   }
-  live.resume(recorded);
+  live.resume();
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
@@ -447,7 +447,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
-  recorded: Duration,
+  _recorded: Duration,
 ) -> bool {
   // Drain any outstanding answer even when paused. The next stream must
   // not act on a stop phrase heard before the microphone closed.
@@ -464,7 +464,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
       if let Some(stretch) = segmenter.cut_at_pause() {
         live.send(stretch);
       }
-      live.pause(recorded);
+      live.pause();
       false
     }
     StopStep::Finish => true,
@@ -836,7 +836,7 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
     capture.recorder.rate,
     capture.live.sent(),
   );
-  capture.cancel(worker);
+  capture.cancel(app, worker);
   dictation::set_phase(app, Phase::Idle);
   dictation_preview::discard(app, id);
   log_end(&trace, Outcome::Cancelled, None);
@@ -869,6 +869,7 @@ struct Capture {
   mixer: ChannelMixer,
   segmenter: Segmenter,
   live: Live<Engines>,
+  cancelled: Arc<AtomicBool>,
   language: SpeakerLanguage,
   /// Whether the text goes through AI cleanup, and what cleanup may read
   /// besides the kind of app.
@@ -942,7 +943,8 @@ impl Capture {
 
   /// Discards the dictation, texts in progress included, without waiting
   /// for its thread; the worker stays warm.
-  fn cancel(self, worker: &mut LocalSpeech) {
+  fn cancel(self, app: &AppHandle, worker: &mut LocalSpeech) {
+    dictation::clear_active_cancelled(app, &self.cancelled);
     drop(self.recorder);
     discard(self.live, worker);
   }
@@ -1001,7 +1003,8 @@ fn begin(
     cloud_model,
     language.hint,
     words,
-  );
+  )
+  .with_cancelled(Arc::clone(&cancelled));
   if initial == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
@@ -1021,6 +1024,7 @@ fn begin(
     },
   };
   let mut transcription = Transcription::new(engines, destination, local_installed)
+    .with_budget(crate::dictation_live::CloudBudget::shared())
     .listening_for(stop_phrases.clone());
   if initial != destination {
     transcription.use_local_fallback();
@@ -1031,11 +1035,13 @@ fn begin(
       tracing::warn!(%error, "dictation transcription failed to start");
       dictation_cloud::failure(destination, local_installed)
     })?;
+  dictation::register_active_cancelled(app, Arc::clone(&cancelled));
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
     mixer: ChannelMixer::new(recorder.channels, recorder.rate),
     recorder,
     live,
+    cancelled,
     language,
     cleanup,
     sharing,
@@ -1080,6 +1086,7 @@ fn finish(
     mut mixer,
     mut segmenter,
     mut live,
+    cancelled,
     language,
     cleanup: cleanup_enabled,
     recorded,
@@ -1115,6 +1122,21 @@ fn finish(
   for stretch in segmenter.push(&mixer.mix(&last)) {
     live.send(stretch);
   }
+  // Keep `active_cancelled` registered through transcription AND AI cleanup
+  // until right before insertion (or any early return).
+  struct ClearActiveCancelOnDrop<'a> {
+    app: &'a AppHandle,
+    cancelled: Arc<AtomicBool>,
+  }
+  impl Drop for ClearActiveCancelOnDrop<'_> {
+    fn drop(&mut self) {
+      dictation::clear_active_cancelled(self.app, &self.cancelled);
+    }
+  }
+  let clear_cancel = ClearActiveCancelOnDrop {
+    app,
+    cancelled: Arc::clone(&cancelled),
+  };
   let rest = segmenter.finish();
   // A denied input and a silent driver can deliver identical samples.
   if !rest.signal {
@@ -1127,7 +1149,25 @@ fn finish(
   }
   // A soft last word the pause gate heard is transcribed, not judged again.
   live.send_rest(rest);
-  let (ended, engines, tally) = live.finish_tallied().ok_or(Failure::Transcription)?;
+  // Claim Escape while waiting for the final transcription so pressing Esc
+  // interrupts a blocked final upload wait immediately; drop it before AI
+  // cleanup so Esc during cleanup keeps its meaning (skip cleanup).
+  let escape_claim = dictation::claim_escape_for_cleanup(
+    app,
+    crate::dictation_cleanup_skip::SkipKeyReport::new(|_key| {}),
+  )
+  .map(|(claim, skipped)| {
+    let cancel_on_esc = Arc::clone(&cancelled);
+    tauri::async_runtime::spawn(async move {
+      if skipped.await.is_ok() {
+        cancel_on_esc.store(true, Ordering::SeqCst);
+      }
+    });
+    claim
+  });
+  let finish_result = live.finish_tallied();
+  drop(escape_claim);
+  let (ended, engines, tally) = finish_result.ok_or(Failure::Transcription)?;
   // Some stretches went to the speech model on this computer, which takes
   // no custom words.
   let transcribed_here = engines.destination == Destination::Local || tally.fell_back;
@@ -1247,6 +1287,12 @@ fn finish(
     sides,
   }
   .log();
+  // Check cancellation once more right before insertion so sign-out, turning
+  // dictation off, or quit during AI cleanup never types or keeps text.
+  if cancelled.load(Ordering::SeqCst) {
+    return Ok(Delivered::Cancelled);
+  }
+  drop(clear_cancel);
   let joining = dictation_continuation::Joining {
     previous: continues,
     names: &words,
@@ -1535,14 +1581,17 @@ impl KeepsWorker for Engines {
 }
 
 impl Transcribe for Engines {
-  fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-    self
-      .cloud
-      .transcribe(samples)
-      .inspect_err(|error| {
+  fn cloud(&mut self, samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+    match self.cloud.transcribe(samples) {
+      Ok(text) => crate::dictation_live::CloudOutcome::Text(text),
+      Err(dictation_cloud::CloudError::RetryLater) => {
+        crate::dictation_live::CloudOutcome::RetryLater
+      }
+      Err(dictation_cloud::CloudError::Failed(error)) => {
         tracing::info!(%error, "stella AI transcription failed");
-      })
-      .ok()
+        crate::dictation_live::CloudOutcome::Failed
+      }
+    }
   }
 
   fn local(&mut self, samples: &[f32]) -> Option<String> {
@@ -4078,8 +4127,8 @@ mod tests {
   }
 
   impl crate::dictation_live::Transcribe for ScriptedTranscriber {
-    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-      self.local(samples)
+    fn cloud(&mut self, samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+      self.local(samples).into()
     }
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {

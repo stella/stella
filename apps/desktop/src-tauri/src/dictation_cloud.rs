@@ -22,7 +22,10 @@ use std::{
   cell::{Cell, RefCell},
   future::Future,
   ops::Range,
-  sync::OnceLock,
+  sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, Ordering},
+  },
   time::Duration,
 };
 
@@ -45,6 +48,13 @@ const FAILURE: &str = "dictation transcription request failed";
 const UNAVAILABLE: &str = "stella AI transcription is not enabled for this account";
 const STOPPED: &str = "dictation no longer goes to stella AI";
 const TIMED_OUT: &str = "stella AI transcription timed out";
+/// stella AI returned 429/503 (not a model refusal): retry when budget allows.
+const RETRY_LATER: &str = "stella AI is temporarily busy";
+/// Fallback wait when a 429/503 response carries no parseable Retry-After
+/// integer (including missing header or HTTP-date format).
+const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
+/// Maximum transient 429/503 retries for one recording piece before failing.
+const RECORDING_RETRY_LATER_ATTEMPTS: usize = 4;
 /// stella AI does not take the model a chunk named: the model list changed.
 const MODEL_REFUSED: &str = "stella AI refused the transcription model";
 /// The stored model is no longer offered and no model of its class is:
@@ -399,20 +409,47 @@ fn refuses_model(status: reqwest::StatusCode, body: &[u8]) -> bool {
         .is_some_and(|code| code == MODEL_UNAVAILABLE_CODE))
 }
 
-/// A chunk's answer, or [`MODEL_REFUSED`] when the API refused its model.
+/// Parses a numeric `Retry-After` header in seconds; returns `None` when
+/// absent or unreadable (including HTTP-date values).
+fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+  let value = headers
+    .get(reqwest::header::RETRY_AFTER)?
+    .to_str()
+    .ok()?
+    .trim();
+  let secs = value.parse::<u64>().ok()?;
+  Some(Duration::from_secs(secs))
+}
+
+/// Delay to honor after a transient 429/503 refusal: parsed integer seconds,
+/// or [`DEFAULT_RETRY_AFTER`] (5 s) when absent or unreadable.
+fn retry_after_delay(headers: &reqwest::header::HeaderMap) -> Duration {
+  parse_retry_after(headers).unwrap_or(DEFAULT_RETRY_AFTER)
+}
+
+/// A chunk's answer, [`MODEL_REFUSED`] when the API refused its model, or
+/// [`RETRY_LATER`] when the API returned a transient 429/503 refusal.
 async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, String> {
   let status = response.status();
   if status.is_success() {
     return read_body(response, MAX_RESPONSE_BYTES).await;
   }
+  let delay = matches!(
+    status,
+    reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+  )
+  .then(|| retry_after_delay(response.headers()));
   let body = read_body(response, MAX_REFUSAL_BYTES)
     .await
     .unwrap_or_default();
-  Err(if refuses_model(status, &body) {
-    MODEL_REFUSED.to_string()
-  } else {
-    refused(status)
-  })
+  if refuses_model(status, &body) {
+    return Err(MODEL_REFUSED.to_string());
+  }
+  if let Some(delay) = delay {
+    crate::dictation_live::CloudBudget::shared().note_retry_after(delay);
+    return Err(RETRY_LATER.to_string());
+  }
+  Err(refused(status))
 }
 
 /// `future`'s result, or `elapsed` once `limit` passes.
@@ -556,9 +593,10 @@ async fn chunk_text(response: reqwest::Response) -> Result<String, String> {
     .map_err(|_error| FAILURE.to_string())
 }
 
-/// Sends `pieces` in order, each within [`CHUNK_TIMEOUT`] and all within
-/// `budget`, asking `allowed` before every one; the first refusal, failure or
-/// timeout stops the rest.
+/// Sends `pieces` in order, each within [`CHUNK_TIMEOUT`] and all active
+/// upload time within `budget`, asking `allowed` before every one; the first
+/// refusal, failure or timeout stops the rest.
+#[cfg(test)]
 async fn upload<F>(
   pieces: Vec<Vec<u8>>,
   budget: Duration,
@@ -568,17 +606,64 @@ async fn upload<F>(
 where
   F: Future<Output = Result<String, String>>,
 {
-  let deadline = tokio::time::Instant::now() + budget;
+  let active_budget = Cell::new(budget);
+  upload_with_slots(
+    pieces,
+    allowed,
+    || async { Ok(()) },
+    |piece| {
+      let fut = (!active_budget.get().is_zero()).then(|| send(piece));
+      let active_budget = &active_budget;
+      async move {
+        let Some(fut) = fut else {
+          return Err(TIMED_OUT.to_string());
+        };
+        send_timed(active_budget, || fut).await
+      }
+    },
+  )
+  .await
+}
+
+/// Runs one active HTTP request within `CHUNK_TIMEOUT.min(budget)` and deducts
+/// only its elapsed time from `budget`. Slot waits stay outside this helper so
+/// waiting for a rate-limit slot never exhausts `CHUNK_TIMEOUT` or `DEADLINE`.
+async fn send_timed<T, F>(
+  budget: &Cell<Duration>,
+  make: impl FnOnce() -> F,
+) -> Result<T, String>
+where
+  F: Future<Output = Result<T, String>>,
+{
+  let remaining = budget.get();
+  if remaining.is_zero() {
+    return Err(TIMED_OUT.to_string());
+  }
+  let started = tokio::time::Instant::now();
+  let result = within(CHUNK_TIMEOUT.min(remaining), TIMED_OUT, make()).await;
+  budget.set(remaining.saturating_sub(started.elapsed()));
+  result
+}
+
+/// Sends `pieces` in order, acquiring a budget slot via `acquire_slot` before
+/// each piece outside any upload timeout.
+async fn upload_with_slots<SF, F>(
+  pieces: Vec<Vec<u8>>,
+  allowed: impl Fn() -> bool,
+  mut acquire_slot: impl FnMut() -> SF,
+  mut send: impl FnMut(Vec<u8>) -> F,
+) -> Result<String, String>
+where
+  SF: Future<Output = Result<(), String>>,
+  F: Future<Output = Result<String, String>>,
+{
   let mut texts = Vec::with_capacity(pieces.len());
   for piece in pieces {
+    acquire_slot().await?;
     if !allowed() {
       return Err(STOPPED.to_string());
     }
-    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-    if remaining.is_zero() {
-      return Err(TIMED_OUT.to_string());
-    }
-    let text = within(CHUNK_TIMEOUT.min(remaining), TIMED_OUT, send(piece)).await?;
+    let text = send(piece).await?;
     texts.push(text.trim().to_string());
   }
   Ok(
@@ -696,13 +781,22 @@ async fn spend<T>(
   result
 }
 
+/// Outcome of [`CloudSession::transcribe`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CloudError {
+  /// Transient 429/503 refusal or slot wait exhaustion: caller may retry later.
+  RetryLater,
+  /// Permanent failure or cancellation.
+  Failed(String),
+}
+
 /// One dictation's way to stella AI. Every stretch is uploaded the way a
 /// whole recording once was: chunk by chunk, each within [`CHUNK_TIMEOUT`]
 /// and only while stella AI is still chosen. The model is chosen once, from
 /// the model list the press looked up, and all requests of the dictation
-/// together stay within [`DEADLINE`]. A model the API refuses has the list
-/// read again once, and the refused chunk goes again with the model it then
-/// gives, if that is another one.
+/// together stay within [`DEADLINE`] (excluding slot waits). A model the API
+/// refuses has the list read again once, and the refused chunk goes again
+/// with the model it then gives, if that is another one.
 pub struct CloudSession {
   app: AppHandle,
   binding: Option<Binding>,
@@ -716,6 +810,8 @@ pub struct CloudSession {
   vocabulary: Vec<String>,
   model: Option<ChosenModel>,
   budget: Duration,
+  /// Shared cancellation flag for interrupting slot waits.
+  cancelled: Arc<AtomicBool>,
   /// The model list lookup the press started, until the first request.
   pressed: Option<tauri::async_runtime::JoinHandle<Result<Looked, String>>>,
   /// When the model list was at hand, once a request chose the model.
@@ -761,10 +857,18 @@ impl CloudSession {
       vocabulary,
       model: None,
       budget: DEADLINE,
+      cancelled: Arc::new(AtomicBool::new(false)),
       pressed: None,
       list_read: None,
       read_again: false,
     }
+  }
+
+  /// Attaches the dictation's shared cancellation flag so async slot waits
+  /// stop promptly on cancel, sign-out, off, or quit.
+  pub fn with_cancelled(mut self, cancelled: Arc<AtomicBool>) -> Self {
+    self.cancelled = cancelled;
+    self
   }
 
   /// Starts looking up the model list now, at the press, so the first
@@ -779,7 +883,7 @@ impl CloudSession {
 
   /// The text of one stretch of 16 kHz audio, or an error that names no
   /// audio and no text.
-  pub fn transcribe(&mut self, samples: &[f32]) -> Result<String, String> {
+  pub(crate) fn transcribe(&mut self, samples: &[f32]) -> Result<String, CloudError> {
     if samples.is_empty() {
       return Ok(String::new());
     }
@@ -791,16 +895,24 @@ impl CloudSession {
       .iter()
       .any(|piece| piece.len() > contract().max_audio_bytes)
     {
-      return Err("dictation audio is larger than stella AI accepts".to_string());
+      return Err(CloudError::Failed(
+        "dictation audio is larger than stella AI accepts".to_string(),
+      ));
     }
     let mut budget = self.budget;
+    let total_cap = DEADLINE + crate::dictation_live::FINAL_UPLOAD_MAX_WAIT;
     let text =
-      dictation_cleanup::bounded(DEADLINE, spend(&mut budget, self.send(pieces)));
+      dictation_cleanup::bounded(total_cap, self.send_within(&mut budget, pieces));
     self.budget = budget;
-    text.unwrap_or_else(|| {
-      self.budget = Duration::ZERO;
-      Err(TIMED_OUT.to_string())
-    })
+    match text {
+      Some(Ok(text)) => Ok(text),
+      Some(Err(err)) if err == RETRY_LATER => Err(CloudError::RetryLater),
+      Some(Err(err)) => Err(CloudError::Failed(err)),
+      None => {
+        self.budget = Duration::ZERO;
+        Err(CloudError::Failed(TIMED_OUT.to_string()))
+      }
+    }
   }
 
   /// The model this dictation uses, once a request chose it.
@@ -879,8 +991,12 @@ impl CloudSession {
     Ok(model)
   }
 
-  async fn send(&mut self, pieces: Vec<Vec<u8>>) -> Result<String, String> {
-    let model = RefCell::new(self.model().await?);
+  async fn send_within(
+    &mut self,
+    budget: &mut Duration,
+    pieces: Vec<Vec<u8>>,
+  ) -> Result<String, String> {
+    let model = RefCell::new(spend(budget, self.model()).await?);
     // The list is read again at most once a dictation.
     let may_read_again = Cell::new(!self.read_again);
     let replacement = RefCell::new(None);
@@ -890,24 +1006,70 @@ impl CloudSession {
     let stored = self.stored_model.as_deref();
     let refused_model = model.borrow().clone();
     let binding = self.binding.as_ref().ok_or(UNAVAILABLE)?;
-    let text = upload(
+    let cancelled = &self.cancelled;
+    // The first HTTP request in `transcribe()` already reserved its slot in
+    // `Transcription::upload_front`; every extra WAV piece and model-refusal
+    // retry takes a fresh slot asynchronously before sending.
+    let first_slot_taken = Cell::new(true);
+    let wait_budget = Cell::new(crate::dictation_live::FINAL_UPLOAD_MAX_WAIT);
+    let take_slot = || {
+      let first_slot_taken = &first_slot_taken;
+      let wait_budget = &wait_budget;
+      async move {
+        if first_slot_taken.replace(false) {
+          return Ok(());
+        }
+        let started = tokio::time::Instant::now();
+        let outcome = crate::dictation_live::CloudBudget::shared()
+          .wait_and_take(0, wait_budget.get(), cancelled)
+          .await;
+        wait_budget.set(wait_budget.get().saturating_sub(started.elapsed()));
+        match outcome {
+          crate::dictation_live::SlotWait::Taken => Ok(()),
+          crate::dictation_live::SlotWait::Cancelled => Err(STOPPED.to_string()),
+          crate::dictation_live::SlotWait::TimedOut => Err(RETRY_LATER.to_string()),
+        }
+      }
+    };
+    let active_budget = Cell::new(*budget);
+    let text = upload_with_slots(
       pieces,
-      DEADLINE,
-      || dictation::cloud_chosen(app),
+      || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
+      &take_slot,
       |piece| {
+        let take_retry_slot = &take_slot;
+        let refused_model = &refused_model;
+        let active_budget = &active_budget;
         send_replacing(
           piece,
           &model,
           &may_read_again,
           &replacement,
-          |piece, model| async move {
-            send_piece(app, binding, piece, &model, language, words).await
+          move |piece, model| async move {
+            send_timed(active_budget, || {
+              send_piece(app, binding, piece, &model, language, words)
+            })
+            .await
           },
-          || replacing(app, stored, &refused_model),
+          move || async move {
+            let next =
+              send_timed(active_budget, || replacing(app, stored, refused_model))
+                .await?;
+            if next.is_some() {
+              // Acquire retry slot OUTSIDE `send_timed` so waiting never hits
+              // `CHUNK_TIMEOUT` or consumes `DEADLINE`.
+              take_retry_slot().await?;
+              if !dictation::cloud_chosen(app) || cancelled.load(Ordering::SeqCst) {
+                return Err(STOPPED.to_string());
+              }
+            }
+            Ok(next)
+          },
         )
       },
     )
     .await;
+    *budget = active_budget.get();
     self.read_again |= !may_read_again.get();
     if let Some((choice, offered)) = replacement.into_inner() {
       self.adopt(&choice, &offered)?;
@@ -1279,7 +1441,9 @@ fn save_request(
 
 /// One piece of a recording, already 16 kHz WAV, transcribed by stella AI,
 /// and only for the account the recording started for while the server
-/// still enables it.
+/// still enables it. Waits for a [`CloudBudget`] slot leaving
+/// [`RECORDING_BUDGET_RESERVE`] free for live dictation and honors
+/// `Retry-After` outside `piece.timeout`.
 pub(crate) async fn transcribe_recording_piece(
   app: &AppHandle,
   wav: Vec<u8>,
@@ -1290,30 +1454,55 @@ pub(crate) async fn transcribe_recording_piece(
       "the piece is larger than stella AI accepts".to_string(),
     ));
   }
-  let waited = std::time::Instant::now();
-  let account = cloud_account_within(app, piece.timeout)
-    .await
-    .map_err(PieceFailure::Failed)?;
-  if account.local_data_namespace() != piece.model.account {
-    return Err(PieceFailure::AccountChanged);
+  static NEVER_CANCELLED: AtomicBool = AtomicBool::new(false);
+  for _ in 0..RECORDING_RETRY_LATER_ATTEMPTS {
+    // Wait for a rate-limit slot BEFORE holding the account lease or starting
+    // `piece.timeout` so a recording waiting for budget never loses its piece.
+    match crate::dictation_live::CloudBudget::shared()
+      .wait_and_take(
+        crate::dictation_live::RECORDING_BUDGET_RESERVE,
+        crate::dictation_live::CLOUD_WINDOW * 2,
+        &NEVER_CANCELLED,
+      )
+      .await
+    {
+      crate::dictation_live::SlotWait::Taken => {}
+      crate::dictation_live::SlotWait::Cancelled => {
+        return Err(PieceFailure::Failed(STOPPED.to_string()));
+      }
+      crate::dictation_live::SlotWait::TimedOut => {
+        return Err(PieceFailure::Failed(TIMED_OUT.to_string()));
+      }
+    }
+    let waited = std::time::Instant::now();
+    let account = cloud_account_within(app, piece.timeout)
+      .await
+      .map_err(PieceFailure::Failed)?;
+    if account.local_data_namespace() != piece.model.account {
+      return Err(PieceFailure::AccountChanged);
+    }
+    let timeout = upload_budget(piece.timeout, waited.elapsed());
+    let words = crate::dictation_words::stored_for(&piece.model.account);
+    let text = send_recording_chunk(
+      &account,
+      wav.clone(),
+      ChunkRequest {
+        model_id: Some(&piece.model.id),
+        language: piece.language,
+        vocabulary: chunk_vocabulary(piece.model.takes_vocabulary, &words),
+        matter_id: piece.matter_id,
+        piece_id: Some(piece.piece_id),
+        timeout,
+      },
+    )
+    .await;
+    drop(account);
+    if matches!(&text, Err(err) if err == RETRY_LATER) {
+      continue;
+    }
+    return text.map_err(classify_piece_error);
   }
-  let timeout = upload_budget(piece.timeout, waited.elapsed());
-  let words = crate::dictation_words::stored_for(&piece.model.account);
-  let text = send_recording_chunk(
-    &account,
-    wav,
-    ChunkRequest {
-      model_id: Some(&piece.model.id),
-      language: piece.language,
-      vocabulary: chunk_vocabulary(piece.model.takes_vocabulary, &words),
-      matter_id: piece.matter_id,
-      piece_id: Some(piece.piece_id),
-      timeout,
-    },
-  )
-  .await;
-  drop(account);
-  text.map_err(classify_piece_error)
+  Err(PieceFailure::Failed(RETRY_LATER.to_string()))
 }
 
 /// What is left of a piece's budget for its upload once it had to wait for
@@ -2319,6 +2508,9 @@ mod tests {
     ));
     assert!(!refuses_model(StatusCode::SERVICE_UNAVAILABLE, b"<html>"));
     assert!(!refuses_model(StatusCode::TOO_MANY_REQUESTS, unavailable));
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::RETRY_AFTER, "12".parse().unwrap());
+    assert_eq!(parse_retry_after(&headers), Some(Duration::from_secs(12)));
     assert!(!refuses_model(StatusCode::FORBIDDEN, unavailable));
   }
 
@@ -2361,6 +2553,137 @@ mod tests {
     assert_eq!(
       classify_piece_error("request timed out".to_string()),
       PieceFailure::Failed("request timed out".to_string())
+    );
+  }
+
+  #[test]
+  fn retry_after_defaults_to_5s_when_missing_or_http_date() {
+    let empty = reqwest::header::HeaderMap::new();
+    assert_eq!(retry_after_delay(&empty), Duration::from_secs(5));
+
+    let mut date_headers = reqwest::header::HeaderMap::new();
+    date_headers.insert(
+      reqwest::header::RETRY_AFTER,
+      "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap(),
+    );
+    assert_eq!(retry_after_delay(&date_headers), Duration::from_secs(5));
+
+    let mut secs_headers = reqwest::header::HeaderMap::new();
+    secs_headers.insert(reqwest::header::RETRY_AFTER, "12".parse().unwrap());
+    assert_eq!(retry_after_delay(&secs_headers), Duration::from_secs(12));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn slot_wait_does_not_exhaust_upload_deadline_and_respects_recording_reserve() {
+    // 1. Recording reserve leaves RECORDING_BUDGET_RESERVE slots free for dictation.
+    let now = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let budget = crate::dictation_live::CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    for _ in 0..(30 - crate::dictation_live::RECORDING_BUDGET_RESERVE) {
+      assert!(budget.try_take(0));
+    }
+    assert!(
+      !budget.try_take(crate::dictation_live::RECORDING_BUDGET_RESERVE),
+      "recording must wait when only RECORDING_BUDGET_RESERVE slots remain"
+    );
+    let cancelled = AtomicBool::new(false);
+    let outcome = budget
+      .wait_and_take_with(
+        crate::dictation_live::RECORDING_BUDGET_RESERVE,
+        crate::dictation_live::CLOUD_WINDOW * 2,
+        &cancelled,
+        {
+          let now = Arc::clone(&now);
+          move |step| {
+            *now.lock().unwrap() += step;
+            async {}
+          }
+        },
+      )
+      .await;
+    assert_eq!(outcome, crate::dictation_live::SlotWait::Taken);
+
+    // 2. Waiting 45 s per piece (> CHUNK_TIMEOUT 30 s and > 10 s active budget)
+    // does not exhaust the active budget, while every piece's 2 s send time IS deducted.
+    let active_budget = Cell::new(Duration::from_secs(10));
+    let result = upload_with_slots(
+      vec![vec![1], vec![2]],
+      || true,
+      || async {
+        tokio::time::advance(Duration::from_secs(45)).await;
+        Ok(())
+      },
+      |_piece| {
+        send_timed(&active_budget, || async {
+          tokio::time::advance(Duration::from_secs(2)).await;
+          Ok("ok".to_string())
+        })
+      },
+    )
+    .await;
+    assert_eq!(result, Ok("ok ok".to_string()));
+    assert_eq!(
+      active_budget.get(),
+      Duration::from_secs(6),
+      "all pieces' send time (2s + 2s) must be deducted, never the 90s slot wait"
+    );
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn model_retry_slot_wait_longer_than_chunk_timeout_succeeds() {
+    let model = RefCell::new(ChosenModel {
+      id: "old".to_string(),
+      takes_vocabulary: false,
+      class: None,
+    });
+    let may_read_again = Cell::new(true);
+    let replacement = RefCell::new(None);
+    let active_budget = Cell::new(Duration::from_secs(10));
+    let result = upload_with_slots(
+      vec![vec![1]],
+      || true,
+      || async { Ok(()) },
+      |piece| {
+        let active_budget = &active_budget;
+        send_replacing(
+          piece,
+          &model,
+          &may_read_again,
+          &replacement,
+          move |_piece, chosen| {
+            send_timed(active_budget, || async move {
+              tokio::time::advance(Duration::from_secs(1)).await;
+              if chosen.id == "old" {
+                Err(MODEL_REFUSED.to_string())
+              } else {
+                Ok("recovered".to_string())
+              }
+            })
+          },
+          move || async move {
+            // Model retry waits 45 s (> CHUNK_TIMEOUT 30 s and > budget 10 s) for a slot
+            // OUTSIDE send_timed so it never becomes TIMED_OUT.
+            tokio::time::advance(Duration::from_secs(45)).await;
+            Ok(Some((
+              ChosenModel {
+                id: "new".to_string(),
+                takes_vocabulary: false,
+                class: None,
+              },
+              (),
+            )))
+          },
+        )
+      },
+    )
+    .await;
+    assert_eq!(result, Ok("recovered".to_string()));
+    assert_eq!(
+      active_budget.get(),
+      Duration::from_secs(8),
+      "only the two 1 s HTTP sends are deducted, never the 45 s retry slot wait"
     );
   }
 }
