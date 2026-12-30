@@ -947,6 +947,8 @@ try {
     throw 'app startup failed'
   }
   Record-Step 'install' 'PASS' "Installed and started $exe (pid=$($script:appProc.Id)); $($boot.Reason)"
+  # Wait 3 s after startup, as a person would, for the warmed preview window.
+  Start-Sleep -Seconds 3
 
   # Pass 1: Full bar lifecycle + paste with plain text + HTML + RTF clipboard
   $hwnd = Start-FreshNotepad
@@ -1018,6 +1020,7 @@ try {
     $hoverResult = $null
     $pauseHit = $null
     $whileBarCap = $null
+    $afterHoverCap = $null
     if ($opened -and $hasRegions) {
       $whileBarCap = Capture-VirtualScreenBitmap
       $hoverResult = Hover-BarToRevealControls $attemptLogStart 'pass1-hover'
@@ -1026,19 +1029,26 @@ try {
         $null -ne $script:foundPause
       }
       $pauseHit = $script:foundPause
+      $afterHoverCap = Capture-VirtualScreenBitmap
     }
     if ($opened -and $null -ne $pauseHit) {
       $barRectVis = [WinProofNative+RECT]::new()
       $gotVisRect = [WinProofNative]::GetWindowRect($pauseHit.WindowHwnd, [ref]$barRectVis)
+      $panelVisible = [WinProofNative]::IsWindowVisible($pauseHit.WindowHwnd)
       $visDiff = if ($gotVisRect -and $null -ne $whileBarCap) {
         Compare-ScreenRegionChanged $beforeBarCap $whileBarCap $barRectVis
       } else {
         [pscustomobject]@{ Total = 0; Changed = 0 }
       }
-      if ($visDiff.Changed -gt 0) {
-        Record-Step 'pass1-start-and-bar' 'PASS' "Bar visible (changed_px=$($visDiff.Changed)/$($visDiff.Total)), hover expanded $($hoverResult.InitialWidth)->$($hoverResult.ExpandedWidth), Pause found, open_streams=1"
+      $hoverDiff = if ($gotVisRect -and $null -ne $afterHoverCap) {
+        Compare-ScreenRegionChanged $beforeBarCap $afterHoverCap $barRectVis
       } else {
-        Record-Step 'pass1-start-and-bar' 'FAIL' "Bar screen area did not change between before and while dictating (changed_px=$($visDiff.Changed)/$($visDiff.Total))"
+        [pscustomobject]@{ Total = 0; Changed = 0 }
+      }
+      if ($visDiff.Changed -gt 0 -and $hoverDiff.Changed -gt 0 -and $panelVisible) {
+        Record-Step 'pass1-start-and-bar' 'PASS' "Bar visible before hover (changed_px=$($visDiff.Changed)/$($visDiff.Total)) and after hover (changed_px=$($hoverDiff.Changed)/$($hoverDiff.Total)), IsWindowVisible=$panelVisible, hover expanded $($hoverResult.InitialWidth)->$($hoverResult.ExpandedWidth), Pause found, open_streams=1"
+      } else {
+        Record-Step 'pass1-start-and-bar' 'FAIL' "Bar visibility failed: before_hover=$($visDiff.Changed)/$($visDiff.Total) after_hover=$($hoverDiff.Changed)/$($hoverDiff.Total) IsWindowVisible=$panelVisible"
       }
     } else {
       $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
@@ -1047,6 +1057,7 @@ try {
     }
     if ($null -ne $beforeBarCap) { $beforeBarCap.Bitmap.Dispose() }
     if ($null -ne $whileBarCap) { $whileBarCap.Bitmap.Dispose() }
+    if ($null -ne $afterHoverCap) { $afterHoverCap.Bitmap.Dispose() }
 
     # Pause via real SendInput click and prove open_streams drops to 0 and stays 0
     $resumeHit = $null
@@ -1170,6 +1181,7 @@ try {
     }
 
     # Resume via real SendInput click (hover first to ensure buttons are expanded)
+    $resumeLogMark = @(Get-ProofLogLines).Count
     if ($null -ne $resumeHit) {
       $null = Hover-BarToRevealControls $pass1LogStart 'pass1-hover-resume'
       $freshResume = Find-AppButtonByName $script:appProc.Id 'Resume dictation'
@@ -1177,6 +1189,7 @@ try {
         $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
         Record-Step 'pass1-resume' 'FAIL' "Resume button missing after hover; buttons=[$allBtnNames]"
       } else {
+        $resumeLogMark = @(Get-ProofLogLines).Count
         $rx = [int]($freshResume.Rect.Left + $freshResume.Rect.Width / 2)
         $ry = [int]($freshResume.Rect.Top + $freshResume.Rect.Height / 2)
         Click-ScreenPoint $rx $ry 'pass1-resume'
@@ -1191,8 +1204,8 @@ try {
       Record-Step 'pass1-resume' 'NOT DRIVEN' 'Resume button not located'
     }
 
-    # Finish dictation only if a dictation is actually open; verify exact Notepad text + clipboard sequence changed + desktop.log + rich restore
-    Start-Sleep -Milliseconds 600
+    # Finish dictation only if a dictation is actually open; verify exact Notepad text + post-resume text + clipboard sequence changed + desktop.log + rich restore
+    Start-Sleep -Milliseconds 700
     $finishHit = if ($opened) { Find-AppButtonByName $script:appProc.Id 'Finish dictation' } else { $null }
     $dictationActiveForFinish = $opened -and (((Get-LatestOpenStreamCount) -eq 1) -or ($null -ne $finishHit))
     if (-not $dictationActiveForFinish) {
@@ -1211,19 +1224,23 @@ try {
       Start-Sleep -Milliseconds 300
       $gotText = Read-NotepadText $hwnd
       $expectedText = Get-TranscribedSince $attemptLogStart
+      $postResumeText = Get-TranscribedSince $resumeLogMark
       $pass1SeqAfter = [WinProofNative]::GetClipboardSequenceNumber()
       $cmp = Compare-ExactDictatedText $gotText $expectedText
+      $hasPostResume = (-not [string]::IsNullOrEmpty($postResumeText)) -and $gotText.Contains($postResumeText)
       $pass1LogMatch = Wait-Until 6000 'pass1-desktop-log' {
         $null -ne (Find-DesktopLogMatchSince $pass1DesktopStart @('method=pasted', 'clipboard=Restored'))
       }
       if (-not $textArrived -or -not $cmp.Ok) {
         Record-Step 'pass1-paste-readback' 'FAIL' $cmp.Detail
+      } elseif (-not $hasPostResume) {
+        Record-Step 'pass1-paste-readback' 'FAIL' "Post-resume text missing (post_resume='$postResumeText', got='$gotText')"
       } elseif ($pass1SeqAfter -eq $pass1SeqBefore) {
         Record-Step 'pass1-paste-readback' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $pass1SeqBefore)"
       } elseif (-not $pass1LogMatch) {
         Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted clipboard=Restored'
       } else {
-        Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
+        Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); post_resume='$postResumeText' included; clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
       }
 
       # Wait for clipboard restore and compare plain, HTML, and RTF formats

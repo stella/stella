@@ -2484,7 +2484,7 @@ fn open_proof_into_tape(
 #[cfg(feature = "proof-windows-dictation")]
 fn capture_proof(
   meter: Option<&(AppHandle, Arc<AtomicBool>)>,
-  ready: &Sender<Option<Opened>>,
+  ready: &Sender<Result<Opened, OpenFailure>>,
   signals: &Signals,
 ) {
   let metered = meter.is_some();
@@ -2507,9 +2507,13 @@ fn capture_proof(
     limit,
     device: Some("Proof Input".to_owned()),
     missing: None,
+    lid_closed: false,
   };
   let stream = open_proof_into_tape(&tape, limit, metered);
-  let handed = stream.as_ref().map(|_| opened.clone());
+  let handed = stream
+    .as_ref()
+    .map(|_| opened.clone())
+    .ok_or(OpenFailure::Microphone);
   if ready.send(handed).is_err() {
     return;
   }
