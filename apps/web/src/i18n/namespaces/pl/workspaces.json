@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
     "editLatestVersionTitle": "Ustaw jako najnowszą wersję, aby edytować",
+    "fileUnchanged": "Plik pozostał bez zmian.",
     "generatingRedline": "Generowanie porównania zmian…",
     "hideVersionList": "Ukryj historię wersji",
     "inspectMode": "Szczegóły",
@@ -289,6 +290,7 @@
     "versionHistory": "Historia wersji",
     "viewVersionHistory": "Pokaż szczegóły i historię",
     "viewing": "Wyświetlanie",
+    "wordOpenFailed": "Nie udało się tutaj otworzyć tego dokumentu.",
     "wordsAdded": "słów dodanych",
     "wordsRemoved": "słów usuniętych"
   },

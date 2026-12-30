@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
     "editLatestVersionDescription": "Ez nem az aktuális verzió. A böngészőben való szerkesztéshez először tegye a legújabb verzióvá, majd oldja fel a szerkesztéshez.",
     "editLatestVersionTitle": "Tegye a legújabb verzióvá a szerkesztéshez",
+    "fileUnchanged": "A fájl változatlan maradt.",
     "generatingRedline": "Követett módosítások összehasonlításának előállítása…",
     "hideVersionList": "Verzióelőzmények elrejtése",
     "inspectMode": "Vizsgálat",
@@ -289,6 +290,7 @@
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
     "viewing": "Megtekintés",
+    "wordOpenFailed": "Ezt a dokumentumot itt nem sikerült megnyitni.",
     "wordsAdded": "szó hozzáadva",
     "wordsRemoved": "szó eltávolítva"
   },
