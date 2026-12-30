@@ -9,7 +9,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
@@ -74,10 +74,7 @@ const MessageDetails = ({ children }: { children: ReactNode }) => {
         render={<Button className="w-full" size="xs" variant="ghost" />}
       >
         {t("common.details")}
-        <ChevronDownIcon
-          aria-hidden
-          className="transition-transform in-data-panel-open:rotate-180"
-        />
+        <DisclosureChevron />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="text-muted-foreground flex flex-col items-center gap-3 pt-2 pb-3 text-sm">

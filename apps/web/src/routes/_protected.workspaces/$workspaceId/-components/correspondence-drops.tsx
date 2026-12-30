@@ -17,8 +17,8 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useKeyedState } from "@stll/ui/effects";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import {
   Table,
   TableBody,
@@ -101,10 +101,7 @@ export const CorrespondenceDrops = ({
               </>
             )}
           </span>
-          <ChevronDownIcon
-            aria-hidden
-            className="size-4 shrink-0 opacity-80 transition-transform duration-200 ease-in-out in-data-panel-open:rotate-180"
-          />
+          <DisclosureChevron className="size-4" />
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>

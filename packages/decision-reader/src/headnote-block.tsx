@@ -9,8 +9,8 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { CourtTierBadge } from "./court-tier-badge";
@@ -229,7 +229,6 @@ export const HeadnoteBlock = ({
     // than as a caption with nothing under it.
     <div className="border-border -mt-px border-y" data-slot="headnote-block">
       <Collapsible
-        className="group/headnote"
         data-reader-chrome={content === "decision-document" ? undefined : ""}
         onOpenChange={(nextOpen) => {
           // Held open by a find match, not by the reader: recording it as
@@ -269,9 +268,9 @@ export const HeadnoteBlock = ({
               </CollapsibleTrigger>
             )}
           />
-          <ChevronDownIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute end-0 top-1/2 size-4 -translate-y-1/2 transition-transform group-data-open/headnote:rotate-180 motion-reduce:transition-none"
+          <DisclosureChevron
+            className="pointer-events-none absolute end-0 top-1/2 size-4 -translate-y-1/2"
+            open={openedByReader || forceOpen}
           />
         </div>
         <CollapsiblePanel>

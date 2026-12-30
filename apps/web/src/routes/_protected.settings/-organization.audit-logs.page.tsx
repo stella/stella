@@ -18,7 +18,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { MiddleTruncate } from "@stll/ui/middle-truncate";
@@ -735,7 +735,7 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
         <CollapsibleTrigger
           render={
             <Button
-              className="group/entry block w-full"
+              className="block w-full"
               focusRing="inside"
               variant="plain"
             />
@@ -783,10 +783,7 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
                     timeStyle: "short",
                   })}
             </span>
-            <ChevronDownIcon
-              aria-hidden="true"
-              className="text-muted-foreground size-4 shrink-0 transition-transform group-data-panel-open/entry:rotate-180 motion-reduce:transition-none"
-            />
+            <DisclosureChevron className="size-4" />
           </span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
