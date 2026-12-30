@@ -18,42 +18,40 @@ import { Kbd, type KbdKeys } from "./kbd";
 // Focus can arrive several renders after a pointer press (e.g. a picker
 // opens). Observe the input at the provider, before its trigger exists.
 let pointerFocus = false;
-let providers = 0;
-let inputEvents: AbortController | undefined;
 
 const observeInput = () => {
-  providers++;
-  if (!inputEvents) {
-    inputEvents = new AbortController();
-    const options = { capture: true, signal: inputEvents.signal };
-    document.addEventListener(
-      "pointerdown",
-      () => {
-        pointerFocus = true;
-      },
-      options,
-    );
-    document.addEventListener(
-      "keydown",
-      (event: Event) => {
-        if (
-          event instanceof KeyboardEvent &&
-          !event.getModifierState(event.key)
-        ) {
-          pointerFocus = false;
-        }
-      },
-      options,
-    );
-  }
-  return () => {
-    providers--;
-    if (providers === 0) {
-      inputEvents?.abort();
-      inputEvents = undefined;
-      pointerFocus = false;
-    }
-  };
+  const events = new AbortController();
+  const options = { capture: true, signal: events.signal };
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      pointerFocus = true;
+    },
+    options,
+  );
+  document.addEventListener(
+    "keydown",
+    (event: Event) => {
+      if (
+        event instanceof KeyboardEvent &&
+        !event.getModifierState(event.key)
+      ) {
+        pointerFocus = false;
+      }
+    },
+    options,
+  );
+  // A Tab inside a frame never reaches the parent document.
+  window.addEventListener(
+    "blur",
+    () => {
+      if (document.activeElement instanceof HTMLIFrameElement) {
+        pointerFocus = false;
+      }
+    },
+    options,
+  );
+  return () => events.abort();
 };
 
 const TooltipCreateHandle = TooltipPrimitive.createHandle;

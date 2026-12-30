@@ -110,3 +110,30 @@ test("a mouse-opened picker leaves the icon named without a tooltip until Tab", 
   await icon.hover();
   await expect(tooltips(page)).toHaveText(name);
 });
+
+test("Tab from an embedded frame shows the next icon's hint after a pointer press", async ({
+  page,
+}) => {
+  await page.goto(fixturePath);
+  await page
+    .getByRole("button", { name: "Open the icon-round outline" })
+    .click();
+  const name = "Add a icon-round section";
+  const icon = page.getByRole("button", { name });
+  await expect(icon).toBeFocused();
+  await expect(tooltips(page)).toHaveCount(0);
+  await icon.evaluate((button) => {
+    const frame = document.createElement("iframe");
+    frame.title = "Embedded editor";
+    frame.srcdoc = "<button>Inside</button>";
+    button.before(frame);
+  });
+  const inside = page
+    .frameLocator('iframe[title="Embedded editor"]')
+    .getByRole("button", { name: "Inside" });
+  await inside.click();
+  await expect(inside).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(icon).toBeFocused();
+  await expect(tooltips(page)).toHaveText(name);
+});

@@ -61,12 +61,13 @@ test.each([
   { from: "In the popup", open: true, trigger: expanded },
   // A trigger that opens nothing has no popup to get the focus back from.
   { from: null, open: true, trigger: <button type="button" /> },
-])("focus from $from opens the tooltip: $open", async (row) => {
+])("keyboard focus from $from opens the tooltip: $open", async (row) => {
   const { from, open, trigger } = row;
   const reported: boolean[] = [];
   const view = show(trigger, (next) => {
     reported.push(next);
   });
+  fireEvent.keyDown(document, { key: "Tab" });
   await focusFrom(view, from);
   expect(isOpen()).toBe(open);
   expect(reported).toEqual(open ? [true] : []);
