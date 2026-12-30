@@ -18,24 +18,21 @@
 #     none       npm serves the version, and it has no release: build nothing
 #     pending    build the files from SHA, then publish them
 #   publish-cli-release.sh publish OWNER/NAME TAG SHA DIRECTORY
+#   publish-cli-release.sh check OWNER/NAME
+#     the version npm names as latest has a public, complete release
 #
-# Both fail on a public release that is not complete, and when npm lacks a
+# `state` and `publish` fail on a public release that is not complete, and when npm lacks a
 # version whose tag names another commit.
 set -euo pipefail
 
 usage() {
-  echo 'usage: publish-cli-release.sh state REPOSITORY TAG SHA | publish REPOSITORY TAG SHA DIRECTORY' >&2
+  echo 'usage: publish-cli-release.sh check REPOSITORY | state REPOSITORY TAG SHA | publish REPOSITORY TAG SHA DIRECTORY' >&2
   exit 2
 }
-[[ $# -ge 4 ]] || usage
+[[ $# -ge 2 ]] || usage
 command=$1
 repository=$2
-tag=$3
-sha=$4
 [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
-[[ "$tag" =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
-version=${tag#cli-v}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export GH_RETRY_SCRIPT=${GH_RETRY_SCRIPT:-$script_dir/gh-retry.sh}
 executables=(stella-darwin-arm64 stella-darwin-x64 stella-linux-arm64 stella-linux-x64 stella-windows-x64.exe)
@@ -46,6 +43,20 @@ fail() {
   echo "::error::$1" >&2
   exit 1
 }
+
+if [[ "$command" == check ]]; then
+  [[ $# -eq 2 ]] || usage
+  curl --fail --silent --show-error --retry 4 --max-time 30 --output "$scratch/latest.json" \
+    https://registry.npmjs.org/@stll/cli/latest || fail "npm could not be read."
+  tag=cli-v$(jq -er .version "$scratch/latest.json") || fail "npm names no latest CLI version."
+else
+  [[ $# -ge 4 ]] || usage
+  tag=$3
+  sha=$4
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+fi
+[[ "$tag" =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
+version=${tag#cli-v}
 
 # The release that carries the tag as `{}` or one object. The list holds drafts
 # too; a list that cannot be read ends the script, it never reads as absent.
@@ -79,6 +90,20 @@ read_release
 draft=$(jq -r 'if .id == null then "absent" else (.draft | tostring) end' "$scratch/release.json")
 if [[ "$draft" == false ]]; then
   is_complete || fail "$tag is public but incomplete. Its files are never replaced: publish a new CLI version."
+fi
+
+if [[ "$command" == check ]]; then
+  if [[ "$draft" == false ]]; then
+    echo "$tag is public and complete"
+    exit 0
+  fi
+  # Versions from before the first CLI release have no files of their own.
+  jq -e 'any(.[][]; (.draft | not) and (.tag_name | startswith("cli-v")))' "$scratch/releases.json" >/dev/null ||
+    {
+      echo "No CLI release exists yet"
+      exit 0
+    }
+  fail "npm names $version as the latest CLI, but $tag is not public: installs and updates find no file."
 fi
 
 # 200 and 404 are answers; anything else leaves the version unknown.
