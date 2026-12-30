@@ -169,7 +169,7 @@
           "title": "Pievienotie rīki"
         },
         "3": {
-          "body": "AI pajautā, pirms rīkojas, tāpēc katru soli kontrolējat jūs.",
+          "body": "Pirms rīkoties, AI lūdz atļauju. Jūs nosakāt, ko tas drīkst darīt bez jautāšanas, un jebkurā brīdī varat to mainīt.",
           "title": "Apstiprinājums pirms darbības"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Nē. Pirms rīkoties tas lūdz apstiprinājumu un parāda avota priekšskatījumu tam, ko lasa, tāpēc katru soli varat izsekot un apstiprināt.",
+          "answer": "Nē. Pirms rīkoties, tas lūdz apstiprinājumu, ja vien jau neesat atļāvis šāda veida darbības. Tas parāda lasītā avota priekšskatījumu.",
           "question": "Vai AI rīkojas patstāvīgi?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Sarunājieties ar savām lietām, dokumentiem, reģistriem un rīkiem. AI rīkojas ar apstiprinājumu, atbild ar citātiem un paplašinās ar prasmēm.",
       "metaTitle": "Tērzēšana ar AI juridiskās lietās | stella",
       "quickAnswer": {
-        "answer": "AI sarunājas ar jūsu lietām, failiem, uzņēmumu reģistriem un pievienotajiem rīkiem. Pirms rīkoties tas lūdz apstiprinājumu, parāda avota priekšskatījumu tam, ko lasa, un atbildes balsta uz citātiem. To varat paplašināt ar atkārtoti izmantojamām prasmēm un ar MCP saderīgiem ārējiem savienotājiem.",
+        "answer": "AI sarunājas ar jūsu lietām, failiem, uzņēmumu reģistriem un pievienotajiem rīkiem. Pirms rīkoties, tas lūdz apstiprinājumu, ja vien jau neesat atļāvis šāda veida darbības. Tas parāda lasītā avota priekšskatījumu un atbildes pamato ar citātiem. To varat paplašināt ar atkārtoti izmantojamām prasmēm un ar MCP saderīgiem ārējiem savienotājiem.",
         "question": "Ko var paveikt tērzēšanā ar AI?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Katra darbība gaida jūsu apstiprinājumu",
+            "0": "Katra darbība gaida jūsu apstiprinājumu, ja vien to neesat atļāvis iepriekš",
             "1": "Avota priekšskatījums rāda, ko AI izlasīja katrā solī",
             "2": "Citāti atver avota dokumentu tieši vajadzīgajā vietā"
           },

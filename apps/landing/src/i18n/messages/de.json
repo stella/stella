@@ -169,7 +169,7 @@
           "title": "Angebundene Tools"
         },
         "3": {
-          "body": "Die KI fragt, bevor sie handelt, damit Sie jeden Schritt in der Hand behalten.",
+          "body": "Die KI fragt, bevor sie handelt. Sie entscheiden, was sie ohne Rückfrage tun darf, und können das jederzeit ändern.",
           "title": "Erst Freigabe, dann Aktion"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Nein. Er holt vor jeder Aktion eine Freigabe ein und zeigt eine Quellvorschau zu dem, was er liest, sodass Sie jeden Schritt nachvollziehen und bestätigen.",
+          "answer": "Nein. Vor jeder Aktion bittet sie um Ihre Freigabe, sofern Sie diese Art von Aktion nicht schon erlaubt haben. Zu den gelesenen Inhalten zeigt sie eine Quellvorschau.",
           "question": "Handelt die KI eigenmächtig?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Chatten Sie mit Ihren Akten, Dokumenten, Registern und Tools. Die KI handelt mit Freigaben, belegt Antworten mit Fundstellen und wächst mit Skills.",
       "metaTitle": "KI-Chat für juristische Akten | stella",
       "quickAnswer": {
-        "answer": "Die KI im Chat arbeitet mit Ihren Akten, Dateien, Handelsregistern und angebundenen Tools. Sie holt vor jeder Aktion eine Freigabe ein, zeigt eine Quellvorschau zu dem, was sie liest, und belegt Antworten mit Fundstellen. Erweitern lässt sie sich über wiederverwendbare Skills und externe Konnektoren, die MCP-kompatibel sind.",
+        "answer": "Die KI im Chat arbeitet mit Ihren Akten, Dateien, Handelsregistern und angebundenen Tools. Sie bittet vor jeder Aktion um Ihre Freigabe, sofern Sie diese Art von Aktion nicht schon erlaubt haben. Sie zeigt eine Quellvorschau zu dem, was sie liest, und belegt Antworten mit Fundstellen. Erweitern lässt sie sich über wiederverwendbare Skills und externe Konnektoren, die MCP-kompatibel sind.",
         "question": "Was kann der KI-Chat?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Jede Aktion wartet auf Ihre Freigabe",
+            "0": "Jede Aktion wartet auf Ihre Freigabe, sofern Sie sie nicht vorab erlaubt haben",
             "1": "Die Quellvorschau zeigt, was die KI bei jedem Schritt gelesen hat",
             "2": "Fundstellen öffnen das Quelldokument an der genauen Stelle"
           },

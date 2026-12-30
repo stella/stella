@@ -169,7 +169,7 @@
           "title": "Podłączone narzędzia"
         },
         "3": {
-          "body": "AI pyta, zanim zadziała, więc każdy krok pozostaje pod Twoją kontrolą.",
+          "body": "AI pyta o zgodę, zanim zacznie działać. Ty decydujesz, co może robić bez pytania, i w każdej chwili możesz to zmienić.",
           "title": "Najpierw zatwierdzenie, potem działanie"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Nie. Przed każdym działaniem prosi o zatwierdzenie i pokazuje podgląd źródła, które czyta, więc prześledzisz i potwierdzisz każdy krok.",
+          "answer": "Nie. Przed wykonaniem działania prosi o zatwierdzenie, chyba że zezwalasz już na takie działania. Pokazuje podgląd źródła, z którego czyta.",
           "question": "Czy AI działa samodzielnie?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Rozmawiaj ze swoimi sprawami, dokumentami, rejestrami i narzędziami. AI pyta o zatwierdzenie, cytuje źródła i rośnie o kolejne umiejętności.",
       "metaTitle": "Czat z AI do spraw prawnych | stella",
       "quickAnswer": {
-        "answer": "AI w czacie korzysta z Twoich spraw, plików, rejestrów firm i podłączonych narzędzi. Przed działaniem prosi o zatwierdzenie, pokazuje podgląd źródła, które czyta, i opiera odpowiedzi na cytowaniach. Rozszerzysz ją o umiejętności wielokrotnego użytku i zewnętrzne konektory zgodne z MCP.",
+        "answer": "AI w czacie korzysta z Twoich spraw, plików, rejestrów firm i podłączonych narzędzi. Przed wykonaniem działania prosi o zatwierdzenie, chyba że zezwalasz już na takie działania. Pokazuje podgląd źródła, z którego czyta, i uzasadnia odpowiedzi cytatami. Rozszerzysz ją o umiejętności wielokrotnego użytku i zewnętrzne konektory zgodne z MCP.",
         "question": "Co potrafi czat z AI?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Każde działanie czeka na Twoje zatwierdzenie",
+            "0": "Każde działanie czeka na Twoje zatwierdzenie, chyba że zezwalasz na nie z góry",
             "1": "Podgląd źródła pokazuje, co AI przeczytała na każdym etapie",
             "2": "Cytowania otwierają dokument źródłowy we wskazanym fragmencie"
           },

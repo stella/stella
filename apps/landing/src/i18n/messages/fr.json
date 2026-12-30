@@ -169,7 +169,7 @@
           "title": "Outils connectés"
         },
         "3": {
-          "body": "L’IA demande votre accord avant d’agir : vous gardez la main à chaque étape.",
+          "body": "L’IA vous demande votre accord avant d’agir. Vous décidez de ce qu’elle peut faire sans vous le demander et pouvez changer d’avis à tout moment.",
           "title": "Validation avant chaque action"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Non. Il demande votre accord avant d’agir et affiche un aperçu de ce qu’il lit, pour que vous puissiez suivre et confirmer chaque étape.",
+          "answer": "Non. Elle vous demande votre accord avant d’agir, sauf si vous avez déjà autorisé ce type d’action. Elle affiche un aperçu de la source de ce qu’elle lit.",
           "question": "L’IA agit-elle de sa propre initiative ?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Dialoguez avec vos dossiers, documents et registres. L’IA agit avec validation, fonde ses réponses sur des citations et s’enrichit de compétences.",
       "metaTitle": "Conversation avec l’IA pour vos dossiers | stella",
       "quickAnswer": {
-        "answer": "Dans la conversation, l’IA utilise vos dossiers, vos fichiers, les registres d’entreprises et vos outils connectés. Elle demande votre accord avant d’agir, affiche un aperçu de ce qu’elle lit et fonde ses réponses sur des citations. Vous pouvez l’étendre avec des compétences réutilisables et des connecteurs externes compatibles MCP.",
+        "answer": "Dans la conversation, l’IA utilise vos dossiers, vos fichiers, les registres d’entreprises et vos outils connectés. Elle vous demande votre accord avant d’agir, sauf si vous avez déjà autorisé ce type d’action. Elle affiche un aperçu de la source de ce qu’elle lit et fonde ses réponses sur des citations. Vous pouvez l’étendre avec des compétences réutilisables et des connecteurs externes compatibles MCP.",
         "question": "Que peut faire l’IA dans une conversation ?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Chaque action attend votre validation avant de s’exécuter",
+            "0": "Chaque action attend votre accord, sauf si vous l’avez autorisée à l’avance",
             "1": "Un aperçu de la source montre ce que l’IA a lu à chaque étape",
             "2": "Les citations ouvrent le document source au passage exact"
           },

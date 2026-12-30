@@ -172,7 +172,7 @@ type Messages = {
           "title": "Connected tools";
         };
         "3": {
-          "body": "AI asks before it acts, so you stay in control of each step.";
+          "body": "AI asks before it acts. You decide what it may do without asking, and you can change that anytime.";
           "title": "Approvals before acting";
         };
         "4": {
@@ -189,7 +189,7 @@ type Messages = {
       };
       "faqs": {
         "0": {
-          "answer": "No. It asks for approval before it acts, and it shows a source preview for what it reads, so you can follow and confirm each step.";
+          "answer": "No. It asks for approval before it acts, unless you've allowed that kind of action in advance. It shows a source preview for what it reads.";
           "question": "Does AI act on its own?";
         };
         "1": {
@@ -204,7 +204,7 @@ type Messages = {
       "metaDescription": "Chat with your matters, documents, registries, and connected tools. AI acts with approvals, grounds answers in citations, and extends via skills.";
       "metaTitle": "AI chat for legal matters | stella";
       "quickAnswer": {
-        "answer": "AI chat works with your matters, files, company registries, and connected tools. It asks for approval before acting, shows a source preview for what it reads, and grounds answers in citations. You can extend it with reusable skills and external connectors that are MCP-compatible.";
+        "answer": "AI chat works with your matters, files, company registries, and connected tools. It asks for approval before acting, unless you've allowed that kind of action in advance. It shows a source preview for what it reads and grounds answers in citations. You can extend it with reusable skills and external connectors that are MCP-compatible.";
         "question": "What can AI chat do?";
       };
       "sections": {
@@ -218,7 +218,7 @@ type Messages = {
         };
         "1": {
           "bullets": {
-            "0": "Each action waits for your approval before it runs";
+            "0": "Each action waits for your approval, unless you've allowed it in advance";
             "1": "A source preview shows what AI read for every step";
             "2": "Citations open the source document at the exact passage";
           };

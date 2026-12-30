@@ -169,7 +169,7 @@
           "title": "Ühendatud tööriistad"
         },
         "3": {
-          "body": "Tehisintellekt küsib enne tegutsemist, nii et iga samm jääb sinu kontrolli alla.",
+          "body": "Tehisintellekt küsib enne tegutsemist luba. Sina otsustad, mida ta võib teha luba küsimata, ja saad seda igal ajal muuta.",
           "title": "Kinnitus enne tegutsemist"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Ei. Ta küsib enne tegutsemist kinnitust ja näitab allika eelvaadet selle kohta, mida ta loeb, nii et saad iga sammu jälgida ja kinnitada.",
+          "answer": "Ei. Ta küsib enne tegutsemist kinnitust, kui sa pole seda liiki toiminguid juba lubanud. Ta näitab loetava allika eelvaadet.",
           "question": "Kas tehisintellekt tegutseb omal käel?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Vestle toimikute, dokumentide, registrite ja ühendatud tööriistadega. Tehisintellekt tegutseb kinnitustega, viitab allikatele ja laieneb oskustega.",
       "metaTitle": "AI-vestlus õigustoimikute jaoks | stella",
       "quickAnswer": {
-        "answer": "Tehisintellekt vestleb sinu toimikute, failide, ettevõtete registrite ja ühendatud tööriistadega. Ta küsib enne tegutsemist kinnitust, näitab allika eelvaadet selle kohta, mida ta loeb, ja toetub vastustes allikaviidetele. Saad seda laiendada korduskasutatavate oskuste ja MCP-ga ühilduvate väliste konnektoritega.",
+        "answer": "Tehisintellekt vestleb sinu toimikute, failide, ettevõtete registrite ja ühendatud tööriistadega. Ta küsib enne tegutsemist kinnitust, kui sa pole seda liiki toiminguid juba lubanud. Ta näitab loetava allika eelvaadet ja toetub vastustes allikaviidetele. Saad seda laiendada korduskasutatavate oskuste ja MCP-ga ühilduvate väliste konnektoritega.",
         "question": "Mida saab AI-vestluses teha?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Iga toiming ootab enne käivitumist sinu kinnitust",
+            "0": "Iga toiming ootab sinu kinnitust, kui sa pole seda juba lubanud",
             "1": "Allika eelvaade näitab iga sammu juures, mida tehisintellekt luges",
             "2": "Viited avavad allikdokumendi täpselt õiges lõigus"
           },

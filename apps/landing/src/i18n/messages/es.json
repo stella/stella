@@ -169,7 +169,7 @@
           "title": "Herramientas conectadas"
         },
         "3": {
-          "body": "La IA pide permiso antes de actuar, así que mantienes el control en cada paso.",
+          "body": "La IA te pregunta antes de actuar. Tú decides qué puede hacer sin preguntar y puedes cambiarlo en cualquier momento.",
           "title": "Aprobación antes de actuar"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "No. Pide tu aprobación antes de actuar y muestra una vista previa de lo que lee, para que puedas seguir y confirmar cada paso.",
+          "answer": "No. Te pide aprobación antes de actuar, salvo que ya hayas autorizado ese tipo de acción. Muestra una vista previa de la fuente de lo que lee.",
           "question": "¿La IA actúa por su cuenta?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Conversa con tus asuntos, documentos, registros y herramientas conectadas. La IA actúa con aprobaciones y respalda sus respuestas con citas.",
       "metaTitle": "Chat con IA para asuntos jurídicos | stella",
       "quickAnswer": {
-        "answer": "El chat con IA trabaja con tus asuntos, archivos, registros mercantiles y herramientas conectadas. Pide aprobación antes de actuar, muestra una vista previa de lo que lee y respalda sus respuestas con citas. Puedes ampliar sus funciones con habilidades reutilizables y conectores externos compatibles con MCP.",
+        "answer": "El chat con IA trabaja con tus asuntos, archivos, registros mercantiles y herramientas conectadas. Te pide aprobación antes de actuar, salvo que ya hayas autorizado ese tipo de acción. Muestra una vista previa de la fuente de lo que lee y respalda sus respuestas con citas. Puedes ampliar sus funciones con habilidades reutilizables y conectores externos compatibles con MCP.",
         "question": "¿Qué puede hacer el chat con IA?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Cada acción espera tu aprobación antes de ejecutarse",
+            "0": "Cada acción espera tu aprobación, salvo que la hayas autorizado de antemano",
             "1": "Una vista previa muestra qué leyó la IA en cada paso",
             "2": "Las citas abren el documento de origen en el pasaje exacto"
           },

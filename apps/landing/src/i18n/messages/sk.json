@@ -169,7 +169,7 @@
           "title": "Pripojené nástroje"
         },
         "3": {
-          "body": "AI sa spýta skôr, než niečo urobí, takže každý krok máte pod kontrolou.",
+          "body": "AI sa najprv opýta, až potom koná. Vy rozhodujete, čo smie robiť bez opýtania, a kedykoľvek to môžete zmeniť.",
           "title": "Schválenie pred akciou"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Nie. Skôr než niečo urobí, požiada o schválenie, a pri tom, čo číta, ukazuje náhľad zdroja, takže každý krok sledujete a potvrdíte.",
+          "answer": "Nie. Skôr než niečo urobí, požiada o schválenie, pokiaľ ste takúto akciu vopred nepovolili. Pri tom, čo číta, ukazuje náhľad zdroja.",
           "question": "Koná AI sama od seba?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Pýtajte sa svojich spisov, dokumentov aj registrov. AI koná so schválením, opiera odpovede o citácie a rozširuje sa o zručnosti aj externé konektory.",
       "metaTitle": "Chat s AI pre právne spisy | stella",
       "quickAnswer": {
-        "answer": "AI odpovedá na otázky nad vašimi spismi, súbormi, obchodnými registrami aj pripojenými nástrojmi. Skôr než niečo urobí, požiada o schválenie, pri tom, čo číta, ukazuje náhľad zdroja, a odpovede opiera o citácie. Rozšírite ju o opakovane použiteľné zručnosti a externé konektory kompatibilné s MCP.",
+        "answer": "AI odpovedá na otázky nad vašimi spismi, súbormi, obchodnými registrami aj pripojenými nástrojmi. Skôr než niečo urobí, požiada o schválenie, pokiaľ ste takúto akciu vopred nepovolili. Pri tom, čo číta, ukazuje náhľad zdroja a odpovede opiera o citácie. Rozšírite ju o opakovane použiteľné zručnosti a externé konektory kompatibilné s MCP.",
         "question": "Čo dokáže chat s AI?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Každá akcia čaká na vaše schválenie",
+            "0": "Každá akcia čaká na vaše schválenie, pokiaľ ste ju vopred nepovolili",
             "1": "Náhľad zdroja ukazuje, čo AI v každom kroku čítala",
             "2": "Citácie otvoria zdrojový dokument presne v danej pasáži"
           },
