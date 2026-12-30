@@ -39,6 +39,27 @@ export const device: {
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const Nothing = () => null;
+const Worded = ({
+  accessibilityState,
+  children,
+  onPress,
+}: {
+  accessibilityState?: { expanded?: boolean };
+  children?: ReactNode;
+  onPress?: () => void;
+}) =>
+  onPress === undefined ? (
+    <div>{children}</div>
+  ) : (
+    // oxlint-disable-next-line no-native-ui/no-native-button -- stands in for a line of text the platform lets a person press
+    <button
+      aria-expanded={accessibilityState?.expanded}
+      onClick={onPress}
+      type="button"
+    >
+      {children}
+    </button>
+  );
 const Pressed = ({
   accessibilityLabel,
   children,
@@ -124,7 +145,7 @@ void mock.module("react-native", () => ({
   ScrollView: Shown,
   Share: {},
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
-  Text: Shown,
+  Text: Worded,
   View: Measured,
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),

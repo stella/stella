@@ -148,17 +148,10 @@ const show = async (reads: Read[], name = "Harbor lease") => {
     shown: () => stripDirectionalControls(container.textContent),
     /** Presses the line that leaves names out. */
     unfold: async () => {
-      const line = [...container.querySelectorAll("*")].find((element) =>
-        v.is(
-          v.object({ accessibilityState: v.object({ expanded: v.boolean() }) }),
-          handlersOf(element),
-        ),
-      );
       await act(async () => {
-        v.parse(
-          v.object({ onPress: v.function() }),
-          handlersOf(line),
-        ).onPress();
+        container
+          .querySelector<HTMLButtonElement>("button[aria-expanded=false]")
+          ?.click();
       });
     },
     press: async (label: string) => {
