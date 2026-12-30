@@ -166,6 +166,8 @@ type Server = {
   allowed: boolean;
   receipts?: Set<string>;
   delayBody?: Promise<undefined>;
+  /** Settles before a read of the thread is answered. */
+  delayRead?: Promise<undefined>;
   refusal?: (header: string) => Response;
   refuseNextSend?: boolean;
   /** Settles before a send is answered. */
@@ -216,6 +218,7 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
       if (state.refusal) {
         return state.refusal(SESSION_REFUSED_FOR_PAGE_READ);
       }
+      await state.delayRead;
       return Response.json({
         activeSkill: null,
         activeTurnId: null,
@@ -1009,11 +1012,16 @@ test.each([REFUSED_TEXT, EDITED])(
     );
     act(() => live.view.unmount());
     const reopened = await open(live.queryClient);
-    if (edited) {
-      const runtime = currentChatRuntime(reopened.session().activitySession);
-      expect(runtime.getSnapshot().isLoading).toBe(true);
-    }
+    const isLoading = () =>
+      currentChatRuntime(reopened.session().activitySession).getSnapshot()
+        .isLoading;
+    expect(isLoading()).toBe(edited);
+    // The answer's stream closes before the thread read it starts is answered.
+    const read = Promise.withResolvers<undefined>();
+    server.delayRead = read.promise;
     await act(async () => gate.resolve(undefined));
+    await waitFor(() => expect(isLoading()).toBe(false));
+    await act(async () => read.resolve(undefined));
     const expected = [
       FIRST_ID,
       FIRST_ANSWER_ID,
