@@ -7,23 +7,16 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
-import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
-  entities,
   entityDeletionCleanupRequests,
   entityVersions,
-  fields,
   folioCollabRooms,
-  ORGANIZATION_ACCESS_STATE,
-  organizationAccessStates,
   pdfSigningSessions,
-  properties,
   workspaceMembers,
-  workspaces,
 } from "@/api/db/schema";
 import {
   attenuateSafeDb,
@@ -42,13 +35,15 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  mattersInScope,
+  seedDocumentMatter,
+} from "@/api/tests/helpers/document-matter-fixture";
+import type { SeededDocumentMatter } from "@/api/tests/helpers/document-matter-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -58,129 +53,16 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const HANDLES = ["request", "chat turn"] as const;
 type HandleKind = (typeof HANDLES)[number];
 
-const seedMatter = async (
-  db: GatedTestDb,
-  {
-    organizationId,
-    userId,
-  }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
-) => {
-  const workspaceId = createSafeId<"workspace">();
-  await db.insert(workspaces).values({
-    id: workspaceId,
-    organizationId,
-    name: "Lease review",
-    reference: workspaceId,
-    visibility: MATTER_VISIBILITY.adminsAndAssigned,
-  });
-  await db.insert(workspaceMembers).values({
-    id: createSafeId<"workspaceMember">(),
-    workspaceId,
-    userId,
-  });
-  return workspaceId;
-};
-
-/** A document with two versions; the second is current. */
-const seedDocument = async (
-  db: GatedTestDb,
-  workspaceId: SafeId<"workspace">,
-) => {
-  const entityId = createSafeId<"entity">();
-  const propertyId = createSafeId<"property">();
-  const earlierVersionId = createSafeId<"entityVersion">();
-  const currentVersionId = createSafeId<"entityVersion">();
-  await db
-    .insert(entities)
-    .values({ id: entityId, workspaceId, name: "Lease", kind: "document" });
-  await db.insert(properties).values({
-    id: propertyId,
-    workspaceId,
-    name: "File",
-    content: { type: "file", version: 1 },
-    tool: { type: "manual-input", version: 1 },
-    status: "fresh",
-    system: true,
-    kinds: ["document"],
-  });
-  await db.insert(entityVersions).values([
-    { id: earlierVersionId, entityId, workspaceId, versionNumber: 1 },
-    { id: currentVersionId, entityId, workspaceId, versionNumber: 2 },
-  ]);
-  await db
-    .update(entities)
-    .set({ currentVersionId })
-    .where(eq(entities.id, entityId));
-  await db.insert(fields).values(
-    [earlierVersionId, currentVersionId].map((entityVersionId) => ({
-      id: createSafeId<"field">(),
-      workspaceId,
-      entityVersionId,
-      propertyId,
-      content: {
-        type: "file" as const,
-        version: 1 as const,
-        id: allocateFileObject(),
-        fileName: "lease.docx",
-        mimeType: DOCX_MIME_TYPE,
-        sizeBytes: 10,
-        sha256Hex: "a".repeat(64),
-        encrypted: false,
-        pdfFileId: null,
-      },
-    })),
-  );
-  return { entityId, propertyId, earlierVersionId, currentVersionId };
-};
-
-const seed = async (db: GatedTestDb) => {
-  const organizationId = mintAuthProviderId<"organization">();
-  const userId = mintAuthProviderId<"user">();
-  await db.insert(organization).values({
-    id: organizationId,
-    name: "Matter scope",
-    slug: organizationId,
-    createdAt: sql`now()`,
-  });
-  await db.insert(user).values({
-    id: userId,
-    name: "Matter scope",
-    email: `${userId}@example.test`,
-  });
-  await db.insert(organizationAccessStates).values({
-    organizationId,
-    state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
-  });
-  await db.insert(member).values({
-    id: Bun.randomUUIDv7(),
-    organizationId,
-    userId,
-    role: "member",
-    createdAt: sql`now()`,
-  });
-  const workspaceId = await seedMatter(db, { organizationId, userId });
-  const otherWorkspaceId = await seedMatter(db, { organizationId, userId });
-  return {
-    organizationId,
-    userId,
-    workspaceId,
-    otherWorkspaceId,
-    ...(await seedDocument(db, workspaceId)),
-  };
-};
-
-type Seeded = Awaited<ReturnType<typeof seed>>;
-
 describe.skipIf(!enabled)("a document's matter in every handle", () => {
   const databaseUrl = process.env["DATABASE_URL"] ?? "";
   const { db, cleanUp } = openGatedTestDatabase(databaseUrl, { max: 2 });
-  const seeded: Seeded[] = [];
+  const seeded: SeededDocumentMatter[] = [];
   let store: FakeS3;
-  let f: Seeded;
+  let f: SeededDocumentMatter;
 
   beforeEach(async () => {
     store = startFakeS3();
-    f = await seed(db);
+    f = await seedDocumentMatter(db);
     seeded.push(f);
   });
   afterEach(() => {
@@ -437,18 +319,8 @@ describe.skipIf(!enabled)("a document's matter in every handle", () => {
     expect(await versions()).toEqual([1, 2]);
   });
 
-  /** The matters of both kinds of scope a transaction reads by. */
-  const reached = async (tx: Transaction) => {
-    const rows = await tx
-      .select({
-        id: workspaces.id,
-        named: sql<boolean>`${workspaces.id}::text = ANY(coalesce(nullif(current_setting('app.workspace_ids', true), ''), '{}')::text[])`,
-      })
-      .from(workspaces)
-      .where(eq(workspaces.organizationId, f.organizationId))
-      .orderBy(workspaces.id);
-    return rows;
-  };
+  const reached = async (tx: Transaction) =>
+    await mattersInScope(tx, f.organizationId);
   const read = async (safeDb: SafeDb) => (await safeDb(reached)).unwrap();
 
   test("a member of two matters works in exactly the one named", async () => {
