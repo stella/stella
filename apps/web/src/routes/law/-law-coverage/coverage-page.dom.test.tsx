@@ -625,7 +625,9 @@ describe("the coverage page states what it counts", () => {
     );
 
     expect(markup).toContain("Updates failing since Sep 12, 2026");
-    expect(markup).toContain("Updates have not run since Sep 15, 2026.");
+    expect(markup).toContain(
+      "Scheduled updates have not run since Sep 15, 2026.",
+    );
   });
 
   test("a source nobody has measured is stated, not folded into the ratio", () => {

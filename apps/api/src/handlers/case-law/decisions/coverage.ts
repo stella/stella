@@ -1139,10 +1139,10 @@ const sourceHealthForV2 = (
 
 /** Keep the shared summary compatible until all
  * readers of stella_case_law_coverage_summary_v2 understand schedules. */
-export const coverageForV2 = ({
+export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
   countries,
   ...answer
-}: CaseLawCoverageSnapshot) => {
+}: T) => {
   const generatedAt = new Date(answer.generatedAt);
   return {
     ...answer,

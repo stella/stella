@@ -11,9 +11,12 @@ import {
   CASE_LAW_COVERAGE_AVAILABILITY,
   caseLawSourcePlacement,
   coverageForV2,
+  latestCoverageAttemptAt,
   readStoredCaseLawCoverage,
   storedCoverageAnswerReadable,
 } from "@/api/handlers/case-law/decisions/coverage";
+import { caseLawIngestionRun } from "@/api/handlers/case-law/decisions/coverage-health";
+import { caseLawIngestionRunSentence } from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
 import { coverageForQuery } from "@/api/handlers/case-law/decisions/read-coverage";
 import {
   coverageResponseSchema,
@@ -84,26 +87,45 @@ test("old open page + new server", () => {
     edition: { type: "live" },
     health: { state: "current", lastSyncAt: template.lastSyncAt },
   }));
+  const manual = (adapterKey: string) => ({
+    ...template,
+    adapterKey,
+    edition: { type: "live" },
+    lastSyncAt,
+    health: { state: "stalled", lastSyncAt },
+  });
+  const countries = [
+    { ...country, sources: [...standing, manual(ADAPTER_KEYS.CZ_NS_SBIRKA)] },
+    { ...country, country: "ESP", sources: [manual(ADAPTER_KEYS.ES_TC_BOE)] },
+    {
+      ...country,
+      country: "ITA",
+      sources: [manual(ADAPTER_KEYS.IT_CONSTITUTIONAL)],
+    },
+  ].map((entry) => ({
+    ...entry,
+    health: "delayed",
+    sourcesBehind: 1,
+    latestSourceSyncAt: entry.sources.at(0)?.lastSyncAt,
+    stored: {
+      ...entry.stored,
+      decisions: entry.sources.length * template.storedDecisions,
+    },
+    searchable: entry.sources.length * template.publishedDecisions,
+    addedLastWeek: entry.sources.length * template.addedLastWeek,
+  }));
+  const count = countries.flatMap(({ sources }) => sources).length;
   const answer = {
     ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
-    countries: [
-      {
-        ...country,
-        health: "delayed",
-        sourcesBehind: 1,
-        latestSourceSyncAt: template.lastSyncAt,
-        sources: [
-          ...standing,
-          {
-            ...template,
-            adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
-            edition: { type: "live" },
-            lastSyncAt,
-            health: { state: "stalled", lastSyncAt },
-          },
-        ],
+    countries,
+    totals: {
+      stored: {
+        ...country.stored,
+        decisions: count * template.storedDecisions,
       },
-    ],
+      searchable: count * template.publishedDecisions,
+      addedLastWeek: count * template.addedLastWeek,
+    },
   };
   expect(storedCoverageAnswerReadable(answer)).toBe(true);
   const read = readStoredCaseLawCoverage({ answer, policyCurrent: true });
@@ -142,7 +164,41 @@ test("old open page + new server", () => {
   expect(rows.filter(({ health }) => health.state === "current")).toHaveLength(
     5,
   );
-  expect(rows).toHaveLength(5);
+  expect(legacy.totals).toEqual(answer.totals);
+  expect(legacy.countries).toMatchObject(
+    countries.map((entry) => ({
+      country: entry.country,
+      stored: entry.stored,
+      searchable: entry.searchable,
+      addedLastWeek: entry.addedLastWeek,
+      sources: entry.sources.map((source) => ({
+        adapterKey: source.adapterKey,
+        lastSyncAt: source.lastSyncAt,
+      })),
+    })),
+  );
+  for (const { sources, completeness } of legacy.countries) {
+    expect(sources.at(-1)?.health).toEqual({ state: "stalled", lastSyncAt });
+    expect(sources).toHaveLength(
+      completeness.measuredSources +
+        completeness.notMeasuredSources +
+        completeness.notCountedSources,
+    );
+  }
+});
+
+test("a manual sync leaves the scheduled update sentence dated to the last standing event", () => {
+  const now = new Date("2026-12-30T12:00:00Z");
+  const lastEventAt = latestCoverageAttemptAt([
+    {
+      adapterKey: ADAPTER_KEYS.CZ_NS,
+      lastAttemptAt: new Date("2026-12-20T12:00:00Z"),
+    },
+    { adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA, lastAttemptAt: now },
+  ]);
+  expect(
+    caseLawIngestionRunSentence(caseLawIngestionRun({ lastEventAt, now })),
+  ).toBe("Scheduled updates have not run since 2026-12-20.");
 });
 
 test("the v2 summary remains readable during rollout and preserves manual checks", () => {

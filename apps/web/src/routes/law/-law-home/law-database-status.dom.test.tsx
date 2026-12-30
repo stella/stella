@@ -416,7 +416,7 @@ describe("the case-law freshness badge", () => {
     });
 
     expect(
-      screen.getByText("Updates have not run since Nov 25, 2026."),
+      screen.getByText("Scheduled updates have not run since Nov 25, 2026."),
     ).toBeDefined();
   });
 });

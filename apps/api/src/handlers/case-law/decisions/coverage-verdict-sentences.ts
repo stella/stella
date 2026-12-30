@@ -31,8 +31,8 @@ export const caseLawIngestionRunSentence = (
       return null;
     case "not-running":
       return run.lastEventAt === null
-        ? "Updates are not running."
-        : `Updates have not run since ${dayOf(run.lastEventAt)}.`;
+        ? "Scheduled updates are not running."
+        : `Scheduled updates have not run since ${dayOf(run.lastEventAt)}.`;
     default:
       run satisfies never;
       return panic("Unhandled case-law ingestion run state");
