@@ -2,6 +2,7 @@ import { useLayoutEffect, useReducer, useTransition } from "react";
 
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
+import * as v from "valibot";
 
 import {
   registerDomEnvironment,
@@ -142,7 +143,6 @@ const openTask = async (
     { preconnect: () => undefined },
   );
   const source = testSource();
-  const closed: string[] = [];
   const Route = () => {
     const [, render] = useReducer((count: number) => count + 1, 0);
     useLayoutEffect(() => {
@@ -154,7 +154,7 @@ const openTask = async (
         entityId="t1"
         // New options on every render, as a screen with a close button has.
         fallbackHeader={<Stack.Screen options={{ title: "" }} />}
-        onDeleted={() => closed.push("closed")}
+        onDeleted={() => undefined}
         source={source}
         transition={transition}
         workspaceId="m1"
@@ -162,26 +162,33 @@ const openTask = async (
     );
   };
   const container = document.createElement("div");
-  const shown = new Promise<void>((resolve) => {
-    new MutationObserver((_changes, observer) => {
-      if (container.textContent.includes(settled)) {
-        observer.disconnect();
-        resolve();
+  /** Outside `act`, which reveals at once: React holds a reveal back for a
+   *  moment after the last one, and an answer landing then starts it over. */
+  const until = async (words: string) => {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const look = () => {
+      if (container.textContent.includes(words)) {
+        resolve(true);
       }
-    }).observe(container, {
+    };
+    const observer = new MutationObserver(look);
+    observer.observe(container, {
       characterData: true,
       childList: true,
       subtree: true,
     });
-  });
+    look();
+    await promise;
+    observer.disconnect();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  };
   const root = createRoot(container);
   unmount = async () => {
     await act(async () => {
       root.unmount();
     });
   };
-  // Outside `act`, which reveals at once: React holds a reveal back for a
-  // moment after the last one, and an answer landing then starts it over.
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
   root.render(
     <SessionProvider>
@@ -196,12 +203,38 @@ const openTask = async (
       </RoleProvider>
     </SessionProvider>,
   );
-  await shown;
-  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-  return { asked, closed, container };
+  await until(settled);
+  return { asked, container, until };
+};
+
+/** The web button drawn here knows no `onPress`; React still holds it. */
+const press = (container: HTMLElement, label: string) => {
+  const button = [...container.querySelectorAll("button")].find(
+    ({ textContent }) => textContent === label,
+  );
+  const props: unknown = Object.entries(button ?? {}).find(([key]) =>
+    key.startsWith("__reactProps$"),
+  )?.[1];
+  v.parse(v.object({ onPress: v.function() }), props).onPress();
 };
 
 test("a task opens with each of its reads made once", async () => {
   const { asked } = await openTask(messages.tasks.comments.comment);
   expect(asked.toSorted()).toEqual(Object.keys(ANSWERS).toSorted());
 });
+
+test.each([
+  ["the item", "/v1/entities/m1/entity/t1", messages.entity.loadFailed],
+  ["the task", "/v1/tasks/m1/t1", messages.tasks.loadOneFailed],
+])(
+  "%s that did not load says so and can be tried again",
+  async (_name, path, message) => {
+    const answers: Record<string, unknown> = { ...ANSWERS, [path]: undefined };
+    const { asked, container, until } = await openTask(message, answers);
+    answers[path] = ANSWERS[path];
+    press(container, messages.tasks.retry);
+    await until(messages.tasks.comments.comment);
+    expect(asked.filter((asking) => asking === path)).toHaveLength(2);
+    expect(container.textContent).not.toContain(message);
+  },
+);

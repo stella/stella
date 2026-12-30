@@ -40,6 +40,7 @@ import { useChanged } from "@/components/changes";
 import { DetailFieldRow } from "@/components/detail-field-row";
 import { BackIcon } from "@/components/direction-icons";
 import { DueDatePicker } from "@/components/due-date-picker";
+import { LoadFailedCard } from "@/components/load-failure";
 import { MatterName } from "@/components/matter-name";
 import { SectionTitle } from "@/components/matter-team";
 import { MatterTile } from "@/components/matter-tile";
@@ -157,6 +158,9 @@ export const TaskEditor = (props: TaskProps) => {
         load={load}
         draft={draft}
         onOutdated={readAgain}
+        onReload={() => {
+          setLoad(read());
+        }}
         setDraft={setDraft}
         {...props}
       />
@@ -180,16 +184,25 @@ type DraftProps = {
 
 const LoadedTask = ({
   load,
+  onReload,
   ...props
 }: TaskProps &
-  DraftProps & { readonly load: Promise<Result<ReadTask, ApiError>> }) => {
+  DraftProps & {
+    readonly load: Promise<Result<ReadTask, ApiError>>;
+    readonly onReload: () => void;
+  }) => {
   const t = useTranslations("tasks");
   const loaded = use(load);
   if (Result.isError(loaded)) {
     return loaded.error._tag === "SignedOutError" ? null : (
       <>
         {props.fallbackHeader}
-        <Text variant="caption">{t("loadOneFailed")}</Text>
+        <LoadFailedCard
+          error={loaded.error}
+          onRetry={onReload}
+          retryLabel={t("retry")}
+          title={t("loadOneFailed")}
+        />
       </>
     );
   }

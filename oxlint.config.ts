@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
     "./.oxlint-plugins/mobile-header-shown-owner.ts",
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
@@ -3668,6 +3669,17 @@ const config = {
       ],
       rules: {
         "mobile-header-shown-owner/mobile-header-shown-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-load-failure-needs-retry against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-load-failure-needs-retry.fixture.tsx",
+      ],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
       },
     },
     {
@@ -6463,6 +6475,15 @@ const config = {
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       rules: {
         "mobile-window-overlay-owner/mobile-window-overlay-owner": "error",
+      },
+    },
+    {
+      // A failed load is never a dead end.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
       },
     },
     {
