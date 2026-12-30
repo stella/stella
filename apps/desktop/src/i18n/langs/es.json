@@ -1012,8 +1012,6 @@
         "unwritable": "No se pudo guardar la lista en ese archivo. Elige otra ubicación e inténtalo de nuevo."
       }
     },
-    "description": "Mantén pulsado {shortcut} y habla. El texto aparece en la aplicación que estás usando. La voz se transcribe en este ordenador y no se guarda.",
-    "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
       "audioLeaves": "El audio sale de este ordenador.",
       "chooseModel": "Elige un modelo",

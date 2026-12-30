@@ -1012,8 +1012,6 @@
         "unwritable": "The list could not be saved to that file. Choose another place and try again."
       }
     },
-    "description": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed on this computer and is not stored.",
-    "descriptionCloud": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed by stella AI and is not stored by stella.",
     "destination": {
       "audioLeaves": "Audio leaves this computer.",
       "chooseModel": "Choose a model",

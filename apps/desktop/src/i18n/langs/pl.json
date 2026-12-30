@@ -1012,8 +1012,6 @@
         "unwritable": "Nie udało się zapisać listy w tym pliku. Wybierz inne miejsce i spróbuj ponownie."
       }
     },
-    "description": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowa jest przetwarzana na tym komputerze i nie jest zapisywana.",
-    "descriptionCloud": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowę przetwarza stella AI, a stella jej nie przechowuje.",
     "destination": {
       "audioLeaves": "Dźwięk jest wysyłany poza ten komputer.",
       "chooseModel": "Wybierz model",

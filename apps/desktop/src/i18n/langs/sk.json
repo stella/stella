@@ -1012,8 +1012,6 @@
         "unwritable": "Zoznam sa do toho súboru nepodarilo uložiť. Vyberte iné miesto a skúste to znova."
       }
     },
-    "description": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč sa prevádza na tomto počítači a neukladá sa.",
-    "descriptionCloud": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč prevádza stella AI a stella ju neukladá.",
     "destination": {
       "audioLeaves": "Zvuk opúšťa tento počítač.",
       "chooseModel": "Zvoľte model",
