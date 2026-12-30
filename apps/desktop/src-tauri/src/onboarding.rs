@@ -796,13 +796,9 @@ impl Onboarding {
 }
 
 #[tauri::command]
-pub fn onboarding_set_try_it_ready(
-  app: AppHandle,
-  ready: bool,
-) -> Result<(), String> {
+pub fn onboarding_set_try_it_ready(app: AppHandle, ready: bool) -> Result<(), String> {
   let state = app.state::<OnboardingState>();
-  let mut onboarding = locked(&state)?;
-  onboarding.set_practice_ready(ready);
+  locked(&state)?.set_practice_ready(ready);
   Ok(())
 }
 
