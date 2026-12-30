@@ -713,10 +713,8 @@ const writeDecisionRow = async (
       composedSupplements,
       inputProvenance,
     } = write;
-    const replacement =
-      inputProvenance.type === "stored"
-        ? inputProvenance.replacement
-        : undefined;
+    const { replacement, replayCaseNumber } =
+      inputProvenance.type === "stored" ? inputProvenance : {};
     if (replacement) {
       // The ledger needs UPDATE. Upgrading a projection share after the
       // decision lock can wait on an attachment taking those locks in order.
@@ -808,7 +806,10 @@ const writeDecisionRow = async (
       if (
         !staleDatePolicyBasis &&
         replacedState &&
-        !keepsRulingIdentity(replacedState, result, persistedDecisionDate) &&
+        !keepsRulingIdentity(replacedState, result, {
+          decisionDate: persistedDecisionDate,
+          replayCaseNumber,
+        }) &&
         (await hasAttachmentTx(tx, where))
       ) {
         return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;

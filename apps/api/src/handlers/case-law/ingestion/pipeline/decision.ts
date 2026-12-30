@@ -1512,6 +1512,7 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
 } & (
     | {
         mode?: "refresh";
+        replayCaseNumber?: string | undefined;
         gate?: never;
         prior?: never;
         item?: never;
@@ -1548,7 +1549,14 @@ export const processStoredDecision = async (
   const stored = { type: "stored", sourceRawS3Key, decisionId } as const;
   if (options.mode !== "reread") {
     const refreshed = await processDecisionFromInput(
-      { ...options, refresh: DECISION_REFRESH.ALWAYS, inputProvenance: stored },
+      {
+        ...options,
+        refresh: DECISION_REFRESH.ALWAYS,
+        inputProvenance: {
+          ...stored,
+          replayCaseNumber: options.replayCaseNumber,
+        },
+      },
       resolveStoredAttemptIdentity,
       resolveSourceContract,
     );

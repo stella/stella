@@ -3515,10 +3515,9 @@ const verifyReplayRowIdentity = async ({
   // A legacy spelling the adapter vouched for stands in for the regenerated
   // docket, and only on a row the write locates by publisher document: one
   // keyed by its docket would be inserted again under the new spelling.
-  const identityCaseNumber =
-    reparsed.legacyCaseNumber !== undefined && reparsed.result.sourceDocumentId
-      ? reparsed.legacyCaseNumber
-      : reparsed.result.caseNumber;
+  const replayCaseNumber = reparsed.result.sourceDocumentId
+    ? reparsed.legacyCaseNumber
+    : undefined;
   // A null-id row may adopt a publisher document id only when the adapter
   // explicitly declares that exact id; a row holding an id never gets another.
   const adoptedSourceDocumentId =
@@ -3530,7 +3529,7 @@ const verifyReplayRowIdentity = async ({
   const { heldDecisionAttachment, languageIdentity } =
     await resolveSourceContract(sourceId);
   const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
-    caseNumber: identityCaseNumber,
+    caseNumber: replayCaseNumber ?? reparsed.result.caseNumber,
     country: reparsed.result.country,
     language: reparsed.result.language,
     sourceDocumentId:
@@ -3552,6 +3551,7 @@ const verifyReplayRowIdentity = async ({
   }
   return {
     type: "matched" as const,
+    replayCaseNumber,
     heldDecisionAttachment,
     languageIdentity,
     adoptedSourceDocumentId,
@@ -3851,6 +3851,7 @@ const replayRow = async ({
   const candidate = {
     outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
     result: reparsed.result,
+    replayCaseNumber: identityCheck.replayCaseNumber,
     raw,
     sourceRawContentType: row.sourceRawContentType,
     sourceRawS3Key: row.sourceRawS3Key,
@@ -4293,6 +4294,7 @@ const readCitationVerdict = async ({
 };
 
 type ReplayWriteCandidate = {
+  replayCaseNumber: string | undefined;
   outcome: typeof REPLAY_ROW_OUTCOME.WOULD_APPLY;
   result: IngestionResult;
   raw: Uint8Array;
@@ -4350,6 +4352,7 @@ const writeReplayCandidate = async ({
       // the key the row already holds and skips the re-upload.
       sourceRawS3Key: candidate.sourceRawS3Key,
       decisionId: candidate.decisionId,
+      replayCaseNumber: candidate.replayCaseNumber,
       input: {
         ...candidate.result,
         sourceRawBytes: candidate.raw,

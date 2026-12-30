@@ -239,6 +239,8 @@ export type DecisionInputProvenance =
   | { type: "recovery"; fence: DecisionRecoveryFence }
   | {
       type: "stored";
+      /** Exact stored spelling proved by a document-keyed replay, outside the parsed text. */
+      replayCaseNumber?: string | undefined;
       replacement?: VerifiedReplacement;
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;

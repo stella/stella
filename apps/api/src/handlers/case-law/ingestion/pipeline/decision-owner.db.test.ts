@@ -1382,10 +1382,124 @@ describe("a record that declares a held-decision attachment", () => {
       keepsRulingIdentity(
         { ...stored, decisionDate: null },
         { ...stored, caseNumber: next },
-        stored.decisionDate,
+        { decisionDate: stored.decisionDate },
       ),
     ).toBe(same);
   });
+
+  const ruling = (country: string, caseNumber: string) => ({
+    country,
+    court: COURT,
+    caseNumber,
+    decisionDate: "2021-06-10",
+  });
+
+  test.each([
+    ["SVK", "7C&#x2F;221/1991", "7C/221/1991"],
+    ["CZE", "6 Tdo 1/2021", "6 Tdo 1/2021 - II."],
+  ])(
+    "only replay can prove the older spelling in %s",
+    (country, prior, next) => {
+      const stored = ruling(country, prior);
+      const incoming = { ...stored, caseNumber: next, legacyCaseNumber: prior };
+      expect(keepsRulingIdentity(stored, incoming)).toBe(false);
+      expect(
+        keepsRulingIdentity(stored, incoming, { replayCaseNumber: prior }),
+      ).toBe(true);
+      expect(
+        keepsRulingIdentity(stored, incoming, { replayCaseNumber: next }),
+      ).toBe(false);
+    },
+  );
+
+  test.each([
+    ["CZE", "22 Cdo 120/2026", "ECLI:CZ:NS:2026:22.CDO.120.2026"],
+    ["SVK", "32Ps/10/2026", "ECLI:SK:OSGA:2026:2326201348"],
+  ])("checks the ECLI ordinal in %s", (country, docket, base) => {
+    const bare = ruling(country, docket);
+    const stored = { ...bare, ecli: `${base}.1` };
+    const other = { ...bare, ecli: `${base}.2` };
+    expect(keepsRulingIdentity(stored, other)).toBe(false);
+    expect(keepsRulingIdentity(stored, { ...other, legacyEcli: base })).toBe(
+      false,
+    );
+    expect(
+      keepsRulingIdentity(stored, { ...bare, ecli: stored.ecli.toLowerCase() }),
+    ).toBe(true);
+    expect(keepsRulingIdentity(stored, bare)).toBe(true);
+    expect(keepsRulingIdentity(bare, other)).toBe(true);
+    expect(
+      keepsRulingIdentity(stored, {
+        ...bare,
+        ecli: base,
+        legacyEcli: stored.ecli,
+      }),
+    ).toBe(true);
+  });
+
+  test.each([
+    ["CZE", "6 Tdo 1/2021"],
+    ["SVK", "5Obo/1/2021"],
+  ])("retains the part but ignores the sheet in %s", (country, docket) => {
+    const part = ruling(country, `${docket} - I.`);
+    expect(keepsRulingIdentity(part, ruling(country, `${docket} - II.`))).toBe(
+      false,
+    );
+    expect(keepsRulingIdentity(part, ruling(country, docket))).toBe(false);
+    expect(
+      keepsRulingIdentity(part, ruling(country, `${docket} - II.`), {
+        replayCaseNumber: part.caseNumber,
+      }),
+    ).toBe(false);
+    expect(
+      keepsRulingIdentity(
+        ruling(country, `${docket}-32`),
+        ruling(country, `${docket}-33`),
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
+    ["CZE", "1 Cdo 1/2003", "1 Cdo 2/2003"],
+    ["SVK", "5Obo/1/2020", "5Obo/2/2020"],
+  ])("a list cannot bridge two leading dockets in %s", (country, one, two) => {
+    const first = ruling(country, one);
+    const both = ruling(country, `${one}, ${two}`);
+    expect(keepsRulingIdentity(first, both)).toBe(true);
+    expect(keepsRulingIdentity(both, first)).toBe(true);
+    expect(keepsRulingIdentity(both, ruling(country, two))).toBe(false);
+    expect(
+      keepsRulingIdentity(both, ruling(country, two), {
+        replayCaseNumber: both.caseNumber,
+      }),
+    ).toBe(false);
+    expect(keepsRulingIdentity(both, ruling(country, `${two}; ${one}`))).toBe(
+      false,
+    );
+  });
+
+  test("the shared year belongs to the leading Czech docket", () => {
+    const joined = ruling("CZE", "25 Co 498, 499/97");
+    expect(
+      keepsRulingIdentity(joined, ruling("CZE", "25 Co 498/97, 25 Co 499/97")),
+    ).toBe(true);
+    expect(keepsRulingIdentity(joined, ruling("CZE", "25 Co 499/97"))).toBe(
+      false,
+    );
+  });
+
+  test.each([
+    ["USA", "21-123", "21-456"],
+    ["CZE", "2021-12", "2021-34"],
+    ["SVK", "2021-12", "2021-34"],
+  ])(
+    "keeps trailing digits outside a sheet grammar in %s",
+    (country, one, two) => {
+      expect(
+        keepsRulingIdentity(ruling(country, one), ruling(country, two)),
+      ).toBe(false);
+    },
+  );
 
   test("a grouping comma is not a list of dockets", () => {
     const stored = {
@@ -1405,11 +1519,20 @@ describe("a record that declares a held-decision attachment", () => {
   let ordinal = 6000;
   const corrections = ["alone", "supplement"];
   const compatible = ["same", "sheet", "year", "empty"];
-  const conflicts = ["court", "date", "century", "alias", "attached", "rekey"];
+  const conflicts = [
+    "ecli",
+    "court",
+    "date",
+    "century",
+    "alias",
+    "attached",
+    "rekey",
+  ];
   test.each([...corrections, ...compatible, ...conflicts])(
     "protects only attached ruling identity (%s)",
     async (kind) => {
       const docket = `2 Cdon ${++ordinal}/1997`;
+      const ecliBase = `ECLI:CZ:NS:1999:2.CDON.${ordinal}.1997`;
       const { host, collection, declaration, hostRow } =
         await heldSources(docket);
       const sourceDocumentId = HOST_DOCUMENT_ID;
@@ -1456,11 +1579,16 @@ describe("a record that declares a held-decision attachment", () => {
       const empty = { court: "", courtId: null, decisionDate: null };
       await db
         .update(caseLawDecisions)
-        .set({ sourceRawS3Key, ...(kind === "empty" && empty) })
+        .set({
+          sourceRawS3Key,
+          ...(kind === "empty" && empty),
+          ...(kind === "ecli" && { ecli: `${ecliBase}.1` }),
+        })
         .where(eq(caseLawDecisions.sourceId, sourceId));
       const before = await onlyRow(sourceId);
       expect(before.sourceDocumentId).toBe(HOST_DOCUMENT_ID);
       const spellings: Record<string, string> = {
+        ecli: docket,
         same: docket,
         empty: docket,
         date: docket,
@@ -1478,6 +1606,7 @@ describe("a record that declares a held-decision attachment", () => {
         sourceDocumentId,
         caseNumber,
         ...(kind === "rekey" && rename),
+        ecli: kind === "ecli" ? `${ecliBase}.2` : undefined,
         court: kind === "court" ? "Krajský soud v Brně" : COURT,
         decisionDate: kind === "date" ? DECISION_DATE : HELD_DATE,
         text: "Nové znění rozhodnutí.",

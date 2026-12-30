@@ -102,6 +102,7 @@ const replacedDecisionState = async (
   court: string;
   courtId: string | null;
   caseNumber: string;
+  ecli: string | null;
   docketFamilyKey: string | null;
   language: string;
   decisionDate: string | null;

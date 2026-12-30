@@ -2,8 +2,8 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import {
-  canonicalDecisionIdentifierKey,
   DECISION_DOCKET_GRAMMARS,
+  decisionDocketGrammarForJurisdiction,
 } from "@stll/api-contract/decision-docket-grammar";
 import {
   attachmentYearAlternative,
@@ -13,6 +13,7 @@ import {
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { resolveDecisionCourtId } from "@/api/lib/case-law/decision-court-identity";
+import { fallbackEcliComparisonKey } from "@/api/lib/case-law/fallback-decision-identity";
 
 type RepublishedRulingCourtColumns = {
   court: SQL | PgColumn;
@@ -57,10 +58,13 @@ type RulingIdentity = {
   court: string;
   courtId?: string | null | undefined;
   caseNumber: string;
+  ecli?: string | null | undefined;
 };
 
-const courtName = ({ court }: RulingIdentity) =>
-  normalizeUnicode(court, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
+const folded = (printed: string) =>
+  normalizeUnicode(printed, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
+
+const courtName = ({ court }: RulingIdentity) => folded(court);
 
 const courtKey = (identity: RulingIdentity) =>
   identity.courtId ??
@@ -76,11 +80,42 @@ const sameCourt = (stored: RulingIdentity, incoming: RulingIdentity) =>
   ((stored.courtId ?? null) === null &&
     courtName(stored) === courtName(incoming));
 
+// A consolidated Czech pair can print the year only after the second number.
+// Reconstruct just the leading reference and let the grammar validate it.
+const sharedYear =
+  /^(?<first>\d{1,3}\s*\p{L}{1,6}\s+\d{1,6}),\s*\d{1,6}(?<year>\/(?:\d{4}|\d{2}))$/u;
+
+const leadingDocket = ({ country, caseNumber }: RulingIdentity) => {
+  const grammar = decisionDocketGrammarForJurisdiction(country);
+  const reference = readDecisionDocketReference(caseNumber, { grammar });
+  if (
+    reference ||
+    (grammar !== DECISION_DOCKET_GRAMMARS.CZE &&
+      grammar !== DECISION_DOCKET_GRAMMARS.SVK)
+  ) {
+    return reference;
+  }
+  const leading =
+    grammar === DECISION_DOCKET_GRAMMARS.CZE
+      ? caseNumber.trim().replace(sharedYear, "$<first>$<year>")
+      : caseNumber;
+  const first = leading.split(/[,;]/u, 1).at(0);
+  return first ? readDecisionDocketReference(first, { grammar }) : null;
+};
+
+type RulingWriteOptions = {
+  decisionDate?: string | null | undefined;
+  replayCaseNumber?: string | undefined;
+};
+
 /** A missing date in an update keeps the stored date. An explicit null clears it. */
 export const keepsRulingIdentity = (
   stored: RulingIdentity & { decisionDate: string | null },
-  incoming: RulingIdentity,
-  decisionDate = stored.decisionDate,
+  incoming: RulingIdentity & { legacyEcli?: string | undefined },
+  {
+    decisionDate = stored.decisionDate,
+    replayCaseNumber,
+  }: RulingWriteOptions = {},
 ): boolean => {
   const { country: jurisdiction } = stored;
   if (
@@ -92,44 +127,59 @@ export const keepsRulingIdentity = (
   if ((stored.courtId || stored.court.trim()) && !sameCourt(stored, incoming)) {
     return false;
   }
-  if (
-    canonicalDecisionIdentifierKey(stored.caseNumber) ===
-    canonicalDecisionIdentifierKey(incoming.caseNumber)
-  ) {
+  if (stored.ecli && incoming.ecli) {
+    const key = fallbackEcliComparisonKey(stored.ecli);
+    if (
+      key !== fallbackEcliComparisonKey(incoming.ecli) &&
+      (!incoming.legacyEcli ||
+        key !== fallbackEcliComparisonKey(incoming.legacyEcli))
+    ) {
+      return false;
+    }
+  }
+  if (folded(incoming.caseNumber) === folded(stored.caseNumber)) {
     return true;
   }
-  const keysOf = (number: string) =>
-    docketFamilyKeysToRead(number, jurisdiction, "same_case");
-  // A Czech row can still hold several dockets as one label; it is each of
-  // them. No Czech docket contains a comma.
-  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
-  const membersOf = (number: string) =>
-    jurisdiction === grammar.jurisdiction && keysOf(number).length === 0
-      ? number.split(/[,;]/u)
-      : [number];
-  const keys = (number: string) => membersOf(number).flatMap(keysOf);
-  const prior = keys(stored.caseNumber);
-  const next = keys(incoming.caseNumber);
-  const match = prior.some((key) => next.includes(key));
-  // A first date the input supplies names the filing year as a stored one does.
-  const date = decisionDate;
-  if (match || !date) {
-    return match;
+
+  // A replay can decode an unreadable label or restore a missing part.
+  // Even a publisher listing can name the old docket in second place.
+  const proved = replayCaseNumber === stored.caseNumber;
+  const prior = leadingDocket(stored);
+  const next = leadingDocket(incoming);
+  if (!prior || !next) {
+    return proved;
   }
-  // A sheet names a page of the file, not another ruling of this court and day.
-  const alternate = (caseNumber: string, other: string[]) =>
-    membersOf(caseNumber).some((member) => {
-      const reference = readDecisionDocketReference(member, { grammar });
-      const number = attachmentYearAlternative({
-        caseNumber: reference?.family.formatted ?? member,
-        jurisdiction,
-        decisionDate: date,
-      });
-      return (
-        number !== null && keysOf(number).some((key) => other.includes(key))
-      );
+  if (prior.selector.kind === "part") {
+    if (
+      next.selector.kind !== "part" ||
+      prior.selector.value !== next.selector.value
+    ) {
+      return false;
+    }
+  } else if (next.selector.kind === "part" && !proved) {
+    return false;
+  }
+  // Only the leading docket survives every expansion and contraction of a list.
+  const keys = (caseNumber: string) =>
+    docketFamilyKeysToRead(caseNumber, jurisdiction, "same_case");
+  const priorKeys = keys(prior.family.formatted);
+  const nextKeys = keys(next.family.formatted);
+  if (priorKeys.some((key) => nextKeys.includes(key))) {
+    return true;
+  }
+  if (!decisionDate) {
+    return false;
+  }
+  const alternate = (caseNumber: string, other: string[]) => {
+    const number = attachmentYearAlternative({
+      caseNumber,
+      jurisdiction,
+      decisionDate,
     });
+    return number !== null && keys(number).some((key) => other.includes(key));
+  };
   return (
-    alternate(stored.caseNumber, next) || alternate(incoming.caseNumber, prior)
+    alternate(prior.family.formatted, nextKeys) ||
+    alternate(next.family.formatted, priorKeys)
   );
 };
