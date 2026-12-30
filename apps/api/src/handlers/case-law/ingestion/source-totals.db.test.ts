@@ -901,7 +901,9 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
   });
 
-  test("a failed attempt backs off at just under the interval and retries at its boundary", async () => {
+  const retryMs = 4 * 60 * 60 * 1000;
+
+  test("a failed count is retried within hours", async () => {
     const sourceId = await seedCountedSource(0);
     let calls = 0;
     const countSource = async () => {
@@ -920,6 +922,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     ).at(0)?.at;
     expect(attempted).toEqual(NOW);
     const due = await readEligibleDue(sourceId);
+    expect(due.getTime() - NOW.getTime()).toBe(retryMs);
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: null,
       storedTotalAsOf: null,
@@ -953,6 +956,26 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(calls).toBe(2);
   });
 
+  test("a repeatedly failing count stays bounded per day", async () => {
+    const sourceId = await seedCountedSource(0);
+    let calls = 0;
+    const countSource = async () => {
+      calls += 1;
+      throw new Error("statement timeout");
+    };
+    // db-await-in-loop: each attempt must observe the previous committed claim.
+    for (let hour = 0; hour < 24; hour += 1) {
+      const now = new Date(NOW.getTime() + hour * 60 * 60 * 1000);
+      expect(
+        await refreshForTest({ scopedDb, sourceId, now, countSource }),
+      ).toBe(hour % 4 === 0 ? "unavailable" : "fresh");
+    }
+    expect(calls).toBe(6);
+    expect(await readScheduledDue(sourceId)).toEqual(
+      new Date(NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+    );
+  });
+
   const interruptionCases = [
     {
       label: "phase minus eleven minutes",
@@ -968,7 +991,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     ["crash", "failed count without a backoff write"].map(
       (interruption) =>
         [
-          `${interruption}: ${scenario.label} keeps a full daily backoff across reopening`,
+          `${interruption}: ${scenario.label} keeps the retry delay across reopening`,
           scenario,
           interruption,
         ] as const,
@@ -1046,9 +1069,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
     expect((await readOutcome(sourceId))?.outcome).toBeNull();
     const failureDue = await readScheduledDue(sourceId);
-    expect(failureDue.getTime()).toBeGreaterThanOrEqual(
-      attempted.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
-    );
+    expect(failureDue.getTime()).toBe(attempted.getTime() + retryMs);
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: 7,
       storedTotalAsOf: asOf,
@@ -1066,12 +1087,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         return 9;
       };
       const outcomes = await Promise.all(
-        [
-          phase,
-          new Date(
-            attempted.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS - 1,
-          ),
-        ].map(
+        [phase, new Date(attempted.getTime() + retryMs - 1)].map(
           async (now) =>
             await refreshForTest({
               scopedDb: restartScope,
@@ -1588,10 +1604,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       ).at(0)?.at,
     ).toEqual(newer);
     expect(await readScheduledDue(sourceId)).toEqual(
-      sourceStoredTotalNextRefreshAt(
-        sourceId,
-        new Date(newer.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
-      ),
+      new Date(newer.getTime() + retryMs),
     );
   });
 
@@ -2135,12 +2148,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       }),
     ).toBe("unavailable");
     const failedDue = await readScheduledDue(first);
-    expect(failedDue).toEqual(
-      sourceStoredTotalNextRefreshAt(
-        first,
-        new Date(retried.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
-      ),
-    );
+    expect(failedDue).toEqual(new Date(retried.getTime() + retryMs));
     const countSource = async () => {
       calls += 1;
       return 19;

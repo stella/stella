@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -10,7 +11,12 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { readCaseLawCoverageHandler } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  coverageForV2,
+  readCaseLawCoverageHandler,
+  readStoredCaseLawCoverage,
+} from "@/api/handlers/case-law/decisions/coverage";
+import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -259,61 +265,6 @@ test("coverage serves the last permitted answer as refresh pending until a refre
       }
     }
 
-    const storedAsOf = new Date(
-      GENERATED_AT.getTime() - COVERAGE_COUNT_FRESH_WITHIN_MS,
-    ).toISOString();
-    const snapshot = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE;
-    await db
-      .update(caseLawCoverageSummaries)
-      .set({
-        answer: {
-          ...snapshot,
-          countsFreshness: { status: "current", fold: 2, foldedAt: null },
-          countries: snapshot.countries.map((country) =>
-            country.stored.asOf === null
-              ? country
-              : {
-                  ...country,
-                  sources: country.sources.map((source) => ({
-                    ...source,
-                    storedAsOf,
-                    completeness: {
-                      state: "complete",
-                      stored: 150,
-                      storedAsOf,
-                      reported: 150,
-                      reportedAsOf: snapshot.generatedAt,
-                      reportedBy: "publisher",
-                      publisherStatement: { type: "stated-total" },
-                    },
-                  })),
-                },
-          ),
-        },
-      })
-      .where(eq(caseLawCoverageSummaries.key, "current"));
-    const expired = await readCaseLawCoverageHandler(readDb, SERVED_AT);
-    expect(expired).toMatchObject({
-      countsFreshness: { status: "stale", fold: 2, foldedAt: null },
-      freshness: { status: "refresh_pending" },
-      totals: { stored: { decisions: 300 }, searchable: 100 },
-    });
-    if (!("message" in expired)) {
-      expect(expired.countries.at(0)?.sources.at(0)).toMatchObject({
-        storedDecisions: 150,
-        storedAsOf,
-        health: { storedCount: "stale" },
-        completeness: {
-          state: "unverified",
-          reasons: [{ type: "held-count-stale", asOf: storedAsOf }],
-        },
-      });
-    }
-    await db
-      .update(caseLawCoverageSummaries)
-      .set({ answer: snapshot })
-      .where(eq(caseLawCoverageSummaries.key, "current"));
-
     // Withheld from the start and added after the answer: nothing of it was
     // counted, so the answer stands, pending the refresh under the new policy.
     await db.insert(caseLawSources).values(
@@ -341,3 +292,116 @@ test("coverage serves the last permitted answer as refresh pending until a refre
     await client.close();
   }
 }, 120_000);
+
+const lateDate = new Date(
+  GENERATED_AT.getTime() - COVERAGE_COUNT_FRESH_WITHIN_MS,
+).toISOString();
+
+test.each([
+  ["one late source count leaves the answer current and names the source", 1],
+  ["all source counts late still name every source", 2],
+] as const)("%s", async (_title, lateCountries) => {
+  const snapshot = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE;
+  const countsFreshness = {
+    status: "current",
+    fold: 2,
+    foldedAt: null,
+  } as const;
+  const answer = {
+    ...snapshot,
+    countsFreshness,
+    totals: { ...snapshot.totals, stored: { decisions: 300, asOf: lateDate } },
+    countries: snapshot.countries.map((country, index) =>
+      index >= lateCountries
+        ? country
+        : {
+            ...country,
+            stored: { decisions: 150, asOf: lateDate },
+            sources: country.sources.map((source) => ({
+              ...source,
+              storedAsOf: lateDate,
+              completeness: {
+                state: "complete",
+                stored: 150,
+                storedAsOf: lateDate,
+                reported: 150,
+                reportedAsOf: snapshot.generatedAt,
+                reportedBy: "publisher",
+                publisherStatement: { type: "stated-total" },
+              },
+            })),
+          },
+    ),
+  };
+  const readDb = asTestRaw<CaseLawPublicReadDb>(async () =>
+    readStoredCaseLawCoverage({ answer, policyCurrent: true }),
+  );
+  const served = await readCaseLawCoverageHandler(readDb, SERVED_AT);
+  expect(served).toMatchObject({
+    countsFreshness,
+    freshness: { status: "current", ageSeconds: 60 },
+    totals: answer.totals,
+  });
+  if ("message" in served) {
+    expect.unreachable(served.message);
+  }
+  expect(served.countries.slice(lateCountries)).toMatchObject(
+    snapshot.countries.slice(lateCountries),
+  );
+  expect(served.countries).toHaveLength(snapshot.countries.length);
+  for (const country of served.countries.slice(0, lateCountries)) {
+    expect(country.stored).toEqual({ decisions: 150, asOf: lateDate });
+    expect(country.sources.at(0)).toMatchObject({
+      storedDecisions: 150,
+      storedAsOf: lateDate,
+      health: { storedCount: "stale" },
+      completeness: {
+        state: "unverified",
+        reasons: [{ type: "held-count-stale", asOf: lateDate }],
+      },
+    });
+  }
+});
+
+test("v2 readers accept independent source and fold dates and retain an older stale fold", async () => {
+  const snapshot = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE;
+  const [country] = snapshot.countries;
+  const [source] = country.sources;
+  const answer = {
+    ...snapshot,
+    countries: [
+      {
+        ...country,
+        stored: { decisions: 150, asOf: lateDate },
+        sources: [
+          {
+            ...source,
+            storedAsOf: lateDate,
+            health: { ...source.health, storedCount: "stale" },
+          },
+        ],
+      },
+    ],
+    countsFreshness: {
+      status: "current",
+      fold: 2,
+      foldedAt: snapshot.generatedAt,
+    },
+  } as const;
+  // The v2 storage schema is shared across the rollout.
+  const legacy = v.parse(coverageSnapshotSchema, coverageForV2(answer));
+  expect(legacy).toMatchObject(answer);
+  // Older writers could mark the fold stale for either reason. Only a
+  // new computation can establish that the fold itself is current.
+  const countsFreshness = { ...legacy.countsFreshness, status: "stale" };
+  const readDb = asTestRaw<CaseLawPublicReadDb>(async () =>
+    readStoredCaseLawCoverage({
+      answer: { ...legacy, countsFreshness },
+      policyCurrent: true,
+    }),
+  );
+  expect(await readCaseLawCoverageHandler(readDb, SERVED_AT)).toMatchObject({
+    countsFreshness,
+    freshness: { status: "refresh_pending", ageSeconds: 60 },
+  });
+});

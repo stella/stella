@@ -1080,26 +1080,6 @@ type CaseLawCoverageSnapshot = CaseLawCoverage & {
   provisionProcessing: Awaited<ReturnType<typeof readProvisionPendingCounts>>;
 };
 
-const coverageCountsFreshness = ({
-  countries,
-  countsFreshness,
-}: CaseLawCoverageSnapshot) => {
-  const stale = countries.some(({ sources }) =>
-    sources.some(({ health }) => health.storedCount === "stale"),
-  );
-  return {
-    stale: stale || countsFreshness?.status === "stale",
-    countsFreshness:
-      stale && countsFreshness
-        ? ({
-            status: "stale",
-            fold: countsFreshness.fold,
-            foldedAt: countsFreshness.foldedAt,
-          } as const)
-        : countsFreshness,
-  };
-};
-
 type CaseLawCoverageUnavailable = { message: string };
 
 type CaseLawCoverageAnswer =
@@ -1513,15 +1493,14 @@ export const readCaseLawCoverageHandler = async (
       ),
     };
   });
-  const answer = { ...stored.answer, countries };
-  const { countsFreshness, stale } = coverageCountsFreshness(answer);
   return {
-    ...answer,
-    ...(countsFreshness && { countsFreshness }),
+    ...stored.answer,
+    countries,
     freshness: caseLawCoverageFreshness({
       generatedAt,
       now,
-      policyCurrent: stored.policyCurrent && !stale,
+      policyCurrent: stored.policyCurrent,
+      countsFreshness: stored.answer.countsFreshness,
     }),
   };
 };
@@ -1792,13 +1771,7 @@ export const computeCaseLawCoverage = async (
   }
   const snapshot = { ...computation.answer, countsFreshness };
   return {
-    answer: projectResponseText(
-      {
-        ...snapshot,
-        countsFreshness: coverageCountsFreshness(snapshot).countsFreshness,
-      },
-      coverageSnapshotSchema,
-    ),
+    answer: projectResponseText(snapshot, coverageSnapshotSchema),
     complete: computation.complete,
   };
 };

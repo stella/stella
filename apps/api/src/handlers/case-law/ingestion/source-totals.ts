@@ -463,8 +463,11 @@ export const recordSourceReportedTotalUnreadable = async ({
   });
 };
 
-/** Minimum interval between attempts, including failures and worker restarts. */
+/** Period of the normal source phase after a successful count. */
 export const SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS = DAY_IN_MS;
+
+/** A failed or interrupted count can use at most six attempts per day. */
+const SOURCE_STORED_TOTAL_RETRY_MS = 4 * 60 * 60_000;
 
 /** Stable source phases spread normal refreshes; overdue slots remain due. */
 export const sourceStoredTotalNextRefreshAt = (
@@ -700,9 +703,8 @@ const refreshClaimWrite = ({
   values: {
     storedTotalAttemptedAt: now,
     storedTotalHeldSince: null,
-    storedTotalNextRefreshAt: sourceStoredTotalNextRefreshAt(
-      sourceId,
-      new Date(now.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+    storedTotalNextRefreshAt: new Date(
+      now.getTime() + SOURCE_STORED_TOTAL_RETRY_MS,
     ),
   },
   where: and(
@@ -722,7 +724,7 @@ export const sourceStoredTotalRefreshClaimStatement = ({
 }: SourceStoredTotalRefreshClaimOptions) =>
   sourceTotalsUpdate(tx, refreshClaimWrite(claim));
 
-/** Commit a full failure backoff first; only a fenced success restores the normal phase. */
+/** Commit the retry time before counting; only a fenced success restores the normal phase. */
 export const sourceStoredTotalRefreshClaim = async ({
   tx,
   ...claim
@@ -1144,7 +1146,7 @@ export const refreshSourceStoredTotal = async ({
           return "refreshed" as const;
         }
         // The source's removal reset the claimed row, or a newer claim took
-        // it after this count outlasted a whole interval: either way the
+        // it after this count outlasted the retry delay: either way the
         // row's own state stands, and this count is set aside.
         logger.info("case_law.source_stored_total.superseded", { sourceId });
         return "superseded" as const;
