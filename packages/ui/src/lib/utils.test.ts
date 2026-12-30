@@ -109,6 +109,20 @@ describe("cx (clsx compatibility)", () => {
     expect(cn("text-sm", { "text-lg": true, hidden: false })).toBe("text-lg");
   });
 
+  test("cn treats @stll/ui named shadows as shadow sizes, not shadow colours", () => {
+    expect(cn("shadow-popup", "shadow-none")).toBe("shadow-none");
+    expect(cn("shadow-float", "shadow-none")).toBe("shadow-none");
+    expect(cn("before:shadow-edge", "before:shadow-none")).toBe(
+      "before:shadow-none",
+    );
+    expect(cn("inset-shadow-edge", "inset-shadow-none")).toBe(
+      "inset-shadow-none",
+    );
+    expect(cn("shadow-popup", "shadow-black/20")).toBe(
+      "shadow-popup shadow-black/20",
+    );
+  });
+
   test("property: matches reference flatten, is idempotent, and produces clean spacing", async () => {
     await assertProperty(
       "property: matches reference flatten, is idempotent, and produces clean spacing",

@@ -21,6 +21,8 @@
    The values start solid and turn see-through only where the blur exists and
    is wanted: text over an unblurred page would not be readable. A native
    window cannot blur what lies behind it, so it never wears this. */
+@import "./shadows.css";
+
 @layer components {
   :root {
     --soft-surface-blur: 0px;
@@ -29,18 +31,14 @@
     --soft-surface-edge: 100%;
     --soft-surface-fade: 0px;
     --soft-surface-line: 1px;
-    --soft-surface-shadow:
-      0 1px 2px color-mix(in srgb, var(--color-black) 5%, transparent),
-      0 6px 20px color-mix(in srgb, var(--color-black) 8%, transparent);
+    --soft-surface-shadow: var(--elevation-float);
     --soft-veil-tint: 75%;
     --soft-scrim-blur: 0px;
     --soft-scrim-tint: 32%;
   }
 
   .dark {
-    --soft-surface-shadow:
-      0 1px 2px color-mix(in srgb, var(--color-black) 20%, transparent),
-      0 6px 20px color-mix(in srgb, var(--color-black) 30%, transparent);
+    --soft-surface-shadow: var(--elevation-float);
   }
 
   @supports (

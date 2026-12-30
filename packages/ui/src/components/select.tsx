@@ -225,7 +225,7 @@ const SelectPopup = ({
         >
           <ChevronUpIcon className="relative size-4.5 sm:size-4" />
         </SelectPrimitive.ScrollUpArrow>
-        <div className="bg-popover text-popover-foreground relative h-full min-w-(--anchor-width) rounded-lg border shadow-lg/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]">
+        <div className="bg-popover text-popover-foreground shadow-popup before:shadow-edge relative h-full min-w-(--anchor-width) rounded-lg border not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)]">
           <SelectPrimitive.List
             className={cn(
               "max-h-(--available-height) overflow-y-auto overscroll-contain p-1",

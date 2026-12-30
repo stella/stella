@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@stll/ui/soft-surface.css";
+@import "@stll/ui/shadows-theme.css";
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";

@@ -194,10 +194,12 @@ of arbitrary values such as `text-[10px]`.
 
 ### Elevation
 
-Floating surfaces (cards, previews, docked bars) use `shadow-floating`;
-`shadow-floating-ring` adds a hairline ring for surfaces without a
-border. Tailwind's `shadow-xs` to `shadow-lg` remain for controls and
-popups. Do not write a shadow recipe inline.
+Use the shared shadow tokens in `@stll/ui`: `shadow-float` for floating
+surfaces and soft bars, `shadow-popup` with `before:shadow-edge` for menus,
+dialogs, sheets and popovers, and `before:shadow-edge` / `inset-shadow-edge`
+for thin control edges. Tailwind's `shadow-xs` to `shadow-lg` remain for
+other controls; borderless floating surfaces use a `border` or `ring`. Do
+not write new hand-written shadow values inline.
 
 ---
 

@@ -330,7 +330,7 @@ const Toasts = ({
         {toasts.map((toastItem) => (
           <Toast.Root
             className={cn(
-              "bg-popover text-popover-foreground absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full rounded-lg border shadow-lg/5 [transition:transform_300ms_var(--ease-out),opacity_300ms_var(--ease-out),height_150ms_var(--ease-out)] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:[transition-duration:200ms,200ms,150ms] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+              "bg-popover text-popover-foreground shadow-popup before:shadow-edge absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full rounded-lg border [transition:transform_300ms_var(--ease-out),opacity_300ms_var(--ease-out),height_150ms_var(--ease-out)] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] data-ending-style:[transition-duration:200ms,200ms,150ms]",
               TOAST_MOTION.fadeOnlyWhenReduced,
               // Base positioning using data-position
               "data-[position*=right]:start-auto data-[position*=right]:end-0",
@@ -511,7 +511,7 @@ const AnchoredToasts = () => {
             >
               <Toast.Root
                 className={cn(
-                  "bg-popover text-popover-foreground relative border text-xs text-balance transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+                  "bg-popover text-popover-foreground before:shadow-edge relative border text-xs text-balance transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 data-ending-style:opacity-0 data-starting-style:opacity-0",
                   ANCHORED_POPUP_MOTION.popup,
                   tooltipStyle
                     ? "rounded-md shadow-md/5 before:rounded-[calc(var(--radius-md)-1px)]"
