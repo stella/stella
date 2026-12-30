@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 
+import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { canEditDocxShapes } from "./grouped-shapes.ts";
-import { OOXML_NS } from "./namespaces.ts";
 
 const shape = "<d:shape><d:textbox><word:txbxContent/></d:textbox></d:shape>";
 const part = (content: string) =>

@@ -235,7 +235,7 @@ const openIndependentArchive = async (
   return result.isErr() ? await Promise.reject(result.error) : result.value;
 };
 
-type ArchiveReader = Omit<DocxArchive, "zip"> & { paths: () => string[] };
+type ArchiveReader = Omit<DocxArchive, "zip">;
 type ArchiveOpenOptions = ArchiveOptions & {
   entryValidation?: EntryValidation;
 };
@@ -306,7 +306,6 @@ async function openArchive(
   };
 
   const reader: ArchiveReader = {
-    paths: () => zip.paths(),
     async readEntryString(path) {
       const bytes = await readEntry(path);
       return bytes === null

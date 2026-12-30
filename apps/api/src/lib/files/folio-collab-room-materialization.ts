@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import * as Y from "yjs";
 
 import { DocxAuthoringError } from "@stll/docx-authoring/document";
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { canonicalSnapshotId } from "@stll/folio-core/canonical/canonicalRoomBase";
 import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import { restoreCanonicalRoomAuthority } from "@stll/folio-core/controller/canonicalRoomAuthority";

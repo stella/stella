@@ -5,8 +5,8 @@ import { Result } from "better-result";
 // writes the contract in `folio-contract.ts`, and this file is where the two
 // are held against each other by the compiler.
 
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { canEditDocxShapes } from "@stll/docx-utils";
 import {
   analyzeDocxBlocks,
   applyTemplatePlan,

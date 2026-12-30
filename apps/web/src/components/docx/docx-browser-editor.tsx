@@ -58,7 +58,7 @@ import { folioUIComponents } from "@/lib/folio-ui-components";
 import { downloadFile } from "@/lib/utils";
 import "@/components/pdf/peek/peek-docx.css";
 
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 
 import { detached } from "@/lib/detached";
 
@@ -475,7 +475,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
   const noWriter = useRef(null);
-  const writerRef = shapesAllowed ? editorRef : noWriter;
+  const writerRef = shapesAllowed === false ? noWriter : editorRef;
   const autosave = useDocxCheckpointAutosave({
     draft: activeDraft(state),
     editorRef: writerRef,

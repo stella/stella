@@ -78,7 +78,7 @@ export const useShownDocument = ({
     documentLoad: load.state,
     editLoad:
       load.shapesAllowed === false ? ("unreadable" as const) : load.state,
-    readOnlyBuffer: load.shapesAllowed === true ? undefined : editorBuffer,
+    readOnlyBuffer: load.shapesAllowed === false ? editorBuffer : undefined,
     loadError: load.error,
     editorKey,
     shapesAllowed: load.shapesAllowed,

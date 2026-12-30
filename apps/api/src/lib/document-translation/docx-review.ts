@@ -2,7 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as slimdom from "slimdom";
 
 import { pushEach } from "@stll/collections";
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import {
   applyDocxXmlPatchProposal,
   FOLIO_DOCX_CONFORMANCE_PROFILE,

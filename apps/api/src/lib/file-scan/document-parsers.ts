@@ -1,7 +1,7 @@
 import { Panic, Result } from "better-result";
 
 import { DocxAuthoringError } from "@stll/docx-authoring/document";
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 /**
  * The folio-core entry points that parse DOCX bytes, behind `ScannedFile`.
  *

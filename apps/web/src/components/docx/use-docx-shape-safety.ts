@@ -1,4 +1,4 @@
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";

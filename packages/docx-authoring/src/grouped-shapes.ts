@@ -1,9 +1,8 @@
 import { Result } from "better-result";
 
 import { scanStreamingXmlElements, type XmlElement } from "@stll/docx-core/xml";
-
-import { loadDocxArchive } from "./archive.ts";
-import { OOXML_NS } from "./namespaces.ts";
+import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 const DRAWINGS = new Set([
   "arc",
@@ -27,7 +26,7 @@ const canEditStory = (xml: string): boolean => {
   }
   const pictures = new WeakMap<XmlElement, Picture>();
   const fallback = new WeakSet<XmlElement>();
-  let editable = true;
+  const groups: Picture[] = [];
   const scan = scanStreamingXmlElements(
     xml,
     ({ element, parent }) => {
@@ -41,7 +40,9 @@ const canEditStory = (xml: string): boolean => {
         return;
       }
       if (ns === OOXML_NS.w && name === "pict") {
-        pictures.set(element, { parts: 0, box: false });
+        const next = { parts: 0, box: false };
+        groups.push(next);
+        pictures.set(element, next);
         return;
       }
       const picture = parent && pictures.get(parent);
@@ -55,14 +56,14 @@ const canEditStory = (xml: string): boolean => {
       if (ns === OOXML_NS.w && name === "txbxContent") {
         picture.box = true;
       }
-      if (picture.box && picture.parts > 1) {
-        editable = false;
-      }
     },
     undefined,
     () => false,
   );
-  return editable && scan.status === "scanned";
+  return (
+    scan.status === "scanned" &&
+    !groups.some((picture) => picture.box && picture.parts > 1)
+  );
 };
 
 // Remove this compatibility check with Folio 0.111.0.
@@ -70,11 +71,7 @@ export const canEditDocxShapes = async (
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<boolean> => {
   const checked = await Result.tryPromise(async () => {
-    const deadline = performance.now() + 2000;
-    const zip = await loadDocxArchive(bytes, {
-      entryValidation: "on-read",
-      maxTotalBytes: 64 * 1024 * 1024,
-    });
+    const zip = await readDocxZip(bytes);
     const paths = zip.paths();
     if (!paths.includes("word/document.xml")) {
       return false;
@@ -84,10 +81,7 @@ export const canEditDocxShapes = async (
       if (!STORY.test(path)) {
         continue;
       }
-      if (performance.now() > deadline) {
-        return false;
-      }
-      const part = await zip.readEntryUint8(path);
+      const part = await zip.entry(path)?.bytes();
       if (!part) {
         return false;
       }
@@ -96,7 +90,7 @@ export const canEditDocxShapes = async (
         return false;
       }
     }
-    return performance.now() <= deadline;
+    return true;
   });
   return checked.unwrapOr(false);
 };

@@ -163,7 +163,9 @@ describe("room materialization", () => {
         yjsUpdate: update,
       });
     const newer = await materialize(fixture("saved.docx"));
-    expect(newer.isErr() && newer.error.reason).toBe("snapshotMismatch");
+    expect(newer.isErr() && newer.error).toMatchObject({
+      reason: "snapshotMismatch",
+    });
     const original = await materialize(seed);
     expect(original.isErr() && original.error).toMatchObject({
       reason: "refused",

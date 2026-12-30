@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import { DocxAuthoringError } from "@stll/docx-authoring/document";
-import { canEditDocxShapes } from "@stll/docx-utils";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import type { ApplyFolioAIEditsToBufferResult } from "@stll/folio-core/server";
 
 import {
