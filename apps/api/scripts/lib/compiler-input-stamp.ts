@@ -152,8 +152,12 @@ const isFileOnDisk = (fileName: string) =>
 const isDirectoryOnDisk = (directory: string) =>
   statSync(directory, { throwIfNoEntry: false })?.isDirectory() === true;
 
+// The system's own answer, as the replay asks for it: `realpathSync` keeps a
+// Windows short name (`RUNNER~1`) that the system spells out.
 const realpathOnDisk = (fileName: string) =>
-  Result.try(() => portablePath(realpathSync(fileName))).unwrapOr(fileName);
+  Result.try(() => portablePath(realpathSync.native(fileName))).unwrapOr(
+    fileName,
+  );
 
 export type CompilerInputRecorder = {
   /**
@@ -259,7 +263,7 @@ const relocateStamp = (
  * makes in its ancestors, relative to it.
  */
 const toPortableStamp = (stamp: CompilerInputStamp, root: string) => {
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root);
   return relocateStamp(stamp, (value) => {
     const portable = toPortablePath(value, root, ROOT_TOKEN);
     return portable === value
@@ -274,7 +278,7 @@ const toPortableStamp = (stamp: CompilerInputStamp, root: string) => {
  * repository never matches another checkout.
  */
 const localizeStampOrThrow = (stamp: CompilerInputStamp, root: string) => {
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root);
   const tokens = JSON.stringify(stamp).match(ROOT_TOKEN_PATTERN) ?? [];
   if (
     tokens.some((found) => found !== ROOT_TOKEN && found !== REAL_ROOT_TOKEN)

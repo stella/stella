@@ -64,7 +64,7 @@ const recordProgram = async (): Promise<CompilerInputStamp> => {
 };
 
 beforeEach(() => {
-  directory = realpathSync(
+  directory = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-stamp-")),
   );
   write(
@@ -191,7 +191,7 @@ test("portable stamps keep directory entries as names", async () => {
     directories: ["src"],
     symlinks: [],
   });
-  const localized = localizeStamp(portable, realpathSync(directory));
+  const localized = localizeStamp(portable, realpathSync.native(directory));
   expect(localized).toBeDefined();
   if (localized === undefined) {
     panic("portable fixture cannot be localized");
@@ -211,7 +211,7 @@ test("a portable stamp rejects an unrecorded destination ancestor dependency", a
   // The stamp records ancestors relative to the checkout, as deep as the
   // source checkout sits. A destination nested deeper than that has an
   // ancestor (its temporary root) the stamp never described.
-  const destinationRoot = realpathSync(
+  const destinationRoot = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-destination-")),
   );
   const destination = path.join(
@@ -250,7 +250,7 @@ test("a portable stamp rejects a dependency in an unrecorded ancestor of a symli
   const portable = recorder.portableStamp(CONTEXT, directory);
   // The checkout's resolved path is shallow; only the path it is reached
   // through is nested deeper than the source, under a dependency directory.
-  const linkRoot = realpathSync(
+  const linkRoot = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-link-")),
   );
   const target = path.join(linkRoot, "checkout");
