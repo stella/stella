@@ -42,14 +42,11 @@ import {
   CHAT_LOCAL_RUN_TOOL_NAMES,
   isChatLocalRunToolName,
 } from "@stll/api-contract/chat-local-run-tool";
-import {
-  requiresPerCallChatApproval,
-  USE_CONNECTOR_SECRET_TOOL_NAME,
-} from "@stll/api-contract/chat-secret";
+import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import {
   formatReadableInputValue,
+  getApprovalInputRows,
   getCompleteConnectorInputRows,
-  getReadableInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
@@ -1419,16 +1416,12 @@ const ToolApprovalSummary = ({
       )}
       {externalInput !== undefined && (
         <SentInputSummary
-          extent={
-            isRunToolCall || name === USE_CONNECTOR_SECRET_TOOL_NAME
-              ? "whole"
-              : "readable"
-          }
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
+          isRunToolCall={isRunToolCall}
+          name={name}
           providerName={providerName}
           toolCallId={part.id}
-          toolName={getExternalMcpTool(name)}
           waitingInput={waitingInput}
         />
       )}
@@ -2312,18 +2305,17 @@ const WaitingInputNotice = ({
 /** What a call sends: the arguments kept for it, all of them, or else
  *  `input`. */
 const SentInputSummary = ({
-  extent,
   input,
   toolCallId,
   waitingInput,
   ...call
 }: {
-  extent: "readable" | "whole";
   input: unknown;
   isAwaitingDecision: boolean;
+  isRunToolCall: boolean;
+  name: ApprovalToolName;
   providerName: string;
   toolCallId: string;
-  toolName: string | null;
   waitingInput: WaitingInputView;
 }) => {
   if (waitingInput.type !== "shown") {
@@ -2331,14 +2323,13 @@ const SentInputSummary = ({
   }
   const { kept } = waitingInput;
   if (kept === null) {
-    return <ExternalMcpInputSummary {...call} extent={extent} input={input} />;
+    return <ExternalMcpInputSummary {...call} input={input} />;
   }
   return (
     <>
       <KeptInputShown key={toolCallId} toolCallId={toolCallId} />
       <ExternalMcpInputSummary
         {...call}
-        extent="whole"
         input={kept.input}
         placeholders={kept.placeholders}
       />
@@ -2347,33 +2338,33 @@ const SentInputSummary = ({
 };
 
 const ExternalMcpInputSummary = ({
-  extent,
   input,
   isAwaitingDecision,
+  isRunToolCall,
+  name,
   placeholders = "none",
   providerName,
-  toolName,
 }: {
-  /** `whole` where the approval sends the arguments exactly as shown. */
-  extent: "readable" | "whole";
   input: unknown;
   isAwaitingDecision: boolean;
+  /** A run sends every argument to the tool as given, whatever its name. */
+  isRunToolCall: boolean;
+  name: ApprovalToolName;
   /** Whether some stand in the input for details of someone else. */
   placeholders?: KeptInput["placeholders"];
   providerName: string;
-  /** The connector's own name for the tool; `null` for a tool of stella's. */
-  toolName: string | null;
 }) => {
   const t = useTranslations();
+  /** The connector's own name for the tool; `null` for a tool of stella's. */
+  const toolName = getExternalMcpTool(name);
   const rowOptions = {
     emptyLabel: t("common.empty"),
     input,
     requestLabel: t("chat.toolCall.input"),
   };
-  const rows =
-    extent === "whole"
-      ? getCompleteConnectorInputRows(rowOptions)
-      : getReadableInputRows(rowOptions);
+  const rows = isRunToolCall
+    ? getCompleteConnectorInputRows(rowOptions)
+    : getApprovalInputRows({ ...rowOptions, toolName: name });
 
   return (
     <div className="border-border/50 space-y-2 border-t px-3 py-2">

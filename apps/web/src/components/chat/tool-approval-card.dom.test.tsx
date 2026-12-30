@@ -1353,7 +1353,7 @@ const MEMBER = {
 
 /** A connected service's card whose arguments the conversation shows as the
  *  model wrote them. */
-const renderServiceCard = (toolCallId: string) => {
+const renderServiceCard = (toolCallId: string, query = "Tomáš Vrbický") => {
   const approved: string[] = [];
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1371,7 +1371,7 @@ const renderServiceCard = (toolCallId: string) => {
       { preconnect: () => undefined },
     ),
   );
-  const input = { query: "Tomáš Vrbický" };
+  const input = { query };
   const view = render(
     <AuthenticatedUserProvider user={MEMBER}>
       <QueryClientProvider client={queryClient}>
@@ -1494,6 +1494,21 @@ test("a connected service's call with nothing kept shows its arguments as before
   openDetails();
   expect(view.getByText("Tomáš Vrbický")).toBeDefined();
   expect(namedAsShown(true)).toEqual([]);
+  queryClient.clear();
+});
+
+test("a connected service's call with nothing kept shows an argument of any length whole", async () => {
+  const query = `${"x".repeat(299)}y`;
+  const { allow, openDetails, queryClient, read, view } = renderServiceCard(
+    "call-long",
+    query,
+  );
+  read.resolve({ type: "none" });
+  await waitFor(() => {
+    expect(isDisabledControl(allow())).toBe(false);
+  });
+  openDetails();
+  expect(view.getByText(query)).toBeDefined();
   queryClient.clear();
 });
 

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { ANNOUNCED_REQUEST_FIELDS } from "@stll/api-contract/announced-request-fields";
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import {
   registerDomEnvironment,
@@ -8,6 +9,7 @@ import {
 } from "@stll/property-testing/dom-environment";
 import { isDisabledControl } from "@stll/ui/disabled-control";
 
+import { createServerRequestFields } from "@/connection/server-request-fields";
 import {
   createAccessTokenSource,
   createSessionStore,
@@ -68,18 +70,31 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** A server without the route answers it with 404, and says in its public
+ *  capabilities what it takes. */
+type AnswersNoRoute = { capabilities: Response };
+
 /** The card of a call to `toolName`; the server answers what it keeps, or
  *  fails while it answers `null`. */
 const showCard = async (
   toolName: string,
   kept: () =>
-    ChatWaitingCallInput | null | Promise<ChatWaitingCallInput | null>,
+    | AnswersNoRoute
+    | ChatWaitingCallInput
+    | null
+    | Promise<ChatWaitingCallInput | null>,
+  { query = TYPED, source = testSource() } = {},
 ) => {
   const asked: string[] = [];
   globalThis.fetch = Object.assign(
     async (request: RequestInfo | URL) => {
       asked.push(new URL(new Request(request).url).pathname);
       const answer = await kept();
+      if (answer !== null && "capabilities" in answer) {
+        return asked.at(-1) === "/v1/auth/capabilities"
+          ? answer.capabilities.clone()
+          : new Response("NOT_FOUND", { status: 404 });
+      }
       return answer === null
         ? Response.json({}, { status: 500 })
         : Response.json(answer);
@@ -88,7 +103,7 @@ const showCard = async (
   );
   const decided: boolean[] = [];
   let shownCount = 0;
-  const input = { query: TYPED };
+  const input = { query };
   const container = document.createElement("div");
   const root = createRoot(container);
   unmount = async () => {
@@ -123,7 +138,7 @@ const showCard = async (
             onShown={() => {
               shownCount += 1;
             }}
-            source={testSource()}
+            source={source}
             threadId={THREAD_ID}
           />
         </IntlProvider>
@@ -198,6 +213,53 @@ test("a connected service's call is allowed only once what it sends is read, and
   expect(decided).toEqual([false, true]);
 });
 
+const announcing = () => ({
+  ...testSource(),
+  requestFields: createServerRequestFields({
+    fetch: async (url, init) => await globalThis.fetch(url, init),
+    serverUrl: "https://stella.example.com",
+  }),
+});
+
+test.each([
+  ["names no fields", {}],
+  ["names other fields", { requestFields: ["chat.expectedThread"] }],
+])(
+  "a connected service's call on a server that has nothing to read and %s is allowed as the conversation shows it",
+  async (_name, capabilities) => {
+    const { container, decided, pressButton, timesShown } = await showCard(
+      CONNECTOR_TOOL,
+      () => ({ capabilities: Response.json(capabilities) }),
+      { source: announcing() },
+    );
+    expect(container.textContent).toContain(TYPED);
+    await pressButton(messages.chat.approvalAllowOnce);
+    expect(decided).toEqual([true]);
+    expect(timesShown()).toBe(0);
+  },
+);
+
+test.each([
+  [
+    "answers what it keeps",
+    () => Response.json({ requestFields: [...ANNOUNCED_REQUEST_FIELDS] }),
+  ],
+  ["cannot be asked", () => Response.json({}, { status: 503 })],
+])(
+  "a connected service's call that is not found on a server that %s stays unread",
+  async (_name, capabilities) => {
+    const { button, container } = await showCard(
+      CONNECTOR_TOOL,
+      () => ({ capabilities: capabilities() }),
+      { source: announcing() },
+    );
+    expect(container.textContent).not.toContain(TYPED);
+    expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(
+      true,
+    );
+  },
+);
+
 test("a connected service's call names itself and can be denied while what it sends loads", async () => {
   const kept = Promise.withResolvers<ChatWaitingCallInput>();
   const { button, container, decided, pressButton } = await showCard(
@@ -217,6 +279,16 @@ test("a connected service's call names itself and can be denied while what it se
   });
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([false, true]);
+});
+
+test("a connected service's call with nothing kept shows an argument of any length whole", async () => {
+  const query = `${"x".repeat(299)}y`;
+  const { container } = await showCard(
+    CONNECTOR_TOOL,
+    () => ({ type: "none" }),
+    { query },
+  );
+  expect(container.textContent).toContain(query);
 });
 
 test("a call of stella's own shows the conversation's arguments and reads nothing", async () => {

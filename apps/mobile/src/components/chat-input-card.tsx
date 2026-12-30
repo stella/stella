@@ -39,12 +39,8 @@ import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { USE_CONNECTOR_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
-import {
-  getCompleteConnectorInputRows,
-  getReadableInputRows,
-} from "@stll/api-contract/chat-tool-input-rows";
+import { getApprovalInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { Button } from "@stll/ui/button";
@@ -591,6 +587,7 @@ const ApprovalAnswers = ({
     emptyLabel: t("inputEmpty"),
     input: sends.type === "kept" ? sends.input : approval.input,
     requestLabel: t("inputRequest"),
+    toolName: approval.toolName,
   };
   // A step a coding agent asks about on the person's computer reads as its
   // row does: its kind, and the command, file or search it is about.
@@ -621,10 +618,7 @@ const ApprovalAnswers = ({
     ) {
       return [];
     }
-    return sends.type === "kept" ||
-      approval.toolName === USE_CONNECTOR_SECRET_TOOL_NAME
-      ? getCompleteConnectorInputRows(rowOptions)
-      : getReadableInputRows(rowOptions);
+    return getApprovalInputRows(rowOptions);
   })();
   const showsKept = sends.type === "kept";
   const reportShown = useLatestCallback(onShown);
