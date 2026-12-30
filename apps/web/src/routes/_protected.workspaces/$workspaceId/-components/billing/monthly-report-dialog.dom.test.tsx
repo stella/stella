@@ -229,9 +229,19 @@ async function checkReport(failure: (typeof failures)[number]) {
     });
     const documents = col.closest("table");
     ok(documents);
-    expect(
-      within(documents).getByText("2026-002").closest("tr")?.textContent,
-    ).toContain(formatCurrencyAmount(750, "CZK"));
+    const headers = within(documents).getAllByRole("columnheader");
+    const outstanding = within(documents).getByRole("columnheader", {
+      name: accountant.outstanding,
+    });
+    const invoiceRow = within(documents).getByText("2026-002").closest("tr");
+    ok(invoiceRow);
+    const cells = within(invoiceRow).getAllByRole("cell");
+    expect(cells.at(headers.indexOf(col))?.textContent).toBe(
+      formatCurrencyAmount(750, "CZK"),
+    );
+    expect(cells.at(headers.indexOf(outstanding))?.textContent).toBe(
+      formatCurrencyAmount(0, "CZK"),
+    );
     const labels = messages.billing.invoices.payments;
     fireEvent.click(screen.getByText(`${labels.title} (5)`));
     const received = await screen.findByRole("columnheader", {
