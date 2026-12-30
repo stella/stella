@@ -761,12 +761,14 @@ pub(crate) fn publish(app: &AppHandle) {
 const fn should_warm_preview(
   started: bool,
   listening: bool,
+  hold_key_waiting: bool,
   access: DictationAccess,
   enabled: bool,
   floating: bool,
 ) -> bool {
   started
     && listening
+    && !hold_key_waiting
     && matches!(access, DictationAccess::Available)
     && enabled
     && floating
@@ -779,6 +781,7 @@ struct Changed<T> {
   local_cleanup: bool,
   started: bool,
   listening: bool,
+  hold_key_waiting: bool,
   enabled: bool,
   floating: bool,
 }
@@ -792,6 +795,7 @@ impl<T> Changed<T> {
       local_cleanup: inner.local_cleanup() != before,
       started: inner.started,
       listening: !matches!(inner.listening, Listening::None),
+      hold_key_waiting: inner.hold_key_waiting,
       enabled: inner.enabled,
       floating: inner.bar_placement == BarPlacement::Floating,
     }
@@ -806,6 +810,7 @@ impl<T> Changed<T> {
     if should_warm_preview(
       self.started,
       self.listening,
+      self.hold_key_waiting,
       access(app),
       self.enabled,
       self.floating,
@@ -3538,19 +3543,29 @@ mod tests {
     ];
     for started in [false, true] {
       for listening in [false, true] {
-        for access in accesses {
-          for enabled in [false, true] {
-            for floating in [false, true] {
-              let want = started
-                && listening
-                && access == DictationAccess::Available
-                && enabled
-                && floating;
-              assert_eq!(
-                should_warm_preview(started, listening, access, enabled, floating),
-                want,
-                "started={started} listening={listening} access={access:?} enabled={enabled} floating={floating}"
-              );
+        for hold_key_waiting in [false, true] {
+          for access in accesses {
+            for enabled in [false, true] {
+              for floating in [false, true] {
+                let want = started
+                  && listening
+                  && !hold_key_waiting
+                  && access == DictationAccess::Available
+                  && enabled
+                  && floating;
+                assert_eq!(
+                  should_warm_preview(
+                    started,
+                    listening,
+                    hold_key_waiting,
+                    access,
+                    enabled,
+                    floating,
+                  ),
+                  want,
+                  "started={started} listening={listening} hold_key_waiting={hold_key_waiting} access={access:?} enabled={enabled} floating={floating}"
+                );
+              }
             }
           }
         }
@@ -3559,6 +3574,7 @@ mod tests {
     assert!(!should_warm_preview(
       true,
       true,
+      false,
       DictationAccess::Available,
       true,
       BarPlacement::UnderIcon == BarPlacement::Floating,

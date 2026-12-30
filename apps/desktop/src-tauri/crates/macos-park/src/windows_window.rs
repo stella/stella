@@ -1,10 +1,10 @@
 //! Bounded cross-process caption reads and nonactivating preview presentation.
 
 use windows_sys::Win32::{
-  Foundation::HWND,
+  Foundation::{HWND, RECT},
   System::Threading::GetCurrentProcessId,
   UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
   },
 };
 
@@ -281,7 +281,8 @@ pub fn set_dictation_panel_ignore_cursor_events(handle: isize, ignore: bool) -> 
 
 /// Moves and sizes the preview panel directly via `SetWindowPos` without
 /// touching Tao's cached window flags (whose `apply_diff` hides a natively
-/// shown window).
+/// shown window). Retries once if a cross-monitor `WM_DPICHANGED` nudged the
+/// rectangle; returns whether the final rectangle matches what was asked.
 pub fn place_dictation_panel(
   handle: isize,
   x: i32,
@@ -290,31 +291,50 @@ pub fn place_dictation_panel(
   height: i32,
 ) -> bool {
   let hwnd = handle as HWND;
-  // SAFETY: the OS validates the opaque HWND; no pointers are borrowed.
-  unsafe {
-    SetWindowPos(
-      hwnd,
-      ptr::null_mut(),
-      x,
-      y,
-      width,
-      height,
-      SWP_NOZORDER | SWP_NOACTIVATE,
-    ) != 0
-  }
+  let asked = crate::panel_style::PanelBounds {
+    x,
+    y,
+    width,
+    height,
+  };
+  crate::panel_style::place_panel_with(
+    asked,
+    || {
+      // SAFETY: the OS validates the opaque HWND; no pointers are borrowed.
+      unsafe {
+        SetWindowPos(
+          hwnd,
+          ptr::null_mut(),
+          x,
+          y,
+          width,
+          height,
+          SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+      }
+    },
+    || {
+      let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+      };
+      // SAFETY: `rect` is live stack storage for this synchronous call.
+      let ok = unsafe { GetWindowRect(hwnd, &mut rect) } != 0;
+      ok.then_some((rect.left, rect.top, rect.right, rect.bottom))
+    },
+  )
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use windows_sys::Win32::{
-    Foundation::RECT,
-    UI::{
-      Shell::GetWindowSubclass,
-      WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowRect, IsWindowVisible, SendMessageW,
-        WM_NCCALCSIZE, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-      },
+  use windows_sys::Win32::UI::{
+    Shell::GetWindowSubclass,
+    WindowsAndMessaging::{
+      CreateWindowExW, DestroyWindow, IsWindowVisible, SendMessageW, WM_NCCALCSIZE,
+      WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     },
   };
 
@@ -459,19 +479,21 @@ mod tests {
         assert_eq!(style & keep, keep);
         assert_eq!((style & transparent) != 0, ignore);
       }
-      assert!(place_dictation_panel(handle, 40, 50, 200, 90));
-      assert_ne!(IsWindowVisible(host), 0);
-      let mut rect = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-      };
-      assert_ne!(GetWindowRect(host, &mut rect), 0);
-      assert_eq!(rect.left, 40);
-      assert_eq!(rect.top, 50);
-      assert_eq!(rect.right - rect.left, 200);
-      assert_eq!(rect.bottom - rect.top, 90);
+      for (x, y, w, h) in [(40, 50, 200, 90), (80, 70, 220, 110)] {
+        assert!(place_dictation_panel(handle, x, y, w, h));
+        assert_ne!(IsWindowVisible(host), 0);
+        let mut rect = RECT {
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+        };
+        assert_ne!(GetWindowRect(host, &mut rect), 0);
+        assert_eq!(rect.left, x);
+        assert_eq!(rect.top, y);
+        assert_eq!(rect.right - rect.left, w);
+        assert_eq!(rect.bottom - rect.top, h);
+      }
       assert_ne!(DestroyWindow(host), 0);
     }
   }

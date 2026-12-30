@@ -1113,7 +1113,10 @@ pub fn dictation_preview_drag(
       area,
       origin,
       tauri::LogicalSize::new(WIDTH, HEIGHT),
-    )?;
+    )
+    .inspect_err(|error| {
+      tracing::warn!(%error, "dictation preview could not be moved");
+    })?;
     if let Some((file, offset)) = save {
       let json = serde_json::to_string(&offset).map_err(|error| error.to_string())?;
       crate::device_preference::DevicePreference::in_app_data(&file).write(&json)?;
