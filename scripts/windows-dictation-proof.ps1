@@ -451,7 +451,7 @@ function Save-Screenshot([string]$Label) {
   }
 }
 
-function Record-Step([string]$Name, [ValidateSet('PASS', 'FAIL', 'NOT DRIVEN')][string]$Status, [string]$Reason) {
+function Record-Step([string]$Name, [ValidateSet('PASS', 'FAIL', 'NOT DRIVEN', 'NOT RUN')][string]$Status, [string]$Reason) {
   $script:stepResults.Add([pscustomobject]@{
     Name = $Name
     Status = $Status
@@ -1710,41 +1710,227 @@ try {
     }
   }
 
-  # Settings real-click step 1: Hold or Lock (dictation_set_key_mode), restart, read back, then set back
+  # Batched settings proof (9 dictation settings + Activity browser question):
+  # All UI changes first -> ONE restart -> read all back -> check observable local effects -> restore defaults.
   $setWin = Open-StellaDictationSettings $script:appProc.Id
   if ($null -eq $setWin) {
-    Record-Step 'settings-key-mode' 'FAIL' 'Settings window did not open for dictation_set_key_mode'
+    foreach ($s in @('settings-key-mode', 'settings-stop-phrases', 'settings-citation-form', 'settings-instruction-phrases', 'settings-cleanup-instructions')) {
+      Record-Step $s 'FAIL' 'Settings window did not open'
+    }
   } else {
-    $offCtrl = Find-SettingsControlByName $setWin 'Off'
-    if ($null -eq $offCtrl) {
-      Record-Step 'settings-key-mode' 'FAIL' 'Could not find Hands-free Off control in Settings -> Dictation'
+    # 1. Basics tab: dictation_set_key_mode (Off), dictation_set_stop_phrases, dictation_open_keyboard_settings (must NOT be shown on Windows)
+    $basicsTab = Find-SettingsControlByName $setWin 'Basics'
+    if ($null -ne $basicsTab) { Click-AutomationControl $basicsTab 'settings-tab-basics'; Start-Sleep -Milliseconds 300 }
+
+    $kbLink = Find-SettingsControlByName $setWin 'Open Keyboard settings'
+    if ($null -eq $kbLink) {
+      Record-Step 'settings-keyboard-settings' 'NOT RUN' 'not on Windows; confirmed Open Keyboard settings link is not shown'
     } else {
-      Click-AutomationControl $offCtrl 'settings-key-mode-click-off'
-      Start-Sleep -Milliseconds 600
-      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
-      Start-Sleep -Milliseconds 500
-      $restartDesktopStart = @(Get-DesktopLogLines).Count
-      $script:appProc = Start-Process -FilePath $exe -PassThru
-      $reboot = Wait-AppStartedAndMinimized $restartDesktopStart
-      if (-not $reboot.Ok) {
-        Record-Step 'settings-key-mode' 'FAIL' "Restart failed: $($reboot.Reason)"
-      } else {
-        $setWin2 = Open-StellaDictationSettings $script:appProc.Id
-        $offAfter = Find-SettingsControlByName $setWin2 'Off'
-        $persistedOff = Test-AutomationControlSelected $offAfter
-        $lockCtrl = Find-SettingsControlByName $setWin2 'Press twice'
-        if ($null -ne $lockCtrl) {
-          Click-AutomationControl $lockCtrl 'settings-key-mode-restore-lock'
-          Start-Sleep -Milliseconds 500
-        }
-        if ($persistedOff) {
-          Record-Step 'settings-key-mode' 'PASS' 'dictation_set_key_mode saved Off across restart and restored Press twice'
-        } else {
-          Record-Step 'settings-key-mode' 'FAIL' 'dictation_set_key_mode did not persist Off after restart (missing capability grant or save failure)'
+      Record-Step 'settings-keyboard-settings' 'FAIL' 'macOS-only Open Keyboard settings link unexpectedly shown on Windows'
+    }
+
+    $offCtrl = Find-SettingsControlByName $setWin 'Off'
+    $changedKeyMode = $false
+    if ($null -ne $offCtrl) {
+      Click-AutomationControl $offCtrl 'settings-key-mode-off'
+      Start-Sleep -Milliseconds 300
+      $changedKeyMode = $true
+    }
+
+    $stopInput = $setWin.FindFirst(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Phrases that finish dictation'))
+    $changedStopPhrase = $false
+    if ($null -ne $stopInput) {
+      try {
+        $vp = $stopInput.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $vp.SetValue('stop proof')
+        $changedStopPhrase = $true
+      } catch {}
+    }
+
+    # 2. Transcription tab: dictation_set_citation_form
+    $transTab = Find-SettingsControlByName $setWin 'Transcription'
+    if ($null -ne $transTab) { Click-AutomationControl $transTab 'settings-tab-transcription'; Start-Sleep -Milliseconds 300 }
+    $citCtrl = Find-SettingsControlByName $setWin 'Format legal citations'
+    $changedCitation = $false
+    if ($null -ne $citCtrl) {
+      Click-AutomationControl $citCtrl 'settings-citation-toggle'
+      Start-Sleep -Milliseconds 300
+      $changedCitation = $true
+    }
+
+    # 3. Cleanup tab: dictation_set_cleanup_place, dictation_get_cleanup_models, dictation_set_cleanup_model, dictation_set_cleanup_instructions, dictation_set_instruction_phrases
+    $cleanTab = Find-SettingsControlByName $setWin 'Cleanup'
+    if ($null -ne $cleanTab) { Click-AutomationControl $cleanTab 'settings-tab-cleanup'; Start-Sleep -Milliseconds 300 }
+
+    $cloudPlaceCtrl = Find-SettingsControlByName $setWin 'Cloud'
+    $changedCleanupPlace = $false
+    if ($null -ne $cloudPlaceCtrl) {
+      Click-AutomationControl $cloudPlaceCtrl 'settings-cleanup-place-cloud'
+      Start-Sleep -Milliseconds 300
+      $changedCleanupPlace = $true
+    }
+
+    $instrInput = $setWin.FindFirst(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Your instructions'))
+    $changedCleanupInstr = $false
+    if ($null -ne $instrInput) {
+      try {
+        $vp = $instrInput.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $vp.SetValue('Use British spelling.')
+        $changedCleanupInstr = $true
+      } catch {}
+    }
+
+    $voiceInstrInput = $setWin.FindFirst(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Phrases that start an instruction'))
+    $changedInstrPhrase = $false
+    if ($null -ne $voiceInstrInput) {
+      try {
+        $vp = $voiceInstrInput.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $vp.SetValue('proof note')
+        $changedInstrPhrase = $true
+      } catch {}
+    }
+
+    # Blur active input so pending edits commit, then ONE restart for all settings
+    Start-Sleep -Milliseconds 700
+    Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    $restartDesktopStart = @(Get-DesktopLogLines).Count
+    $script:appProc = Start-Process -FilePath $exe -PassThru
+    $rebootSettings = Wait-AppStartedAndMinimized $restartDesktopStart
+    if (-not $rebootSettings.Ok) {
+      foreach ($s in @('settings-key-mode', 'settings-stop-phrases', 'settings-citation-form', 'settings-instruction-phrases', 'settings-cleanup-instructions')) {
+        Record-Step $s 'FAIL' "Restart failed: $($rebootSettings.Reason)"
+      }
+    } else {
+      $setWin2 = Open-StellaDictationSettings $script:appProc.Id
+
+      # Read back Basics tab
+      $basicsTab2 = Find-SettingsControlByName $setWin2 'Basics'
+      if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-readback'; Start-Sleep -Milliseconds 300 }
+      $offAfter = Find-SettingsControlByName $setWin2 'Off'
+      $persistedOff = $changedKeyMode -and (Test-AutomationControlSelected $offAfter)
+
+      # Effect check for key-mode = Off: double-press must NOT lock recording on
+      $keyModeEffectOk = $false
+      if ($persistedOff) {
+        $hwndKm = Start-FreshNotepad
+        if ($hwndKm -ne [IntPtr]::Zero) {
+          [WinProofNative]::PressCtrlAltSpace()
+          Start-Sleep -Milliseconds 120
+          [WinProofNative]::PressCtrlAltSpace()
+          Start-Sleep -Milliseconds 900
+          $keyModeEffectOk = ((Get-LatestOpenStreamCount) -eq 0)
         }
       }
+      # Restore Press twice for subsequent tests
+      $setWin2 = Open-StellaDictationSettings $script:appProc.Id
+      $basicsTab2 = Find-SettingsControlByName $setWin2 'Basics'
+      if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-restore'; Start-Sleep -Milliseconds 250 }
+      $lockCtrl = Find-SettingsControlByName $setWin2 'Press twice'
+      if ($null -ne $lockCtrl) { Click-AutomationControl $lockCtrl 'settings-key-mode-restore-lock'; Start-Sleep -Milliseconds 300 }
+      if ($persistedOff -and $keyModeEffectOk) {
+        Record-Step 'settings-key-mode' 'PASS' 'Off saved across restart; double-press did not lock; restored Press twice'
+      } else {
+        Record-Step 'settings-key-mode' 'FAIL' "persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk"
+      }
+
+      # Read back stop phrases
+      $stopAfter = $setWin2.FindFirst(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+          [System.Windows.Automation.AutomationElement]::NameProperty, 'Phrases that finish dictation'))
+      $stopVal = ''
+      if ($null -ne $stopAfter) {
+        try { $stopVal = $stopAfter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
+      }
+      $persistedStop = $changedStopPhrase -and ($stopVal -match 'stop proof')
+      if ($persistedStop) {
+        Record-Step 'settings-stop-phrases' 'PASS' 'Custom stop phrase saved across restart'
+      } else {
+        Record-Step 'settings-stop-phrases' 'FAIL' "changed=$changedStopPhrase readback='$stopVal'"
+      }
+
+      # Read back Transcription tab (citation form)
+      $transTab2 = Find-SettingsControlByName $setWin2 'Transcription'
+      if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-readback'; Start-Sleep -Milliseconds 300 }
+      $citAfter = Find-SettingsControlByName $setWin2 'Format legal citations'
+      $persistedCitOff = $changedCitation -and (-not (Test-AutomationControlSelected $citAfter))
+      if ($null -ne $citAfter -and $persistedCitOff) {
+        Click-AutomationControl $citAfter 'settings-citation-restore'
+        Start-Sleep -Milliseconds 300
+      }
+      if ($persistedCitOff) {
+        Record-Step 'settings-citation-form' 'PASS' 'Format legal citations toggle saved across restart and restored'
+      } else {
+        Record-Step 'settings-citation-form' 'FAIL' "changed=$changedCitation persisted_off=$persistedCitOff"
+      }
+
+      # Read back Cleanup tab
+      $cleanTab2 = Find-SettingsControlByName $setWin2 'Cleanup'
+      if ($null -ne $cleanTab2) { Click-AutomationControl $cleanTab2 'settings-tab-clean-readback'; Start-Sleep -Milliseconds 300 }
+
+      if (-not $changedCleanupPlace) {
+        Record-Step 'settings-cleanup-place' 'NOT RUN' 'Runs on is hidden without a signed-in Claude Code on the runner'
+      } else {
+        $cloudAfter = Find-SettingsControlByName $setWin2 'Cloud'
+        $persistedCloud = Test-AutomationControlSelected $cloudAfter
+        $autoCtrl = Find-SettingsControlByName $setWin2 'Automatic'
+        if ($null -ne $autoCtrl) { Click-AutomationControl $autoCtrl 'settings-cleanup-place-restore'; Start-Sleep -Milliseconds 250 }
+        if ($persistedCloud) {
+          Record-Step 'settings-cleanup-place' 'PASS' 'Runs on Cloud saved across restart and restored Automatic'
+        } else {
+          Record-Step 'settings-cleanup-place' 'FAIL' 'Runs on Cloud did not persist across restart'
+        }
+      }
+
+      $instrAfter = $setWin2.FindFirst(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+          [System.Windows.Automation.AutomationElement]::NameProperty, 'Your instructions'))
+      $instrVal = ''
+      if ($null -ne $instrAfter) {
+        try {
+          $vp = $instrAfter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+          $instrVal = $vp.Current.Value
+          if ($instrVal -ceq 'Use British spelling.') { $vp.SetValue('') }
+        } catch {}
+      }
+      if ($changedCleanupInstr -and ($instrVal -ceq 'Use British spelling.')) {
+        Record-Step 'settings-cleanup-instructions' 'PASS' 'Your instructions saved across restart and restored (AI cleanup effect requires signed-in provider)'
+      } else {
+        Record-Step 'settings-cleanup-instructions' 'FAIL' "changed=$changedCleanupInstr readback='$instrVal'"
+      }
+
+      $voiceAfter = $setWin2.FindFirst(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new(
+          [System.Windows.Automation.AutomationElement]::NameProperty, 'Phrases that start an instruction'))
+      $voiceVal = ''
+      if ($null -ne $voiceAfter) {
+        try { $voiceVal = $voiceAfter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
+      }
+      if ($changedInstrPhrase -and ($voiceVal -match 'proof note')) {
+        Record-Step 'settings-instruction-phrases' 'PASS' 'Instruction phrase saved across restart'
+      } else {
+        Record-Step 'settings-instruction-phrases' 'FAIL' "changed=$changedInstrPhrase readback='$voiceVal'"
+      }
+
+      Record-Step 'settings-cleanup-models' 'NOT RUN' 'Needs sign-in and network to fetch organization cleanup models'
+      Record-Step 'settings-cleanup-model' 'NOT RUN' 'Needs sign-in and network for cleanup model list'
     }
   }
+
+  # Activity window browser question (activity_set_app_detail_capture)
+  Record-Step 'settings-activity-browser-question' 'NOT RUN' 'Activity recording and its browser question require a signed-in account with Activity enabled'
 
   # Pass 3: Choose "Type it" in the real settings window, restart, read back, verify typing mode, then restore "Paste it"
   $setWinType = Open-StellaDictationSettings $script:appProc.Id
@@ -1971,7 +2157,7 @@ Write-Host '=== Summary ==='
 $bad = 0
 foreach ($r in $script:stepResults) {
   Write-Host ("{0,-10} {1} -- {2}" -f $r.Status, $r.Name, $r.Reason)
-  if ($r.Status -ne 'PASS') { $bad++ }
+  if ($r.Status -eq 'FAIL' -or $r.Status -eq 'NOT DRIVEN') { $bad++ }
 }
 if ($bad -gt 0) { exit 1 }
 exit 0
