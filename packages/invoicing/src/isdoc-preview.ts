@@ -86,7 +86,7 @@ const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
 
 /** Project a routed ISDOC root. The caller owns XML limits and attachments. */
 export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
-  const { all, one, text, id } = invoiceFieldsIn(root.namespaceURI);
+  const { all, one, text, literal, id } = invoiceFieldsIn(root.namespaceURI);
   const originals = one(root, "OriginalDocumentReferences");
   const typeCode = textAt(root, "DocumentType");
   const lines = childrenOf(at(root, "InvoiceLines"), "InvoiceLine");
@@ -95,14 +95,14 @@ export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const payments = all(one(root, "PaymentMeans"), "Payment").map((payment) => {
     const details = one(payment, "Details");
     return {
-      meansCode: textAt(payment, "PaymentMeansCode"),
-      dueDate: paymentCalendarDate(text(details, "PaymentDueDate")),
-      amount: textAt(payment, "PaidAmount"),
-      iban: textAt(details, "IBAN"),
-      bic: textAt(details, "BIC"),
-      accountNumber: textAt(details, "ID"),
-      bankCode: textAt(details, "BankCode"),
-      reference: textAt(details, "VariableSymbol"),
+      meansCode: literal(payment, "PaymentMeansCode"),
+      dueDate: paymentCalendarDate(literal(details, "PaymentDueDate")),
+      amount: literal(payment, "PaidAmount"),
+      iban: literal(details, "IBAN"),
+      bic: literal(details, "BIC"),
+      accountNumber: id(details),
+      bankCode: literal(details, "BankCode"),
+      reference: literal(details, "VariableSymbol"),
     };
   });
   const invoice: EInvoice = {
@@ -118,7 +118,7 @@ export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate: sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
-    currency: textAt(root, "LocalCurrencyCode"),
+    currency: literal(root, "LocalCurrencyCode"),
     seller: party(at(root, "AccountingSupplierParty", "Party")),
     buyer: party(at(root, "AccountingCustomerParty", "Party")),
     lines: capLines(
