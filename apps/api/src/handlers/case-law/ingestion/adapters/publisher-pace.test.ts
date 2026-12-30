@@ -12,7 +12,6 @@ import {
 import { plKisAdapter } from "@stll/case-law-adapters/pl-kis";
 import {
   createPublisherGateSlot,
-  createPublisherSlot,
   deferPublisherGate,
   PUBLISHER_GATES,
 } from "@stll/case-law-adapters/publisher-policy";
@@ -205,17 +204,6 @@ const withPaceLogs = async (body: () => Promise<void>) => {
     info.mockRestore();
   }
 };
-
-test("requests to the competition authority leave a second apart", async () => {
-  const store = virtualStore();
-  const slot = createPublisherSlot(ADAPTER_KEYS.CZ_UOHS, store.dependencies);
-  const sentAt: number[] = [];
-  for (let request = 0; request < 4; request += 1) {
-    await slot();
-    sentAt.push(store.now());
-  }
-  expect(gapsOf(sentAt)).toEqual([1000, 1000, 1000]);
-});
 
 describe("adaptive publisher pacing", () => {
   afterEach(() => {

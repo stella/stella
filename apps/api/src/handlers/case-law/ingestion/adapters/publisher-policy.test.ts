@@ -597,6 +597,24 @@ describe("a run-scoped publisher rate limit", () => {
   });
 });
 
+test("requests to the Czech competition authority leave a second apart", async () => {
+  let now = 1_000_000;
+  const { redis } = publisherGateRedisFixture(() => now);
+  const slot = createPublisherSlot(ADAPTER_KEYS.CZ_UOHS, {
+    redis: () => redis,
+    sleep: async (durationMs) => {
+      now += durationMs;
+    },
+  });
+  const sentAt: number[] = [];
+  for (let request = 0; request < 4; request += 1) {
+    await slot();
+    sentAt.push(now);
+  }
+  const [first = 0] = sentAt;
+  expect(sentAt.map((at) => at - first)).toEqual([0, 1000, 2000, 3000]);
+});
+
 test("crawl and completion share one EU request per second", async () => {
   let now = 0;
   const { redis, bookings } = publisherGateRedisFixture(() => now);
