@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -20,18 +21,28 @@ import {
   releaseDictationRecording,
   transcribeDictationAudio,
 } from "./chat-dictation-audio";
+import { dictationUnavailable, warmDictation } from "./dictation-availability";
 import { DictationControls } from "./dictation-controls";
 
 export type Take =
+  | { phase: "unavailable" }
   | { phase: "starting" }
   | { phase: "listening"; stream: MediaStream; started: number }
   | { phase: "writing" }
   | { phase: "failed"; audio: Blob; reason: "silent" | "too-long" | "error" };
 
 export const DictationSession = (
-  props: DictationProps & { done: () => void },
+  props: DictationProps & {
+    done: () => void;
+    children: ReactNode;
+    ownsFocus: RefObject<boolean>;
+    setFocus: (inside: boolean) => void;
+    idle: (press: () => void) => ReactNode;
+  },
 ) => {
   const t = useTranslations();
+  const client = useQueryClient();
+  const { ownsFocus } = props;
   const locale = useMessageLocale();
   const current = useLatest(props);
   const [take, setTake] = useState<Take>({ phase: "starting" });
@@ -54,7 +65,7 @@ export const DictationSession = (
     if (
       visible.current &&
       outcome.type === "text" &&
-      applyDictatedText(controller, outcome.text, locale)
+      applyDictatedText(controller, outcome.text, locale, ownsFocus.current)
     ) {
       done();
       return;
@@ -94,6 +105,11 @@ export const DictationSession = (
     }
     if (!visible.current || current.current.disabled) {
       current.current.done();
+      return;
+    }
+    if (dictationUnavailable(client)) {
+      setTake({ phase: "unavailable" });
+      detached(warmDictation(client), "chat-composer-dictation.refresh");
       return;
     }
     const outcome = await acquireAndStartRecording({
@@ -184,15 +200,37 @@ export const DictationSession = (
     owner.current?.abort();
     release();
     props.done();
-    props.controller.focus();
+    if (ownsFocus.current) {
+      props.controller.focus();
+    }
+  };
+  const restart = () => {
+    const signal = owner.current?.signal;
+    if (
+      !signal ||
+      signal.aborted ||
+      writing.current ||
+      current.current.disabled
+    ) {
+      return;
+    }
+    interrupted.current = false;
+    setTake({ phase: "starting" });
+    detached(start(signal), "chat-composer-dictation.acquire");
   };
   return (
     <DictationControls
+      ownsFocus={ownsFocus}
+      setFocus={props.setFocus}
+      idle={props.idle}
+      restart={restart}
       take={take}
       finish={stop}
       discard={discard}
       retry={submit}
       disabled={props.disabled}
-    />
+    >
+      {props.children}
+    </DictationControls>
   );
 };

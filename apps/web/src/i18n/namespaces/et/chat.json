@@ -424,6 +424,7 @@
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTooLong": "Salvestis on üle minuti pikk. Kui soovite seda alles hoida, salvestage see oma seadmesse.",
     "dictationTranscribing": "Transkribeerin…",
+    "dictationUnavailable": "Praegu ei saa dikteerida.",
     "dictationUnsaved": "Te pole seda salvestanud.",
     "dictationWriting": "Panen kirja…",
     "documentPassageCitation": "Ava dokument tsiteeritud kohast",

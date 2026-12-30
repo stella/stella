@@ -424,6 +424,7 @@
     "dictationSilent": "Nie usłyszano mowy.",
     "dictationTooLong": "Nagranie trwa ponad minutę. Zapisz je, aby je zachować.",
     "dictationTranscribing": "Transkrypcja…",
+    "dictationUnavailable": "Dyktowanie jest teraz niedostępne.",
     "dictationUnsaved": "Nagranie nie zostało zapisane.",
     "dictationWriting": "Zapisuję dyktowany tekst…",
     "documentPassageCitation": "Otwórz dokument w cytowanym miejscu",

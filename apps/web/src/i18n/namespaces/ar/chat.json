@@ -424,6 +424,7 @@
     "dictationSilent": "لم يُسمع أي كلام.",
     "dictationTooLong": "مدة التسجيل أكثر من دقيقة. احفظه للاحتفاظ به.",
     "dictationTranscribing": "جارٍ التفريغ…",
+    "dictationUnavailable": "الإملاء غير متاح حاليًا.",
     "dictationUnsaved": "لم تحفظ التسجيل بعد.",
     "dictationWriting": "جارٍ تدوين ما قلته…",
     "documentPassageCitation": "فتح المستند عند المقطع المقتبس",

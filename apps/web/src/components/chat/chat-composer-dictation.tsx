@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { DictateIcon } from "@stll/ui/icons";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
@@ -13,6 +15,7 @@ import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 import type { DictationSession } from "./dictation-session";
 
@@ -43,6 +46,18 @@ export const ChatComposerDictation = ({
   isGenerating: boolean;
 }) => {
   const t = useTranslations();
+  const ownsFocus = useRef(false);
+  const client = useQueryClient();
+  useMountEffect(() =>
+    scheduleIdle(() => {
+      detached(
+        import("./dictation-availability").then(({ warmDictation }) =>
+          warmDictation(client),
+        ),
+        "chat-composer-dictation.warm",
+      );
+    }),
+  );
   const [Session, setSession] = useState<typeof DictationSession>();
   const [loading, setLoading] = useState(false);
   const start = async () => {
@@ -55,32 +70,44 @@ export const ChatComposerDictation = ({
     }
     setSession(() => loaded.value.DictationSession);
   };
-  if (Session) {
-    return (
-      <>
-        <Session {...props} done={() => setSession(undefined)} />
-        {isGenerating && children}
-      </>
+  const idle = (press: () => void) =>
+    (!blank || isGenerating) && !loading ? (
+      children
+    ) : (
+      <Button
+        {...guideAnchor(
+          GUIDE_ANCHORS.chatSend,
+          guideAnchorsEnabled && !isGenerating,
+        )}
+        aria-label={t("chat.dictate")}
+        disabled={props.disabled || loading}
+        disabledReason={t("chat.dictate")}
+        onClick={(event) => {
+          ownsFocus.current = !!event.currentTarget
+            .closest("[data-chat-composer]")
+            ?.contains(document.activeElement);
+          press();
+        }}
+        size="icon-round"
+        type="button"
+        variant="composer"
+      >
+        <DictateIcon aria-hidden="true" className="size-3.5" />
+      </Button>
     );
-  }
-  if ((!blank || isGenerating) && !loading) {
-    return children;
-  }
-  return (
-    <Button
-      {...guideAnchor(
-        GUIDE_ANCHORS.chatSend,
-        guideAnchorsEnabled && !isGenerating,
-      )}
-      aria-label={t("chat.dictate")}
-      disabled={props.disabled || loading}
-      disabledReason={t("chat.dictate")}
-      onClick={() => detached(start(), "chat-composer-dictation.start")}
-      size="icon-round"
-      type="button"
-      variant="composer"
+  return Session ? (
+    <Session
+      {...props}
+      ownsFocus={ownsFocus}
+      setFocus={(inside) => {
+        ownsFocus.current = inside;
+      }}
+      idle={idle}
+      done={() => setSession(undefined)}
     >
-      <DictateIcon aria-hidden="true" className="size-3.5" />
-    </Button>
+      {isGenerating && children}
+    </Session>
+  ) : (
+    idle(() => detached(start(), "chat-composer-dictation.start"))
   );
 };

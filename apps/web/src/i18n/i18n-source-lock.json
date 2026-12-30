@@ -2074,6 +2074,7 @@
   "chat.dictationSilent": "No speech was heard.",
   "chat.dictationTooLong": "This recording is over a minute long. Save it to keep it.",
   "chat.dictationTranscribing": "Transcribing…",
+  "chat.dictationUnavailable": "Dictation isn't available right now.",
   "chat.dictationUnsaved": "You haven’t saved it.",
   "chat.dictationWriting": "Writing it down…",
   "chat.documentPassageCitation": "Open the document at the quoted passage",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Result } from "better-result";
@@ -12,6 +12,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { SquareIcon, Trash2Icon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
@@ -35,6 +36,11 @@ const recordingExtension = (mime: string) => {
   }
 };
 
+const saveRecording = (audio: Blob) =>
+  Result.try(() =>
+    downloadFile(audio, `dictation.${recordingExtension(audio.type)}`),
+  );
+
 const Elapsed = ({ started }: { started: number }) => {
   const t = useTranslations();
   const [seconds, setSeconds] = useState(0);
@@ -56,7 +62,32 @@ const Elapsed = ({ started }: { started: number }) => {
   );
 };
 
+const useComposerFocus = (
+  composer: HTMLElement | null | undefined,
+  setFocus: (inside: boolean) => void,
+) => {
+  useLayoutSyncEffect(() => {
+    if (!composer) {
+      return undefined;
+    }
+    const sync = () => {
+      setFocus(composer.contains(document.activeElement));
+    };
+    // Removing the focused microphone leaves focus on the body until the new controls mount.
+    if (document.activeElement !== document.body) {
+      sync();
+    }
+    document.addEventListener("focusin", sync);
+    return () => document.removeEventListener("focusin", sync);
+  }, [composer, setFocus]);
+};
+
 type Controls = {
+  setFocus: (inside: boolean) => void;
+  ownsFocus: RefObject<boolean>;
+  children: ReactNode;
+  restart: () => void;
+  idle: (press: () => void) => ReactNode;
   take: Take;
   finish: () => void;
   discard: () => void;
@@ -65,6 +96,11 @@ type Controls = {
 };
 
 export const DictationControls = ({
+  idle,
+  children,
+  restart,
+  ownsFocus,
+  setFocus,
   take,
   finish,
   discard,
@@ -73,12 +109,15 @@ export const DictationControls = ({
 }: Controls) => {
   const t = useTranslations();
   const [saved, setSaved] = useState(false);
-  const [confirm, setConfirm] = useState<Take>();
-  const asking = confirm === take;
+  const [confirm, setConfirm] = useState<{ take: Take; replace: boolean }>();
+  const asking = confirm?.take === take;
+  const recovered = take.phase === "failed" || take.phase === "unavailable";
   const [row, setRow] = useState<HTMLDivElement | null>(null);
-  const clock = row
-    ?.closest("[data-chat-composer]")
-    ?.querySelector<HTMLElement>("[data-dictation-clock]");
+  const composer = row?.closest<HTMLElement>("[data-chat-composer]");
+  const recovery = composer?.querySelector<HTMLElement>(
+    "[data-dictation-recovery]",
+  );
+  const clock = composer?.querySelector<HTMLElement>("[data-dictation-clock]");
   const requestDiscard = () => {
     if (
       take.phase === "listening" &&
@@ -86,7 +125,7 @@ export const DictationControls = ({
     ) {
       discard();
     } else if (take.phase === "listening" || take.phase === "failed") {
-      setConfirm(take);
+      setConfirm({ take, replace: false });
     } else if (take.phase === "starting") {
       discard();
     }
@@ -97,12 +136,13 @@ export const DictationControls = ({
     asking,
     phase: take.phase,
   });
+  useComposerFocus(composer, setFocus);
   useLayoutSyncEffect(() => {
     const root = row;
     if (!root) {
       return undefined;
     }
-    const composer = root.closest<HTMLElement>("[data-chat-composer]") ?? root;
+    const target = composer ?? root;
 
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -112,6 +152,14 @@ export const DictationControls = ({
         return;
       }
       const action = commands.current;
+      if (action.phase === "failed" || action.phase === "unavailable") {
+        if (action.asking && event.key === "Escape") {
+          event.stopPropagation();
+          event.preventDefault();
+          setConfirm(undefined);
+        }
+        return;
+      }
       if (
         event.key === "Enter" &&
         event.target instanceof Element &&
@@ -132,16 +180,26 @@ export const DictationControls = ({
         action.finish();
       }
     };
-    composer.addEventListener("keydown", onKey, true);
-    return () => composer.removeEventListener("keydown", onKey, true);
-  }, [commands, row]);
+    target.addEventListener("keydown", onKey, true);
+    return () => target.removeEventListener("keydown", onKey, true);
+  }, [commands, composer, row]);
   useLayoutSyncEffect(() => {
-    row
+    if (!composer || !ownsFocus.current) {
+      return;
+    }
+    (recovered ? recovery : row)
       ?.querySelector<HTMLButtonElement>("[data-default-action]")
       ?.focus({ preventScroll: true });
-  }, [asking, take.phase, row]);
+  }, [asking, take.phase, row, recovered, recovery, ownsFocus, composer]);
 
   const content = () => {
+    if (take.phase === "unavailable") {
+      return (
+        <span role="status" className="text-sm">
+          {t("chat.dictationUnavailable")}
+        </span>
+      );
+    }
     if (asking) {
       const live = take.phase === "listening";
       return (
@@ -155,7 +213,19 @@ export const DictationControls = ({
           <div className="w-full min-w-0">
             <DecisionBar
               main={
-                <Button size="sm" type="button" onClick={discard}>
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    setConfirm(undefined);
+                    if (confirm.replace) {
+                      setSaved(false);
+                      restart();
+                    } else {
+                      discard();
+                    }
+                  }}
+                >
                   {live ? t("folio.discardChanges") : t("common.delete")}
                 </Button>
               }
@@ -177,12 +247,7 @@ export const DictationControls = ({
     }
     if (take.phase === "failed") {
       const save = () => {
-        const result = Result.try(() =>
-          downloadFile(
-            take.audio,
-            `dictation.${recordingExtension(take.audio.type)}`,
-          ),
-        );
+        const result = saveRecording(take.audio);
         if (Result.isError(result)) {
           notifyUserError(result.error, t("workspaces.files.downloadFailed"));
           return;
@@ -306,16 +371,28 @@ export const DictationControls = ({
       </>
     );
   };
+  const phase = asking ? "confirm" : take.phase;
   const elapsed =
     take.phase === "listening" ? <Elapsed started={take.started} /> : null;
+  const press =
+    take.phase === "failed"
+      ? () => setConfirm({ take, replace: true })
+      : restart;
   return (
-    <div
-      ref={setRow}
-      data-dictation={asking ? "confirm" : take.phase}
-      className="flex min-w-0 flex-1 items-center gap-2"
-    >
-      {content()}
-      {clock ? createPortal(elapsed, clock) : elapsed}
-    </div>
+    <>
+      <div
+        ref={setRow}
+        hidden={recovered}
+        data-dictation={recovered ? undefined : phase}
+        className={cn(!recovered && "flex min-w-0 flex-1 items-center gap-2")}
+      >
+        {!recovered && content()}
+        {clock ? createPortal(elapsed, clock) : elapsed}
+      </div>
+      {recovered && recovery
+        ? createPortal(<div className="mb-3 px-1">{content()}</div>, recovery)
+        : null}
+      {recovered ? idle(press) : children}
+    </>
   );
 };

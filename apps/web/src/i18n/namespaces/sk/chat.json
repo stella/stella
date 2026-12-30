@@ -424,6 +424,7 @@
     "dictationSilent": "Nezachytila sa žiadna reč.",
     "dictationTooLong": "Nahrávka je dlhšia ako minúta. Uložte si ju.",
     "dictationTranscribing": "Prepisujem…",
+    "dictationUnavailable": "Diktovanie teraz nie je k dispozícii.",
     "dictationUnsaved": "Nahrávka ešte nie je uložená.",
     "dictationWriting": "Prepisujem…",
     "documentPassageCitation": "Otvoriť dokument na citovanom mieste",
