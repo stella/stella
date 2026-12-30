@@ -185,7 +185,7 @@ export const WebSearchApproval = ({
             )}
           </p>
         )}
-        {children}
+        <div className="-mx-3 empty:hidden">{children}</div>
         {failed && (
           <RecoverableErrorStatus
             className="text-destructive"
