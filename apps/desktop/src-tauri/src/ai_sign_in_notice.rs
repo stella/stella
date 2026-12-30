@@ -118,6 +118,17 @@ pub struct ToolNoticeState {
   pub last_notified_at_secs: Option<i64>,
 }
 
+/// Reservation returned when an observation decides to show a notification.
+/// The 7-day window is reserved atomically under the lock so concurrent checks
+/// cannot both notify; if showing the notification fails or is suppressed,
+/// pass this back to `release_reservation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotificationReservation {
+  pub tool: AiTool,
+  pub reserved_at_secs: i64,
+  pub previous_notified_at_secs: Option<i64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoticeStore {
@@ -167,31 +178,37 @@ impl NoticeStore {
     true
   }
 
-  /// Updates state from an observed sign-in status at `now_secs` and returns
-  /// `(should_notify, dirty)`.
-  ///
-  /// When `should_notify` is true, the caller must call `mark_notified` after
-  /// actually showing the notification (so a suppressed/ungranted notification
-  /// does not burn the 7-day window).
-  pub fn observe(
+  /// Updates state from an observed sign-in status at `now_secs` and, if a
+  /// notification is due, atomically reserves the 7-day window. Returns
+  /// `(reservation, dirty_without_reservation)`.
+  pub fn observe_and_reserve(
     &mut self,
     tool: AiTool,
     observed: ObservedSignIn,
     now_secs: i64,
-  ) -> (bool, bool) {
+  ) -> (Option<NotificationReservation>, bool) {
     let entry = self.tools.entry(tool).or_default();
     match observed {
       ObservedSignIn::SignedIn => {
         let dirty = !entry.was_signed_in || entry.last_notified_at_secs.is_some();
         entry.was_signed_in = true;
         entry.last_notified_at_secs = None;
-        (false, dirty)
+        (None, dirty)
       }
       ObservedSignIn::NotSignedIn => {
-        if !entry.was_signed_in {
-          return (false, false);
+        if !entry.was_signed_in || !due(entry.last_notified_at_secs, now_secs) {
+          return (None, false);
         }
-        (due(entry.last_notified_at_secs, now_secs), false)
+        let previous = entry.last_notified_at_secs;
+        entry.last_notified_at_secs = Some(now_secs);
+        (
+          Some(NotificationReservation {
+            tool,
+            reserved_at_secs: now_secs,
+            previous_notified_at_secs: previous,
+          }),
+          false,
+        )
       }
       ObservedSignIn::Expired => {
         // ChatGPT sets NeedsReconnect only after a previously working session
@@ -199,15 +216,76 @@ impl NoticeStore {
         // having been signed in before.
         let dirty = !entry.was_signed_in;
         entry.was_signed_in = true;
-        (due(entry.last_notified_at_secs, now_secs), dirty)
+        if !due(entry.last_notified_at_secs, now_secs) {
+          return (None, dirty);
+        }
+        let previous = entry.last_notified_at_secs;
+        entry.last_notified_at_secs = Some(now_secs);
+        (
+          Some(NotificationReservation {
+            tool,
+            reserved_at_secs: now_secs,
+            previous_notified_at_secs: previous,
+          }),
+          dirty,
+        )
       }
     }
   }
 
-  pub fn mark_notified(&mut self, tool: AiTool, now_secs: i64) {
-    let entry = self.tools.entry(tool).or_default();
-    entry.was_signed_in = true;
-    entry.last_notified_at_secs = Some(now_secs);
+  /// Restores the previous timestamp if a reserved notification was not shown,
+  /// unless a newer state transition already replaced it.
+  pub fn release_reservation(&mut self, reservation: NotificationReservation) {
+    if let Some(entry) = self.tools.get_mut(&reservation.tool)
+      && entry.last_notified_at_secs == Some(reservation.reserved_at_secs)
+    {
+      entry.last_notified_at_secs = reservation.previous_notified_at_secs;
+    }
+  }
+}
+
+/// Combines the persisted `NoticeStore` with per-tool in-memory generations
+/// bumped on intentional sign-out so an in-flight status check started before
+/// sign-out cannot re-mark the tool as signed in.
+#[derive(Debug, Default)]
+pub struct NoticeTracker {
+  pub store: NoticeStore,
+  generations: BTreeMap<AiTool, u64>,
+}
+
+impl NoticeTracker {
+  pub fn new(store: NoticeStore) -> Self {
+    Self {
+      store,
+      generations: BTreeMap::new(),
+    }
+  }
+
+  pub fn generation(&self, tool: AiTool) -> u64 {
+    self.generations.get(&tool).copied().unwrap_or(0)
+  }
+
+  pub fn record_signed_out(&mut self, tool: AiTool) -> bool {
+    let next = self.generation(tool).wrapping_add(1);
+    self.generations.insert(tool, next);
+    self.store.record_signed_out(tool)
+  }
+
+  pub fn observe_if_current(
+    &mut self,
+    tool: AiTool,
+    expected_generation: u64,
+    observed: ObservedSignIn,
+    now_secs: i64,
+  ) -> (Option<NotificationReservation>, bool) {
+    if self.generation(tool) != expected_generation {
+      return (None, false);
+    }
+    self.store.observe_and_reserve(tool, observed, now_secs)
+  }
+
+  pub fn release_reservation(&mut self, reservation: NotificationReservation) {
+    self.store.release_reservation(reservation);
   }
 }
 
@@ -224,7 +302,7 @@ fn now_secs() -> i64 {
 
 pub struct AiSignInNoticeState {
   path: PathBuf,
-  store: Mutex<NoticeStore>,
+  tracker: Mutex<NoticeTracker>,
 }
 
 fn store_path() -> Option<PathBuf> {
@@ -242,7 +320,7 @@ pub fn start(app: &AppHandle) {
   let store = NoticeStore::load(&path);
   app.manage(AiSignInNoticeState {
     path,
-    store: Mutex::new(store),
+    tracker: Mutex::new(NoticeTracker::new(store)),
   });
   listen_for_clicks(app);
 
@@ -278,15 +356,22 @@ fn listen_for_clicks(app: &AppHandle) {
   );
 }
 
-/// Records an intentional sign-out so no expiry notification fires.
+fn current_generation(app: &AppHandle, tool: AiTool) -> Option<u64> {
+  let state = app.try_state::<AiSignInNoticeState>()?;
+  let tracker = state.tracker.lock().ok()?;
+  Some(tracker.generation(tool))
+}
+
+/// Records an intentional sign-out so no expiry notification fires, and bumps
+/// the tool's generation so any in-flight status read is ignored.
 pub fn record_signed_out(app: &AppHandle, tool: AiTool) {
   let Some(state) = app.try_state::<AiSignInNoticeState>() else {
     return;
   };
-  if let Ok(mut store) = state.store.lock()
-    && store.record_signed_out(tool)
+  if let Ok(mut tracker) = state.tracker.lock()
+    && tracker.record_signed_out(tool)
   {
-    store.save(&state.path);
+    tracker.store.save(&state.path);
   }
 }
 
@@ -297,9 +382,12 @@ pub fn on_chatgpt_changed(app: &AppHandle) {
     if !local_agents_enabled(&handle) {
       return;
     }
+    let Some(generation) = current_generation(&handle, AiTool::ChatGpt) else {
+      return;
+    };
     if let Some(auth) = handle.try_state::<ChatGptAuth>() {
       let status = auth.status().await;
-      observe_chatgpt(&handle, &status.state);
+      observe_chatgpt(&handle, generation, &status.state);
     }
   });
 }
@@ -311,9 +399,12 @@ pub fn on_claude_code_changed(app: &AppHandle) {
     if !local_agents_enabled(&handle) {
       return;
     }
+    let Some(generation) = current_generation(&handle, AiTool::ClaudeCode) else {
+      return;
+    };
     if let Some(auth) = handle.try_state::<ClaudeCodeAuth>() {
       let status = auth.status().await;
-      observe_claude_code(&handle, &status);
+      observe_claude_code(&handle, generation, &status);
     }
   });
 }
@@ -328,21 +419,30 @@ async fn check_all(app: &AppHandle) {
   if !local_agents_enabled(app) {
     return;
   }
-  if let Some(auth) = app.try_state::<ChatGptAuth>() {
+  if let (Some(generation), Some(auth)) = (
+    current_generation(app, AiTool::ChatGpt),
+    app.try_state::<ChatGptAuth>(),
+  ) {
     let status = auth.check_session_health().await;
-    observe_chatgpt(app, &status.state);
+    observe_chatgpt(app, generation, &status.state);
   }
-  if let Some(auth) = app.try_state::<ClaudeCodeAuth>() {
+  if let (Some(generation), Some(auth)) = (
+    current_generation(app, AiTool::ClaudeCode),
+    app.try_state::<ClaudeCodeAuth>(),
+  ) {
     let status = auth.status().await;
-    observe_claude_code(app, &status);
+    observe_claude_code(app, generation, &status);
   }
-  if let Ok(version) = member_agents::antigravity_installed(false) {
+  if let (Some(generation), Ok(version)) = (
+    current_generation(app, AiTool::Antigravity),
+    member_agents::antigravity_installed(false),
+  ) {
     let status = crate::desktop_runner::antigravity_status(app, version, false).await;
-    observe_antigravity(app, &status);
+    observe_antigravity(app, generation, &status);
   }
 }
 
-fn observe_chatgpt(app: &AppHandle, state: &ChatGptState) {
+fn observe_chatgpt(app: &AppHandle, generation: u64, state: &ChatGptState) {
   let observed = match state {
     ChatGptState::Connected { .. } => ObservedSignIn::SignedIn,
     ChatGptState::NeedsReconnect { .. } => ObservedSignIn::Expired,
@@ -350,10 +450,10 @@ fn observe_chatgpt(app: &AppHandle, state: &ChatGptState) {
       return;
     }
   };
-  apply_observation(app, AiTool::ChatGpt, observed);
+  apply_observation(app, AiTool::ChatGpt, generation, observed);
 }
 
-fn observe_claude_code(app: &AppHandle, status: &ClaudeCodeStatus) {
+fn observe_claude_code(app: &AppHandle, generation: u64, status: &ClaudeCodeStatus) {
   let observed = match status {
     ClaudeCodeStatus::SignedIn { .. } => ObservedSignIn::SignedIn,
     ClaudeCodeStatus::SignedOut => ObservedSignIn::NotSignedIn,
@@ -363,10 +463,14 @@ fn observe_claude_code(app: &AppHandle, status: &ClaudeCodeStatus) {
     | ClaudeCodeStatus::Unknown
     | ClaudeCodeStatus::Failed { .. } => return,
   };
-  apply_observation(app, AiTool::ClaudeCode, observed);
+  apply_observation(app, AiTool::ClaudeCode, generation, observed);
 }
 
-fn observe_antigravity(app: &AppHandle, status: &AntigravityCliStatus) {
+fn observe_antigravity(
+  app: &AppHandle,
+  generation: u64,
+  status: &AntigravityCliStatus,
+) {
   let observed = match status {
     AntigravityCliStatus::SignedIn { .. } => ObservedSignIn::SignedIn,
     AntigravityCliStatus::SignedOut { .. } => ObservedSignIn::NotSignedIn,
@@ -374,29 +478,37 @@ fn observe_antigravity(app: &AppHandle, status: &AntigravityCliStatus) {
     | AntigravityCliStatus::TooOld { .. }
     | AntigravityCliStatus::Unchecked { .. } => return,
   };
-  apply_observation(app, AiTool::Antigravity, observed);
+  apply_observation(app, AiTool::Antigravity, generation, observed);
 }
 
-fn apply_observation(app: &AppHandle, tool: AiTool, observed: ObservedSignIn) {
+fn apply_observation(
+  app: &AppHandle,
+  tool: AiTool,
+  generation: u64,
+  observed: ObservedSignIn,
+) {
   let Some(state) = app.try_state::<AiSignInNoticeState>() else {
     return;
   };
   let now = now_secs();
-  let (should_notify, dirty) = {
-    let Ok(mut store) = state.store.lock() else {
+  let reservation = {
+    let Ok(mut tracker) = state.tracker.lock() else {
       return;
     };
-    let result = store.observe(tool, observed, now);
-    if result.1 {
-      store.save(&state.path);
+    let (reservation, dirty) =
+      tracker.observe_if_current(tool, generation, observed, now);
+    if reservation.is_none() && dirty {
+      tracker.store.save(&state.path);
     }
-    result
+    reservation
   };
-  let _ = dirty;
-  if should_notify && show_notification(app, tool) {
-    if let Ok(mut store) = state.store.lock() {
-      store.mark_notified(tool, now);
-      store.save(&state.path);
+  if let Some(reservation) = reservation {
+    let shown = show_notification(app, tool);
+    if let Ok(mut tracker) = state.tracker.lock() {
+      if !shown {
+        tracker.release_reservation(reservation);
+      }
+      tracker.store.save(&state.path);
     }
   }
 }
@@ -434,12 +546,12 @@ mod tests {
   fn never_notifies_for_a_tool_never_signed_in() {
     let mut store = NoticeStore::default();
     assert_eq!(
-      store.observe(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 1_000),
-      (false, false)
+      store.observe_and_reserve(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 1_000),
+      (None, false)
     );
     assert_eq!(
-      store.observe(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 1_000),
-      (false, false)
+      store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 1_000),
+      (None, false)
     );
   }
 
@@ -447,82 +559,146 @@ mod tests {
   fn notifies_once_when_a_working_sign_in_expires_then_every_seven_days() {
     let mut store = NoticeStore::default();
     assert_eq!(
-      store.observe(AiTool::ClaudeCode, ObservedSignIn::SignedIn, 100),
-      (false, true)
+      store.observe_and_reserve(AiTool::ClaudeCode, ObservedSignIn::SignedIn, 100),
+      (None, true)
     );
 
-    // First expiry fires immediately.
-    assert_eq!(
-      store.observe(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 200),
-      (true, false)
-    );
-    store.mark_notified(AiTool::ClaudeCode, 200);
+    // First expiry reserves immediately.
+    let (res, _) =
+      store.observe_and_reserve(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 200);
+    assert!(res.is_some());
 
     // Quiet for the next 7 days (even across restarts once saved/loaded).
     assert_eq!(
-      store.observe(
+      store.observe_and_reserve(
         AiTool::ClaudeCode,
         ObservedSignIn::NotSignedIn,
         200 + 7 * DAY - 1,
       ),
-      (false, false)
+      (None, false)
     );
 
     // Reminds again once 7 days have elapsed.
-    assert_eq!(
-      store.observe(
-        AiTool::ClaudeCode,
-        ObservedSignIn::NotSignedIn,
-        200 + 7 * DAY,
-      ),
-      (true, false)
+    let (res, _) = store.observe_and_reserve(
+      AiTool::ClaudeCode,
+      ObservedSignIn::NotSignedIn,
+      200 + 7 * DAY,
     );
+    assert!(res.is_some());
+  }
+
+  #[test]
+  fn concurrent_observations_reserve_once_and_release_on_failed_send() {
+    let mut store = NoticeStore::default();
+    store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::SignedIn, 100);
+
+    // Two overlapping checks observe expiry at the same instant: only the first
+    // receives a reservation; the second sees the reserved slot and does not send.
+    let (first, _) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 200);
+    let (second, _) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 200);
+    let reservation = first.expect("first check reserves notification");
+    assert_eq!(second, None);
+
+    // If the notification was not shown (e.g. permission denied), releasing the
+    // reservation restores the slot so a later check can notify.
+    store.release_reservation(reservation);
+    let (retried, _) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 205);
+    assert!(retried.is_some());
+  }
+
+  #[test]
+  fn stale_observation_started_before_sign_out_is_dropped() {
+    let mut tracker = NoticeTracker::default();
+    let gen0 = tracker.generation(AiTool::ClaudeCode);
+    tracker.observe_if_current(AiTool::ClaudeCode, gen0, ObservedSignIn::SignedIn, 100);
+
+    // A status check starts while signed in and captures gen0.
+    let in_flight_gen = tracker.generation(AiTool::ClaudeCode);
+    // User signs out on purpose while that check is still running.
+    assert!(tracker.record_signed_out(AiTool::ClaudeCode));
+
+    // The stale in-flight check finishes with SignedIn: dropped because its
+    // generation is behind.
+    assert_eq!(
+      tracker.observe_if_current(
+        AiTool::ClaudeCode,
+        in_flight_gen,
+        ObservedSignIn::SignedIn,
+        150,
+      ),
+      (None, false)
+    );
+
+    // The next fresh check sees NotSignedIn and does NOT notify.
+    let gen1 = tracker.generation(AiTool::ClaudeCode);
+    assert_eq!(
+      tracker.observe_if_current(
+        AiTool::ClaudeCode,
+        gen1,
+        ObservedSignIn::NotSignedIn,
+        200,
+      ),
+      (None, false)
+    );
+
+    // If sign-out itself had failed, a fresh check at gen1 seeing SignedIn
+    // re-arms expiry detection normally.
+    assert_eq!(
+      tracker.observe_if_current(AiTool::ClaudeCode, gen1, ObservedSignIn::SignedIn, 300),
+      (None, true)
+    );
+    let (res, _) = tracker.observe_if_current(
+      AiTool::ClaudeCode,
+      gen1,
+      ObservedSignIn::NotSignedIn,
+      400,
+    );
+    assert!(res.is_some());
   }
 
   #[test]
   fn chatgpt_needs_reconnect_notifies_even_without_prior_observation() {
     let mut store = NoticeStore::default();
+    let (res, dirty) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 500);
+    assert!(res.is_some());
+    assert!(dirty);
     assert_eq!(
-      store.observe(AiTool::ChatGpt, ObservedSignIn::Expired, 500),
-      (true, true)
-    );
-    store.mark_notified(AiTool::ChatGpt, 500);
-    assert_eq!(
-      store.observe(AiTool::ChatGpt, ObservedSignIn::Expired, 500 + DAY),
-      (false, false)
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 500 + DAY),
+      (None, false)
     );
   }
 
   #[test]
   fn intentional_sign_out_suppresses_notifications() {
     let mut store = NoticeStore::default();
-    store.observe(AiTool::ClaudeCode, ObservedSignIn::SignedIn, 100);
+    store.observe_and_reserve(AiTool::ClaudeCode, ObservedSignIn::SignedIn, 100);
     assert!(store.record_signed_out(AiTool::ClaudeCode));
     assert_eq!(
-      store.observe(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 200),
-      (false, false)
+      store.observe_and_reserve(AiTool::ClaudeCode, ObservedSignIn::NotSignedIn, 200),
+      (None, false)
     );
   }
 
   #[test]
   fn signing_in_again_resets_the_reminder_window() {
     let mut store = NoticeStore::default();
-    store.observe(AiTool::Antigravity, ObservedSignIn::SignedIn, 100);
-    assert_eq!(
-      store.observe(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 200),
-      (true, false)
-    );
-    store.mark_notified(AiTool::Antigravity, 200);
+    store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::SignedIn, 100);
+    let (res, _) =
+      store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 200);
+    assert!(res.is_some());
 
     // User signs in again, then later expires again -> notifies immediately.
     assert_eq!(
-      store.observe(AiTool::Antigravity, ObservedSignIn::SignedIn, 300),
-      (false, true)
+      store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::SignedIn, 300),
+      (None, true)
     );
-    assert_eq!(
-      store.observe(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 400),
-      (true, false)
-    );
+    let (res, _) =
+      store.observe_and_reserve(AiTool::Antigravity, ObservedSignIn::NotSignedIn, 400);
+    assert!(res.is_some());
   }
 
   #[test]
@@ -535,24 +711,23 @@ mod tests {
     let path = dir.join(STORE_FILE_NAME);
 
     let mut store = NoticeStore::default();
-    store.observe(AiTool::ChatGpt, ObservedSignIn::Expired, 1_000);
-    store.mark_notified(AiTool::ChatGpt, 1_000);
+    let (res, _) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 1_000);
+    assert!(res.is_some());
     store.save(&path);
 
     let mut reloaded = NoticeStore::load(&path);
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(
-      reloaded.observe(AiTool::ChatGpt, ObservedSignIn::Expired, 1_060),
-      (false, false)
+      reloaded.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 1_060),
+      (None, false)
     );
-    assert_eq!(
-      reloaded.observe(
-        AiTool::ChatGpt,
-        ObservedSignIn::Expired,
-        1_000 + 7 * DAY,
-      ),
-      (true, false)
+    let (res, _) = reloaded.observe_and_reserve(
+      AiTool::ChatGpt,
+      ObservedSignIn::Expired,
+      1_000 + 7 * DAY,
     );
+    assert!(res.is_some());
   }
 
   #[test]
