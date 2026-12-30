@@ -878,6 +878,12 @@
     "webOrigin": "Website"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Floating",
+      "statusIconMac": "Under the menu bar icon",
+      "statusIconPc": "By the taskbar icon",
+      "title": "Dictation bar"
+    },
     "citations": {
       "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
@@ -1177,6 +1183,7 @@
       "openSettingsPc": "Open Settings",
       "openSoundMac": "Open Sound settings",
       "openSoundPc": "Open sound settings",
+      "silentBody": "Choose another microphone, then try again.",
       "title": "stella could not hear your microphone"
     },
     "perApp": {
@@ -1211,11 +1218,20 @@
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
       "cleaningUpHint": "Press Esc to type the text as heard.",
+      "discard": "Discard",
+      "discardAgain": "Press again to discard",
+      "finish": "Finish dictation",
       "finishing": "Finishing…",
       "label": "What you have said so far",
+      "listFailed": "Couldn’t load microphones",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
       "lockedHint": "Press {key} to finish, Esc to cancel.",
+      "noSound": "No sound from <device></device>",
+      "pause": "Pause dictation",
+      "paused": "Dictation paused",
+      "resume": "Resume dictation",
+      "switchFailed": "Couldn’t switch · <device></device>",
       "tapHint": "Press {key} twice to dictate hands-free"
     },
     "removeFailed": "The speech model could not be removed. Try again.",

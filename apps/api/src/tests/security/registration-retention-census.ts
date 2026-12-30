@@ -20,7 +20,8 @@ import {
 import { factoriesWhere } from "@/api/lib/safe-handler-factories";
 
 type CensusOptions = {
-  sources: ReadonlyMap<string, string>;
+  /** Asked for a file's text only when the census reaches the file. */
+  sources: Pick<ReadonlyMap<string, string>, "get" | "has">;
   roots: readonly string[];
   routeFiles: readonly string[];
   declarations: ReadonlySet<string>;
@@ -30,6 +31,8 @@ type CensusOptions = {
 const factories = new Set<string>(
   factoriesWhere(({ context }) => context !== "authenticated"),
 );
+/** An escape that can spell a letter of a factory's name. */
+const ASCII_ESCAPE = /\\u(?:00[2-7][\da-f]|\{0*[2-7][\da-f]\})/iu;
 const routeMethods = new Set([
   "get",
   "post",
@@ -44,12 +47,17 @@ type SourceFile = {
   fileName: string;
   program: Program;
   imports: readonly ImportDeclaration[];
-  /** Every call in source order: the roots' handler seeds. */
-  calls: readonly CallExpression[];
+  /** What the top level can bind a name to, in source order. */
+  bindingsOf: (name: string) => readonly Binding[];
   sourceText: string;
 };
 
 type ExportDeclaration = ExportNamedDeclaration | ExportAllDeclaration;
+
+type Binding =
+  | { type: "value"; node: Node; statement: Node }
+  | { type: "default-alias"; name: string }
+  | { type: "module"; statement: ImportDeclaration | ExportDeclaration };
 
 const stringValue = (node: Node | null | undefined) =>
   node?.type === "Literal" && typeof node.value === "string"
@@ -102,6 +110,110 @@ const isTypeNode = (node: Node) =>
     node.type.endsWith("Keyword") ||
     TYPE_NODES.has(node.type));
 
+/** The names a declaration binds, each with the node that gives its value. */
+const declaredValues = (declaration: Node): [name: string, node: Node][] => {
+  if (
+    declaration.type === "FunctionDeclaration" ||
+    declaration.type === "TSDeclareFunction" ||
+    declaration.type === "ClassDeclaration"
+  ) {
+    return declaration.id ? [[declaration.id.name, declaration]] : [];
+  }
+  if (declaration.type !== "VariableDeclaration") {
+    return [];
+  }
+  const values: [string, Node][] = [];
+  for (const { id, init } of declaration.declarations) {
+    if (!init) {
+      continue;
+    }
+    let targets: readonly (Node | null)[] = [id];
+    if (id.type === "ObjectPattern") {
+      targets = id.properties.map((property) =>
+        property.type === "RestElement" ? property : property.value,
+      );
+    } else if (id.type === "ArrayPattern") {
+      targets = id.elements;
+    }
+    for (const element of targets) {
+      let target = element;
+      if (target?.type === "AssignmentPattern") {
+        target = target.left;
+      } else if (target?.type === "RestElement") {
+        target = target.argument;
+      }
+      if (target?.type === "Identifier") {
+        values.push([target.name, init]);
+      }
+    }
+  }
+  return values;
+};
+
+/**
+ * Indexes a file's top level by name: the census looks up every identifier it
+ * visits, and most files have far more statements than one name concerns.
+ */
+const indexBindings = (program: Program): SourceFile["bindingsOf"] => {
+  const byName = new Map<string, Binding[]>();
+  // `export * from` can bind any name, so it stands in every list.
+  const anyName: Binding[] = [];
+  const add = (name: string, binding: Binding) => {
+    const known = byName.get(name);
+    if (known) {
+      known.push(binding);
+    } else {
+      byName.set(name, [...anyName, binding]);
+    }
+  };
+  const addDeclared = (declaration: Node, statement: Node) => {
+    for (const [name, node] of declaredValues(declaration)) {
+      add(name, { type: "value", node, statement });
+    }
+  };
+  for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration") {
+      for (const { local } of statement.specifiers) {
+        add(local.name, { type: "module", statement });
+      }
+    } else if (statement.type === "ExportAllDeclaration") {
+      const binding = { type: "module", statement } as const;
+      for (const known of byName.values()) {
+        known.push(binding);
+      }
+      anyName.push(binding);
+    } else if (statement.type === "ExportNamedDeclaration") {
+      if (statement.declaration) {
+        addDeclared(statement.declaration, statement);
+        continue;
+      }
+      for (const { exported } of statement.specifiers) {
+        add(exportName(exported), { type: "module", statement });
+      }
+    } else if (
+      statement.type === "ExportDefaultDeclaration" ||
+      statement.type === "TSExportAssignment"
+    ) {
+      const node =
+        statement.type === "ExportDefaultDeclaration"
+          ? statement.declaration
+          : statement.expression;
+      if (node.type === "TSInterfaceDeclaration") {
+        continue;
+      }
+      if (node.type === "Identifier") {
+        add("default", { type: "default-alias", name: node.name });
+        continue;
+      }
+      addDeclared(node, statement);
+      add("default", { type: "value", node, statement });
+    } else {
+      addDeclared(statement, statement);
+    }
+  }
+  return (name) => byName.get(name) ?? anyName;
+};
+
 export const collectRetentionWrites = ({
   sources,
   roots,
@@ -129,21 +241,67 @@ export const collectRetentionWrites = ({
         (statement): statement is ImportDeclaration =>
           statement.type === "ImportDeclaration",
       ),
-      calls: new Array<CallExpression>(),
+      bindingsOf: indexBindings(program),
       sourceText: source,
     };
-    walk(program, (node, ancestors) => {
-      fileOf.set(node, file);
-      if (node.type === "CallExpression") {
-        file.calls.push(node);
-      }
-      const parent = ancestors.at(-1);
-      if (parent) {
-        parentOf.set(node, parent);
-      }
-    });
     files.set(name, file);
     return file;
+  };
+  const register = (
+    file: SourceFile,
+    node: Node,
+    ancestors: readonly Node[],
+  ) => {
+    fileOf.set(node, file);
+    const parent = ancestors.at(-1);
+    if (parent) {
+      parentOf.set(node, parent);
+    }
+  };
+  /** Registers a statement the census reaches; the rest of its file stays out. */
+  const reach = (file: SourceFile, statement: Node) => {
+    if (!fileOf.has(statement)) {
+      walk(statement, (node, ancestors) => register(file, node, ancestors));
+    }
+  };
+  /**
+   * Whether a root can hold a seed, answered without building its tree. A
+   * callee is known by a name in the root's own text, except where a default
+   * import or a re-export brings in a factory under another name. An import
+   * may spell the name as a string, so the parser reads that one.
+   */
+  const mayHoldSeed = (name: string, source: string) => {
+    if (
+      routeRoots.has(name) ||
+      ASCII_ESCAPE.test(source) ||
+      [...factories].some((factory) => source.includes(factory))
+    ) {
+      return true;
+    }
+    const { staticExports, staticImports } = parseSource(name, source).module;
+    return (
+      staticExports.some(({ entries }) =>
+        entries.some(({ moduleRequest }) => moduleRequest !== null),
+      ) ||
+      staticImports.some(({ entries }) =>
+        entries.some(({ importName }) => {
+          // oxc-parser declares the kind as an ambient const enum of strings.
+          const kind: string = importName.kind;
+          return kind === "Default" || factories.has(importName.name ?? "");
+        }),
+      )
+    );
+  };
+  /** Every call of a root in source order: its handler seeds. */
+  const callsOf = (file: SourceFile) => {
+    const calls: CallExpression[] = [];
+    walk(file.program, (node, ancestors) => {
+      register(file, node, ancestors);
+      if (node.type === "CallExpression") {
+        calls.push(node);
+      }
+    });
+    return calls;
   };
   const sourceFileOf = (node: Node) => {
     const file = fileOf.get(node);
@@ -182,7 +340,15 @@ export const collectRetentionWrites = ({
   const visited = new Set<Node>();
   const routeRoots = new Set(routeFiles);
   const externalBindings = new Set<string>();
+  const modules = new Map<string, string | undefined>();
   const resolveModule = (file: string, specifier: string) => {
+    const key = `${path.posix.dirname(file)}:${specifier}`;
+    if (!modules.has(key)) {
+      modules.set(key, findModule(file, specifier));
+    }
+    return modules.get(key);
+  };
+  const findModule = (file: string, specifier: string) => {
     let base: string | undefined;
     if (specifier.startsWith("@/api/")) {
       base = `src/${specifier.slice("@/api/".length)}`;
@@ -342,51 +508,6 @@ export const collectRetentionWrites = ({
     }
     return undefined;
   };
-  const resolveDeclaration = (
-    declaration: Node,
-    name: string,
-    isDefault: boolean,
-  ): Node | undefined => {
-    if (
-      (declaration.type === "FunctionDeclaration" ||
-        declaration.type === "TSDeclareFunction" ||
-        declaration.type === "ClassDeclaration") &&
-      (declaration.id?.name === name || (name === "default" && isDefault))
-    ) {
-      return declaration;
-    }
-    if (declaration.type !== "VariableDeclaration") {
-      return undefined;
-    }
-    for (const declarator of declaration.declarations) {
-      const binding = declarator.id;
-      if (binding.type === "Identifier" && binding.name === name) {
-        return declarator.init ?? undefined;
-      }
-      let elements: readonly (Node | null)[] = [];
-      if (binding.type === "ObjectPattern") {
-        elements = binding.properties.map((property) =>
-          property.type === "RestElement" ? property : property.value,
-        );
-      } else if (binding.type === "ArrayPattern") {
-        elements = binding.elements;
-      }
-      if (
-        elements.some((element) => {
-          let target = element;
-          if (target?.type === "AssignmentPattern") {
-            target = target.left;
-          } else if (target?.type === "RestElement") {
-            target = target.argument;
-          }
-          return target?.type === "Identifier" && target.name === name;
-        })
-      ) {
-        return declarator.init ?? undefined;
-      }
-    }
-    return undefined;
-  };
   const resolve = ({
     file,
     name,
@@ -397,64 +518,21 @@ export const collectRetentionWrites = ({
       return undefined;
     }
     seen.add(key);
-    for (const statement of file.program.body) {
-      if (
-        statement.type === "ExportNamedDeclaration" &&
-        statement.declaration
-      ) {
-        const found = resolveDeclaration(statement.declaration, name, false);
-        if (found) {
-          return found;
-        }
-        continue;
+    for (const binding of file.bindingsOf(name)) {
+      if (binding.type === "value") {
+        reach(file, binding.statement);
+        return binding.node;
       }
-      if (
-        statement.type === "ExportDefaultDeclaration" ||
-        statement.type === "TSExportAssignment"
-      ) {
-        const declaration =
-          statement.type === "ExportDefaultDeclaration"
-            ? statement.declaration
-            : statement.expression;
-        if (
-          declaration.type === "FunctionDeclaration" ||
-          declaration.type === "TSDeclareFunction" ||
-          declaration.type === "ClassDeclaration"
-        ) {
-          const found = resolveDeclaration(declaration, name, true);
-          if (found) {
-            return found;
-          }
-          continue;
-        }
-        if (
-          declaration.type === "TSInterfaceDeclaration" ||
-          name !== "default"
-        ) {
-          continue;
-        }
-        return declaration.type === "Identifier"
-          ? resolve({ file, name: declaration.name, seen })
-          : declaration;
+      if (binding.type === "default-alias") {
+        return resolve({ file, name: binding.name, seen });
       }
-      const found = resolveDeclaration(statement, name, false);
-      if (found) {
-        return found;
-      }
-      if (statement.type === "ImportDeclaration") {
-        const target = resolveImport({ statement, file, name, seen });
-        if (target) {
-          return target;
-        }
-      }
-      if (
-        statement.type === "ExportNamedDeclaration" ||
-        statement.type === "ExportAllDeclaration"
-      ) {
-        const target = resolveExport({ statement, file, name, seen });
-        if (target) {
-          return target;
-        }
+      const { statement } = binding;
+      const target =
+        statement.type === "ImportDeclaration"
+          ? resolveImport({ statement, file, name, seen })
+          : resolveExport({ statement, file, name, seen });
+      if (target) {
+        return target;
       }
     }
     return undefined;
@@ -945,12 +1023,16 @@ export const collectRetentionWrites = ({
   for (const name of new Set([...roots, ...routeRoots])) {
     const wasRead = files.has(name);
     let seeded = false;
-    const file = getFile(name);
-    if (!file) {
+    const source = files.get(name)?.sourceText ?? sources.get(name);
+    if (source === undefined) {
       issues.add(`${name}: unresolved root`);
       continue;
     }
-    for (const node of file.calls) {
+    const file = mayHoldSeed(name, source) ? getFile(name) : undefined;
+    if (!file) {
+      continue;
+    }
+    for (const node of callsOf(file)) {
       if (factories.has(factoryName(node.callee) ?? "")) {
         seeded = true;
         visit(node);

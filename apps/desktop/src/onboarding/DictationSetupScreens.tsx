@@ -150,10 +150,15 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(dictationFailureText(failure))}
+            {dictationT(dictationFailureText(failure), {
+              device:
+                snapshot.failureInputDevice ??
+                dictationT("microphone.systemDefault"),
+            })}
           </p>
         )}
         {failure === "microphone" ||
+        failure === "microphoneSilent" ||
         failure === "nothingHeard" ||
         failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by

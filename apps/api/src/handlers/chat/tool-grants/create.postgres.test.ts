@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
@@ -8,11 +9,15 @@ import {
   chatThreads,
   chatThreadShares,
   chatToolGrants,
+  MCP_CONNECTION_WRITE_POLICY,
+  mcpConnectors,
+  mcpUserConnections,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
+import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -20,6 +25,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -32,6 +38,7 @@ import {
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -153,4 +160,132 @@ if (!databaseUrl || !runPostgresTests) {
       }
     });
   });
+
+  // The first of the two is held inside its transaction, by a row it needs,
+  // until the second waits for it.
+  test.each(["storing", "disconnecting"] as const)(
+    "a choice stored while its connection is removed stays nowhere, %s first",
+    async (first) => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const setup = openClient();
+        const { db } = setup;
+        const { cleanUp, organizationId, owner, threadId } =
+          await seedSharedThread(db);
+        const connectorId = createSafeId<"mcpConnector">();
+        const connectionId = createSafeId<"mcpUserConnection">();
+        await db.insert(mcpConnectors).values({
+          id: connectorId,
+          slug: "notes",
+          organizationId,
+          displayName: "Notes",
+          description: "",
+          url: "https://mcp.example.test",
+          authType: "none",
+        });
+        await db.insert(mcpUserConnections).values({
+          id: connectionId,
+          organizationId,
+          connectorId,
+          userId: owner,
+          status: "connected",
+          writePolicy: MCP_CONNECTION_WRITE_POLICY.allowWrites,
+        });
+        const [observer, gate, storing, disconnecting] = [
+          openClient(),
+          openClient(),
+          openClient(),
+          openClient(),
+        ];
+        const pidOf = async (client: typeof setup) => {
+          const rows = await client.db
+            .select({ pid: sql<number>`pg_backend_pid()` })
+            .from(sql`(SELECT 1) AS backend_identity`);
+          return rows.at(0)?.pid ?? panic("Backend identity missing");
+        };
+        const pids = {
+          gate: await pidOf(gate),
+          storing: await pidOf(storing),
+          disconnecting: await pidOf(disconnecting),
+        };
+        const person = (client: typeof setup) => ({
+          scopedDb: NO_DB,
+          safeDb: createMembershipSafeDb(markRlsDatabase(client.db), {
+            organizationId,
+            serverValidatedWorkspaceIds: [],
+            userId: owner,
+          }),
+          session: { activeOrganizationId: organizationId },
+          user: { id: owner },
+          memberRole: sessionMemberRole("member"),
+          audit: auditRecorderDouble(),
+        });
+        const acts = {
+          storing: async (): Promise<unknown> =>
+            await createChatToolGrant.handler(
+              createTestHandlerContext<
+                Parameters<typeof createChatToolGrant.handler>[0]
+              >({
+                ...person(storing),
+                body: {
+                  scope: "always",
+                  threadId,
+                  toolName: "mcp__notes__search",
+                },
+              }),
+            ),
+          disconnecting: async (): Promise<unknown> =>
+            await deleteMcpConnection.handler(
+              createTestHandlerContext<
+                Parameters<typeof deleteMcpConnection.handler>[0]
+              >({ ...person(disconnecting), params: { connectionId } }),
+            ),
+        };
+        const second = first === "storing" ? "disconnecting" : "storing";
+        const running: Promise<unknown>[] = [];
+        try {
+          await gate.db.transaction(async (tx) => {
+            // Storing refers to the connector, disconnecting deletes the
+            // connection.
+            await (first === "storing"
+              ? tx
+                  .select({ id: mcpConnectors.id })
+                  .from(mcpConnectors)
+                  .where(eq(mcpConnectors.id, connectorId))
+                  .for("update")
+              : tx
+                  .select({ id: mcpUserConnections.id })
+                  .from(mcpUserConnections)
+                  .where(eq(mcpUserConnections.id, connectionId))
+                  .for("update"));
+            running.push(acts[first]());
+            await waitForBlockedPid(observer.sql, {
+              waitingPid: pids[first],
+              holdingPid: pids.gate,
+            });
+            running.push(acts[second]());
+            await waitForBlockedPid(observer.sql, {
+              waitingPid: pids[second],
+              holdingPid: pids[first],
+            });
+          });
+
+          const removed = { id: connectionId };
+          expect(await Promise.all(running)).toMatchObject(
+            first === "storing"
+              ? [{ created: true }, removed]
+              : [removed, { code: 409 }],
+          );
+          expect(
+            await db.$count(
+              chatToolGrants,
+              eq(chatToolGrants.mcpConnectorId, connectorId),
+            ),
+          ).toBe(0);
+        } finally {
+          await Promise.allSettled(running);
+          await cleanUp();
+        }
+      });
+    },
+  );
 }

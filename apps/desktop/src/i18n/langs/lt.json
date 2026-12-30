@@ -878,6 +878,12 @@
     "webOrigin": "Svetainė"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Slankioji",
+      "statusIconMac": "Po meniu juostos piktograma",
+      "statusIconPc": "Prie užduočių juostos piktogramos",
+      "title": "Diktavimo juosta"
+    },
     "citations": {
       "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
@@ -1177,6 +1183,7 @@
       "openSettingsPc": "Atidaryti nustatymus",
       "openSoundMac": "Atidaryti garso nustatymus",
       "openSoundPc": "Atidaryti garso nustatymus",
+      "silentBody": "Pasirinkite kitą mikrofoną ir bandykite dar kartą.",
       "title": "„stella“ negirdi mikrofono"
     },
     "perApp": {
@@ -1211,11 +1218,20 @@
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
       "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
+      "discard": "Atmesti",
+      "discardAgain": "Norėdami atmesti, paspauskite dar kartą",
+      "finish": "Baigti diktavimą",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
+      "listFailed": "Nepavyko įkelti mikrofonų sąrašo",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
       "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "noSound": "Iš <device></device> negaunama garso",
+      "pause": "Pristabdyti diktavimą",
+      "paused": "Diktavimas pristabdytas",
+      "resume": "Tęsti diktavimą",
+      "switchFailed": "Nepavyko pakeisti · <device></device>",
       "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",

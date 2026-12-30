@@ -76,6 +76,7 @@ const makeLocalDeps = ({
   onStart?: (input: {
     harness: string;
     maxOpenCompletions?: number | undefined;
+    workspaceIds?: readonly string[] | undefined;
   }) => void;
   onCancel?: (runId: string) => void;
   audits?: LocalConsultAuditRecord[];
@@ -130,6 +131,7 @@ const makeLocalDeps = ({
         onStart?.({
           harness: input.harness,
           maxOpenCompletions: input.maxOpenCompletions,
+          workspaceIds: input.workspaceIds,
         });
         seq += 1;
         const runId = `local-run-${seq}`;
@@ -1471,5 +1473,51 @@ describe("local-only multi-model consult", () => {
       ),
       { numRuns: 20 },
     );
+  });
+
+  test("forwards matter workspaceIds into startCompletionRun for matter-scoped local consults", async () => {
+    const wsA = toSafeId<"workspace">("00000000-0000-4000-8000-0000000000a1");
+    const wsB = toSafeId<"workspace">("00000000-0000-4000-8000-0000000000b2");
+    const captured: (readonly string[] | undefined)[] = [];
+    const baseDeps = makeLocalDeps({
+      harnesses: ["claude-code"],
+      answersByHarness: { "claude-code": "Scoped answer" },
+      onStart: (input) => {
+        captured.push(input.workspaceIds);
+      },
+    });
+    const evidence = buildConsultEvidenceSnapshot(SAMPLE_HISTORY);
+
+    const scoped = await executeLocalConsultCompletion({
+      deps: { ...baseDeps, workspaceIds: [wsA, wsB] },
+      target: {
+        kind: "local",
+        harness: "claude-code",
+        modelId: "claude-sonnet-4-6",
+      },
+      role: "worker",
+      instructions: "Review the attached matter excerpts.",
+      evidence,
+      timeoutMs: 5000,
+      abortSignal: new AbortController().signal,
+    });
+    expect(scoped.outcome).toBe("completed");
+
+    const unscoped = await executeLocalConsultCompletion({
+      deps: baseDeps,
+      target: {
+        kind: "local",
+        harness: "claude-code",
+        modelId: "claude-sonnet-4-6",
+      },
+      role: "worker",
+      instructions: "General personal question.",
+      evidence,
+      timeoutMs: 5000,
+      abortSignal: new AbortController().signal,
+    });
+    expect(unscoped.outcome).toBe("completed");
+
+    expect(captured).toEqual([[wsA, wsB], undefined]);
   });
 });

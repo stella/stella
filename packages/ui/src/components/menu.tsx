@@ -103,7 +103,7 @@ const MenuPopup = ({
     >
       <MenuPrimitive.Popup
         className={cn(
-          "bg-popover relative flex max-h-(--available-height) origin-(--transform-origin) flex-col rounded-lg border shadow-lg/5 outline-none not-dark:bg-clip-padding not-[class*='w-']:min-w-32 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          "bg-popover shadow-popup before:shadow-edge relative flex max-h-(--available-height) origin-(--transform-origin) flex-col rounded-lg border outline-none not-dark:bg-clip-padding not-[class*='w-']:min-w-32 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus:outline-none",
           className,
         )}
         data-slot="menu-popup"

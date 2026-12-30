@@ -18,6 +18,7 @@ import { CASE_LAW_COVERAGE_AVAILABILITY } from "@/api/handlers/case-law/decision
 import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage-computation";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { caseLawCoverageFreshness } from "@/api/lib/case-law/coverage-freshness";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { LIMITS } from "@/api/lib/limits";
@@ -106,7 +107,7 @@ describe.skipIf(!enabled)("coverage computation (postgres)", () => {
               id: sourceId,
               adapterKey: ADAPTER_KEYS.CZ_NS,
               storedTotal: 1,
-              storedTotalAsOf: new Date(),
+              storedTotalAsOf: new Date("2020-01-01T12:00:00Z"),
             }),
           );
           await tx
@@ -142,6 +143,22 @@ describe.skipIf(!enabled)("coverage computation (postgres)", () => {
           if ("message" in answer) {
             panic("The fixture must produce a coverage answer");
           }
+          expect(answer.countsFreshness?.status).toBe("current");
+          expect(answer.totals.stored.asOf).toBe("2020-01-01T12:00:00.000Z");
+          // During rollout the previous reader still treats a late row as a policy miss.
+          const legacyStale =
+            answer.countsFreshness?.status === "stale" ||
+            answer.countries.some(({ sources }) =>
+              sources.some(({ health }) => health.storedCount === "stale"),
+            );
+          const generatedAt = new Date(answer.generatedAt);
+          expect(
+            caseLawCoverageFreshness({
+              generatedAt,
+              now: generatedAt,
+              policyCurrent: !legacyStale,
+            }).status,
+          ).toBe("refresh_pending");
           expect(answer.totals.searchable).toBe(1);
           expect(answer.totals.addedLastWeek).toBe(7);
           const coverageCountry = answer.countries.find(
@@ -157,6 +174,9 @@ describe.skipIf(!enabled)("coverage computation (postgres)", () => {
             panic("The fixture country must be searchable");
           }
           expect(coverageCountry.searchable).toBe(1);
+          expect(coverageCountry.sources.at(0)?.health.storedCount).toBe(
+            "stale",
+          );
           expect(
             coverageCountry.sources.map(({ adapterKey }) => adapterKey),
           ).toEqual([ADAPTER_KEYS.CZ_NS]);

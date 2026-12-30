@@ -53,7 +53,12 @@
   border: 1px solid var(--stella-guide-border);
   border-radius: var(--stella-guide-radius);
   box-shadow: 0 10px 30px
-    color-mix(in srgb, var(--stella-guide-text) 18%, transparent);
+    color-mix(in srgb, var(--color-neutral-900) 18%, transparent);
+}
+
+.dark .driver-popover.stella-guide-popover {
+  box-shadow: 0 10px 30px
+    color-mix(in srgb, var(--color-black) 45%, transparent);
 }
 
 .stella-guide-popover .driver-popover-title {

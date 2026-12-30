@@ -1,4 +1,5 @@
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "./coverage-refresh-interval";
+import type { PopulationCountsFreshness } from "./population-count-freshness";
 
 /**
  * How old a stored answer may be and still read as current: one or two late
@@ -8,9 +9,9 @@ export const CASE_LAW_COVERAGE_CURRENT_WITHIN_MS =
   3 * CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS;
 
 export const CASE_LAW_COVERAGE_FRESHNESS = {
-  /** Recent, and computed under the redistribution policy now in force. */
+  /** Recent, under current policy, with no stale population fold. */
   CURRENT: "current",
-  /** Older than the refresh cadence allows, or computed under an earlier policy. */
+  /** The answer, policy or population fold needs refreshing. */
   REFRESH_PENDING: "refresh_pending",
 } as const;
 
@@ -29,18 +30,23 @@ type FreshnessInput = {
   now: Date;
   /** Whether the stored answer was computed under the current policy. */
   policyCurrent: boolean;
+  /** Older summaries predate population fold metadata. */
+  countsFreshness?: PopulationCountsFreshness | undefined;
 };
 
 export const caseLawCoverageFreshness = ({
   generatedAt,
   now,
   policyCurrent,
+  countsFreshness,
 }: FreshnessInput): CaseLawCoverageFreshness => {
   // A clock behind the writer's reads as zero age, not as a negative one.
   const ageMs = Math.max(0, now.getTime() - generatedAt.getTime());
   return {
     status:
-      policyCurrent && ageMs <= CASE_LAW_COVERAGE_CURRENT_WITHIN_MS
+      policyCurrent &&
+      countsFreshness?.status !== "stale" &&
+      ageMs <= CASE_LAW_COVERAGE_CURRENT_WITHIN_MS
         ? CASE_LAW_COVERAGE_FRESHNESS.CURRENT
         : CASE_LAW_COVERAGE_FRESHNESS.REFRESH_PENDING,
     ageSeconds: Math.floor(ageMs / 1000),

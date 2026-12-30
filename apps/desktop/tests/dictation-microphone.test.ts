@@ -47,6 +47,9 @@ describe("dictation microphone", () => {
       "noSound",
     );
     expect(testMessage({ ...level("zeros"), status: "zeros" })).toBe("noSound");
+    expect(
+      testMessage({ ...level("accessNeeded"), status: "accessNeeded" }),
+    ).toBe("noSound");
     expect(testMessage({ ...level("lidClosed"), status: "lidClosed" })).toBe(
       "lidClosed",
     );
@@ -59,6 +62,7 @@ describe("dictation microphone", () => {
     );
     expect(isMicrophonesSnapshot({ ...LISTED, chosen: 3 })).toBe(false);
     expect(isMicrophoneLevel(level("hearing"))).toBe(true);
+    expect(isMicrophoneLevel(level("accessNeeded"))).toBe(true);
     expect(isMicrophoneLevel(level("lidClosed"))).toBe(true);
     expect(isMicrophoneLevel(level("loud"))).toBe(false);
     expect(isMicrophoneLevel({ ...level("hearing"), testId: undefined })).toBe(

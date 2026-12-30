@@ -91,6 +91,8 @@ const ORDINARY_TEXT = [
   "from huggingface_hub import hf_hub_download, hf_api",
   "npm_config_registry npm_package_version npm_lifecycle_event",
   "export const sk_live_mode = false;",
+  "ya29.foo",
+  'const ref = "ya29.short_value";',
   "organization.settings.permissions.canManageBilling",
   "com.kancelarhorak.spisovna.dokumenty.PrilohaController",
   // Git, hashes and lockfiles.
@@ -161,6 +163,30 @@ describe("credentials in ordinary output", () => {
       const masked = sanitizeOutputCredentials(inJson);
       expect(JSON.parse(masked)).toEqual({ line: `a\n${REDACTED}\nb` });
     }
+  });
+
+  test("redacts Google OAuth access tokens while preserving punctuation and short strings", () => {
+    const token = CREDENTIALS.googleOAuth;
+    expect(sanitizeOutputCredentials(token)).toBe(REDACTED);
+    expect(sanitizeOutputCredentials(`Token ${token}. Next step.`)).toBe(
+      `Token ${REDACTED}. Next step.`,
+    );
+    expect(
+      sanitizeOutputCredentials(JSON.stringify({ access_token: token })),
+    ).toBe(JSON.stringify({ access_token: REDACTED }));
+
+    for (const benign of [
+      "ya29.foo",
+      "ya29.short-token",
+      `ya29.${"a".repeat(19)}.`,
+    ]) {
+      expect(sanitizeOutputCredentials(benign)).toBe(benign);
+    }
+
+    const prefixCut = `access_token=${token.slice(0, 14)}`;
+    expect(openCredentialStart(prefixCut)).toBe("access_token=".length);
+    expect(openCredentialStart("ref=ya29.")).toBe("ref=".length);
+    expect(openCredentialStart("ref=ya29X")).toBe("ref=ya29X".length);
   });
 
   test("a header's or a URL's credential goes and what names it stays", () => {
@@ -246,6 +272,7 @@ describe("credentials in ordinary output", () => {
       "sk-a",
       "://a:",
       "eyJhbG.",
+      "ya29.a ",
       "[0;",
       PRIVATE_KEY_HEADER,
       "authorization: ",

@@ -129,7 +129,8 @@ import type {
   BillingDraftSettings,
   BillingDraftSettingsControl,
 } from "./billing-draft-settings";
-import type { CaptureModeCommand } from "./capture-modes";
+import { requestDraft } from "./billing-draft-transport";
+import type { TitleChoiceCommand } from "./capture-modes";
 import {
   BRIEF_MS,
   EVIDENCE_DETAIL_LIMIT,
@@ -531,7 +532,7 @@ export const SubmissionFeedback = ({
 
 /** Sends a capture-settings command, as the Settings window does. */
 export type CaptureCommandRunner = (
-  command: CaptureDetailsCommand | CaptureModeCommand["command"],
+  command: CaptureDetailsCommand | TitleChoiceCommand["command"],
   args?: Record<string, unknown>,
   onSuccess?: () => void,
   onFailure?: () => void,
@@ -2215,7 +2216,7 @@ function useSuggestionDrafts({
     steering?: { steer: string; previousResult?: CardDraft["result"] },
   ): Promise<DraftAnswer> => {
     const entered = asEntered(suggestion, storedFor(suggestion));
-    const outcome = await drafting.consent.request({
+    const outcome = await requestDraft(drafting.consent, {
       entries: [
         cardDraftEntry({
           suggestion: entered,

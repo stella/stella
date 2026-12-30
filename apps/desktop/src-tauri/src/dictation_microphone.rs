@@ -23,6 +23,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::permissions::PermissionStatus;
+
 pub const PREFERENCE_FILE_NAME: &str = "dictation-microphone";
 
 /// An input device as Settings lists it.
@@ -185,8 +187,10 @@ pub enum TestStatus {
   Hearing,
   /// Only near-silence for `SILENCE_LIMIT`.
   Silent,
-  /// Exact zeros for `SILENCE_LIMIT`: the OS is withholding the microphone.
+  /// Exact zeros for `SILENCE_LIMIT`.
   Zeros,
+  /// The OS has not granted microphone access.
+  AccessNeeded,
   /// The Mac's lid is closed, cutting off its built-in microphone.
   LidClosed,
 }
@@ -202,6 +206,20 @@ pub struct LevelReading {
   pub status: TestStatus,
   /// The test reached `TEST_LIMIT` and stopped.
   pub finished: bool,
+}
+
+impl LevelReading {
+  fn with_permission(mut self, permission: PermissionStatus) -> Self {
+    if self.status == TestStatus::Zeros
+      && matches!(
+        permission,
+        PermissionStatus::Denied | PermissionStatus::NotDetermined
+      )
+    {
+      self.status = TestStatus::AccessNeeded;
+    }
+    self
+  }
 }
 
 /// Turns captured audio into meter readings. Pure: time is a monotonic
@@ -410,6 +428,8 @@ fn run_test(
 
   use tauri::Emitter;
 
+  use crate::permissions::microphone_status;
+
   let recorder = match crate::dictation_engine::Recorder::start(choice) {
     Ok(recorder) => recorder,
     Err(failure) => {
@@ -422,7 +442,9 @@ fn run_test(
         },
         crate::dictation_engine::OpenFailure::Microphone => LevelReading {
           finished: true,
-          ..LevelMeter::default().push(&[], SILENCE_LIMIT)
+          ..LevelMeter::default()
+            .push(&[], SILENCE_LIMIT)
+            .with_permission(microphone_status())
         },
       };
       crate::logging::best_effort(
@@ -446,6 +468,7 @@ fn run_test(
   };
   let started = Instant::now();
   let mut meter = LevelMeter::default();
+  let mut permission = None;
   let mut mixer =
     crate::dictation_audio::ChannelMixer::new(recorder.channels, recorder.rate);
   // A stop or a dropped sender ends it; a timeout is the next reading.
@@ -457,6 +480,11 @@ fn run_test(
       started.elapsed(),
     ) else {
       break;
+    };
+    let reading = if reading.status == TestStatus::Zeros {
+      reading.with_permission(*permission.get_or_insert_with(microphone_status))
+    } else {
+      reading
     };
     crate::logging::best_effort(
       app.emit_to(
@@ -721,13 +749,28 @@ mod tests {
   }
 
   #[test]
-  fn exact_zeros_for_three_seconds_say_the_microphone_is_withheld() {
+  fn exact_zeros_offer_access_when_denied_or_not_yet_determined() {
     let mut meter = LevelMeter::default();
     assert_eq!(
       meter.push(&[0.0; 640], ms(2_960)).status,
       TestStatus::Listening
     );
-    assert_eq!(meter.push(&[0.0; 640], ms(3_000)).status, TestStatus::Zeros);
+    let reading = meter.push(&[0.0; 640], ms(3_000));
+    assert_eq!(reading.status, TestStatus::Zeros);
+    assert_eq!(
+      reading.with_permission(PermissionStatus::Granted).status,
+      TestStatus::Zeros
+    );
+    assert_eq!(
+      reading
+        .with_permission(PermissionStatus::NotDetermined)
+        .status,
+      TestStatus::AccessNeeded
+    );
+    assert_eq!(
+      reading.with_permission(PermissionStatus::Denied).status,
+      TestStatus::AccessNeeded
+    );
   }
 
   #[test]

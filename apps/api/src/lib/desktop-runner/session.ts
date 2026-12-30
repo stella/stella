@@ -1100,7 +1100,9 @@ const onHello = async (
   );
   await sendTokens(
     state,
-    claim.held.filter((run) => run.state === "running"),
+    claim.held.filter(
+      (run) => run.state === "running" && run.kind !== "completion",
+    ),
   );
   await deliverPending(state, { resendSent: true });
 };

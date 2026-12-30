@@ -835,7 +835,7 @@ test.each([
   { focusResult: false, label: "input" },
   { focusResult: true, label: "result" },
 ])(
-  "Esc closes the real search dialog from the $label with a query present",
+  "Esc closes the real search dialog from the $label with a query present, but repeated Esc is ignored",
   async ({ focusResult }) => {
     await mount();
     const input = await typeQuery();
@@ -847,7 +847,12 @@ test.each([
     }
     target.focus();
     await testing.act(async () => {
-      testing.fireEvent.keyDown(target, { key: "Escape" });
+      testing.fireEvent.keyDown(target, { key: "Escape", repeat: true });
+    });
+    expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
+
+    await testing.act(async () => {
+      testing.fireEvent.keyDown(target, { key: "Escape", repeat: false });
     });
 
     await testing.waitFor(() =>

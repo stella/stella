@@ -1,5 +1,6 @@
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -8,7 +9,10 @@ import {
   chatThreadShares,
   chatToolGrants,
   MCP_CONNECTION_WRITE_POLICY,
+  MCP_RESPONSE_DISPOSITION,
+  mcpConnectorAuthorizationReviews,
   mcpConnectors,
+  mcpOAuthState,
   mcpUserConnections,
 } from "@/api/db/schema";
 import type {
@@ -16,10 +20,14 @@ import type {
   McpConnectionWritePolicy,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
+import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
+import { saveOAuthConnection } from "@/api/handlers/mcp-connectors/oauth-callback";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   createTestHandlerContext,
@@ -91,10 +99,14 @@ type Tool = Pick<
   "exposedName" | "rawName" | "readOnlyHint"
 >;
 
+type Connection = typeof mcpUserConnections.$inferInsert;
+
 type ConnectOptions = {
   slug?: string;
+  organizationId?: SafeId<"organization">;
   userId?: SafeId<"user">;
   enabled?: boolean;
+  fields?: Partial<Connection>;
   writePolicy?: McpConnectionWritePolicy;
   tools?: Tool[] | null;
 };
@@ -102,8 +114,10 @@ type ConnectOptions = {
 /** A connector, and one person's connection to it. */
 const connect = async ({
   slug = "acme",
+  organizationId = ids.orgA,
   userId = ids.userA1,
   enabled = true,
+  fields = {},
   writePolicy = MCP_CONNECTION_WRITE_POLICY.allowWrites,
   tools = null,
 }: ConnectOptions = {}) => {
@@ -111,14 +125,14 @@ const connect = async ({
   await testDb.insert(mcpConnectors).values({
     id: connectorId,
     slug,
-    organizationId: ids.orgA,
+    organizationId,
     displayName: slug,
     description: "",
     url: "https://mcp.example.test",
     authType: "none",
   });
   await testDb.insert(mcpUserConnections).values({
-    organizationId: ids.orgA,
+    organizationId,
     connectorId,
     userId,
     status: "connected",
@@ -127,6 +141,7 @@ const connect = async ({
     cachedTools:
       tools?.map((tool) => ({ ...tool, inputSchema: { type: "object" } })) ??
       null,
+    ...fields,
   });
   return connectorId;
 };
@@ -384,6 +399,25 @@ test("a catalogue connector's tool cannot be allowed on a connection made in ano
 test.each([
   { connection: "switched off", options: () => ({ enabled: false }) },
   { connection: "a colleague's", options: () => ({ userId: ids.userA2 }) },
+  {
+    connection: "waiting for its sign-in",
+    options: () => ({ fields: { status: "needs_approval" as const } }),
+  },
+  {
+    connection: "signed out",
+    options: () => ({ fields: { status: "needs_reauth" as const } }),
+  },
+  {
+    connection: "one that only receives answers",
+    options: () => ({
+      fields: {
+        responseDisposition: MCP_RESPONSE_DISPOSITION.receiptOnly,
+        responseTargetUrl: "https://mcp.example.test",
+        staticTokenEncrypted: Buffer.from("token"),
+        staticTokenIv: Buffer.from("iv"),
+      },
+    }),
+  },
 ])(
   "a connector's tool cannot be allowed when the only connection is $connection",
   async ({ options }) => {
@@ -461,4 +495,282 @@ test("a connection that asks before writing and has not listed its tools allows 
 
   expect(result).toMatchObject({ code: 409 });
   expect(changes).toEqual({});
+});
+
+test("a connector's tool cannot be allowed while the connector is held for review", async () => {
+  const connectorId = await connect();
+  await testDb.insert(mcpConnectorAuthorizationReviews).values({
+    organizationId: ids.orgA,
+    connectorId,
+    observedIssuer: "https://auth.example.test",
+  });
+
+  const { changes, result } = await allow({
+    threadId: await newThread(),
+    toolName: SEARCH,
+  });
+
+  expect(result).toMatchObject({ code: 409 });
+  expect(changes).toEqual({});
+});
+
+test("the card of a connector held for review is told that nothing can be allowed", async () => {
+  const connectorId = await connect({ tools: TOOLS });
+  const threadId = await newThread();
+  expect(await coversOnCard(threadId, SEARCH)).toEqual({
+    type: "none",
+    grantCovers: "everything",
+  });
+  await testDb.insert(mcpConnectorAuthorizationReviews).values({
+    organizationId: ids.orgA,
+    connectorId,
+    observedIssuer: "https://auth.example.test",
+  });
+  expect(await coversOnCard(threadId, SEARCH)).toEqual({
+    type: "none",
+    grantCovers: "nothing",
+  });
+});
+
+const connectionOf = async (connectorId: SafeId<"mcpConnector">) => {
+  const rows = await testDb
+    .select({ id: mcpUserConnections.id })
+    .from(mcpUserConnections)
+    .where(
+      and(
+        eq(mcpUserConnections.connectorId, connectorId),
+        eq(mcpUserConnections.userId, ids.userA1),
+      ),
+    );
+  return rows.at(0)?.id ?? panic("The person has no connection");
+};
+
+const disconnect = async (connectorId: SafeId<"mcpConnector">) => {
+  const connectionId = await connectionOf(connectorId);
+  const request = new Request(
+    `https://api.example.test/v1/mcp/connections/${connectionId}`,
+    { method: "DELETE" },
+  );
+  return await deleteMcpConnection.handler(
+    createTestHandlerContext<Parameters<typeof deleteMcpConnection.handler>[0]>(
+      {
+        audit: createAuditRecorder({
+          organizationId: ids.orgA,
+          workspaceId: null,
+          userId: ids.userA1,
+          request,
+          server: null,
+        }),
+        params: { connectionId },
+        request,
+        safeDb: memberDb(ids.userA1),
+        scopedDb: NO_DB,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+      },
+    ),
+  );
+};
+
+test("disconnecting a connector removes what the person allowed for it, and nothing else", async () => {
+  const connectorId = await connect();
+  const otherConnectorId = await connect({ slug: "other" });
+  const threadId = await newThread();
+  await createGrant({ threadId, toolName: SEARCH, scope: "always" });
+  await createGrant({ threadId, toolName: CREATE });
+  await createGrant({ threadId, toolName: "web_search", scope: "always" });
+  await createGrant({ threadId, toolName: "mcp__other__search" });
+  // A colleague's choice for the same connector, and the same person's in
+  // another organization.
+  await testDb.insert(mcpUserConnections).values({
+    organizationId: ids.orgA,
+    connectorId,
+    userId: ids.userA2,
+    status: "connected",
+  });
+  const elsewhere = await connect({ organizationId: ids.orgB });
+  await testDb.insert(chatToolGrants).values([
+    {
+      organizationId: ids.orgA,
+      userId: ids.userA2,
+      scope: "always",
+      mcpConnectorId: connectorId,
+    },
+    {
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      scope: "always",
+      mcpConnectorId: elsewhere,
+    },
+  ]);
+  const connectionId = await connectionOf(connectorId);
+
+  const { changes, result } = await changedRows(testDb, {
+    neighbors: [ids.userA2, otherConnectorId, ids.orgB, "web_search"],
+    act: async () => await disconnect(connectorId),
+  });
+
+  expect(result).toEqual({ id: connectionId });
+  const removed: unknown = changes;
+  expect(removed).toEqual({
+    audit_logs: expect.arrayContaining(
+      [
+        { resource_type: "mcp_connection" },
+        {
+          resource_type: "chat_tool_grant",
+          metadata: expect.objectContaining({ scope: "always" }),
+        },
+        {
+          resource_type: "chat_tool_grant",
+          metadata: expect.objectContaining({ scope: "conversation" }),
+        },
+      ].map((entry) => ({
+        type: "inserted",
+        row: expect.objectContaining({
+          action: "delete",
+          organization_id: ids.orgA,
+          user_id: ids.userA1,
+          ...entry,
+        }),
+      })),
+    ),
+    chat_tool_grants: expect.arrayContaining(
+      ["always", "conversation"].map((scope) => ({
+        type: "deleted",
+        row: expect.objectContaining({
+          mcp_connector_id: connectorId,
+          organization_id: ids.orgA,
+          scope,
+          user_id: ids.userA1,
+        }),
+      })),
+    ),
+    mcp_user_connections: [
+      {
+        type: "deleted",
+        row: expect.objectContaining({ id: connectionId }),
+      },
+    ],
+  });
+  expect(changes["audit_logs"]).toHaveLength(3);
+  expect(changes["chat_tool_grants"]).toHaveLength(2);
+
+  await testDb.insert(mcpUserConnections).values({
+    organizationId: ids.orgA,
+    connectorId,
+    userId: ids.userA1,
+    status: "connected",
+    writePolicy: MCP_CONNECTION_WRITE_POLICY.allowWrites,
+  });
+  expect(await isCovered(threadId, SEARCH)).toEqual(NO);
+});
+
+test("signing in again to a connection that expired keeps what the person allowed", async () => {
+  const connectorId = await connect();
+  const threadId = await newThread();
+  await createGrant({ threadId, toolName: SEARCH, scope: "always" });
+  const connectionId = await connectionOf(connectorId);
+  await testDb
+    .update(mcpUserConnections)
+    .set({ status: "needs_reauth" })
+    .where(eq(mcpUserConnections.id, connectionId));
+  expect(await isCovered(threadId, SEARCH)).toEqual(NO);
+  const pending = {
+    authorizationServerUrl: "https://auth.example.test",
+    connectorId,
+    organizationId: ids.orgA,
+    resourceUrl: "https://mcp.example.test",
+  };
+  const state = `state-${Bun.randomUUIDv7()}`;
+  await testDb.insert(mcpOAuthState).values({
+    ...pending,
+    state,
+    userId: ids.userA1,
+    codeVerifier: "verifier",
+    redirectUri: "https://api.example.test/callback",
+  });
+
+  const saved = await saveOAuthConnection({
+    safeDb: memberDb(ids.userA1),
+    recordAuditEvent: auditRecorderDouble(),
+    pending,
+    state,
+    connectorSlug: "acme",
+    userId: ids.userA1,
+    token: { access_token: "access" },
+  });
+
+  expect(Result.isOk(saved)).toBe(true);
+  expect(await connectionOf(connectorId)).toBe(connectionId);
+  expect(await isCovered(threadId, SEARCH)).toEqual(YES);
+});
+
+/** What the card of a call to `toolName` is told a standing answer covers. */
+const coversOnCard = async (
+  threadId: SafeId<"chatThread">,
+  toolName: string | undefined,
+  userId: SafeId<"user"> = ids.userA1,
+) => {
+  const answer = await getWaitingCallInput.handler(
+    createTestHandlerContext<Parameters<typeof getWaitingCallInput.handler>[0]>(
+      {
+        audit: NO_AUDIT,
+        params: { threadId, toolCallId: "call-1" },
+        query: { toolName },
+        safeDb: memberDb(userId),
+        scopedDb: NO_DB,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: userId },
+      },
+    ),
+  );
+  return answer;
+};
+
+const TOOLS = [
+  { exposedName: SEARCH, rawName: "search", readOnlyHint: true },
+  { exposedName: CREATE, rawName: "create" },
+];
+
+test.each([
+  [MCP_CONNECTION_WRITE_POLICY.allowWrites, SEARCH, "everything"],
+  [MCP_CONNECTION_WRITE_POLICY.allowWrites, CREATE, "everything"],
+  [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, SEARCH, "reading"],
+  [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, CREATE, "nothing"],
+  [MCP_CONNECTION_WRITE_POLICY.readOnly, SEARCH, "reading"],
+  [MCP_CONNECTION_WRITE_POLICY.readOnly, CREATE, "nothing"],
+] as const)(
+  "with %s, the card of %s is told %s, and a grant is stored exactly where it covers something",
+  async (writePolicy, toolName, grantCovers) => {
+    await connect({ writePolicy, tools: TOOLS });
+    const threadId = await newThread();
+    expect(await coversOnCard(threadId, toolName)).toEqual({
+      type: "none",
+      grantCovers,
+    });
+    await createGrant({ threadId, toolName });
+    const stored = await testDb
+      .select({ id: chatToolGrants.id })
+      .from(chatToolGrants)
+      .where(eq(chatToolGrants.userId, ids.userA1));
+    expect(stored).toHaveLength(grantCovers === "nothing" ? 0 : 1);
+  },
+);
+
+test("the card is told only of the reader's own, enabled connection", async () => {
+  const threadId = await newThread();
+  await connect({ userId: ids.userA2, tools: TOOLS });
+  await connect({ slug: "paused", enabled: false });
+  for (const toolName of [SEARCH, "mcp__paused__search", "web_search"]) {
+    expect(await coversOnCard(threadId, toolName)).toEqual({
+      type: "none",
+      grantCovers: "nothing",
+    });
+  }
+  expect(await coversOnCard(threadId, SEARCH, ids.userA2)).toEqual({
+    type: "none",
+    grantCovers: "everything",
+  });
+  // A request that names no tool is answered as before.
+  expect(await coversOnCard(threadId, undefined)).toEqual({ type: "none" });
 });

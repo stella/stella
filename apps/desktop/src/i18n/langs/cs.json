@@ -878,6 +878,12 @@
     "webOrigin": "Web"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Plovoucí",
+      "statusIconMac": "Pod ikonou v řádku nabídek",
+      "statusIconPc": "U ikony na hlavním panelu",
+      "title": "Lišta diktování"
+    },
     "citations": {
       "description": "Nadiktované citace se zapíšou jako v právních předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
       "title": "Formátovat právní citace"
@@ -1138,7 +1144,7 @@
       "checkAccess": "Zkontrolovat přístup k mikrofonu",
       "hearing": "Slyšíme vás.",
       "hint": "Bluetooth sluchátka chvíli přepínají na mikrofon a nahrávají v nižší kvalitě. Vestavěný mikrofon bývá zřetelnější.",
-      "interrupted": "Test se předčasně ukončil. Zkuste to znovu.",
+      "interrupted": "Test skončil předčasně. Zkuste to znovu.",
       "level": "Úroveň vstupu",
       "noSound": "Ze zařízení {device} nejde žádný zvuk.",
       "notConnected": "{name} (nepřipojeno)",
@@ -1177,6 +1183,7 @@
       "openSettingsPc": "Otevřít Nastavení",
       "openSoundMac": "Otevřít nastavení Zvuku",
       "openSoundPc": "Otevřít nastavení zvuku",
+      "silentBody": "Vyberte jiný mikrofon a zkuste to znovu.",
       "title": "stella neslyší váš mikrofon"
     },
     "perApp": {
@@ -1211,11 +1218,20 @@
     "preview": {
       "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
       "cleaningUpHint": "Stisknutím Esc vložíte text tak, jak byl rozpoznán.",
+      "discard": "Zahodit",
+      "discardAgain": "Dalším stisknutím diktát zahodíte",
+      "finish": "Dokončit diktování",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
+      "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
       "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
+      "pause": "Pozastavit diktování",
+      "paused": "Diktování pozastaveno",
+      "resume": "Pokračovat v diktování",
+      "switchFailed": "Nelze přepnout · <device></device>",
       "tapHint": "Pro diktování bez držení stiskněte dvakrát {key}"
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",

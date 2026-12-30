@@ -146,6 +146,18 @@ export const isChatToolCoveredByGrantOn = (
 };
 
 /**
+ * What a grant stored on a connected service's tool would cover of that
+ * service: nothing, so the tool asks on every call; the tools the service
+ * itself describes as reading; or all of them.
+ */
+export const CONNECTOR_GRANT_COVERAGES = [
+  "nothing",
+  "reading",
+  "everything",
+] as const;
+export type ConnectorGrantCoverage = (typeof CONNECTOR_GRANT_COVERAGES)[number];
+
+/**
  * How long a stored grant applies: the one conversation it was given in, or
  * every conversation of the user in the organization.
  */

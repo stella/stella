@@ -1,0 +1,26 @@
+[
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 2,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-collection-report-editions"
+  },
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 3,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 4,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 5,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-collection-court-evidence"
+  }
+]

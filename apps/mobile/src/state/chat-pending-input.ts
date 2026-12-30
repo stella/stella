@@ -58,6 +58,7 @@ import {
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 import {
+  externalMcpConnectorSlugOf,
   isChatToolCoveredByGrantOn,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
@@ -864,16 +865,22 @@ export const continuationOf = (
  * The approvals once a grant on `toolName` is stored: every other approval
  * of the step the grant covers is allowed too, as the web's cards answer
  * themselves once a grant covers them. A tool asked about on every call is
- * never covered, and an approval already answered keeps its answer.
+ * never covered, nor is a connected service's call unless the server said a
+ * grant may cover it (`coverable`). An approval already answered keeps its
+ * answer.
  */
 export const allowedWithGrant = (
   approvals: readonly PendingApproval[],
   allowed: Readonly<Record<string, boolean>>,
   toolName: string,
+  /** The calls to connected services that a grant may cover, by interrupt. */
+  coverable: readonly string[],
 ): Record<string, boolean> => ({
   ...Object.fromEntries(
     approvals.flatMap(({ interruptId, toolName: approvalTool }) =>
       grantableApproval(approvalTool) &&
+      (externalMcpConnectorSlugOf(approvalTool) === null ||
+        coverable.includes(interruptId)) &&
       isChatToolCoveredByGrantOn(toolName, approvalTool)
         ? [[interruptId, true] as const]
         : [],

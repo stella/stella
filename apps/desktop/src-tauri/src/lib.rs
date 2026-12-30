@@ -89,6 +89,8 @@ mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
+#[cfg(dictation)]
+mod dictation_live_input;
 mod dictation_local_cleanup;
 mod dictation_media;
 mod dictation_microphone;
@@ -180,6 +182,8 @@ mod tray_menu;
 mod types;
 mod unanswered_upload;
 mod updater;
+#[cfg(test)]
+mod window_permissions;
 mod window_placement;
 
 include!("command_manifest.rs");
@@ -713,12 +717,13 @@ pub fn run() {
       }
 
       tracing::info!("stella desktop started");
+      dictation::started(&handle);
       Ok(())
     })
     .on_page_load(app_window::page_loading)
     .on_window_event(app_window::window_event)
     .invoke_handler(with_stella_commands!(generate_stella_handler))
-    .build(tauri::generate_context!())
+    .build(app_context())
     .expect("error while building stella desktop")
     .run(|app, event| match event {
       #[cfg(target_os = "macos")]
@@ -747,6 +752,12 @@ pub fn run() {
       }
       _ => {}
     });
+}
+
+/// The app's configuration, bundled pages and window permissions. A function
+/// because the macro embeds the property list and so expands only once.
+fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
+  tauri::generate_context!()
 }
 
 /// The settings window's size. The browser harness reads these lines and

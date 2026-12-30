@@ -269,14 +269,20 @@ impl Settings {
   }
 }
 
-fn chosen(app: &AppHandle, settings: &Settings) -> Result<Here, LocalSkip> {
-  let found = here(app);
+pub(crate) fn choose<T>(
+  settings: &Settings,
+  found: Result<T, LocalMiss>,
+) -> Result<T, LocalSkip> {
   asked(
     settings.place,
     settings.model_chosen,
     found.as_ref().err().copied(),
   )?;
   found.map_err(|reason| LocalSkip::Missed(Missed::cold(reason)))
+}
+
+fn chosen(app: &AppHandle, settings: &Settings) -> Result<Here, LocalSkip> {
+  choose(settings, here(app))
 }
 
 /// Has Claude Code warm for the end of this dictation into the app with

@@ -11,6 +11,7 @@ import {
   effectiveCaptureMode,
   isPasswordManagerApp,
   savedCaptureMode,
+  titleChoiceCommands,
   titlesAvailable,
   undecidedBrowser,
 } from "../src/activity/capture-modes";
@@ -327,7 +328,7 @@ describe("which browser the Activity window asks about", () => {
     for (const choice of ["titles", "appOnly"] as const) {
       const answered = {
         ...DAY,
-        ...apply(lists, captureModeCommands(lists, SAFARI, choice)),
+        ...apply(lists, titleChoiceCommands(lists, SAFARI, choice)),
         browserApps: [CHROME, SAFARI],
       };
       expect(undecidedBrowser(answered, new Set())).toEqual(CHROME);

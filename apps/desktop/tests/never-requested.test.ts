@@ -91,7 +91,7 @@ const EVIDENCE = {
     nativeCalls:
       /\bCGEventTapCreate\b|addGlobalMonitorForEventsMatchingMask|\bIOHIDRequestAccess\b|\bCGRequestListenEventAccess\b/u,
   },
-  // Windows asks nobody before an app hooks the keyboard. The only hook is
+  // Windows asks nobody before an app hooks the keyboard. The only keyboard hook is
   // the one a hold key the speaker chooses needs; tests below keep the
   // Windows default on a shortcut that needs none.
   keystrokesWithoutHoldKey: {
@@ -124,14 +124,30 @@ describe("never-requested claims", () => {
   );
 
   test("Windows hooks the keyboard only for a chosen hold key", () => {
-    const hooks = filesUnder(
-      NATIVE_ROOT,
-      (file) =>
-        file.endsWith(".rs") &&
-        /\bSetWindowsHookEx/u.test(readFileSync(file, "utf-8")),
-    );
-    expect(hooks.map((file) => path.basename(file))).toEqual([
-      "windows_hold_key.rs",
+    const hooks = nativeFiles.toSorted().flatMap((file) => {
+      const source = readFileSync(file, "utf-8");
+      const references = source.match(/\bSetWindowsHookEx\w*/gu);
+      if (!references) {
+        return [];
+      }
+      // One import and one direct call. An alias, a second installation or
+      // an unrecognized first argument must also trigger review.
+      expect(references, file).toEqual([
+        "SetWindowsHookExW",
+        "SetWindowsHookExW",
+      ]);
+      const kind = /\bSetWindowsHookExW\s*\(\s*(\w+)\s*,/u.exec(source)?.[1];
+      if (kind === "WH_CBT") {
+        expect(source).toMatch(
+          /SetWindowsHookExW\s*\(\s*WH_CBT,\s*Some\(preview_focus\),\s*ptr::null_mut\(\),\s*GetCurrentThreadId\(\),?\s*\)/u,
+        );
+      }
+      return [[file, kind]];
+    });
+    const platform = path.join(NATIVE_ROOT, "crates/macos-park/src");
+    expect(hooks).toEqual([
+      [path.join(platform, "windows_hold_key.rs"), "WH_KEYBOARD_LL"],
+      [path.join(platform, "windows_window.rs"), "WH_CBT"],
     ]);
     // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const choices = readFileSync(

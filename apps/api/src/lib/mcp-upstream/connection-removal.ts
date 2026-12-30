@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  chatToolGrants,
   MCP_RESPONSE_DISPOSITION,
   mcpConnectorAuthorizationReviews,
   mcpConnectors,
@@ -13,6 +14,7 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
   limitTokenRevocations,
   OWED_WORK_FIRST_TRY,
@@ -312,6 +314,58 @@ export const removeOrganizationMcpConnections = async (
 };
 
 /**
+ * Removes what the person allowed for a connector they disconnect. The other
+ * removals reach these rows by their own way: a departing member's and a
+ * deleted account's stored choices all go, and a connector's go with its row.
+ */
+const removeStoredChoices = async (
+  tx: Transaction,
+  {
+    connectorIds,
+    organizationId,
+    recordAuditEvent,
+    userId,
+  }: {
+    connectorIds: SafeId<"mcpConnector">[];
+    organizationId: SafeId<"organization">;
+    recordAuditEvent: AuditRecorder;
+    userId: SafeId<"user">;
+  },
+) => {
+  if (connectorIds.length === 0) {
+    return;
+  }
+  const removed = await tx
+    .delete(chatToolGrants)
+    .where(
+      and(
+        eq(chatToolGrants.organizationId, organizationId),
+        eq(chatToolGrants.userId, userId),
+        inArray(chatToolGrants.mcpConnectorId, connectorIds),
+      ),
+    )
+    .returning({
+      id: chatToolGrants.id,
+      scope: chatToolGrants.scope,
+      toolName: chatToolGrants.toolName,
+      mcpConnectorId: chatToolGrants.mcpConnectorId,
+    });
+  if (removed.length === 0) {
+    return;
+  }
+  await recordAuditEvent(
+    tx,
+    removed.map(({ id, mcpConnectorId, scope, toolName }) => ({
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT,
+      resourceId: id,
+      workspaceId: null,
+      metadata: { mcpConnectorId, scope, toolName },
+    })),
+  );
+};
+
+/**
  * Removes connections and records their tokens, still encrypted, for
  * revocation (`tokenRevocationWork`). A disconnect starts that work itself
  * after its commit. Otherwise the next `owedWork.run` does, and the tokens,
@@ -322,6 +376,15 @@ export const removeMcpConnections = async (
   tx: Transaction,
   removal: McpConnectionRemoval,
 ): Promise<RemovedMcpConnection[]> => {
+  if (removal.scope === "connection") {
+    // Storing a choice holds this lock while it reads the connection, so a
+    // choice is stored before the removal below or not at all.
+    await withAggregateLock({
+      tx,
+      aggregate: "chatToolGrants",
+      id: { organizationId: removal.organizationId, userId: removal.userId },
+    });
+  }
   const { removed, owed } = await deleteMcpConnections(
     tx,
     // Without a condition the delete would reach every connection.
@@ -339,6 +402,13 @@ export const removeMcpConnections = async (
   );
   switch (removal.scope) {
     case "connection":
+      await removeStoredChoices(tx, {
+        connectorIds: removed.map(({ connectorId }) => connectorId),
+        organizationId: removal.organizationId,
+        recordAuditEvent: removal.recordAuditEvent,
+        userId: removal.userId,
+      });
+      break;
     case "member":
       break;
     case "account":

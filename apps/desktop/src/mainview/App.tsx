@@ -79,7 +79,6 @@ import { AppearanceSetting } from "./AppearanceSetting";
 import { ClipboardSettingsSections } from "./ClipboardSettings";
 import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
-import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
 import { LocalMcpSection } from "./LocalMcpSection";
 import { LocalSkillFoldersSection } from "./LocalSkillFoldersSection";
 import { reportMainSubscriptionFailure } from "./main-telemetry";
@@ -544,7 +543,6 @@ const AgentsPane = ({
   const t = useTranslations("settings");
   const tSubscriptions = useTranslations("agentSubscriptions");
   const tLocalSkills = useTranslations("localSkills");
-  const tLinkedFolders = useTranslations("localLinkedFolders");
   return (
     <>
       <div>
@@ -567,13 +565,6 @@ const AgentsPane = ({
         <LocalSkillFoldersSection
           renderGroup={(content) => (
             <SettingsSection title={tLocalSkills("title")}>
-              <SettingsPanel inset="flush">{content}</SettingsPanel>
-            </SettingsSection>
-          )}
-        />
-        <LocalLinkedFoldersSection
-          renderGroup={(content) => (
-            <SettingsSection title={tLinkedFolders("title")}>
               <SettingsPanel inset="flush">{content}</SettingsPanel>
             </SettingsSection>
           )}
