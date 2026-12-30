@@ -406,6 +406,125 @@ describe("structured invoice reading", () => {
     expect(attachmentText(document, 0)).toBe(SAMPLE_ATTACHMENT_TEXT);
   });
 
+  test("a foreign UBL VAT total cannot relabel a subtotal or the amount due", async () => {
+    const xml = ublXml()
+      .replace(
+        '<cbc:TaxAmount currencyID="EUR">19.00',
+        '<cbc:TaxAmount currencyID="CZK">470.00',
+      )
+      .replace('<cbc:TaxAmount currencyID="EUR">19.00', "<cbc:TaxAmount>470.00")
+      .replace(
+        '<cbc:PayableAmount currencyID="EUR">119.00',
+        '<cbc:PayableAmount currencyID="CZK">2910.00',
+      )
+      .replace(
+        '<cbc:PriceAmount currencyID="EUR">1.00',
+        '<cbc:PriceAmount currencyID="CZK">24.50',
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      currency: "EUR",
+      lines: [{ unitPrice: null, netAmount: "100.00" }],
+      vatBreakdown: [{ taxableAmount: "100.00", taxAmount: null }],
+      totals: { taxAmount: null, grossAmount: "119.00", payableAmount: null },
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("119.00 EUR");
+    for (const other of ["470.00", "2910.00", "24.50"]) {
+      expect(text).not.toContain(other);
+    }
+  });
+
+  test("a UBL subtotal cannot inherit a currency from a parent with two amounts", async () => {
+    const xml = ublXml()
+      .replace(
+        "<cac:TaxTotal>",
+        '<cac:TaxTotal><cbc:TaxAmount currencyID="GBP">16.00</cbc:TaxAmount>',
+      )
+      .replace(
+        '<cbc:TaxableAmount currencyID="EUR">100.00',
+        "<cbc:TaxableAmount>84.00",
+      );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)).toMatchObject({
+      totals: { taxAmount: "19.00" },
+      vatBreakdown: [{ taxableAmount: null, taxAmount: "19.00" }],
+    });
+  });
+
+  test("a UBL credit note keeps the invoice VAT when the accounting currency comes first", async () => {
+    const xml = ublXml("CreditNote").replace(
+      "<cac:TaxTotal>",
+      '<cac:TaxTotal><cbc:TaxAmount currencyID="GBP">16.00</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>',
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals.taxAmount).toBe("19.00");
+  });
+
+  test("does not invent a currency for tagged amounts or shorten the amount due", async () => {
+    const xml = ciiXml()
+      .replace("<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>", "")
+      .replace(
+        "<ram:DuePayableAmount>120.00",
+        () => `<ram:DuePayableAmount>${"9".repeat(10_001)}`,
+      );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)).toMatchObject({
+      currency: null,
+      totals: { taxAmount: null, grossAmount: "120.00", payableAmount: null },
+    });
+  });
+
+  test.each<[string, string | null]>([
+    ['<ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount>', null],
+    ['<ram:TaxTotalAmount currencyID="">20.00</ram:TaxTotalAmount>', null],
+    ["<ram:TaxTotalAmount>20.00</ram:TaxTotalAmount>", "20.00"],
+    [
+      '<ram:TaxTotalAmount>44.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount>',
+      "20.00",
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount><ram:TaxTotalAmount>20.00</ram:TaxTotalAmount>',
+      null,
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">21.00</ram:TaxTotalAmount>',
+      null,
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount>',
+      "20.00",
+    ],
+  ])(
+    "selects only the stated CII invoice VAT from %s",
+    async (values, expected) => {
+      const xml = ciiXml()
+        .replace(
+          '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount>',
+          () => values,
+        )
+        .replace(
+          "<ram:ChargeAmount>50.00",
+          '<ram:ChargeAmount currencyID="USD">55.00',
+        )
+        .replace(
+          "<ram:DuePayableAmount>120.00",
+          '<ram:DuePayableAmount currencyID="USD">130.00',
+        );
+      const { preview } = await read(xmlBytes(xml));
+      expect(preview.invoices.at(0)).toMatchObject({
+        currency: "EUR",
+        lines: [{ unitPrice: null, netAmount: "100.00" }],
+        totals: {
+          netAmount: "100.00",
+          taxAmount: expected,
+          grossAmount: "120.00",
+          payableAmount: null,
+        },
+      });
+    },
+  );
+
   test("reads a UBL invoice and a UBL credit note", async () => {
     const invoice = await read(xmlBytes(ublXml()));
     expect(invoice.preview).toMatchObject({

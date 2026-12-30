@@ -8,6 +8,7 @@ import {
   documentTypeFromUnCode,
   type EmbeddedInvoiceFile,
   invoiceAttribute,
+  invoiceFieldsIn,
   type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
@@ -96,12 +97,16 @@ const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
+const ram = invoiceFieldsIn(
+  "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+);
+
 export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const document = at(root, "ExchangedDocument");
   const transaction = at(root, "SupplyChainTradeTransaction");
   const agreement = at(transaction, "ApplicableHeaderTradeAgreement");
-  const settlement = at(transaction, "ApplicableHeaderTradeSettlement");
-  const summation = at(
+  const settlement = ram.one(transaction, "ApplicableHeaderTradeSettlement");
+  const summation = ram.one(
     settlement,
     "SpecifiedTradeSettlementHeaderMonetarySummation",
   );
@@ -109,7 +114,8 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const taxes = childrenOf(settlement, "ApplicableTradeTax");
   const lines = childrenOf(transaction, "IncludedSupplyChainTradeLineItem");
   const typeCode = textAt(document, "TypeCode");
-  const currency = textAt(settlement, "InvoiceCurrencyCode");
+  const currency = ram.text(settlement, "InvoiceCurrencyCode");
+  const amount = ram.amountsIn(currency);
   const dueDate =
     terms
       .map((term) => dateOf(at(term, "DueDateDateTime")))
@@ -134,7 +140,11 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
           "SpecifiedLineTradeDelivery",
           "BilledQuantity",
         );
-        const lineSettlement = at(line, "SpecifiedLineTradeSettlement");
+        const lineSettlement = ram.one(line, "SpecifiedLineTradeSettlement");
+        const price = ram.one(
+          ram.one(line, "SpecifiedLineTradeAgreement"),
+          "NetPriceProductTradePrice",
+        );
         const product = at(line, "SpecifiedTradeProduct");
         return {
           id: textAt(line, "AssociatedDocumentLineDocument", "LineID"),
@@ -142,20 +152,8 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
             textAt(product, "Name") ?? textAt(product, "Description"),
           quantity: textOf(quantity),
           unitCode: invoiceAttribute(quantity, "unitCode"),
-          unitPrice: textAt(
-            line,
-            "SpecifiedLineTradeAgreement",
-            "NetPriceProductTradePrice",
-            "ChargeAmount",
-          ),
-          priceBasis: statedQuantity(
-            at(
-              line,
-              "SpecifiedLineTradeAgreement",
-              "NetPriceProductTradePrice",
-              "BasisQuantity",
-            ),
-          ),
+          unitPrice: amount(price, "ChargeAmount"),
+          priceBasis: statedQuantity(at(price, "BasisQuantity")),
           vatRate: textAt(
             lineSettlement,
             "ApplicableTradeTax",
@@ -166,9 +164,11 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
             "ApplicableTradeTax",
             "CategoryCode",
           ),
-          netAmount: textAt(
-            lineSettlement,
-            "SpecifiedTradeSettlementLineMonetarySummation",
+          netAmount: amount(
+            ram.one(
+              lineSettlement,
+              "SpecifiedTradeSettlementLineMonetarySummation",
+            ),
             "LineTotalAmount",
           ),
         };
@@ -178,19 +178,19 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     vatBreakdown: taxes.map((tax) => ({
       rate: textAt(tax, "RateApplicablePercent"),
       category: textAt(tax, "CategoryCode"),
-      taxableAmount: textAt(tax, "BasisAmount"),
-      taxAmount: textAt(tax, "CalculatedAmount"),
+      taxableAmount: amount(tax, "BasisAmount"),
+      taxAmount: amount(tax, "CalculatedAmount"),
       exemptionReason: textAt(tax, "ExemptionReason"),
     })),
     totals: {
-      netAmount: textAt(summation, "TaxBasisTotalAmount"),
+      netAmount: amount(summation, "TaxBasisTotalAmount"),
       taxAmount: amountInCurrency(
-        childrenOf(summation, "TaxTotalAmount"),
+        ram.all(summation, "TaxTotalAmount"),
         currency,
       ),
-      grossAmount: textAt(summation, "GrandTotalAmount"),
-      prepaidAmount: textAt(summation, "TotalPrepaidAmount"),
-      payableAmount: textAt(summation, "DuePayableAmount"),
+      grossAmount: amount(summation, "GrandTotalAmount"),
+      prepaidAmount: amount(summation, "TotalPrepaidAmount"),
+      payableAmount: amount(summation, "DuePayableAmount"),
     },
     payments: childrenOf(
       settlement,
