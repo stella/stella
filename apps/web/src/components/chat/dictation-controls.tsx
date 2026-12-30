@@ -39,7 +39,11 @@ const recordingExtension = (mime: string) => {
 
 const saveRecording = (audio: Blob) =>
   Result.try(() =>
-    downloadFile(audio, `dictation.${recordingExtension(audio.type)}`),
+    downloadFile(
+      audio,
+      `dictation.${recordingExtension(audio.type)}`,
+      "recovery",
+    ),
   );
 
 const Elapsed = ({ started }: { started: number }) => {
