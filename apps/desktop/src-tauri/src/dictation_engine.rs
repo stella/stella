@@ -429,6 +429,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
+  recorded: Duration,
 ) {
   if !listening {
     return;
@@ -436,7 +437,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   if let Some(rest) = segmenter.cut_for_resume() {
     live.send_rest(rest);
   }
-  live.resume();
+  live.resume(recorded);
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
@@ -907,15 +908,21 @@ impl Capture {
     }
   }
 
+  fn recorded_duration(&self) -> Duration {
+    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
+  }
+
   /// Drains any pre-pause samples on the closed microphone's tape, flushes
   /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
+    let recorded = self.recorded_duration();
     resume_stop_phrases(
       &mut self.segmenter,
       &mut self.live,
       !self.stop_phrases.is_empty(),
+      recorded,
     );
   }
 
@@ -923,14 +930,13 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
+    let recorded = self.recorded_duration();
     check_stop_phrase(
       &mut self.segmenter,
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
-      Duration::from_secs_f64(
-        self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
-      ),
+      recorded,
     )
   }
 
@@ -4113,7 +4119,16 @@ mod tests {
       replies: &[&'static str],
       gate: Option<(Sender<()>, Receiver<()>)>,
     ) -> Self {
-      let rate = 16_000;
+      Self::configure_rate(16_000, destination, listening, replies, gate)
+    }
+
+    fn configure_rate(
+      rate: u32,
+      destination: Destination,
+      listening: bool,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
       let mut transcription = Transcription::new(
         ScriptedTranscriber {
           replies: replies.iter().copied().collect(),
@@ -4159,18 +4174,29 @@ mod tests {
       false
     }
 
+    fn recorded_duration(&self) -> Duration {
+      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
+    }
+
     fn tick(&mut self) -> bool {
+      let recorded = self.recorded_duration();
       check_stop_phrase(
         &mut self.segmenter,
         &mut self.live,
         self.keying,
         self.listening,
-        Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate)),
+        recorded,
       )
     }
 
     fn resume_cut(&mut self) {
-      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
+      let recorded = self.recorded_duration();
+      resume_stop_phrases(
+        &mut self.segmenter,
+        &mut self.live,
+        self.listening,
+        recorded,
+      );
     }
 
     fn pause_and_resume(&mut self) {
@@ -4458,13 +4484,22 @@ mod tests {
 
   #[test]
   fn short_word_before_pause_is_kept_in_text() {
-    let mut harness = StopHarness::new(&["yes", "continue"], None);
-    // 200 ms spoken word right before pausing (< MIN_SPEECH_MILLIS) must survive resume.
-    assert!(!harness.push_audio(200, 0.4));
-    harness.pause_and_resume();
-    assert!(!harness.push_audio(500, 0.4));
-    assert!(!harness.push_silence_ticks(2_000));
-    assert_eq!(harness.finish_text(), "yes continue");
+    for rate in [16_000, 11_025] {
+      let mut harness = StopHarness::configure_rate(
+        rate,
+        Destination::Local,
+        true,
+        &["yes", "continue"],
+        None,
+      );
+      // 200 ms spoken word right before pausing (< MIN_SPEECH_MILLIS) must survive
+      // resume, including at 11025 Hz where rounded-up padding yields 3308 samples.
+      assert!(!harness.push_audio(200, 0.4));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(500, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "yes continue");
+    }
   }
 
   #[test]

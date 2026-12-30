@@ -236,7 +236,7 @@ impl Segmenter {
       return None;
     }
     if heard {
-      let min_samples = samples_in(MIN_SPEECH_MILLIS, self.rate);
+      let min_samples = (MIN_SPEECH_MILLIS * self.rate as usize).div_ceil(1_000);
       if samples.len() < min_samples {
         samples.resize(min_samples, 0.0);
       }
