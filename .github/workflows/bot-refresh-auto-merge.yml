@@ -113,6 +113,16 @@ jobs:
             // An upstream pin refresh also needs its own run's passing verdict.
             if (latest.head.ref === 'bot/upstream-pins-refresh' && !(latest.body ?? '').split('\n')
               .includes('Every moved generator and the tests of each package it feeds passed in the refresh run.')) return;
+            // Arming, labels and new heads start CI runs too, so a pull request
+            // that ever left the queue is not armed again. A failed read fails
+            // this step, which also arms nothing.
+            const timeline = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/timeline', {
+              owner, repo, issue_number: pull.number, per_page: 100,
+            });
+            if (timeline.some(({ event }) => event === 'removed_from_merge_queue')) {
+              await core.summary.addRaw(`Pull request #${pull.number} left the queue before, a person has to look.`).write();
+              return;
+            }
             core.setOutput('number', String(pull.number));
             core.setOutput('head', run.head_sha);
 
