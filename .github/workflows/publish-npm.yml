@@ -1940,6 +1940,7 @@ jobs:
       - pack
       - release-stable-stringify
       - release-agent-input
+      - release-fetch
       - cli-native-upload
     if: >-
       always() && !cancelled()
@@ -1954,6 +1955,7 @@ jobs:
       && contains(fromJSON(needs.pack.outputs.packages), 'cli')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'stable-stringify') || needs.release-stable-stringify.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'agent-input') || needs.release-agent-input.result == 'success')
+      && (!contains(fromJSON(needs.pack.outputs.packages), 'fetch') || needs.release-fetch.result == 'success')
       && needs.cli-native-upload.result == 'success'
     permissions:
       actions: read

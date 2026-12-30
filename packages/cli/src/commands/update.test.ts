@@ -14,6 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import type { Fetcher } from "@stll/fetch";
+
 import { CLI_VERSION } from "../generated/cli-version.js";
 import {
   backgroundUpdateCheckEnabled,
@@ -21,7 +23,7 @@ import {
   upgradeCommandFor,
 } from "../install-channel.js";
 import { sha256Hex } from "../sha256.js";
-import { type UpdateFetch, updateNative } from "./update.js";
+import { updateNative } from "./update.js";
 
 const replacement = new TextEncoder().encode("new executable");
 const newerVersion = `${Number(CLI_VERSION.split(".").at(0)) + 1}.0.0`;
@@ -30,7 +32,7 @@ const fakeRelease =
     checksum: string,
     version = newerVersion,
     requests: string[] = [],
-  ): UpdateFetch =>
+  ): Fetcher =>
   async (input) => {
     const url = new URL(
       input instanceof Request ? input.url : input.toString(),
