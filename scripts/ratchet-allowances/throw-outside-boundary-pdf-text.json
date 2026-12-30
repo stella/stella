@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 1,
+  "reason": "The extraction worker reads PDFs and Office files behind one set of callers that expect a rejection with the converter's error codes; extractPdfText is the single place that turns the PDF reader's Result into that rejection."
+}

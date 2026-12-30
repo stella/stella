@@ -499,6 +499,7 @@ export const FAILURE_TAGS = [
   "PdfEngineError",
   "PdfFirstPageError",
   "PdfHiddenTextFindingsError",
+  "PdfReadError",
   "PdfRenderError",
   "PdfRenderInputError",
   "PdfRevisionAppendError",

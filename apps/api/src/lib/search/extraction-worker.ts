@@ -17,8 +17,13 @@
  *   exit 0 = success, exit 1 = extraction error
  */
 
-import { type NeedsOcrError, toMarkdownBytes } from "@firecrawl/anydoc";
-import { panic, Result, type UnhandledException } from "better-result";
+import { formatFromBytes, toMarkdownBytes } from "@firecrawl/anydoc";
+import {
+  panic,
+  Result,
+  TaggedError,
+  type UnhandledException,
+} from "better-result";
 import type * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -96,6 +101,11 @@ import {
   CADES_WORKER_MODE,
 } from "@/api/lib/files/cades-preview-protocol";
 import { scanCadesPayload } from "@/api/lib/files/cades-preview-worker";
+import {
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+  type PdfEngineError,
+} from "@/api/lib/files/darkline-document";
 import type { DocumentPackageError } from "@/api/lib/files/document-archive";
 import { readEInvoiceXml } from "@/api/lib/files/e-invoice-document";
 import {
@@ -226,28 +236,80 @@ const ATTACHMENT_EXTENSION_MIME_TYPES = new Map<string, string>(
   }),
 );
 
-// Keep routing bound to the converter's typed result even if its wording changes.
-const OCR_REQUIRED = "needsOcr" satisfies NeedsOcrError["code"];
+type PdfText = { status: "ok"; text: string } | { status: "ocr-required" };
 
-const isOcrRequiredError = (error: unknown): boolean =>
-  error instanceof Error && "code" in error && error.code === OCR_REQUIRED;
+/** The codes the Office converter gives the same outcomes. */
+class PdfReadError extends TaggedError("PdfReadError")<{
+  message: string;
+  code: "encrypted" | "malformed" | "unsupported";
+}> {}
 
-const extractPdfMarkdown = async (
+/** Readers accept a header that starts within the first kilobyte. */
+const PDF_HEADER_REACH = 1024;
+
+const pdfReadErrorCode = (
+  error: PdfEngineError,
   pdfBytes: Uint8Array,
-): Promise<{ status: "ok"; text: string } | { status: "ocr-required" }> => {
-  try {
-    return {
-      status: "ok",
-      text: normalizeExtractedText(
-        await toMarkdownBytes(Buffer.from(pdfBytes)),
-      ),
-    };
-  } catch (error) {
-    if (isOcrRequiredError(error)) {
-      return { status: "ocr-required" };
-    }
-    throw error;
+): PdfReadError["code"] => {
+  if (error.code === DARKLINE_ENCRYPTED) {
+    return DARKLINE_ENCRYPTED;
   }
+  return Buffer.from(pdfBytes.subarray(0, PDF_HEADER_REACH)).includes("%PDF-")
+    ? "malformed"
+    : "unsupported";
+};
+
+/**
+ * A page that draws something but holds no text needs recognition before the
+ * text is whole; an empty page among others does not.
+ */
+const readPdfText = async (
+  pdfBytes: Uint8Array,
+): Promise<Result<PdfText, PdfEngineError>> => {
+  const opened = await openDarklineDocument(pdfBytes);
+  if (opened.isErr()) {
+    return Result.err(opened.error);
+  }
+  const document = opened.value;
+  try {
+    const pages: string[] = [];
+    for (let index = 0; index < document.pageCount; index += 1) {
+      const page = document.text(index);
+      if (page.isErr()) {
+        return Result.err(page.error);
+      }
+      if (page.value.trim() !== "") {
+        pages.push(page.value);
+        continue;
+      }
+      const empty = document.isEmptyPage(index);
+      if (empty.isErr()) {
+        return Result.err(empty.error);
+      }
+      if (!empty.value) {
+        return Result.ok({ status: "ocr-required" });
+      }
+    }
+    return Result.ok(
+      pages.length === 0
+        ? { status: "ocr-required" }
+        : { status: "ok", text: normalizeExtractedText(pages.join("\n\n")) },
+    );
+  } finally {
+    document.close();
+  }
+};
+
+/** Rejects as the Office converter does, for the callers they share. */
+const extractPdfText = async (pdfBytes: Uint8Array): Promise<PdfText> => {
+  const read = await readPdfText(pdfBytes);
+  if (read.isErr()) {
+    throw new PdfReadError({
+      message: "The PDF cannot be read",
+      code: pdfReadErrorCode(read.error, pdfBytes),
+    });
+  }
+  return read.value;
 };
 
 /**
@@ -257,13 +319,13 @@ const extractPdfMarkdown = async (
 let containedPagesLeft = 60;
 
 /**
- * `extractPdfMarkdown` for a PDF inside another file, without the text its
- * pages do not show. The parent checks a PDF that is the file itself. One the
- * check cannot read, or that is too long for it here, is read as it is.
+ * `extractPdfText` for a PDF inside another file, without the text its pages
+ * do not show. The parent checks a PDF that is the file itself. One the check
+ * cannot read, or that is too long for it here, is read as it is.
  */
-const extractContainedPdfMarkdown: typeof extractPdfMarkdown = async (
-  pdfBytes,
-) => {
+const extractContainedPdfText = async (
+  pdfBytes: Uint8Array,
+): Promise<PdfText> => {
   const scan = await scanVisiblePdf(pdfBytes, {
     maxPages: containedPagesLeft,
   });
@@ -271,14 +333,19 @@ const extractContainedPdfMarkdown: typeof extractPdfMarkdown = async (
     containedPagesLeft -= scan.value.pageCount;
   }
   if (scan.isErr() || scan.value.pages.size === 0) {
-    return await extractPdfMarkdown(pdfBytes);
+    return await extractPdfText(pdfBytes);
   }
-  return scan.value.scannedPages.length > 0
+  const { scannedPages, texts } = scan.value;
+  return scannedPages.length > 0
     ? { status: "ocr-required" }
-    : {
-        status: "ok",
-        text: normalizeExtractedText(scan.value.texts.join("\n\n")),
-      };
+    : { status: "ok", text: normalizeExtractedText(texts.join("\n\n")) };
+};
+
+/** Whatever type a file is stored under. */
+const holdsPdf = (fileBytes: Uint8Array): boolean => {
+  // The converter's formats are a const enum; read as plain text.
+  const format: string | null = formatFromBytes(fileBytes);
+  return format === "pdf";
 };
 
 /**
@@ -290,11 +357,19 @@ const extractContainedPdfMarkdown: typeof extractPdfMarkdown = async (
  * detects the format from content markers in the bytes themselves.
  * Detection failure surfaces as a throw, which the caller reports
  * as an extraction error.
+ *
+ * A PDF under an Office type is read as the PDF it is: one reader owns the
+ * text of every PDF.
  */
 const extractOfficeDocumentMarkdown = async (
   fileBytes: Uint8Array,
-): Promise<string> =>
-  normalizeExtractedText(await toMarkdownBytes(Buffer.from(fileBytes)));
+): Promise<string | null> => {
+  if (holdsPdf(fileBytes)) {
+    const pdf = await extractContainedPdfText(fileBytes);
+    return pdf.status === "ok" ? pdf.text : null;
+  }
+  return normalizeExtractedText(await toMarkdownBytes(Buffer.from(fileBytes)));
+};
 
 /**
  * A text file's text, read in the charset its `contentType` (parameters
@@ -716,8 +791,8 @@ const extract = async ({
   if (normalizedMimeType === PDF_MIME_TYPE) {
     const pdf =
       nestingDepth > 0
-        ? await extractContainedPdfMarkdown(fileBytes)
-        : await extractPdfMarkdown(fileBytes);
+        ? await extractContainedPdfText(fileBytes)
+        : await extractPdfText(fileBytes);
     text = pdf.status === "ok" ? pdf.text : null;
   } else if (normalizedMimeType === DOCX_MIME_TYPE) {
     const [documentText, reviewer] = await Promise.all([
@@ -836,14 +911,16 @@ const readEmbeddedPayload = async (
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<{ text: string | null; format: PreviewTextFormat } | null> => {
-  if (mimeType === PDF_MIME_TYPE) {
-    const pdf = await extractContainedPdfMarkdown(bytes);
+  const isOffice =
+    mimeType === DOCX_MIME_TYPE || isOfficeDocumentMimeType(mimeType);
+  if (mimeType === PDF_MIME_TYPE || (isOffice && holdsPdf(bytes))) {
+    const pdf = await extractContainedPdfText(bytes);
     return {
       text: pdf.status === "ok" ? pdf.text : null,
-      format: "markdown",
+      format: "plain",
     };
   }
-  if (mimeType === DOCX_MIME_TYPE || isOfficeDocumentMimeType(mimeType)) {
+  if (isOffice) {
     return {
       text: await extractOfficeDocumentMarkdown(bytes),
       format: "markdown",

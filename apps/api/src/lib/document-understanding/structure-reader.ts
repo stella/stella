@@ -5,7 +5,7 @@
  * (`docxReading`), as the owner of Folio parses of scanned bytes. Untrusted
  * bytes are parsed only in the worker, never in the API process.
  */
-import { toDocument } from "@firecrawl/anydoc";
+import { formatFromBytes, toDocument } from "@firecrawl/anydoc";
 import { Result } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -127,6 +127,11 @@ export const readDocumentStructure = async ({
     return Result.ok(await readPdf(bytes));
   }
   if (isOfficeDocumentMimeType(normalized)) {
+    // The converter's formats are a const enum; read as plain text.
+    const format: string | null = formatFromBytes(bytes);
+    if (format === "pdf") {
+      return Result.ok(await readPdf(bytes));
+    }
     return await readOffice(bytes, normalized);
   }
   return Result.ok(null);
