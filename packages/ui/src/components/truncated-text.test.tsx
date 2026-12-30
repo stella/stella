@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { BidiText } from "./bidi-text";
 import { TaskName } from "./task-name";
 import { isTextOverflowing, TruncatedText } from "./truncated-text";
 
@@ -91,6 +92,21 @@ describe("TruncatedText", () => {
       ),
     ).not.toContain(marker);
     expect("rendersLoneBdi" in TaskName).toBe(true);
+    expect(
+      renderToStaticMarkup(
+        <TruncatedText>
+          <BidiText>Matter title</BidiText>
+        </TruncatedText>,
+      ),
+    ).toContain(marker);
+    // The rule reads a `bdi`, so another element is not marked.
+    expect(
+      renderToStaticMarkup(
+        <TruncatedText>
+          <BidiText as="span">Matter title</BidiText>
+        </TruncatedText>,
+      ),
+    ).not.toContain(marker);
     const Sentence = () => <>Close {value}</>;
     expect(
       renderToStaticMarkup(

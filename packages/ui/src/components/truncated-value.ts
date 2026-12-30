@@ -5,13 +5,13 @@ import { BidiText } from "./bidi-text";
 
 /** Whether an element renders one `bdi` and nothing beside it. */
 const rendersLoneBdi = (children: ReactNode): boolean => {
-  if (!isValidElement(children)) {
+  if (!isValidElement<{ as?: unknown }>(children)) {
     return false;
   }
-  const { type } = children;
+  const { props, type } = children;
   return (
     type === "bdi" ||
-    type === BidiText ||
+    (type === BidiText && (props.as === undefined || props.as === "bdi")) ||
     (typeof type === "function" && "rendersLoneBdi" in type)
   );
 };
