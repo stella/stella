@@ -13,6 +13,7 @@ import {
   visitorKeys,
 } from "oxc-parser";
 
+import { HOSTED_SCAN_FACTOR } from "../../../scripts/script-test-timeout";
 import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
 
 const isNode = (value: unknown): value is Node =>
@@ -478,13 +479,14 @@ const collectWorkspaceScripts = async (): Promise<
   return workspaces;
 };
 
-const collectPropertyScriptCommands = async (): Promise<Map<string, string>> =>
-  new Map(
-    [...(await collectWorkspaceScripts())].flatMap(([workspace, scripts]) => {
-      const command = scripts[PROPERTY_SCRIPT];
-      return command === undefined ? [] : [[workspace, command] as const];
-    }),
-  );
+const workspaceScripts = await collectWorkspaceScripts();
+
+const propertyScriptCommands = new Map(
+  [...workspaceScripts].flatMap(([workspace, scripts]) => {
+    const command = scripts[PROPERTY_SCRIPT];
+    return command === undefined ? [] : [[workspace, command] as const];
+  }),
+);
 
 const UNIT_TEST_SCRIPTS = ["test", "test:unit"];
 
@@ -493,9 +495,14 @@ const isolatesTestFiles = (command: string): boolean =>
   /(?:^|\s)--isolate(?:\s|$)|\bscripts\/run-tests\.ts(?:\s|$)/u.test(command);
 
 describe("property-test convention", () => {
-  test("every property runner call uses configured parameters", () => {
-    expect(collectViolations()).toEqual([]);
-  });
+  // timeout: parses property candidates across all workspaces.
+  test(
+    "every property runner call uses configured parameters",
+    () => {
+      expect(collectViolations()).toEqual([]);
+    },
+    2000 * HOSTED_SCAN_FACTOR,
+  );
 
   test("no root tooling property predicate spawns a process", () => {
     expect(collectSpawningProperties()).toEqual([]);
@@ -597,12 +604,12 @@ describe("property-test convention", () => {
     ).toBe(0);
   });
 
-  test("property runners preload the factor-scaled Bun timeout", async () => {
-    const commands = await collectPropertyScriptCommands();
-    const violations = [...commands].flatMap(([workspace, command]) =>
-      /--preload\s+@stll\/property-testing\/preload(?:\s|$)/u.test(command)
-        ? []
-        : [`${workspace}: test:property does not preload property-testing`],
+  test("property runners preload the factor-scaled Bun timeout", () => {
+    const violations = [...propertyScriptCommands].flatMap(
+      ([workspace, command]) =>
+        /--preload\s+@stll\/property-testing\/preload(?:\s|$)/u.test(command)
+          ? []
+          : [`${workspace}: test:property does not preload property-testing`],
     );
 
     expect(violations).toEqual([]);
@@ -611,8 +618,8 @@ describe("property-test convention", () => {
   // Files that need their own globals in the unit run need them here too: in
   // one shared process a hung file breaks every file after it, and memory
   // grows over the whole run.
-  test("a workspace that isolates its test files isolates its property run", async () => {
-    const isolated = [...(await collectWorkspaceScripts())].filter(
+  test("a workspace that isolates its test files isolates its property run", () => {
+    const isolated = [...workspaceScripts].filter(
       ([, scripts]) =>
         scripts[PROPERTY_SCRIPT] !== undefined &&
         UNIT_TEST_SCRIPTS.some((name) =>
@@ -631,10 +638,7 @@ describe("property-test convention", () => {
     const fixtureRoot = mkdtempSync(path.join(tmpdir(), "property-selectors-"));
     try {
       const violations: string[] = [];
-      for (const [
-        workspace,
-        command,
-      ] of await collectPropertyScriptCommands()) {
+      for (const [workspace, command] of propertyScriptCommands) {
         if (workspace === "apps/api") {
           if (
             // The API generates the CLI and capability runtime modules it
@@ -727,17 +731,22 @@ describe("property-test convention", () => {
    * its whole suite (`bun test` with an empty selection). Assert the two sets
    * match in both directions.
    */
-  test("workspaces with fc.assert tests and test:property scripts coincide", async () => {
-    const withPropertyTests = new Set(
-      collectPropertyTestFiles().flatMap(({ relativePath }) => {
-        const runner = propertyRunnerOf(relativePath);
-        return runner.type === "property-script" ? [runner.workspace] : [];
-      }),
-    );
-    const withScript = (await collectPropertyScriptCommands()).keys();
-    expect(withPropertyTests.size).toBeGreaterThan(0);
-    expect([...withPropertyTests].toSorted()).toEqual(
-      [...withScript].toSorted(),
-    );
-  });
+  // timeout: checks every property suite against the workspace scripts.
+  test(
+    "workspaces with fc.assert tests and test:property scripts coincide",
+    () => {
+      const withPropertyTests = new Set(
+        collectPropertyTestFiles().flatMap(({ relativePath }) => {
+          const runner = propertyRunnerOf(relativePath);
+          return runner.type === "property-script" ? [runner.workspace] : [];
+        }),
+      );
+      const withScript = propertyScriptCommands.keys();
+      expect(withPropertyTests.size).toBeGreaterThan(0);
+      expect([...withPropertyTests].toSorted()).toEqual(
+        [...withScript].toSorted(),
+      );
+    },
+    2400 * HOSTED_SCAN_FACTOR,
+  );
 });

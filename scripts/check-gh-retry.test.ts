@@ -10,6 +10,7 @@ import {
   githubCommandProblems,
   rawGithubCommands,
 } from "./check-gh-retry";
+import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 test("raw commands are detected across CI command forms", () => {
   for (const source of [
@@ -97,7 +98,6 @@ test("the inventory holds tracked and new files, never ignored ones", () => {
 
 const REPOSITORY_SCAN_TIMEOUT_MS = 30_000;
 
-// Measured p95: 14.1 s; this must scan every CI script and workflow.
 test(
   "every CI script and workflow uses the command owner",
   () => {
@@ -106,9 +106,9 @@ test(
     expect(files).toContain("packages/scripts/src/auth-md-spec-drift.ts");
     expect(files).toContain(".github/workflows/ci.yml");
     expect(files).toContain(".github/actions/promote-dispatch/action.yml");
-    expect(githubCommandProblems(root)).toEqual([]);
+    expect(githubCommandProblems(root, files)).toEqual([]);
   },
-  REPOSITORY_SCAN_TIMEOUT_MS,
+  10_500 * HOSTED_SCAN_FACTOR,
 );
 
 test(
