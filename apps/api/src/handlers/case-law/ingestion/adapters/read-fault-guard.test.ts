@@ -25,6 +25,7 @@ import {
   beforeAll,
   expect,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -95,6 +96,24 @@ import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testFetchState = createTestFetch();
 
+let boeFaultClockMs = Date.parse("2028-01-01T00:00:00Z");
+const esTcBoeFaultFixture = () => {
+  const fixture = esTcBoeFixture();
+  return {
+    ...fixture,
+    buildDecision: async () => {
+      // Advance past the 24h robots.txt cache TTL so every fault exercises robots.txt.
+      boeFaultClockMs += 48 * 60 * 60 * 1000;
+      setSystemTime(new Date(boeFaultClockMs));
+      try {
+        return await fixture.buildDecision();
+      } finally {
+        setSystemTime();
+      }
+    },
+  };
+};
+
 /**
  * What drives each adapter's reads. Total over the adapter keys, so a source
  * registered without a fixture does not compile.
@@ -111,7 +130,7 @@ const READ_FAULT_COVERAGE = {
   [ADAPTER_KEYS.PL_COURTS]: plCourtsFixture,
   [ADAPTER_KEYS.PL_SN]: plSnFixture,
   [ADAPTER_KEYS.PL_KIO]: plKioFixture,
-  [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeFixture,
+  [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeFaultFixture,
   [ADAPTER_KEYS.PL_TK]: plTkFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtFixture,

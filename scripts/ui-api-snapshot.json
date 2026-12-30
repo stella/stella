@@ -2182,6 +2182,7 @@
       "isSkillIcon"
     ],
     "./skill-mark": ["SkillMark"],
+    "./soft-surface.css": [],
     "./sparkline": ["Sparkline"],
     "./speech-level": [
       "SILENT_DBFS",
@@ -2771,6 +2772,7 @@
     "SheetPopup.variant": ["default", "inset"],
     "Sidebar.collapsible": ["icon", "none", "offcanvas"],
     "Sidebar.side": ["left", "right"],
+    "Sidebar.surface": ["soft", "solid"],
     "Sidebar.variant": ["floating", "inset", "sidebar"],
     "SidebarMenuButton.size": ["default", "lg", "rail", "sm"],
     "SidebarMenuButton.variant": ["default", "outline"],

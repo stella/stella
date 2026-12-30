@@ -6,6 +6,8 @@
  * overrides), so the blocks below follow that order.
  */
 
+@import "@stll/ui/soft-surface.css";
+
 @font-face {
   font-family: "DM Sans";
   src: url("/fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
@@ -52,6 +54,7 @@
 :root,
 ::backdrop {
   /* Landing tokens the docs header and toggle reuse (dark values; light below). */
+  --color-black: #000;
   --background: #0c0a09;
   --foreground: #f5f5f4;
   --primary: #f5f5f4;
@@ -147,9 +150,9 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Header: translucent like the landing's sticky bar. */
+/* The header draws the shared surface itself (docs/Header.astro). */
 .page > .header {
-  backdrop-filter: blur(12px);
+  background: none;
 }
 
 /* One light line leads the page; the headings under it only name parts. */

@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import sharp from "sharp";
 
 import {
   renderWordmark,
@@ -19,15 +18,9 @@ test("the iOS cover bundles the shared wordmark templates", async () => {
   expect(files.toSorted()).toEqual([...images.keys()].toSorted());
   expect(images.has("wordmark-ar.png")).toBe(true);
   for (const [name, artwork] of images) {
-    const mask = await sharp(path.join(resourceDirectory, name))
-      .extractChannel("alpha")
-      .raw()
-      .toBuffer();
-    const expected = await sharp(await renderWordmark(artwork))
-      .extractChannel("alpha")
-      .raw()
-      .toBuffer();
-    expect(mask.equals(expected)).toBe(true);
+    const bundled = await readFile(path.join(resourceDirectory, name));
+    const expected = await renderWordmark(artwork);
+    expect(Buffer.from(expected).equals(bundled)).toBe(true);
   }
 });
 

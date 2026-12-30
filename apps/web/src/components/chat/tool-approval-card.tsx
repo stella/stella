@@ -67,6 +67,7 @@ import {
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useMountEffect } from "@stll/ui/effects";
 import {
+  BrainIcon,
   BrowserControlIcon,
   CheckIcon,
   GlobeIcon,
@@ -2596,6 +2597,7 @@ const getExternalMcpTool = (toolName: ApprovalToolName): string | null =>
 const TOOL_ICON_COMPONENTS = {
   browser: BrowserControlIcon,
   edit: PencilIcon,
+  memory: BrainIcon,
   web: GlobeIcon,
 } as const satisfies Record<ChatToolIcon, unknown>;
 

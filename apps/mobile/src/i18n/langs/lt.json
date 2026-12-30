@@ -175,6 +175,9 @@
       "errorNeedsLogin": "DI jūsų kompiuteryje prašo prisijungti iš naujo. Prisijunkite per stella desktop ir bandykite dar kartą.",
       "errorNetworkPolicyUnavailable": "Jūsų organizacija riboja, ką DI gali pasiekti internete, o DI jūsų kompiuteryje negali laikytis šio apribojimo, todėl nebuvo paleistas. Atnaujinkite Claude Code „Mac“ kompiuteryje ir pasirinkite jį šiam pokalbiui arba paklauskite administratoriaus apie apribojimą, tada išsiųskite dar kartą.",
       "errorNotReached": "Jūsų kompiuteris neperėmė šio atsakymo. Įsitikinkite, kad stella desktop atidarytas ir prijungtas, ir bandykite dar kartą.",
+      "errorPermissionsChanged": "stella sustabdė DI, nes jis galėjo padaryti daugiau, nei leidote. Tai, kas jau padaryta, lieka.",
+      "errorPermissionsNotKept": "DI nepradėjo dirbti, nes galėjo padaryti daugiau, nei leidote. Atnaujinkite „stella desktop“. Jei tai nepadeda, kreipkitės į administratorių.",
+      "errorPermissionsNotKeptBy": "DI nepradėjo dirbti, nes galėjo padaryti daugiau, nei leidote. Atnaujinkite „stella desktop“ ir programą, kurią naudoja DI ({harness}). Jei tai nepadeda, kreipkitės į administratorių.",
       "errorRelinked": "stella desktop jūsų kompiuteryje buvo susietas iš naujo, todėl šis atsakymas sustojo. Išsiųskite jį dar kartą.",
       "errorRestoring": "Jūsų kompiuteris dar atšaukia failų pakeitimus. Po akimirkos išsiųskite tai dar kartą.",
       "errorToolsUnavailable": "DI jūsų kompiuteryje negalėjo prisijungti prie programos stella įrankių, todėl šis atsakymas nebuvo vykdomas. Įsitikinkite, kad jūsų kompiuteris gali prisijungti prie programos stella, ir bandykite dar kartą.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Dar # byla, kurios negalite atidaryti} few {Dar # bylos, kurių negalite atidaryti} many {Dar # bylos, kurios negalite atidaryti} other {Dar # bylų, kurių negalite atidaryti}}",
       "whoHasAccess": "Kas turi prieigą"
     },
+    "shareAnswer": "Bendrinti atsakymą",
     "shareRefusal": {
       "alreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "coworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
       "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
     },
+    "push": {
+      "offer": "Gaukite juos ir telefone, net kai stella uždaryta.",
+      "turnOn": "Įjungti"
+    },
     "title": "Pranešimai",
     "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
     "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
     "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
-    "unavailable": "Nesinchronizuota nė viena grupė."
+    "unavailable": "Čia rodomos prisegtų elementų grupės, kurias bendrinate iš „stella“ savo kompiuteryje."
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

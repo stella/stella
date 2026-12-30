@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
+import { plugin } from "bun";
 import { mock } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import type { StoredSession } from "@/connection/session";
 
@@ -27,10 +29,47 @@ export const device: {
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const Nothing = () => null;
+const Pressed = ({
+  accessibilityLabel,
+  children,
+  disabled,
+  onPress,
+}: {
+  accessibilityLabel?: string;
+  children?: ReactNode;
+  disabled?: boolean;
+  onPress?: () => void;
+}) => (
+  // oxlint-disable-next-line no-native-ui/no-native-button -- stands in for the platform's Pressable, which Button itself is built on
+  <button
+    aria-label={accessibilityLabel}
+    disabled={disabled}
+    onClick={onPress}
+    type="button"
+  >
+    {children}
+  </button>
+);
+
+// The phone's bundler picks the native file behind these names; bun, the web's.
+plugin({
+  name: "native-ui",
+  setup: (build) => {
+    build.onResolve({ filter: /^@stll\/ui\/(?:list|text)$/u }, ({ path }) => ({
+      path: fileURLToPath(
+        new URL(
+          `../../../../packages/ui/src/components/${path.slice("@stll/ui/".length)}.native.tsx`,
+          import.meta.url,
+        ),
+      ),
+    }));
+  },
+});
 
 void mock.module("react-native", () => ({
   ActionSheetIOS: {},
   Alert: {},
+  Animated: { Value: Object, View: Shown },
   AppState: {
     addEventListener: (_type: string, listener: (state: string) => void) => {
       device.appStateListeners.add(listener);
@@ -39,19 +78,27 @@ void mock.module("react-native", () => ({
     currentState: "active",
   },
   FlatList: Nothing,
+  I18nManager: { isRTL: false },
   Image: Nothing,
   Linking: {},
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   Platform: {
     OS: "ios",
     select: (values: Record<string, unknown>) => values["ios"],
   },
+  Pressable: Pressed,
   RefreshControl: Nothing,
   ScrollView: Shown,
   Share: {},
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  Text: Shown,
   View: Shown,
   useColorScheme: () => "light",
-  useWindowDimensions: () => ({ height: 800, width: 400 }),
+  useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
+}));
+void mock.module("@expo/ui/jetpack-compose", () => ({
+  DateTimePicker: Nothing,
+  Host: Shown,
 }));
 void mock.module("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),

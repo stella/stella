@@ -24,6 +24,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
   chatLastRunOnSchema,
+  type ChatLocalRunHarness,
   chatLocalRunReroutedModel,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -58,7 +59,11 @@ import type { ChatDraft, SentFile } from "@/state/chat-attachments";
 import { readCloudStart } from "@/state/chat-cloud-start";
 import { draftDocumentsOf } from "@/state/chat-documents";
 import type { ChatDraftDocument } from "@/state/chat-documents";
-import { storedFailureProvider, storedTurnFailure } from "@/state/chat-failure";
+import {
+  storedFailureHarness,
+  storedFailureProvider,
+  storedTurnFailure,
+} from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { pendingInputOf } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
@@ -211,6 +216,8 @@ export type ChatEntry = {
   readonly failure?: AIErrorKind;
   /** The provider the failure names, if it names one. */
   readonly failureProvider?: string;
+  /** The agent on the computer the failure names, if it names one. */
+  readonly failureHarness?: ChatLocalRunHarness;
   /** The answer's parts, for what its turn did before it ended. */
   readonly answerParts?: Parameters<typeof answerBlocks>[0];
   /**
@@ -381,6 +388,10 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
     message.role === "assistant"
       ? storedFailureProvider(message.metadata)
       : undefined;
+  const failureHarness =
+    message.role === "assistant"
+      ? storedFailureHarness(message.metadata)
+      : null;
   const limitResetsAt =
     message.role === "assistant"
       ? storedLimitResetsAt(message.metadata)
@@ -422,6 +433,7 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
         }
       : {}),
     ...(failureProvider === undefined ? {} : { failureProvider }),
+    ...(failureHarness === null ? {} : { failureHarness }),
     ...(limitResetsAt === undefined ? {} : { limitResetsAt }),
     ...(ranOnModel === null ? {} : { ranOnModel }),
     ...(unansweredRequests.length === 0 ? {} : { unansweredRequests }),

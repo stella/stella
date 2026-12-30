@@ -3,6 +3,8 @@ import type { StreamChunk } from "@tanstack/ai";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { aiErrorKindFromMessage } from "@stll/api-contract/ai-errors";
+import { chatLocalRunFailedHarnessOf } from "@stll/api-contract/chat-run-target";
+import type { ChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import type { HandlerExceptionScope } from "@stll/errors";
 
@@ -17,6 +19,8 @@ type ObserveChatProviderDiagnosticOptions = {
   onDiagnostic: (diagnostic: ProviderDiagnostic) => void;
   /** When the usage limit of the harness that ran a local turn resets. */
   onLocalRunLimit: (resetsAt: string) => void;
+  /** The harness that ran a local turn stopped over its permissions. */
+  onLocalRunHarness: (harness: ChatLocalRunHarness) => void;
 };
 
 /**
@@ -38,7 +42,7 @@ export const isClassifiedRunError = (error: Error): boolean => {
 
 /**
  * The SDK reduces RUN_ERROR to Error(message); retain Stella's validated
- * envelope and a local run's limit reset before yielding.
+ * envelope, a local run's limit reset and its harness before yielding.
  * @yields Every original stream event, unchanged.
  */
 export const observeChatProviderDiagnostic = async function* (
@@ -47,6 +51,7 @@ export const observeChatProviderDiagnostic = async function* (
     scope,
     onDiagnostic,
     onLocalRunLimit,
+    onLocalRunHarness,
   }: ObserveChatProviderDiagnosticOptions,
 ): AsyncIterable<StreamChunk> {
   for await (const chunk of source) {
@@ -54,6 +59,10 @@ export const observeChatProviderDiagnostic = async function* (
       const resetsAt = localRunLimitResetsAtOf(chunk.metadata);
       if (resetsAt !== null) {
         onLocalRunLimit(resetsAt);
+      }
+      const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
+      if (harness !== null) {
+        onLocalRunHarness(harness);
       }
       const diagnostic: unknown = chunk.metadata?.["providerDiagnostic"];
       if (diagnostic !== undefined) {

@@ -632,7 +632,7 @@ describe("chat history tools and decisions no longer published", () => {
     });
     expect(expanded.messageIds).toEqual([chat.question, chat.answer]);
     expect(expanded.contents.at(0)).toContain(SUBJECT_TERM);
-    expect(expanded.contents.at(1)).toContain(withdrawnLabels.en);
+    expect(expanded.contents.at(1)).toContain(withdrawnLabels.withdrawn.en);
     expect(expanded.contents.join("\n")).not.toContain("binds the buyer");
   });
 

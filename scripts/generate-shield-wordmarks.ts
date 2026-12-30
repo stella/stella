@@ -1,8 +1,9 @@
 // The iOS cover can appear before React mounts. Bundle a template image for
 // each spelling and let UIKit tint it with the current label colour.
-import { readdir, unlink, writeFile } from "node:fs/promises";
+import { initWasm, Resvg } from "@resvg/resvg-wasm";
+import { readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
+import { fileURLToPath } from "node:url";
 
 import { UI_LOCALES } from "../packages/locales/src/languages";
 import {
@@ -36,8 +37,34 @@ export const shieldWordmarks = () => {
   return images;
 };
 
-export const renderWordmark = async (artwork: string) =>
-  sharp(Buffer.from(artwork)).png().toBuffer();
+let wasmReady: Promise<void> | undefined;
+
+const loadWasm = async (): Promise<void> => {
+  const bytes = await readFile(
+    fileURLToPath(import.meta.resolve("@resvg/resvg-wasm/index_bg.wasm")),
+  );
+  await initWasm(bytes);
+};
+
+const ensureWasm = async (): Promise<void> => {
+  wasmReady ??= loadWasm();
+  await wasmReady;
+};
+
+export const renderWordmark = async (artwork: string): Promise<Uint8Array> => {
+  await ensureWasm();
+  const resvg = new Resvg(artwork);
+  try {
+    const rendered = resvg.render();
+    try {
+      return rendered.asPng();
+    } finally {
+      rendered.free();
+    }
+  } finally {
+    resvg.free();
+  }
+};
 
 // UIKit tries a locale-specific template first. An obsolete one would
 // continue to take precedence over the shared default.

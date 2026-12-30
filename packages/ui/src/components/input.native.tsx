@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import type { TextInputProps } from "react-native";
 import { TextInput } from "react-native";
 
@@ -24,7 +26,11 @@ const BOX = {
 const SEARCH_BOX = "min-h-10 rounded-xl bg-secondary px-3";
 
 type NativeFieldProps = Omit<TextInputProps, keyof TextFieldContract> &
-  TextFieldContract & { className?: string | undefined };
+  TextFieldContract & {
+    className?: string | undefined;
+    /** The field itself, to focus it from outside. */
+    ref?: ComponentProps<typeof TextInput>["ref"];
+  };
 
 /**
  * A text field in the web's type and colours: the caret, placeholder and

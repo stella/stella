@@ -15,16 +15,38 @@ import { caseLawWithdrawalStatus } from "../../db/schema/case-law-withdrawal-sta
 import { canonicalDecisionIdSql } from "./decision-alias";
 import {
   decisionReferencesIn,
+  WITHDRAWAL_STATUS_UNREAD,
   WithdrawnCopyProjection,
 } from "./withdrawn-copy-projection";
 import labels from "./withdrawn-decision-labels.gen.json";
 
-labels satisfies Record<UiLocale, string>;
-const markers: ReadonlySet<string> = new Set(Object.values(labels));
+labels satisfies Record<
+  "textUnavailable" | "withdrawn",
+  Record<UiLocale, string>
+>;
+const markers: ReadonlySet<string> = new Set(Object.values(labels.withdrawn));
+const unavailableMarkers: ReadonlySet<string> = new Set(
+  Object.values(labels.textUnavailable),
+);
 
 /** Whether a text is what stands in for withdrawn words, in any language. */
 export const isWithdrawnMarker = (text: string | null): boolean =>
   text !== null && markers.has(text);
+
+/**
+ * Whether a text is what stands in for words whose status could not be read,
+ * in any language. The stored words are still there, so a write that carries
+ * this text back would lose them.
+ */
+export const isUnavailableTextMarker = (text: string): boolean =>
+  unavailableMarkers.has(text);
+
+/** Hides every copy of a decision: what a failed status read allows. */
+export const unreadWithdrawalStatus = (locale: UiLocale) =>
+  new WithdrawnCopyProjection(
+    WITHDRAWAL_STATUS_UNREAD,
+    labels.textUnavailable[locale],
+  );
 
 export class CaseLawWithdrawalReadError extends TaggedError(
   "CaseLawWithdrawalReadError",
@@ -68,7 +90,7 @@ export const readWithdrawnCopies = async ({
   }
   const ids = [...references].map(brandPersistedCaseLawDecisionId);
   if (ids.length === 0) {
-    return Result.ok(new WithdrawnCopyProjection([], labels[locale]));
+    return Result.ok(new WithdrawnCopyProjection([], labels.withdrawn[locale]));
   }
   return await Result.tryPromise({
     try: async () => {
@@ -84,7 +106,7 @@ export const readWithdrawnCopies = async ({
       );
       return new WithdrawnCopyProjection(
         rows.map(({ decisionId }) => decisionId),
-        labels[locale],
+        labels.withdrawn[locale],
       );
     },
     catch: (cause) =>

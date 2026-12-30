@@ -32,7 +32,7 @@ import {
  * reads it without storage or database settings.
  */
 import { pushEach } from "@stll/collections";
-import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -76,8 +76,7 @@ type DecisionProjectionInput = {
 /** The writer contract without the head-matter order rule, with content. */
 export const hasPreparedUsableAst = (
   ast: IngestionResult["documentAst"] | null,
-): ast is DocumentAst =>
-  isDocumentAstInAnyBlockOrder(ast) && ast.blocks.length > 0;
+): ast is DocumentAst => hasReadableAst(ast);
 
 export type PendingMirrorPayload = InferOk<
   Awaited<ReturnType<typeof loadPendingMirrorPayload>>

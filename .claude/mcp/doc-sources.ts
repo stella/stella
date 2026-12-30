@@ -53,11 +53,9 @@ export const DOC_SOURCES = {
       "@tanstack/ai-mistral",
       "@tanstack/ai-openai",
       "@tanstack/ai-openrouter",
-      "@tanstack/ai-persistence",
       "@tanstack/ai-sandbox",
       "@tanstack/charts",
       "@tanstack/eslint-plugin-router",
-      "@tanstack/hotkeys",
       "@tanstack/react-form",
       "@tanstack/react-hotkeys",
       "@tanstack/react-router",
@@ -346,14 +344,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@atlaskit/pragmatic-drag-and-drop-hitbox",
-    explanation:
-      "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@atlaskit/pragmatic-drag-and-drop-live-region",
     explanation:
       "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
@@ -697,14 +687,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "prism-react-renderer",
-    explanation:
-      "https://raw.githubusercontent.com/FormidableLabs/prism-react-renderer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "quickjs-emscripten-core",
     explanation:
       "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
@@ -729,14 +711,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "rollup-plugin-visualizer",
-    explanation:
-      "https://raw.githubusercontent.com/btd/rollup-plugin-visualizer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "saxes",
     explanation:
       "https://raw.githubusercontent.com/lddubeau/saxes/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
@@ -748,14 +722,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "scslre",
     explanation:
       "https://raw.githubusercontent.com/RunDevelopment/scslre/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "sharp",
-    explanation:
-      "https://sharp.pixelplumbing.com/llms.txt and https://raw.githubusercontent.com/lovell/sharp/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -1088,14 +1054,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@tailwindcss/postcss",
-    explanation:
-      "https://tailwindcss.com/llms.txt returns 404. Use the PostCSS installation guide at https://tailwindcss.com/docs/installation/using-postcss directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
     checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "@tailwindcss/cli",
     explanation:
@@ -1112,26 +1070,10 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-07T00:00:00.000Z",
-    dependency: "mimetext",
-    explanation:
-      "https://muratgozel.github.io/MIMEText/llms.txt and the repository's llms.txt return 404. Use the README at https://github.com/muratgozel/MIMEText directly; the Outlook add-in uses it only to assemble an .eml message from a mail item.",
-    expiresAt: "2027-01-06T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "playwright-core",
     explanation:
       "https://playwright.dev/llms.txt returns 404. Use the canonical documentation at https://playwright.dev/docs/api/class-browser directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "postcss",
-    explanation:
-      "https://postcss.org/llms.txt returns 404. Use the API reference at https://postcss.org/api/ directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

@@ -175,6 +175,9 @@
       "errorNeedsLogin": "AI on your computer needs you to sign in again. Sign in through stella desktop, then try again.",
       "errorNetworkPolicyUnavailable": "Your organization limits what AI may reach on the internet, and AI on your computer cannot keep to that limit, so it did not start. Update Claude Code on a Mac and choose it for this chat, or ask an administrator about the limit, then send this again.",
       "errorNotReached": "Your computer did not pick up this turn. Make sure stella desktop is open and connected, then try again.",
+      "errorPermissionsChanged": "stella stopped AI because it could have done more than you allowed. What is already done stays.",
+      "errorPermissionsNotKept": "We didn't start AI because it could have done more than you allowed. Update stella desktop. If that doesn't help, contact your administrator.",
+      "errorPermissionsNotKeptBy": "We didn't start AI because it could have done more than you allowed. Update stella desktop and the program AI uses ({harness}). If that doesn't help, contact your administrator.",
       "errorRelinked": "stella desktop was linked again on your computer, so this turn stopped. Send it again.",
       "errorRestoring": "Your computer is still undoing file changes. Send this again in a moment.",
       "errorToolsUnavailable": "AI on your computer could not connect to stella's tools, so this answer did not run. Check that your computer can reach stella, then try again.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {One more matter that you cannot open} other {# more matters that you cannot open}}",
       "whoHasAccess": "Who has access"
     },
+    "shareAnswer": "Share answer",
     "shareRefusal": {
       "alreadyParticipant": "This chat is already shared with this person.",
       "coworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },
+    "push": {
+      "offer": "Get these on your phone too, even when stella is closed.",
+      "turnOn": "Turn on"
+    },
     "title": "Notifications",
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
     "failed": "Couldn’t load your synced pins. Try sharing the groups again from desktop.",
     "keyboardFailed": "Could not change keyboard access.",
-    "unavailable": "No groups have been synced."
+    "unavailable": "Pin groups you share from stella on your computer appear here."
   },
   "quickDictation": {
     "activityReady": "Dictation ready",

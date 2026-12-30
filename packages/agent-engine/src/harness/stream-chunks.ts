@@ -130,9 +130,11 @@ const FAILURE_KIND = {
   provider_error: "local_runner_failed",
   harness_exited: "local_runner_failed",
   protocol_violation: "local_runner_failed",
-  // Full auto's sandbox cannot start, or the turn's confining settings are
-  // not in effect: choose another option under Permissions.
-  sandbox_unavailable: "local_runner_approvals_unavailable",
+  // The turn's permissions are not in effect, so it did not start: update
+  // stella desktop and the harness, or ask an administrator.
+  sandbox_unavailable: "local_runner_permissions_not_kept",
+  // The permissions stopped being in effect, so stella stopped the turn.
+  permissions_changed: "local_runner_permissions_changed",
   // The harness cannot reach stella's tools: check the connection to stella.
   tools_unavailable: "local_runner_tools_unavailable",
   // Actions automatic approval could not check did not run: run them at a

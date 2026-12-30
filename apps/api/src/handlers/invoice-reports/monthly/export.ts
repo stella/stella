@@ -16,7 +16,10 @@ import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { buildAccountantArchive } from "@/api/lib/billing/accountant-archive";
-import { invoiceAccountingRecords } from "@/api/lib/billing/invoice-export-records";
+import {
+  invoiceAccountingRecords,
+  invoiceExportWorkspaceId,
+} from "@/api/lib/billing/invoice-export-records";
 import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
 import {
   invoiceDocumentError,
@@ -125,6 +128,8 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
           async (tx) =>
             await invoiceXmlRefusal(tx, {
               conflicts,
+              sellers: loaded.sellers,
+              request,
               organizationId,
               userId: user.id,
               memberRole,
@@ -149,8 +154,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
         lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
         renderPdf: async (id) => {
           const invoice = documents.get(id) ?? panic("Report document missing");
-          const workspaceId =
-            invoice.workspaceId ?? invoice.lines.at(0)?.workspaceId;
+          const workspaceId = invoiceExportWorkspaceId(invoice);
           const matter = workspaceId && loaded.matters.get(workspaceId);
           if (workspaceId === undefined || !matter) {
             return Result.err(

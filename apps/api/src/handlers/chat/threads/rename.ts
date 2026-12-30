@@ -1,11 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
+
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { isUnavailableTextMarker } from "@/api/lib/case-law/withdrawn-copies";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -59,6 +62,19 @@ const renameThread = createSafeRootHandler(
         new HandlerError({
           status: 400,
           message: "Chat thread title must not be empty",
+        }),
+      );
+    }
+
+    // The list shows this in place of a title it could not check. Stored, it
+    // would replace the real title for good.
+    if (isUnavailableTextMarker(title)) {
+      yield* Result.err(
+        new HandlerError({
+          status: 422,
+          code: API_VALIDATION_ERROR_CODE,
+          message:
+            "This chat's title is temporarily unavailable. Choose a different title.",
         }),
       );
     }

@@ -33,8 +33,8 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import { toSafeId } from "@/lib/safe-id";
-import { downloadFile } from "@/lib/utils";
 
 type CitationStyle = "footnotes" | "inline" | "none";
 
@@ -89,6 +89,7 @@ export const useMessageExport = ({
   }: ExportSelection) => {
     setIsExportPending(true);
     const result = await Result.tryPromise(async () => {
+      const offer = prepareDownload({ kind: "chat", id: message.id });
       const downloads: { blob: Blob; fileName: string }[] = [];
       if (includeMessage) {
         const response = await api.chat
@@ -150,7 +151,9 @@ export const useMessageExport = ({
       }
 
       for (const download of downloads) {
-        downloadFile(download.blob, download.fileName);
+        if (!(await offer(download.blob, download.fileName))) {
+          return;
+        }
       }
     });
     setIsExportPending(false);

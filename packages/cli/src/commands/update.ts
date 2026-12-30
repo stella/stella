@@ -33,7 +33,10 @@ const HEADERS_TIMEOUT_MS = 30_000;
 const BODY_IDLE_MS = 30_000;
 const TEXT_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 1024 * 1024 };
 const EXECUTABLE_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 512 * 1024 * 1024 };
-const NPM_INSTALL_HINT = `Install with npm instead: ${upgradeCommandFor("npm")}`;
+// The installer fetches the same file, so npm is the way on. The executable it
+// placed stays first in PATH until it is removed.
+const npmInstallHint = (executablePath: string): string =>
+  `To install with npm instead, remove ${executablePath} first, then run ${upgradeCommandFor("npm")}. While the old file stays, it may run instead of the new version.`;
 const latestVersionSchema = v.object({ version: v.string() });
 const NativeUpdateErrorBase: TaggedErrorClass<"NativeUpdateError"> =
   TaggedError("NativeUpdateError");
@@ -93,12 +96,14 @@ const readLatestVersion = async (
 type DownloadAssetOptions = {
   name: string;
   version: string;
+  executablePath: string;
   fetcher: Fetcher;
 };
 
 const downloadAsset = async ({
   name,
   version,
+  executablePath,
   fetcher,
 }: DownloadAssetOptions): Promise<Result<Response, NativeUpdateError>> => {
   let url = `${RELEASE_DOWNLOAD_URL}/cli-v${version}/${name}`;
@@ -113,7 +118,7 @@ const downloadAsset = async ({
         ? Result.ok(response)
         : Result.err(
             new NativeUpdateError({
-              message: `Could not download ${name} of stella ${version} (HTTP ${response.status}); installation was not changed. ${NPM_INSTALL_HINT}`,
+              message: `Could not download ${name} of stella ${version} (HTTP ${response.status}); installation was not changed. ${npmInstallHint(executablePath)}`,
             }),
           );
     }
@@ -220,11 +225,17 @@ export const updateNative = async ({
       if (comparison === 0) {
         return Result.ok(`stella ${CLI_VERSION} is already current.`);
       }
-      const binary = await downloadAsset({ name: asset, version, fetcher });
+      const binary = await downloadAsset({
+        executablePath,
+        name: asset,
+        version,
+        fetcher,
+      });
       if (Result.isError(binary)) {
         return binary;
       }
       const sums = await downloadAsset({
+        executablePath,
         name: "checksums.txt",
         version,
         fetcher,

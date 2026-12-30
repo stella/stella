@@ -1,12 +1,10 @@
-import type { ReactNode } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
-import { HistoryIcon } from "@stll/ui/icons";
-import {
-  LANDING_SECTION_HEADING_CLASS,
-  LandingRowsPending,
-} from "@stll/ui/landing-shell";
+import { ChevronRightIcon } from "@stll/ui/icons";
+import { LandingRowsPending } from "@stll/ui/landing-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
@@ -22,33 +20,47 @@ export const LawHomeSignalsLabel = () => (
   <PendingText barClassName="w-16" id="statutes.title" />
 );
 
-/** Recent activity grows with the page, including its expanded rows. */
-export const LawRecentSection = ({
-  children,
-  heading,
-}: {
-  children: ReactNode;
-  heading: ReactNode;
-}) => (
-  <section className="flex min-w-0 flex-col">
-    <div className="mb-3 shrink-0 px-1">{heading}</div>
-    <div className="flex flex-col gap-1 px-1 pt-1 pb-4">{children}</div>
-  </section>
-);
-
 type LawHomeColumn = {
+  /** The column's name, a link where the rows are the start of a longer list. */
   heading: ReactNode;
+  /** The column's own controls, at the end of the heading's line. */
+  actions?: ReactNode;
   rows: ReactNode;
 };
 
-const HomeColumn = ({ column }: { column: LawHomeColumn }) => (
-  <section className="min-w-0">
-    <Heading level={2} variant="section" className="mb-2">
-      {column.heading}
-    </Heading>
-    {column.rows}
+/**
+ * One column of the page. All three share this heading over a rule, so what
+ * names a list never reads as one of its rows.
+ */
+export const LawHomeColumnSection = ({
+  actions,
+  heading,
+  rows,
+}: LawHomeColumn) => (
+  <section className="flex min-w-0 flex-col">
+    <div className="mb-2 flex min-h-10 items-center justify-between gap-2 border-b pb-1">
+      <Heading level={2} variant="section" className="min-w-0">
+        {heading}
+      </Heading>
+      {actions !== undefined && (
+        <div className="flex shrink-0 items-center gap-1">{actions}</div>
+      )}
+    </div>
+    {rows}
   </section>
 );
+
+/** A column heading's words with the chevron that says it opens the list. */
+export const LawHomeHeadingLinkLabel = ({ children }: PropsWithChildren) => (
+  <span className="inline-flex items-center gap-1">
+    {children}
+    <DirectionalIcon
+      icon={ChevronRightIcon}
+      className="text-muted-foreground size-4 shrink-0"
+    />
+  </span>
+);
+
 type LawHomeShellProps = {
   /** The pending phase: the layout stands in for the page. */
   placeholder?: boolean | undefined;
@@ -85,8 +97,8 @@ export const LawHomeShell = ({
         aria-busy={placeholder || undefined}
         className="grid grid-cols-1 gap-x-10 gap-y-5 @2xl/home:grid-cols-2 @4xl/home:has-[>:nth-child(3)]:grid-cols-3 [&>section:only-child]:col-span-full"
       >
-        <HomeColumn column={topCourts} />
-        {signals !== null && <HomeColumn column={signals} />}
+        <LawHomeColumnSection {...topCourts} />
+        {signals !== null && <LawHomeColumnSection {...signals} />}
         {recent}
       </div>
     </div>
@@ -113,30 +125,24 @@ const LawHomePendingView = () => (
       </div>
     }
     recent={
-      <LawRecentSection
-        heading={
-          <span className={LANDING_SECTION_HEADING_CLASS}>
-            <HistoryIcon className="size-4" />
-            <PendingText barClassName="w-16" id="lawHome.recent" />
-          </span>
-        }
-      >
-        <LandingRowsPending />
-      </LawRecentSection>
+      <LawHomeColumnSection
+        heading={<PendingText barClassName="w-16" id="lawHome.recent" />}
+        rows={<LandingRowsPending />}
+      />
     }
     signals={{
       heading: (
-        <span className={LANDING_SECTION_HEADING_CLASS}>
+        <LawHomeHeadingLinkLabel>
           <LawHomeSignalsLabel />
-        </span>
+        </LawHomeHeadingLinkLabel>
       ),
       rows: <LandingRowsPending />,
     }}
     topCourts={{
       heading: (
-        <span className={LANDING_SECTION_HEADING_CLASS}>
+        <LawHomeHeadingLinkLabel>
           <LawHomeTopCourtsLabel />
-        </span>
+        </LawHomeHeadingLinkLabel>
       ),
       rows: <LandingRowsPending />,
     }}

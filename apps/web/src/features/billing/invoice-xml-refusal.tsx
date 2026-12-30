@@ -1,8 +1,10 @@
 import { useState } from "react";
 
+import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { invoiceXmlRefusalSchema } from "@stll/api-contract/invoice-report";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -14,16 +16,9 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 
+import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
-
-const refusal = v.object({
-  blockedInvoiceNumbers: v.pipe(
-    v.array(v.pipe(v.string(), v.nonEmpty())),
-    v.nonEmpty(),
-  ),
-  code: v.literal("invoice_report_import_unsupported"),
-});
 
 type InvoiceXmlRefusalOptions = {
   selection: string;
@@ -40,17 +35,17 @@ export const useInvoiceXmlRefusal = ({
   const key = JSON.stringify([id, activeOrganizationId, selection]);
   const [blocked, setBlocked] = useState<{
     key: string;
-    numbers: string[];
+    refusal: v.InferOutput<typeof invoiceXmlRefusalSchema>;
   } | null>(null);
   const review = (error: ToAPIErrorProps | null) => {
     if (error?.status !== 409) {
       return false;
     }
-    const parsed = v.safeParse(refusal, error.value);
+    const parsed = v.safeParse(invoiceXmlRefusalSchema, error.value);
     if (!parsed.success) {
       return false;
     }
-    setBlocked({ key, numbers: parsed.output.blockedInvoiceNumbers });
+    setBlocked({ key, refusal: parsed.output });
     return true;
   };
   return {
@@ -73,9 +68,35 @@ export const useInvoiceXmlRefusal = ({
               <DialogDescription>{description}</DialogDescription>
             </DialogHeader>
             <DialogPanel>
-              <p className="wrap-break-word whitespace-pre-wrap" dir="auto">
-                {blocked.numbers.join("\n")}
-              </p>
+              {blocked.refusal.blockedInvoiceDocuments ? (
+                <ul className="space-y-2 wrap-break-word">
+                  {blocked.refusal.blockedInvoiceDocuments.map((item) => (
+                    <li key={item.invoiceId}>
+                      <Link
+                        className="underline underline-offset-2"
+                        to="/workspaces/$workspaceId/invoices/$invoiceId"
+                        params={{
+                          workspaceId: item.workspaceId,
+                          invoiceId: item.invoiceId,
+                        }}
+                        preload={false}
+                      >
+                        {item.sellerName && (
+                          <>
+                            <bdi>{item.sellerName}</bdi> ·{" "}
+                          </>
+                        )}
+                        {t(INVOICE_DOCUMENT_TYPE_LABELS[item.documentType])}{" "}
+                        <bdi>{item.number}</bdi>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="wrap-break-word whitespace-pre-wrap" dir="auto">
+                  {blocked.refusal.blockedInvoiceNumbers.join("\n")}
+                </p>
+              )}
             </DialogPanel>
             <DialogFooter>
               <Button onClick={() => setBlocked(null)}>

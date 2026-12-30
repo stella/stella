@@ -175,4 +175,62 @@ describe("ToolCallCodeBlock", () => {
       expect.objectContaining({ type: "success" }),
     );
   });
+
+  test("preserves blank lines when line numbers are disabled", () => {
+    const { container } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={"first\n\nthird"}
+          label="Output"
+          language="text"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+
+    const rows = container.querySelectorAll("pre > span");
+    expect(rows.length).toBe(3);
+    expect(rows[1]?.textContent).toBe("\n");
+    expect(rows[1]?.className).toContain("min-h-5");
+  });
+
+  test("consumes unclosed strings, templates, and block comments as one token each", () => {
+    const escapedQuotes = '"\\'.repeat(500);
+    const jsonRender = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={escapedQuotes}
+          label="JSON"
+          language="json"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+    const jsonSpans =
+      jsonRender.container.querySelectorAll("pre > span > span");
+    expect(jsonSpans.length).toBe(1);
+    jsonRender.unmount();
+
+    const tsUnclosed = [
+      `"${'\\"'.repeat(200)}\\`,
+      `"${'\\"'.repeat(500)}\\\r`,
+      `'${"\\'".repeat(200)}\\`,
+      `/* ${"unclosed comment ".repeat(100)}`,
+    ].join("\n");
+    const tsRender = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={tsUnclosed}
+          label="TS"
+          language="typescript"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+    const tsRows = tsRender.container.querySelectorAll("pre > span");
+    expect(tsRows.length).toBe(4);
+    for (const row of tsRows) {
+      expect(row.querySelectorAll("span").length).toBe(1);
+    }
+  });
 });

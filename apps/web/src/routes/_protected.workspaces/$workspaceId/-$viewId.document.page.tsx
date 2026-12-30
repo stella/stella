@@ -574,6 +574,18 @@ function RouteComponentInner({
   ) => {
     detached(
       downloadTabFile({
+        target:
+          canUpdateEntity &&
+          isDocxFile &&
+          filePropertyId !== undefined &&
+          activeFileField !== undefined
+            ? {
+                workspaceId,
+                entityId,
+                propertyId: filePropertyId,
+                fileType: "docx",
+              }
+            : null,
         fieldId,
         fileName: activeFileLabel,
         variant,

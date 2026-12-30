@@ -13,6 +13,7 @@ import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leav
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
+import { WordDownloadHost } from "@/components/inspector/word-download-host";
 import {
   PUBLIC_RAIL_STATUS,
   PublicInspectorDock,
@@ -63,6 +64,9 @@ export const PublicMemberInspector = ({
       {/* Beside the dock, not in it: a closed mobile sheet mounts nothing. */}
       <MemberInspectorPersistence scope={scope} />
       <TabDraftLeaveConfirmation />
+      <WordDownloadHost
+        key={JSON.stringify([user.id, user.activeOrganizationId])}
+      />
       <PlaybookPaneLeaveConfirmation />
       {restored ? (
         // The pane widens only for a tab; with none the rail stands alone and
