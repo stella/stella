@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
 
@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/case-law-findok-fields";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
@@ -25,6 +26,7 @@ import {
   atFindokNextSlice,
   atFindokPreviousSlice,
   createAtFindokAdapter,
+  parseFindokDocketLine,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -2312,8 +2314,6 @@ describe("Austrian Findok adapter", () => {
   it.each([
     ["RV/0123-W/02", "ECLI:AT:BFG:2026:RV.9.2026"],
     ["RV/7500368/26", "ECLI:AT:BFG:2026:RV.9.2026"],
-    ["RV/7500368, 7500369/2026", "ECLI:AT:BFG:2026:RV.9.2026"],
-    ["RV/7500368-70/2026", "ECLI:AT:BFG:2026:RV.9.2026"],
     ["FSRV/7500368/2026", "ECLI:AT:BFG:2026:FSRV.9.2026"],
   ])(
     "drops ECLI when docket %s cannot be compared against %s",
@@ -2441,5 +2441,288 @@ describe("Austrian Findok adapter", () => {
       isListingOnly: true,
       metadata: { detailStatus: "detail-identity-missing" },
     });
+  });
+
+  it("treats ranges as one (prefix, first, last, year) unit: refuses 2025 vs 2026 and accepts spacing variants in both directions", async () => {
+    const stripEcli = (xml: string) => xml.replace(/<ecli>[^<]*<\/ecli>/gu, "");
+
+    const rangeVariants2026 = [
+      "RV/7500368 - 7500372/2026",
+      "RV/7500368-7500372/2026",
+      "RV/7500368–7500372/2026",
+      "RV/7500368 — 7500372/2026",
+      "RV/7500368 bis 7500372/2026",
+      "RV/7500368/2026 bis RV/7500372/2026",
+      "RV/7500368/2026 - RV/7500372/2026",
+    ] as const;
+
+    for (const variant of rangeVariants2026) {
+      expect(parseFindokDocketLine(variant)).toEqual({
+        type: "range",
+        prefix: "rv",
+        first: "7500368",
+        last: "7500372",
+        year: "2026",
+      });
+    }
+
+    // Same range with different spacing / dash / bis accepted in both directions.
+    for (const [rowGz, xmlGz] of [
+      ["RV/7500368 - 7500372/2026", "RV/7500368-7500372/2026"],
+      ["RV/7500368-7500372/2026", "RV/7500368 - 7500372/2026"],
+      ["RV/7500368 bis 7500372/2026", "RV/7500368–7500372/2026"],
+      ["RV/7500368–7500372/2026", "RV/7500368 bis 7500372/2026"],
+    ] as const) {
+      const ok = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcli(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(ok.isListingOnly).not.toBe(true);
+      expect(ok.fulltext).toBeTruthy();
+    }
+
+    // 2025 vs 2026 refused in both directions across dash, bis, and shared-year + list.
+    for (const [rowGz, xmlGz] of [
+      ["RV/7500368 - 7500372/2025", "RV/7500368 - 7500372/2026"],
+      ["RV/7500368 - 7500372/2026", "RV/7500368 - 7500372/2025"],
+      ["RV/7500368 bis 7500372/2025", "RV/7500368 bis 7500372/2026"],
+      ["RV/7500368+7500372/2025", "RV/7500368+7500372/2026"],
+      ["RV/7500368+7500372/2026", "RV/7500368+7500372/2025"],
+      ["RV/7500370/2026", "RV/7500368 - 7500372/2026"],
+      ["RV/7500368 - 7500372/2026", "RV/7500370/2026"],
+    ] as const) {
+      const refused = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcli(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(refused).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    }
+  });
+
+  it("handles UFS senate-letter dockets and suffix spacing without splitting inside one docket", async () => {
+    const stripEcliAndStammnr = (xml: string) =>
+      xml
+        .replace(/<ecli>[^<]*<\/ecli>/gu, "")
+        .replace(/<stammnr>[^<]*<\/stammnr>/gu, "");
+
+    // Wrong UFS pairs must be refused in both directions (even without stammnr/ECLI).
+    for (const [rowGz, xmlGz] of [
+      ["RV/0123 - W/02", "RV/0999 - W/02"],
+      ["RV/0999 - W/02", "RV/0123 - W/02"],
+      ["RV/0123 - W/02", "RV/0123 - W/03"],
+      ["RV/0123 - W/03", "RV/0123 - W/02"],
+      ["w/02", "RV/0123 - W/02"],
+      ["RV/0123 - W/02", "w/02"],
+    ] as const) {
+      const refused = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(refused).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    }
+
+    // Same UFS or suffixed docket with spacing around "-" must be accepted in both directions.
+    for (const [rowGz, xmlGz] of [
+      ["RV/0123-W/02", "RV/0123 - W/02"],
+      ["RV/0123 - W/02", "RV/0123-W/02"],
+      ["RV/7500368/2026-RS1", "RV/7500368/2026 - RS1"],
+      ["RV/7500368/2026 - RS1", "RV/7500368/2026-RS1"],
+    ] as const) {
+      const accepted = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(accepted.isListingOnly).not.toBe(true);
+      expect(accepted.fulltext).toBeTruthy();
+    }
+  });
+
+  it("refuses unreadable dockets by name, counts them via diagnostics, and preserves raw XML on an open listing-only row", async () => {
+    const sink = getIngestionDiagnosticsSink();
+    const warnSpy = spyOn(sink, "warn");
+    try {
+      for (const badGz of [
+        "RV/7500368",
+        "w/02",
+        "RV/7500368 ua 7500372/2026",
+        "RV/7500372 - 7500368/2026",
+      ] as const) {
+        expect(parseFindokDocketLine(badGz)).toEqual({
+          type: "unreadable",
+          raw: badGz,
+        });
+        const refused = await buildFromFixtureXml({}, (xml) =>
+          xml
+            .replace(/<ecli>[^<]*<\/ecli>/gu, "")
+            .replace("<gz>RV/7500368/2026</gz>", () => `<gz>${badGz}</gz>`),
+        );
+        // Row stays open (listing-only, not full) and raw XML bytes are preserved for replay.
+        expect(refused).toMatchObject({
+          isListingOnly: true,
+          metadata: { detailStatus: "detail-identity-mismatch" },
+        });
+        expect(refused.fulltext).toBeUndefined();
+        expect(refused.sourceRaw).toBeTruthy();
+        const decoded = decodeSourceRawEnvelope(refused.sourceRaw ?? "");
+        expect(decoded?.["document-xml"]).toContain(`<gz>${badGz}</gz>`);
+      }
+
+      const unreadableWarnings = warnSpy.mock.calls.filter(
+        ([event, fields]) =>
+          event === "case_law.ingestion.findok_detail_identity_mismatch" &&
+          fields !== undefined &&
+          Reflect.get(fields, "outcome") === "unreadable-docket",
+      );
+      expect(unreadableWarnings.length).toBe(4);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("never produces a wrong match across a 55 x 55 (3,025-pair) spelling matrix", () => {
+    const spellings = [
+      // Single BFG & real dockets (6)
+      "RV/7500368/2026",
+      "RV / 7500368 / 2026",
+      "RV/7500368/2025",
+      "RV/7500369/2026",
+      "RV/2100288/2018",
+      "RV/2100968/2026",
+      // Suffix spacing variants (4)
+      "RV/7500368/2026-RS1",
+      "RV/7500368/2026 - RS1",
+      "RV/7500368/2026-RS2",
+      "RV/7500369/2026 - RS1",
+      // UFS senate-letter variants (8)
+      "RV/0123-W/02",
+      "RV/0123 - W/02",
+      "RV / 0123 - W / 02",
+      "RV/0999 - W/02",
+      "RV/0123 - W/03",
+      "RV/0123-G/02",
+      "FSRV/0012-L/05",
+      "FSRV/0012 - L/05",
+      // Ranges 2026 & 2025 with dash, long dash, bis (10)
+      "RV/7500368 - 7500372/2026",
+      "RV/7500368-7500372/2026",
+      "RV/7500368–7500372/2026",
+      "RV/7500368 — 7500372/2026",
+      "RV/7500368 bis 7500372/2026",
+      "RV/7500368/2026 bis RV/7500372/2026",
+      "RV/7500368/2026 - RV/7500372/2026",
+      "RV/7500368 - 7500372/2025",
+      "RV/7500368-7500372/2025",
+      "RV/7500368 bis 7500372/2025",
+      // Middle / outside range singles (2)
+      "RV/7500370/2026",
+      "RV/7500372/2026",
+      // Shared-year lists (6)
+      "RV/7500368+7500369/2026",
+      "RV/7500368 + 7500369/2026",
+      "RV/7500368, 7500369/2026",
+      "RV/7500368 und 7500369/2026",
+      "RV/7500368+7500369/2025",
+      "RV/7500368+7500372/2025",
+      // Whole-docket joined lists & trailing ua (10)
+      "RV/7500368/2026 + RV/7500369/2026",
+      "RV/7500368/2026 und RV/7500369/2026",
+      "RV/7500368/2026, RV/7500369/2026",
+      "RV/7500368/2026; RV/7500369/2026",
+      "RV/7500368/2026 ua",
+      "RV/7500368/2026 u.a.",
+      "RV/7500368/2026 u. a.",
+      "RV/0123-W/02, RV/0124-W/02",
+      "RV/7500368/2025 + RV/7500372/2025",
+      "RV/7500370/2026 + RV/7500371/2026",
+      // Unreadable / fragments (9)
+      "w/02",
+      "RV/7500368",
+      "7500372/2025",
+      "RV/7500368 ua 7500372/2025",
+      "RV/7500368 ua 7500372/2026",
+      "RV/7500372 - 7500368/2026",
+      "RV/7500368 - 7500372",
+      "unbekannt",
+      "",
+    ] as const;
+    expect(spellings.length).toBe(55);
+
+    const parsed = spellings.map((value) => parseFindokDocketLine(value));
+    const wholeDocketShape =
+      /^[a-z]{1,4}\/\d+(?:-[a-z]{1,2})?\/(?:\d{2}|\d{4})(?:-[a-z0-9]+)?$/u;
+
+    // Every parsed whole docket must be a complete (prefix, number, optional office, year, optional suffix).
+    for (const entry of parsed) {
+      if (entry.type === "list") {
+        expect(entry.dockets.length).toBeGreaterThan(0);
+        for (const docket of entry.dockets) {
+          expect(docket).toMatch(wholeDocketShape);
+        }
+      } else if (entry.type === "range") {
+        expect(entry.year).toMatch(/^(?:\d{2}|\d{4})$/u);
+        expect(Number(entry.last)).toBeGreaterThanOrEqual(Number(entry.first));
+      }
+    }
+
+    // Check all 55 x 55 = 3,025 pairs:
+    // 1. No unreadable line ever matches any other line.
+    // 2. Two ranges match iff prefix, first, last, and year are all equal.
+    // 3. Any non-range match shares at least one complete whole docket (same prefix, number, office, year, suffix).
+    let checkedPairs = 0;
+    for (const left of parsed) {
+      for (const right of parsed) {
+        checkedPairs += 1;
+        if (left.type === "unreadable" || right.type === "unreadable") {
+          continue;
+        }
+        if (left.type === "range" && right.type === "range") {
+          const sameRange =
+            left.prefix === right.prefix &&
+            left.first === right.first &&
+            left.last === right.last &&
+            left.year === right.year;
+          if (sameRange) {
+            expect(left.year).toBe(right.year);
+          }
+          continue;
+        }
+        const leftSet = new Set(
+          left.type === "list"
+            ? left.dockets
+            : [
+                `${left.prefix}/${left.first}/${left.year}`,
+                `${left.prefix}/${left.last}/${left.year}`,
+              ],
+        );
+        const rightSet = new Set(
+          right.type === "list"
+            ? right.dockets
+            : [
+                `${right.prefix}/${right.first}/${right.year}`,
+                `${right.prefix}/${right.last}/${right.year}`,
+              ],
+        );
+        for (const token of leftSet) {
+          if (rightSet.has(token)) {
+            expect(token).toMatch(wholeDocketShape);
+          }
+        }
+      }
+    }
+    expect(checkedPairs).toBe(3025);
   });
 });
