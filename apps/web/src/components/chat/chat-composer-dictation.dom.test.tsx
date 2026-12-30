@@ -15,7 +15,9 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import en from "@/i18n/langs/en.json";
+import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
@@ -196,6 +198,7 @@ const fixture =
     organization: string,
     pending?: Promise<undefined>,
     blank = true,
+    phase: "idle" | "generating" | "disabled" = "idle",
   ) => (
     <Suspense fallback={<div>{en.chat.dictationTranscribing}</div>}>
       {pending && <Pause pending={pending} />}
@@ -223,9 +226,9 @@ const fixture =
                     focus: () => undefined,
                     setContent: () => undefined,
                   }}
-                  disabled={false}
+                  disabled={phase === "disabled"}
                   guideAnchorsEnabled={false}
-                  isGenerating={false}
+                  isGenerating={phase === "generating"}
                 >
                   <button type="button" onClick={send}>
                     {en.chat.sendPrompt}
@@ -800,6 +803,76 @@ test.each(["no regional default", "no permission"])(
     expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
   },
 );
+
+// Drain the same idle queue as the composer, including the lazy import.
+const afterIdle = async () => {
+  await new Promise<void>((resolve) => {
+    scheduleIdle(resolve);
+  });
+  await import("./dictation-availability");
+  await microtasks(50);
+};
+
+test("only a visible microphone checks availability, once across drafts, turns and two chats", async () => {
+  const { client } = await signedIn();
+  const read = models(() =>
+    Response.json({ defaultModelId: "regional", models: [] }),
+  );
+  const composer = fixture(client, null, () => undefined);
+  const draft = () => composer("first", "firm", undefined, false);
+  const busy = () => composer("first", "firm", undefined, true, "generating");
+  const empty = () => composer("first", "firm");
+  const mic = { name: en.chat.dictate };
+  const view = render(draft());
+  expect(view.queryByRole("button", mic)).toBeNull();
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(busy());
+  expect(view.queryByRole("button", mic)).toBeNull();
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(composer("first", "firm", undefined, true, "disabled"));
+  expect(isDisabledControl(view.getByRole("button", mic))).toBe(true);
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(empty());
+  expect(isDisabledControl(view.getByRole("button", mic))).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  for (const renderComposer of [
+    draft,
+    empty,
+    draft,
+    empty,
+    busy,
+    empty,
+    () => composer("second", "firm"),
+  ]) {
+    view.rerender(renderComposer());
+    await afterIdle();
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("a slow availability check does not delay recording or show a warning", async () => {
+  const { client } = await signedIn();
+  const { warmDictation } = await import("./dictation-availability");
+  const pending = Promise.withResolvers<Response>();
+  const read = models(() => Response.json({})).mockReturnValueOnce(
+    pending.promise,
+  );
+  const warming = warmDictation(client);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const { recorder, view } = await record({ client });
+  expect(recorder.state).toBe("recording");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
+  expect(told).toEqual([]);
+  pending.resolve(Response.json({ defaultModelId: null, models: [] }));
+  await warming;
+  expect(recorder.state).toBe("recording");
+  expect(told).toEqual([]);
+});
 
 test("another organization never inherits a refusal", async () => {
   const { client, MEMBER_SESSION, sessionOptions } = await signedIn();

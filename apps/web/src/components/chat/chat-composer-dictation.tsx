@@ -35,6 +35,21 @@ const loadSession = async () => await import("./dictation-session");
 
 const loadAvailability = async () => await import("./dictation-availability");
 
+const WarmDictation = () => {
+  const client = useQueryClient();
+  useMountEffect(() =>
+    scheduleIdle(() => {
+      detached(
+        loadAvailability().then(async ({ warmDictation }) =>
+          warmDictation(client),
+        ),
+        "chat-composer-dictation.warm",
+      );
+    }),
+  );
+  return null;
+};
+
 export const ChatComposerDictation = ({
   blank,
   children,
@@ -49,17 +64,6 @@ export const ChatComposerDictation = ({
 }) => {
   const t = useTranslations();
   const ownsFocus = useRef(false);
-  const client = useQueryClient();
-  useMountEffect(() =>
-    scheduleIdle(() => {
-      detached(
-        loadAvailability().then(async ({ warmDictation }) =>
-          warmDictation(client),
-        ),
-        "chat-composer-dictation.warm",
-      );
-    }),
-  );
   const [Session, setSession] = useState<typeof DictationSession>();
   const [loading, setLoading] = useState(false);
   const start = async () => {
@@ -94,6 +98,7 @@ export const ChatComposerDictation = ({
         type="button"
         variant="composer"
       >
+        {!props.disabled && <WarmDictation />}
         <DictateIcon aria-hidden="true" className="size-3.5" />
       </Button>
     );

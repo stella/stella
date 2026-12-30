@@ -457,6 +457,16 @@ const installFixtureNetwork = () => {
           defaults: { country: null, language: null },
         } satisfies WebApiRoutes["skill-builds"]["threads"][":threadId"]["get"]["response"][200]);
       }
+      if (
+        pathname === "/v1/dictation/models" &&
+        new Request(input, init).method === "GET"
+      ) {
+        return Response.json({
+          defaultModelId: null,
+          models: [],
+          unavailable: null,
+        } satisfies WebApiRoutes["dictation"]["models"]["get"]["response"][200]);
+      }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname === "/v1/chat/local-runners") {
         return Response.json({ status: "hidden", maxApprovals: "full_auto" });
