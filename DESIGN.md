@@ -453,6 +453,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`
 - `DatePickerPopover`, `DateRangeFilter` `variant`: `field`, `inline`, `toolbar`
 - `DateRangeFilter` `orientation`: `horizontal`, `vertical`
+- `DestructiveActionConfirmation` `phrase`: `in-title`, `shown`
 - `DetailsGrid` `density`: `compact`, `default`
 - `DetailsGrid` `labelWidth`: `auto`, `lg`, `md`, `sm`
 - `DetailsGrid` `orientation`: `auto`, `horizontal`, `vertical`
