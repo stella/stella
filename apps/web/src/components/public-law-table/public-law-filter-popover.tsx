@@ -27,7 +27,10 @@ import type {
   FacetItem,
   FacetSourceBucket,
 } from "@/components/public-law-table/public-law-facets.logic";
-import { PublicLawFiltersLabel } from "@/components/public-law-table/public-law-results-toolbar.pending";
+import {
+  PUBLIC_LAW_TOOLBAR_BUTTON,
+  PublicLawFiltersLabel,
+} from "@/components/public-law-table/public-law-results-toolbar.pending";
 import { useFormatter } from "@/i18n/formatting-context";
 
 type PublicLawFilterPopoverProps = {
@@ -57,7 +60,7 @@ export const PublicLawFilterPopover = ({
   return (
     <Popover>
       <PopoverTrigger
-        render={<Button className="shrink-0" size="sm" variant="outline" />}
+        render={<Button className="shrink-0" {...PUBLIC_LAW_TOOLBAR_BUTTON} />}
       >
         <PublicLawFiltersLabel
           badge={

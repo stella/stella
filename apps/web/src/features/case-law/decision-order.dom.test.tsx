@@ -136,7 +136,6 @@ const Results = ({ initial }: { initial: CaseLawIndexSearch }) => {
         exactCount={0}
         isRefreshing={false}
         order={order}
-        page={1}
         relaxedHitCount={0}
         total={SEARCH_TOTAL_NOT_COUNTED}
         totalPending={false}

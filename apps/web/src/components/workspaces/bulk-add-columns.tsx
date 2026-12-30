@@ -230,7 +230,7 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
             "hidden",
             triggerVariant === "primary"
               ? "@min-[44rem]/view-chrome:inline"
-              : "sm:inline",
+              : "@2xl/results-toolbar:inline",
           )}
         >
           {t("workspaces.properties.newColumn")}
