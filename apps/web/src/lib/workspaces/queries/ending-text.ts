@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
@@ -44,19 +45,24 @@ export const endingTextOptions = ({
         const matter = api.entities({
           workspaceId: toSafeId<"workspace">(workspaceId),
         });
-        const response = await matter["ending-text"].post(
-          target.type === "items"
-            ? {
-                type: "items",
-                entityIds: target.entityIds.map((id) => toSafeId<"entity">(id)),
-              }
-            : {
-                type: "version",
-                versionId: toSafeId<"entityVersion">(target.versionId),
-              },
-          { fetch: { signal, cache: "no-store" } },
+        return await invokeAppOnlyWrite("entities.ending-text.read", async () =>
+          unwrapApiResponse(
+            await matter["ending-text"].post(
+              target.type === "items"
+                ? {
+                    type: "items",
+                    entityIds: target.entityIds.map((id) =>
+                      toSafeId<"entity">(id),
+                    ),
+                  }
+                : {
+                    type: "version",
+                    versionId: toSafeId<"entityVersion">(target.versionId),
+                  },
+              { fetch: { signal, cache: "no-store" } },
+            ),
+          ),
         );
-        return unwrapApiResponse(response);
       },
     }),
     {

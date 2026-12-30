@@ -67,8 +67,11 @@ const authorsOf = (
   texts: readonly SavedText[],
   userId: SafeId<"user">,
 ): TextAuthors => {
+  // Ids are ordered by time, so the names always come in the same order.
   const nameByAuthor = new Map(
-    texts.map(({ createdBy, authorName }) => [createdBy, authorName]),
+    texts
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .map(({ createdBy, authorName }) => [createdBy, authorName]),
   );
   const own = nameByAuthor.delete(userId);
   const names = [...nameByAuthor.values()]
@@ -124,9 +127,7 @@ export const readEndingText = async ({
         isNotNull(desktopEditSessions.checkpointSha256Hex),
         isNotNull(desktopEditSessions.checkpointSizeBytes),
       ),
-    )
-    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit with text must be asked about; see SAFETY above
-    .orderBy(desktopEditSessions.id);
+    );
   const texts: SavedText[] = edits.map(({ gate, ...edit }) => ({
     ...edit,
     outcome: ending.type === "version" || gate === "open" ? "kept" : "lost",
@@ -154,9 +155,7 @@ export const readEndingText = async ({
           eq(unsavedDocumentCopies.workspaceId, workspaceId),
           inArray(unsavedDocumentCopies.entityId, ending.entityIds),
         ),
-      )
-      // oxlint-disable-next-line require-query-limit/require-query-limit -- every copy must be asked about; see SAFETY above
-      .orderBy(unsavedDocumentCopies.id);
+      );
     pushEach(
       texts,
       copies.map((copy) => ({ ...copy, outcome: "lost" })),

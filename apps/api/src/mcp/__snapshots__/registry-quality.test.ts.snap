@@ -3950,6 +3950,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
         }
       }
     }
@@ -13076,6 +13081,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
         }
       }
     }
@@ -18680,6 +18690,11 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The confirmation from an unsaved_text_would_end refusal. Set it only after the person was told whose unpublished text would end and chose to continue."
         }
       }
     }

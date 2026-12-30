@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { watchColleague } from "../core/evidence";
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiDelete, apiDownloadFileField, apiPost } from "../helpers/api";
+import { apiDownloadFileField, apiPost } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import {
   findFileFieldForProperty,
@@ -94,9 +94,29 @@ test(
     // Leaving the page would finish the edit as a version. Closed without its
     // leave handlers, the edit stays open and the deletion ends it.
     await interrupted.close();
-    await apiDelete(request, `/entities/${matter.id}`, {
-      entityIds: [lease.entityId],
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+      waitUntil: "domcontentloaded",
     });
+    await openSavedView(page, "Files");
+    await page
+      .locator('[data-slot="workspace-shell-content"]')
+      .getByTitle(LEASE, { exact: true })
+      .click({ ...ready, button: "right" });
+    await page
+      .getByRole("menuitem", { exact: true, name: "Delete" })
+      .click(ready);
+    const question = page.getByRole("alertdialog", { name: "Delete item" });
+    await expect(question).toContainText(
+      "Your unpublished changes are saved here. If you continue, you can download your changes from Saved drafts in this matter for 30 days.",
+      ready,
+    );
+    await question
+      .getByRole("button", { exact: true, name: "Delete anyway" })
+      .click(ready);
+    // The document goes only after the time to undo has passed.
+    await expect(
+      page.getByText(`Deleted: ${LEASE}`, { exact: true }),
+    ).toBeVisible(ready);
 
     // Nobody is told of their own deletion, so the matter itself leads there.
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
