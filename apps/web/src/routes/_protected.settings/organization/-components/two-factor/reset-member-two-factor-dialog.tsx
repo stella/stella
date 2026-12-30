@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { TWO_FACTOR_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/two-factor-policy";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -109,17 +110,24 @@ export const ResetMemberTwoFactorDialog = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={reset.isPending}
-            disabledReason={t("common.saving")}
-            onClick={() => reset.mutate()}
-            variant="destructive"
-          >
-            {t("settings.organization.twoFactor.resetConfirm")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={reset.isPending}
+                disabledReason={t("common.saving")}
+                onClick={() => reset.mutate()}
+                variant="destructive"
+              >
+                {t("settings.organization.twoFactor.resetConfirm")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
