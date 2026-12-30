@@ -1184,7 +1184,8 @@ fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)>
 
 /// Serializes off-main-thread creation of the preview window so a warm-up
 /// and a concurrent key press never build two windows for the same label.
-/// Main-thread code (`follow`, `track_pointer`, commands) never takes this lock.
+/// Main-thread code only finds the window that exists: a menu opens on a
+/// panel already shown, so it never waits for this lock.
 static WINDOW_BUILD: Mutex<()> = Mutex::new(());
 
 const WARM_IDLE: u8 = 0;
