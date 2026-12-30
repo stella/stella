@@ -306,18 +306,19 @@ const summaryPath = (date: string) => `/datosabiertos/api/boe/sumario/${date}`;
 const summaryUrl = (date: string) => `https://www.boe.es${summaryPath(date)}`;
 const ROBOTS_CONTENT_LENGTH_RE = /^\d{1,15}$/u;
 
-// No shared adapter TTL cache or test-reset hook exists in this package;
-// keying on `globalThis.fetch` keeps a single 24h cache entry in production
-// while isolating per-fault `withTestFetch` mocks in `read-fault-guard.test.ts`.
-const cachedBoeRobots = new WeakMap<
-  typeof fetch,
-  {
-    fetchedAtMs: number;
-    userAgent: string;
-    policy: BoeRobotsPolicy;
-    lastGoodDocumentIds: number;
-  }
->();
+type CachedBoeRobots = {
+  fetchedAtMs: number;
+  userAgent: string;
+  policy: BoeRobotsPolicy;
+  lastGoodDocumentIds: number;
+};
+
+let cachedBoeRobots: CachedBoeRobots | null = null;
+
+/** Clear the process-local BOE robots.txt cache between isolated test runs. */
+export const resetBoeRobotsCacheForTesting = (): void => {
+  cachedBoeRobots = null;
+};
 
 async function inspectNonSuccessChallenge({
   page,
@@ -365,8 +366,8 @@ async function inspectNonSuccessChallenge({
 async function loadBoeRobots(signal?: AbortSignal): Promise<BoeRobotsPolicy> {
   const now = Temporal.Now.instant().epochMilliseconds;
   const userAgent = getIngestionUserAgent();
-  const cached = cachedBoeRobots.get(globalThis.fetch);
-  if (cached?.userAgent === userAgent) {
+  const cached = cachedBoeRobots;
+  if (cached !== null && cached.userAgent === userAgent) {
     const age = now - cached.fetchedAtMs;
     if (age >= 0 && age < BOE_ROBOTS_MAX_AGE_MS) {
       return cached.policy;
@@ -424,8 +425,7 @@ async function loadBoeRobots(signal?: AbortSignal): Promise<BoeRobotsPolicy> {
     inspect: (raw): Result<BoeRobotsPolicy, PublisherPageEvidence> => {
       const parsed = parseBoeRobotsTxt(raw, {
         productToken,
-        ...(cached?.lastGoodDocumentIds !== undefined &&
-        cached.lastGoodDocumentIds > 0
+        ...(cached !== null && cached.lastGoodDocumentIds > 0
           ? { previousDocumentIds: cached.lastGoodDocumentIds }
           : {}),
       });
@@ -476,14 +476,14 @@ async function loadBoeRobots(signal?: AbortSignal): Promise<BoeRobotsPolicy> {
       }),
     );
   }
-  cachedBoeRobots.set(globalThis.fetch, {
+  cachedBoeRobots = {
     fetchedAtMs: now,
     userAgent,
     policy: checked.value,
     lastGoodDocumentIds: checked.value.blanketDisallow
       ? (cached?.lastGoodDocumentIds ?? 0)
       : checked.value.documentIdCount,
-  });
+  };
   return checked.value;
 }
 

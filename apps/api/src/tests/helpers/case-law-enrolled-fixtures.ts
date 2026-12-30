@@ -2845,8 +2845,9 @@ export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
   },
   buildDecision: async () => {
     // The parser comparison also loads these fixtures on revisions predating this adapter.
-    const { esTcBoeAdapter } =
+    const { esTcBoeAdapter, resetBoeRobotsCacheForTesting } =
       await import("@stll/case-law-adapters/es-tc-boe");
+    resetBoeRobotsCacheForTesting();
     const built = await withTestFetch(
       asFetchMock(async (input: string | URL | Request) => {
         const address = input instanceof Request ? input.url : String(input);

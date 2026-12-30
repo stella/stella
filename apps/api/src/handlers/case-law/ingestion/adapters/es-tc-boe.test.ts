@@ -935,6 +935,8 @@ test("unreadable, partial, mismatched-length, challenge or disallowed-API robots
 
   // A sharp >50% drop in document rules on refresh stops the source, and a
   // blanket Disallow: / with 1 ID must not reset the cached high baseline.
+  testClockMs += 48 * 60 * 60 * 1000;
+  setSystemTime(new Date(testClockMs));
   const largeRobots = [
     "User-agent: *",
     "Disallow: /diario_boe/xml.php?",
@@ -945,10 +947,21 @@ test("unreadable, partial, mismatched-length, challenge or disallowed-API robots
     ),
     "",
   ].join("\n");
+  const mediumRobots = [
+    "User-agent: *",
+    "Disallow: /diario_boe/xml.php?",
+    ...Array.from(
+      { length: 2000 },
+      (_, index) =>
+        `Disallow: /diario_boe/txt.php?id=BOE-A-2099-${20_000 + index}`,
+    ),
+    "",
+  ].join("\n");
   const blanketWithOneId =
     "User-agent: *\nDisallow: /\nDisallow: /diario_boe/txt.php?id=BOE-A-2099-90001\n";
   const robotsBodies = {
     large: largeRobots,
+    medium: mediumRobots,
     blanket: blanketWithOneId,
     small: ES_TC_BOE_ROBOTS,
   };
@@ -979,6 +992,15 @@ test("unreadable, partial, mismatched-length, challenge or disallowed-API robots
       setSystemTime(new Date(testClockMs));
       const dropped = await esTcBoeAdapter.fetchPage(day, {});
       expect(dropped.isErr()).toBe(true);
+      // Step baseline back to ES_TC_BOE_ROBOTS size so randomized later tests start cleanly.
+      robotsPhase = "medium";
+      testClockMs += 25 * 60 * 60 * 1000;
+      setSystemTime(new Date(testClockMs));
+      expect((await esTcBoeAdapter.fetchPage(day, {})).isOk()).toBe(true);
+      robotsPhase = "small";
+      testClockMs += 25 * 60 * 60 * 1000;
+      setSystemTime(new Date(testClockMs));
+      expect((await esTcBoeAdapter.fetchPage(day, {})).isOk()).toBe(true);
     },
   );
 });
@@ -1124,6 +1146,8 @@ test("withheld BOE items recheck when allowed later and distinguish rawHash from
   ).unwrap();
   const absentRow =
     absentPage.decisions.at(0) ?? panic("Expected 404 listing row");
+  testClockMs += 48 * 60 * 60 * 1000;
+  setSystemTime(new Date(testClockMs));
   const blockedRules = `${ES_TC_BOE_ROBOTS}Disallow: /diario_boe/txt.php?id=BOE-A-2025-301\n`;
   const blockedPage = (
     await crawl(

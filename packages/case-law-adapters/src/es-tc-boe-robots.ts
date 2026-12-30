@@ -12,7 +12,7 @@ type RobotsGroup = {
   rules: RobotsRule[];
 };
 
-export type BoeRobotsFailureReason =
+type BoeRobotsFailureReason =
   | "robots-html"
   | "robots-empty"
   | "robots-truncated-line"
