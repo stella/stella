@@ -689,6 +689,7 @@
   "workspaces": {
     "alreadyVerified": "Questa fonte è già stata verificata.",
     "archivedReadOnly": "Questa pratica è archiviata ed è di sola lettura.",
+    "byClient": "Per cliente",
     "calculations": {
       "choose": "Calcola",
       "kinds": {

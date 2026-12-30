@@ -689,6 +689,7 @@
   "workspaces": {
     "alreadyVerified": "Esta fonte já foi verificada.",
     "archivedReadOnly": "Este caso está arquivado e é somente leitura.",
+    "byClient": "Por cliente",
     "calculations": {
       "choose": "Calcular",
       "kinds": {

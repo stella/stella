@@ -689,6 +689,7 @@
   "workspaces": {
     "alreadyVerified": "Diese Quelle wurde bereits geprüft.",
     "archivedReadOnly": "Diese Akte ist archiviert und schreibgeschützt.",
+    "byClient": "Nach Mandanten",
     "calculations": {
       "choose": "Berechnen",
       "kinds": {

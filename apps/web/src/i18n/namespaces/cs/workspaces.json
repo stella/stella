@@ -689,6 +689,7 @@
   "workspaces": {
     "alreadyVerified": "Tento zdroj již byl ověřen.",
     "archivedReadOnly": "Tento spis je archivovaný a lze jej pouze číst.",
+    "byClient": "Podle klienta",
     "calculations": {
       "choose": "Vypočítat",
       "kinds": {

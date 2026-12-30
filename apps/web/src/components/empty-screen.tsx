@@ -53,7 +53,7 @@ type EmptyScreenShellProps = {
   children: ReactNode;
   /** One sentence for someone who has never seen the page: what it holds and
    *  what that is worth to them. */
-  description: string;
+  description: string | null;
   /** The page as it looks in use, from `empty-screen-scenes`. */
   preview: ReactNode;
 };
@@ -80,17 +80,19 @@ export const EmptyScreenShell = ({
       )}
       data-slot="empty-screen"
     >
-      <Heading
-        className={cn(
-          compactExampleLabel
-            ? "mx-auto max-w-xs text-center"
-            : "mx-auto max-w-lg text-center",
-        )}
-        level={2}
-        variant="title"
-      >
-        {description}
-      </Heading>
+      {description !== null && (
+        <Heading
+          className={cn(
+            compactExampleLabel
+              ? "mx-auto max-w-xs text-center"
+              : "mx-auto max-w-lg text-center",
+          )}
+          level={2}
+          variant="title"
+        >
+          {description}
+        </Heading>
+      )}
       <div
         aria-label={label}
         className={cn(
@@ -110,7 +112,12 @@ export const EmptyScreenShell = ({
         </Badge>
       </div>
       {children !== null && children !== undefined && children !== false && (
-        <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-center justify-center",
+            description === null ? "gap-2" : "gap-1",
+          )}
+        >
           {children}
         </div>
       )}
