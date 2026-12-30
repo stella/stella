@@ -74,7 +74,9 @@ test("the notice names the fix and hands it to the native side", async ({
 
   await page.getByRole("button", { name: "Open System Settings" }).click();
 
-  await expect.poll(async () => responses(page)).toEqual([{ action: "fix" }]);
+  await expect
+    .poll(async () => responses(page))
+    .toEqual([{ action: "fix", kind: "microphone" }]);
 });
 
 test("an unasked microphone is asked for from the notice", async ({ page }) => {
@@ -87,7 +89,7 @@ test("an unasked microphone is asked for from the notice", async ({ page }) => {
 
   await expect
     .poll(async () => responses(page))
-    .toEqual([{ action: "dismiss" }]);
+    .toEqual([{ action: "dismiss", kind: "microphone" }]);
 });
 
 test("a dictation without speech names the input and opens Sound settings", async ({
@@ -100,7 +102,9 @@ test("a dictation without speech names the input and opens Sound settings", asyn
 
   await page.getByRole("button", { name: "Open Sound settings" }).click();
 
-  await expect.poll(async () => responses(page)).toEqual([{ action: "fix" }]);
+  await expect
+    .poll(async () => responses(page))
+    .toEqual([{ action: "fix", kind: "nothingHeard" }]);
 });
 
 test("a missing microphone names both devices and opens the choice", async ({
@@ -115,7 +119,7 @@ test("a missing microphone names both devices and opens the choice", async ({
 
   await expect
     .poll(async () => responses(page))
-    .toEqual([{ action: "chooseMicrophone" }]);
+    .toEqual([{ action: "chooseMicrophone", kind: "microphoneMissing" }]);
 });
 
 test("a failure notice also offers the microphone choice", async ({ page }) => {
@@ -125,7 +129,7 @@ test("a failure notice also offers the microphone choice", async ({ page }) => {
 
   await expect
     .poll(async () => responses(page))
-    .toEqual([{ action: "chooseMicrophone" }]);
+    .toEqual([{ action: "chooseMicrophone", kind: "nothingHeard" }]);
 });
 
 for (const language of ["en", "cs"] as const) {
@@ -164,7 +168,7 @@ for (const language of ["en", "cs"] as const) {
       await button.click();
       await expect
         .poll(async () => responses(page))
-        .toEqual([{ action: "fix", generation: 7 }]);
+        .toEqual([{ action: "fix", generation: 7, kind: "pasteReplaced" }]);
     });
   }
 }

@@ -56,6 +56,57 @@ test("a silent input notice names the microphone and offers only its chooser", a
   ).toEqual(["Choose microphone…", ""]);
   fireEvent.click(view.getByRole("button", { name: "Choose microphone…" }));
   await waitFor(() => {
-    expect(responses).toEqual([{ action: "chooseMicrophone" }]);
+    expect(responses).toEqual([
+      { action: "chooseMicrophone", kind: "microphoneSilent" },
+    ]);
   });
+});
+
+test("a slow first state read does not overwrite a newer state read", async () => {
+  const { emit } = await import("@tauri-apps/api/event");
+  let resolveFirst!: (value: unknown) => void;
+  let calls = 0;
+  mockIPC(
+    (command) => {
+      if (command === "dictation_notice_get_state") {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return {
+          fix: null,
+          inputDevice: null,
+          kind: "pasteReplaced",
+          missing: null,
+        };
+      }
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationNoticeApp />
+    </DesktopIntlProvider>,
+  );
+  await waitFor(() => {
+    expect(calls).toBe(1);
+  });
+  await act(async () => {
+    await emit("dictation-notice-changed");
+  });
+  await view.findByText("Check your dictation");
+  await act(async () => {
+    resolveFirst({
+      fix: "chooseMicrophone",
+      inputDevice: "Old Mic",
+      kind: "microphoneSilent",
+      missing: null,
+    });
+    await Promise.resolve();
+  });
+  expect(view.queryByText("No sound from Old Mic.")).toBeNull();
+  expect(view.getByText("Check your dictation")).toBeTruthy();
 });

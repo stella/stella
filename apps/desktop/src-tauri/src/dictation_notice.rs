@@ -553,6 +553,23 @@ pub fn on_missing_microphone(app: &AppHandle, missing: &str, using: Option<Strin
   );
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelAction {
+  EmitChanged,
+  None,
+  Show,
+}
+
+const fn panel_action(notified: bool, panel_open: bool) -> PanelAction {
+  if panel_open {
+    PanelAction::EmitChanged
+  } else if notified {
+    PanelAction::None
+  } else {
+    PanelAction::Show
+  }
+}
+
 fn tell(app: &AppHandle, shown: Shown) {
   let notice = app.state::<DictationNotice>();
   if notice.admit(shown.kind).is_none() {
@@ -560,17 +577,19 @@ fn tell(app: &AppHandle, shown: Shown) {
   }
   let notified = shown.retype_generation.is_none() && notify(app, &shown);
   notice.set_shown(shown);
-  if notified {
-    return;
+  match panel_action(
+    notified,
+    app.get_webview_window(NOTICE_WINDOW_LABEL).is_some(),
+  ) {
+    PanelAction::EmitChanged => {
+      crate::logging::best_effort(
+        app.emit_to(NOTICE_WINDOW_LABEL, CHANGED_EVENT, ()),
+        "emit dictation notice change",
+      );
+    }
+    PanelAction::None => {}
+    PanelAction::Show => show(app),
   }
-  if app.get_webview_window(NOTICE_WINDOW_LABEL).is_some() {
-    crate::logging::best_effort(
-      app.emit_to(NOTICE_WINDOW_LABEL, CHANGED_EVENT, ()),
-      "emit dictation notice change",
-    );
-    return;
-  }
-  show(app);
 }
 
 fn show(app: &AppHandle) {
@@ -662,20 +681,20 @@ pub async fn dictation_notice_get_state(
 ) -> Result<NoticeSnapshot, String> {
   let shown = app.state::<DictationNotice>().shown();
   let permission = permissions::status(&app, Permission::Microphone);
-  let check_app = app.clone();
-  let held_generation = shown
-    .as_ref()
-    .and_then(|s| s.retype_generation)
-    .filter(|_| true);
-  let is_held = match held_generation {
-    #[cfg(dictation)]
-    Some(generation) => tokio::task::spawn_blocking(move || {
-      crate::dictation::is_temporary_generation_held(&check_app, generation)
-    })
-    .await
-    .unwrap_or(false),
-    _ => false,
+  #[cfg(dictation)]
+  let is_held = match shown.as_ref().and_then(|shown| shown.retype_generation) {
+    Some(generation) => {
+      let app = app.clone();
+      tokio::task::spawn_blocking(move || {
+        crate::dictation::is_temporary_generation_held(&app, generation)
+      })
+      .await
+      .unwrap_or(false)
+    }
+    None => false,
   };
+  #[cfg(not(dictation))]
+  let is_held = false;
   Ok(snapshot_for(
     shown,
     kind,
@@ -1187,5 +1206,27 @@ mod tests {
       |generation| generation == 43,
     );
     assert_eq!(after_drop.fix, None);
+
+    // Click carrying kind = PasteReplaced never runs another notice's action
+    // even if a different notice (e.g. Microphone) replaced `shown` first.
+    let newer_mic = Shown {
+      kind: NoticeKind::Microphone,
+      input_device: None,
+      missing: None,
+      retype_generation: None,
+    };
+    assert_eq!(
+      action_kind(Some(&newer_mic), Some(NoticeKind::PasteReplaced)),
+      NoticeKind::PasteReplaced
+    );
+    // Notification clicks passing no kind keep today's behavior.
+    assert_eq!(action_kind(Some(&newer_mic), None), NoticeKind::Microphone);
+
+    // An open panel always receives the changed event even if a new notice
+    // also went out as a system notification.
+    assert_eq!(panel_action(true, true), PanelAction::EmitChanged);
+    assert_eq!(panel_action(false, true), PanelAction::EmitChanged);
+    assert_eq!(panel_action(true, false), PanelAction::None);
+    assert_eq!(panel_action(false, false), PanelAction::Show);
   }
 }
