@@ -71,6 +71,7 @@ const answerSwitch = async (request: Request): Promise<Response> => {
   }
 };
 
+let listResponse: Promise<Response> | null = null;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -98,6 +99,11 @@ globalThis.fetch = Object.assign(
         return Response.json(sessionIn(server.open));
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
+      case "/api/auth/organization/list":
+        if (listResponse) {
+          return await listResponse;
+        }
+        return Response.json([OTHER]);
       case "/v1/contacts":
         if (request.headers.get(PAGE_ORGANIZATION_HEADER) !== server.open) {
           return Response.json(
@@ -193,6 +199,7 @@ afterEach(async () => {
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
+  listResponse = null;
   server.switchAnswer = "opened";
   server.saved = [];
   threadReads.length = 0;
@@ -425,6 +432,31 @@ test("a way back that got no answer can be tried again", async () => {
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
+});
+
+test("Switch back keeps focus and a press while the other name arrives", async () => {
+  const list = Promise.withResolvers<Response>();
+  listResponse = list.promise;
+  const { save } = openForm({ organizations: [] });
+  server.open = OTHER.id;
+  await save();
+  const back = await screen.findByText(texts.switchBack);
+  back.focus();
+  expect(document.activeElement).toBe(back);
+  fireEvent.pointerDown(back);
+
+  await act(async () => {
+    list.resolve(Response.json([OTHER]));
+    await list.promise;
+  });
+  await screen.findByText(CONTINUE);
+  expect(screen.getByText(texts.switchBack)).toBe(back);
+  expect(document.activeElement).toBe(back);
+  fireEvent.pointerUp(back);
+  fireEvent.click(back);
+  await expectNoNotice();
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expectTypedText();
 });
 
 test("a page that does not know its organization's name still offers the way back", async () => {

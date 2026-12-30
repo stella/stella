@@ -145,6 +145,9 @@ test("using a toast's action runs it once and closes that toast only", async () 
   );
 
   const undo = actionButton("Undo");
+  expect(undo.nextElementSibling?.matches('[data-slot="toast-close"]')).toBe(
+    true,
+  );
   await act(async () => {
     undo.click();
     undo.click();
@@ -321,6 +324,50 @@ test("notices stand at the top while a dialog is open, and at the bottom again a
 
 const alternativeButton = () =>
   document.querySelector<HTMLButtonElement>('[data-slot="toast-alternative"]');
+
+test("an action below the text keeps focus when another choice arrives", async () => {
+  await mount();
+  const used: string[] = [];
+  const first = {
+    label: "First",
+    onClick: () => {
+      used.push("first");
+    },
+  };
+  await act(async () => {
+    stellaToast.add({
+      id: "more-choices",
+      title: "Choose",
+      data: { actionPlacement: "below" },
+      action: first,
+    });
+  });
+  await settle();
+  const button = actionButton("First");
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  await act(async () => {
+    stellaToast.update("more-choices", {
+      action: {
+        ...first,
+        alternative: {
+          label: "Second",
+          onClick: () => {
+            used.push("second");
+          },
+        },
+      },
+    });
+  });
+  await settle();
+  expect(alternativeButton()?.textContent).toBe("Second");
+  expect(actionButton("First")).toBe(button);
+  expect(document.activeElement).toBe(button);
+  await act(async () => {
+    button.click();
+  });
+  expect(used).toEqual(["first"]);
+});
 
 test("either of a toast's two answers uses up both", async () => {
   await mount();
