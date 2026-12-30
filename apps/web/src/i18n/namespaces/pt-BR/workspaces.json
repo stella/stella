@@ -777,7 +777,7 @@
     "deleteItems": "Excluir {count, plural, one {# item} many {# itens} other {# itens}}",
     "deleteUndoHint": "Você pode desfazer a exclusão enquanto a notificação estiver visível. Quando ela se fechar, a exclusão será permanente.",
     "deleteWorkspace": "Excluir caso",
-    "deleteWorkspaceConfirmDescription": "Tem certeza de que deseja excluir este caso? Esta ação não pode ser desfeita.",
+    "deleteWorkspaceConfirmDescription": "Tudo neste caso será excluído definitivamente, inclusive as alterações não publicadas. Esta ação não pode ser desfeita.",
     "deletedItem": "Excluído: {name}",
     "deletingWorkspace": "Excluindo caso",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Suas alterações não publicadas estão salvas aqui. Se você continuar, poderá baixá-las em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
       "lost": "{count, plural, one {Uma cópia não salva de {names} será excluída definitivamente. Ela não será mantida.} many {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.} other {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.}}",
       "lostOwn": "Sua cópia não salva será excluída definitivamente. Ela não será mantida.",
+      "matterFailed": "Não foi possível verificar se há alterações não publicadas, por isso o caso ainda não pode ser excluído.",
+      "matterLost": "Alterações não publicadas que serão excluídas definitivamente, por autor:",
       "more": "{count, plural, one {mais # pessoa} many {mais # de pessoas} other {mais # pessoas}}",
       "nothingDeletedYet": "Nada foi excluído ainda.",
       "unnamed": "{count, plural, one {outra pessoa} many {outras # de pessoas} other {outras # pessoas}}"

@@ -777,7 +777,7 @@
     "deleteItems": "Delete {count, plural, one {# item} other {# items}}",
     "deleteUndoHint": "You can undo this while the notification is visible. Once it closes, deletion is permanent.",
     "deleteWorkspace": "Delete matter",
-    "deleteWorkspaceConfirmDescription": "Are you sure you want to delete this matter? This action cannot be undone.",
+    "deleteWorkspaceConfirmDescription": "Everything in this matter will be deleted for good, unpublished changes included. This cannot be undone.",
     "deletedItem": "Deleted: {name}",
     "deletingWorkspace": "Deleting matter",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Your unpublished changes are saved here. If you continue, you can download your changes from Saved drafts in this matter for {days, plural, one {# day} other {# days}}. Then the changes are deleted.",
       "lost": "{count, plural, one {An unsaved copy by {names} will be deleted for good. It is not kept.} other {Unsaved copies by {names} will be deleted for good. They are not kept.}}",
       "lostOwn": "Your unsaved copy will be deleted for good. It is not kept.",
+      "matterFailed": "Could not check for unpublished changes, so the matter cannot be deleted yet.",
+      "matterLost": "Unpublished changes that will be deleted for good, by author:",
       "more": "{count, plural, one {# other} other {# others}}",
       "nothingDeletedYet": "Nothing has been deleted yet.",
       "unnamed": "{count, plural, one {someone else} other {# other people}}"

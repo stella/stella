@@ -11,8 +11,6 @@ import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -34,6 +32,7 @@ import { MatterNumberHint } from "@/components/matter-number-hint";
 import { DocumentNamingSection } from "@/components/workspaces/document-naming-section";
 import { InfoSoudSection } from "@/components/workspaces/infosoud-section";
 import { LeadSection } from "@/components/workspaces/lead-section";
+import { MatterDeletionDialog } from "@/components/workspaces/matter-deletion-dialog";
 import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info-layout";
 import { MembersSection } from "@/components/workspaces/members-section";
 import { PartiesSection } from "@/components/workspaces/parties-section";
@@ -42,10 +41,9 @@ import { VisibilitySection } from "@/components/workspaces/visibility-section";
 import { usePermissions } from "@/hooks/use-permissions";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
-  useDeleteWorkspace,
   useDuplicateWorkspace,
   useUpdateWorkspace,
 } from "@/lib/workspaces/mutations";
@@ -129,7 +127,6 @@ const MatterMetadataForm = ({
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
-  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const duplicateWorkspace = useDuplicateWorkspace();
   const canCreateWorkspace = usePermissions({ workspace: ["create"] });
   const canDeleteWorkspace = usePermissions({ workspace: ["delete"] });
@@ -250,38 +247,10 @@ const MatterMetadataForm = ({
     saveReference(referenceConfirmation.newReference);
   };
 
-  const handleDeleteWorkspace =
-    async (): Promise<DestructiveConfirmOutcome> => {
-      if (deleteWorkspace.isPending) {
-        return "keep-open";
-      }
-
-      const toastId = stellaToast.add({
-        title: t("workspaces.deletingWorkspace"),
-        type: "loading",
-      });
-
-      await deleteWorkspace.mutateAsync(
-        { workspaceId },
-        {
-          onError: () => stellaToast.close(toastId),
-          onSuccess: () => {
-            detached(
-              (async () => {
-                stellaToast.update(toastId, {
-                  title: t("success.workspaceDeletedSuccessfully"),
-                  type: "success",
-                });
-                onDeleted?.();
-                await navigate({ to: "/workspaces" });
-              })(),
-              "matter-metadata-sheet.update",
-            );
-          },
-        },
-      );
-      return "done";
-    };
+  const handleDeleted = () => {
+    onDeleted?.();
+    detached(navigate({ to: "/workspaces" }), "matter-metadata-sheet.deleted");
+  };
 
   const handleDuplicateWorkspace = () => {
     if (
@@ -520,8 +489,6 @@ const MatterMetadataForm = ({
           {canDeleteWorkspace && (
             <Button
               className="block w-full shrink-0"
-              disabled={deleteWorkspace.isPending}
-              disabledReason={t("workspaces.deletingWorkspace")}
               onClick={() => setDeleteDialogOpen(true)}
               variant="plain"
             >
@@ -587,20 +554,11 @@ const MatterMetadataForm = ({
             stampedVersionCount={workspace.stampedVersionCount}
           />
         )}
-      <DestructiveConfirmDialog
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("common.delete")}
-        confirmation={workspace.name}
-        description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        describeFailure={(error) =>
-          describeUserError(error, t("errors.actionFailed"))
-        }
-        inputLabel={t("common.typeNameToConfirm")}
-        loading={deleteWorkspace.isPending}
-        onConfirm={handleDeleteWorkspace}
+      <MatterDeletionDialog
+        matter={{ id: workspaceId, name: workspace.name }}
+        onDeleted={handleDeleted}
         onOpenChange={setDeleteDialogOpen}
         open={deleteDialogOpen}
-        title={t("workspaces.deleteWorkspace")}
       />
     </>
   );

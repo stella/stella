@@ -777,7 +777,7 @@
     "deleteItems": "Dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}",
     "deleteUndoHint": "Kamēr paziņojums ir redzams, dzēšanu var atsaukt. Pēc paziņojuma aizvēršanas dzēšana ir neatgriezeniska.",
     "deleteWorkspace": "Dzēst lietu",
-    "deleteWorkspaceConfirmDescription": "Vai tiešām vēlaties dzēst šo lietu? Šo darbību nevar atsaukt.",
+    "deleteWorkspaceConfirmDescription": "Viss šajā lietā tiks neatgriezeniski dzēsts, arī nepublicētās izmaiņas. Šo darbību nevar atsaukt.",
     "deletedItem": "Izdzēsts: {name}",
     "deletingWorkspace": "Dzēš lietu",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Šeit ir saglabātas jūsu nepublicētās izmaiņas. Ja turpināsiet, varēsiet tās lejupielādēt šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}. Pēc tam izmaiņas tiks dzēstas.",
       "lost": "{count, plural, =1 {Nesaglabātā kopija (autors: {names}) tiks neatgriezeniski dzēsta. Tā netiek paturēta.} zero {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} one {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} other {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.}}",
       "lostOwn": "Jūsu nesaglabātā kopija tiks neatgriezeniski dzēsta. Tā netiek paturēta.",
+      "matterFailed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas, tāpēc lietu vēl nevar dzēst.",
+      "matterLost": "Nepublicētās izmaiņas, kas tiks neatgriezeniski dzēstas, pēc autora:",
       "more": "{count, plural, zero {vēl # cilvēku} one {vēl # cilvēks} other {vēl # cilvēki}}",
       "nothingDeletedYet": "Vēl nekas nav dzēsts.",
       "unnamed": "{count, plural, =1 {kāds cits} zero {# citu cilvēku} one {# cits cilvēks} other {# citi cilvēki}}"

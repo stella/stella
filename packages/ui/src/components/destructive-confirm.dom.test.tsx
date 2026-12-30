@@ -347,6 +347,45 @@ describe("DestructiveConfirmDialog", () => {
     expect(page().queryByRole("alert") === null).toBe(true);
     expect(page().getByRole("textbox")).toHaveProperty("value", "");
   });
+
+  test("shows what the caller adds above the name, and says why it is off", () => {
+    const onConfirm = mock(async () => await Promise.resolve("done" as const));
+    const dialog = (disabledReason?: string) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation="Example matter"
+        confirmLabel="Delete matter"
+        description="Its documents go with it."
+        describeFailure={() => "It was not deleted."}
+        disabledReason={disabledReason}
+        inputLabel="Type the name"
+        onConfirm={onConfirm}
+        onOpenChange={() => undefined}
+        open
+        title="Delete matter"
+      >
+        <p>Two people have changes here.</p>
+      </DestructiveConfirmDialog>
+    );
+    const { rerender } = render(dialog("Could not check."));
+    const name = page().getByRole("textbox");
+    const added = page().getByText("Two people have changes here.");
+    expect(added.compareDocumentPosition(name)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.change(name, { target: { value: "Example matter" } });
+
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+    fireEvent.click(button("Delete matter"));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    rerender(dialog());
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+    expect(page().getByRole("textbox")).toHaveProperty(
+      "value",
+      "Example matter",
+    );
+  });
 });
 
 describe("a dialog whose part of the page goes away", () => {

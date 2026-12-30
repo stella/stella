@@ -173,9 +173,13 @@ type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
   confirmLabel: React.ReactNode;
   confirmation: string;
+  /** What the person has to know first; stands above the name. */
+  children?: React.ReactNode;
   description: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
+  /** Keeps the action off, whatever is typed, and says why. */
+  disabledReason?: string | undefined;
   inputLabel: React.ReactNode;
   loading?: boolean | undefined;
   /** Settles with the write; a rejection goes through `describeFailure`. */
@@ -188,10 +192,12 @@ type DestructiveConfirmDialogProps = {
 /** For the removals where the person types the name. */
 const DestructiveConfirmDialog = ({
   cancelLabel,
+  children,
   confirmLabel,
   confirmation,
   describeFailure,
   description,
+  disabledReason,
   inputLabel,
   loading = false,
   onConfirm,
@@ -218,6 +224,7 @@ const DestructiveConfirmDialog = ({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogPanel className="space-y-3">
+          {children}
           <DestructiveActionConfirmation
             confirmation={confirmation}
             label={inputLabel}
@@ -242,8 +249,8 @@ const DestructiveConfirmDialog = ({
             }
             main={
               <Button
-                disabled={!confirmed}
-                disabledReason={inputLabel}
+                disabled={disabledReason !== undefined || !confirmed}
+                disabledReason={disabledReason ?? inputLabel}
                 loading={loading || pending}
                 onClick={() => start("confirm", onConfirm)}
                 variant="destructive"

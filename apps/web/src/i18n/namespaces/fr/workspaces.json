@@ -777,7 +777,7 @@
     "deleteItems": "Supprimer {count, plural, one {# élément} other {# éléments} many {# éléments}}",
     "deleteUndoHint": "Vous pouvez annuler la suppression tant que la notification est visible. Une fois la notification fermée, la suppression est définitive.",
     "deleteWorkspace": "Supprimer le dossier",
-    "deleteWorkspaceConfirmDescription": "Voulez-vous vraiment supprimer ce dossier ? Cette action est irréversible.",
+    "deleteWorkspaceConfirmDescription": "Tout le contenu de ce dossier sera définitivement supprimé, y compris les modifications non publiées. Cette action est irréversible.",
     "deletedItem": "Supprimé : {name}",
     "deletingWorkspace": "Suppression du dossier",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Vos modifications non publiées sont enregistrées ici. Si vous continuez, vous pourrez les télécharger depuis Brouillons enregistrés dans ce dossier pendant {days, plural, one {# jour} many {# de jours} other {# jours}}. Ensuite, les modifications seront supprimées.",
       "lost": "{count, plural, one {Une copie non enregistrée (auteur : {names}) sera définitivement supprimée. Elle n’est pas conservée.} many {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.} other {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.}}",
       "lostOwn": "Votre copie non enregistrée sera définitivement supprimée. Elle n’est pas conservée.",
+      "matterFailed": "Impossible de vérifier s’il y a des modifications non publiées ; le dossier ne peut donc pas encore être supprimé.",
+      "matterLost": "Modifications non publiées qui seront définitivement supprimées, par auteur :",
       "more": "{count, plural, one {# autre personne} many {# d’autres personnes} other {# autres personnes}}",
       "nothingDeletedYet": "Rien n’a encore été supprimé.",
       "unnamed": "{count, plural, one {une autre personne} many {# d’autres personnes} other {# autres personnes}}"

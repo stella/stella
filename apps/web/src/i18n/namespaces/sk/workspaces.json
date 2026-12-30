@@ -777,7 +777,7 @@
     "deleteItems": "Vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}",
     "deleteUndoHint": "Kým sa zobrazuje oznámenie, môžete vymazanie vrátiť späť. Po zatvorení oznámenia je vymazanie trvalé.",
     "deleteWorkspace": "Vymazať spis",
-    "deleteWorkspaceConfirmDescription": "Naozaj chcete vymazať tento spis? Túto akciu nemožno vrátiť.",
+    "deleteWorkspaceConfirmDescription": "Všetko v tomto spise sa natrvalo vymaže vrátane nezverejnených zmien. Nedá sa to vrátiť späť.",
     "deletedItem": "Odstránené: {name}",
     "deletingWorkspace": "Mazanie spisu",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Máte tu uložené nezverejnené zmeny. Ak budete pokračovať, môžete si ich ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
       "lost": "{count, plural, one {Neuložená kópia (autor: {names}) sa natrvalo vymaže. Nezachová sa.} few {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} many {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} other {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.}}",
       "lostOwn": "Vaša neuložená kópia sa natrvalo vymaže. Nezachová sa.",
+      "matterFailed": "Nepodarilo sa overiť, či tu sú nezverejnené zmeny, preto sa spis zatiaľ nedá vymazať.",
+      "matterLost": "Nezverejnené zmeny, ktoré sa natrvalo vymažú, podľa autora:",
       "more": "{count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}",
       "nothingDeletedYet": "Zatiaľ sa nič nevymazalo.",
       "unnamed": "{count, plural, one {niekto iný} few {# iní ľudia} many {# iného človeka} other {# iných ľudí}}"

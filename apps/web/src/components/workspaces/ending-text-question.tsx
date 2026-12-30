@@ -6,8 +6,12 @@ import type {
   EndingText,
   TextAuthors,
 } from "@stll/api-contract/handler-refusal";
+import { BidiText } from "@stll/ui/bidi-text";
 
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatListWithMore } from "@/i18n/list-format";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -26,6 +30,8 @@ type UseEndingTextOptions = {
   workspaceId: string;
   target: EndingTarget;
   question: number;
+  /** False while a dialog that stays mounted is closed. */
+  enabled?: boolean;
 };
 
 /** Asks the server, for as long as the deletion's dialog is open. */
@@ -33,18 +39,20 @@ export const useEndingText = ({
   workspaceId,
   target,
   question,
+  enabled = true,
 }: UseEndingTextOptions): EndingTextView => {
   const { activeOrganizationId, id } = useAuthenticatedUser();
   const view = queryView(
-    useQuery(
-      endingTextOptions({
+    useQuery({
+      ...endingTextOptions({
         organizationId: activeOrganizationId,
         userId: id,
         workspaceId,
         target,
         question,
       }),
-    ),
+      enabled,
+    }),
     { isEmpty: ({ endingText }) => endingText === null },
   );
   useQueryViewError(view, "EndingText:query");
@@ -92,6 +100,60 @@ export const EndingTextQuestion = ({ view }: { view: EndingTextView }) => {
       )}
       {lost.own && <p>{t("workspaces.endingText.lostOwn")}</p>}
       {lostBy !== null && <p>{t("workspaces.endingText.lost", lostBy)}</p>}
+    </div>
+  );
+};
+
+const MATTER_AUTHOR_LINES = 3;
+
+/**
+ * The same before a whole matter goes: all of it ends for good, so only whose
+ * it is differs. Stands beside an action that a failed check keeps off.
+ */
+export const EndingMatterTextQuestion = ({
+  view,
+}: {
+  view: EndingTextView;
+}) => {
+  const t = useTranslations();
+  const text = shownEndingText(view);
+  if (text === null) {
+    return (
+      <div className="[&_button]:-ms-2">
+        <SettledQueryViewFeedback
+          message={t("workspaces.endingText.matterFailed")}
+          view={view}
+        />
+      </div>
+    );
+  }
+  const { documents, lost } = text;
+  const people = lost.own ? [t("common.you"), ...lost.names] : lost.names;
+  // Two people may share a name, so a line is known by its place.
+  const lines = people
+    .slice(0, MATTER_AUTHOR_LINES)
+    .map((name, place) => ({ name, place }));
+  const more = people.length - lines.length + lost.others;
+  return (
+    <div className="space-y-2 text-sm" role="status">
+      <p>{t("workspaces.endingText.matterLost")}</p>
+      <ul className="list-disc space-y-1 ps-5">
+        {lines.map(({ name, place }) => (
+          <li key={place}>
+            <BidiText>{name}</BidiText>
+          </li>
+        ))}
+        {more > 0 && (
+          <li>
+            {lines.length === 0
+              ? t("workspaces.endingText.unnamed", { count: more })
+              : t("workspaces.endingText.more", { count: more })}
+          </li>
+        )}
+      </ul>
+      {documents > 1 && (
+        <p>{t("workspaces.endingText.documents", { count: documents })}</p>
+      )}
     </div>
   );
 };

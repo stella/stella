@@ -777,7 +777,7 @@
     "deleteItems": "Ištrinti {count, plural, one {# elementą} few {# elementus} other {# elementų} many {# elementų}}",
     "deleteUndoHint": "Kol matomas pranešimas, ištrynimą galima atšaukti. Užvėrus pranešimą, ištrinama visam laikui.",
     "deleteWorkspace": "Ištrinti bylą",
-    "deleteWorkspaceConfirmDescription": "Ar tikrai norite ištrinti šią bylą? Šio veiksmo negalima atšaukti.",
+    "deleteWorkspaceConfirmDescription": "Viskas šioje byloje bus ištrinta visam laikui, įskaitant nepaskelbtus pakeitimus. Šio veiksmo negalima atšaukti.",
     "deletedItem": "Ištrinta: {name}",
     "deletingWorkspace": "Byla trinama",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Čia įrašyti jūsų nepaskelbti pakeitimai. Jei tęsite, galėsite juos atsisiųsti šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
       "lost": "{count, plural, =1 {Neįrašyta kopija (autorius: {names}) bus ištrinta visam laikui. Ji neišsaugoma.} one {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} few {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} many {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} other {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.}}",
       "lostOwn": "Jūsų neįrašyta kopija bus ištrinta visam laikui. Ji neišsaugoma.",
+      "matterFailed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų, todėl bylos dar negalima ištrinti.",
+      "matterLost": "Nepaskelbti pakeitimai, kurie bus ištrinti visam laikui, pagal autorių:",
       "more": "{count, plural, one {dar # asmuo} few {dar # asmenys} many {dar # asmens} other {dar # asmenų}}",
       "nothingDeletedYet": "Dar niekas neištrinta.",
       "unnamed": "{count, plural, =1 {kažkas kitas} one {# kitas asmuo} few {# kiti asmenys} many {# kito asmens} other {# kitų asmenų}}"

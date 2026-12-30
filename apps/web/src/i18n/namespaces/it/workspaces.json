@@ -777,7 +777,7 @@
     "deleteItems": "Elimina {count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "deleteUndoHint": "Puoi annullare l’eliminazione finché la notifica è visibile. Quando si chiude, l’eliminazione diventa definitiva.",
     "deleteWorkspace": "Elimina pratica",
-    "deleteWorkspaceConfirmDescription": "Vuoi davvero eliminare questa pratica? Questa azione non può essere annullata.",
+    "deleteWorkspaceConfirmDescription": "Tutto il contenuto di questa pratica verrà eliminato definitivamente, comprese le modifiche non pubblicate. Questa azione non può essere annullata.",
     "deletedItem": "Eliminato: {name}",
     "deletingWorkspace": "Eliminazione della pratica in corso",
     "documentNaming": {
@@ -818,6 +818,8 @@
       "keptOwn": "Qui sono salvate le tue modifiche non pubblicate. Se continui, potrai scaricarle da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
       "lost": "{count, plural, one {Una copia non salvata di {names} verrà eliminata definitivamente. Non viene conservata.} many {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.} other {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.}}",
       "lostOwn": "La tua copia non salvata verrà eliminata definitivamente. Non viene conservata.",
+      "matterFailed": "Impossibile verificare se ci sono modifiche non pubblicate, quindi la pratica non può ancora essere eliminata.",
+      "matterLost": "Modifiche non pubblicate che verranno eliminate definitivamente, per autore:",
       "more": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
       "nothingDeletedYet": "Non è ancora stato eliminato nulla.",
       "unnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}"

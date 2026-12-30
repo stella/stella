@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
 /**
  * Shared matter context menu used by both the matter card grid
  * and the sidebar pinned items. Right-click to open.
@@ -12,8 +11,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -38,21 +35,18 @@ import {
   MenuPopup,
   MenuSeparator,
 } from "@stll/ui/menu";
-import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useCopyControl } from "@/components/copy-control";
 import { AddMemberDialog } from "@/components/workspaces/add-member-dialog";
+import { MatterDeletionDialog } from "@/components/workspaces/matter-deletion-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { usePinnedStore } from "@/lib/pinned-store";
-import { deleteMatterQueries } from "@/lib/workspaces/delete-matter-queries";
 import {
   useArchiveWorkspace,
-  useDeleteWorkspace,
   useUnarchiveWorkspace,
   useUpdateWorkspace,
 } from "@/lib/workspaces/mutations";
@@ -249,13 +243,10 @@ export const useMatterActions = (
   { onRename, onDeleted }: UseMatterActionsOptions,
 ): MatterActions => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
-  const user = useAuthenticatedUser();
   const togglePin = usePinnedStore((s) => s.togglePin);
   const isPinned = usePinnedStore((s) => s.pinnedIds.has(target.id));
   const unarchiveWorkspace = useUnarchiveWorkspace();
   const archiveWorkspace = useArchiveWorkspace();
-  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const canUpdate = usePermissions({ workspace: ["update"] });
   const canDelete = usePermissions({ workspace: ["delete"] });
 
@@ -267,41 +258,6 @@ export const useMatterActions = (
   const linkCopy = useCopyControl({ confirmation: "toast" });
   const handleCopyLink = async () => {
     await linkCopy.copy(`${window.location.origin}/workspaces/${target.id}`);
-  };
-
-  const handleDelete = async (): Promise<DestructiveConfirmOutcome> => {
-    if (deleteWorkspace.isPending) {
-      return "keep-open";
-    }
-
-    const toastId = stellaToast.add({
-      title: t("workspaces.deletingWorkspace"),
-      type: "loading",
-    });
-
-    await deleteWorkspace.mutateAsync(
-      { workspaceId: target.id },
-      {
-        onSuccess: () => {
-          stellaToast.update(toastId, {
-            title: t("success.workspaceDeletedSuccessfully"),
-            type: "success",
-          });
-          detached(
-            deleteMatterQueries({
-              activeOrganizationId: user.activeOrganizationId,
-              queryClient,
-              userId: user.id,
-              workspaceId: target.id,
-            }),
-            "matter-context-menu.delete-queries",
-          );
-          onDeleted?.();
-        },
-        onError: () => stellaToast.close(toastId),
-      },
-    );
-    return "done";
   };
 
   const handleUnarchive = () => {
@@ -346,20 +302,11 @@ export const useMatterActions = (
           workspaceId={target.id}
         />
       )}
-      <DestructiveConfirmDialog
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("common.delete")}
-        confirmation={target.name}
-        description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        describeFailure={(error) =>
-          describeUserError(error, t("errors.failedToDeleteWorkspace"))
-        }
-        inputLabel={t("common.typeNameToConfirm")}
-        loading={deleteWorkspace.isPending}
-        onConfirm={handleDelete}
+      <MatterDeletionDialog
+        matter={target}
+        onDeleted={onDeleted}
         onOpenChange={setDeleteOpen}
         open={deleteOpen}
-        title={t("workspaces.deleteWorkspace")}
       />
     </>
   );
