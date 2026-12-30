@@ -154,6 +154,7 @@ pub struct Preview {
   /// movement renews it, so a page that stops answering gives clicks back.
   dragging_until: Option<Duration>,
   presentation: u64,
+  placement: u64,
   switching: bool,
   floating_position: Option<FloatingPosition>,
   /// Reserved on the gesture thread, before the engine discards the audio.
@@ -248,12 +249,22 @@ impl Preview {
   }
 
   fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+    self.placement = self.placement.wrapping_add(1);
     self.start();
     self.snapshot.floating = floating;
     self.snapshot.id = Some(id);
     self.snapshot.icon = None;
     self.floating_position = None;
     true
+  }
+
+  fn next_placement(&mut self) -> (Option<DictationId>, u64) {
+    self.placement = self.placement.wrapping_add(1);
+    (self.snapshot.id, self.placement)
+  }
+
+  fn placement_is_current(&self, session: Option<DictationId>, placement: u64) -> bool {
+    self.snapshot.id == session && self.placement == placement
   }
 
   /// The status-icon preview waits for text. The floating meter starts immediately.
@@ -464,6 +475,7 @@ impl Preview {
 
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
+    self.placement = self.placement.wrapping_add(1);
     self.snapshot.id = None;
     self.snapshot.icon = None;
     self.hint = None;
@@ -1131,6 +1143,7 @@ impl Preview {
       *until = now + DRAG_HOLD;
     }
     let position = self.floating_position.as_mut()?;
+    self.placement = self.placement.wrapping_add(1);
     position.shift(dx, dy);
     let save = end.then(|| (position.file.clone(), position.relative()));
     Some(DragMovement {
@@ -1316,41 +1329,74 @@ pub fn warm_window(app: &AppHandle) {
   });
 }
 
+fn apply_placement(is_current: impl FnOnce() -> bool, place: impl FnOnce()) -> bool {
+  if !is_current() {
+    return false;
+  }
+  place();
+  true
+}
+
 /// Places the panel, creating it the first time. Called off the main thread:
 /// building a window waits for the event loop. The anchor is stored first, so
-/// the page reads it with the text.
+/// the page reads it with the text. The native move runs on the main thread
+/// only if this session and placement number are still current, without
+/// holding the preview lock across the window call.
 fn place(app: &AppHandle) {
-  let placement = app
-    .state::<PreviewState>()
-    .update(|preview| {
-      preview.snapshot.floating.then(|| {
+  let (floating_frame, session, placement_id) =
+    app.state::<PreviewState>().update(|preview| {
+      let frame = preview.snapshot.floating.then(|| {
         preview
           .floating_position
           .as_ref()
           .map(|pos| pos.frame(preview.snapshot.menu_open))
-      })
-    })
-    .unwrap_or_else(|| {
-      position(app).map(|(area, origin, anchor)| (area, origin, anchor, HEIGHT))
+      });
+      let (session, placement_id) = preview.next_placement();
+      (frame, session, placement_id)
     });
+  let placement = floating_frame.unwrap_or_else(|| {
+    position(app).map(|(area, origin, anchor)| (area, origin, anchor, HEIGHT))
+  });
   let Some((screen, origin, anchor, height)) = placement else {
     return;
   };
-  app
-    .state::<PreviewState>()
-    .update(|preview| preview.set_anchor(anchor));
+  let still_current = app.state::<PreviewState>().update(|preview| {
+    if !preview.placement_is_current(session, placement_id) {
+      return false;
+    }
+    preview.set_anchor(anchor);
+    true
+  });
+  if !still_current {
+    return;
+  }
   let Some(window) = window(app) else {
     return;
   };
-  crate::logging::best_effort(
-    place_panel(
-      &window,
-      screen,
-      origin,
-      tauri::LogicalSize::new(WIDTH, height),
-    ),
-    "dictation preview could not be placed",
-  );
+  let panel = app.clone();
+  let move_panel = move || {
+    let _placed = apply_placement(
+      || {
+        panel
+          .state::<PreviewState>()
+          .update(|preview| preview.placement_is_current(session, placement_id))
+      },
+      || {
+        crate::logging::best_effort(
+          place_panel(
+            &window,
+            screen,
+            origin,
+            tauri::LogicalSize::new(WIDTH, height),
+          ),
+          "dictation preview could not be placed",
+        );
+      },
+    );
+  };
+  if app.run_on_main_thread(move_panel).is_err() {
+    tracing::warn!("dictation preview placement skipped: the event loop is gone");
+  }
 }
 
 fn place_panel(
@@ -1645,6 +1691,57 @@ mod tests {
     assert!(placed.is_none());
     assert_eq!(tries, 1);
     assert!(!preview.ready());
+  }
+
+  #[test]
+  fn stale_placement_is_skipped_when_session_or_placement_advances() {
+    let mut preview = Preview::default();
+    let session_a = DictationId::for_tests(21);
+    let session_b = DictationId::for_tests(22);
+
+    preview.start_session(session_a, true);
+    let (id_a, place_a) = preview.next_placement();
+    assert_eq!(id_a, Some(session_a));
+
+    // A newer placement for the same session supersedes the older one.
+    let (id_a2, place_a2) = preview.next_placement();
+    let mut moved = false;
+    assert!(!apply_placement(
+      || preview.placement_is_current(id_a, place_a),
+      || moved = true
+    ));
+    assert!(!moved);
+    assert!(apply_placement(
+      || preview.placement_is_current(id_a2, place_a2),
+      || moved = true
+    ));
+    assert!(moved);
+
+    // Starting session B invalidates session A's pending placement.
+    preview.start_session(session_b, true);
+    let (id_b, place_b) = preview.next_placement();
+    let mut moved_a = false;
+    assert!(!apply_placement(
+      || preview.placement_is_current(id_a2, place_a2),
+      || moved_a = true
+    ));
+    assert!(!moved_a);
+
+    let mut moved_b = false;
+    assert!(apply_placement(
+      || preview.placement_is_current(id_b, place_b),
+      || moved_b = true
+    ));
+    assert!(moved_b);
+
+    // Ending session B invalidates its pending placement too.
+    preview.end();
+    let mut moved_after_end = false;
+    assert!(!apply_placement(
+      || preview.placement_is_current(id_b, place_b),
+      || moved_after_end = true
+    ));
+    assert!(!moved_after_end);
   }
 
   #[test]
