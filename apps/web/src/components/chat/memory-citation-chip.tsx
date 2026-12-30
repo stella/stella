@@ -33,7 +33,7 @@ export const MemoryCitationChip = ({
   memoryId,
 }: MemoryCitationChipProps) => {
   const user = useMaybeAuthenticatedUser();
-  return user === null || user === undefined ? (
+  return user === null ? (
     <span>{children}</span>
   ) : (
     <ReadableMemoryChip
