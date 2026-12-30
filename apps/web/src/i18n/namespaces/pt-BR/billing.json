@@ -266,7 +266,8 @@
         "exceedsOriginalLastLine": "A última linha creditada pode ser de no máximo {amount} antes dos impostos. Com um valor maior, as notas de crédito ultrapassariam a fatura original.",
         "exceedsOriginalNothingLeft": "As notas de crédito já esgotam o valor da fatura original, portanto nada mais pode ser creditado.",
         "full": "Integralmente",
-        "none": "Não creditar"
+        "none": "Não creditar",
+        "unreservedNet": "Valor líquido restante nesta linha após as notas de crédito, incluindo rascunhos: {amount}"
       },
       "creditExcess": "Pagamento a maior de {amount}",
       "creditFor": "Nota de crédito da {invoiceNumber}",

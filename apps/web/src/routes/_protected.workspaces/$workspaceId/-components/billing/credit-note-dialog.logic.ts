@@ -11,9 +11,10 @@ export type LineCreditChoice =
 /** The choice that leaves a line out of the credit note. */
 export const NO_LINE_CREDIT = "none";
 
-type CreditableLine = {
+export type CreditableLine = {
   id: string;
   netAmount: number;
+  unreservedLineNet: number | null;
   releasedAt: string | null;
   creditedById: string | null;
 };
@@ -23,7 +24,15 @@ type CreditableLine = {
  * note credits it in full; the API refuses the rest.
  */
 export const isCreditableLine = (line: CreditableLine) =>
-  line.releasedAt === null && line.creditedById === null;
+  line.releasedAt === null &&
+  line.creditedById === null &&
+  line.unreservedLineNet !== 0;
+
+export const lineNetLimit = (line: CreditableLine) =>
+  line.unreservedLineNet ?? Math.abs(line.netAmount);
+
+export const canCreditInFull = (line: CreditableLine) =>
+  lineNetLimit(line) === Math.abs(line.netAmount);
 
 export type CreditLineInput =
   | { type: "full"; lineId: string }
@@ -44,16 +53,21 @@ type CreditLinesOptions = {
   locale: string;
 };
 
-/** A line without a choice yet is credited in full: the common correction. */
+/** Never turn a full credit into a manual amount: only one releases work. */
 export const choiceFor = (
   choices: ReadonlyMap<string, LineCreditChoice>,
-  lineId: string,
-): LineCreditChoice => choices.get(lineId) ?? { type: "full" };
+  line: CreditableLine,
+): LineCreditChoice => {
+  const choice = choices.get(line.id) ?? { type: "full" };
+  return choice.type === "full" && !canCreditInFull(line)
+    ? { type: NO_LINE_CREDIT }
+    : choice;
+};
 
 /**
  * The `creditLines` a credit note is created with, in line order. An amount
  * is typed in major units of the invoice currency and may not exceed the
- * line's own net amount.
+ * line's unreserved net amount.
  */
 export const creditLinesOf = ({
   lines,
@@ -63,7 +77,7 @@ export const creditLinesOf = ({
 }: CreditLinesOptions): CreditLinesResult => {
   const creditLines: CreditLineInput[] = [];
   for (const line of lines.filter(isCreditableLine)) {
-    const choice = choiceFor(choices, line.id);
+    const choice = choiceFor(choices, line);
     switch (choice.type) {
       case "none":
         break;
@@ -86,7 +100,7 @@ export const creditLinesOf = ({
         if (amount.value <= 0) {
           return { type: "invalid", lineId: line.id, problem: "not_positive" };
         }
-        if (amount.value > Math.abs(line.netAmount)) {
+        if (amount.value > lineNetLimit(line)) {
           return {
             type: "invalid",
             lineId: line.id,

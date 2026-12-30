@@ -868,6 +868,7 @@
   "billing.invoices.credit.exceedsOriginalNothingLeft": "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
   "billing.invoices.credit.full": "In full",
   "billing.invoices.credit.none": "Not credited",
+  "billing.invoices.credit.unreservedNet": "Net left on this line after credits, including drafts: {amount}",
   "billing.invoices.creditExcess": "Excess payment {amount}",
   "billing.invoices.creditFor": "Credit note for {invoiceNumber}",
   "billing.invoices.creditNotes": "Credit notes",
