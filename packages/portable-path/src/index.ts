@@ -5,12 +5,21 @@ type PathApi = Pick<
   "isAbsolute" | "relative" | "resolve" | "sep"
 >;
 
+/**
+ * Spells a path with forward slashes, the way identifiers and the compiler
+ * name files. Windows file APIs and glob scans answer with backslashes.
+ */
+export const portablePath = (
+  file: string,
+  pathApi: Pick<PathApi, "sep"> = nodePath,
+): string => file.replaceAll(pathApi.sep, "/");
+
 /** Returns a repository-relative identifier with forward-slash separators. */
 export const repoRelativePath = (
   root: string,
   file: string,
   pathApi: PathApi = nodePath,
-): string => pathApi.relative(root, file).replaceAll(pathApi.sep, "/");
+): string => portablePath(pathApi.relative(root, file), pathApi);
 
 type ContainmentOptions = {
   root: string;

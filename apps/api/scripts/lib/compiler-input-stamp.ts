@@ -22,7 +22,7 @@ import type {
 import { serverFS } from "tsrs/fs";
 import * as v from "valibot";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { portablePath, repoRelativePath } from "@stll/portable-path";
 import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 const pathListSchema = v.array(v.string());
@@ -55,7 +55,7 @@ export const compilerInputStampSchema = v.strictObject({
 
 export type CompilerInputStamp = v.InferOutput<typeof compilerInputStampSchema>;
 
-const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
+const NODE_MODULES = "/node_modules/";
 
 const readBytes = (fileName: string): Buffer | undefined => {
   const read = Result.try(() => readFileSync(fileName));
@@ -152,8 +152,12 @@ const isFileOnDisk = (fileName: string) =>
 const isDirectoryOnDisk = (directory: string) =>
   statSync(directory, { throwIfNoEntry: false })?.isDirectory() === true;
 
+// The system's own answer, as the replay asks for it: `realpathSync` keeps a
+// Windows short name (`RUNNER~1`) that the system spells out.
 const realpathOnDisk = (fileName: string) =>
-  Result.try(() => realpathSync(fileName)).unwrapOr(fileName);
+  Result.try(() => portablePath(realpathSync.native(fileName))).unwrapOr(
+    fileName,
+  );
 
 export type CompilerInputRecorder = {
   /**
@@ -259,7 +263,7 @@ const relocateStamp = (
  * makes in its ancestors, relative to it.
  */
 const toPortableStamp = (stamp: CompilerInputStamp, root: string) => {
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root);
   return relocateStamp(stamp, (value) => {
     const portable = toPortablePath(value, root, ROOT_TOKEN);
     return portable === value
@@ -274,7 +278,7 @@ const toPortableStamp = (stamp: CompilerInputStamp, root: string) => {
  * repository never matches another checkout.
  */
 const localizeStampOrThrow = (stamp: CompilerInputStamp, root: string) => {
-  const realRoot = realpathSync(root);
+  const realRoot = realpathSync.native(root);
   const tokens = JSON.stringify(stamp).match(ROOT_TOKEN_PATTERN) ?? [];
   if (
     tokens.some((found) => found !== ROOT_TOKEN && found !== REAL_ROOT_TOKEN)
@@ -464,7 +468,7 @@ export const createCompilerInputRecorder = (): CompilerInputRecorder => {
   // is built.
   const recordRead = (fileName: string) => {
     const bytes = readBytes(fileName);
-    if (fileName.includes(NODE_MODULES)) {
+    if (portablePath(fileName).includes(NODE_MODULES)) {
       installed.set(
         fileName,
         bytes === undefined
@@ -607,8 +611,8 @@ function* checks(
   }
   for (const [fileName, real] of Object.entries(stamp.realpaths)) {
     yield async () => {
-      const resolved = await Result.tryPromise(
-        async () => await realpath(fileName),
+      const resolved = await Result.tryPromise(async () =>
+        portablePath(await realpath(fileName)),
       );
       return (resolved.isOk() ? resolved.value : fileName) === real;
     };

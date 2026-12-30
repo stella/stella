@@ -4,6 +4,8 @@ import * as ts from "tsrs/ast";
 import { API, type Checker } from "tsrs/async";
 import { serverFS } from "tsrs/fs";
 
+import { portablePath } from "@stll/portable-path";
+
 const hasTemplateBinding = async (
   access: ts.PropertyAccessExpression,
   checker: Checker,
@@ -34,8 +36,10 @@ const hasTemplateBinding = async (
 };
 
 export const inspectBrowserRuntimeSafety = async (source: string) => {
-  const filename = path.resolve("runtime.js");
-  const config = path.resolve("tsconfig.__browser-runtime__.json");
+  const filename = portablePath(path.resolve("runtime.js"));
+  const config = portablePath(
+    path.resolve("tsconfig.__browser-runtime__.json"),
+  );
   const configText = JSON.stringify({
     files: [filename],
     compilerOptions: { allowJs: true, noLib: true, noResolve: true },
