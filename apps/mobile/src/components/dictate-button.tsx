@@ -33,6 +33,7 @@ import { useUiColors } from "@/theme";
  * mid-dictation drops the recording.
  */
 export const DictateButton = ({
+  atEdge = false,
   disabled = false,
   recordLabel,
   field,
@@ -41,6 +42,7 @@ export const DictateButton = ({
   onText,
 }: {
   disabled?: boolean;
+  atEdge?: boolean;
   recordLabel?: string;
   field: DictationField;
   matterId?: string | undefined;
@@ -104,7 +106,7 @@ export const DictateButton = ({
             accessibilityLabel={recordLabel ?? t("dictate")}
             delayLongPress={HOLD_TO_TALK_MS}
             disabled={disabled}
-            className={main ? "size-20" : ""}
+            className={`${atEdge ? "justify-end" : ""} ${main ? "size-20" : ""}`}
             icon={
               <DictateIcon
                 color={main ? ui.primaryForeground : ui.foreground}

@@ -663,6 +663,7 @@ export const FAILURE_TAGS = [
   "StaleCorrespondenceAttachmentError",
   "StandalonePublisherProbeDeferred",
   "StartRuntimeError",
+  "StarterSkillCapacityBusy",
   "StatuteSlugPageError",
   "StellaToolsError",
   "StoreUnavailableError",
