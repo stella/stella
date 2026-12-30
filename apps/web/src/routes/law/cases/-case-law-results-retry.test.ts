@@ -1,5 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
-import { expect, test } from "bun:test";
+import { environmentManager, QueryClient } from "@tanstack/react-query";
+import { afterEach, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -9,12 +9,23 @@ import { ensureRouteQueryData } from "@/lib/react-query";
 
 import { resultsOrOutage } from "./-case-law-route-helpers";
 
-for (const { status, reads } of [
-  { status: 429, reads: 2 },
-  { status: 503, reads: 2 },
-  { status: 400, reads: 1 },
-]) {
-  test(`a server results page settles a ${status} response in ${reads} read(s)`, async () => {
+const ambientIsServer = environmentManager.isServer();
+
+afterEach(() => {
+  environmentManager.setIsServer(() => ambientIsServer);
+});
+
+test.each([
+  { side: "server", status: 429, reads: 2 },
+  { side: "server", status: 503, reads: 2 },
+  { side: "server", status: 400, reads: 1 },
+  { side: "browser", status: 429, reads: 4 },
+  { side: "browser", status: 503, reads: 4 },
+  { side: "browser", status: 400, reads: 1 },
+] as const)(
+  "a $side results page settles a $status response in $reads read(s)",
+  async ({ side, status, reads }) => {
+    environmentManager.setIsServer(() => side === "server");
     const client = new QueryClient({
       defaultOptions: { queries: { retryDelay: 0 } },
     });
@@ -39,5 +50,5 @@ for (const { status, reads } of [
     }
     expect(calls).toBe(reads);
     client.clear();
-  });
-}
+  },
+);
