@@ -1,4 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
 import { panic } from "better-result";
 import type * as v from "valibot";
 
@@ -12,9 +14,17 @@ import {
   publicCaseLawCountryFromParam,
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import { latestDecisionsOptions } from "@/features/case-law/queries/decisions";
+import {
+  caseLawCorpusStatusOptions,
+  latestDecisionsOptions,
+} from "@/features/case-law/queries/decisions";
+import {
+  type LawHistoryCountry,
+  prefetchLawHistory,
+} from "@/features/law-search-history/law-search-history-query";
 import { legislationShelfOptions } from "@/features/statutes/queries/statutes";
 import { getMessageLocale, getTranslator } from "@/i18n/i18n-store";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { resolveCaseLawRouteCountry } from "@/lib/case-law-route";
 import { pageTitle } from "@/lib/page-title";
 import {
@@ -22,12 +32,16 @@ import {
   createPublicLawCanonicalUrl,
   createPublicLawHead,
 } from "@/lib/public-law-seo";
-import { ensureRouteQueryData } from "@/lib/react-query";
+import {
+  ensureRouteQueryData,
+  prefetchRouteQuery,
+  settlePageParts,
+} from "@/lib/react-query";
 import {
   optionalFlagSearchSchema,
   routeSearchSchema,
 } from "@/route-search-params";
-import { statuteCountryOf } from "@/routes/law/-law-home/jurisdictions";
+import { statuteCountryOf } from "@/routes/law/-law-home/jurisdictions.logic";
 import { LawHomePage } from "@/routes/law/-law-home/law-home.page";
 import { LawHomePending } from "@/routes/law/-law-home/law-home.pending";
 import { optionalLawCountrySchema } from "@/routes/law/-search-query.logic";
@@ -44,6 +58,45 @@ const createLawHomePath = ({ country }: LawHomeSearch): `/law${string}` =>
   country
     ? `/law?country=${encodeURIComponent(country.toLowerCase())}`
     : "/law";
+
+type ReaderPartsInput = {
+  country: LawHistoryCountry;
+  queryClient: QueryClient;
+};
+
+const reportPrefetchError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "law.index.loader:prefetch-failure",
+    scope: { type: "request", method: "GET", routeTemplate: "/law/" },
+  });
+};
+
+/**
+ * What the reader searched and how fresh the corpus is arrive with the page,
+ * not into it. The server's paint knows no reader and waits for neither.
+ */
+const settleReaderParts = createIsomorphicFn()
+  .server(async (_: ReaderPartsInput): Promise<void> => {
+    await Promise.resolve();
+  })
+  .client(async ({ country, queryClient }: ReaderPartsInput): Promise<void> => {
+    await settlePageParts(
+      async () =>
+        await Promise.all([
+          prefetchLawHistory({
+            country,
+            onError: reportPrefetchError,
+            queryClient,
+          }),
+          prefetchRouteQuery(
+            queryClient,
+            caseLawCorpusStatusOptions(country),
+            reportPrefetchError,
+          ),
+        ]),
+      reportPrefetchError,
+    );
+  });
 
 export const Route = createFileRoute("/law/")({
   validateSearch: searchSchema,
@@ -82,6 +135,7 @@ export const Route = createFileRoute("/law/")({
       statuteCountry === null
         ? Promise.resolve(null)
         : ensureRouteQueryData(queryClient, legislationShelfOptions(scope)),
+      settleReaderParts({ country: scope, queryClient }),
     ]);
 
     return {

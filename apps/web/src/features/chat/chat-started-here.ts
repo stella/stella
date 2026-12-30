@@ -10,6 +10,8 @@ import type { StorageOwner } from "@/lib/account/user-scoped-storage";
 import { createChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
+import { forgetUnsentChat, rememberUnsentChat } from "./unsent-chat-ids.logic";
+
 /**
  * The chats this browser named and the server has not accepted a message for.
  * Only such a chat may be stored by a write to it; any other id came from the
@@ -89,6 +91,7 @@ export const markChatStartedHere = (threadId: ChatThreadId): void => {
 export const startChatThread = (): ChatThreadId => {
   const threadId = createChatThreadId();
   markChatStartedHere(threadId);
+  rememberUnsentChat(threadId);
   return threadId;
 };
 
@@ -106,6 +109,7 @@ export const chatAcceptedByServer = (
   threadId: string,
   owner: StorageOwner,
 ): void => {
+  forgetUnsentChat(threadId);
   storage().removeItem(markKey(threadId, owner));
   heldChats.updateValue(owner, (threadIds) =>
     threadIds.includes(threadId)

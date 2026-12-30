@@ -8,7 +8,7 @@ import { openFilePicker } from "@stll/ui/file-picker";
 import { cn } from "@stll/ui/utils";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
-import { getWeekStart, toISODate } from "@/components/workspaces/entity-utils";
+import { getWeekStart } from "@/components/workspaces/entity-utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -17,10 +17,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 import { overviewOptions } from "@/lib/workspaces/queries";
-import {
-  timeEntrySummaryOptions,
-  timeEntryTeamSummaryOptions,
-} from "@/lib/workspaces/queries/time-entries";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { ActivityPanel } from "@/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel";
 import {
@@ -32,6 +28,11 @@ import {
 import { OverviewAgenda } from "./overview-agenda";
 import { OverviewDocuments } from "./overview-documents";
 import { OverviewOwnTime, OverviewTeamTime } from "./overview-time";
+import {
+  ownPreviousWeekTimeOptions,
+  ownWeekTimeOptions,
+  teamWeekTimeOptions,
+} from "./overview-time-queries";
 import { OverviewTimeTrend } from "./overview-time-read";
 
 type OverviewViewProps = {
@@ -95,17 +96,11 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
     () => getWeekStart(locale, Temporal.PlainDate.from(today)),
     [today, locale],
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const weekEnd = useMemo(() => weekStart.add({ days: 6 }), [weekStart]);
+  const week = { userId, weekStart, workspaceId };
 
   const timeSummaryView = queryView(
     useQuery({
-      ...timeEntrySummaryOptions(
-        workspaceId,
-        userId,
-        toISODate(weekStart),
-        toISODate(weekEnd),
-      ),
+      ...ownWeekTimeOptions(week),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled && !canReviewTimeEntries,
     }),
@@ -113,37 +108,16 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
   const teamTimeSummaryView = queryView(
     useQuery({
-      ...timeEntryTeamSummaryOptions(
-        workspaceId,
-        userId,
-        toISODate(weekStart),
-        toISODate(weekEnd),
-      ),
+      ...teamWeekTimeOptions(week),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled && canReviewTimeEntries,
     }),
   );
 
   // Previous week for trend comparison
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const prevWeekStart = useMemo(
-    () => weekStart.subtract({ days: 7 }),
-    [weekStart],
-  );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const prevWeekEnd = useMemo(
-    () => weekStart.subtract({ days: 1 }),
-    [weekStart],
-  );
-
   const previousTimeSummaryView = queryView(
     useQuery({
-      ...timeEntrySummaryOptions(
-        workspaceId,
-        userId,
-        toISODate(prevWeekStart),
-        toISODate(prevWeekEnd),
-      ),
+      ...ownPreviousWeekTimeOptions(week),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       enabled: timeBillingEnabled && !canReviewTimeEntries,
     }),

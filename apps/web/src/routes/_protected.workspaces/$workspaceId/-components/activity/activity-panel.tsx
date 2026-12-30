@@ -71,7 +71,6 @@ import {
   SheetPopup,
   SheetTitle,
 } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -125,6 +124,12 @@ import {
   toMatterActivityDateRange,
   toSingleActivityGroup,
 } from "./activity-panel.logic";
+import {
+  ACTIVITY_HEADING_ROW_CLASS,
+  ACTIVITY_ROW_CLASS,
+  ACTIVITY_SURFACE_CLASS,
+  ActivityTimelineSkeleton,
+} from "./activity-panel.pending";
 
 type ActivityPanelProps = { workspaceId: string };
 
@@ -177,10 +182,6 @@ const advancedFilterCount = (filters: MatterActivityFilters) =>
     filters.from !== null,
     filters.toExclusive !== null,
   ].filter(Boolean).length;
-
-/** As tall with its controls as without them, so nothing below moves. */
-const ACTIVITY_HEADING_ROW_CLASS =
-  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1";
 
 const ActivityHeading = () => {
   const t = useTranslations();
@@ -833,31 +834,6 @@ const ActivityLoadSentinel = ({
     <span aria-hidden="true" className="block h-px w-px" ref={sentinelRef} />
   );
 };
-
-/** The surface the days stand on, as the page's lists have it. */
-const ACTIVITY_SURFACE_CLASS =
-  "bg-background ring-border overflow-hidden rounded-xl shadow-xs/5 ring-1";
-
-/** A row: when, then what happened. */
-const ACTIVITY_ROW_CLASS = "grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 px-4";
-
-const ACTIVITY_SKELETON_WIDTHS = ["w-24", "w-32", "w-28", "w-36"] as const;
-
-const ActivityTimelineSkeleton = () => (
-  <div aria-hidden="true" className={ACTIVITY_SURFACE_CLASS}>
-    <div className="py-2">
-      {ACTIVITY_SKELETON_WIDTHS.slice(0, 3).map((width) => (
-        <div className={cn(ACTIVITY_ROW_CLASS, "min-h-14 py-2.5")} key={width}>
-          <Skeleton className="mt-1 h-2 w-12" />
-          <div>
-            <Skeleton className="h-3 w-40" />
-            <Skeleton className={cn("mt-3 h-3", width)} />
-          </div>
-        </div>
-      ))}
-    </div>
-  </div>
-);
 
 const ActivityRunRow = ({
   group,

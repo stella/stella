@@ -159,6 +159,28 @@ test("a cached table view draws its tabs and the table's own grid, without hidde
   expect(style).toContain("--workspace-table-columns");
 });
 
+test("views that arrive while it is drawn give it their tabs and layout", async () => {
+  const cache = new QueryClient();
+  const { container } = await renderAt(
+    `/workspaces/${WORKSPACE_ID}/view-table`,
+    () => (
+      <PendingCacheScope client={cache}>
+        <ViewPending />
+      </PendingCacheScope>
+    ),
+  );
+  expect(gridHeads(container).length).toBe(0);
+  testing.act(() => {
+    for (const [queryKey, data] of warmCache().getQueriesData({})) {
+      cache.setQueryData(queryKey, data);
+    }
+  });
+  expect(
+    container.querySelector('[data-slot="workspace-view-switcher"]'),
+  ).not.toBeNull();
+  expect(gridHeads(container).length).toBeGreaterThan(0);
+});
+
 test("a cached board claims no columns before the board resolves them", async () => {
   const { container, getAllByText } = await renderAt(
     `/workspaces/${WORKSPACE_ID}/view-board`,

@@ -19,6 +19,7 @@ import type {
 import { isTaggedError, Result, TaggedError } from "better-result";
 
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { STALE_TIME } from "@/lib/consts";
@@ -327,6 +328,38 @@ export const prefetchRouteQuery = async <
     routeQueryOptions(options),
     onError,
   );
+};
+
+/** How long a page waits for its later parts before it is drawn without them. */
+const PAGE_PARTS_WAIT_MS = 1500;
+
+/**
+ * Lets the parts of a page that would push others around arrive with it. The
+ * page can be drawn without them, so a slow read holds it only this long and
+ * a failed one not at all: it goes on in the cache, and the part shows its own
+ * loading or error state.
+ */
+export const settlePageParts = async (
+  read: () => Promise<unknown>,
+  onError: (error: unknown) => void,
+): Promise<void> => {
+  const drawn = new AbortController();
+  const settled = Result.tryPromise({ try: read, catch: (cause) => cause });
+  await Promise.race([
+    settled.then((result) => {
+      if (Result.isError(result)) {
+        onError(result.error);
+      }
+      return undefined;
+    }),
+    // Whether the wait ran its full length: the parts' arrival ends it early.
+    Result.tryPromise({
+      try: async () =>
+        await sleep(PAGE_PARTS_WAIT_MS, { signal: drawn.signal }),
+      catch: (cause) => cause,
+    }).then((wait) => Result.isOk(wait)),
+  ]);
+  drawn.abort();
 };
 
 /** `prefetchRouteQuery` for a list read page by page. */

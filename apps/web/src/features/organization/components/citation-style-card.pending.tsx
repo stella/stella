@@ -17,8 +17,8 @@ export const OrganizationCitationStyleRow = ({
 }: {
   /** The select, or its face. */
   children: ReactNode;
-  /** An invented source in the style in use. */
   title?: ReactNode;
+  /** An invented source in the style in use. */
   example?: ReactNode;
 }) => (
   <SettingsRow
@@ -31,7 +31,9 @@ export const OrganizationCitationStyleRow = ({
             id="settings.organization.citationStyle.hint"
           />
         </span>
-        {example}
+        {/* An organization without a country has no example: its line stays,
+            so the rows under it do not move. */}
+        <div className="min-h-lh">{example}</div>
       </div>
     }
     id={ROW_ID}

@@ -104,26 +104,25 @@ const renderAt = async (
   const redirectRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/go",
-    component: redirectRouteComponent({ to: "/chat" }),
+    staticData: { redirectTarget: "/chat" },
+    // As the build hands it over: a wrapper that hides the component.
+    component: router.lazyRouteComponent(async () => ({
+      default: await Promise.resolve(redirectRouteComponent()),
+    })),
   });
   const navigatorRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/new",
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   // Outside the member frame, as the root route is: it sends a member on
   // into the app once the session is read.
   const framelessRedirectRoute = router.createRoute({
     getParentRoute: () => rootRoute,
     path: "/home",
-    staticData: { appFrame: APP_FRAME_SCOPE.none },
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { appFrame: APP_FRAME_SCOPE.none, redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   const standaloneRoute = router.createRoute({
     getParentRoute: () => rootRoute,
