@@ -74,7 +74,8 @@ try {
     if ($actual -ne $expected) { throw 'Checksum mismatch; installation refused.' }
     $destination = Join-Path $installDir 'stella.exe'
     # Replace atomically on the same volume; preserve an existing install on failure.
-    if (Test-Path $destination) { [System.IO.File]::Replace($binary, $destination, $null) }
+    # A bare $null reaches .NET as an empty path; [NullString] asks for no backup.
+    if (Test-Path $destination) { [System.IO.File]::Replace($binary, $destination, [NullString]::Value) }
     else { Move-Item -Path $binary -Destination $destination }
     $configHome = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
     $configDir = Join-Path $configHome 'stella'
