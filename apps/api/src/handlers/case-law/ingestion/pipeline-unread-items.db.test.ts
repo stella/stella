@@ -2831,7 +2831,19 @@ describe("a listed item whose read stays unavailable", () => {
     );
     const feed = await fixtureText("cz-isir-feed-page.xml");
     const pdfs = isIsir ? await czIsirFixtureDocuments() : undefined;
-    const xml = await fixtureText("at-ris-jjt-1925.xml", "parsers");
+    const xml = (await fixtureText("at-ris-jjt-1925.xml", "parsers"))
+      .replace(
+        /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+        `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">15.01.2026</absatz>`,
+      )
+      .replace(
+        /<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u,
+        `<absatz typ="erltext" ct="gz" halign="j">1 Ob 1/26a</absatz>`,
+      )
+      .replace(
+        /<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u,
+        `<absatz typ="erltext" ct="ecli" halign="j">ECLI:AT:OGH0002:2026:0010OB00001.26A.0115.000</absatz>`,
+      );
     const item = atRisListingItem(ADAPTER_KEYS.AT_COURTS);
     let recovered = false;
     const details: string[] = [];
