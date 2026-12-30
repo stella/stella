@@ -1297,6 +1297,12 @@ describe("one render for a burst of identical anonymous documents", () => {
       expect([...headers.values(), text].join("\n")).not.toMatch(
         /203\.0\.113|198\.51\.100|2001:db8/u,
       );
+      if (status === OWN_LIMIT[0]) {
+        // The page itself, in the reader's language, for every request.
+        expect(text).toBe(PAGE_HTML);
+        expect(headers.get("Content-Type")).toStartWith("text/html");
+        expect(headers.get("Cache-Control")).toBe("no-store");
+      }
       return [status, headers.get("Retry-After")];
     });
     await flush();
@@ -1310,6 +1316,81 @@ describe("one render for a burst of identical anonymous documents", () => {
     );
     expect(pages).toHaveLength(renders);
     await settleEverything(burst);
+  });
+
+  // The refused leader, another request of theirs, and another reader.
+  const REFUSED_TWICE_AND_ANOTHER = [over(1), over(1), "198.51.100.1"];
+  const failingForOverLimit = () =>
+    setup({
+      flights: sharing(),
+      page: ({ headers }) =>
+        isOverLimit(headers.get("cloudfront-viewer-address") ?? "")
+          ? pageRefused(readOverReaderLimit)
+          : sharedPage,
+    });
+
+  test.each([
+    { ending: "completes", status: 429, text: PAGE_HTML },
+    {
+      ending: "ends early",
+      status: 429,
+      text: "Too many requests, retry later.\n",
+    },
+  ])(
+    "other readers do not wait for a refused page; when it $ending, its own reader is answered",
+    async ({ ending, status, text }) => {
+      const { serverFetch, settleEverything } = failingForOverLimit();
+      const burst = REFUSED_TWICE_AND_ANOTHER.map(
+        async (reader) =>
+          await serverFetch(
+            anonymousDocument(STATUTE, { headers: readBy(reader) }),
+          ),
+      );
+      await flush();
+      const end = Promise.withResolvers<undefined>();
+      pages[0]?.finish(
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode(PAGE_HTML));
+            await end.promise;
+            if (ending === "completes") {
+              controller.close();
+              return;
+            }
+            controller.error(new DOMException("ended", "AbortError"));
+          },
+        }),
+      );
+      await flush();
+      expect(pages).toHaveLength(2);
+      pages[1]?.finish();
+      const [, sameReader, otherReader] = burst;
+      expect((await otherReader)?.status).toBe(200);
+
+      end.resolve(undefined);
+      const answer = await sameReader;
+      expect(answer?.status).toBe(status);
+      expect(answer?.headers.get("Retry-After")).toBe("37");
+      expect(await answer?.text()).toBe(text);
+      await settleEverything(burst);
+    },
+  );
+
+  test("a request that never shares tells its reader about their limit too", async () => {
+    const { serverFetch, settleEverything } = failingForOverLimit();
+    const head = serverFetch(
+      new Request(`https://stella.test${STATUTE}`, {
+        method: "HEAD",
+        headers: { Accept: "text/html", ...readBy(over(1)) },
+      }),
+    );
+    await flush();
+    pages[0]?.finish();
+    const { headers, status } = await head;
+    expect(status).toBe(429);
+    expect(headers.get("Retry-After")).toBe("37");
+    expect(headers.get("Cache-Control")).toBe("no-store");
+    await settleEverything([head]);
   });
 
   test.each([

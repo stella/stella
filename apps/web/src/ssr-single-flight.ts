@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { isbot } from "isbot";
 
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
@@ -48,8 +48,9 @@ import type { SharedRender } from "@/ssr-shared-render.server";
  * One answer is the leader's alone, whatever its status: the API refused one of
  * its reads because that reader is over their own limit, so the page fails or
  * lacks a part. No shared cache may store it: a page that one could store is
- * complete before it is sent. Every waiter of the same reader is refused with
- * 429 at once. The other readers share one more render, led by the first of
+ * complete before it is sent. Every waiter of the same reader receives the
+ * leader's page; a failed one is a 429 that says when to come back. The other
+ * readers share one more render, led by the first of
  * them; after `MAX_REFUSED_LEADERS` readers over their limits the rest are
  * answered 503.
  */
@@ -149,8 +150,14 @@ type FlightOutcome =
   /** Only the leader's own limit was reached; other readers try again. */
   | { type: "leader-refused"; readers: RefusedReaders };
 
-/** The leaders refused for their own limit, with the `Retry-After` of each. */
-type RefusedReaders = ReadonlyMap<string | null, string>;
+type RefusedReader = {
+  /** The page the leader received, or `null` when it did not complete. */
+  page: Promise<SharedDocument | null>;
+  retryAfter: string;
+};
+
+/** The leaders refused for their own limit. */
+type RefusedReaders = ReadonlyMap<string | null, RefusedReader>;
 
 /** So many readers over their limits end the attempts for the others too. */
 const MAX_REFUSED_LEADERS = 3;
@@ -300,7 +307,54 @@ const refusedLeaderAnswer = (
   return new Response(response.body, { status: READER_LIMIT_STATUS, headers });
 };
 
-/** The answer to a request whose reader's own limit was just reached. */
+/** Renders for one request only, under the same rule for a refused reader. */
+const renderAlone = async (
+  request: Request,
+  render: (request: Request) => Promise<Response>,
+): Promise<Response> => {
+  const reads: SharedRender = { leaderRetryAfter: null };
+  const rendered = await runSharedRender(
+    reads,
+    async () => await render(request),
+  );
+  return reads.leaderRetryAfter === null
+    ? rendered
+    : refusedLeaderAnswer(rendered, reads.leaderRetryAfter);
+};
+
+/** The response for its viewer, and a second copy of its body. */
+const withCopy = (response: Response) => {
+  if (response.body === null) {
+    return { own: response, copy: null };
+  }
+  const [own, copy] = response.body.tee();
+  return {
+    own: new Response(own, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    }),
+    copy,
+  };
+};
+
+/**
+ * The collected page, or `null` when its render ended early. That failure is
+ * reported by the response the page was streamed in.
+ */
+const completedPage = async (
+  collecting: Promise<FlightOutcome>,
+): Promise<SharedDocument | null> => {
+  const collected = await Result.tryPromise({
+    try: async () => await collecting,
+    catch: (error) => error,
+  });
+  return collected.isOk() && collected.value.type === "shared"
+    ? collected.value.document
+    : null;
+};
+
+/** For a request of a refused reader whose page did not complete. */
 const refusedReaderResponse = (retryAfter: string): Response =>
   new Response("Too many requests, retry later.\n", {
     status: READER_LIMIT_STATUS,
@@ -445,7 +499,12 @@ export const createSingleFlight = ({
     let leaderPresent = true;
     let settled = false;
     const reads: SharedRender = { leaderRetryAfter: null };
-    const settle = (rendersTo: FlightOutcome) => {
+    const settle = (
+      rendersTo: FlightOutcome,
+      refusedPage: Promise<SharedDocument | null> = Promise.resolve(
+        rendersTo.type === "shared" ? rendersTo.document : null,
+      ),
+    ) => {
       if (settled) {
         return;
       }
@@ -459,7 +518,10 @@ export const createSingleFlight = ({
               type: "leader-refused",
               readers: new Map([
                 ...earlier,
-                [readerOf(request), reads.leaderRetryAfter],
+                [
+                  readerOf(request),
+                  { page: refusedPage, retryAfter: reads.leaderRetryAfter },
+                ],
               ]),
             };
       if (flights.get(key) === flight) {
@@ -503,8 +565,10 @@ export const createSingleFlight = ({
     });
     const rendered = await rendering;
     if (reads.leaderRetryAfter !== null) {
-      settle({ type: "refused" });
-      return refusedLeaderAnswer(rendered, reads.leaderRetryAfter);
+      const answer = refusedLeaderAnswer(rendered, reads.leaderRetryAfter);
+      const { own, copy } = withCopy(answer);
+      settle({ type: "refused" }, completedPage(collect(copy, answer, false)));
+      return own;
     }
     const sharing = responseSharing(rendered);
     if (sharing === "none") {
@@ -512,27 +576,15 @@ export const createSingleFlight = ({
       settle({ type: "refused" });
       return rendered;
     }
-    if (rendered.body === null) {
-      // An answer without a body (a redirect): its waiters receive the same.
-      collect(null, rendered, false)
-        .then(settle)
-        .catch((_collectError: unknown) => {
-          settle({ type: "refused" });
-        });
-      return rendered;
-    }
-    const [own, copy] = rendered.body.tee();
+    // An answer without a body (a redirect): its waiters receive the same.
+    const { own, copy } = withCopy(rendered);
     collect(copy, rendered, sharing === "keep")
-      .then(settle)
+      .then((collected) => settle(collected))
       .catch((_collectError: unknown) => {
         // The render ended early (aborted or failed): nothing to share.
         settle({ type: "refused" });
       });
-    return new Response(own, {
-      status: rendered.status,
-      statusText: rendered.statusText,
-      headers: rendered.headers,
-    });
+    return own;
   };
 
   const wait = async (flight: Flight, joining: Joining): Promise<Response> => {
@@ -554,6 +606,13 @@ export const createSingleFlight = ({
     };
     request.signal.addEventListener("abort", leave, { once: true });
     const outcome = await flight.outcome;
+    // The leader's own refusal is this request's too when both have the same
+    // reader. It stays with the flight until that page is complete.
+    const refusal =
+      outcome.type === "leader-refused"
+        ? outcome.readers.get(readerOf(request))
+        : undefined;
+    const refusedPage = await refusal?.page;
     request.signal.removeEventListener("abort", leave);
     if (!isPresent()) {
       // The viewer left while waiting; nobody reads this answer.
@@ -566,7 +625,13 @@ export const createSingleFlight = ({
       case "refused":
         return refuse(SHARED_RENDER_REFUSAL.OUTCOME_UNSHAREABLE);
       case "leader-refused":
-        return await joinAfterRefusal(joining, outcome.readers);
+        if (refusal === undefined) {
+          return await joinAfterRefusal(joining, outcome.readers);
+        }
+        onRefused?.(SHARED_RENDER_REFUSAL.READER_LIMIT);
+        return refusedPage
+          ? responseFrom(refusedPage, 0)
+          : refusedReaderResponse(refusal.retryAfter);
       default:
         outcome satisfies never;
         return panic(`Unhandled flight outcome: ${String(outcome)}`);
@@ -585,18 +650,13 @@ export const createSingleFlight = ({
     return await wait(flight, joining);
   };
 
-  // A waiter whose leader was over their own limit. A refused reader is
-  // refused here too, so the next leader is always another reader.
+  // A waiter behind another reader who was over their own limit. The refused
+  // reader's requests never come here, so the next leader is another reader.
   const joinAfterRefusal = async (
     { earlier, ...joining }: Joining,
     readers: RefusedReaders,
   ): Promise<Response> => {
     const refused = new Map([...earlier, ...readers]);
-    const retryAfter = refused.get(readerOf(joining.request));
-    if (retryAfter !== undefined) {
-      onRefused?.(SHARED_RENDER_REFUSAL.READER_LIMIT);
-      return refusedReaderResponse(retryAfter);
-    }
     return refused.size >= MAX_REFUSED_LEADERS
       ? refuse(SHARED_RENDER_REFUSAL.OUTCOME_UNSHAREABLE)
       : await join({ ...joining, earlier: refused });
@@ -615,7 +675,7 @@ export const createSingleFlight = ({
     serve: async (request, render) => {
       const key = shareKeyFor(request);
       if (key === null) {
-        return await render(request);
+        return await renderAlone(request, render);
       }
       const completed = tail.get(key);
       if (completed !== undefined) {

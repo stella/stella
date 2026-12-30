@@ -24,7 +24,7 @@ export const pageReaderHeadersOf = (page: Request): Record<string, string> =>
     count: (kind) => {
       if (!countedPages.has(page)) {
         countedPages.add(page);
-        logPageReader(kind);
+        logPageReader({ kind, pathname: new URL(page.url).pathname });
       }
     },
     headers: page.headers,

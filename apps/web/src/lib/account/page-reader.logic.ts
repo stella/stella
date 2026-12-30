@@ -8,8 +8,6 @@ import {
 } from "@stll/api-contract/reader-address-seal";
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
-import { coalesceSsrRefusalLog } from "@/ssr-admission";
-
 /**
  * The viewer's address and port, on the paths the edge adds it to. It is never
  * taken for the reader's address: it can only confirm it or withhold the seal.
@@ -124,31 +122,49 @@ type PageReaderLogOptions = {
   writeDiagnostic: (line: string) => void;
 };
 
-/** Counts pages by kind and logs the counts, never an address. */
+/** The edge adds the viewer address to every page here. */
+const CONFIRMED_PATH = /^\/law(?:\/|$)/u;
+
+type CountedPage = { kind: PageReaderCount; pathname: string };
+
+/**
+ * Counts pages by kind and logs the counts of each interval at its end, never
+ * an address. One page without the viewer address is only counted. When no
+ * page under /law had it, their readers share the web server's budget again,
+ * so that is a warning.
+ */
 export const createPageReaderLog = ({
   intervalMs,
   schedule,
   writeDiagnostic,
 }: PageReaderLogOptions) => {
   let counts = NO_PAGES;
-  const log = coalesceSsrRefusalLog({
-    intervalMs,
-    schedule,
-    flush: () => {
-      if (counts === NO_PAGES) {
-        return false;
-      }
-      const severity =
-        counts.different + counts.unreadable > 0 ? "WARNING" : "INFO";
-      writeDiagnostic(
-        `${JSON.stringify({ severity, message: "ssr.page_reader", ...counts })}\n`,
-      );
-      counts = NO_PAGES;
-      return true;
-    },
-  });
-  return (kind: PageReaderCount): void => {
+  let law = NO_PAGES;
+  const flush = () => {
+    const isUnconfirmed = law.missing > 0 && law.same === 0;
+    const severity =
+      isUnconfirmed || counts.different + counts.unreadable > 0
+        ? "WARNING"
+        : "INFO";
+    writeDiagnostic(
+      `${JSON.stringify({
+        severity,
+        message: "ssr.page_reader",
+        ...counts,
+        lawSame: law.same,
+        lawMissing: law.missing,
+      })}\n`,
+    );
+    counts = NO_PAGES;
+    law = NO_PAGES;
+  };
+  return ({ kind, pathname }: CountedPage): void => {
+    if (counts === NO_PAGES) {
+      schedule(flush, intervalMs);
+    }
     counts = { ...counts, [kind]: counts[kind] + 1 };
-    log();
+    if (CONFIRMED_PATH.test(pathname)) {
+      law = { ...law, [kind]: law[kind] + 1 };
+    }
   };
 };

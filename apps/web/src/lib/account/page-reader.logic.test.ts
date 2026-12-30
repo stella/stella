@@ -124,42 +124,79 @@ describe("the reader a page is built for", () => {
   });
 });
 
-test("the log line counts the kinds and holds no address", () => {
-  const lines: string[] = [];
-  const windows: (() => void)[] = [];
-  const count = createPageReaderLog({
-    intervalMs: 1000,
-    schedule: (run) => {
-      windows.push(run);
-      return () => undefined;
-    },
-    writeDiagnostic: (line) => {
-      lines.push(line);
-    },
+describe("the log of the pages of one interval", () => {
+  type Counted = Parameters<ReturnType<typeof createPageReaderLog>>[0];
+
+  /** The lines written for these intervals of pages. */
+  const linesOf = (...intervals: Counted[][]) => {
+    const lines: string[] = [];
+    const windows: (() => void)[] = [];
+    const count = createPageReaderLog({
+      intervalMs: 1000,
+      schedule: (run) => {
+        windows.push(run);
+        return () => undefined;
+      },
+      writeDiagnostic: (line) => {
+        lines.push(line);
+      },
+    });
+    for (const pages of intervals) {
+      for (const page of pages) {
+        count(page);
+      }
+      expect(windows).toHaveLength(1);
+      windows.shift()?.();
+    }
+    return lines.map((line): unknown => JSON.parse(line));
+  };
+  const law = (kind: PageReaderCount): Counted => ({
+    kind,
+    pathname: "/law/cze/statutes",
+  });
+  const other = (kind: PageReaderCount): Counted => ({
+    kind,
+    pathname: "/lawyers",
   });
 
-  count("same");
-  count("same");
-  count("missing");
-  count("different");
-  windows.shift()?.();
+  test("counts the kinds, starts anew each time and holds no address", () => {
+    expect(
+      linesOf([law("same"), law("missing"), other("same")], [other("same")]),
+    ).toEqual([
+      {
+        severity: "INFO",
+        message: "ssr.page_reader",
+        same: 2,
+        different: 0,
+        missing: 1,
+        unreadable: 0,
+        lawSame: 1,
+        lawMissing: 1,
+      },
+      {
+        severity: "INFO",
+        message: "ssr.page_reader",
+        same: 1,
+        different: 0,
+        missing: 0,
+        unreadable: 0,
+        lawSame: 0,
+        lawMissing: 0,
+      },
+    ]);
+  });
 
-  expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
-    {
-      severity: "INFO",
-      message: "ssr.page_reader",
-      same: 1,
-      different: 0,
-      missing: 0,
-      unreadable: 0,
-    },
-    {
-      severity: "WARNING",
-      message: "ssr.page_reader",
-      same: 1,
-      different: 1,
-      missing: 1,
-      unreadable: 0,
-    },
-  ]);
+  test.each([
+    ["no page under /law was confirmed", [law("missing"), other("same")]],
+    ["the two places name different readers", [law("same"), law("different")]],
+    ["the forwarded address is unreadable", [other("unreadable")]],
+  ])("warns when %s", (_name, pages) => {
+    expect(linesOf(pages)).toMatchObject([{ severity: "WARNING" }]);
+  });
+
+  test("a page elsewhere without the viewer address is only counted", () => {
+    expect(linesOf([other("missing")])).toMatchObject([
+      { severity: "INFO", missing: 1 },
+    ]);
+  });
 });
