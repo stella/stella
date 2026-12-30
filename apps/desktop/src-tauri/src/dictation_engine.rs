@@ -3565,6 +3565,7 @@ fn replace_input<S>(
   if !probe.delivered.load(Ordering::Acquire)
     || probe.failed.load(Ordering::Acquire)
     || !save()
+    || probe.failed.load(Ordering::Acquire)
   {
     return false;
   }
@@ -6044,6 +6045,44 @@ mod tests {
         .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || false),
       ReplacementWait::Interrupted
     );
+  }
+
+  #[test]
+  fn replace_input_keeps_old_stream_if_replacement_fails_during_save() {
+    let mut input = FakeInput::new("earlier-input", true);
+    input.microphone.deliver(0.25);
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let probe = Arc::new(InputProbe::default());
+    probe.delivered.store(true, Ordering::Release);
+    let saved = Cell::new(false);
+    let committed = replace_input(
+      &mut input.stream,
+      &input.opened.tape,
+      OTHER,
+      usb,
+      OTHER,
+      &probe,
+      || {
+        saved.set(true);
+        // The replacement stream errors after the pre-save check, before commit.
+        probe.failed.store(true, Ordering::Release);
+        true
+      },
+    );
+    assert!(saved.get());
+    assert!(!committed);
+    assert!(!probe.committed.load(Ordering::Acquire));
+    assert_eq!(input.stream.stream(), Some(&SYSTEM));
+    assert_eq!(
+      lock(&input.opened.tape).input.as_ref().map(|d| d.id.as_str()),
+      Some("earlier-input")
+    );
+    assert_eq!(lock(&input.opened.tape).samples, [0.25]);
   }
 
   #[test]
