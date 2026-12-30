@@ -319,6 +319,7 @@ test("a matter's deletion is refused while a hold retains its chat, and takes th
         actorUserId: ids.userAdmin,
         organizationId: ids.orgA,
         recordAuditEvent: async () => {},
+        unpublishedText: { type: "ask", confirmed: undefined },
         workspaceId: ids.wsA2,
       },
       {

@@ -1,10 +1,12 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   WorkspaceBillingHistoryError,
@@ -19,8 +21,11 @@ const config = {
   contract: "patch",
   description:
     "Permanently delete a matter with its documents, tasks, fields and " +
-    "chat history; irreversible. Refused (409) when it has time, expenses " +
-    "or invoices: archive it instead.",
+    "chat history, unpublished changes included; irreversible. Refused (409) " +
+    "when it has time, expenses or invoices: archive it instead.",
+  body: v.optional(
+    v.strictObject({ confirmedUnsavedText: confirmedUnsavedTextSchema }),
+  ),
   permissions: { workspace: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: organizationWorkspaceRealtimeUpdates,
@@ -29,6 +34,8 @@ const config = {
 
 export type DeleteWorkspaceHandlerProps = {
   actorUserId: SafeId<"user">;
+  /** The value of the question the person said yes to; without it, text asks. */
+  confirmedUnsavedText: string | undefined;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   workspaceId: SafeId<"workspace">;
@@ -37,10 +44,14 @@ export type DeleteWorkspaceHandlerProps = {
 // Shared matter-delete logic reused by HTTP and MCP. The inner command repeats
 // authorization in the transaction that owns the privileged teardown.
 // oxlint-disable-next-line require-yield -- generator keeps the shared handler Result contract
-export const deleteWorkspaceHandler = async function* (
-  props: DeleteWorkspaceHandlerProps,
-) {
-  const outcome = await executeAuthorizedWorkspaceDeletionWithRoot(props);
+export const deleteWorkspaceHandler = async function* ({
+  confirmedUnsavedText,
+  ...props
+}: DeleteWorkspaceHandlerProps) {
+  const outcome = await executeAuthorizedWorkspaceDeletionWithRoot({
+    ...props,
+    unpublishedText: { type: "ask", confirmed: confirmedUnsavedText },
+  });
   if (Result.isError(outcome)) {
     if (LegalHoldActiveError.is(outcome.error)) {
       return Result.err(legalHoldRefusal(outcome.error));
@@ -94,9 +105,10 @@ export const deleteWorkspaceHandler = async function* (
 
 const deleteWorkspace = createSafeHandler(
   config,
-  async function* ({ workspaceId, session, user, recordAuditEvent }) {
+  async function* ({ workspaceId, session, user, recordAuditEvent, body }) {
     return yield* deleteWorkspaceHandler({
       actorUserId: user.id,
+      confirmedUnsavedText: body?.confirmedUnsavedText,
       organizationId: session.activeOrganizationId,
       recordAuditEvent,
       workspaceId,

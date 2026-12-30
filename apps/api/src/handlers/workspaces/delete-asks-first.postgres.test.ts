@@ -5,28 +5,39 @@
  */
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
+import { dbClock } from "@stll/test-kit/db";
 
 import { member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import {
   desktopEditSessions,
+  entities,
+  entityVersions,
   unsavedDocumentCopies,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import readEndingText from "@/api/handlers/entities/ending-text/get";
+import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
+import type { UnpublishedText } from "@/api/lib/workspace-deletion";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
 import { deleteWorkspaceHandler } from "./delete";
@@ -106,9 +117,39 @@ const prepare = async () => {
         baseVersionId: null,
         status: "revoked",
         closeReason: "document_deleted",
-        closedAt: new Date(clock.now()),
+        // How long a draft is kept is counted on the database's clock.
+        closedAt: dbClock.now(),
       });
     },
+    /** In an item shown only where a feature is on; it is off here. */
+    hiddenDraft: async () => {
+      const hiddenId = createSafeId<"entity">();
+      const hiddenVersionId = createSafeId<"entityVersion">();
+      await rootDb.insert(entities).values({
+        id: hiddenId,
+        workspaceId: f.workspaceId,
+        kind: "task",
+        listItemType: "fact",
+        name: "Hidden item",
+      });
+      await rootDb.insert(entityVersions).values({
+        id: hiddenVersionId,
+        entityId: hiddenId,
+        workspaceId: f.workspaceId,
+        versionNumber: 1,
+      });
+      await rootDb.insert(desktopEditSessions).values({
+        ...draftOf(colleagueId),
+        entityId: hiddenId,
+        baseVersionId: hiddenVersionId,
+        onExpiry: "finalize",
+      });
+    },
+    drafts: async () =>
+      await rootDb.$count(
+        desktopEditSessions,
+        eq(desktopEditSessions.workspaceId, f.workspaceId),
+      ),
     unsavedCopy: async () => {
       await rootDb.insert(unsavedDocumentCopies).values({
         id: createSafeId<"unsavedDocumentCopy">(),
@@ -145,6 +186,69 @@ const prepare = async () => {
       return HandlerError.is(outcome.error)
         ? outcome.error
         : panic("The deletion failed without an answer");
+    },
+    /** The question as the dialog asks it, before the deletion. */
+    ask: async () => {
+      const answer = await readEndingText.handler(
+        createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
+          scopedDb: f.scopedDb,
+          safeDb: f.safeDb,
+          // The question writes nothing, so nothing is recorded either.
+          audit: async () => await Promise.resolve(panic("Nothing to record")),
+          workspaceId: f.workspaceId,
+          session: { activeOrganizationId: f.organizationId },
+          user: { id: f.userId },
+          request: new Request("https://example.test/ending-text"),
+          body: { type: "matter" },
+          params: { workspaceId: f.workspaceId },
+        }),
+      );
+      return isHttpStatusResponse(answer)
+        ? panic("The question was refused")
+        : answer.endingText;
+    },
+    /** The deletion itself, with whose rights it had before and after. */
+    execute: async ({
+      before = async () => await Promise.resolve(),
+      unpublishedText,
+    }: {
+      before?: (tx: Transaction) => Promise<void>;
+      unpublishedText: UnpublishedText;
+    }) => {
+      const rights: unknown[] = [];
+      const note = async (tx: Transaction) => {
+        const now = await tx.execute(
+          sql`SELECT current_user AS role, coalesce(current_setting('app.user_id', true), '') AS "user", coalesce(current_setting('app.workspace_ids', true), '') AS matters`,
+        );
+        rights.push(...executedRows(now));
+      };
+      const outcome = await executeAuthorizedWorkspaceDeletion(
+        {
+          actorUserId: f.userId,
+          organizationId: f.organizationId,
+          recordAuditEvent: f.recordAuditEvent,
+          unpublishedText,
+          workspaceId: f.workspaceId,
+        },
+        {
+          database: {
+            transaction: async (run) =>
+              await rootDb.transaction(async (tx) => {
+                await note(tx);
+                await before(tx);
+                try {
+                  return await run(tx);
+                } finally {
+                  await note(tx);
+                }
+              }),
+          },
+          enqueueCleanup: async () => await Promise.resolve(),
+          flushWorkspaceSearchRepairs: async () =>
+            await Promise.resolve({ failed: 0, repaired: 0 }),
+        },
+      );
+      return { outcome, rights };
     },
     isThere: async () =>
       (await rootDb.$count(workspaces, eq(workspaces.id, f.workspaceId))) === 1,
@@ -225,5 +329,88 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
     });
     expect(`${refused?.message} ${refused?.hint}`).not.toContain(COLLEAGUE);
     expect(await matter.isThere()).toBe(true);
+  });
+
+  test("the refusal says everything goes and gives every caller a way on", async () => {
+    await matter.unsavedCopy();
+
+    const refused = await matter.remove();
+
+    expect(refused?.message).toEndWith(
+      "Everything in this matter will be deleted for good, unpublished changes included. This cannot be undone.",
+    );
+    expect(refused?.hint).toEndWith(
+      "If the app or the CLI does not know this, update it or delete the matter in stella on the web.",
+    );
+  });
+
+  test("the dialog and the deletion ask about the same text", async () => {
+    expect(await matter.ask()).toBeNull();
+    await matter.openDraft();
+    await matter.keptDraft();
+    await matter.unsavedCopy();
+
+    const asked = (await matter.ask()) ?? panic("The dialog has a question");
+    const refused = await matter.remove();
+
+    expect(asked.lost.names).toEqual([COLLEAGUE]);
+    expect(refused?.endingText).toEqual(asked);
+    expect(await matter.remove(asked.confirmation)).toBeNull();
+    expect(await matter.isThere()).toBe(false);
+  });
+
+  test("text the person may not know about is not hinted at", async () => {
+    await matter.hiddenDraft();
+
+    expect(await matter.drafts()).toBe(1);
+    expect(await matter.ask()).toBeNull();
+    expect(await matter.remove()).toBeNull();
+    expect(await matter.isThere()).toBe(false);
+  });
+
+  test("a caller that ends text without asking is not asked", async () => {
+    await matter.openDraft();
+
+    const { outcome } = await matter.execute({
+      unpublishedText: { type: "endWithoutAsking" },
+    });
+
+    expect(outcome).toEqual(Result.ok({ status: "deleted" }));
+    expect(await matter.isThere()).toBe(false);
+  });
+
+  test("the deletion has its own rights back after the question", async () => {
+    await matter.openDraft();
+
+    const { outcome, rights } = await matter.execute({
+      unpublishedText: { type: "ask", confirmed: undefined },
+    });
+
+    expect(Result.isError(outcome)).toBe(true);
+    expect(rights).toHaveLength(2);
+    expect(rights[0]).toMatchObject({ user: "", matters: "" });
+    expect(rights[1]).toEqual(rights[0]);
+  });
+
+  test("a question that cannot be read deletes nothing", async () => {
+    await matter.unsavedCopy();
+
+    const { outcome, rights } = await matter.execute({
+      // Taken from the person only, and back with the transaction.
+      before: async (tx) => {
+        await tx.execute(
+          sql`REVOKE SELECT ON unsaved_document_copies FROM stella`,
+        );
+      },
+      unpublishedText: { type: "ask", confirmed: undefined },
+    });
+
+    expect(Result.isError(outcome) ? getPgErrorCode(outcome.error) : null).toBe(
+      PG_ERROR.INSUFFICIENT_PRIVILEGE,
+    );
+    expect(rights).toHaveLength(2);
+    expect(rights[1]).toEqual(rights[0]);
+    expect(await matter.isThere()).toBe(true);
+    expect((await matter.remove())?.code).toBe("unsaved_text_would_end");
   });
 });
