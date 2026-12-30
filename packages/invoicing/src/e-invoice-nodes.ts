@@ -108,8 +108,9 @@ export const invoiceFieldsIn = (namespaceURI: string) => {
     const field = one(node, name);
     return field?.children.length === 0 ? textOf(field) : null;
   };
-  const id = (node: InvoiceXmlNode | undefined) =>
-    exactValueOf(one(node, "ID"));
+  const literal = (node: InvoiceXmlNode | undefined, name: string) =>
+    exactValueOf(one(node, name));
+  const id = (node: InvoiceXmlNode | undefined) => literal(node, "ID");
   const amountsIn =
     (currency: string | null, requireTag = false) =>
     (node: InvoiceXmlNode | undefined, name: string) => {
@@ -119,7 +120,7 @@ export const invoiceFieldsIn = (namespaceURI: string) => {
       }
       return statedAmount(field, currency);
     };
-  return { all, one, text, id, amountsIn };
+  return { all, one, text, literal, id, amountsIn };
 };
 
 export const invoiceAttribute = (
