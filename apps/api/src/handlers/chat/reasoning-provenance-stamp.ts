@@ -30,7 +30,6 @@ export const stampReasoningProvenance = <
   type ThinkingPart = Extract<ChatPart, { type: "thinking" }>;
   const previousThinkingBySignature = new Map<string, ThinkingPart>();
   const owningMessageThinking: ThinkingPart[] = [];
-  const owningUnsignedByContent = new Map<string, ThinkingPart[]>();
   /** Each earlier call with the provenance it is stored under, if any. */
   const previousCalls = new Map<string, unknown>();
   for (const initial of initialMessages) {
@@ -56,11 +55,6 @@ export const stampReasoningProvenance = <
       }
       if (isOwning) {
         owningMessageThinking.push(part);
-        if (part.signature === undefined) {
-          const same = owningUnsignedByContent.get(part.content) ?? [];
-          same.push(part);
-          owningUnsignedByContent.set(part.content, same);
-        }
       }
     }
   }
@@ -69,21 +63,27 @@ export const stampReasoningProvenance = <
    * the one at its place. Each stored part answers for one, so the same words
    * again are a new thought.
    */
-  const answered = new Set<ThinkingPart>();
+  const answered = new Set<number>();
   const takeOwnedUnsigned = (
     content: string,
     index: number,
   ): ThinkingPart | undefined => {
-    const atPlace = owningMessageThinking.at(index);
-    const stored = [
-      ...(owningUnsignedByContent.get(content) ?? []),
-      ...(atPlace === undefined || atPlace.signature !== undefined
-        ? []
-        : [atPlace]),
-    ].find((candidate) => !answered.has(candidate));
-    if (stored !== undefined) {
-      answered.add(stored);
+    const sameWords = owningMessageThinking.findIndex(
+      (stored, at) =>
+        stored.signature === undefined &&
+        stored.content === content &&
+        !answered.has(at),
+    );
+    const at = sameWords === -1 ? index : sameWords;
+    const stored = owningMessageThinking.at(at);
+    if (
+      stored === undefined ||
+      stored.signature !== undefined ||
+      answered.has(at)
+    ) {
+      return undefined;
     }
+    answered.add(at);
     return stored;
   };
   let thinkingIndex = 0;
