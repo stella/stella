@@ -220,6 +220,136 @@ export const DictationMicrophoneChoice = ({
   ) : null;
 };
 
+const useMicrophoneTest = ({
+  pendingStop,
+  telemetryWindow,
+}: {
+  pendingStop: RefObject<Promise<void>> | undefined;
+  telemetryWindow: DesktopTelemetryWindow;
+}) => {
+  /** The microphone under test; a new object starts a new test. */
+  const [test, setTest] = useState<{
+    id: string | null;
+    testId?: string;
+  } | null>(null);
+  const [level, setLevel] = useState<MicrophoneLevel | null>(null);
+  const reducedMotion = useLatest(usePrefersReducedMotion());
+  const lastShown = useRef(0);
+  /** Settles once the test before is over, so a new one is not stopped. */
+  const localStop = useRef(Promise.resolve());
+  const stopping = pendingStop ?? localStop;
+
+  // A test runs from here to the clean-up: it starts once both listeners
+  // are live, and stops when the window loses focus or this row goes away.
+  useExternalSyncEffect(() => {
+    if (test === null) {
+      return undefined;
+    }
+    let disposed = false;
+    let started: Promise<boolean> | null = null;
+    let ready = 0;
+    const endWithOutcome = () => {
+      if (disposed) {
+        return;
+      }
+      setLevel((current) =>
+        testMessage(current) === null
+          ? {
+              device: current?.device ?? null,
+              finished: true,
+              levelDb: SILENT_DBFS,
+              peakDb: SILENT_DBFS,
+              status: "silent",
+            }
+          : current,
+      );
+      setTest(null);
+    };
+    const start = async () => {
+      await stopping.current;
+      if (disposed) {
+        return false;
+      }
+      const running = await runCommand(
+        "dictation_test_microphone_start",
+        telemetryWindow,
+        test,
+      );
+      if (!running) {
+        endWithOutcome();
+      }
+      return running;
+    };
+    const stop = async () => {
+      // Stopping before the start has landed would leave it running.
+      if (await started) {
+        await runCommand("dictation_test_microphone_stop", telemetryWindow);
+      }
+    };
+    const onError = (rejection: unknown) => {
+      reportChoiceFailure(telemetryWindow, rejection);
+      endWithOutcome();
+    };
+    const onSubscribed = () => {
+      ready += 1;
+      if (ready === 2 && !disposed) {
+        started = start();
+      }
+    };
+    const stopLevels = subscribeDesktopEvent<unknown>({
+      event: MICROPHONE_LEVEL_EVENT,
+      handler: ({ payload }) => {
+        if (
+          disposed ||
+          !isMicrophoneLevel(payload) ||
+          (test.testId !== undefined && payload.testId !== test.testId)
+        ) {
+          return;
+        }
+        const now = performance.now();
+        const settled = payload.status !== "listening" || payload.finished;
+        if (
+          reducedMotion.current &&
+          !settled &&
+          now - lastShown.current < REDUCED_MOTION_INTERVAL_MS
+        ) {
+          return;
+        }
+        lastShown.current = now;
+        setLevel(payload);
+      },
+      onError,
+      onSubscribed,
+    });
+    const stopEnded = subscribeDesktopEvent({
+      event: MICROPHONE_TEST_ENDED_EVENT,
+      handler: ({ payload }) => {
+        if (test.testId === undefined || test.testId === payload) {
+          endWithOutcome();
+        }
+      },
+      onError,
+      onSubscribed,
+    });
+    const onBlur = () => {
+      setTest(null);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => {
+      disposed = true;
+      stopLevels();
+      stopEnded();
+      window.removeEventListener("blur", onBlur);
+      // A test that never started leaves the one before to finish stopping.
+      if (started !== null) {
+        stopping.current = stop();
+      }
+    };
+  }, [reducedMotion, stopping, telemetryWindow, test]);
+
+  return { level, setLevel, setTest, testing: test !== null };
+};
+
 const ActiveMicrophoneChoice = ({
   saving = false,
   pendingStop,
@@ -245,17 +375,10 @@ const ActiveMicrophoneChoice = ({
     runCommand(name, telemetryWindow, args);
   const trigger = useRef<HTMLButtonElement>(null);
   const { snapshot, setSnapshot } = devices;
-  /** The microphone under test; a new object starts a new test. */
-  const [test, setTest] = useState<{
-    id: string | null;
-    testId?: string;
-  } | null>(null);
-  const [level, setLevel] = useState<MicrophoneLevel | null>(null);
-  const reducedMotion = useLatest(usePrefersReducedMotion());
-  const lastShown = useRef(0);
-  /** Settles once the test before is over, so a new one is not stopped. */
-  const localStop = useRef(Promise.resolve());
-  const stopping = pendingStop ?? localStop;
+  const { level, setLevel, setTest, testing } = useMicrophoneTest({
+    pendingStop,
+    telemetryWindow,
+  });
 
   useExternalSyncEffect(() => {
     if (focused && snapshot !== null) {
@@ -264,98 +387,6 @@ const ActiveMicrophoneChoice = ({
       onFocused?.();
     }
   }, [focused, onFocused, snapshot]);
-
-  // A test runs from here to the clean-up: it starts once its end can be
-  // heard, and stops when the window loses focus or this row goes away.
-  useExternalSyncEffect(() => {
-    if (test === null) {
-      return undefined;
-    }
-    let disposed = false;
-    let started: Promise<boolean> | null = null;
-    const endUnlessDisposed = () => {
-      if (!disposed) {
-        setTest(null);
-      }
-    };
-    const start = async () => {
-      await stopping.current;
-      if (disposed) {
-        return false;
-      }
-      const running = await runCommand(
-        "dictation_test_microphone_start",
-        telemetryWindow,
-        test,
-      );
-      if (!running) {
-        endUnlessDisposed();
-      }
-      return running;
-    };
-    const stop = async () => {
-      // Stopping before the start has landed would leave it running.
-      if (await started) {
-        await runCommand("dictation_test_microphone_stop", telemetryWindow);
-      }
-    };
-    const onError = (rejection: unknown) => {
-      reportChoiceFailure(telemetryWindow, rejection);
-    };
-    const stopLevels = subscribeDesktopEvent<unknown>({
-      event: MICROPHONE_LEVEL_EVENT,
-      handler: ({ payload }) => {
-        if (
-          disposed ||
-          !isMicrophoneLevel(payload) ||
-          (test.testId !== undefined && payload.testId !== test.testId)
-        ) {
-          return;
-        }
-        const now = performance.now();
-        const settled = payload.status !== "listening" || payload.finished;
-        if (
-          reducedMotion.current &&
-          !settled &&
-          now - lastShown.current < REDUCED_MOTION_INTERVAL_MS
-        ) {
-          return;
-        }
-        lastShown.current = now;
-        setLevel(payload);
-      },
-      onError,
-    });
-    const stopEnded = subscribeDesktopEvent({
-      event: MICROPHONE_TEST_ENDED_EVENT,
-      handler: ({ payload }) => {
-        if (test.testId === undefined || test.testId === payload) {
-          endUnlessDisposed();
-        }
-      },
-      onError: (rejection) => {
-        onError(rejection);
-        endUnlessDisposed();
-      },
-      onSubscribed: () => {
-        started = start();
-      },
-    });
-    const onBlur = () => {
-      setTest(null);
-    };
-    window.addEventListener("blur", onBlur);
-    return () => {
-      disposed = true;
-      stopLevels();
-      stopEnded();
-      window.removeEventListener("blur", onBlur);
-      // A test that never started leaves the one before to finish stopping.
-      if (started !== null) {
-        stopping.current = stop();
-      }
-    };
-  }, [reducedMotion, stopping, telemetryWindow, test]);
 
   if (snapshot === null) {
     return fallback;
@@ -399,7 +430,6 @@ const ActiveMicrophoneChoice = ({
     setSnapshot(result.value);
   };
 
-  const testing = test !== null;
   const startTest = () => {
     setLevel(null);
     // A native stop returns before the recorder thread sends its last
@@ -413,7 +443,11 @@ const ActiveMicrophoneChoice = ({
   };
 
   const message = testMessage(level);
-  const device = level?.device ?? defaultLabel;
+  const selectedDeviceName =
+    snapshot.devices.find(({ id }) => id === value)?.name ??
+    snapshot.chosenMissing ??
+    defaultLabel;
+  const device = level?.device ?? selectedDeviceName;
   const statusText = (() => {
     switch (message) {
       case "hearing":
