@@ -108,17 +108,17 @@ const reviewedRoleSwitch = (set: "TRUE" | "FALSE") =>
 
 const tables = schemaTables(schema);
 const descriptors = entityFeatureGateMetadata(tables);
+// Each variant edits a copy of the affected map or set.
+const effective = await readEffectiveEntityFeatureGateDefinitions();
 
-test("today's schema needs no gate DDL", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("today's schema needs no gate DDL", () => {
   expect(entityFeatureGateTableSql(tables, descriptors, effective)).toEqual([]);
 });
 
 // A new table's schema migration creates its visibility policies (declared by
 // `entityFeaturePolicies`) but not the gate triggers or the gate role's
 // grants; a policy is no evidence of the rest.
-test("a table with its policies but no triggers or grants still gets them", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("a table with its policies but no triggers or grants still gets them", () => {
   const table = "legal_list_item_sources";
   const statements = entityFeatureGateTableSql(tables, descriptors, {
     ...effective,
@@ -138,9 +138,8 @@ test("a table with its policies but no triggers or grants still gets them", asyn
   expect(statements).not.toContain("CREATE POLICY");
 });
 
-test("a CREATE-then-DROP write-trigger history restores the trigger", async () => {
+test("a CREATE-then-DROP write-trigger history restores the trigger", () => {
   const table = "legal_list_item_sources";
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
   const history = effectiveEntityFeatureGateDefinitions([
     `CREATE TRIGGER entity_feature_gate_write BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION entity_feature_gate_write(); DROP TRIGGER entity_feature_gate_write ON ${table};`,
   ]);
@@ -160,8 +159,7 @@ test("a CREATE-then-DROP write-trigger history restores the trigger", async () =
 // A row trigger that misses a column its gate is derived from would leave the
 // gate of an update stale; one without a column list, as earlier tables have,
 // covers every column.
-test("a row trigger scoped to other columns than the gate's is replaced", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("a row trigger scoped to other columns than the gate's is replaced", () => {
   const key = "notifications.entity_feature_gate_write";
   const stored = effective.triggers.get(key) ?? "";
   expect(stored).toContain('"comment_id"');
@@ -179,29 +177,30 @@ test("a row trigger scoped to other columns than the gate's is replaced", async 
   expect(statements.join("\n")).toContain(stored);
 });
 
-test("a row trigger is kept in either right form, however it is spaced, and replaced in any other", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
-  const key = "notifications.entity_feature_gate_write";
-  const stored = effective.triggers.get(key) ?? "";
-  const stateOf = (sql: string) =>
-    entityFeatureGatePieces(tables, descriptors, {
-      ...effective,
-      triggers: new Map(effective.triggers).set(key, sql),
-    }).find(({ id }) => id === `trigger:${key}`)?.state;
-  const everyUpdate = stored.replace(/ UPDATE OF .*? ON /u, " UPDATE ON ");
+const storedTriggerKey = "notifications.entity_feature_gate_write";
+const storedTrigger = effective.triggers.get(storedTriggerKey) ?? "";
+const everyUpdate = storedTrigger.replace(/ UPDATE OF .*? ON /u, " UPDATE ON ");
 
-  expect(stateOf(stored.replaceAll(" ", "\n  "))).toBe("present");
-  expect(stateOf(everyUpdate)).toBe("present");
-  expect(
-    stateOf(
-      stored.replace("UPDATE OF", "UPDATE\n OF").replace(', "comment_id"', ""),
-    ),
-  ).toBe("stale");
-  expect(stateOf(everyUpdate.replace(" OR UPDATE", ""))).toBe("stale");
+test.each([
+  ["spaced columns", storedTrigger.replaceAll(" ", "\n  "), "present"],
+  ["every update", everyUpdate, "present"],
+  [
+    "missing column",
+    storedTrigger
+      .replace("UPDATE OF", "UPDATE\n OF")
+      .replace(', "comment_id"', ""),
+    "stale",
+  ],
+  ["no updates", everyUpdate.replace(" OR UPDATE", ""), "stale"],
+] as const)("row trigger with %s", (_, sql, expected) => {
+  const trigger = entityFeatureGatePieces(tables, descriptors, {
+    ...effective,
+    triggers: new Map(effective.triggers).set(storedTriggerKey, sql),
+  }).find(({ id }) => id === `trigger:${storedTriggerKey}`);
+  expect(trigger?.state).toBe(expected);
 });
 
-test("a dropped parent propagation trigger is restored", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("a dropped parent propagation trigger is restored", () => {
   const history = effectiveEntityFeatureGateDefinitions([
     `CREATE TRIGGER entity_feature_gate_update AFTER UPDATE ON entities FOR EACH STATEMENT EXECUTE FUNCTION entity_feature_gate_propagate(); DROP TRIGGER entity_feature_gate_update ON entities;`,
   ]);
@@ -218,9 +217,8 @@ test("a dropped parent propagation trigger is restored", async () => {
   );
 });
 
-test("a dropped maintenance grant is restored", async () => {
+test("a dropped maintenance grant is restored", () => {
   const table = "legal_list_item_sources";
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
   const history = effectiveEntityFeatureGateDefinitions([
     `GRANT SELECT (id), UPDATE (entity_feature_gate) ON ${table} TO stella_entity_gate; REVOKE SELECT ON ${table} FROM stella_entity_gate;`,
   ]);
@@ -237,9 +235,8 @@ test("a dropped maintenance grant is restored", async () => {
   );
 });
 
-test("a table granted fewer columns than its reference columns is granted them again", async () => {
+test("a table granted fewer columns than its reference columns is granted them again", () => {
   const table = "legal_list_item_sources";
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
   const grants = new Map(effective.grants);
   grants.set(
     table,
@@ -259,15 +256,13 @@ test("a table granted fewer columns than its reference columns is granted them a
 // only a routine's owner may replace it or change its privileges.
 // One test per piece state; each piece is judged and repaired on its own.
 
-test("present: every piece of today's schema is present", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("present: every piece of today's schema is present", () => {
   const pieces = entityFeatureGatePieces(tables, descriptors, effective);
   expect(pieces.length).toBeGreaterThan(0);
   expect(pieces.filter(({ state }) => state !== "present")).toEqual([]);
 });
 
-test("absent: a missing gate-role routine is recreated as its owner", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("absent: a missing gate-role routine is recreated as its owner", () => {
   const functions = new Map(effective.functions);
   functions.delete("entity_feature_gate_propagate");
   expect(
@@ -283,8 +278,7 @@ test("absent: a missing gate-role routine is recreated as its owner", async () =
   );
 });
 
-test("stale: a changed routine is replaced, as its owner when the gate role owns it", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("stale: a changed routine is replaced, as its owner when the gate role owns it", () => {
   const functions = new Map(effective.functions);
   functions.set(
     "entity_feature_gate_graph",
@@ -319,8 +313,7 @@ test("stale: a changed routine is replaced, as its owner when the gate role owns
   ]);
 });
 
-test("over-granted: an unchanged routine PUBLIC may execute again is revoked as its owner", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("over-granted: an unchanged routine PUBLIC may execute again is revoked as its owner", () => {
   const revokes = new Set(effective.revokes);
   revokes.delete("entity_feature_gate_propagate()");
   expect(
@@ -336,8 +329,7 @@ test("over-granted: an unchanged routine PUBLIC may execute again is revoked as 
   ]);
 });
 
-test("disabled: a disabled trigger is enabled, never created again", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("disabled: a disabled trigger is enabled, never created again", () => {
   const key = "legal_list_item_sources.entity_feature_gate_write";
   const triggers = new Map(effective.triggers);
   triggers.delete(key);
@@ -352,8 +344,7 @@ test("disabled: a disabled trigger is enabled, never created again", async () =>
   ]);
 });
 
-test("absent index: a complete table that lost only a gate index gets that index back", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("absent index: a complete table that lost only a gate index gets that index back", () => {
   const key = [...effective.indexes.keys()].at(0) ?? "";
   expect(key).not.toBe("");
   const indexes = new Map(effective.indexes);
@@ -396,8 +387,7 @@ test("a trigger history leaves in REPLICA mode is repaired to plain ENABLE", asy
 
 // Creating a trigger needs EXECUTE on its routine, which PUBLIC lacks; the
 // gate migration granted it to the migrating session around its triggers.
-test("created triggers are wrapped in a temporary EXECUTE grant made as the routines' owner", async () => {
-  const effective = await readEffectiveEntityFeatureGateDefinitions();
+test("created triggers are wrapped in a temporary EXECUTE grant made as the routines' owner", () => {
   const key = "legal_list_item_sources.entity_feature_gate_write";
   const triggers = new Map(effective.triggers);
   triggers.delete(key);
