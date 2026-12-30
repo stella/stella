@@ -42,7 +42,10 @@ const dependencies = (file: string, source: string): string[] =>
     ? relativeImports(file, source)
     : siblingReferences(file, source);
 
-const isCovered = (file: string, listed: readonly string[]): boolean =>
+export const coveredBySparseCheckout = (
+  file: string,
+  listed: readonly string[],
+): boolean =>
   listed.some(
     (entry) =>
       entry === file || file.startsWith(`${entry.replace(/\/$/u, "")}/`),
@@ -67,7 +70,7 @@ const uncoveredDependencies = (
       continue;
     }
     for (const target of dependencies(file, source)) {
-      if (!isCovered(target, listed)) {
+      if (!coveredBySparseCheckout(target, listed)) {
         missing.add(target);
       }
       pending.push(target);

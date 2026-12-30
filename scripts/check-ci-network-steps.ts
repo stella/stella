@@ -79,6 +79,12 @@ import { pushEach } from "@stll/collections";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import {
+  CHECK_BUDGETS_PATH,
+  type CheckBudgets,
+  checkPoolRegistryPath,
+  parseCheckBudgets,
+} from "./ci-check-pool-registry";
+import {
   CHECKOUT_RETRY_MINUTES,
   limitedCheckoutRetryMinutes,
   RETRYING_CHECKOUT_ACTION,
@@ -1096,15 +1102,14 @@ const stepMinutes = (step: Record<string, unknown>): number | undefined => {
  */
 const checkoutRetryShortfall = (
   job: Record<string, unknown>,
+  flatten: typeof flattenWorkflowSteps,
 ): { step: string; message: string } | undefined => {
   const steps = (Array.isArray(job["steps"]) ? job["steps"] : []).filter(
     record,
   );
   const isCheckout = ({ uses }: Record<string, unknown>) =>
     typeof uses === "string" && uses.startsWith(RETRYING_CHECKOUT_ACTION);
-  const first = steps.findIndex((step) =>
-    flattenWorkflowSteps([step]).some(isCheckout),
-  );
+  const first = steps.findIndex((step) => flatten([step]).some(isCheckout));
   const firstStep = steps[first];
   if (firstStep === undefined) {
     return undefined;
@@ -1117,7 +1122,7 @@ const checkoutRetryShortfall = (
     CHECKOUT_RETRY_MINUTES;
 
   const shortStep = steps.findIndex((step) =>
-    flattenWorkflowSteps([step]).some(
+    flatten([step]).some(
       (leaf) =>
         isCheckout(leaf) && short(leaf["timeout-minutes"], retryMinutes(leaf)),
     ),
@@ -1133,8 +1138,7 @@ const checkoutRetryShortfall = (
   // A checkout with a deadline counts with it, like any other step. Where each
   // has one, the job holds them all: a retry step runs after a lost first one.
   const unbounded = (step: Record<string, unknown>) =>
-    step["timeout-minutes"] === undefined &&
-    flattenWorkflowSteps([step]).some(isCheckout);
+    step["timeout-minutes"] === undefined && flatten([step]).some(isCheckout);
   if (!steps.some(unbounded)) {
     const checkouts = steps
       .filter(isCheckout)
@@ -1186,6 +1190,7 @@ const checkoutRetryShortfall = (
 /** Jobs whose deadlines leave no room for one retry of the shared checkout. */
 const checkoutRetryViolations = (
   repo: Repository,
+  flatten: typeof flattenWorkflowSteps,
   workflows: readonly string[],
 ): NetworkViolation[] =>
   workflows.flatMap((file) => {
@@ -1193,7 +1198,7 @@ const checkoutRetryViolations = (
     const jobs = record(parsed) && record(parsed["jobs"]) ? parsed["jobs"] : {};
     return Object.entries(jobs).flatMap(([job, rawJob]) => {
       const shortfall = record(rawJob)
-        ? checkoutRetryShortfall(rawJob)
+        ? checkoutRetryShortfall(rawJob, flatten)
         : undefined;
       return shortfall === undefined
         ? []
@@ -1957,6 +1962,16 @@ export const networkViolations = (
       ];
     }),
   );
+  // A push can inspect committed blobs while the working tree has other edits.
+  const required = (file: string) =>
+    repo.read(file) ?? panic(`Missing ${file}`);
+  let budgets: CheckBudgets | undefined;
+  const flatten = (steps: unknown) =>
+    flattenWorkflowSteps(
+      steps,
+      (job) => required(checkPoolRegistryPath(job)),
+      () => (budgets ??= parseCheckBudgets(required(CHECK_BUDGETS_PATH))),
+    );
   const queued = queueWorkflows(parsedWorkflows);
   for (const [file, parsed] of parsedWorkflows) {
     const jobs = record(parsed["jobs"]) ? parsed["jobs"] : {};
@@ -1971,9 +1986,7 @@ export const networkViolations = (
         definition: rawJob,
         workflow: parsed,
       });
-      for (const [index, step] of flattenWorkflowSteps(
-        rawJob["steps"],
-      ).entries()) {
+      for (const [index, step] of flatten(rawJob["steps"]).entries()) {
         const name = stepName(step, index);
         const uses = step["uses"];
         if (prefetchRule.checkout(step, name)) {
@@ -2079,7 +2092,7 @@ export const networkViolations = (
     ...unbudgetedScripts(repo, scripts),
     ...implicitDockerPullScripts(repo, scripts),
     ...budgetOverrides(repo, [...workflows, ...actions]),
-    ...checkoutRetryViolations(repo, workflows),
+    ...checkoutRetryViolations(repo, flatten, workflows),
   ]) {
     add(violation);
   }

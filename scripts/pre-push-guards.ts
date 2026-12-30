@@ -11,6 +11,7 @@ import {
 import { BASELINE_PATHS } from "./baseline-paths";
 import { checkNetworkSteps } from "./check-ci-network-steps";
 import {
+  coveredBySparseCheckout,
   sparseCheckoutProblems,
   sparseCheckouts,
 } from "./sparse-checkout-dependencies";
@@ -46,7 +47,7 @@ export const pushedGuardErrors = (root: string): string[] => {
     head,
   ]).split("\0");
   const workflowEdit = changed.some((file) =>
-    /^\.github\/(?:workflows|actions)\/|\.sh$/u.test(file),
+    /^\.github\/(?:workflows|actions|ci-checks)\/|\.sh$/u.test(file),
   );
   const scripts = changed.filter((file) => file.endsWith(".ts"));
   const sources = new Set(changed.filter(isTransferSource));
@@ -108,7 +109,12 @@ export const pushedGuardErrors = (root: string): string[] => {
         listed.filter((file) => file.endsWith(".ts")),
       ),
     );
-    if (workflowEdit || scripts.some((file) => listedScripts.has(file))) {
+    if (
+      workflowEdit ||
+      scripts.some((file) =>
+        checkouts.some(({ listed }) => coveredBySparseCheckout(file, listed)),
+      )
+    ) {
       load([
         ...inputs.scripts,
         ...glob("**/package.json"),
