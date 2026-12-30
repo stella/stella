@@ -891,7 +891,7 @@
     "androidSetupEnable": "Appuyez sur Ouvrir les paramètres du clavier et activez stella.",
     "androidSetupMic": "Autorisez l’accès au microphone afin que le clavier puisse enregistrer directement.",
     "androidSetupSwitch": "Appuyez sur Changer de clavier ou sur l’icône de clavier dans n’importe quelle app et choisissez stella.",
-    "fullAccessAudio": "Si le micro reste actif ou si vous dictez dans l’app, le son est envoyé au serveur pour transcription. Le clavier ne conserve pas ce que vous tapez.",
+    "fullAccessAudio": "Le clavier n’enregistre ni ne transmet ce que vous tapez. Le son de la dictée est envoyé au serveur pour être transcrit. Quand le micro est en attente, aucun son n’est envoyé.",
     "fullAccessBody": "L’accès complet permet au clavier de transmettre vos commandes de minuteur à stella, d’utiliser les épingles que vous autorisez et de communiquer avec l’app pendant la dictée.",
     "fullAccessMicOff": "Si le micro est désactivé, choisissez « Dicter dans stella » pour commencer dans l’app.",
     "fullAccessNotSeen": "Le clavier n’a pas encore fonctionné avec l’accès complet.",

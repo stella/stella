@@ -891,7 +891,7 @@
     "androidSetupEnable": "Tocca Apri impostazioni tastiera e attiva stella.",
     "androidSetupMic": "Consenti l’accesso al microfono affinché la tastiera possa registrare direttamente.",
     "androidSetupSwitch": "Tocca Cambia tastiera o l’icona della tastiera in qualsiasi app e scegli stella.",
-    "fullAccessAudio": "Quando il microfono resta attivo o detti nell’app, l’audio viene inviato al server per la trascrizione. La tastiera non memorizza ciò che digiti.",
+    "fullAccessAudio": "La tastiera non salva né invia ciò che scrivi. L’audio della dettatura viene inviato al server per la trascrizione. Quando il microfono è in attesa, non viene inviato alcun audio.",
     "fullAccessBody": "Con Accesso completo, la tastiera può inviare comandi per i timer a stella, usare gli elementi fissati che abiliti e comunicare con l’app durante la dettatura.",
     "fullAccessMicOff": "Se il microfono è spento, scegli «Detta in stella» per iniziare nell’app.",
     "fullAccessNotSeen": "La tastiera non è ancora stata eseguita con Accesso completo.",
