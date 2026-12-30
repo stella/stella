@@ -10,13 +10,23 @@ import {
   ensureMemberPermission,
   ensurePermissionGrant,
 } from "@/lib/auth-queries";
-import { detached } from "@/lib/detached";
-import { prefetchRouteQuery } from "@/lib/react-query";
+import { prefetchRouteQuery, settlePageParts } from "@/lib/react-query";
 import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { routePresentation } from "@/routes/-route-presentation";
 
 import { ExpensesPage } from "./-expenses.page";
 import { ExpensesPending } from "./-expenses.pending";
+
+const reportReadError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "workspaces.workspaceId.expenses.loader:failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/workspaces/$workspaceId/expenses",
+    },
+  });
+};
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/expenses",
@@ -59,26 +69,22 @@ export const Route = createFileRoute(
     const { start, end } = monthOf(
       todayFor(Temporal.Now.timeZoneId()).toString(),
     );
-    detached(
-      prefetchRouteQuery(
-        context.queryClient,
-        expensesOptions(grant, {
-          workspaceId: params.workspaceId,
-          filters: { dateFrom: start, dateTo: end },
-        }),
-        (error: unknown) => {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "workspaces.workspaceId.expenses.loader:failure",
-            scope: {
-              type: "request",
-              method: "GET",
-              routeTemplate: "/_protected/workspaces/$workspaceId/expenses",
-            },
-          });
-        },
-      ),
-      "expenses.prefetch",
-    );
+    const month = expensesOptions(grant, {
+      workspaceId: params.workspaceId,
+      filters: { dateFrom: start, dateTo: end },
+    });
+    // A matter without expenses opens on another page than one with some, which
+    // only an empty month asks about: both answers arrive before it is drawn.
+    await settlePageParts(async () => {
+      await prefetchRouteQuery(context.queryClient, month, reportReadError);
+      if (context.queryClient.getQueryData(month.queryKey)?.length === 0) {
+        await prefetchRouteQuery(
+          context.queryClient,
+          expensesOptions(grant, { workspaceId: params.workspaceId }),
+          reportReadError,
+        );
+      }
+    }, reportReadError);
   },
   component: ExpensesPage,
   pendingComponent: ExpensesPending,
