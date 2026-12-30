@@ -392,8 +392,10 @@ struct ReadPace {
 }
 
 impl ReadPace {
-  fn new(now: tokio::time::Instant) -> Self {
-    Self { paid_off: now }
+  fn starting_now() -> Self {
+    Self {
+      paid_off: tokio::time::Instant::now(),
+    }
   }
 
   /// Counts one read and says how long it has to wait.
@@ -516,7 +518,7 @@ pub fn start(
     let mut wakes = crate::presence::subscribe_wakes();
     // Set while the last read could not happen: when to read again.
     let mut retry: Option<Duration> = None;
-    let mut pace = ReadPace::new(tokio::time::Instant::now());
+    let mut pace = ReadPace::starting_now();
     loop {
       pace.admit(refresh_signal()).await;
       let Some(gates) = app.try_state::<FeatureGates>() else {
@@ -899,8 +901,8 @@ mod tests {
   async fn a_caller_that_asks_again_after_every_read_is_paced() {
     let refresh = tokio::sync::Notify::new();
     let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
-    let started = tokio::time::Instant::now();
-    let mut pace = ReadPace::new(started);
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
     let mut reads = Vec::new();
     while started.elapsed() < Duration::from_secs(10 * 60) {
       pace.admit(&refresh).await;
@@ -929,26 +931,30 @@ mod tests {
   async fn a_held_read_answers_what_was_asked_during_the_hold() {
     let refresh = tokio::sync::Notify::new();
     let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
-    let mut pace = ReadPace::new(tokio::time::Instant::now());
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
     for _ in 0..READS_AT_ONCE {
       pace.admit(&refresh).await;
     }
+    // The next read is held by the time the request is made.
     let ((), ()) = tokio::join!(pace.admit(&refresh), async {
-      tokio::time::sleep(READ_EVERY / 2).await;
       refresh.notify_one();
     });
-    let read = tokio::time::Instant::now();
+    assert_eq!(started.elapsed(), READ_EVERY);
     wait_for_next_read(REFRESH_INTERVAL, &refresh, &mut wakes).await;
-    assert_eq!(read.elapsed(), REFRESH_INTERVAL);
+    assert_eq!(started.elapsed(), READ_EVERY + REFRESH_INTERVAL);
   }
 
   #[tokio::test(start_paused = true)]
   async fn reads_at_the_normal_interval_are_never_held() {
-    let mut pace = ReadPace::new(tokio::time::Instant::now());
-    for _ in 0..100 {
+    let refresh = tokio::sync::Notify::new();
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    for tick in 0..100 {
       // The timer's read, and a member coming back to the app beside it.
-      assert_eq!(pace.hold(tokio::time::Instant::now()), Duration::ZERO);
-      assert_eq!(pace.hold(tokio::time::Instant::now()), Duration::ZERO);
+      pace.admit(&refresh).await;
+      pace.admit(&refresh).await;
+      assert_eq!(started.elapsed(), REFRESH_INTERVAL * tick);
       tokio::time::advance(REFRESH_INTERVAL).await;
     }
   }
