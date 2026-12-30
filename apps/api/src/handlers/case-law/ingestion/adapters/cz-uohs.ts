@@ -7,7 +7,6 @@ import {
   type ReaderMiss,
   type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
-import { CZ_UOHS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-uohs.metadata-urls";
 import {
   inspectPublisherJson,
   readPublisherTextPage,
@@ -47,7 +46,6 @@ import {
   storedSourceSurface,
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadUnavailableCause } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -250,24 +248,12 @@ const czUohsDocumentRequestsOf = (payload: unknown): number => {
 };
 
 /**
- * The documents a listed record states, as its row's metadata keeps them: the
- * assembly makes every value plain text, then the write drops an address its
- * URL contract refuses. Null for a payload that is no storable record: a row
- * stores a list, so it equals none.
+ * The documents a listed record states. Null for a payload that is no
+ * storable record: a row stores a list, so it equals none.
  */
 const czUohsStoredDocumentsOf = (payload: unknown) => {
   const parsed = v.safeParse(recordSchema, payload);
-  if (!parsed.success) {
-    return null;
-  }
-  const stored = toPlainTextMetadataObject({
-    documents: parsed.output.dokument,
-  }).andThen((assembled) =>
-    toPlainTextMetadataObject(assembled, {
-      documents: CZ_UOHS_METADATA_URL_SCHEMA.documents,
-    }),
-  );
-  return stored.isOk() ? stored.value["documents"] : null;
+  return parsed.success ? parsed.output.dokument : null;
 };
 
 type CzUohsRecord = v.InferOutput<typeof recordSchema>;
@@ -1360,6 +1346,8 @@ type CzUohsAssembled = {
   decision: IngestionResult;
   /** Why a file needs a person, where its pages do not settle its text. */
   unsettled: string | undefined;
+  /** A file listed before the one the text is from gave none, or none did. */
+  textAfterUnreadFile: boolean;
 };
 
 /**
@@ -1379,6 +1367,12 @@ const textAbsenceOf = (
     : TEXT_ABSENCE_REASON.PARSE_FAILED;
 };
 
+/** Whether a file listed before the one the text is from, or any, gave none. */
+const failsBefore = (
+  failures: readonly CzUohsDocumentFailure[],
+  textIndex = Number.POSITIVE_INFINITY,
+): boolean => failures.some(({ index }) => index < textIndex);
+
 const assembleCzUohsDecision = async ({
   record,
   read,
@@ -1396,7 +1390,8 @@ const assembleCzUohsDecision = async ({
   let documentReadOutcome: StoredReadOutcome | undefined;
   // The document the decision text is read from, with the URL it came from.
   let canonical:
-    (CzUohsText & { url: string; headersRead: boolean }) | undefined;
+    | (CzUohsText & { index: number; url: string; headersRead: boolean })
+    | undefined;
   let unsettled: string | undefined;
   const documentInput = read.type === "listing" ? undefined : read;
   const listedDocuments = documentInput === undefined ? [] : record.dokument;
@@ -1469,6 +1464,7 @@ const assembleCzUohsDecision = async ({
       // document stands in for an earlier one that waits for a person.
       canonical ??= {
         ...file.text,
+        index,
         url: documentUrl,
         headersRead: file.headersRead,
       };
@@ -1567,7 +1563,11 @@ const assembleCzUohsDecision = async ({
     ...(Object.keys(sourceRawObjects).length === 0 ? {} : { sourceRawObjects }),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   });
-  return Result.ok({ decision, unsettled });
+  return Result.ok({
+    decision,
+    unsettled,
+    textAfterUnreadFile: failsBefore(documentFailures, canonical?.index),
+  });
 };
 
 export const buildCzUohsDecision = async (
@@ -1608,10 +1608,19 @@ const czUohsBuildOutcome = async (
   record: CzUohsRecord,
   signal?: AbortSignal,
 ): Promise<ReconciliationBuildOutcome> => {
-  const assembled = await buildCzUohsDecision(record, signal);
-  return Result.isOk(assembled)
-    ? { type: "built", decision: assembled.value }
-    : { type: "detail-unavailable" };
+  const assembled = await assembleCzUohsDecision({
+    record,
+    read: { type: "publisher", signal },
+  });
+  if (Result.isError(assembled)) {
+    return { type: "detail-unavailable" };
+  }
+  const { decision, textAfterUnreadFile } = assembled.value;
+  return {
+    type: "built",
+    decision,
+    ...(textAfterUnreadFile ? { textAfterUnreadFile } : {}),
+  };
 };
 
 const reparseCzUohsStoredRaw = async (

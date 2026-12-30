@@ -12,10 +12,12 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as fc from "fast-check";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -74,6 +76,16 @@ beforeAll(async () => {
   db = connect(client);
 }, 120_000);
 
+/** A source with no rows and no cursor of its own. */
+const openSource = async () => {
+  sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: ADAPTER_KEYS.CZ_UOHS,
+    name: "ÚOHS listing fixture",
+  });
+};
+
 afterAll(async () => {
   await client.close();
 });
@@ -85,12 +97,7 @@ beforeEach(async () => {
   office.files.clear();
   office.records = [];
   office.requested = [];
-  sourceId = createSafeId<"caseLawSource">();
-  await db.insert(caseLawSources).values({
-    id: sourceId,
-    adapterKey: ADAPTER_KEYS.CZ_UOHS,
-    name: "ÚOHS listing fixture",
-  });
+  await openSource();
 });
 
 afterEach(async () => {
@@ -787,3 +794,231 @@ test("a change of the listing outside its documents asks for no file", async () 
   office.records = [{ ...before, věc: { cs: "Upravený předmět" } }];
   expect((await runDay(1)).reconciled).toEqual([]);
 });
+
+const FILE_OUTCOMES = {
+  read: (name: string) => new Response(`{\\rtf1\\ansi Text of ${name}\\par}`),
+  refused: () => new Response("no document", { status: 403 }),
+  absent: () => new Response("no document", { status: 404 }),
+  "parse-failed": () => new Response("{\\rtf1\\ansi }"),
+  unsupported: () => new Response("an unknown format"),
+} as const satisfies Record<string, (name: string) => Response>;
+type FileOutcome = keyof typeof FILE_OUTCOMES;
+const FILE_OUTCOME_NAMES: readonly FileOutcome[] = [
+  "read",
+  "refused",
+  "absent",
+  "parse-failed",
+  "unsupported",
+];
+
+/** List the files and serve each as its outcome says. */
+const serveOutcomes = (outcomes: readonly FileOutcome[]) =>
+  outcomes.map((outcome, index) => {
+    const name = `${outcome}-${index}.rtf`;
+    office.files.set(fileUrl(name), () => FILE_OUTCOMES[outcome](name));
+    return listedFile(name);
+  });
+
+test(
+  "stored text gives way only to a file no unread one precedes, and a record without text takes the first readable file",
+  async () => {
+    await assertProperty(
+      "stored text gives way only to a file no unread one precedes, and a record without text takes the first readable file",
+      fc.property(
+        fc.array(
+          fc.record({
+            holdsText: fc.boolean(),
+            outcomes: fc.array(fc.constantFrom(...FILE_OUTCOME_NAMES), {
+              minLength: 1,
+              maxLength: 3,
+            }),
+          }),
+          { minLength: 4, maxLength: 10 },
+        ),
+        async (cases) => {
+          await db
+            .delete(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId));
+          await openSource();
+          office.files.clear();
+          serveText("held.rtf", "The held wording");
+          const before = [listedFile("held.rtf")];
+          office.records = cases.map(({ holdsText }, index) =>
+            recordWith(holdsText ? before : null, 90_001 + index),
+          );
+          await runDay(0);
+          const originals = new Map(
+            (await db.select().from(caseLawDecisions)).map((row) => [
+              row.sourceDocumentId,
+              {
+                sourceHash: row.sourceHash,
+                sourceRawS3Key: row.sourceRawS3Key,
+              },
+            ]),
+          );
+          const listed = cases.map(({ outcomes }) => serveOutcomes(outcomes));
+          office.records = listed.map((files, index) =>
+            recordWith(files, 90_001 + index),
+          );
+          await runDay(1);
+
+          const owed = new Set(
+            (await owedItems()).map(({ identityKey }) => identityKey),
+          );
+          for (const [index, { holdsText, outcomes }] of cases.entries()) {
+            const { iri } = recordWith(null, 90_001 + index);
+            // db-await-in-loop: at most ten rows
+            const row = await storedRow(iri);
+            const readable = outcomes.indexOf("read");
+            if (holdsText && readable !== 0) {
+              expect(row.fulltext).toContain("The held wording");
+              expect(row.documentUrl).toBe(fileUrl("held.rtf"));
+              expect(row).toMatchObject(
+                originals.get(iri) ?? panic("The row stored first"),
+              );
+              expect(row.metadata).toMatchObject({ documents: before });
+              expect(owed).toContain(`document:${iri}`);
+              continue;
+            }
+            if (readable === -1) {
+              expect(row.fulltext).toBeNull();
+              continue;
+            }
+            expect(row.fulltext).toContain(`Text of read-${readable}.rtf`);
+            expect(row.metadata).toMatchObject({ documents: listed[index] });
+            // A file refused or missing is asked for again; one that was read
+            // and gives no text is stored, for a later parser version.
+            expect(owed.has(`document:${iri}`)).toBe(
+              outcomes.some((o) => o === "refused" || o === "absent"),
+            );
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test.each([403, 404])(
+  "a record without text takes its annex, and the decision takes over when its %d ends",
+  async (status) => {
+    const before = recordWith(null);
+    office.records = [before];
+    await runDay(0);
+    serveText("annex.rtf", "The annex");
+    office.files.set(
+      fileUrl("decision.rtf"),
+      () => new Response("no document", { status }),
+    );
+    const files = [listedFile("decision.rtf"), listedFile("annex.rtf")];
+    office.records = [recordWith(files)];
+    await runDay(1);
+    expect((await storedRow(before.iri)).fulltext).toContain("The annex");
+    expect(await owedItems()).toMatchObject([
+      { status: "parked", lastError: "listing-revision-unread" },
+    ]);
+
+    serveText("decision.rtf", "The decision");
+    await runDay(13);
+    const whole = await storedRow(before.iri);
+    expect(whole.fulltext).toContain("The decision");
+    expect(whole.documentUrl).toBe(fileUrl("decision.rtf"));
+    expect(whole.metadata).not.toHaveProperty("readOutcome");
+    expect((await runDay(14)).reconciled).toEqual([]);
+  },
+);
+
+test("a new text beside a file gone for good lands, and the file is asked for weekly", async () => {
+  serveText("first.rtf", "The first wording");
+  const before = recordWith([listedFile("first.rtf")]);
+  office.records = [before];
+  await runDay(0);
+  office.records = [recordWith(serveOutcomes(["read", "absent"]))];
+  const askedOn: number[] = [];
+  // Each day a retry falls due, and days between them.
+  for (const day of [1, 2, 3, 4, 6, 7, 13, 14, 20, 21]) {
+    // db-await-in-loop: each day continues from what the last one stored
+    if ((await runDay(day)).reconciled.length > 0) {
+      askedOn.push(day);
+    }
+    expect((await storedRow(before.iri)).fulltext).toContain("Text of read-0");
+  }
+  expect(askedOn).toEqual([1, 2, 3, 4, 7, 14, 21]);
+});
+
+const UNPARSED_FIRST: readonly (readonly FileOutcome[])[] = [
+  ["parse-failed", "read"],
+  ["unsupported", "read"],
+  ["parse-failed"],
+  ["unsupported"],
+];
+
+test.each(
+  UNPARSED_FIRST.map((outcomes) => [outcomes.join(", "), outcomes] as const),
+)(
+  "a row keeps its text and its original over a changed list of %s, and stays owed",
+  async (_name, outcomes) => {
+    serveText("first.rtf", "The first wording");
+    const before = recordWith([listedFile("first.rtf")]);
+    office.records = [before];
+    await runDay(0);
+    const held = await storedRow(before.iri);
+    office.records = [recordWith(serveOutcomes(outcomes))];
+    await runDay(1);
+    expect(await storedRow(before.iri)).toMatchObject({
+      fulltext: held.fulltext,
+      documentUrl: held.documentUrl,
+      sourceHash: held.sourceHash,
+      sourceRawS3Key: held.sourceRawS3Key,
+      metadata: { documents: [listedFile("first.rtf")] },
+    });
+    expect(await owedItems()).toMatchObject([
+      { status: "parked", lastError: "listing-revision-unread" },
+    ]);
+
+    // The office replaces the file: the new text takes over.
+    const repaired = serveOutcomes(["read"]);
+    office.records = [recordWith(repaired)];
+    await runDay(2);
+    const read = await storedRow(before.iri);
+    expect(read.fulltext).toContain("Text of read-0");
+    expect(read.metadata).toMatchObject({ documents: repaired });
+    expect(await owedItems()).toEqual([]);
+  },
+);
+
+test.each(["parse-failed", "unsupported"] as const)(
+  "a record whose text comes from behind a stored %s file is found by its extraction facts",
+  async (unread) => {
+    const behind = 90_001;
+    const ahead = 90_002;
+    office.records = [recordWith(null, behind), recordWith(null, ahead)];
+    await runDay(0);
+    office.records = [
+      recordWith(serveOutcomes([unread, "read"]), behind),
+      recordWith(serveOutcomes(["read", unread]), ahead),
+    ];
+    await runDay(1);
+    expect(await owedItems()).toEqual([]);
+
+    const found = await db
+      .select({ iri: caseLawDecisions.sourceDocumentId })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, sourceId),
+          sql`exists (
+            select 1
+            from jsonb_array_elements(${caseLawDecisions.metadata} -> 'documentExtraction' -> 'failures') as failure
+            join jsonb_array_elements(${caseLawDecisions.metadata} -> 'documents')
+              with ordinality as listed(document, position)
+              on listed.document ->> 'url' = ${caseLawDecisions.documentUrl}
+            where failure ->> 'type' <> 'fetch-failed'
+              and (failure ->> 'index')::int < listed.position - 1
+          )`,
+        ),
+      );
+    expect(found).toEqual([{ iri: recordWith(null, behind).iri }]);
+  },
+);

@@ -1656,6 +1656,11 @@ export type ReconciliationBuildOutcome =
        * rulings attached to a decision), written after the decision.
        */
       companions?: readonly IngestionResult[] | undefined;
+      /**
+       * A listed file before the one the text is from gave none, or no file
+       * did. A row that holds its document keeps it and stays owed.
+       */
+      textAfterUnreadFile?: true;
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable"; evidence?: UnkeyableEvidence }

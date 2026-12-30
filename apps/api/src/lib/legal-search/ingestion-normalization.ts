@@ -11,6 +11,7 @@ import {
   isPersistableSourceDocumentId,
   type RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   courtListenerClusterReference,
@@ -210,6 +211,41 @@ const isPreparedDocumentAst = (
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
 
 /**
+ * Assembled metadata as a decision write persists it. Metadata that is no
+ * plain text goes on as it is: the write's assembly quarantines the decision.
+ */
+const persistedMetadataOf = (
+  metadata: Record<string, unknown>,
+  metadataUrlSchema: unknown,
+): Record<string, unknown> => {
+  const sanitized = sanitizeMetadata(metadata);
+  const persisted = toPlainTextMetadataObject(sanitized, metadataUrlSchema);
+  return persisted.isOk() ? persisted.value : sanitized;
+};
+
+type PersistedMetadataValueOptions = {
+  key: string;
+  value: unknown;
+  metadataUrlSchema: unknown;
+};
+
+/**
+ * A value an adapter states under a metadata key, as its row keeps it: read
+ * through the assembly and the write themselves, so a listing can be compared
+ * with a stored row. A value the write refuses stays as stated.
+ */
+export const persistedMetadataValueOf = ({
+  key,
+  value,
+  metadataUrlSchema,
+}: PersistedMetadataValueOptions): unknown => {
+  const assembled = toPlainTextMetadataObject({ [key]: value });
+  return assembled.isOk()
+    ? (persistedMetadataOf(assembled.value, metadataUrlSchema)[key] ?? null)
+    : value;
+};
+
+/**
  * Metadata keys only the pipeline writes, from the typed result: whatever an
  * adapter's own metadata holds under them is dropped first.
  */
@@ -366,9 +402,9 @@ export const sanitizeResult = (
   });
   const metadata = storeDecisionIdentifiersInMetadata(
     Object.fromEntries(
-      Object.entries(sanitizeMetadata(storedMetadata)).filter(
-        ([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key),
-      ),
+      Object.entries(
+        persistedMetadataOf(storedMetadata, metadataUrlSchema),
+      ).filter(([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key)),
     ),
     identifiers,
   );
