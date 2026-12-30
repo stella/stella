@@ -141,6 +141,7 @@ for (const language of ["en", "cs"] as const) {
           inputDevice: null,
           kind: "pasteReplaced",
           missing: null,
+          retypeGeneration: 7,
         },
         {
           language,
@@ -163,7 +164,7 @@ for (const language of ["en", "cs"] as const) {
       await button.click();
       await expect
         .poll(async () => responses(page))
-        .toEqual([{ action: "fix" }]);
+        .toEqual([{ action: "fix", generation: 7 }]);
     });
   }
 }

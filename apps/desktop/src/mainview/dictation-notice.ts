@@ -48,6 +48,8 @@ export type DictationNoticeSnapshot = {
   kind: DictationNoticeKind;
   /** The chosen microphone that was not connected. */
   missing: string | null;
+  /** Generation of the temporary dictation offered by `fix === "retype"`. */
+  retypeGeneration?: number | null;
 };
 
 export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
@@ -75,11 +77,16 @@ export const isDictationNoticeSnapshot = (
   ) {
     return false;
   }
+  const generation =
+    "retypeGeneration" in value ? value.retypeGeneration : undefined;
   return (
     FIXES.includes(value.fix) &&
     KINDS.some((kind) => kind === value.kind) &&
     (value.inputDevice === null || typeof value.inputDevice === "string") &&
-    (value.missing === null || typeof value.missing === "string")
+    (value.missing === null || typeof value.missing === "string") &&
+    (generation === undefined ||
+      generation === null ||
+      typeof generation === "number")
   );
 };
 
