@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi> kustutas dokumendi või versiooni, mida te muutsite. Teie salvestatud mustand säilib kuni {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-kirja ei salvestatud toimikusse",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
-      "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
+      "localRunLimitReset": "Teie arvutis töötav AI saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
       "reportExportFailed": "Aruande eksportimine ebaõnnestus",
       "reportExportSucceeded": "Teie aruanne on valmis",
@@ -162,8 +162,8 @@
           "title": "Teile edasi antud üksused"
         },
         "localRunLimitReset": {
-          "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
-          "title": "Agent saab jätkata"
+          "description": "Kui teie arvutis olev AI saab jätkata vestlust, mille kohta küsisite.",
+          "title": "AI saab jätkata"
         },
         "mention": {
           "description": "Kui keegi mainib teid kommentaaris.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Kontrolli toimiku dokumente väide väite haaval loendi faktide vastu",
       "betaInbox": "Postkast ja teavitused",
       "betaInboxDescription": "Kuva postkast ja teavituste kell",
-      "betaLocalAgents": "Agendid teie arvutis",
+      "betaLocalAgents": "AI teie arvutis",
       "betaLocalAgentsDescription": "Käivita vestlused Codexi või Claude Code'iga oma arvutis rakenduse stella desktop kaudu",
       "betaRequiresFeatures": "Lülita esmalt sisse {features}",
       "betaTimeBillingDescription": "Kuva ajajälgimine, arved ja kulud",
@@ -725,7 +725,7 @@
       "mcpFullNote": "Täielik juurdepääs teie toimikutele ja dokumentidele.",
       "mcpLawLabel": "Õigusallikate lõpp-punkt",
       "mcpLawShortNote": "Ainult avalik kohtupraktika ja õigusaktid, ilma toimikute andmeteta.",
-      "mcpSetupHint": "Lisa URL kohandatud konnektorina Claude'is, Cursoris või muus MCP-kliendis, seejärel logi sisse ja kinnita juurdepääs.",
+      "mcpSetupHint": "Lisage Claude’is või muus AI-rakenduses URL kohandatud konnektorina, seejärel logige sisse ja lubage juurdepääs.",
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
       "privateCredentialOnly": "Ainult privaatne mandaat",
@@ -899,7 +899,7 @@
       "auditLogsSentenceIssued": "Väljastatud: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Kehtestati õiguslik säilitamiskohustus",
       "auditLogsSentenceLegalHoldReleased": "Lõpetati õiguslik säilitamiskohustus",
-      "auditLogsSentenceNetworkPolicyRefused": "Programmeerimisagendi käivitus lükati võrgupiirangu tõttu tagasi",
+      "auditLogsSentenceNetworkPolicyRefused": "Võrgupiirangu tõttu ei lubatud AI-d liikme arvutis käivitada",
       "auditLogsSentenceRedeemed": "Lunastatud: {resource}",
       "auditLogsSentenceRefused": "Tagasi lükatud: {resource}",
       "auditLogsSentenceReview": "Üle vaadatud: {resource}",
@@ -1208,7 +1208,7 @@
       "leaveSummary": "Kaotate juurdepääsu büroo andmetele ja Teie avatud ülesanded jäävad vastutajata.",
       "legalPractice": "Õiguspraktika",
       "localRuns": {
-        "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
+        "description": "Kõige rohkem, mida vestlus tohib küsimata teha: AI, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Mida vestlus tohib küsimata teha",
         "updated": "Vestluse õigused on uuendatud"
       },

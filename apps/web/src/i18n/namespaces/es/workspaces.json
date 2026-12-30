@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Mediante acceso conectado",
           "connectedBy": "Conectado por {user}",
-          "delegated": "Delegado por otro agente",
-          "delegatedBy": "Delegado por un agente para {user}",
+          "delegated": "Iniciada por otra tarea de IA",
+          "delegatedBy": "Iniciada por una tarea de IA para {user}",
           "dispatched": "Encargado por un usuario",
           "dispatchedBy": "Encargado por {user}",
           "dispatchedInChatBy": "Encargado por {user} en el chat",
@@ -1388,8 +1388,8 @@
           "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
         },
         "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
-        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
-        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
         "reasons": {
           "clipped": "Cortado por el borde de un marco",
           "covered": "Tapado por otro elemento",

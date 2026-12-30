@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Via un accès connecté",
           "connectedBy": "Connecté par {user}",
-          "delegated": "Délégué par un autre agent",
-          "delegatedBy": "Délégué par un agent pour {user}",
+          "delegated": "Démarré par une autre tâche d’IA",
+          "delegatedBy": "Démarré par une tâche d’IA pour {user}",
           "dispatched": "Demandé par un utilisateur",
           "dispatchedBy": "Demandé par {user}",
           "dispatchedInChatBy": "Demandé par {user} dans une conversation",
@@ -1388,8 +1388,8 @@
           "unreadable": "La présence de texte masqué n’a pas pu être vérifiée, car le contenu de ce fichier est illisible. Importez de nouveau le fichier ou demandez une autre copie."
         },
         "notYetChecked": "La présence de texte masqué n’a pas encore été vérifiée.",
-        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
-        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’IA de votre ordinateur, elle, le lit.",
+        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’IA de votre ordinateur, elle, le lit.",
         "reasons": {
           "clipped": "Coupé par le bord d’un cadre",
           "covered": "Recouvert par un autre élément",

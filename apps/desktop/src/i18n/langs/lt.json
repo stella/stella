@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
+    "sectionDescription": "Prijunkite turimas prenumeratas. Naudojimas įskaičiuojamas į jų, o ne į programos „stella“ prenumeratos limitą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Naudoti kitą paskyrą"
   },
   "agentsEnding": {
-    "ending": "Šiame kompiuteryje stabdomi agentai…",
+    "ending": "Stabdomos DI užduotys šiame kompiuteryje…",
     "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
-    "severalStillWorking": "Šiame kompiuteryje vis dar dirba agentai.",
-    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas.",
+    "severalStillWorking": "Šiame kompiuteryje dar vykdomos DI užduotys.",
+    "stillWorking": "Šiame kompiuteryje dar vykdoma viena DI užduotis.",
     "stopAllAndQuit": "Sustabdyti juos ir išjungti programą",
     "stopAndQuit": "Sustabdyti jį ir išjungti programą"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kol šiame kompiuteryje dirba agentas, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
-    "enabled": "Neužmigdyti šio kompiuterio, kol dirba agentai",
+    "description": "Kol šiame kompiuteryje dirba DI, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
+    "enabled": "Neleisti kompiuteriui užmigti, kol dirba DI",
     "errorSave": "Nepavyko išsaugoti šio nustatymo. Bandykite dar kartą.",
     "onBattery": "Taip pat naudojant akumuliatorių",
-    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba agentas.",
+    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba DI.",
     "title": "Neužmigdyti"
   },
   "localLinkedFolders": {
     "add": "Susieti aplanką",
-    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio agentas. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
+    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio DI. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
     "notice": {
       "action_failed": "Nepavyko. Bandykite dar kartą.",
       "network_folder": "Šis aplankas yra tinklo bendrinimo vietoje. Susiekite aplanką iš šio kompiuterio disko.",
       "not_a_folder": "Pasirinkite aplanką.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "too_many": "Šiame kompiuteryje jau yra tiek susietų aplankų, kiek jis gali laikyti. Pirmiausia atsiekite vieną.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Šis aplankas buvo perkeltas, pervadintas arba ištrintas. Atsiekite jį ir susiekite iš naujo.",
       "offline": "Diskas, kuriame yra šis aplankas, neprijungtas.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
     "title": "Susieti aplankai"
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "Apie",
       "activity": "Veikla",
-      "agents": "DI ir agentai",
+      "agents": "DI",
       "clipboard": "Iškarpinė",
       "dictation": "Diktavimas",
       "general": "Bendra",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Galima versija {version}.",
       "checkFailed": "Patikrinti naujinimų nepavyko. Patikrinkite interneto ryšį ir bandykite dar kartą.",
-      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs nė vienas agentas.",
+      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs DI.",
       "deferredEdits": "Versija {version} bus įdiegta, kai uždarysite redaguoti atidarytus dokumentus.",
       "downloadProgress": "Atsisiųsta {percent} %",
       "downloading": "Atsisiunčiama versija {version}. Įdiegus stella desktop pasileis iš naujo.",

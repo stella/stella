@@ -1274,8 +1274,8 @@
         "provenance": {
           "connected": "Über verbundenen Zugriff",
           "connectedBy": "Verbunden von {user}",
-          "delegated": "Von einem anderen Agenten delegiert",
-          "delegatedBy": "Von einem Agenten für {user} delegiert",
+          "delegated": "Von einer anderen KI-Aufgabe gestartet",
+          "delegatedBy": "Von einer KI-Aufgabe für {user} gestartet",
           "dispatched": "Von einem Benutzer beauftragt",
           "dispatchedBy": "Von {user} beauftragt",
           "dispatchedInChatBy": "Von {user} im Chat beauftragt",
@@ -1388,8 +1388,8 @@
           "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
         },
         "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
-        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
-        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
         "reasons": {
           "clipped": "Vom Rand eines Rahmens abgeschnitten",
           "covered": "Von etwas anderem verdeckt",

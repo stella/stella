@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Wenn der Browser nach der Anmeldung eine Fehlerseite anzeigt, kopieren Sie deren Adresse und fügen Sie sie hier ein.",
     "pasteSubmit": "Anmeldung abschließen",
-    "sectionDescription": "Lokale Agenten nutzen Ihre KI-Tarife. Die Nutzung zählt zum jeweiligen Tarif, nicht zu Ihrem stella-Abo.",
+    "sectionDescription": "Verbinden Sie Ihre bestehenden Abos. Die Nutzung wird auf diese Abos angerechnet, nicht auf Ihr stella-Abo.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedIn": "Angemeldet",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Anderes Konto verwenden"
   },
   "agentsEnding": {
-    "ending": "Die Agenten auf diesem Computer werden beendet…",
+    "ending": "KI-Aufgaben auf diesem Computer werden beendet…",
     "notEndedBody": "stella konnte ihn nicht beenden und versucht es weiter. Um ihn sofort zu beenden, starten Sie den Computer neu.",
-    "severalStillWorking": "Auf diesem Computer arbeiten noch Agenten.",
-    "stillWorking": "Auf diesem Computer arbeitet noch ein Agent.",
+    "severalStillWorking": "Auf diesem Computer laufen noch KI-Aufgaben.",
+    "stillWorking": "Auf diesem Computer läuft noch eine KI-Aufgabe.",
     "stopAllAndQuit": "Agenten beenden und App schließen",
     "stopAndQuit": "Agent beenden und App schließen"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Solange ein Coding-Agent auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Notebook kann trotzdem in den Ruhezustand gehen, wenn Sie den Deckel schließen.",
-    "enabled": "Diesen Computer wach halten, während Agenten arbeiten",
+    "description": "Solange die KI auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Notebook kann trotzdem in den Ruhezustand gehen, wenn Sie den Deckel schließen.",
+    "enabled": "Diesen Computer wach halten, während die KI arbeitet",
     "errorSave": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "onBattery": "Auch im Akkubetrieb",
-    "onBatteryDescription": "Ist dies aus, geht der Computer im Akkubetrieb wie gewohnt in den Ruhezustand, auch während ein Agent arbeitet.",
+    "onBatteryDescription": "Ist dies aus, geht der Computer im Akkubetrieb wie gewohnt in den Ruhezustand, auch während die KI arbeitet.",
     "title": "Wach halten"
   },
   "localLinkedFolders": {
     "add": "Ordner verknüpfen",
-    "description": "Ordner auf diesem Computer, in denen der Coding-Agent eines Chats arbeiten kann. Ein Chat sieht nur den Namen eines Ordners; sein Pfad bleibt auf diesem Computer.",
+    "description": "Ordner auf diesem Computer, in denen die KI im Chat arbeiten kann. Ein Chat sieht nur den Namen eines Ordners; sein Pfad bleibt auf diesem Computer.",
     "notice": {
       "action_failed": "Das hat nicht funktioniert. Versuchen Sie es erneut.",
       "network_folder": "Dieser Ordner liegt auf einer Netzwerkfreigabe. Verknüpfen Sie einen Ordner auf dem eigenen Laufwerk dieses Computers.",
       "not_a_folder": "Wählen Sie einen Ordner.",
-      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann der Agent darin nicht arbeiten.",
+      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann die KI darin nicht arbeiten.",
       "too_many": "Dieser Computer hat bereits so viele verknüpfte Ordner, wie er speichern kann. Trennen Sie zuerst einen.",
       "unreadable": "Dieser Ordner konnte nicht gelesen werden. Prüfen Sie, ob er noch vorhanden ist und ob Sie ihn öffnen können."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Dieser Ordner wurde verschoben, umbenannt oder gelöscht. Trennen Sie ihn und verknüpfen Sie ihn erneut.",
       "offline": "Das Laufwerk mit diesem Ordner ist nicht verbunden.",
-      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann der Agent darin nicht arbeiten.",
+      "protected": "Dieser Ordner enthält die eigenen Daten von stella oder einen Skill-Ordner, daher kann die KI darin nicht arbeiten.",
       "unreadable": "Dieser Ordner konnte nicht gelesen werden. Prüfen Sie, ob er noch vorhanden ist und ob Sie ihn öffnen können."
     },
     "title": "Verknüpfte Ordner"
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "Über",
       "activity": "Aktivität",
-      "agents": "KI und Agenten",
+      "agents": "KI",
       "clipboard": "Zwischenablage",
       "dictation": "Diktieren",
       "general": "Allgemein",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Version {version} ist verfügbar.",
       "checkFailed": "Die Suche nach Aktualisierungen hat nicht funktioniert. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
-      "deferredAgents": "Version {version} wird installiert, sobald kein Agent mehr auf diesem Computer arbeitet.",
+      "deferredAgents": "Version {version} wird installiert, sobald die KI nicht mehr auf diesem Computer arbeitet.",
       "deferredEdits": "Version {version} wird installiert, sobald Sie die zur Bearbeitung geöffneten Dokumente schließen.",
       "downloadProgress": "{percent} % heruntergeladen",
       "downloading": "Version {version} wird heruntergeladen. stella desktop startet nach der Installation neu.",

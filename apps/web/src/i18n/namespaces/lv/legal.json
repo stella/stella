@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Kopēt norādījumus",
     "convertSourceHint": "Jūsu pašu AI izlasīs PDF vai Word grāmatu un pārveidos to par failu ar atsaucēm uz tiesību avotiem.",
-    "convertSourceTitle": "Lūdziet savam aģentam pārveidot avotu",
+    "convertSourceTitle": "Uzdot savai AI lietotnei pārveidot avotu",
     "createEmptyWork": "Izveidot tukšu darbu manuāli",
     "createWorkManuallyHint": "Izveidojiet bibliogrāfisko ierakstu manuāli vai velciet failus tieši uz bibliotēku, lai metadatus nolasītu automātiski.",
     "deleteCollectionDescription": "Tiks noņemtas arī apakškolekcijas. Šīs kolekcijas grāmatas paliks jūsu bibliotēkā.",

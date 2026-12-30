@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretet terheli, nem a stella-előfizetését.",
+    "sectionDescription": "Kapcsolja össze meglévő előfizetéseit. A használat ezeknek az előfizetéseknek a keretét csökkenti, nem a stella előfizetését.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Másik fiók használata"
   },
   "agentsEnding": {
-    "ending": "Az ügynökök leállítása ezen a számítógépen…",
+    "ending": "A számítógépen futó AI-feladatok leállítása…",
     "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
-    "severalStillWorking": "Ügynökök még dolgoznak ezen a számítógépen.",
-    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen.",
+    "severalStillWorking": "Ezen a számítógépen még futnak AI-feladatok.",
+    "stillWorking": "Ezen a számítógépen még fut egy AI-feladat.",
     "stopAllAndQuit": "Az összes leállítása és kilépés",
     "stopAndQuit": "Leállítás és kilépés"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Amíg egy ügynök dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
-    "enabled": "A számítógép ébren tartása, amíg ügynökök dolgoznak",
+    "description": "Amíg az AI dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
+    "enabled": "A számítógép ébren tartása, amíg az AI dolgozik",
     "errorSave": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
     "onBattery": "Akkumulátorról is",
-    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha egy ügynök dolgozik.",
+    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha az AI dolgozik.",
     "title": "Ébren tartás"
   },
   "localLinkedFolders": {
     "add": "Mappa csatolása",
-    "description": "Mappák ezen a számítógépen, amelyekben egy csevegés ügynöke dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
+    "description": "Mappák ezen a számítógépen, amelyekben az AI egy csevegésben dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
     "notice": {
       "action_failed": "Ez nem sikerült. Próbálja újra.",
       "network_folder": "Ez a mappa hálózati megosztáson van. A számítógép saját lemezén lévő mappát csatoljon.",
       "not_a_folder": "Válasszon egy mappát.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "too_many": "Ezen a számítógépen már annyi csatolt mappa van, amennyit tárolni tud. Előbb válasszon le egyet.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Ezt a mappát áthelyezték, átnevezték vagy törölték. Válassza le, majd csatolja újra.",
       "offline": "A meghajtó, amelyen ez a mappa van, nincs csatlakoztatva.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
     "title": "Csatolt mappák"
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "Névjegy",
       "activity": "Tevékenység",
-      "agents": "AI és ügynökök",
+      "agents": "AI",
       "clipboard": "Vágólap",
       "dictation": "Diktálás",
       "general": "Általános",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "Elérhető a(z) {version} verzió.",
       "checkFailed": "A frissítések ellenőrzése nem sikerült. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
-      "deferredAgents": "A(z) {version} verzió akkor települ, amikor már egy ügynök sem dolgozik ezen a számítógépen.",
+      "deferredAgents": "A(z) {version} verzió akkor települ, amikor az AI már nem dolgozik ezen a számítógépen.",
       "deferredEdits": "A(z) {version} verzió akkor települ, amikor bezárja a szerkesztésre megnyitott dokumentumokat.",
       "downloadProgress": "{percent}% letöltve",
       "downloading": "A(z) {version} verzió letöltése folyamatban. A stella desktop a telepítés után újraindul.",

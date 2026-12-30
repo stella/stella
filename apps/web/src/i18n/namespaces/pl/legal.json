@@ -751,7 +751,7 @@
     },
     "convertSourceCopy": "Skopiuj instrukcje",
     "convertSourceHint": "Twoja własna AI przeczyta książkę w PDF lub Wordzie i zamieni ją w plik z odesłaniami do prawa.",
-    "convertSourceTitle": "Poleć swojemu agentowi przekształcenie źródła",
+    "convertSourceTitle": "Zleć swojej aplikacji AI konwersję źródła",
     "createEmptyWork": "Utwórz pustą publikację ręcznie",
     "createWorkManuallyHint": "Utwórz rekord bibliograficzny ręcznie lub upuść pliki bezpośrednio w bibliotece, aby automatycznie odczytać metadane.",
     "deleteCollectionDescription": "Podkolekcje również zostaną usunięte. Książki z tej kolekcji pozostaną w bibliotece.",
