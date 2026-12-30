@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
@@ -51,25 +52,32 @@ export const PlaybookPaneLeaveConfirmation = () => {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.goBackToEditing")}
-          </AlertDialogClose>
-          <Button
-            disabled={saving}
-            disabledReason={t("common.saving")}
-            onClick={() =>
-              detached(
-                confirmPlaybookPaneLeave(),
-                "playbook-pane.confirm-leave",
-              )
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.goBackToEditing")}
+              </AlertDialogClose>
             }
-          >
-            {t(
-              failed && !discardFailedDraft
-                ? "common.save"
-                : "clauses.leaveAndDiscard",
-            )}
-          </Button>
+            main={
+              <Button
+                disabled={saving}
+                disabledReason={t("common.saving")}
+                onClick={() =>
+                  detached(
+                    confirmPlaybookPaneLeave(),
+                    "playbook-pane.confirm-leave",
+                  )
+                }
+              >
+                {t(
+                  failed && !discardFailedDraft
+                    ? "common.save"
+                    : "clauses.leaveAndDiscard",
+                )}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

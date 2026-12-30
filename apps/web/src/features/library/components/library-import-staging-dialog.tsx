@@ -12,6 +12,7 @@ import type {
 } from "@stll/api-contract/library-import-plan";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -1070,31 +1071,38 @@ export const LibraryImportStagingDialog = ({
         </DialogPanel>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={
-              commitMutation.isPending ||
-              parts.length === 0 ||
-              yearInvalid ||
-              hasUnreadableBook ||
-              isTargetMissing ||
-              (mode === "new_work" && title.trim().length === 0)
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            disabledReason={commitDisabledReason()}
-            onClick={() => {
-              if (!focusDateDraft(afterPartsRef.current)) {
-                commitMutation.mutate();
-              }
-            }}
-          >
-            {commitMutation.isPending
-              ? t("internalLibrary.importing")
-              : t("internalLibrary.importCommitAction", {
-                  count: parts.length,
-                })}
-          </Button>
+            main={
+              <Button
+                disabled={
+                  commitMutation.isPending ||
+                  parts.length === 0 ||
+                  yearInvalid ||
+                  hasUnreadableBook ||
+                  isTargetMissing ||
+                  (mode === "new_work" && title.trim().length === 0)
+                }
+                disabledReason={commitDisabledReason()}
+                onClick={() => {
+                  if (!focusDateDraft(afterPartsRef.current)) {
+                    commitMutation.mutate();
+                  }
+                }}
+              >
+                {commitMutation.isPending
+                  ? t("internalLibrary.importing")
+                  : t("internalLibrary.importCommitAction", {
+                      count: parts.length,
+                    })}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
