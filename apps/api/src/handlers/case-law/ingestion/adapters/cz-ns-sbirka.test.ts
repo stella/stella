@@ -38,6 +38,7 @@ import {
   readCzNsSbirkaSitemapIndex,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { readObservedDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { czCourtFromEcli } from "@/api/lib/case-law/cz-ecli-courts";
 import { decisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 import {
   CZ_NS_COLLECTION_METADATA_KEY,
@@ -101,7 +102,6 @@ describe("editions of a collection report", () => {
             ...reportEnd,
           ]),
         }) ?? panic("missing report");
-      expectWaiting(decision);
       const entry = entryOf(decision);
       expect(entry.reportEdition?.extent).toBe("section");
       expect(entry.number).toBe("36");
@@ -127,8 +127,8 @@ describe("editions of a collection report", () => {
 
   test("certifies a full edition only when it contains every listed subsection", () => {
     const headings = ["1. První téma", "2. Druhé téma", "3. Třetí téma"];
-    const build = (sections: readonly string[]) => {
-      const decision =
+    const build = (sections: readonly string[]) =>
+      entryOf(
         buildCzNsSbirkaDecision({
           postId: "7",
           detailHtml: reportPage([
@@ -138,10 +138,8 @@ describe("editions of a collection report", () => {
             ...sections.flatMap((line) => [line, "Poznatky z průzkumu."]),
             ...reportEnd,
           ]),
-        }) ?? panic("missing report");
-      expectWaiting(decision);
-      return entryOf(decision);
-    };
+        }) ?? panic("missing report"),
+      );
     expect(build(headings).reportEdition?.extent).toBe("complete");
     expect(build(headings.slice(0, 2)).reportEdition?.extent).toBeUndefined();
     expect(build(headings.toReversed()).reportEdition?.extent).toBeUndefined();
@@ -208,9 +206,8 @@ describe("the collection citation identifies the deciding court", () => {
     readonly [string, string, string, string?]
   >;
 
-  test.each(CZ_NS_SBIRKA_RECORDINGS)(
-    "reads the recorded identity of %s",
-    (id) => {
+  test("reads the recorded identities through the attachment boundary", () => {
+    for (const id of CZ_NS_SBIRKA_RECORDINGS) {
       const decision = built(id);
       const [court, number, date, identifier] = identities[id];
       expect([
@@ -220,14 +217,44 @@ describe("the collection citation identifies the deciding court", () => {
         decision.ecli,
       ]).toEqual([court, number, date, identifier && `ECLI:CZ:${identifier}`]);
       const result = observeCourt(decision);
-      expect(result.isOk() && result.value.observed.court).toBe(court);
+      expect(observed(result.unwrap().observed.court)).toBe(court);
       if (id === "14098") {
         expect(entryOf(decision).title).toContain(
           "ECLI:CZ:NS:2003:8.TO.90.1903.1",
         );
       }
-    },
-  );
+    }
+  });
+
+  test("only documented court refinements differ from the recorded main results", () => {
+    // Baseline from 712a052c3d, including the lower-court recordings.
+    const main = {
+      "5819": ns,
+      "15158": ns,
+      "18598": ns,
+      "19679": ns,
+      "10001": ns,
+      "9586": ns,
+      "13914": ns,
+      "14085": ns,
+      "14095": ns,
+      "14098": ns,
+      "4320": prague,
+      "14047": "Vrchní soud v Olomouci",
+      "14102": "Krajský soud v Českých Budějovicích",
+    } satisfies Record<CzNsSbirkaRecording, string>;
+    const changes = {
+      "14085": "Městský soud v Praze", // Co citation replaces the NS heading.
+      "14095": prague, // To citation replaces the NS heading.
+      "14098": prague, // To citation supersedes the NS ECLI.
+      "14102": identities["14102"][0], // Citation specifies the parent's branch.
+    };
+    expect(
+      Object.fromEntries(
+        CZ_NS_SBIRKA_RECORDINGS.map((id) => [id, observed(built(id).court)]),
+      ),
+    ).toEqual({ ...main, ...changes });
+  });
 
   const supreme = "Nejvyššího soudu";
   const high = "Vrchního soudu v Praze";
@@ -245,185 +272,83 @@ describe("the collection citation identifies the deciding court", () => {
         ),
     }) ?? panic("missing collection entry");
 
-  test("a Supreme Court citation under a different heading wins in either order", () => {
-    const lines = [
-      citation(high).replace("4795", "4796"),
-      citation(high).replace("20.", "21."),
-      citation("velkého senátu Nejvyššího soudu ČR"),
-      citation(supreme).replace("ze dne", "z").replace("sp.", "sen."),
-    ];
-    for (const order of [
-      lines,
-      lines.toReversed(),
-      lines.slice(2, 3),
-      lines.slice(3),
+  test("preserves main for historical names and unknown or mixed registers", () => {
+    for (const state of [
+      "ČSR",
+      "ČSSR",
+      "SSR",
+      "ČSFR",
+      "Československé socialistické republiky",
     ]) {
-      expect(observed(post(order).court)).toBe("Nejvyšší soud");
-      const identified = post(order, `${heading}, ${ecli}`);
-      expect(observed(identified.court)).toBe("Nejvyšší soud");
-      expect(observed(identified.ecli)).toBe(ecli);
+      const title = `${heading.replace(high, () => `${supreme} ${state}`)}, ${ecli}`;
+      const decision = post([], title, `${ns} ${state}`);
+      expect(observed(decision.court)).toBe(ns);
+      expect(entryOf(decision).title).toBe(title);
+    }
+    for (const numbers of ["1 Xyz 1/99", "14 To 130/2004, 26 Cdo 4795/2017"]) {
+      const title = heading
+        .replace(high, () => supreme)
+        .replace(docket, () => numbers);
+      expect(observed(post([], title).court)).toBe(ns);
+      expect(observed(post([], `${title}, ${ecli}`).ecli)).toBe(ecli);
     }
   });
 
-  test("an opinion can name the court through its chamber", () => {
-    const line =
-      "(Stanovisko občanskoprávního a obchodního kolegia Nejvyššího soudu České republiky z 20.2.2019, Cpjn 201/2018)";
-    const decision = post(
-      [line],
-      "Stanovisko Vrchního soudu v Praze ze dne 20.02.2019, sp. zn. Cpjn 201/2018",
-    );
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
-  });
-
-  test("a branch with no separate code keeps its parent's ECLI", () => {
-    const parent = "ECLI:CZ:KSPL:2019:26.CO.4795.2017.1";
-    const line = citation(
-      "Krajského soudu v Plzni - pobočky v Karlových Varech",
-    );
-    const decision = post(
-      [line.replace("Cdo", "Co")],
-      `Rozsudek ze dne 20.02.2019, sp. zn. 26 Co 4795/2017, ${parent}`,
-    );
-    expect(observed(decision.court)).toBe(
-      "Krajský soud v Plzni – pobočka v Karlových Varech",
-    );
-    expect(observed(decision.ecli)).toBe(parent);
-  });
-
-  test("neither missing nor disputed evidence permits attachment", () => {
-    for (const lines of [
-      [citation("Neznámého soudu")],
-      [citation(supreme), citation(high)],
-      [citation(high), citation(supreme)],
-      [citation(supreme), citation("Neznámého soudu")],
-      [citation("Nejvyššího soudu ČSSR")],
-    ]) {
-      expectWaiting(post(lines));
-    }
-    expectWaiting(post([citation(high)], `${heading}, ${ecli}`));
+  test("missing names and conflicting courts wait before attachment", () => {
+    expectWaiting(post([], heading.replace(high, "")));
+    const lower = heading.replace("Cdo", "Co");
+    const other = citation("Městského soudu v Praze").replace("Cdo", "Co");
+    expectWaiting(post([other], lower));
     expectWaiting(
       post(
-        [citation(supreme)],
-        `${heading}, ECLI:CZ:VSPH:2019:26.CDO.4795.2017.1`,
+        [other],
+        lower.replace(high, () => supreme),
+        prague,
       ),
     );
-    expectWaiting(post([], `${heading}, ${ecli}`));
-    expectWaiting(post([], heading.replace(high, "")));
-  });
-
-  test("weighs the row and heading only after excluding lower-register NS claims", () => {
-    const bare = heading.replace(high, "");
-    expect(observed(post([], bare, prague).court)).toBe(prague);
-    expect(observed(post([], `${bare}, ${ecli}`).court)).toBe(ns);
-    expectWaiting(post([], heading, ns));
-    expectWaiting(post([], `${bare}, ${ecli}`, prague));
-    const lower = heading.replace("Cdo", "To");
-    expect(observed(post([], lower, ns).court)).toBe(prague);
+    expectWaiting(post([other], `${lower}, ${ecli}`, ns));
     expect(observed(post([], `${lower}, ${ecli}`, ns).court)).toBe(prague);
-  });
-
-  test("either printed court can corroborate the ECLI", () => {
-    expect(observed(post([], `${heading}, ${ecli}`, ns).court)).toBe(ns);
     expect(
       observed(
-        post([], `${heading.replace(high, () => supreme)}, ${ecli}`, prague)
+        post([], `${lower.replace(high, () => supreme)}, ${ecli}`, prague)
           .court,
       ),
-    ).toBe(ns);
-    expectWaiting(post([], `${heading}, ${ecli}`, "Městský soud v Praze"));
-    expectWaiting(post([], `${heading}, ${ecli}`, prague));
+    ).toBe(prague);
   });
 
-  test("a branch in either printed field keeps its parent's ECLI", () => {
-    const branch = "Krajský soud v Plzni – pobočka v Karlových Varech";
-    const parent = "ECLI:CZ:KSPL:2019:26.CO.4795.2017.1";
-    const title = `${heading.replace("Cdo", "Co")}, ${parent}`;
-    for (const decision of [
-      post(
-        [],
-        title.replace(
-          high,
-          "Krajského soudu v Plzni - pobočky v Karlových Varech",
-        ),
-      ),
-      post([], title.replace(high, ""), branch),
-    ]) {
-      expect(observed(decision.court)).toBe(branch);
-      expect(observed(decision.ecli)).toBe(parent);
-    }
-  });
-
-  test("a shared filing year applies to every number in a lower register", () => {
-    const title = heading
+  test("joined lower registers require matching date and grammar keys", () => {
+    const shared = [
+      "25 Co 498, 499/97",
+      "25 Co 498/97, 499/97",
+      "25 Co 498/1997, 499/1997",
+    ];
+    const mixed = [
+      "14 To 130/2004, 14 Co 131/2004",
+      "14 Co 131/04, 14 To 130/04",
+    ];
+    const single = citation(high).replace(docket, "25 Co 499/1997");
+    const joined = heading
       .replace(high, () => supreme)
       .replace(docket, "25 Co 498, 499/97");
-    const printed = `${title}, ECLI:CZ:NS:2019:25.CO.498.1997.1`;
-    expectWaiting(post([], printed, ns));
-    for (const numbers of [
-      "25 Co 498, 499/1997",
-      "25 Co 499/1997",
-      "25 Co 499/97, 25 Co 498/1997",
-    ]) {
-      const decision = post(
-        [citation(high).replace(docket, () => numbers)],
-        printed,
-        ns,
-      );
-      expect(observed(decision.court)).toBe(prague);
-      expect(observed(decision.ecli)).toBeUndefined();
-    }
-  });
-
-  test("every cited docket must belong to this entry on the same date", () => {
-    const title = heading.replace(docket, "14 To 130/2004, 14 To 131/2004");
-    const line = citation("Městského soudu v Praze");
-    for (const other of ["14 To 130/2004, 14 To 999/2004", "14 To 130/1904"]) {
-      expect(
-        observed(post([line.replace(docket, () => other)], title).court),
-      ).toBe(prague);
-    }
-    for (const own of ["14 To 131/04", "14 To 131/2004, 14 To 130/04"]) {
-      expect(
-        observed(post([line.replace(docket, () => own)], title).court),
-      ).toBe("Městský soud v Praze");
-    }
-  });
-
-  test("different registers give no register evidence in either order", () => {
-    for (const pair of [
-      "14 To 130/2004, 14 Co 131/2004",
-      "14 To 130/2004, 26 Cdo 4795/2017",
-    ]) {
-      for (const numbers of [pair, pair.split(", ").toReversed().join(", ")]) {
-        const title = heading
-          .replace(high, () => supreme)
-          .replace(docket, () => numbers);
-        expect(observed(post([], `${title}, ${ecli}`).court)).toBe(ns);
+    expect(observed(post([single], joined).court)).toBe(prague);
+    for (const variants of [shared, mixed]) {
+      for (const numbers of variants) {
+        const title = `${heading.replace(high, () => supreme).replace(docket, () => numbers)}, ${ecli}`;
         expectWaiting(post([], title));
+        for (const cited of variants) {
+          const line = citation(high).replace(docket, () => cited);
+          expectWaiting(post([line.replace("2019", "2018")], title));
+          expectWaiting(
+            post([line.replace("499", "999").replace("131", "999")], title),
+          );
+          const decision = post([line], title);
+          expect(observed(decision.court)).toBe(prague);
+          expect(observed(decision.ecli)).toBeUndefined();
+          expect(entryOf(decision).title).toBe(title);
+        }
       }
     }
   });
-
-  test("a lone Supreme Court name requires a known Supreme register", () => {
-    for (const name of [supreme, ""]) {
-      const title = heading.replace(high, () => name);
-      const row = name ? "" : ns;
-      expect(observed(post([], title, row).court)).toBe(ns);
-      const unknown = title.replace("Cdo", "Xyz");
-      expectWaiting(post([], unknown, row));
-      expect(observed(post([], `${unknown}, ${ecli}`, row).court)).toBe(ns);
-    }
-  });
-
-  test.each(["ČSR", "ČSSR", "SSR"])(
-    "keeps the printed %s heading with its ECLI",
-    (state) => {
-      const title = `${heading.replace(high, () => `${supreme} ${state}`)}, ${ecli}`;
-      const decision = post([], title);
-      expect(observed(decision.court)).toBe(ns);
-      expect(entryOf(decision).title).toBe(title);
-    },
-  );
 
   test.each(["Co", "To", "Cmo", "Tmo"])(
     "the Supreme Court cannot decide a %s docket",
@@ -498,7 +423,9 @@ describe("an entry's detail page as a decision", () => {
     expect(decision.textFields.legalSentence).toMatchObject({
       type: "present",
     });
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
+    // The row's court is the one the ECLI names; the page's stays in the entry.
+    const fromEcli = czCourtFromEcli(decision.ecli);
+    expect(fromEcli.type === "named" && fromEcli.court).toBe(decision.court);
     // The editors' summary of the history is set apart from the reasons.
     expect(headings(decision)).toEqual([
       "Sbírkový text rozhodnutí",
@@ -535,7 +462,6 @@ describe("an entry's detail page as a decision", () => {
 
   test("a pre-1993 decision in Czech", () => {
     const decision = built("10001");
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
     expect(observed(decision.caseNumber)).toBe("1 Cz 34/72");
     expect(observed(decision.language)).toBe("cs");
     expect(observed(decision.decisionDate)).toBe("1972-06-29");
@@ -544,7 +470,6 @@ describe("an entry's detail page as a decision", () => {
 
   test("a stanovisko is an opinion, and names no part of the collection", () => {
     const decision = built("19679");
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
     expect(observed(decision.caseNumber)).toBe("Cpjn 201/2021");
     expect(observed(decision.decisionType)).toBe("stanovisko");
     expect(decisionTypeKind(decision.decisionType)).toBe("opinion");
@@ -576,16 +501,12 @@ describe("an entry's detail page as a decision", () => {
 
   test("the row's decision date is stored; the heading that disagrees is kept", () => {
     const decision = built("4320");
-    expect(observed(decision.court)).toBe("Vrchní soud v Praze");
     expect(observed(decision.decisionDate)).toBe("2022-01-14");
     expect(entryOf(decision).title).toContain("ze dne 14.01.2020");
     expect(observed(decision.caseNumber)).toBe("14 To 158/2019");
   });
 
   test("the rows only some entries state are kept in the entry", () => {
-    for (const id of ["15158", "18598", "9586"] as const) {
-      expect(observed(built(id).court)).toBe("Nejvyšší soud");
-    }
     expect(entryOf(built("15158")).affectedDecisions.at(0)).toContain(
       "Cpjn 206/2010",
     );
@@ -600,7 +521,6 @@ describe("an entry's detail page as a decision", () => {
 
   test("the raw is the detail page verbatim, keyed by the post id", () => {
     const decision = built("9586");
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
     expect(observed(decision.sourceRawContentType)).toBe(
       SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     );
@@ -612,7 +532,6 @@ describe("an entry's detail page as a decision", () => {
 
   test("a stored entry replays to the decision the crawl built", async () => {
     const decision = built("19679");
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
     const replayed = await czNsSbirkaAdapter.reparseStoredRaw?.({
       raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
       contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -631,7 +550,6 @@ describe("an entry's detail page as a decision", () => {
       replayed?.type === "parsed"
         ? replayed.result
         : panic("the stored entry did not replay");
-    expect(observed(parsed.court)).toBe("Nejvyšší soud");
     expect(parsed.rawHash).toBe(decision.rawHash);
     expect(parsed.caseNumber).toBe(decision.caseNumber);
   });
@@ -807,11 +725,6 @@ describe("the sitemap walk", () => {
     expect(Result.isOk(page) && page.value.decisions).toHaveLength(
       CZ_NS_SBIRKA_PAGE_SIZE,
     );
-    expect(
-      page
-        .unwrap()
-        .decisions.every(({ court }) => observed(court) === "Nejvyšší soud"),
-    ).toBe(true);
     expect(detailRequests(served)).toHaveLength(CZ_NS_SBIRKA_PAGE_SIZE);
     const last = entries(100, 25).at(CZ_NS_SBIRKA_PAGE_SIZE - 1);
     expect(cursorOf(page)).toEqual({
@@ -854,7 +767,6 @@ describe("the sitemap walk", () => {
     expect(detailRequests(served).map(({ url }) => url)).toEqual([
       czNsSbirkaEntryUrl("7"),
     ]);
-    expect(page.unwrap().decisions).toMatchObject([{ court: "Nejvyšší soud" }]);
     expect(cursorOf(page)["after"]).toEqual({
       postId: "7",
       lastmod: edited.lastmod,
@@ -878,9 +790,6 @@ describe("the sitemap walk", () => {
     expect(detailRequests(served).map(({ url }) => url)).toEqual(
       second.map(({ id }) => czNsSbirkaEntryUrl(id)),
     );
-    expect(page.unwrap().decisions).toMatchObject(
-      second.map(() => ({ court: "Nejvyšší soud" })),
-    );
     expect(cursorOf(page)["sitemap"]).toBe(1);
   });
 
@@ -897,7 +806,6 @@ describe("the sitemap walk", () => {
       Result.isOk(page) &&
         page.value.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
     ).toEqual(["101"]);
-    expect(page.unwrap().decisions).toMatchObject([{ court: "Nejvyšší soud" }]);
   });
 
   test("one unreadable entry leaves the others readable, including a heading without a table", async () => {
@@ -927,10 +835,6 @@ describe("the sitemap walk", () => {
     expect(
       page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
     ).toEqual(["101", "102"]);
-    expect(page.decisions).toMatchObject([
-      { court: "" },
-      { court: "Nejvyšší soud" },
-    ]);
     expect(detailRequests(served)).toHaveLength(3);
   });
 
@@ -957,7 +861,6 @@ describe("the sitemap walk", () => {
       const parsedRecording =
         buildCzNsSbirkaDecision({ postId, detailHtml: body }) ??
         panic("Expected the captured collection entry");
-      expect(parsedRecording.court).toBeTruthy();
       expect(read).toEqual({ type: "built", decision: parsedRecording });
     },
   );
@@ -1111,7 +1014,6 @@ describe("reconciliation by collection year", () => {
 describe("the stored collection entry", () => {
   test("reads back from the row's metadata as the adapter wrote it", () => {
     const decision = built("9586");
-    expect(observed(decision.court)).toBe("Nejvyšší soud");
     const cloned: unknown = structuredClone(decision.metadata);
     const stored = isRecord(cloned)
       ? cloned

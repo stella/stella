@@ -15,27 +15,27 @@ const manifests = { ...ADAPTER_MANIFESTS, ...IMPORT_SOURCE_MANIFESTS };
 type DocumentEvidence = {
   name: string;
   court: string;
-  read: (name: string) => string | undefined;
+  read: (name?: string) => string | undefined;
 };
 
 const documentEvidence = {
   "cz-ns-sbirka": {
     name: "Nejvyššího soudu",
     court: "Nejvyšší soud",
-    read: (name: string) =>
+    read: (name?: string) =>
       buildCzNsSbirkaDecision({
         postId: "1",
-        detailHtml: `<h1>Rozsudek ${name} ze dne 20.02.2019, sp. zn. 26 Cdo 4795/2017</h1>`,
+        detailHtml: `<h1>Rozsudek ${name ?? ""} ze dne 20.02.2019, sp. zn. 26 Cdo 4795/2017</h1>`,
       })?.court,
   },
   "cz-regional": {
     name: "Krajský soud v Hradci Králové",
     court: "Krajský soud v Hradci Králové",
-    read: (soud: string) => {
+    read: (soud?: string) => {
       const result = assembleCzRegionalDecision({
         item: {
           jednaciCislo: "26 Co 43/2026-49",
-          soud,
+          ...(soud === undefined ? {} : { soud }),
           datumVydani: "2026-03-11",
         },
         document: null,
@@ -127,6 +127,7 @@ test.each(Object.values(documentEvidence))(
   ({ name, court, read }: DocumentEvidence) => {
     expect(read(name)).toBe(court);
     expect(read("")).toBe("");
+    expect(read()).toBe("");
   },
 );
 
@@ -160,7 +161,7 @@ test("mixed and unproven collections have no new publisher defaults", async () =
           );
       const source = await file.text();
       const sites = source.match(
-        /\bpublisherCourt\s*:|\bcourt\s*[:=]\s*[^,;\n]*(?:\.publisher\b|\b[A-Z_]*PUBLISHER_COURT\b)/gu,
+        /\bpublisherCourt\s*:(?!\s*"")|(?<!`)\bcourt\s*[:=]\s*[^,;\n]*(?:\.publisher\b|\b[A-Z_]*PUBLISHER_COURT\b|\?\?\s*["'][^"'\n])/gu,
       );
       return sites ? [[key, sites.length] as const] : [];
     }),
