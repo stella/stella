@@ -55,7 +55,14 @@ export const DictateButton = ({
   const dictation = useDictation(onText, { disabled, field, matterId });
   const status = useDictationStatus(dictation);
   const busy = dictation.phase !== "idle";
-  const main = recordLabel !== undefined && !busy;
+  const standalone = recordLabel !== undefined;
+  const main = standalone && !busy;
+  const alignWithWave = standalone && dictation.phase === "recording";
+  const row = alignWithWave
+    ? "flex-row items-start justify-end gap-2"
+    : "flex-row items-center justify-end gap-2";
+  // Centre the 34 pt wave against the 36 pt controls, independently of caption wrapping.
+  const signal = alignWithWave ? "min-w-0 flex-1 pt-px" : "min-w-0 flex-1";
   const reportBusy = useLatestCallback((value: boolean) => {
     onBusyChange?.(value);
   });
@@ -66,15 +73,9 @@ export const DictateButton = ({
   return (
     <View className="gap-1">
       <KeptDictationBar dictation={dictation} disabled={disabled} />
-      <View
-        className={
-          main
-            ? "items-center gap-3"
-            : "flex-row items-center justify-end gap-2"
-        }
-      >
+      <View className={main ? "items-center gap-3" : row}>
         {status === undefined ? null : (
-          <View className={main ? "w-full" : "min-w-0 flex-1"}>
+          <View className={main ? "w-full" : signal}>
             <DictationSignal
               level={
                 dictation.phase === "recording" ? dictation.level : undefined
@@ -86,7 +87,7 @@ export const DictateButton = ({
         )}
         {dictation.phase === "idle" ? null : (
           <CancelDictation
-            standalone={recordLabel !== undefined}
+            standalone={standalone}
             disabled={dictation.phase !== "recording"}
             onCancel={dictation.cancel}
           />
@@ -117,13 +118,19 @@ export const DictateButton = ({
           <Button
             accessibilityLabel={t("dictationFinish")}
             disabled={dictation.phase !== "recording"}
-            icon={<CheckIcon color={ui.foreground} size={18} />}
+            className={standalone ? "size-9 rounded-full" : ""}
+            icon={
+              <CheckIcon
+                color={standalone ? ui.primaryForeground : ui.foreground}
+                size={18}
+              />
+            }
             key="microphone"
             loading={dictation.phase === "transcribing"}
             onPress={dictation.finish}
             onPressOut={dictation.release}
             size="icon-sm"
-            variant="outline"
+            variant={standalone ? "default" : "outline"}
           />
         )}
         {main ? (

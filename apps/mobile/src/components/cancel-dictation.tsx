@@ -23,6 +23,7 @@ export const CancelDictation = ({
       accessibilityLabel={
         standalone ? t("dictationDiscard") : t("dictationCancel")
       }
+      className={standalone ? "size-9" : ""}
       disabled={disabled}
       icon={<Icon color={ui.foreground} size={18} />}
       onPress={onCancel}
