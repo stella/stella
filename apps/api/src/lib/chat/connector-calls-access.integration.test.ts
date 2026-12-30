@@ -248,7 +248,7 @@ describe("what a waiting call to a connected service will send", () => {
     });
     // What went out is gone; that it did is known until the turn ends.
     expect((await again.inputs.take(call)).unwrap()).toEqual({
-      type: "refused",
+      type: "given-before",
     });
     expect(
       await fixture.testDb

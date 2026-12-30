@@ -603,19 +603,24 @@ describe("a call to a connected service that asks first", () => {
     await harness.close();
   });
 
-  test("is not made again without anonymization once it went out", async () => {
-    const { allowIn, harness, page, received, threadId, write } =
-      await askToWrite(await seedConnection());
-    page.dispose();
-    await fixture.testDb
-      .update(chatWaitingCallInputs)
-      .set({ inputJson: null, state: "taken" })
-      .where(eq(chatWaitingCallInputs.threadId, threadId));
-    await allowIn(CHAT_SEND_MODE.rawOverride, write);
+  test.each(Object.values(CHAT_SEND_MODE))(
+    "is not made again in %s once it went out, and may have been done",
+    async (sendMode) => {
+      const { allowIn, endingOf, harness, page, received, threadId, write } =
+        await askToWrite(await seedConnection());
+      page.dispose();
+      await fixture.testDb
+        .update(chatWaitingCallInputs)
+        .set({ inputJson: null, state: "taken" })
+        .where(eq(chatWaitingCallInputs.threadId, threadId));
+      await allowIn(sendMode, write);
 
-    expect(received).toHaveLength(1);
-    await harness.close();
-  });
+      expect(received).toHaveLength(1);
+      const ending = { ended: "may-have-started", state: "error" } as const;
+      expect(await endingOf(write)).toEqual([ending, ending]);
+      await harness.close();
+    },
+  );
 
   describe("asked without anonymization", () => {
     const written = { note: TYPED, query: RETURNED };

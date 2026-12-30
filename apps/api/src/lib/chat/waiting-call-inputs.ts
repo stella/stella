@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 
+import type { EndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads, chatWaitingCallInputs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -27,9 +29,11 @@ type TakenCallInput =
   | { type: "kept"; input: unknown }
   /** Nothing yet: the call was asked with what the conversation shows. */
   | { type: "none" }
-  /** What was kept is not for this call to send: it was given out before, or
-   *  belongs to another service or account, or the turn has ended; or the
-   *  member was shown kept arguments and there are none. */
+  /** The call was answered before, and may have been sent then. */
+  | { type: "given-before" }
+  /** What was kept is not for this call to send: it belongs to another service
+   *  or account, or the turn has ended; or the member was shown kept arguments
+   *  and there are none. */
   | { type: "refused" };
 
 /** The one execution that may keep and take what the calls of a turn send. */
@@ -46,9 +50,8 @@ export type WaitingCallInputs = {
   take: (
     call: Omit<WaitingCallInput, "input">,
   ) => Promise<Result<TakenCallInput, SafeDbError>>;
-  /** The allowed calls of this run that were not made, by their id: why, in
-   *  the words the model reads. */
-  notMade: Map<string, string>;
+  /** How the allowed calls stand that this run did not make, by their id. */
+  endings: Map<string, EndedApprovedCallOutput>;
 };
 
 /** What a waiting call will send, for the owner of its thread; none for
@@ -228,20 +231,24 @@ export const createWaitingCallInputs = ({
           });
           return { type: shown.has(toolCallId) ? "refused" : "none" };
         }
-        const waits = row.state === "waiting";
+        if (row.state === "taken") {
+          // audit: skip — internal turn coordination; the call's execution is audited when it runs
+          await tx.insert(chatWaitingCallInputs).values(row);
+          return { type: "given-before" };
+        }
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
         await tx.insert(chatWaitingCallInputs).values({
           ...row,
-          inputJson: turn.retained || !waits ? row.inputJson : null,
+          inputJson: turn.retained ? row.inputJson : null,
           state: "taken",
         });
         const { inputJson } = row;
-        if (!waits || inputJson === null || row.sourceKey !== sourceKey) {
+        if (inputJson === null || row.sourceKey !== sourceKey) {
           return { type: "refused" };
         }
         const input: unknown = JSON.parse(inputJson);
         return { type: "kept", input };
       }),
-    notMade: new Map(),
+    endings: new Map(),
   };
 };

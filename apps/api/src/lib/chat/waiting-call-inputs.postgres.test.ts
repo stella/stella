@@ -385,7 +385,9 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
     await withChat(async ({ inputs }) => {
       const call = { ...CALL, toolCallId: "call-raw" };
       expect((await inputs.take(call)).unwrap()).toEqual({ type: "none" });
-      expect((await inputs.take(call)).unwrap()).toEqual({ type: "refused" });
+      expect((await inputs.take(call)).unwrap()).toEqual({
+        type: "given-before",
+      });
     });
   });
 
@@ -397,8 +399,12 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
       (
         await inputs.replace([{ ...CALL, input: SENT, toolCallId: "call-2" }])
       ).unwrap();
-      expect((await inputs.take(CALL)).unwrap()).toEqual({ type: "refused" });
-      expect((await inputs.take(raw)).unwrap()).toEqual({ type: "refused" });
+      expect((await inputs.take(CALL)).unwrap()).toEqual({
+        type: "given-before",
+      });
+      expect((await inputs.take(raw)).unwrap()).toEqual({
+        type: "given-before",
+      });
     });
   });
 
@@ -429,7 +435,7 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
         ).toBe("kept");
         expect(await chat.shown(call.toolCallId)).toBeNull();
         expect((await chat.inputs.take(call)).unwrap()).toEqual({
-          type: "refused",
+          type: "given-before",
         });
       });
     },
@@ -463,8 +469,12 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
           input: SENT,
         });
         (await inputs.replace([a, b])).unwrap();
-        expect((await inputs.take(a)).unwrap()).toEqual({ type: "refused" });
-        expect((await inputs.take(b)).unwrap()).toEqual({ type: "refused" });
+        expect((await inputs.take(a)).unwrap()).toEqual({
+          type: "given-before",
+        });
+        expect((await inputs.take(b)).unwrap()).toEqual({
+          type: "given-before",
+        });
       });
     },
   );
@@ -485,7 +495,7 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
           type: "none",
         });
         expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
-          type: "refused",
+          type: "given-before",
         });
         expect(await chat.kept()).toEqual(held ? [SENT, null] : [null]);
       });
@@ -512,7 +522,7 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
         input: SENT,
       });
       expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
-        type: "refused",
+        type: "given-before",
       });
       expect(await chat.kept()).toEqual([SENT]);
 
@@ -547,7 +557,7 @@ describe.skipIf(!runPostgresTests)("what a waiting call will send", () => {
       expect(await chat.kept()).toEqual([SENT]);
       expect(await chat.shown()).toBeNull();
       expect((await chat.inputs.take(CALL)).unwrap()).toEqual({
-        type: "refused",
+        type: "given-before",
       });
 
       // Nor one that its turn's end settled.

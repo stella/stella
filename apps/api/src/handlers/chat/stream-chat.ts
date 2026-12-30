@@ -37,7 +37,6 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import type { EndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
@@ -2273,16 +2272,10 @@ const keepWaitingCallInputs = async function* ({
       yield chunk;
       continue;
     }
-    const reason = waitingInputs.notMade.get(chunk.toolCallId);
-    yield reason === undefined
+    const ending = waitingInputs.endings.get(chunk.toolCallId);
+    yield ending === undefined
       ? chunk
-      : {
-          ...chunk,
-          content: JSON.stringify({
-            ended: "not-started",
-            error: reason,
-          } satisfies EndedApprovedCallOutput),
-        };
+      : { ...chunk, content: JSON.stringify(ending) };
   }
 };
 

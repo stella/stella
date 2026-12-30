@@ -19,6 +19,8 @@ import type {
   ChatSendMode,
   ChatTransportErrorCode,
 } from "@stll/anonymize-chat";
+import { CHAT_APPROVED_CALL_ENDED_ERROR } from "@stll/api-contract/chat-approved-call";
+import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTurns } from "@stll/concurrency/turns";
@@ -3429,9 +3431,10 @@ const prepareMcpServerToolForThirdParty = async (
 
 /**
  * The arguments an allowed call was shown to send, whatever mode it was asked
- * in. One kept for another service or account, or given out before, is not
- * made; the model may make the call again. Where nothing was kept, the member
- * saw what the conversation shows, which only a raw run sends.
+ * in. One kept for another service or account is not made; the model may make
+ * the call again. One answered before is not made again and may have been done.
+ * Where nothing was kept, the member saw what the conversation shows, which
+ * only a raw run sends.
  */
 const answeredInputOf = async ({
   account: { sourceKey },
@@ -3445,9 +3448,12 @@ const answeredInputOf = async ({
   toolCallId: string | undefined;
   waitingInputs: WaitingCallInputs;
 }): Promise<Result<unknown, ChatToolError | SafeDbError>> => {
-  const notMade = <TError extends Error>(error: TError) => {
+  const endsAs = <TError extends Error>(
+    ended: ApprovedCallStart,
+    error: TError,
+  ) => {
     if (toolCallId !== undefined) {
-      waitingInputs.notMade.set(toolCallId, error.message);
+      waitingInputs.endings.set(toolCallId, { ended, error: error.message });
     }
     return Result.err(error);
   };
@@ -3456,7 +3462,7 @@ const answeredInputOf = async ({
       ? Result.ok({ type: "refused" } as const)
       : await waitingInputs.take({ sourceKey, toolCallId });
   if (Result.isError(taken)) {
-    return notMade(taken.error);
+    return endsAs("not-started", taken.error);
   }
   if (taken.value.type === "kept") {
     return Result.ok(taken.value.input);
@@ -3464,7 +3470,17 @@ const answeredInputOf = async ({
   if (taken.value.type === "none" && asked.type === "raw") {
     return Result.ok(asked.input);
   }
-  return notMade(
+  if (taken.value.type === "given-before") {
+    return endsAs(
+      "may-have-started",
+      new ChatToolError({
+        kind: "transient",
+        message: CHAT_APPROVED_CALL_ENDED_ERROR["may-have-started"],
+      }),
+    );
+  }
+  return endsAs(
+    "not-started",
     new ChatToolError({
       kind: "transient",
       message:
