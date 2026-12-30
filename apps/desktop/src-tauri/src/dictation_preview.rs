@@ -668,6 +668,29 @@ pub fn show_hint(app: &AppHandle, id: DictationId) {
   });
 }
 
+const POSITION_LOAD_ATTEMPTS: usize = 5;
+const POSITION_LOAD_RETRY_DELAY: Duration = Duration::from_millis(150);
+
+fn load_floating_position<P>(
+  attempts: usize,
+  mut still_active: impl FnMut() -> bool,
+  mut load: impl FnMut() -> Option<P>,
+  mut wait: impl FnMut(Duration),
+) -> Option<P> {
+  for attempt in 0..attempts {
+    if !still_active() {
+      return None;
+    }
+    if let Some(position) = load() {
+      return Some(position);
+    }
+    if attempt + 1 < attempts {
+      wait(POSITION_LOAD_RETRY_DELAY);
+    }
+  }
+  None
+}
+
 pub fn start(
   app: &AppHandle,
   focus: Option<&dictation_focus::FocusTarget>,
@@ -684,14 +707,25 @@ pub fn start(
   let source = focus.and_then(dictation_focus::FocusTarget::source_app);
   let app = app.clone();
   tauri::async_runtime::spawn_blocking(move || {
-    let position = FloatingPosition::load(&app, pid);
-    apply(&app, |preview| {
-      if preview.snapshot.id != Some(id) {
-        return false;
-      }
-      preview.floating_position = position;
-      true
-    });
+    let still_active = || {
+      app
+        .state::<PreviewState>()
+        .update(|preview| preview.snapshot.id == Some(id))
+    };
+    if let Some(position) = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      still_active,
+      || FloatingPosition::load(&app, pid),
+      std::thread::sleep,
+    ) {
+      apply(&app, |preview| {
+        if preview.snapshot.id != Some(id) {
+          return false;
+        }
+        preview.floating_position = Some(position);
+        true
+      });
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if let Some(icon) = source
       .as_ref()
@@ -1554,6 +1588,62 @@ mod tests {
         follow: false,
       }
     );
+  }
+
+  #[test]
+  fn floating_position_retries_while_session_matches_and_stops_when_ended() {
+    let id = DictationId::for_tests(13);
+    let mut preview = Preview::default();
+    preview.start_session(id, true);
+    assert!(!preview.ready());
+
+    // Fails twice, then succeeds on the third attempt: hidden until placed.
+    let mut tries = 0;
+    let mut waits = Vec::new();
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || preview.snapshot.id == Some(id),
+      || {
+        tries += 1;
+        (tries == 3).then(|| FloatingPosition {
+          area: area(0., 0., 800., 600.),
+          origin: LogicalPosition::new(100., 200.),
+          file: String::new(),
+        })
+      },
+      |delay| {
+        assert!(!preview.ready());
+        waits.push(delay);
+      },
+    );
+    assert_eq!(tries, 3);
+    assert_eq!(waits, vec![POSITION_LOAD_RETRY_DELAY; 2]);
+    let step = preview.transition(true, |p| {
+      p.floating_position = placed;
+      p.floating_position.is_some()
+    });
+    assert!(step.place && step.follow && preview.ready());
+
+    // If the session ends during a retry wait, no further loads or placement happen.
+    let id2 = DictationId::for_tests(14);
+    preview.start_session(id2, true);
+    let mut tries = 0;
+    let ended = std::cell::Cell::new(false);
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || !ended.get(),
+      || {
+        tries += 1;
+        None::<FloatingPosition>
+      },
+      |_| {
+        ended.set(true);
+        preview.end();
+      },
+    );
+    assert!(placed.is_none());
+    assert_eq!(tries, 1);
+    assert!(!preview.ready());
   }
 
   #[test]
