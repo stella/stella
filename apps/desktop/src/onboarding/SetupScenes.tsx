@@ -440,6 +440,13 @@ const Clip = ({
     data-sample-clip-selected={chosen ? "true" : "false"}
     layout="wrap"
     onClick={onSelect}
+    onMouseDown={(event) => {
+      // Keep focus out of the aria-hidden stage so keyboard navigation continues.
+      event.preventDefault();
+    }}
+    onPointerDown={(event) => {
+      event.preventDefault();
+    }}
     tabIndex={-1}
     variant="ghost"
   >

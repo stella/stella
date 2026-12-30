@@ -37,7 +37,7 @@ const TRY_IT: OnboardingSnapshot = {
   taskbarDate: null,
 };
 
-test("clicking a sample clip works inside the real SetupStage while open and restores inert when closed", async ({
+test("clicking a sample clip works inside the real SetupStage without moving focus into aria-hidden, and arrows keep working", async ({
   page,
 }) => {
   await openOnboardingWindow(page, TRY_IT, {
@@ -48,13 +48,39 @@ test("clicking a sample clip works inside the real SetupStage while open and res
   const stage = page.locator("[data-slot=setup-stage]");
   await expect(stage).toHaveAttribute("inert", "");
 
+  const continueButton = page.getByRole("button", {
+    exact: true,
+    name: en.onboarding.continue,
+  });
+  await continueButton.focus();
+  await expect(continueButton).toBeFocused();
+
   await emitTauriEvent(page, ONBOARDING_CLIPBOARD_SHORTCUT_EVENT, undefined);
   await expect(page.locator("[data-sample-clipboard=open]")).toBeVisible();
   await expect(stage).not.toHaveAttribute("inert", "");
 
-  const secondClip = page.locator("[data-sample-clip-selected]").nth(1);
-  await secondClip.click();
-  await expect(secondClip).toHaveAttribute("data-sample-clip-selected", "true");
+  const clips = page.locator("[data-sample-clip-selected]");
+  await clips.nth(1).click();
+  await expect(clips.nth(1)).toHaveAttribute(
+    "data-sample-clip-selected",
+    "true",
+  );
+
+  // Focus must never enter the aria-hidden stage; Continue stays focused.
+  const focusInsideStage = await page.evaluate(() => {
+    const active = document.activeElement;
+    const stageEl = document.querySelector("[data-slot=setup-stage]");
+    return active !== null && (stageEl?.contains(active) ?? false);
+  });
+  expect(focusInsideStage).toBe(false);
+  await expect(continueButton).toBeFocused();
+
+  // Arrow keys continue to work after clicking a clip.
+  await page.keyboard.press("ArrowRight");
+  await expect(clips.nth(2)).toHaveAttribute(
+    "data-sample-clip-selected",
+    "true",
+  );
 
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-sample-clipboard=open]")).toHaveCount(0);
@@ -79,36 +105,11 @@ test("a held Enter pastes the selected clip without triggering the focused Conti
   await continueButton.focus();
   await expect(continueButton).toBeFocused();
 
-  // First Enter pastes and closes; repeated Enter while held must not click Continue.
-  await page.evaluate(() => {
-    const active = document.activeElement ?? window;
-    active.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        bubbles: true,
-        cancelable: true,
-        code: "Enter",
-        key: "Enter",
-        repeat: false,
-      }),
-    );
-    active.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        bubbles: true,
-        cancelable: true,
-        code: "Enter",
-        key: "Enter",
-        repeat: true,
-      }),
-    );
-    active.dispatchEvent(
-      new KeyboardEvent("keyup", {
-        bubbles: true,
-        cancelable: true,
-        code: "Enter",
-        key: "Enter",
-      }),
-    );
-  });
+  // Real repeated Enter while held (first down pastes and closes; second down
+  // fires a real repeat keydown that must not activate the focused Continue).
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
 
   await expect(page.getByText(en.onboarding.tryPasted)).toBeVisible();
   const advances = (await tauriInvocations(page)).filter(
