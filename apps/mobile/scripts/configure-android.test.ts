@@ -103,6 +103,10 @@ for (const [platform, actions, variable, recovers] of [
         `#!/bin/bash
 set -eu
 echo attempt >> attempts
+printf '%s\\n' "$@" > arguments
+if [[ $3 == -I ]]; then
+  cp "$4" manifest.gradle
+fi
 dir="$SDK/ndk/27.1.12297006"
 if [[ ! -d "$dir" && ! -e first ]]; then
   touch first
@@ -137,6 +141,24 @@ done
         maxBuffer: 2 ** 30,
       });
       expect(result.status, result.stderr).toBe(recovers ? 0 : 2);
+      const args = readFileSync(path.join(mobile, "android/arguments"), "utf-8")
+        .trim()
+        .split("\n");
+      expect(args).toContain("-I");
+      expect(args).not.toContain("-x");
+      const init = readFileSync(
+        path.join(mobile, "android/manifest.gradle"),
+        "utf-8",
+      );
+      expect(init).toContain(
+        "app.extensions.getByName('react').debuggableVariants",
+      );
+      expect(init).toContain("variants.get() + ['debug', 'release']");
+      expect(init).toContain(
+        "graph.hasTask(':app:createBundleReleaseJsAndAssets')",
+      );
+      expect(args).toContain(":app:processDebugMainManifest");
+      expect(args).toContain(":app:processReleaseMainManifest");
       expect(readFileSync(path.join(mobile, "android/attempts"), "utf-8")).toBe(
         "attempt\nattempt\n",
       );
