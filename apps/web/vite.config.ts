@@ -645,7 +645,6 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         "@atlaskit/pragmatic-drag-and-drop-auto-scroll/external",
         "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge",
         "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge",
-        "@atlaskit/pragmatic-drag-and-drop-live-region",
         "@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external",
         "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter",
         "@atlaskit/pragmatic-drag-and-drop/utils/center-under-pointer",

@@ -175,4 +175,22 @@ describe("ToolCallCodeBlock", () => {
       expect.objectContaining({ type: "success" }),
     );
   });
+
+  test("preserves blank lines when line numbers are disabled", () => {
+    const { container } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <ToolCallCodeBlock
+          code={"first\n\nthird"}
+          label="Output"
+          language="text"
+          tone="result"
+        />
+      </IntlProvider>,
+    );
+
+    const rows = container.querySelectorAll("pre > span");
+    expect(rows.length).toBe(3);
+    expect(rows[1]?.textContent).toBe("\n");
+    expect(rows[1]?.className).toContain("min-h-5");
+  });
 });

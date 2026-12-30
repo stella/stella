@@ -17,7 +17,7 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
 
 const encodeHeaderWord = (value: string): string => {
   const clean = sanitizeHeaderValue(value);
-  if (/^[\t\x20-\x7e]*$/u.test(clean)) {
+  if (/^[\t\x20-\x7e]*$/u.test(clean) && !clean.includes("=?")) {
     return clean;
   }
   return `=?UTF-8?B?${bytesToBase64(new TextEncoder().encode(clean))}?=`;
@@ -35,9 +35,10 @@ const formatMailbox = ({
     return `<${cleanEmail}>`;
   }
   const cleanName = sanitizeHeaderValue(name);
-  const formattedName = /^[\t\x20-\x7e]*$/u.test(cleanName)
-    ? `"${cleanName.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
-    : encodeHeaderWord(cleanName);
+  const formattedName =
+    /^[\t\x20-\x7e]*$/u.test(cleanName) && !cleanName.includes("=?")
+      ? `"${cleanName.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
+      : encodeHeaderWord(cleanName);
   return `${formattedName} <${cleanEmail}>`;
 };
 

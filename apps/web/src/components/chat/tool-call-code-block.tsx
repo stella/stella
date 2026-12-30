@@ -250,7 +250,7 @@ export const ToolCallCodeBlock = ({
         style={PLAIN_STYLE}
       >
         {keyedLines.map(({ key, lineNumber, tokens: lineTokens }) => (
-          <span className="block" key={key}>
+          <span className="block min-h-5" key={key}>
             {shouldShowLineNumbers && (
               <span
                 className="text-foreground-ghost me-4 inline-block w-5 text-end tabular-nums select-none"
@@ -259,11 +259,13 @@ export const ToolCallCodeBlock = ({
                 {lineNumber}
               </span>
             )}
-            {lineTokens.map(({ key: tokenKey, token }) => (
-              <span key={tokenKey} style={TOKEN_STYLES[token.kind]}>
-                {token.content}
-              </span>
-            ))}
+            {lineTokens.length > 0
+              ? lineTokens.map(({ key: tokenKey, token }) => (
+                  <span key={tokenKey} style={TOKEN_STYLES[token.kind]}>
+                    {token.content}
+                  </span>
+                ))
+              : !shouldShowLineNumbers && "\n"}
           </span>
         ))}
       </pre>

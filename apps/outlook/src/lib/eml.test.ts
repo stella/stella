@@ -90,4 +90,15 @@ describe("buildEmlFile", () => {
     });
     expect(file.name).toBe("email.eml");
   });
+
+  test("RFC 2047-encodes ASCII subjects containing literal encoded-word syntax", async () => {
+    const literal = "=?UTF-8?B?SGVsbG8=?=";
+    const file = await buildEmlFile({
+      snapshot: { ...baseSnapshot, subject: literal },
+      attachments: [],
+    });
+    const raw = await file.text();
+    expect(raw).not.toContain(`Subject: ${literal}`);
+    expect(raw).toContain("Subject: =?UTF-8?B?");
+  });
 });
