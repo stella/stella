@@ -84,6 +84,8 @@ const allowedExternal = new Set([
   "@stll/collation",
   // Array operations only, with no runtime imports or data access.
   "@stll/collections",
+  // Reads only the supplied ZIP and XML parts. Its imports are pinned below.
+  "@stll/docx-authoring/grouped-shapes",
   "@stll/docx-core/zip",
   "@stll/docx-engine/block-directives",
   "@stll/docx-engine/clause-slots",
@@ -264,6 +266,17 @@ test("public Knowledge runtime graph is limited to static readers and parsers", 
   expect([...reached].filter((file) => !allowedModules.has(file))).toEqual([]);
   expect([...unexpectedExternal]).toEqual([]);
   expect(importsOf(Bun.resolveSync("@stll/collections", apiRoot))).toEqual([]);
+
+  expect(
+    importsOf(
+      Bun.resolveSync("@stll/docx-authoring/grouped-shapes", apiRoot),
+    ).toSorted(),
+  ).toEqual([
+    "@stll/docx-core/xml",
+    "@stll/docx-core/xml/namespaces",
+    "@stll/docx-core/zip",
+    "better-result",
+  ]);
 
   // The package export resolves to these runtime files. Keep their
   // dependencies explicit too, so a later package import cannot add storage.

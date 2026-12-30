@@ -147,6 +147,7 @@ export const resolveDocxToFinal = async (
 ): Promise<Result<ScannedFile, DocxReviewError>> =>
   await Result.gen(async function* () {
     const buffer = file.bytes;
+    const reviewer = yield* Result.await(openReviewer(buffer));
     if (!(await canEditDocxShapes(buffer))) {
       return Result.err(
         new DocxReviewError({
@@ -154,7 +155,6 @@ export const resolveDocxToFinal = async (
         }),
       );
     }
-    const reviewer = yield* Result.await(openReviewer(buffer));
     for (const { handle } of reviewer.listStories()) {
       if (!reviewer.resolveReviewedStory({ story: handle, view: "final" })) {
         return Result.err(

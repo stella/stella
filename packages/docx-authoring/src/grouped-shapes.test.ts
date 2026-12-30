@@ -8,8 +8,16 @@ import { canEditDocxShapes } from "./grouped-shapes.ts";
 const shape = "<d:shape><d:textbox><word:txbxContent/></d:textbox></d:shape>";
 const part = (content: string) =>
   `<word:document xmlns:word="${OOXML_NS.w}" xmlns:d="${OOXML_NS.v}" xmlns:m="${OOXML_NS.mc}">${content}</word:document>`;
-const file = async (content: string, path = "word/document.xml") => {
+const archive = (declarations = "") => {
   const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    `<Types xmlns="${OOXML_NS.ct}"><Default Extension="xml" ContentType="application/xml"/>${declarations}</Types>`,
+  );
+  return zip;
+};
+const file = async (content: string, path = "word/document.xml") => {
+  const zip = archive();
   zip.set("word/document.xml", part(""));
   zip.set(path, part(content));
   return await zip.generate();
@@ -60,7 +68,7 @@ test("counts parts within one picture and skips fallback pictures", async () => 
 });
 
 test("checks a main part named document2.xml without requiring document.xml", async () => {
-  const zip = new ZipArchive();
+  const zip = archive();
   zip.set(
     "_rels/.rels",
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OOXML_NS.r}/officeDocument" Target="word/document2.xml"/></Relationships>`,
@@ -75,7 +83,7 @@ test("checks a main part named document2.xml without requiring document.xml", as
 });
 
 test("uses the package reader for UTF-16 stories outside the usual paths", async () => {
-  const zip = new ZipArchive();
+  const zip = archive();
   zip.set("word/document.xml", part(""));
   for (const grouped of [false, true]) {
     const xml = part(
@@ -84,4 +92,30 @@ test("uses the package reader for UTF-16 stories outside the usual paths", async
     zip.set("custom/story.xml", Buffer.from(`\uFEFF${xml}`, "utf16le"));
     expect(await canEditDocxShapes(await zip.generate())).toBe(!grouped);
   }
+});
+
+test.each([
+  '<Override PartName="/word/document.part" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>',
+  '<Default Extension="part" ContentType="application/xml"/>',
+])("checks document.part by its declared type %s", async (declaration) => {
+  const zip = archive(declaration);
+  zip.set("word/document.part", part(`<word:pict>${shape}</word:pict>`));
+  expect(await canEditDocxShapes(await zip.generate())).toBe(true);
+  zip.set(
+    "word/document.part",
+    part(`<word:pict>${shape}<d:line/></word:pict>`),
+  );
+  expect(await canEditDocxShapes(await zip.generate())).toBe(false);
+});
+
+test("a binary override takes precedence over an XML default", async () => {
+  const zip = archive(
+    '<Override PartName="/word/media/image.xml" ContentType="image/png"/>',
+  );
+  zip.set("word/document.xml", part(""));
+  zip.set(
+    "word/media/image.xml",
+    part(`<word:pict>${shape}<d:line/></word:pict>`),
+  );
+  expect(await canEditDocxShapes(await zip.generate())).toBe(true);
 });

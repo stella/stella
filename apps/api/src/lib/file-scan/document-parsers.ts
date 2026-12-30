@@ -13,9 +13,8 @@
  * new untrusted content.
  */
 
-import { Panic, Result } from "better-result";
+import { Panic, Result, TaggedError } from "better-result";
 
-import { DocxAuthoringError } from "@stll/docx-authoring/document";
 import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { compareDocx, CompareDocxApplyError } from "@stll/folio-core";
 import {
@@ -72,8 +71,10 @@ export const extractScannedDocxText = async (file: ScannedFile) => {
 };
 
 const readOnlyMessage = "This Word document can only be opened for reading.";
-const readOnlyError = () =>
-  new DocxAuthoringError({ message: readOnlyMessage, cause: undefined });
+class ReadOnlyDocxError extends TaggedError("ReadOnlyDocxError")<{
+  message: string;
+}> {}
+const readOnlyError = () => new ReadOnlyDocxError({ message: readOnlyMessage });
 
 export const compareScannedDocx = async (
   base: ScannedFile,

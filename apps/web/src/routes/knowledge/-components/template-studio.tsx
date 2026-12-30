@@ -491,7 +491,7 @@ const TemplateStudioSurface = ({
   // read directives. Force the view once the document is loaded (the editor
   // mounts lazily, so poll the ref until it's available).
   useExternalSyncEffect(() => {
-    if (!docBuffer) {
+    if (!docBuffer || shapesAllowed !== true) {
       return undefined;
     }
     let raf = 0;
@@ -504,7 +504,7 @@ const TemplateStudioSurface = ({
     };
     ensure();
     return () => cancelAnimationFrame(raf);
-  }, [docBuffer]);
+  }, [docBuffer, shapesAllowed]);
 
   const setOutline = useTemplateStudioState((s) => s.setOutline);
 
