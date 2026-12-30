@@ -250,7 +250,7 @@ test("a hands-free dictation says how to finish before any text", async ({
   });
   await expect(card(page)).toBeVisible();
   await expect(card(page)).toContainText("Listening hands-free…");
-  await expect(card(page)).toContainText("Press fn to finish, Esc to cancel.");
+  await expect(card(page)).toContainText("Finish: fn · Cancel: Esc");
 
   await answer(page, {
     stage: "finishing",

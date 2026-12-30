@@ -1235,7 +1235,7 @@
       "listFailed": "Nepavyko įkelti mikrofonų sąrašo",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "lockedHint": "Baigti: {key} · Atšaukti: Esc",
       "noSound": "Iš <device></device> negaunama garso",
       "pause": "Pristabdyti diktavimą",
       "paused": "Diktavimas pristabdytas",

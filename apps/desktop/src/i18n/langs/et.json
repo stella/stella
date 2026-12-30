@@ -1235,7 +1235,7 @@
       "listFailed": "Mikrofone ei saanud laadida",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "lockedHint": "Lõpeta: {key} · Tühista: Esc",
       "noSound": "Seadmest <device></device> ei tule heli",
       "pause": "Peata dikteerimine",
       "paused": "Dikteerimine on peatatud",

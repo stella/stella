@@ -1235,7 +1235,7 @@
       "listFailed": "Neizdevās ielādēt mikrofonu sarakstu",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "lockedHint": "Pabeigt: {key} · Atcelt: Esc",
       "noSound": "No ierīces <device></device> nenāk skaņa",
       "pause": "Apturēt diktēšanu",
       "paused": "Diktēšana apturēta",

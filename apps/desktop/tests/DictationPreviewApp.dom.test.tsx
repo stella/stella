@@ -194,12 +194,7 @@ test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
         defaultMessages.dictation.preview.locked,
       );
     });
-    expect(region?.textContent).toContain(
-      defaultMessages.dictation.preview.lockedHint.replace(
-        "{key}",
-        () => finishKey,
-      ),
-    );
+    expect(region?.textContent).toContain(`Finish: ${finishKey} · Cancel: Esc`);
     expect(region?.textContent).not.toContain("twice");
   },
 );

@@ -1235,7 +1235,7 @@
       "listFailed": "Nie udało się wczytać mikrofonów",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "lockedHint": "Zakończ: {key} · Anuluj: Esc",
       "noSound": "Brak dźwięku z <device></device>",
       "pause": "Wstrzymaj dyktowanie",
       "paused": "Dyktowanie wstrzymane",

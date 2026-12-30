@@ -1235,7 +1235,7 @@
       "listFailed": "Nem sikerült betölteni a mikrofonokat",
       "listening": "Figyelés…",
       "locked": "Figyelés nyomva tartás nélkül…",
-      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "lockedHint": "Befejezés: {key} · Mégse: Esc",
       "noSound": "Nem jön hang innen: <device></device>",
       "pause": "Diktálás szüneteltetése",
       "paused": "Diktálás szüneteltetve",

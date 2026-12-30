@@ -1235,7 +1235,7 @@
       "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "lockedHint": "Dokončit: {key} · Zrušit: Esc",
       "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
       "pause": "Pozastavit diktování",
       "paused": "Diktování pozastaveno",

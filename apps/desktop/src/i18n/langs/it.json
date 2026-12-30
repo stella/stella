@@ -1235,7 +1235,7 @@
       "listFailed": "Impossibile caricare i microfoni",
       "listening": "In ascolto…",
       "locked": "In ascolto a mani libere…",
-      "lockedHint": "Premi {key} per terminare, Esc per annullare.",
+      "lockedHint": "Termina: {key} · Annulla: Esc",
       "noSound": "Nessun suono da <device></device>",
       "pause": "Metti in pausa la dettatura",
       "paused": "Dettatura in pausa",

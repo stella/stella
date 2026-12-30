@@ -1235,7 +1235,7 @@
       "listFailed": "Couldn’t load microphones",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
-      "lockedHint": "Press {key} to finish, Esc to cancel.",
+      "lockedHint": "Finish: {key} · Cancel: Esc",
       "noSound": "No sound from <device></device>",
       "pause": "Pause dictation",
       "paused": "Dictation paused",

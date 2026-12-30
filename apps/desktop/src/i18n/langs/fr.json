@@ -1235,7 +1235,7 @@
       "listFailed": "Impossible de charger les microphones",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
-      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "lockedHint": "Terminer : {key} · Annuler : Échap",
       "noSound": "Aucun son de <device></device>",
       "pause": "Mettre la dictée en pause",
       "paused": "Dictée en pause",

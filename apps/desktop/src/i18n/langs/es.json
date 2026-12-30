@@ -1235,7 +1235,7 @@
       "listFailed": "No se pudieron cargar los micrófonos",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
-      "lockedHint": "Pulse {key} para terminar o Esc para cancelar.",
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
       "noSound": "No llega sonido de <device></device>",
       "pause": "Pausar el dictado",
       "paused": "Dictado en pausa",

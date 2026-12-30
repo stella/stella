@@ -1235,7 +1235,7 @@
       "listFailed": "Mikrofone konnten nicht geladen werden",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "lockedHint": "Abschließen: {key} · Abbrechen: Esc",
       "noSound": "Kein Ton von <device></device>",
       "pause": "Diktat pausieren",
       "paused": "Diktat pausiert",
