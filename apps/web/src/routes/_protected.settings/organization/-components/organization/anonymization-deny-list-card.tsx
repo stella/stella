@@ -469,14 +469,17 @@ export const AnonymizationDenyListCard = () => {
         </Form>
       }
       details={
-        <SettingsDetails
-          details={[
-            {
-              text: t("settings.organization.anonymization.importHint"),
-              title: t("settings.organization.anonymization.importFiles"),
-            },
-          ]}
-        />
+        // It stands under the terms, so it waits for them.
+        blacklistView.type === "pending" ? null : (
+          <SettingsDetails
+            details={[
+              {
+                text: t("settings.organization.anonymization.importHint"),
+                title: t("settings.organization.anonymization.importFiles"),
+              },
+            ]}
+          />
+        )
       }
       importAction={
         <Button
