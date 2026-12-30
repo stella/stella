@@ -1,4 +1,3 @@
-export const FLOATING_SURFACE_FILL_CLASS = "bg-popover text-popover-foreground";
-
-/** A control that floats over content: solid, a fine edge, a soft shadow. */
-export const FLOATING_SURFACE_CLASS = `${FLOATING_SURFACE_FILL_CLASS} border-foreground/20 border shadow-floating`;
+/** A control that floats over content: `@stll/ui`'s Soft, in the popover's colour. */
+export const FLOATING_SURFACE_CLASS =
+  "soft-surface text-popover-foreground [--soft-surface-fill:var(--popover)]";

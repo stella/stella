@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS",
   "key": "cz-ns",
-  "parserVersion": 41,
+  "parserVersion": 42,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "End a docket number where a caption title is set directly behind it, and keep the space between inline elements."
+    "reason": "Read the presiding judge only from a signature line, not from a sentence that names another judge as presiding a senate."
   }
 }

@@ -7,6 +7,30 @@ import {
 } from "./error";
 
 describe("normalizeApiError", () => {
+  test("keeps invoice refusal identities out of diagnostic details", () => {
+    const code = "invoice_report_import_unsupported";
+    const message = "XML unavailable";
+    expect(
+      normalizeApiError({
+        status: 409,
+        value: {
+          code,
+          message,
+          blockedInvoiceNumbers: ["001"],
+          blockedInvoiceDocuments: [
+            {
+              invoiceId: "019ccc01-1111-7ee1-8555-123456789011",
+              workspaceId: "019ccc01-1111-7ee1-8555-123456789021",
+              documentType: "invoice",
+              sellerName: "Alfa s.r.o.",
+              number: "001",
+            },
+          ],
+        },
+      }),
+    ).toEqual({ code, rawMessage: message, status: 409 });
+  });
+
   test("keeps an empty response status-only", () => {
     expect(normalizeApiError({ status: 502, value: null })).toEqual({
       status: 502,

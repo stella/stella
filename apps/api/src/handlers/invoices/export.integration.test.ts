@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
+import { INVOICE_XML_REVIEW_ACCEPT } from "@stll/api-contract/invoice-report";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import { readXlsxRows } from "@stll/spreadsheet/read-xlsx";
@@ -26,6 +27,10 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import {
+  removeIssuingSeller,
+  seedSellerProfile,
+} from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -191,7 +196,7 @@ const context = (
     getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://example.test/invoices/export", {
       method: "POST",
-      headers: { "Accept-Language": "cs" },
+      headers: { "Accept-Language": "cs", Accept: INVOICE_XML_REVIEW_ACCEPT },
     }),
     route: "/v1/invoices/:workspaceId/export" satisfies ApiRoutePath,
     safeDb: createSafeDb(
@@ -240,26 +245,54 @@ describe("invoice export", () => {
       .select()
       .from(invoices)
       .where(eq(invoices.id, issuedId));
-    if (!source) {
+    const [line] = await testDb
+      .select()
+      .from(invoiceLines)
+      .where(eq(invoiceLines.invoiceId, issuedId));
+    if (!source || !line) {
       throw new TypeError("Missing issued fixture");
     }
     const cashId = createSafeId<"invoice">();
     const cardId = createSafeId<"invoice">();
-    await testDb.insert(invoices).values([
-      {
-        ...source,
-        id: cashId,
-        invoiceNumber: "20260015",
-        paymentInstruction: "cash",
-      },
-      {
-        ...source,
-        id: cardId,
-        invoiceNumber: "20260018",
-        paymentInstruction: "card",
-      },
-    ]);
+    const twinId = createSafeId<"invoice">();
+    const secondName = "Beta s.r.o.";
+    const secondSeller = await seedSellerProfile(testDb, fixture.ids.orgA, {
+      legalName: secondName,
+      country: "CZ",
+      defaultCurrency: "CZK",
+    });
     try {
+      await testDb.insert(invoices).values([
+        {
+          ...source,
+          id: cashId,
+          invoiceNumber: "20260015",
+          paymentInstruction: "cash",
+        },
+        {
+          ...source,
+          id: cardId,
+          invoiceNumber: "20260018",
+          paymentInstruction: "card",
+        },
+        {
+          ...source,
+          id: twinId,
+          workspaceId: null,
+          clientId: fixture.ids.contactA,
+          sellerProfileId: secondSeller,
+          invoiceNumber: "20260015",
+          invoiceDate: "2026-10-01",
+          paymentInstruction: "card",
+        },
+      ]);
+      // A client invoice can share a matter invoice's number. Its billed
+      // line supplies the matter link for the review.
+      await testDb.insert(invoiceLines).values({
+        ...line,
+        id: createSafeId<"invoiceLine">(),
+        invoiceId: twinId,
+      });
       const events: AuditEvent[] = [];
       const { handler, writes } = capturingExport();
       const invoiceIds = [cardId, issuedId, cashId];
@@ -268,12 +301,20 @@ describe("invoice export", () => {
       );
       expect(deniedBeforeGrant).toMatchObject({ code: 404 });
       expect(JSON.stringify(deniedBeforeGrant)).not.toMatch(
-        /blockedInvoiceNumbers|20260015|20260018/u,
+        /blockedInvoiceDocuments|blockedInvoiceNumbers|20260015|20260018/u,
       );
       await testDb
         .update(member)
         .set({ billingAccess: true })
         .where(eq(member.id, fixture.ids.memberA1org));
+      const legacy = context("own", { format: "isdoc", invoiceIds }, events);
+      legacy.request.headers.delete("Accept");
+      const numbers = await handler.handler(legacy);
+      expect(numbers).toMatchObject({
+        code: 409,
+        response: { blockedInvoiceNumbers: ["20260015", "20260018"] },
+      });
+      expect(numbers).not.toHaveProperty("response.blockedInvoiceDocuments");
       const refusal = await handler.handler(
         context("own", { format: "isdoc", invoiceIds }, events),
       );
@@ -281,6 +322,22 @@ describe("invoice export", () => {
         code: 409,
         response: {
           code: "invoice_report_import_unsupported",
+          blockedInvoiceDocuments: [
+            {
+              invoiceId: cashId,
+              workspaceId: fixture.ids.wsA1,
+              documentType: "invoice",
+              number: "20260015",
+              sellerName: sellerIdentity.legalName,
+            },
+            {
+              invoiceId: cardId,
+              workspaceId: fixture.ids.wsA1,
+              documentType: "invoice",
+              number: "20260018",
+              sellerName: sellerIdentity.legalName,
+            },
+          ],
           blockedInvoiceNumbers: ["20260015", "20260018"],
         },
       });
@@ -289,9 +346,37 @@ describe("invoice export", () => {
       );
       expect(subset).toMatchObject({
         code: 409,
-        response: { blockedInvoiceNumbers: ["20260018"] },
+        response: {
+          blockedInvoiceDocuments: [
+            {
+              invoiceId: cardId,
+              workspaceId: fixture.ids.wsA1,
+              documentType: "invoice",
+              number: "20260018",
+              sellerName: sellerIdentity.legalName,
+            },
+          ],
+          blockedInvoiceNumbers: ["20260018"],
+        },
       });
       expect(JSON.stringify(subset)).not.toContain("20260015");
+      const repeated = await handler.handler(
+        context("own", { format: "ubl", invoiceIds: [twinId, cashId] }, events),
+      );
+      expect(repeated).toMatchObject({
+        code: 409,
+        response: {
+          blockedInvoiceNumbers: ["20260015", "20260015"],
+          blockedInvoiceDocuments: [
+            { invoiceId: cashId, sellerName: sellerIdentity.legalName },
+            {
+              invoiceId: twinId,
+              workspaceId: fixture.ids.wsA1,
+              sellerName: secondName,
+            },
+          ],
+        },
+      });
       const denied = await Promise.all([
         handler.handler(
           context(
@@ -310,7 +395,7 @@ describe("invoice export", () => {
       for (const response of denied) {
         expect(response).toHaveProperty("code");
         expect(JSON.stringify(response)).not.toMatch(
-          /blockedInvoiceNumbers|20260015|20260018/u,
+          /blockedInvoiceDocuments|blockedInvoiceNumbers|20260015|20260018/u,
         );
       }
       expect(writes).toHaveLength(0);
@@ -321,8 +406,12 @@ describe("invoice export", () => {
         .set({ billingAccess: false })
         .where(eq(member.id, fixture.ids.memberA1org));
       await testDb
+        .delete(invoiceLines)
+        .where(eq(invoiceLines.invoiceId, twinId));
+      await testDb
         .delete(invoices)
-        .where(inArray(invoices.id, [cashId, cardId]));
+        .where(inArray(invoices.id, [cashId, cardId, twinId]));
+      await removeIssuingSeller(testDb, secondSeller);
     }
   });
   test.each([

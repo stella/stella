@@ -174,11 +174,12 @@ const CANCELLED_REQUEST_CLASS = "AbortError";
 // desktop app running, a public-law source down, a signed-out session, a
 // model provider's failure the chat shows with its setup guidance (the API
 // reports the provider failures it does not classify itself), a coding agent
-// on the member's computer at its usage limit.
+// on the member's computer at its usage limit or unable to keep its permissions.
 const EXPECTED_OUTCOME_TYPES: ReadonlySet<string> = new Set([
   "AuthClientError",
   "DesktopBridgeUnavailableError",
   "LocalRunLimitError",
+  "LocalRunPermissionsError",
   "ProviderDiagnosticError",
   "PublicLawUnavailableError",
 ]);

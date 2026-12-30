@@ -120,7 +120,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: 5,
 
-  [ADAPTER_KEYS.CZ_NS]: 41,
+  [ADAPTER_KEYS.CZ_NS]: 42,
 
   [ADAPTER_KEYS.CZ_NSS]: 58,
 
@@ -280,7 +280,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Identify the deciding court from citations matching the entry’s docket and date. Stored metadata does not distinguish entries with conflicting or missing evidence."} },
 
-  [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"End a docket number where a caption title is set directly behind it, and keep the space between inline elements."} },
+  [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"Read the presiding judge only from a signature line, not from a sentence that names another judge as presiding a senate."} },
 
   [ADAPTER_KEYS.CZ_NSS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NSS], scope: {"type":"all","reason":"Darkline 1.8 lists text a page draws twice in one place once, and page text comes from the drawn glyphs alone. Stored decisions do not index which pages this affects."} },
 

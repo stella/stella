@@ -24,6 +24,7 @@ import type {
   IngestionResult,
   SourceAdapter,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { planIdentityFailures } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
@@ -251,7 +252,8 @@ export const checkAdapterHealth = async (
     const page = result.unwrap(
       "Adapter page result was checked for a health-check error",
     );
-    const fields = ALL_CHECKED_FIELDS.map((f) => checkField(page.decisions, f));
+    const { ready, stop } = planIdentityFailures(page.decisions);
+    const fields = ALL_CHECKED_FIELDS.map((f) => checkField(ready, f));
 
     // Determine status
     const requiredOk = REQUIRED_FIELDS.every((f) => {
@@ -260,7 +262,7 @@ export const checkAdapterHealth = async (
     });
 
     let status: HealthResult["status"] = "degraded";
-    if (page.decisions.length === 0) {
+    if (stop || ready.length === 0) {
       status = "down";
     } else if (requiredOk) {
       status = "healthy";
@@ -270,7 +272,7 @@ export const checkAdapterHealth = async (
       key: adapter.key,
       name: adapter.name,
       status,
-      decisionCount: page.decisions.length,
+      decisionCount: ready.length,
       hasNextCursor: page.nextCursor !== null,
       fields,
       durationMs,
