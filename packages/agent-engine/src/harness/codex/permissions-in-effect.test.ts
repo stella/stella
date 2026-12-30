@@ -136,6 +136,9 @@ describe("what Codex reports", () => {
       keepsFolders(writing({ writableRoots: [folder] }), asked);
     expect(at(MISSING)).toBe(true);
     expect(at(`${MISSING}-either`)).toBe(false);
+    // Where it leads cannot be read. Codex lists the folder asked for, never
+    // one in it (`permissions-in-effect.real.test.ts`).
+    expect(at(path.join(MISSING, "drafts"))).toBe(false);
   });
 
   test.each([

@@ -57,6 +57,7 @@ afterEach(async () => {
 const SYSTEM_VARIABLES = ["SystemRoot", "SystemDrive", "TEMP", "TMP"] as const;
 
 const OpenedSchema = v.object({ cwd: v.unknown(), sandbox: v.unknown() });
+const RootsSchema = v.object({ writableRoots: v.array(v.string()) });
 const UpdatedSchema = v.object({
   threadSettings: v.object({ cwd: v.unknown(), sandboxPolicy: v.unknown() }),
 });
@@ -67,6 +68,10 @@ const OPENED_AS = {
   fork: "forked",
 } as const;
 const REPLY = { type: "answer", text: "Done." } as const;
+
+/** One spelling of a folder, whatever its case, slashes or Windows form. */
+const plainName = (folder: string) =>
+  path.toNamespacedPath(path.resolve(folder)).toLowerCase();
 
 type Reported = v.InferOutput<typeof OpenedSchema>;
 
@@ -335,6 +340,11 @@ describe.skipIf(executable === null)(
 
           for (const { report, kept } of keeps(asked)) {
             expect({ report, kept }).toEqual({ report, kept: true });
+            // The cache itself, also before it is there, and nothing in it.
+            const { writableRoots } = v.parse(RootsSchema, report.sandbox);
+            expect(writableRoots.map(plainName)).toEqual([
+              plainName(named.cacheDir),
+            ]);
           }
           // The same reports, had the cache not been asked for.
           for (const { kept } of keeps({

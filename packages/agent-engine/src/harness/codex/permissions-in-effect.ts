@@ -122,9 +122,9 @@ export const keepsFolders = (
 };
 
 /**
- * How Codex spells folders is measured on macOS and Linux. On Windows a wider
- * list does not refuse a run until `permissions-in-effect.real.test.ts` has
- * passed there.
+ * On Windows a wider list does not refuse a run until
+ * `permissions-in-effect.real.test.ts`, which reads how Codex spells folders,
+ * has passed there.
  */
 const REFUSES_OTHER_FOLDERS = process.platform !== "win32";
 
