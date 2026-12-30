@@ -61,6 +61,11 @@ import type {
 import { WRITE_TOOL_REF_FIELD_MAP } from "./ref-field-map";
 import { dehydrateRefs } from "./ref-mediation";
 import { toRegistryChatToolError } from "./registry-tool-error";
+import {
+  describeVersionRead,
+  recordCurrentVersion,
+  withVersionRead,
+} from "./version-read-note";
 
 /**
  * The write registry handlers chat may drive, gathered from the per-domain
@@ -411,9 +416,20 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
+  // Named before the write: a failure after it would invite a second one.
+  const versionRead = await describeVersionRead({
+    args: normalized.value,
+    context: authorizedContext,
+    toolName,
+  });
+  if (Result.isError(versionRead)) {
+    return Result.err(versionRead.error);
+  }
+
+  const current = recordCurrentVersion(authorizedContext);
   const finished = await executeAndWordRegistryWrite({
     args: normalized.value,
-    authorizedContext,
+    authorizedContext: current.context,
     staticDefinition,
     toolName,
   });
@@ -433,5 +449,7 @@ export const runRegistryWriteTool = async (
     schema: entry.projection,
     source: "run-registry-write-tool",
     toolName,
-  });
+  }).map((payload) =>
+    withVersionRead(payload, versionRead.value ?? current.savedSinceNote()),
+  );
 };

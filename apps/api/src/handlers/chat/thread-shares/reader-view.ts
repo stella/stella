@@ -311,6 +311,7 @@ const streamedReaderMetadata = (metadata: Record<string, unknown>) =>
 
 const OWNER_ONLY_METADATA = [
   "activeDraftContext",
+  "askedOnVersion",
   "docxEditPreferences",
   "localFilesUndone",
   "localRunContext",

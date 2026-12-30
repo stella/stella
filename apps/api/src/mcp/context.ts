@@ -123,6 +123,10 @@ import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approv
 import type { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
+import type {
+  CurrentVersionRead,
+  ShownVersion,
+} from "@/api/lib/entity-versions/shown-version";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { storeFileDelivery } from "@/api/lib/file-delivery/store";
 import type { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
@@ -221,6 +225,17 @@ export type McpRequestContext = {
   caseLawVisibilityRevision?: string | undefined;
   /** Set by the in-app chat projection; absent on MCP client requests. */
   softLawReadSurface?: SoftLawReadSurface | undefined;
+  /**
+   * The version of the open document the member of a chat has on screen;
+   * absent on MCP client requests. `versionForRead` decides what it means for
+   * a read.
+   */
+  shownVersion?: ShownVersion | undefined;
+  /**
+   * Told by a read of a document's current version which one that was, from
+   * the row its answer is built on; set per call by the in-app chat.
+   */
+  onCurrentVersionRead?: ((read: CurrentVersionRead) => void) | undefined;
   /** Explicit seams used by focused MCP tests; production contexts leave these unset. */
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   testDependencies?: {

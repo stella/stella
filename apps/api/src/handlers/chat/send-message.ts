@@ -65,7 +65,11 @@ import {
 } from "@/api/handlers/chat/answer-again";
 import type { AnswerAgain } from "@/api/handlers/chat/answer-again";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
-import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
+import {
+  bindActiveFile,
+  withoutEditBinding,
+} from "@/api/handlers/chat/bind-active-file";
+import type { BoundActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -264,6 +268,7 @@ import {
 } from "@/api/handlers/chat/send-thread-fields";
 import { sendMattersOf } from "@/api/handlers/chat/send-thread-settings";
 import type { SendThreadSettings } from "@/api/handlers/chat/send-thread-settings";
+import { askedOnVersionOf } from "@/api/handlers/chat/shown-version-prompt";
 import {
   enforceLoadedSkillHistoryBindings,
   historicalInstalledSkill,
@@ -439,6 +444,8 @@ import type {
   LocalRunAttachment,
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
+import { shownVersionOf } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -637,14 +644,19 @@ const validateActiveDraftContext = async ({
   });
 };
 
-const stampValidatedMessageWithActiveDraftContext = ({
+/** Stores with a message what the server checked about the open document. */
+const stampValidatedMessage = ({
   activeDraft,
   message,
+  shownVersion,
 }: {
   activeDraft: IncomingActiveDraft | undefined;
   message: PersistableChatMessage;
+  shownVersion: ShownVersion | undefined;
 }): PersistableChatMessage => {
-  if (activeDraft === undefined) {
+  const askedOnVersion =
+    message.role === "user" ? askedOnVersionOf(shownVersion) : undefined;
+  if (activeDraft === undefined && askedOnVersion === undefined) {
     return message;
   }
 
@@ -657,11 +669,16 @@ const stampValidatedMessageWithActiveDraftContext = ({
       : { createdAt: message.createdAt }),
     metadata: {
       ...message.metadata,
-      activeDraftContext: createGeneratedDocumentActiveDraftContext({
-        originChatMessageId: activeDraft.originChatMessageId,
-        originChatThreadId: activeDraft.originChatThreadId,
-        toolCallId: activeDraft.toolCallId,
-      }),
+      ...(activeDraft === undefined
+        ? {}
+        : {
+            activeDraftContext: createGeneratedDocumentActiveDraftContext({
+              originChatMessageId: activeDraft.originChatMessageId,
+              originChatThreadId: activeDraft.originChatThreadId,
+              toolCallId: activeDraft.toolCallId,
+            }),
+          }),
+      ...(askedOnVersion === undefined ? {} : { askedOnVersion }),
     },
   });
 };
@@ -2535,9 +2552,10 @@ const prepareValidatedIncomingMessage = async ({
 
     const stampedValidatedMessage = {
       ...validatedMessage,
-      message: stampValidatedMessageWithActiveDraftContext({
+      message: stampValidatedMessage({
         activeDraft: body.activeDraft,
         message: validatedMessage.message,
+        shownVersion: activeFileForTools?.shownVersion,
       }),
     };
 
@@ -4071,10 +4089,10 @@ export const createSendMessage = (
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          // The binding of an automatic edit is the cloud chat's: a reader
-          // that cannot edit the open file gets it as sent.
           activeFile:
-            promptTarget.type === "cloud" ? boundActiveFile : activeFile,
+            promptTarget.type === "cloud"
+              ? boundActiveFile
+              : withoutEditBinding(activeFile, boundActiveFile),
           activeLibraryEdition: readableOpenLibraryEdition({
             activeLibraryEdition: body.activeLibraryEdition,
             memberRole,
@@ -4562,7 +4580,9 @@ export const createSendMessage = (
                         accessibleWorkspaceIds: accessibleSet,
                         organizationId: session.activeOrganizationId,
                         scopedDb,
+                        shownVersion: shownVersionOf(boundActiveFile),
                       }),
+                      shownVersion: shownVersionOf(boundActiveFile),
                     }),
                   ]),
                   ...answerChecks,
@@ -4788,7 +4808,7 @@ type PrepareChatContextProps = {
   activeDecision: IncomingActiveDecision | undefined;
   activeDraft: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
-  activeFile: IncomingActiveFile | undefined;
+  activeFile: BoundActiveFile | undefined;
   activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   activeSkillContext: ActiveChatSkillContext | null;
   activeStatute: IncomingActiveStatute | undefined;

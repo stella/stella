@@ -83,6 +83,8 @@ type ThreadScripts = {
   prompts: string[][];
   /** Every model call as serialized JSON, its system prompt included. */
   handedOver: string[];
+  /** The names of the tools each model call offers. */
+  offeredTools: string[][];
   queue: ScriptedRun[];
   /** The model calls not yet taken by `takeRequests`, as handed to the
    *  provider. */
@@ -109,6 +111,7 @@ const newThreadScripts = (): ThreadScripts => {
     produced: [],
     prompts: [],
     handedOver: [],
+    offeredTools: [],
     queue: [],
     requests: [],
     stalled: Promise.resolve(undefined),
@@ -220,6 +223,9 @@ async function* recordingProduced(
   }
 }
 
+const namesOf = (tools: readonly { name: string }[]): string[] =>
+  tools.map(({ name }) => name);
+
 /** Compares both ways; no mismatch until a turn states its offer. */
 const offerMismatchesOf = (
   requested: readonly { name: string }[],
@@ -228,7 +234,7 @@ const offerMismatchesOf = (
   if (offer === null) {
     return [];
   }
-  const offered = new Set(requested.map(({ name }) => name));
+  const offered = new Set(namesOf(requested));
   const storable = Object.keys(offer.callable());
   // Two kinds of call are storable before or after a request offers them:
   // a connector tool the model has still to find, and, once it has found
@@ -276,6 +282,7 @@ const adapter: AnyTextAdapter = {
       recordToolResults(scripts, messages);
       scripts.prompts.push(promptOf(messages));
       scripts.handedOver.push(JSON.stringify({ messages, systemPrompts }));
+      scripts.offeredTools.push(namesOf(arrayOrEmpty(tools)));
       scripts.offerMismatches.push(
         ...offerMismatchesOf(arrayOrEmpty(tools), scripts.offer),
       );
@@ -456,6 +463,9 @@ export const installScriptedProvider = ({
      *  prompt included. */
     handedOverTo: (threadId: string): readonly string[] =>
       scriptsOf(threadId).handedOver,
+    /** The names of the tools each of `threadId`'s model calls so far offered. */
+    toolsOfferedTo: (threadId: string): readonly (readonly string[])[] =>
+      scriptsOf(threadId).offeredTools,
     /** The model each of `threadId`'s scripted calls asked since the last
      *  call, cleared on read. */
     takeModels: (threadId: string): string[] =>
