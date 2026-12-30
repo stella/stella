@@ -1274,7 +1274,7 @@
     "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
     "failed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes.",
     "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
-    "unavailable": "Neviena grupa nav sinhronizēta."
+    "unavailable": "Šeit parādās piesprausto vienumu grupas, ko kopīgojat no stella savā datorā."
   },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",

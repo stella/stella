@@ -1274,7 +1274,7 @@
     "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
     "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
     "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
-    "unavailable": "Nesinchronizuota nė viena grupė."
+    "unavailable": "Čia rodomos prisegtų elementų grupės, kurias bendrinate iš „stella“ savo kompiuteryje."
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

@@ -1083,7 +1083,7 @@
   "pinSync.enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
   "pinSync.failed": "Couldn’t load your synced pins. Try sharing the groups again from desktop.",
   "pinSync.keyboardFailed": "Could not change keyboard access.",
-  "pinSync.unavailable": "No groups have been synced.",
+  "pinSync.unavailable": "Pin groups you share from stella on your computer appear here.",
   "quickDictation.activityReady": "Dictation ready",
   "quickDictation.activityReadyDetail": "Tap to review the text in stella",
   "quickDictation.activityRecording": "Dictating",

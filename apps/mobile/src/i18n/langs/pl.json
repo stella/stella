@@ -1274,7 +1274,7 @@
     "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
     "failed": "Nie udało się wczytać zsynchronizowanych przypiętych elementów. Spróbuj ponownie udostępnić grupy z aplikacji komputerowej.",
     "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
-    "unavailable": "Nie zsynchronizowano żadnych grup."
+    "unavailable": "Tutaj pojawią się grupy przypiętych elementów udostępnione z aplikacji stella na komputerze."
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

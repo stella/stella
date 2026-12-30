@@ -1274,7 +1274,7 @@
     "enabled": "Estes itens fixados ficam disponíveis no teclado do stella por até 5 minutos.",
     "failed": "Não foi possível carregar seus itens fixados sincronizados. Tente compartilhar os grupos novamente pelo aplicativo para computador.",
     "keyboardFailed": "Não foi possível alterar o acesso do teclado.",
-    "unavailable": "Nenhum grupo foi sincronizado."
+    "unavailable": "Os grupos de itens fixados que você compartilhar da stella no computador aparecem aqui."
   },
   "quickDictation": {
     "activityReady": "Ditado pronto",

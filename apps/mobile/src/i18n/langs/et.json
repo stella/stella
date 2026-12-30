@@ -1274,7 +1274,7 @@
     "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
     "failed": "Sünkroonitud kinnitusi ei saanud laadida. Proovi rühmi töölauarakenduses uuesti jagada.",
     "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
-    "unavailable": "Ühtegi rühma pole sünkroonitud."
+    "unavailable": "Siin kuvatakse kinnitatud üksuste rühmad, mida jagate oma arvuti rakendusest stella."
   },
   "quickDictation": {
     "activityReady": "Dikteering on valmis",

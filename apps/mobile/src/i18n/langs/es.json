@@ -1274,7 +1274,7 @@
     "enabled": "Estos elementos fijados están disponibles en el teclado de stella durante un máximo de 5 minutos.",
     "failed": "No se pudieron cargar tus elementos fijados sincronizados. Prueba a compartir de nuevo los grupos desde la aplicación de escritorio.",
     "keyboardFailed": "No se pudo cambiar el acceso del teclado.",
-    "unavailable": "No se ha sincronizado ningún grupo."
+    "unavailable": "Aquí aparecen los grupos de elementos fijados que compartas desde stella en tu ordenador."
   },
   "quickDictation": {
     "activityReady": "Dictado listo",

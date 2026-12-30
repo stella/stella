@@ -1274,7 +1274,7 @@
     "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
     "failed": "Impossibile caricare gli elementi fissati sincronizzati. Prova a condividere di nuovo i gruppi dall’app desktop.",
     "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
-    "unavailable": "Nessun gruppo sincronizzato."
+    "unavailable": "Qui compaiono i gruppi di elementi fissati che condividi da stella sul computer."
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

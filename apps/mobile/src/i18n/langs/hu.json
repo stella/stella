@@ -1274,7 +1274,7 @@
     "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
     "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
     "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
-    "unavailable": "Még nincs szinkronizált csoport."
+    "unavailable": "Itt jelennek meg a rögzített elemek azon csoportjai, amelyeket a számítógépén futó stella alkalmazásból oszt meg."
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

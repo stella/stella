@@ -1274,7 +1274,7 @@
     "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
     "failed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen.",
     "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
-    "unavailable": "Es wurden noch keine Gruppen synchronisiert."
+    "unavailable": "Hier erscheinen die Gruppen angehefteter Einträge, die Sie in stella auf Ihrem Computer teilen."
   },
   "quickDictation": {
     "activityReady": "Diktat bereit",

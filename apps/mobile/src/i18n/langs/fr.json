@@ -1274,7 +1274,7 @@
     "enabled": "Ces épingles sont disponibles dans le clavier stella pendant 5 minutes au maximum.",
     "failed": "Impossible de charger vos épingles synchronisées. Essayez de partager à nouveau les groupes depuis l’application de bureau.",
     "keyboardFailed": "Impossible de modifier l’accès du clavier.",
-    "unavailable": "Aucun groupe n’a été synchronisé."
+    "unavailable": "Les groupes d’éléments épinglés que vous partagez depuis stella sur votre ordinateur apparaissent ici."
   },
   "quickDictation": {
     "activityReady": "Dictée prête",

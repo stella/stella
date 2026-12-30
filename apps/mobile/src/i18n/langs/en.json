@@ -1274,7 +1274,7 @@
     "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
     "failed": "Couldn’t load your synced pins. Try sharing the groups again from desktop.",
     "keyboardFailed": "Could not change keyboard access.",
-    "unavailable": "No groups have been synced."
+    "unavailable": "Pin groups you share from stella on your computer appear here."
   },
   "quickDictation": {
     "activityReady": "Dictation ready",

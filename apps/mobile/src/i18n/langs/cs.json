@@ -1274,7 +1274,7 @@
     "enabled": "Tyto připnuté položky jsou na klávesnici stella dostupné až 5 minut.",
     "failed": "Synchronizované připnuté položky se nepodařilo načíst. Zkuste skupiny znovu nasdílet z počítačové aplikace.",
     "keyboardFailed": "Přístup klávesnice se nepodařilo změnit.",
-    "unavailable": "Zatím se nesynchronizovaly žádné skupiny."
+    "unavailable": "Tady se zobrazí skupiny připnutých položek, které nasdílíte z aplikace stella v počítači."
   },
   "quickDictation": {
     "activityReady": "Diktát je připraven",
