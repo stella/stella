@@ -108,6 +108,26 @@ describe("reader marks across a re-parse", () => {
     expect(locate({ ...selector, quoteSuffix: "" }).status).toBe("orphaned");
   });
 
+  test("unique placement keeps a short quote without context where it occurs once", () => {
+    const pieces: ReaderTextPiece[] = [
+      { kind: "body", anchorId: "b-8", text: "Commentary on section 1729." },
+    ];
+    const selector = {
+      blockAnchorId: "b-1",
+      startOffset: 0,
+      endOffset: 10,
+      quote: "Commentary",
+      quotePrefix: "",
+      quoteSuffix: "",
+    };
+    expect(
+      createReaderTextQuoteLocator(pieces, "require-unique")(selector),
+    ).toMatchObject({ status: "placed", blockAnchorId: "b-8" });
+    expect(createReaderTextQuoteLocator(pieces)(selector).status).toBe(
+      "orphaned",
+    );
+  });
+
   test("a join loses a short whole line but keeps a mark in the next paragraph", () => {
     const locate = createReaderTextQuoteLocator(after);
     const statute = locate(markOn(before, "p-reasons-2", "przepisy ustawy."));
@@ -684,24 +704,19 @@ test("a separate summary and a body line both count in the reader", () => {
   );
 });
 
-test("whitespace-only context counts as no context under either position policy", () => {
-  for (const policy of ["prefer-stored", "require-unique"] as const) {
-    for (const [quotePrefix, quoteSuffix] of [
-      ["  ", ""],
-      ["", "\t"],
-      [" ", "\n"],
-    ] as const) {
-      const mark = { ...whole("Dismissed", summary), quotePrefix, quoteSuffix };
-      expect(
-        createReaderTextQuoteLocator(
-          [line("Dismissed with costs")],
-          policy,
-        )(mark).status,
-      ).toBe("orphaned");
-      expect(
-        createReaderTextQuoteLocator([line("Dismissed")], policy)(mark).status,
-      ).toBe("orphaned");
-    }
+test("whitespace-only context counts as no context", () => {
+  for (const [quotePrefix, quoteSuffix] of [
+    ["  ", ""],
+    ["", "\t"],
+    [" ", "\n"],
+  ] as const) {
+    const mark = { ...whole("Dismissed", summary), quotePrefix, quoteSuffix };
+    expect(
+      createReaderTextQuoteLocator([line("Dismissed with costs")])(mark).status,
+    ).toBe("orphaned");
+    expect(createReaderTextQuoteLocator([line("Dismissed")])(mark).status).toBe(
+      "orphaned",
+    );
   }
 });
 

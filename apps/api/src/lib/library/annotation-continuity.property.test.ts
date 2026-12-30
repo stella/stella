@@ -147,7 +147,7 @@ describe("placeInheritedLibraryMarks", () => {
   });
 });
 
-test("an earlier reading cannot place a short mark without context inside a line even at the same offsets", () => {
+test("an earlier reading keeps a short mark without context where its words occur once", () => {
   const [mark] = placeInheritedLibraryMarks(
     [
       {
@@ -164,8 +164,10 @@ test("an earlier reading cannot place a short mark without context inside a line
     ],
     [paragraph(0, "The rent fell.")],
   );
-  expect(mark?.placement).toEqual({
-    status: "unplaced",
-    reason: "quote_not_found",
+  expect(mark).toMatchObject({
+    blockAnchorId: "b-0",
+    startOffset: 4,
+    endOffset: 8,
+    placement: { status: "placed" },
   });
 });

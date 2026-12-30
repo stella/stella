@@ -67,13 +67,9 @@ test("a section without text lists its marks, an unread one none", () => {
   expect(placeLibraryMarks(MARKS, null)).toEqual({ orphaned: [], placed: [] });
 });
 
-test("the notice keeps the original short mark after its line joins another", () => {
-  const mark = {
-    ...markOf("joined", { status: "placed" }),
-    blockAnchorId: "old",
-  };
-  expect(placeLibraryMarks([mark], [block])).toEqual({
-    placed: [],
-    orphaned: [{ annotation: mark, reason: "quote_not_found" }],
-  });
+test("a short mark the server placed is drawn where only its spacing changed", () => {
+  const mark = markOf("spaced", { status: "placed" }, "Nájemce\u00a0platí");
+  const { orphaned, placed } = placeLibraryMarks([mark], [block]);
+  expect(orphaned).toEqual([]);
+  expect(placed).toMatchObject([{ blockAnchorId: "b-1", startOffset: 0 }]);
 });

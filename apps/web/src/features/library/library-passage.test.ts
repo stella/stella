@@ -111,7 +111,7 @@ test("a cell inherits its table's page, and a range never mixes printed and phys
   ).toEqual({ type: "printed", range: { first: "iv", last: "v" } });
 });
 
-test("a linked paragraph follows a unique match through a join only when long enough", () => {
+test("a revision can move a linked paragraph but reusing its anchor never substitutes different words", () => {
   const priorBlocks = [paragraph("b-1", "The notice")];
   const blocks = [
     paragraph("b-1", "New text"),
@@ -125,14 +125,6 @@ test("a linked paragraph follows a unique match through a join only when long en
       passage,
       blocks: [paragraph("merged", "Preface. The notice applies.")],
       priorBlocks,
-    }),
-  ).toBeNull();
-  const long = "The notice applies to every party to the agreement.";
-  expect(
-    resolveLibraryPassage({
-      passage,
-      blocks: [paragraph("merged", `Preface. ${long}`)],
-      priorBlocks: [paragraph(passage, long)],
     }),
   ).toBe("merged");
   expect(

@@ -280,7 +280,13 @@ const placed = (
   ...rawSpanOf(text, span),
 });
 
-type PositionPolicy = "prefer-stored" | "require-unique";
+/**
+ * What a stored position is worth. `prefer-stored` keeps it while its words
+ * agree and asks more of a short quote without context. `trust-stored` is for
+ * marks already compared with this text. `require-unique` ignores it.
+ */
+export type PositionPolicy =
+  "prefer-stored" | "trust-stored" | "require-unique";
 
 /** Places stored marks in one version of a document's text. */
 export type ReaderTextQuoteLocator = (
@@ -316,7 +322,8 @@ const samePlace = (anchorId: string, kind: ReaderTextPiece["kind"]) => {
  *   changed, several mean nothing the mark holds tells them apart.
  *
  * Without stored context a short quote must also be unique across block
- * boundaries and fill a compatible block when relocated.
+ * boundaries and fill a compatible block when relocated, under the default
+ * policy.
  * Identical replacement passages can still be indistinguishable.
  */
 export const createReaderTextQuoteLocator = (
@@ -421,10 +428,11 @@ export const createReaderTextQuoteLocator = (
       return { status: "orphaned", reason: "quote_not_found" };
     }
     const storedPiece =
-      positionPolicy === "prefer-stored"
+      positionPolicy !== "require-unique"
         ? byAnchor.get(selector.blockAnchorId)
         : undefined;
     const needsWholeBlock =
+      positionPolicy === "prefer-stored" &&
       quote.prefix === "" &&
       quote.suffix === "" &&
       quote.needle.length < SHORT_QUOTE_LIMIT &&
@@ -432,7 +440,7 @@ export const createReaderTextQuoteLocator = (
       (storedPiece === undefined ||
         compactOf(storedPiece).text !== quote.needle);
     const stayed =
-      positionPolicy === "prefer-stored"
+      positionPolicy !== "require-unique"
         ? inPlace(selector, quote, needsWholeBlock)
         : null;
     if (stayed !== null) {
@@ -455,7 +463,7 @@ export const createReaderTextQuoteLocator = (
       }
     }
     const atStoredPosition =
-      positionPolicy === "prefer-stored" && !needsWholeBlock
+      positionPolicy !== "require-unique" && !needsWholeBlock
         ? candidates.find(
             ({ piece, span }) =>
               piece.anchorId === selector.blockAnchorId &&
