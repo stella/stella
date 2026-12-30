@@ -1,9 +1,9 @@
 {
   "name": "delete_matter",
   "nameChars": 13,
-  "descriptionChars": 197,
+  "descriptionChars": 163,
   "inputSchemaChars": 460,
-  "totalChars": 670,
-  "estimatedTokens": 262,
-  "modelVisibleTokens": 262
+  "totalChars": 636,
+  "estimatedTokens": 251,
+  "modelVisibleTokens": 251
 }

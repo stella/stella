@@ -1,5 +1,5 @@
 {
   "metric": "mcp-model-visible-tokens",
-  "delta": 64,
+  "delta": 53,
   "reason": "delete_matter takes confirmed_unsaved_text, the answer to a refusal that names whose unpublished changes the deletion ends, and its description says that those changes go too. The input reuses the short sentence of delete_document; everything else is in the refusal."
 }

@@ -2887,9 +2887,9 @@ const MATTER_TOOL_DEFINITIONS = [
       readOnlyHint: false,
     },
     description:
-      "Permanently delete a matter with its documents, tasks, fields and " +
-      "chat history, unpublished changes included; irreversible. Refused (409) " +
-      "when it has time, expenses or invoices: archive it instead.",
+      "Permanently delete a matter and everything in it, chats and " +
+      "unpublished changes included. Refused (409) when it has time, " +
+      "expenses or invoices: archive it instead.",
     inputSchema: deleteMatterArgsSchema,
     access: "write",
     accountAccess: "sandbox",
