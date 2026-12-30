@@ -1212,10 +1212,13 @@ const conflictSetTarget = (
   ) {
     return null;
   }
+  // A conflict update always sets something: an option that shows no `set`
+  // is a payload that does not resolve.
   const sets = objectPropertyValues(context, call.arguments.at(0), "set");
-  return sets.length === 0
-    ? null
-    : { table: insert.receiver.arguments.at(0), payload: sets };
+  return {
+    table: insert.receiver.arguments.at(0),
+    payload: sets.length === 0 ? null : sets,
+  };
 };
 
 type WriteTarget = {
@@ -1256,6 +1259,18 @@ const writeTarget = (
   return conflict === null ? null : { ...conflict, write: "update" };
 };
 
+/** The payloads a conditional expression may be; none for another node. */
+const payloadBranches = (node: AstNode): readonly unknown[] | null => {
+  if (node.type === "ConditionalExpression") {
+    return [node.consequent, node.alternate];
+  }
+  if (node.type !== "LogicalExpression") {
+    return null;
+  }
+  // The left side of `&&` is spread only when falsy, which adds nothing.
+  return node.operator === "&&" ? [node.right] : [node.left, node.right];
+};
+
 /** Whether a write payload, as far as it resolves to literals, names one of `columns`. */
 const payloadNamesColumn = (
   context: ScopeContext,
@@ -1289,6 +1304,13 @@ const payloadNamesColumn = (
         { columns, opaquePayload },
         seen,
       ),
+    );
+  }
+  // The value of `flag && { … }` or `flag ? { … } : { … }` is a branch.
+  const branches = payloadBranches(node);
+  if (branches !== null) {
+    return branches.some((branch) =>
+      payloadNamesColumn(context, branch, { columns, opaquePayload }, seen),
     );
   }
   if (node.type !== "ObjectExpression" || !Array.isArray(node.properties)) {

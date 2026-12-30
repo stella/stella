@@ -28,8 +28,11 @@ describe.serial("chat message content ownership", () => {
         "tx.update(messages).set({ role, ...rest() });",
         "tx.update(messages).set({ [column]: value });",
         "tx.insert(messages).values(row).onConflictDoUpdate({ target, set: { content } });",
+        "tx.insert(messages).values(row).onConflictDoUpdate(options);",
+        "tx.update(messages).set({ role, ...(changed && { content }) });",
+        "tx.update(messages).set(changed ? { role } : { content });",
       ]),
-    ).toEqual([2, 3, 4, 5, 6, 7]);
+    ).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   test("allows first inserts, other columns and the owner", async () => {
@@ -37,7 +40,7 @@ describe.serial("chat message content ownership", () => {
       await lint([
         "tx.insert(messages).values({ id, content });",
         "tx.insert(messages).values(rows);",
-        "tx.update(messages).set({ role, memoryExtractionEligible: false });",
+        "tx.update(messages).set({ role, ...(kept && { memoryExtractionEligible: false }) });",
       ]),
     ).toEqual([]);
     expect(

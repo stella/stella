@@ -5,7 +5,7 @@ export default {
   capability: "Changing the content of a stored chat message",
   owner: ["apps/api/src/lib/chat/stored-message-content.ts"],
   summary:
-    "Saving a drafted document and putting local files back leave their mark inside the message's content. changeStoredMessageContentOnTx locks the row and keeps those marks when a writer replaces the content it built earlier.",
+    "Saving a drafted document and putting local files back leave their mark inside the message's content. changeStoredMessageContentOnTx keeps those marks, in the update itself, when a writer replaces the content it built earlier.",
   enforcement: {
     kind: "table-column-update",
     specifiers: ["@/api/db/schema", "@/api/db/schema/chat"],

@@ -15,12 +15,11 @@ import {
   type GeneratedDocumentDraftLocator,
   type SavedGeneratedDocumentDraft,
 } from "@/api/lib/chat/created-draft";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 
 type MessageContent = (typeof chatMessages.$inferSelect)["content"];
 
 type StoredMessageContentChange =
-  /** The whole content, from a writer that built it before this transaction. */
+  /** The whole content, from a writer that may have built it earlier. */
   | {
       type: "replace";
       columns?: Omit<PgUpdateSetSource<typeof chatMessages>, "content">;
@@ -56,15 +55,13 @@ type ChangeStoredMessageContentOptions = {
 export const changeStoredMessageContentOnTx = async ({
   change,
   tx,
-}: ChangeStoredMessageContentOptions) => {
-  const values = await changedValues({ change, tx });
+}: ChangeStoredMessageContentOptions) =>
   // audit: skip — each caller records the message's change in this transaction, with its own reason
-  return await tx
+  await tx
     .update(chatMessages)
-    .set(values)
+    .set(changedValues(change))
     .where(changedMessages(change))
     .returning({ id: chatMessages.id, workspaceId: chatMessages.workspaceId });
-};
 
 const changedMessages = (change: StoredMessageContentChange) => {
   switch (change.type) {
@@ -83,36 +80,10 @@ const changedMessages = (change: StoredMessageContentChange) => {
   }
 };
 
-const changedValues = async ({
-  change,
-  tx,
-}: ChangeStoredMessageContentOptions) => {
+const changedValues = (change: StoredMessageContentChange) => {
   switch (change.type) {
-    case "replace": {
-      const { columns, content, messageId, threadId } = change;
-      const locked = await withAggregateRowQuery({
-        tx,
-        aggregate: "chatMessage",
-        id: { id: messageId, threadId },
-        mode: "update",
-        select: (handle) =>
-          handle
-            .select({
-              content: chatMessages.content,
-              id: chatMessages.id,
-              threadId: chatMessages.threadId,
-            })
-            .from(chatMessages),
-      });
-      const stored = locked.rows.at(0)?.content;
-      return {
-        ...columns,
-        content:
-          stored === undefined
-            ? content
-            : withStoredMarks({ next: content, stored }),
-      };
-    }
+    case "replace":
+      return { ...change.columns, content: withStoredMarks(change.content) };
     case "draft-saved": {
       const { partIndex, persistenceVersion } = change.locator;
       const path =
@@ -140,42 +111,49 @@ const changedValues = async ({
   }
 };
 
-type WithStoredMarksOptions = {
-  next: MessageContent;
-  stored: MessageContent;
-};
-
 /**
- * `next` with the marks `stored` carries: the document a draft was saved as,
- * where `next` still holds that call as a draft, and that the answer's files
- * were put back. A call `next` no longer has stays gone.
+ * `next` with the marks the stored content carries: the document a draft was
+ * saved as, where `next` still holds that call as a draft, and that the
+ * answer's files were put back. A call `next` no longer has stays gone.
+ *
+ * Read by the update itself, not before it: the update waits for the row and
+ * then sees what the write before it stored. A lock of its own would come out
+ * of order where one transaction ends an answer and changes an older message.
+ *
+ * Both sides are version 3: `chat_messages_content_v3_check` refuses any other
+ * write, and a release does not start while an older row is left
+ * (`readChatContentV3Completion`). The files note never outlives newer file
+ * changes: files are put back only once every turn of the chat has ended, and
+ * an ended turn writes to its answer no more.
  */
-export const withStoredMarks = ({
-  next,
-  stored,
-}: WithStoredMarksOptions): MessageContent => {
-  const savedOutputs = new Map(
-    stored.data.flatMap((part) =>
-      part.type === "tool-call" && createdDocumentOf(part).status === "saved"
-        ? [[part.id, part.output] as const]
-        : [],
-    ),
-  );
-  const localFilesUndone = stored.metadata?.localFilesUndone;
-  return {
-    ...next,
-    data: next.data.map((part) => {
-      if (
-        part.type !== "tool-call" ||
-        createdDocumentOf(part).status !== "draft"
-      ) {
-        return part;
-      }
-      const output = savedOutputs.get(part.id);
-      return output === undefined ? part : { ...part, output };
-    }),
-    ...(localFilesUndone === undefined
-      ? {}
-      : { metadata: { ...next.metadata, localFilesUndone } }),
-  };
+const withStoredMarks = (next: MessageContent): SQL => {
+  let content = sql`${sql.param(next, chatMessages.content)}`;
+  for (const [index, part] of next.data.entries()) {
+    if (
+      part.type !== "tool-call" ||
+      createdDocumentOf(part).status !== "draft"
+    ) {
+      continue;
+    }
+    // Only a saved document's output names an entity. A stored content whose
+    // parts are no list matches nothing.
+    content = sql`jsonb_set(
+      ${content},
+      ${`{data,${index},output}`}::text[],
+      coalesce(
+        jsonb_path_query_first(
+          ${chatMessages.content},
+          '$.data[*] ? (@.type == "tool-call" && @.name == "create-document" && @.id == $id && exists(@.output.value.entityId)).output',
+          jsonb_build_object('id', ${part.id}::text)
+        ),
+        ${JSON.stringify(part.output)}::text::jsonb
+      )
+    )`;
+  }
+  const key = sql`${CHAT_LOCAL_FILES_UNDONE_METADATA_KEY}::text`;
+  const undone = sql`${chatMessages.content} -> 'metadata' -> ${key}`;
+  return sql`${content} || CASE WHEN ${undone} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+    'metadata',
+    ${JSON.stringify(next.metadata ?? {})}::text::jsonb || jsonb_build_object(${key}, ${undone})
+  ) END`;
 };
