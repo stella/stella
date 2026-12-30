@@ -64,6 +64,28 @@ export const stampReasoningProvenance = <
       }
     }
   }
+  /**
+   * The stored part an unsigned one continues: the one with its words, else
+   * the one at its place. Each stored part answers for one, so the same words
+   * again are a new thought.
+   */
+  const answered = new Set<ThinkingPart>();
+  const takeOwnedUnsigned = (
+    content: string,
+    index: number,
+  ): ThinkingPart | undefined => {
+    const atPlace = owningMessageThinking.at(index);
+    const stored = [
+      ...(owningUnsignedByContent.get(content) ?? []),
+      ...(atPlace === undefined || atPlace.signature !== undefined
+        ? []
+        : [atPlace]),
+    ].find((candidate) => !answered.has(candidate));
+    if (stored !== undefined) {
+      answered.add(stored);
+    }
+    return stored;
+  };
   let thinkingIndex = 0;
   const parts = message.parts.map((part): ChatPart => {
     if (part.type === "tool-call") {
@@ -99,24 +121,17 @@ export const stampReasoningProvenance = <
     if (part.type !== "thinking") {
       return part;
     }
-    const ownedPrevious = owningMessageThinking.at(thinkingIndex);
-    thinkingIndex += 1;
-    // Each stored part answers for one: the same words again are a new thought.
-    const sameWords =
-      part.signature === undefined
-        ? owningUnsignedByContent.get(part.content)?.shift()
-        : undefined;
-    if (part.provenance !== undefined) {
-      return part;
-    }
     // A signature is the only identity that survives across messages.
     // Content is reused by later turns (under another model), so unsigned
     // parts adopt provenance only from the message that owns them.
     const previous =
       part.signature === undefined
-        ? (sameWords ??
-          (ownedPrevious?.signature !== undefined ? undefined : ownedPrevious))
+        ? takeOwnedUnsigned(part.content, thinkingIndex)
         : previousThinkingBySignature.get(part.signature);
+    thinkingIndex += 1;
+    if (part.provenance !== undefined) {
+      return part;
+    }
     if (previous !== undefined) {
       return previous.provenance === undefined
         ? part

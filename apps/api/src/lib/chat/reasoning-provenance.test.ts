@@ -255,6 +255,28 @@ describe("reasoning provenance survives transcript boundaries", () => {
     });
   });
 
+  test("a thought that grew answers for itself alone", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const stored = {
+      type: "thinking",
+      content: "Let me think.",
+      provenance: knownProvenance(first),
+    } as const;
+    const { parts } = stampReasoningProvenance({
+      message: message([
+        { type: "thinking", content: "Let me think. More." },
+        { type: "thinking", content: "Let me think." },
+      ]),
+      model: second,
+      initialMessages: [message([stored])],
+    });
+    expect(parts).toMatchObject([
+      { provenance: { model: first.modelId } },
+      { provenance: { model: second.modelId } },
+    ]);
+  });
+
   test("a signed call keeps the model that made it when another goes on", () => {
     const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
     const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
