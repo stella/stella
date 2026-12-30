@@ -1,0 +1,19 @@
+{
+  "id": "mobile-empty-section",
+  "rules": ["mobile-empty-section/mobile-empty-section"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-05T00:00:00Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mobile-empty-section/mobile-empty-section",
+    "apps/mobile/src"
+  ]
+}

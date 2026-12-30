@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-empty-section.ts",
     "./.oxlint-plugins/mobile-file-name-owner.ts",
     "./.oxlint-plugins/mobile-bar-insets-owner.ts",
     "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
@@ -3702,6 +3703,14 @@ const config = {
       ],
       rules: {
         "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-empty-section against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-empty-section.fixture.tsx"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
       },
     },
     {
@@ -6522,6 +6531,14 @@ const config = {
       excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
       rules: {
         "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // EmptyCard takes a page's room, so a section with nothing uses EmptySection.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
       },
     },
     {

@@ -10,7 +10,7 @@ import { ListGroupAction, ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 
 import { useRevisedLoad } from "@/components/changes";
-import { EmptyCard } from "@/components/empty-state-screen";
+import { EmptySection } from "@/components/empty-state-screen";
 import { EntityRow } from "@/components/entity-row";
 import { LoadFailedCard } from "@/components/load-failure";
 import { listContentStyle } from "@/components/screen-content";
@@ -228,9 +228,7 @@ const NextTasks = ({
         </View>
       ) : null}
       {Result.isOk(read) && tasks.length === 0 ? (
-        <View>
-          <EmptyCard title={emptyTitle} />
-        </View>
+        <EmptySection title={emptyTitle} />
       ) : null}
       {listed.map((task, index) => (
         <TaskRow
@@ -285,7 +283,7 @@ const RecentDocuments = ({
         />
       ) : null}
       {Result.isOk(read) && documents.length === 0 ? (
-        <EmptyCard title={t("noDocuments")} />
+        <EmptySection title={t("noDocuments")} />
       ) : null}
       {documents.map((document, index) => (
         <EntityRow
