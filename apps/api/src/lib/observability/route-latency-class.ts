@@ -285,6 +285,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/hidden-text":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/similar": "crud",
+  "POST /v1/entities/:workspaceId/ending-text": "crud",
   "GET /v1/entities/:workspaceId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/recovery-drafts/:sessionId": "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",

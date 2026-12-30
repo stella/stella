@@ -64,7 +64,7 @@ test("renders retained playbook edits and rejected-save recovery at stable ancho
   );
   await expect(rejected.locator(".text-destructive")).toBeVisible();
   await expect(
-    rejected.locator("button").filter({ hasText: /Retry|إعادة المحاولة/u }),
+    rejected.locator("button").filter({ hasText: /Try again|إعادة المحاولة/u }),
   ).toBeVisible();
   expect(requests).toEqual([]);
 });

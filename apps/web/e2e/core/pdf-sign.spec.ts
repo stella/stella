@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import {
   connectDesktopSigner,
@@ -158,7 +159,9 @@ test(
     const refused = await signer.redeem(unanswered.deepLinkUrl);
     expect(refused.status, "an expired link signs nothing").toBe(404);
     const link = await handOff(page, async () => {
-      await page.getByRole("button", { exact: true, name: "Retry" }).click();
+      await page
+        .getByRole("button", { exact: true, name: messages.common.retry })
+        .click();
     });
     expect(link.deepLinkUrl).not.toBe(unanswered.deepLinkUrl);
     expect(await signer.sign(link.deepLinkUrl)).toEqual({

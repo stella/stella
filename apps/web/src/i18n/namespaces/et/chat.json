@@ -1273,6 +1273,7 @@
       "sourceCode": "Lähtekood",
       "statusWaiting": "Ootel",
       "subagent": "Alamülesande täitmine",
+      "subagentExplore": "Vaatab faile läbi",
       "toggleDetails": "Üksikasjade lülitamine",
       "unrestoredFields": "Anonüümitud režiimis ei õnnestunud {count, plural, one {# välja} other {# välja}} tegelike väärtustega täita. Kontrollige: {fields}",
       "updatePlan": "Plaani uuendamine",

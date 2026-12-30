@@ -98,6 +98,7 @@ import {
   workspacesWithArchivedOptions,
 } from "@/lib/workspaces/queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { endingTextOptions } from "@/lib/workspaces/queries/ending-text";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import {
   entityViewKeys,
@@ -643,6 +644,20 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "caller-marker",
     reason:
       "The shared document marks whether its reader has a kept copy. The copies themselves use the reader's key.",
+  },
+  "entities/ending-text/get.ts": {
+    kind: "keyed",
+    calls: ['api.entities()["ending-text"].post'],
+    files: ["lib/workspaces/queries/ending-text.ts"],
+    keys: () => [
+      endingTextOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        target: { type: "items", entityIds: ["entity-probe"] },
+        question: 1,
+      }).queryKey,
+    ],
   },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
   "entities/recovery-drafts/list.ts": {

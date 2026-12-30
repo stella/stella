@@ -31,6 +31,7 @@
 // parser-output-unchanged: a validation issue may name its refusal reason; parsed records are identical.
 // parser-output-unchanged: a refusal may name unsaved document text; parsed records are identical.
 // parser-output-unchanged: a refusal may count task links; parsed records are identical.
+// parser-output-unchanged: a refusal may say whose saved text a deletion ends; parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
@@ -128,6 +129,8 @@ type HandlerErrorBaseProps<
   unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   /** The task links a move would remove (`HandlerErrorTaskLinks`). */
   taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  /** The saved text a deletion would end (`EndingText`). */
+  endingText?: SafeErrorBody["endingText"] | undefined;
   /** Why AI providers turned down a save (`SafeErrorBody`). */
   providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   /** What a credit note could still credit (`HandlerErrorCreditLimit`). */
@@ -172,6 +175,7 @@ export class HandlerError<
   declare attachments?: HandlerErrorAttachment[] | undefined;
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  declare endingText?: SafeErrorBody["endingText"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
 
@@ -196,6 +200,7 @@ export class HandlerError<
     this.attachments = props.attachments;
     this.unsavedText = props.unsavedText;
     this.taskLinks = props.taskLinks;
+    this.endingText = props.endingText;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
   }

@@ -57,6 +57,9 @@ beforeEach(() => {
             nextCursor: null,
           });
         }
+        if (pathname === `/v1/entities/${MATTER_ID}/ending-text`) {
+          return Response.json({ endingText: null });
+        }
         if (request.method === "DELETE") {
           entityDeletes.push({ pathname, body: await request.json() });
           return Response.json({});
@@ -90,6 +93,9 @@ const { MEMBER_SESSION } =
 const { rootKeys, sessionOptions } = await import("@/lib/auth-query-options");
 const { MatterItem } = await import("@/components/app-sidebar");
 const { SidebarProvider } = await import("@/components/sidebar");
+const { EntityDeletionDialog } =
+  await import("@/components/workspaces/entity-deletion-dialog");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { RouteProviderScopeBoundary } =
   await import("@/components/route-provider-scope/route-provider-scope");
 const { AuthenticatedUserProvider } =
@@ -156,6 +162,10 @@ test("sidebar context menus delete only the row that was right-clicked", async (
               }}
             />
           </SidebarProvider>
+          {/* The shell asks for every list and for the sidebar. */}
+          <FormattingProvider locale="en" timeZone="UTC">
+            <EntityDeletionDialog />
+          </FormattingProvider>
         </AuthenticatedUserProvider>
       </RouteProviderScopeBoundary>
     ),
@@ -188,6 +198,14 @@ test("sidebar context menus delete only the row that was right-clicked", async (
     within(documentMenu).getByRole("menuitem", { name: "Delete from matter…" }),
   );
   const dialog = await screen.findByRole("alertdialog");
+  // The button waits until the server has said whose changes would end.
+  await waitFor(() =>
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Delete" })
+        .getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
   const pending = addToast.mock.calls.at(-1)?.[0];

@@ -1273,6 +1273,7 @@
       "sourceCode": "الشيفرة المصدرية",
       "statusWaiting": "في الانتظار",
       "subagent": "جارٍ العمل على مهمة فرعية",
+      "subagentExplore": "جارٍ تصفح الملفات",
       "toggleDetails": "إظهار/إخفاء التفاصيل",
       "unrestoredFields": "تعذّر ملء {count, plural, zero {# حقل} one {حقل واحد} two {حقلين} few {# حقول} many {# حقلًا} other {# حقل}} بالقيم الحقيقية في وضع إخفاء الهوية. راجِع: {fields}",
       "updatePlan": "تحديث الخطة",
