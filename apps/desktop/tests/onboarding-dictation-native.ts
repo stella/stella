@@ -125,7 +125,8 @@ export type NativeSide = {
   /** The dictation snapshot, or what a native side without it answers. */
   dictation: DictationSnapshot | { access: "unavailable" };
   /** The dictation notice snapshot returned by `dictation_notice_get_state`. */
-  dictationNotice: unknown;
+  dictationNotice:
+    ((args: unknown) => unknown) | Record<string, unknown> | null;
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
   /** Settles when the native side has started a microphone test. */

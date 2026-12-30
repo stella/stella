@@ -764,17 +764,12 @@ const INPUT_FIX_CASES = [
 
 type InputFixKind = (typeof INPUT_FIX_CASES)[number]["failure"];
 
-const fixForInputFailure = (kind: InputFixKind) => {
-  switch (kind) {
-    case "lidClosed":
-    case "microphoneSilent":
-      return "chooseMicrophone" as const;
-    case "microphone":
-      return "openSettings" as const;
-    case "nothingHeard":
-      return "openSound" as const;
-  }
-};
+const INPUT_FIX_BY_KIND = {
+  lidClosed: "chooseMicrophone",
+  microphone: "openSettings",
+  microphoneSilent: "chooseMicrophone",
+  nothingHeard: "openSound",
+} as const satisfies Record<InputFixKind, string>;
 
 const isInputFixKind = (value: unknown): value is InputFixKind =>
   value === "lidClosed" ||
@@ -804,7 +799,7 @@ test.each(INPUT_FIX_CASES)(
       dictationNotice: (args: unknown) => {
         const kind = requestedNoticeKind(args) ?? lastNotice.kind;
         return {
-          fix: fixForInputFailure(kind),
+          fix: INPUT_FIX_BY_KIND[kind],
           inputDevice: lastNotice.kind === kind ? lastNotice.inputDevice : null,
           kind,
           missing: null,
