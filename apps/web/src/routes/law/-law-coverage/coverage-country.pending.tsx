@@ -1,8 +1,8 @@
 import type { ComponentProps, PropsWithChildren, ReactNode, Ref } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import {
   Table,
@@ -137,7 +137,7 @@ export const CoverageCountryPending = () => (
     header={
       <>
         <ButtonFace size="icon" variant="ghost">
-          <ChevronRightIcon aria-hidden="true" className="rotate-90" />
+          <DisclosureChevron open />
         </ButtonFace>
         <Heading level={2} variant="section">
           <FaceLabelPending className="w-24" />

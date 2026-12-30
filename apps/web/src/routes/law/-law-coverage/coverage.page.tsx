@@ -9,10 +9,9 @@ import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdicti
 import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Heading } from "@stll/ui/heading";
-import { ChevronRightIcon } from "@stll/ui/icons";
 import { ReviewStatusDot } from "@stll/ui/review-severity-dot";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import {
@@ -550,11 +549,7 @@ const CountrySection = ({
             size="icon"
             variant="ghost"
           >
-            <DirectionalIcon
-              icon={ChevronRightIcon}
-              flip={!expanded}
-              className={cn(expanded && "rotate-90")}
-            />
+            <DisclosureChevron open={expanded} />
           </Button>
           <Heading level={2} variant="section" id={headingId}>
             <CountryLink country={country}>
@@ -747,11 +742,7 @@ const SourceRows = ({
                   size="icon"
                   variant="ghost"
                 >
-                  <DirectionalIcon
-                    icon={ChevronRightIcon}
-                    flip={!expanded}
-                    className={cn(expanded && "rotate-90")}
-                  />
+                  <DisclosureChevron open={expanded} />
                 </Button>
               ) : (
                 <span className="size-8 shrink-0" />
