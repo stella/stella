@@ -34,7 +34,6 @@ import {
   SCRIPT_TEST_MODES,
   SCRIPT_TEST_TRACE_FILTER,
   SCRIPT_TEST_TRACE_SYSCALLS,
-  scriptTestDeclarationError,
   selectAffectedScriptTests,
   selectScriptTests,
   SHARED_PROCESS_PRELOAD as RUNNER_SHARED_PROCESS_PRELOAD,
@@ -45,6 +44,7 @@ import {
   unlistedTests,
   verificationOrder,
 } from "./run-unlisted-script-tests";
+import { scriptTestDeclarationError } from "./script-test-declarations";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
 
 describe("apiEnvironmentTests", () => {
