@@ -1,10 +1,23 @@
+import {
+  type AutoLevel,
+  createAutoLevel,
+  SPEECH_LEVEL,
+  stepAutoLevel,
+} from "@stll/ui/speech-level";
+
+export {
+  createAutoLevel,
+  mixRgb,
+  resolveDotScopePalette,
+  SILENT_DBFS,
+  stepAutoLevel,
+} from "@stll/ui/speech-level";
+
 /**
  * Pure simulation and rendering math for the dictation preview's dot-matrix
  * speech visualizer (`DotScope`). Runs at a fixed 240 Hz internal timestep
  * so motion and phosphor persistence are independent of display refresh rate.
  */
-
-export const SILENT_DBFS = -120;
 
 export const DOT_SCOPE_PHASES = {
   hidden: "hidden",
@@ -23,11 +36,6 @@ export type DotSpring = {
   x: number;
   v: number;
   target: number;
-};
-
-export type AutoLevel = {
-  peak: number;
-  room: number;
 };
 
 export type DotScopeConfig = {
@@ -64,13 +72,6 @@ export type DotScopePose = {
   readonly grid: number;
   readonly live: number;
   readonly level: number;
-};
-
-export type RgbColor = readonly [number, number, number];
-
-export type DotScopePalette = {
-  readonly base: RgbColor;
-  readonly core: RgbColor;
 };
 
 type VoiceState = {
@@ -160,13 +161,6 @@ const CRITICAL_TOLERANCE = 1e-4;
 const SETTLED_EPSILON = 0.002;
 const REDUCED_FADE: DotSpringSpec = { duration: 0.18, bounce: 0 };
 
-const AUTO_MIN_SPAN = 16;
-const AUTO_RANGE = 24;
-const AUTO_ROOM_MARGIN = 5;
-const AUTO_ATTACK = 0.04;
-const AUTO_ROOM_FALL = 0.3;
-const AUTO_ROOM_RISE = 6;
-
 export const DEFAULT_DOT_SCOPE_CONFIG: DotScopeConfig = {
   columns: 39,
   rows: 7,
@@ -185,8 +179,7 @@ export const DEFAULT_DOT_SCOPE_CONFIG: DotScopeConfig = {
   shimmer: 1,
   transition: 0.24,
   bounce: 0.12,
-  autoRelease: 2.4,
-  noiseFloor: -58,
+  ...SPEECH_LEVEL,
 };
 
 const clamp = (value: number, low: number, high: number): number =>
@@ -270,47 +263,6 @@ export const stepSpring = (
     spring.x = target + (x0 + c * dt) * expTerm;
     spring.v = (v0 - omega * c * dt) * expTerm;
   }
-};
-
-export const createAutoLevel = (): AutoLevel => ({
-  peak: -30,
-  room: -55,
-});
-
-type StepAutoLevelArgs = {
-  readonly loudness: number;
-  readonly dt: number;
-  readonly release: number;
-  readonly noiseFloor: number;
-};
-
-/** Adapts to room noise floor and speaker peak, returning a 0..1 voice level. */
-export const stepAutoLevel = (
-  auto: AutoLevel,
-  { loudness, dt, release, noiseFloor }: StepAutoLevelArgs,
-): number => {
-  const db = Number.isFinite(loudness)
-    ? Math.max(loudness, SILENT_DBFS)
-    : SILENT_DBFS;
-  const follow = (current: number, target: number, time: number): number =>
-    current + (target - current) * (1 - Math.exp(-dt / Math.max(time, 1e-3)));
-
-  auto.room = follow(
-    auto.room,
-    db,
-    db < auto.room ? AUTO_ROOM_FALL : AUTO_ROOM_RISE,
-  );
-  const lowest = Math.max(auto.room, noiseFloor) + AUTO_MIN_SPAN;
-  auto.peak =
-    db > auto.peak
-      ? follow(auto.peak, db, AUTO_ATTACK)
-      : follow(auto.peak, lowest, release);
-  auto.peak = Math.max(auto.peak, lowest);
-  const low = Math.max(
-    Math.max(auto.room, noiseFloor) + AUTO_ROOM_MARGIN,
-    auto.peak - AUTO_RANGE,
-  );
-  return clamp((db - low) / Math.max(auto.peak - low, 1), 0, 1);
 };
 
 const createVoice = (): VoiceState => ({
@@ -919,39 +871,4 @@ export const computeDotVisual = ({
     clamp(clampedPower * clampedPower * 1.1, 0, 0.9) *
     mix(0.3, 1, clampedFresh);
   return { alpha, radiusScale, coreMix };
-};
-
-export const mixRgb = (a: RgbColor, b: RgbColor, t: number): RgbColor => {
-  const k = clamp(t, 0, 1);
-  return [
-    Math.round(mix(a[0], b[0], k)),
-    Math.round(mix(a[1], b[1], k)),
-    Math.round(mix(a[2], b[2], k)),
-  ];
-};
-
-const DARK_ACTIVE_BASE: RgbColor = [219, 212, 196];
-const DARK_ACTIVE_CORE: RgbColor = [250, 245, 235];
-const DARK_COOL_BASE: RgbColor = [166, 194, 224];
-const DARK_COOL_CORE: RgbColor = [226, 238, 250];
-
-const LIGHT_ACTIVE_BASE: RgbColor = [82, 74, 64];
-const LIGHT_ACTIVE_CORE: RgbColor = [28, 25, 23];
-const LIGHT_COOL_BASE: RgbColor = [76, 108, 146];
-const LIGHT_COOL_CORE: RgbColor = [42, 68, 102];
-
-/** Theme-aware dot palette transitioning from warm neutral while listening to
- *  cool slate-blue while finishing. */
-export const resolveDotScopePalette = (
-  isDark: boolean,
-  cool: number,
-): DotScopePalette => {
-  const activeBase = isDark ? DARK_ACTIVE_BASE : LIGHT_ACTIVE_BASE;
-  const activeCore = isDark ? DARK_ACTIVE_CORE : LIGHT_ACTIVE_CORE;
-  const coolBase = isDark ? DARK_COOL_BASE : LIGHT_COOL_BASE;
-  const coolCore = isDark ? DARK_COOL_CORE : LIGHT_COOL_CORE;
-  return {
-    base: mixRgb(activeBase, coolBase, cool),
-    core: mixRgb(activeCore, coolCore, cool),
-  };
 };

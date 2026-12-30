@@ -102,6 +102,7 @@ import type {
   CreateServiceOAuthClientOptions,
 } from "@/api/lib/db/service-client-operator";
 import {
+  needsIndependentApproval,
   readSessionSsoAccess,
   ssoRefusesSessionInAny,
 } from "@/api/lib/db/sso-access";
@@ -174,7 +175,10 @@ import {
 } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import type {
   authorizeSyntheticSession,
   readSyntheticSessionAuthority,
@@ -754,6 +758,7 @@ export const listOrgSsoProvidersForMember = async (
 ) => await listOrganizationSsoProvidersForMember(rootDb, params);
 
 type ReadOAuthGrantAdmissionOptions = {
+  accountGrant: boolean;
   clientId: string;
   organizationId: string;
   userId: string;
@@ -764,6 +769,7 @@ type ReadOAuthGrantAdmissionOptions = {
 
 /** Reads only control-plane attribution and revocation for one user grant. */
 export const readOAuthGrantAdmission = async ({
+  accountGrant,
   clientId,
   organizationId,
   userId,
@@ -775,6 +781,14 @@ export const readOAuthGrantAdmission = async ({
     await db
       .select({
         registrationId: agentRegistration.id,
+        reconnect: accountGrant
+          ? needsIndependentApproval({
+              clientId,
+              userId: brandPersistedUserId(userId),
+              organizationId,
+              source: { kind: "access", grantId },
+            })
+          : sql<boolean>`false`,
         revokedAt: oauthGrantRevocations.revokedAt,
       })
       .from(sql`(SELECT 1) AS oauth_session`)

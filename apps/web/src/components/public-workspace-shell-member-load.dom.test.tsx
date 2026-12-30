@@ -30,6 +30,9 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith("/search/hits")) {
+      return Response.json({ hits: [], nextCursor: null });
+    }
     if (new URL(request.url).pathname.endsWith("/get-session")) {
       // Still being read until the test answers it through the cache.
       return await new Promise<Response>((_resolve, reject) => {
@@ -43,7 +46,7 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -440,5 +443,385 @@ for (const audience of ["visitor", "member"]) {
         enabled ? 1 : 0,
       );
     });
+  }
+}
+
+const screenSize = async () => {
+  const { DetachedWindowAPI } = await import("happy-dom");
+  if (
+    !("happyDOM" in window) ||
+    !(window.happyDOM instanceof DetachedWindowAPI)
+  ) {
+    throw new Error("The test needs a resizable window");
+  }
+  const browser = window.happyDOM;
+  const original = window.innerWidth;
+  const resize = (width: number) => act(() => browser.setViewport({ width }));
+  return { resize, original };
+};
+
+test("feedback stays open when the menu closes and the phone turns", async () => {
+  const { resize, original } = await screenSize();
+  try {
+    resize(390);
+    client.setQueryData(sessionOptions.queryKey, null);
+    const page = await renderShell(
+      <KnowledgePublicFrame>
+        <main />
+      </KnowledgePublicFrame>,
+    );
+    const menu = { name: messages.navigation.sidebar };
+    const trigger = await page.findByRole("button", {
+      name: messages.navigation.toggleSidebar,
+    });
+    act(() => trigger.focus());
+    fireEvent.click(trigger);
+    await page.findByRole("dialog", menu);
+    const report = await page.findByRole("button", {
+      name: messages.feedback.trigger,
+    });
+    act(() => report.focus());
+    fireEvent.click(report);
+    const subject = messages.feedback.subject;
+    const value = "Please keep my paragraph";
+    fireEvent.change(await page.findByLabelText(subject), {
+      target: { value },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-sidebar="sidebar"][data-mobile="true"]',
+        ) === null,
+      ).toBe(true),
+    );
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    expect(page.getByRole("dialog").contains(document.activeElement)).toBe(
+      true,
+    );
+    resize(1280);
+    await waitFor(() =>
+      expect(page.queryByRole("dialog", menu) === null).toBe(true),
+    );
+    expect(page.queryByLabelText(subject)).toHaveProperty("value", value);
+    resize(390);
+    expect(page.queryByRole("dialog", menu) === null).toBe(true);
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    const cancel = page.getByRole("button", { name: messages.common.cancel });
+    fireEvent.click(cancel);
+    await page.findByText(/Unsaved changes/u);
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    fireEvent.click(cancel);
+    await waitFor(() =>
+      expect(page.queryByLabelText(subject) === null).toBe(true),
+    );
+    const replacement = await page.findByRole("button", {
+      name: messages.navigation.toggleSidebar,
+    });
+    expect(trigger.isConnected).toBe(false);
+    await waitFor(() =>
+      expect(document.activeElement === replacement).toBe(true),
+    );
+  } finally {
+    resize(original);
+  }
+});
+
+const sidebarDialogs = [
+  { entry: messages.navigation.search, title: messages.common.search },
+  {
+    entry: messages.guides.help.buttonLabel,
+    title: messages.guides.help.title,
+  },
+  { entry: messages.feedback.trigger, title: messages.feedback.title },
+];
+
+for (const width of [390, 1280]) {
+  for (const { entry, title } of sidebarDialogs) {
+    for (const close of ["Escape", "Close"]) {
+      test(`${entry} returns focus after ${close} at ${width}px`, async () => {
+        const { resize, original } = await screenSize();
+        try {
+          resize(width);
+          if (entry === messages.feedback.trigger) {
+            client.setQueryData(sessionOptions.queryKey, null);
+          } else {
+            seedMember();
+          }
+          const page = await renderShell(
+            <KnowledgePublicFrame>
+              <main />
+            </KnowledgePublicFrame>,
+          );
+          const trigger =
+            width === 390
+              ? await page.findByRole("button", {
+                  name: messages.navigation.toggleSidebar,
+                })
+              : null;
+          if (trigger) {
+            act(() => trigger.focus());
+            fireEvent.click(trigger);
+          }
+          const item = await page.findByRole("button", { name: entry });
+          act(() => item.focus());
+          fireEvent.click(item);
+          const popup = await page.findByRole("dialog", { name: title });
+          await waitFor(() =>
+            expect(popup.contains(document.activeElement)).toBe(true),
+          );
+          if (close === "Escape") {
+            fireEvent.keyDown(document.activeElement ?? popup, {
+              key: "Escape",
+              code: "Escape",
+            });
+          } else {
+            fireEvent.click(
+              within(popup).getByRole("button", {
+                name: messages.common.close,
+              }),
+            );
+          }
+          await waitFor(() => expect(popup.isConnected).toBe(false));
+          await waitFor(() =>
+            expect(document.activeElement === (trigger ?? item)).toBe(true),
+          );
+        } finally {
+          resize(original);
+        }
+      });
+    }
+  }
+  test(`Search launched from the keyboard restores the previous focus at ${width}px`, async () => {
+    const { resize, original } = await screenSize();
+    try {
+      resize(width);
+      seedMember();
+      const page = await renderShell(
+        <KnowledgePublicFrame>
+          <button type="button">{messages.common.save}</button>
+        </KnowledgePublicFrame>,
+      );
+      const start = await page.findByRole("button", {
+        name: messages.common.save,
+      });
+      if (width === 1280) {
+        await page.findByText(messages.common.matters);
+      }
+      act(() => start.focus());
+      fireEvent.keyDown(start, { key: "k", code: "KeyK", ctrlKey: true });
+      const popup = await page.findByRole("dialog", {
+        name: messages.common.search,
+      });
+      fireEvent.keyDown(document.activeElement ?? popup, {
+        key: "Escape",
+        code: "Escape",
+      });
+      await waitFor(() => expect(popup.isConnected).toBe(false));
+      await waitFor(() => expect(document.activeElement === start).toBe(true));
+    } finally {
+      resize(original);
+    }
+  });
+}
+
+test("opening Search from its menu replaces an interrupted shortcut's focus target", async () => {
+  seedMember();
+  const page = await renderShell(
+    <KnowledgePublicFrame>
+      <button type="button">{messages.common.save}</button>
+    </KnowledgePublicFrame>,
+  );
+  const item = await page.findByRole("button", {
+    name: messages.navigation.search,
+  });
+  const start = page.getByRole("button", { name: messages.common.save });
+  act(() => {
+    start.focus();
+    for (const key of ["k", "k"]) {
+      fireEvent.keyDown(start, { key, code: "KeyK", ctrlKey: true });
+      fireEvent.keyUp(start, { key, code: "KeyK", ctrlKey: true });
+    }
+  });
+  expect(
+    page.queryByRole("dialog", { name: messages.common.search }),
+  ).toBeNull();
+  act(() => item.focus());
+  fireEvent.contextMenu(item);
+  fireEvent.click(
+    await page.findByRole("menuitem", { name: messages.navigation.search }),
+  );
+  const popup = await page.findByRole("dialog", {
+    name: messages.common.search,
+  });
+  fireEvent.click(
+    within(popup).getByRole("button", { name: messages.common.close }),
+  );
+  await waitFor(() => expect(popup.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement === item).toBe(true));
+});
+
+const { useKeyboardShortcutsDialogStore } =
+  await import("@/lib/keyboard-shortcuts-dialog-store");
+const { Dialog, DialogPopup, DialogTitle } = await import("@stll/ui/dialog");
+
+// The real actions drive these stores. Put a field at the destination and
+// claim focus as soon as its DOM node is attached, before the next microtask.
+const destinationLabel = messages.feedback.subject;
+const focusField = (destination: HTMLInputElement | null) => {
+  if (destination) {
+    destination.focus();
+    if (destination.ownerDocument.activeElement === destination) {
+      destination.setRangeText("a");
+    }
+  }
+};
+const ActionDestination = () => {
+  const shortcuts = useKeyboardShortcutsDialogStore((state) => state.isOpen);
+  const chat = useInspectorTabsStore((state) => state.activeId);
+  const destination = (
+    <input aria-label={destinationLabel} dir="ltr" ref={focusField} />
+  );
+  if (shortcuts) {
+    return (
+      <Dialog open>
+        <DialogPopup>
+          <DialogTitle>{messages.navigation.shortcutsDialog.title}</DialogTitle>
+          {destination}
+        </DialogPopup>
+      </Dialog>
+    );
+  }
+  return chat === null ? null : destination;
+};
+
+for (const width of [390, 1280]) {
+  for (const { entry, title, action } of [
+    {
+      entry: messages.navigation.search,
+      title: messages.common.search,
+      action: messages.chat.newChat,
+    },
+    {
+      entry: messages.guides.help.buttonLabel,
+      title: messages.guides.help.title,
+      action: messages.navigation.shortcutsDialog.title,
+    },
+  ]) {
+    test(`${entry} leaves the new field focused after ${action} at ${width}px`, async () => {
+      const { resize, original } = await screenSize();
+      try {
+        resize(width);
+        seedMember();
+        useInspectorTabsStore.setState({ tabs: [], activeId: null });
+        const page = await renderShell(
+          <KnowledgePublicFrame>
+            <ActionDestination />
+          </KnowledgePublicFrame>,
+        );
+        if (width === 390) {
+          const menu = await page.findByRole("button", {
+            name: messages.navigation.toggleSidebar,
+          });
+          act(() => menu.focus());
+          fireEvent.click(menu);
+        }
+        const item = await page.findByRole("button", { name: entry });
+        act(() => item.focus());
+        fireEvent.click(item);
+        const popup = await page.findByRole("dialog", { name: title });
+        const command = await within(popup).findByText(action);
+        fireEvent.click(command);
+        const destination = await page.findByLabelText(destinationLabel);
+        await waitFor(() => expect(popup.isConnected).toBe(false));
+        expect(document.activeElement === destination).toBe(true);
+        expect(destination).toHaveProperty("value", "a");
+        if (document.activeElement instanceof HTMLInputElement) {
+          document.activeElement.setRangeText("b", 1, 1);
+        }
+        expect(destination).toHaveProperty("value", "ab");
+      } finally {
+        act(() => {
+          useKeyboardShortcutsDialogStore.getState().setOpen(false);
+          useInspectorTabsStore.setState({ tabs: [], activeId: null });
+        });
+        resize(original);
+      }
+    });
+  }
+}
+
+const { SearchMissElsewhere } =
+  await import("@/components/search-miss-elsewhere");
+const { toSearchQuery } = await import("@/components/collection-empty.logic");
+const { GUIDE_DRAWER_OPEN_SOURCES, useGuideDrawerStore } =
+  await import("@/features/guides/guide-drawer-store");
+
+const OtherOpeners = () => (
+  <>
+    <SearchMissElsewhere
+      query={toSearchQuery("lease")}
+      field={null}
+      own={{ placement: "omitted", kind: "matter" }}
+      lead={{
+        groups: <span>{toSearchQuery("lease")}</span>,
+        status: { type: "ready", rows: 1 },
+        shownMatterIds: new Set<string>(),
+      }}
+    />
+    <button
+      type="button"
+      onClick={() =>
+        useGuideDrawerStore
+          .getState()
+          .open(GUIDE_DRAWER_OPEN_SOURCES.onboarding)
+      }
+    >
+      {messages.onboarding.continue}
+    </button>
+  </>
+);
+
+for (const width of [390, 1280]) {
+  for (const { entry, title } of [
+    { entry: messages.search.miss.showAll, title: messages.common.search },
+    { entry: messages.onboarding.continue, title: messages.guides.help.title },
+  ]) {
+    for (const close of ["Escape", "Close"]) {
+      test(`${entry} outside the sidebar gets focus back after ${close} at ${width}px`, async () => {
+        const { resize, original } = await screenSize();
+        try {
+          resize(width);
+          seedMember();
+          const page = await renderShell(
+            <KnowledgePublicFrame>
+              <OtherOpeners />
+            </KnowledgePublicFrame>,
+          );
+          const opener = await page.findByRole("button", { name: entry });
+          act(() => opener.focus());
+          fireEvent.click(opener);
+          const popup = await page.findByRole("dialog", { name: title });
+          await waitFor(() =>
+            expect(popup.contains(document.activeElement)).toBe(true),
+          );
+          if (close === "Escape") {
+            fireEvent.keyDown(document.activeElement ?? popup, {
+              key: "Escape",
+              code: "Escape",
+            });
+          } else {
+            fireEvent.click(
+              within(popup).getByRole("button", {
+                name: messages.common.close,
+              }),
+            );
+          }
+          await waitFor(() => expect(popup.isConnected).toBe(false));
+          expect(document.activeElement === opener).toBe(true);
+        } finally {
+          resize(original);
+        }
+      });
+    }
   }
 }

@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { entityVersions, fields } from "@/api/db/schema";
+import { desktopEditSessions, entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -146,6 +146,7 @@ export const readCurrentDesktopEditTarget = async ({
     where: {
       id: { eq: entityId },
       workspaceId: { eq: workspaceId },
+      kind: { eq: "document" },
     },
     columns: {
       id: true,
@@ -443,38 +444,66 @@ export const presignDesktopEditFileDownload = async ({
     },
   );
 
-export const presignDesktopEditDownloadFromFileId = async ({
-  readSessionAuthority,
-  fileId,
-  fileName,
-  fileType,
-  organizationId,
-  source,
-  userId,
-  workspaceId,
-}: {
+const DRAFT_LINK_LIFETIME_SECONDS = 900;
+/** For a download that begins as its link ends, and for clocks that differ. */
+const DRAFT_LINK_MARGIN_SECONDS = 60;
+
+type GiveOutDraftLinkOptions = {
   readSessionAuthority: SyntheticSessionAuthorityReader;
-  fileId: string;
-  fileName: string;
-  fileType: DesktopEditFileType;
   organizationId: SafeId<"organization">;
+  session: Pick<
+    typeof desktopEditSessions.$inferSelect,
+    "id" | "checkpointFileId" | "fileName" | "fileType"
+  >;
   source: SignedDownloadSource;
   userId: SafeId<"user"> | null;
   workspaceId: SafeId<"workspace">;
-}) =>
-  await presignDownloadUrl(
+};
+
+/**
+ * A link to the saved text of an open edit, for a caller that holds the edit's
+ * row. Whoever gets it loads the file later and without that lock, so the edit
+ * keeps until when the link is good, and a save waits that long to remove the
+ * file. The later of two links counts.
+ */
+export const giveOutDraftLink = async (
+  tx: Transaction,
+  {
+    readSessionAuthority,
+    organizationId,
+    session: { id, checkpointFileId, fileName, fileType },
+    source,
+    userId,
+    workspaceId,
+  }: GiveOutDraftLinkOptions,
+): Promise<string> => {
+  const seconds = DRAFT_LINK_LIFETIME_SECONDS + DRAFT_LINK_MARGIN_SECONDS;
+  // audit: skip - the audited opening gives out the link.
+  await tx
+    .update(desktopEditSessions)
+    .set({
+      checkpointLinkExpiresAt: sql`GREATEST(${desktopEditSessions.checkpointLinkExpiresAt}, clock_timestamp() + ${seconds} * interval '1 second')`,
+    })
+    .where(
+      and(
+        eq(desktopEditSessions.id, id),
+        eq(desktopEditSessions.workspaceId, workspaceId),
+      ),
+    );
+  return await presignDownloadUrl(
     createFileKey({
-      fileId,
+      fileId: checkpointFileId,
       mimeType: desktopEditMimeTypeForFileType(fileType),
       organizationId,
       workspaceId,
     }),
     {
       userId,
-      expiresIn: 900,
+      expiresIn: DRAFT_LINK_LIFETIME_SECONDS,
       source,
       readSessionAuthority,
       fileName,
       scope: { organizationId, workspaceId },
     },
   );
+};

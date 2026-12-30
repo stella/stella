@@ -428,9 +428,12 @@ const executeRun = async ({
     return resolved.errorCode;
   }
 
+  // Reading the documents is part of the run's work: its time budget starts here.
+  const abortSignal = deadline();
   const prepared = await fetchAndPrepareReviewFiles(
     resolved.files,
     actor.organizationId,
+    abortSignal,
   );
   const preparedTarget = prepared.at(0);
   if (preparedTarget?.kind !== "docx") {
@@ -500,7 +503,7 @@ const executeRun = async ({
   );
 
   const deps: PassDeps = {
-    abortSignal: deadline(),
+    abortSignal,
     admission,
     entityVersionId: run.entityVersionId,
     orgAIConfig: config.value.orgAIConfig,

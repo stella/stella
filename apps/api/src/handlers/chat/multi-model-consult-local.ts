@@ -2,6 +2,7 @@ import { EventType } from "@ag-ui/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { NO_RUN_AGENT_PERMISSIONS } from "@stll/api-contract/chat-agent-permission-subject";
 import {
   CHAT_CONSULT_ERROR_CODE,
   type ChatConsultErrorCode,
@@ -1104,6 +1105,7 @@ export const executeLocalConsultToolSubagent = async ({
     reasoningEffort: null,
     approvals: "plan",
     browserSiteGrants: [],
+    agentPermissions: NO_RUN_AGENT_PERMISSIONS,
     network: networkResult.value,
     session: { type: "fresh" },
     instructions,

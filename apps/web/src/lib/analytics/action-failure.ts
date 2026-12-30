@@ -9,7 +9,6 @@ export type ActionFailure =
   | "clause-import"
   | "consent"
   | "contact-edit"
-  | "desktop-connect"
   | "dev-seed"
   | "document-translation"
   | "docx-collaboration"

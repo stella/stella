@@ -210,20 +210,12 @@ for (const stickyUserMessages of [false, true]) {
         view.container.querySelectorAll("[data-chat-turn-finished]"),
       ).toHaveLength(1);
       expect(
-        view.container.querySelectorAll("[data-tool-duration]"),
-      ).toHaveLength(1);
-      expect(
-        view.container.querySelectorAll("[data-process-duration]"),
-      ).toHaveLength(1);
-      expect(
-        view.container.querySelector("[data-tool-duration]")?.textContent,
-      ).toMatch(/^\d+s$/u);
-      expect(
-        view.container.querySelector("[data-process-duration]")?.textContent,
-      ).toMatch(/^\d+s$/u);
+        view.container.querySelectorAll(
+          "[data-tool-duration], [data-process-duration]",
+        ),
+      ).toHaveLength(0);
 
-      // Reload has the persisted turn duration; per-step timings only exist for
-      // work this view observed and must not be invented during hydration.
+      // Reload keeps the same single duration in the answer menu.
       view.unmount();
       const reloaded = render(<View {...terminalProps} />);
       expect(

@@ -101,12 +101,21 @@ pub fn clamp_loudness(dbfs: f32) -> f32 {
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SwitchFailure {
+  /// The chosen microphone could not be opened or saved.
+  Microphone,
+  /// The lid is closed, cutting off the built-in microphone.
+  LidClosed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSnapshot {
   pub floating: bool,
   pub menu_open: bool,
-  pub microphone_failed: bool,
+  pub switch_failure: Option<SwitchFailure>,
   pub active_choice: Option<String>,
   pub id: Option<DictationId>,
   pub paused: bool,
@@ -253,7 +262,7 @@ impl Preview {
     if device.is_none() {
       self.snapshot.active_choice = None;
       self.snapshot.menu_open = false;
-      self.snapshot.microphone_failed = false;
+      self.snapshot.switch_failure = None;
       self.switching = false;
     }
     let changed = self.snapshot.no_sound_device != device;
@@ -311,20 +320,21 @@ impl Preview {
       return false;
     }
     self.switching = true;
-    self.snapshot.microphone_failed = false;
+    self.snapshot.switch_failure = None;
     true
   }
 
-  fn switched(&mut self, id: DictationId, success: bool) -> bool {
+  fn switched(&mut self, id: DictationId, outcome: Result<(), SwitchFailure>) -> bool {
     if self.snapshot.id != Some(id) || !self.switching {
       return false;
     }
     self.switching = false;
-    if success {
-      self.no_sound(None)
-    } else {
-      self.snapshot.microphone_failed = true;
-      true
+    match outcome {
+      Ok(()) => self.no_sound(None),
+      Err(failure) => {
+        self.snapshot.switch_failure = Some(failure);
+        true
+      }
     }
   }
 
@@ -981,8 +991,8 @@ pub fn dictation_preview_switch(
   }
 }
 
-pub fn switched(app: &AppHandle, id: DictationId, success: bool) {
-  apply(app, |preview| preview.switched(id, success));
+pub fn switched(app: &AppHandle, id: DictationId, outcome: Result<(), SwitchFailure>) {
+  apply(app, |preview| preview.switched(id, outcome));
 }
 
 #[derive(Debug)]
@@ -1338,15 +1348,27 @@ mod tests {
     assert!(preview.begin_switch(id));
     assert!(!preview.snapshot.menu_open);
     assert!(!preview.menu(id, true, 0));
-    assert!(!preview.switched(stale, true));
-    assert!(preview.switched(id, false));
-    assert!(preview.snapshot.microphone_failed);
+    assert!(!preview.switched(stale, Ok(())));
+    assert!(preview.switched(id, Err(SwitchFailure::Microphone)));
+    assert_eq!(
+      preview.snapshot.switch_failure,
+      Some(SwitchFailure::Microphone)
+    );
     assert!(preview.interactive());
     assert!(preview.menu(id, true, 0));
     assert!(preview.begin_switch(id));
-    assert!(preview.switched(id, true));
+    assert_eq!(preview.snapshot.switch_failure, None);
+    assert!(preview.switched(id, Err(SwitchFailure::LidClosed)));
+    assert_eq!(
+      preview.snapshot.switch_failure,
+      Some(SwitchFailure::LidClosed)
+    );
+    assert!(preview.interactive());
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert!(preview.switched(id, Ok(())));
     assert_eq!(preview.snapshot.text, "earlier words");
-    assert!(!preview.snapshot.microphone_failed);
+    assert_eq!(preview.snapshot.switch_failure, None);
     assert!(!preview.interactive());
     for end in [Preview::release, Preview::end] {
       preview.start();
@@ -1435,7 +1457,11 @@ mod tests {
     preview.dragging_until = Some(DRAG_HOLD);
     assert!(preview.drag(id, 10., 0., false, at).is_some());
     assert_eq!(preview.dragging_until, Some(at + DRAG_HOLD));
-    assert!(preview.drag(id, 0., 0., true, at + Duration::from_secs(1)).is_some());
+    assert!(
+      preview
+        .drag(id, 0., 0., true, at + Duration::from_secs(1))
+        .is_some()
+    );
     assert_eq!(preview.dragging_until, None);
     assert!(!preview.pointer_target(Some((-10., 0.)), at));
   }

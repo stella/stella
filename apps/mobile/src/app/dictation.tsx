@@ -225,10 +225,11 @@ const NoText = ({
     case "none":
       return (
         <View className="flex-1 justify-center">
-          <View className="border-border bg-card gap-3 rounded-xl border p-4">
-            <Text variant="section">{t("record")}</Text>
-            <DictateButton field="document" onText={onText} />
-          </View>
+          <DictateButton
+            field="document"
+            onText={onText}
+            recordLabel={t("record")}
+          />
         </View>
       );
     case "silent":

@@ -27,8 +27,8 @@ const VISIBILITY_TIMEOUT_SECONDS = 600;
 /**
  * Receives one message is given, a visibility timeout apart, so about 40
  * minutes. The last one lists a check that is still unavailable and leaves the
- * message to the redrive, for repair. The queue's redrive limit must be no
- * lower: a message it moves away sooner is listed nowhere.
+ * message to the redrive, for repair. It must equal the queue's redrive limit;
+ * change both together: a message it moves away sooner is listed nowhere.
  */
 export const INBOUND_MAIL_RECEIVES = 5;
 

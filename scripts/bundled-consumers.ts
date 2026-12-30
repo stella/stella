@@ -202,6 +202,9 @@ export const compareSiteCounts = (
   };
 };
 
+// Pull request checks compile the Windows CLI with the release's command.
+const STANDALONE_CLI_COMPILE = `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`;
+
 // This census intentionally lives beside its scanner. Adding a bundling site
 // therefore requires an explicit decision about how the packaged output boots.
 export const BUNDLED_CONSUMERS = [
@@ -217,11 +220,20 @@ export const BUNDLED_CONSUMERS = [
   },
   {
     file: ".github/workflows/publish-npm.yml",
-    command: `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`,
+    command: STANDALONE_CLI_COMPILE,
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/publish-npm.yml",
       jobId: "cli-native-build",
+    },
+  },
+  {
+    file: ".github/workflows/ci.yml",
+    command: STANDALONE_CLI_COMPILE,
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "windows-scripts",
     },
   },
   {

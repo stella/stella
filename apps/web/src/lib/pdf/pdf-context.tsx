@@ -86,6 +86,7 @@ type PDFState = {
   fieldId: string;
   fileAnonymization: FileAnonymization | null;
   document: PDFDocument | null;
+  noticeChatFieldId: string | null;
   layout: PDFLayout | null;
   pageCount: number;
   firstPageDimensions: PDFDocument["firstPageDimensions"] | null;
@@ -257,6 +258,7 @@ const createPDFStore = ({
     fieldId,
     fileAnonymization: initialAnon,
     document: null,
+    noticeChatFieldId: null,
     pages: new Map(),
     attachmentLabels: new Map(),
     scale: 1,
@@ -496,6 +498,7 @@ const createPDFStore = ({
     pageBuffer.clear();
     store.setState({
       document: null,
+      noticeChatFieldId: null,
       layout: null,
       pageCount: 0,
       firstPageDimensions: null,
@@ -555,7 +558,14 @@ const noNoopUnsubscribe = (): void => undefined;
 const noopSubscribe = () => noNoopUnsubscribe;
 const returnUndefined = (): undefined => undefined;
 
+const Recovery = createContext<PDFFileRecovery | undefined>(undefined);
+export const usePDFRecovery = () => use(Recovery);
+export type PDFFileRecovery = {
+  noticeActions: ReactNode;
+  renderFailure: (error: Error, retry: () => void) => ReactNode;
+};
 type PDFProviderProps = PropsWithChildren<{
+  recovery?: PDFFileRecovery | undefined;
   fieldId: string;
   startPage: number;
   /** Names the viewer in telemetry; see {@link RecoverableViewerBoundary}. */
@@ -623,6 +633,7 @@ const PDFStoreProvider = ({
  * fresh store and loads the document on a fresh PDF worker.
  */
 export const PDFProvider = ({
+  recovery,
   fallback,
   onDownload,
   onError,
@@ -630,12 +641,15 @@ export const PDFProvider = ({
   ...props
 }: PDFProviderProps) => (
   <RecoverableViewerBoundary
+    renderFailure={recovery?.renderFailure}
     finalFallback={fallback?.error}
     onDownload={onDownload}
     onError={onError}
     pending={fallback?.suspense}
     surface={surface}
   >
-    <PDFStoreProvider {...props} suspense={fallback?.suspense} />
+    <Recovery value={recovery}>
+      <PDFStoreProvider {...props} suspense={fallback?.suspense} />
+    </Recovery>
   </RecoverableViewerBoundary>
 );

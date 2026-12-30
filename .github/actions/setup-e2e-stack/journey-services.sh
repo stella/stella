@@ -25,15 +25,15 @@ start_worker() {
   (
     cd "$workspace/apps/api"
     NODE_ENV=development STELLA_LOCAL_DEV=1 \
-      nohup bun "src/scripts/$name.ts" > "$log" 2>&1 &
-    echo $! > "/tmp/$name.pid"
+      nohup bun "src/scripts/$name.ts" >"$log" 2>&1 &
+    echo $! >"/tmp/$name.pid"
   )
   for i in {1..60}; do
     if grep -Fq "$started" "$log"; then
       echo "$name up after ${i}s"
       return 0
     fi
-    kill -0 "$(cat "/tmp/$name.pid")" 2> /dev/null || break
+    kill -0 "$(cat "/tmp/$name.pid")" 2>/dev/null || break
     sleep 1
   done
   echo "::error::$name never took its queue"
@@ -70,8 +70,8 @@ for service in "$@"; do
         NODE_ENV=development STELLA_LOCAL_DEV=1 \
           STELLA_API_URL=http://localhost:3001 \
           STELLA_COLLAB_MODE=single-process STELLA_COLLAB_PORT=3002 \
-          nohup bun apps/collab/src/index.ts > /tmp/collab.log 2>&1 &
-        echo $! > /tmp/collab.pid
+          nohup bun apps/collab/src/index.ts >/tmp/collab.log 2>&1 &
+        echo $! >/tmp/collab.pid
       )
       bash "$workspace/scripts/ci/wait-for-collab-server.sh"
       ;;
@@ -103,6 +103,9 @@ for service in "$@"; do
     compose:mail) echo mailpit ;;
     prepare:mail | start:mail) ;;
     environment:mail) echo "INBOUND_MAIL_DOMAIN=inbound.example.test" ;;
+
+    compose:invoice-instructions | prepare:invoice-instructions | start:invoice-instructions) ;;
+    environment:invoice-instructions) echo "FEATURE_INVOICE_PAYMENT_INSTRUCTIONS=true" ;;
 
     # The features that are off by default. The API also grants them to the
     # seeded organization; see the action's API step.

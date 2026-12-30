@@ -20,15 +20,18 @@ import {
 } from "./dictation-notice";
 import type { DictationNoticeSnapshot } from "./dictation-notice";
 
+type DictationInputFailure =
+  "lidClosed" | "microphone" | "microphoneSilent" | "nothingHeard";
+
 /**
- * The action under a Settings → Dictation failure line when a dictation
- * heard nothing, the same one its notification and panel offer: where a
- * click on the notification lands.
+ * The action under a Settings → Dictation or setup failure line when a
+ * dictation heard nothing, derived from the failure shown rather than the
+ * rate-limited notice panel.
  */
 export const DictationInputFix = ({
   failure,
 }: {
-  failure: "microphone" | "microphoneSilent" | "nothingHeard";
+  failure: DictationInputFailure;
 }) => {
   const t = useTranslations("dictation.notice");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(
@@ -36,13 +39,10 @@ export const DictationInputFix = ({
   );
 
   useMountEffect(() => {
-    if (failure === "microphoneSilent") {
-      return undefined;
-    }
     let disposed = false;
     const read = async () => {
       const result = await Result.tryPromise(async () =>
-        invoke<unknown>("dictation_notice_get_state"),
+        invoke<unknown>("dictation_notice_get_state", { kind: failure }),
       );
       if (disposed) {
         return;
@@ -59,35 +59,37 @@ export const DictationInputFix = ({
     };
   });
 
-  if (failure === "microphoneSilent") {
-    return (
-      <Button
-        onClick={() => {
-          respond("chooseMicrophone");
-        }}
-        variant="outline"
-      >
-        {t("chooseMicrophone")}
-      </Button>
-    );
-  }
-  if (snapshot === null || snapshot.kind !== failure) {
+  if (snapshot === null) {
     return null;
   }
-  const { action } = dictationNoticeCopy(snapshot, DESKTOP_PLATFORM);
+  const { action } = dictationNoticeCopy(
+    { fix: snapshot.fix, kind: failure },
+    DESKTOP_PLATFORM,
+  );
   if (action === null) {
     return null;
   }
+  const inputDevice = snapshot.kind === failure ? snapshot.inputDevice : null;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {snapshot.inputDevice === null ? null : (
+      {inputDevice === null ? null : (
         <p className="text-muted-foreground text-sm">
-          {t("inputDevice", { device: snapshot.inputDevice })}
+          {t("inputDevice", { device: inputDevice })}
         </p>
       )}
       <Button
         onClick={() => {
-          respond("fix");
+          void Result.tryPromise(async () =>
+            invoke("dictation_notice_respond", {
+              action: "fix",
+              kind: failure,
+            }),
+          ).then((result) => {
+            if (Result.isError(result)) {
+              reportFailure();
+            }
+            return;
+          });
         }}
         variant="outline"
       >
@@ -95,17 +97,6 @@ export const DictationInputFix = ({
       </Button>
     </div>
   );
-};
-
-const respond = (action: "chooseMicrophone" | "fix") => {
-  void Result.tryPromise(async () =>
-    invoke("dictation_notice_respond", { action }),
-  ).then((result) => {
-    if (Result.isError(result)) {
-      reportFailure();
-    }
-    return;
-  });
 };
 
 const reportFailure = () => {

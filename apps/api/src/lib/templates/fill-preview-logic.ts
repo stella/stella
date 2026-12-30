@@ -18,6 +18,7 @@ import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -30,6 +31,7 @@ import {
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 
 export type FillPreviewLogicProps = {
+  templateSkills: TemplateSkillAccess;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -67,6 +69,7 @@ type FillPreviewResult = {
  *  annotated because the branches below would otherwise infer as a union of
  *  differently-parameterised `HandlerError`s the caller cannot consume. */
 export const fillPreviewLogic = async ({
+  templateSkills,
   safeDb,
   scopedDb,
   organizationId,
@@ -113,6 +116,7 @@ export const fillPreviewLogic = async ({
     // on download, so the preview shows what a download would produce.
     requiredFields: "allow-partial",
     ...buildTemplateFillAiWiring({
+      templateSkills,
       organizationId,
       userId,
       safeDb,

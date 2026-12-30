@@ -411,6 +411,7 @@ const INPUT_REFUSAL = {
   [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "file-refused",
   [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "file-refused",
   [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.pdfNotChecked]: "file-refused",
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "failed",
 } as const satisfies Record<ChatInputRefusalCode, NamedSendRefusal>;
 

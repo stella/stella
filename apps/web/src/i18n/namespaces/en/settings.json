@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "You are the last team member assigned to a matter that only assigned people can see. Assign another team member to it before you leave.",
     "leaveRefusedLockedMonth": "You have a running timer in a locked month. Ask an administrator to unlock that month before you leave.",
     "leaveRefusedOnlyOwner": "You are the only owner. Make another member an owner before you leave.",
-    "leaveRefusedOrganizationChanged": "Another organization is now open in this browser. Reload the page, then try again.",
     "leavingOrganization": "Leaving the organization…",
     "modelsAndProviders": "Models and providers",
     "organizationChangeCompleted": "Your organization access has already changed.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> deleted the document or version you were editing. Your saved draft is kept until {keptUntil}.",
       "inboundEmailRefused": "An email from <bdi>{actorName}</bdi> was not filed",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
-      "localRunLimitReset": "The coding agent on your computer can continue your chat",
+      "localRunLimitReset": "AI on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
       "reportExportFailed": "Your report export failed",
       "reportExportSucceeded": "Your report is ready",
@@ -162,8 +161,8 @@
           "title": "Items passed on to you"
         },
         "localRunLimitReset": {
-          "description": "When the coding agent on your computer can continue a chat you asked about.",
-          "title": "Agent can continue"
+          "description": "When AI on your computer can continue a chat you asked about.",
+          "title": "AI can continue"
         },
         "mention": {
           "description": "When someone mentions you in a comment.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Check a matter's documents claim by claim against the facts of a list",
       "betaInbox": "Inbox & notifications",
       "betaInboxDescription": "Show the Inbox and the notification bell",
-      "betaLocalAgents": "Agents on your computer",
+      "betaLocalAgents": "AI on your computer",
       "betaLocalAgentsDescription": "Run chats with Codex or Claude Code on your computer through stella desktop",
       "betaRequiresFeatures": "Turn on {features} first",
       "betaTimeBillingDescription": "Show time tracking, invoices, and expenses",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Full access to your matters and documents.",
       "mcpLawLabel": "Legal corpus endpoint",
       "mcpLawShortNote": "Public case law and legislation only, no matter data.",
-      "mcpSetupHint": "Add a URL as a custom connector in Claude, Cursor or another MCP client, then sign in and approve access.",
+      "mcpSetupHint": "Add a URL as a custom connector in Claude or another AI app, then sign in and approve access.",
       "mcpTitle": "MCP server",
       "mcpUrlLabel": "Server URL",
+      "permissions": {
+        "description": "What AI on your computer can do without asking.",
+        "empty": "No permissions saved.",
+        "limited": "These permissions are not in use.",
+        "loadFailed": "Couldn’t load permissions.",
+        "open": "Search the web and open the pages it finds",
+        "remove": "Remove permission for {program}",
+        "removeFailed": "Couldn’t remove the permission. Try again.",
+        "search": "Search the web"
+      },
       "privateCredentialOnly": "Private credential only",
       "restricted": "Your firm lets only chosen members connect apps. Ask an admin.",
       "searchPlaceholder": "Search connections",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Issued: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Placed a legal hold",
       "auditLogsSentenceLegalHoldReleased": "Released a legal hold",
-      "auditLogsSentenceNetworkPolicyRefused": "Refused a coding agent run because of the network limit",
+      "auditLogsSentenceNetworkPolicyRefused": "Refused to run AI on a member's computer because of the network limit",
       "auditLogsSentenceRedeemed": "Redeemed: {resource}",
       "auditLogsSentenceRefused": "Refused: {resource}",
       "auditLogsSentenceReview": "Reviewed: {resource}",
@@ -922,6 +931,7 @@
         "case_law_matter_link": "case law matter link",
         "case_law_reader_answer": "case law reader answer",
         "case_law_research_column": "case law research column",
+        "chat_agent_permission": "AI permission",
         "chat_browser_site_grant": "chat website approval",
         "chat_browser_site_note": "chat website research note",
         "chat_file": "chat file",
@@ -1207,7 +1217,7 @@
       "leaveSummary": "You lose access to firm data and your open tasks are unassigned.",
       "legalPractice": "Legal practice",
       "localRuns": {
-        "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
+        "description": "The most chat may do without asking: AI running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "What chat may do without asking",
         "updated": "Chat permissions updated"
       },
@@ -1268,6 +1278,8 @@
           "providerDeleted": "Identity provider removed",
           "providerDomains": "Domains",
           "providerRemoval": "Members will no longer be able to sign in through {provider}.",
+          "providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+          "providerRemovalCode": "They can sign in again with a code sent by email.",
           "provisioningDescription": "What happens when someone who is not yet a member signs in through SSO for the first time.",
           "provisioningTitle": "New people from your domain",
           "provisioningUpdated": "Settings for new people updated",

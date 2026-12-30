@@ -4,7 +4,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
+import { STORAGE_FULL_CODE } from "@stll/api-contract/request-delivery";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import type { UnwrittenText } from "./editor-snapshot";
 import {
@@ -20,6 +23,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { pageNotices } = await import("@/lib/account/page-notices");
 const { stellaToast } = await import("@stll/ui/toast");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { APIError } = await import("@/lib/errors/api");
@@ -164,9 +168,8 @@ test("a release the expired session refused asks to sign in and reports nothing"
 
   expect(finished).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
-  expect(addToast.mock.calls.map(([toast]) => toast.id)).toEqual([
-    "session-expired",
-  ]);
+  expect(addToast).not.toHaveBeenCalled();
+  expect(pageNotices.getState().expired).not.toBeNull();
   expect(captureError).not.toHaveBeenCalled();
   addToast.mockRestore();
 });
@@ -190,6 +193,61 @@ test("a session the server ended closes without a request", async () => {
   expect(finalize).not.toHaveBeenCalled();
   expect(saveCheckpoint).not.toHaveBeenCalled();
 });
+
+test.each<{ name: string; text: UnwrittenText; leaves: boolean }>([
+  {
+    name: "stays while the text is only in this window",
+    text: { type: "onScreen", error: new TypeError("offline") },
+    leaves: false,
+  },
+  {
+    name: "stays while the person keeps the text here",
+    text: { type: "recover", recover: async () => false },
+    leaves: false,
+  },
+  {
+    name: "ends once the person has downloaded the text",
+    text: { type: "recover", recover: async () => true },
+    leaves: true,
+  },
+])(
+  "leaving while the storage is full says so and $name",
+  async ({ text, leaves }) => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    const finalize = mock(async () => true);
+    const refusal = new APIError({
+      status: 413,
+      code: STORAGE_FULL_CODE,
+      message: "Full.",
+    });
+    const { onClose, result, setAutosaveStatus } = renderDesktopSession(
+      {
+        finalize,
+        isDirty: true,
+        saveCheckpoint: async () => ({ type: "refused", error: refusal }),
+      },
+      {
+        current: {
+          hasPendingChanges: () => false,
+          save: async () => new ArrayBuffer(4),
+        },
+      },
+      async () => text,
+    );
+    await act(async () => {
+      expect(await result.current.handleFinalize()).toBe(leaves);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(finalize).not.toHaveBeenCalled();
+    expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
+    expect(addToast.mock.calls.at(-1)?.[0]).toMatchObject({
+      title: messages.folio.notSavedStorageFull,
+      description: messages.folio.storageFullDescription,
+      type: "error",
+    });
+    addToast.mockRestore();
+  },
+);
 
 test("a failed release is reported once, as the failure the server answered", async () => {
   const releaseFailure = new APIError({

@@ -597,7 +597,7 @@ impl RelaunchBlocker {
         "stella desktop will update after active desktop edits are finished."
       }
       Self::AgentRuns => {
-        "stella desktop will update when the agent run on this computer finishes."
+        "stella desktop will update when AI on this computer has finished."
       }
     }
   }

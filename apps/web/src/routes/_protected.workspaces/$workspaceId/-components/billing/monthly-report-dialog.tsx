@@ -59,6 +59,7 @@ import {
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
+import { PRODUCT_NAMES } from "@/features/billing/invoice-export-formats";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
@@ -72,7 +73,8 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { downloadInvoiceFile } from "./invoice-download";
+import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 
 export const MonthlyReportDialog = ({
   grant,
@@ -115,9 +117,27 @@ type MonthlyReportOptions = {
 
 const reconcileReport = (report: InvoiceReport) => {
   const groups = [];
+  const documents = new Set<string>();
   for (const group of report.groups) {
+    let excess = 0;
+    for (const doc of group.documents) {
+      if (
+        !doc.id ||
+        documents.has(doc.id) ||
+        !Number.isSafeInteger(doc.currentExcess) ||
+        doc.currentExcess < 0 ||
+        (doc.currentExcess > 0 &&
+          (doc.outstanding !== 0 || doc.documentType === "credit_note"))
+      ) {
+        return null;
+      }
+      documents.add(doc.id);
+      excess += doc.currentExcess;
+    }
     const payments = invoicePaymentDays(group.payments);
     if (
+      !Number.isSafeInteger(excess) ||
+      excess !== group.currentExcess ||
       !payments ||
       !Array.isArray(group.legacySettlements) ||
       payments.days.some(({ paidOn }) => paidOn.slice(0, 7) !== report.month) ||
@@ -198,6 +218,12 @@ const MonthlyReport = ({
     monthlyReportOptions(grant, { organizationId, userId, month, basis }),
   );
   const refresh = () => detached(report.refetch(), "invoice-reports.refresh");
+  const refusal = useInvoiceXmlRefusal({
+    selection: JSON.stringify([month, basis, report.data?.revision]),
+    description: t("billing.accountant.xmlRefusal", {
+      option: t("billing.accountant.noImport"),
+    }),
+  });
   const download = useMutation({
     mutationFn: async (
       request: Pick<InvoiceReport, "month" | "basis" | "revision"> & {
@@ -215,6 +241,9 @@ const MonthlyReport = ({
               fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
             },
           );
+          if (refusal.review(response.error)) {
+            return null;
+          }
           return unwrapApiResponse(response).downloadUrl;
         },
       ),
@@ -256,6 +285,7 @@ const MonthlyReport = ({
   const busy = download.isPending;
   return (
     <>
+      {refusal.dialog}
       <DialogHeader>
         <DialogTitle>{t("billing.accountant.title")}</DialogTitle>
         <DialogDescription>{t("billing.accountant.scope")}</DialogDescription>
@@ -374,7 +404,13 @@ const MonthlyReport = ({
                   revision: preview.revision,
                   format,
                 },
-                { onSuccess: downloadInvoiceFile },
+                {
+                  onSuccess: (url) => {
+                    if (url !== null) {
+                      downloadInvoiceFile(url);
+                    }
+                  },
+                },
               )
             }
           >
@@ -430,6 +466,7 @@ const ReportGroup = ({
     [t("billing.accountant.received"), group.received],
     [t("billing.accountant.refunded"), group.refunded],
     [t("billing.accountant.outstanding"), group.outstanding],
+    [t("billing.accountant.currentExcess"), group.currentExcess],
   ] as const;
   return (
     <section className="flex flex-col gap-3 border-t pt-3 text-sm">
@@ -464,6 +501,9 @@ const ReportGroup = ({
                     <TableHead align="end">
                       {t("billing.accountant.outstanding")}
                     </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.currentExcess")}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -485,6 +525,9 @@ const ReportGroup = ({
                       </TableCell>
                       <TableCell numeric align="end">
                         {money(doc.outstanding)}
+                      </TableCell>
+                      <TableCell numeric align="end">
+                        {money(doc.currentExcess)}
                       </TableCell>
                     </TableRow>
                   ))}

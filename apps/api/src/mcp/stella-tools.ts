@@ -141,6 +141,11 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { decodeCursor } from "@/api/lib/search/cursor";
+import {
+  describeMissingText,
+  loadMissingTextPages,
+  loadUnreadPages,
+} from "@/api/lib/search/missing-text";
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { getSearchReader } from "@/api/lib/search/provider";
 import {
@@ -726,7 +731,8 @@ export const STELLA_TOOL_DEFINITIONS = [
       "DOCX files are converted to Markdown with structure preserved " +
       "(headings, tables, lists); other formats return their extracted plain " +
       "text. Use after search_across_matters. Long documents are returned in " +
-      "windows; pass the returned nextCursor back as cursor to read more.",
+      "windows; pass the returned nextCursor back as cursor to read more. " +
+      "If missingText is set, name those pages before relying on the text.",
     inputSchema: readContentAcrossMattersArgsSchema,
     access: "read",
     permissions: openMcpRead(
@@ -1230,9 +1236,26 @@ const handleSearchAcrossMattersTool: TypedMcpToolHandler<
     ...(cursor === undefined ? {} : { cursor }),
   });
 
+  const unreadPages = await context.scopedDb(
+    async (tx) =>
+      await loadUnreadPages(tx, {
+        entityIds: result.hits.map((hit) =>
+          brandPersistedEntityId(hit.entityId),
+        ),
+        organizationId: context.organizationId,
+        workspaceIds: context.accessibleWorkspaceIds,
+      }),
+  );
+  const missingTextOf = (entityId: string) => {
+    const unread = unreadPages.get(entityId);
+    return unread === undefined
+      ? null
+      : describeMissingText({ unread, withoutResult: [] });
+  };
   const hits = result.hits.map((hit) => ({
     documentId: brandPersistedEntityId(hit.entityId),
     matterId: brandPersistedWorkspaceId(hit.workspaceId),
+    missingText: missingTextOf(hit.entityId),
     workspaceName: hit.workspaceName,
     name: hit.title,
     kind: hit.kind,
@@ -1433,10 +1456,11 @@ const documentContentWindow = ({
   cursor,
   entityId,
   kind,
+  missingText,
   name,
   text,
   workspaceId,
-}: Pick<ReadContentProjection, "kind" | "name" | "text"> & {
+}: Pick<ReadContentProjection, "kind" | "missingText" | "name" | "text"> & {
   /** Attachments as the legal file reader names them. */
   attachments?: readonly {
     entityId: NonNullable<
@@ -1465,6 +1489,7 @@ const documentContentWindow = ({
     charCount: text.length,
     documentId: entityId,
     kind,
+    missingText,
     name,
     text,
     truncated: false,
@@ -1541,6 +1566,7 @@ const readLegalContentWindow = async ({
     cursor,
     entityId,
     kind: currentDocument.kind,
+    missingText: null,
     name: currentDocument.name,
     workspaceId,
     ...preview.value,
@@ -1575,7 +1601,11 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
       with: {
         extractedContent: {
           columns: {
+            unreadPages: true,
+            unreadPagesExtractedAt: true,
+            unreadPagesReaderVersion: true,
             extractedAt: true,
+            ocrRunId: true,
             sourceEntityVersionId: true,
             sourceFieldId: true,
             sourceFileId: true,
@@ -1716,10 +1746,27 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   // content. Surface a retryable error instead of guessing.
   const text = docxOutcome.kind === "markdown" ? docxOutcome.text : plaintext;
 
+  const extractedRow = currentExtracted ?? currentDocument.extractedContent;
+  const missingText =
+    docxOutcome.kind === "not-docx" && extractedRow
+      ? describeMissingText(
+          await context.scopedDb(
+            async (tx) =>
+              await loadMissingTextPages({
+                entityVersionId: currentDocument.currentVersion.id,
+                extracted: extractedRow,
+                tx,
+                workspaceId: currentDocument.workspaceId,
+              }),
+          ),
+        )
+      : null;
+
   return documentContentWindow({
     cursor,
     entityId,
     kind: currentDocument.kind,
+    missingText,
     name: currentDocument.name,
     text,
     workspaceId: brandPersistedWorkspaceId(currentDocument.workspaceId),

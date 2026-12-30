@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiGet } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -41,7 +42,9 @@ test(
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u, ready);
     const chat = new URL(page.url()).pathname;
     await expect(
-      page.getByRole("log").getByRole("button", { name: "Retry" }),
+      page
+        .getByRole("log")
+        .getByRole("button", { name: messages.common.regenerate }),
     ).toBeVisible(ready);
     const shares = async () =>
       (

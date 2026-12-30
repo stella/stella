@@ -376,6 +376,8 @@ export type AcpLocation = v.InferOutput<typeof Location>;
  */
 const AcpToolCallFieldsSchema = v.object({
   toolCallId: v.pipe(v.string(), v.nonEmpty()),
+  /** The agent's own name for the tool, which not every agent sends. */
+  name: v.nullish(v.string()),
   title: v.nullish(v.string()),
   kind: v.nullish(v.string()),
   status: v.nullish(v.string()),

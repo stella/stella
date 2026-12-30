@@ -647,7 +647,7 @@ const finalizeCompatFetch = async ({
   // matter document carries tenant-authored text, while a decision or a statute
   // is published law every reader may see as written.
   if (mode === "anonymized" && plan.subject.kind === "document") {
-    const { workspaceId } = plan.subject;
+    const { missingText, workspaceId } = plan.subject;
     // Same boundary as anonymized search: the user may fetch a raw document
     // internally, but the AI client receives only the anonymized title/body.
     // Anonymize the whole document first, then window the redacted text so no
@@ -688,6 +688,7 @@ const finalizeCompatFetch = async ({
           anonymized: true,
           anonymizedEntityCount: anonymized.anonymizedEntityCount,
           charCount: textWindow.charCount,
+          missingText,
           source: "stella",
           truncated: textWindow.truncated,
           workspaceId,
@@ -737,7 +738,11 @@ const finalizeCompatFetch = async ({
 const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
   switch (subject.kind) {
     case "document":
-      return { kind: subject.kind, workspaceId: subject.workspaceId };
+      return {
+        kind: subject.kind,
+        missingText: subject.missingText,
+        workspaceId: subject.workspaceId,
+      };
     case "decision":
       return {
         kind: subject.kind,

@@ -26,7 +26,10 @@ import type { ReviewVerdict } from "@/components/ai-suggestions/document-review-
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import Tooltip from "@/components/tooltip";
 import { AiCell } from "@/components/workspaces/ai-cell";
-import { propertyAiCellState } from "@/components/workspaces/ai-cell-state.logic";
+import {
+  aiCellRetryLabelKey,
+  propertyAiCellState,
+} from "@/components/workspaces/ai-cell-state.logic";
 import { EditableField } from "@/components/workspaces/editable-field";
 import {
   type ColorVariants,
@@ -232,6 +235,7 @@ const PropertyCellContent = ({
       const cell = (
         <WithOpenEntityButton
           extraction={targets.extraction}
+          retryLabelKey={aiCellRetryLabelKey(field)}
           retryBlockerKey={cellRetryBlockerKey({
             readOnly: entity.readOnly,
             locked: cellMetadata?.locked === true,
@@ -580,6 +584,7 @@ const cellRetryBlockerKey = ({ readOnly, locked }: CellRetryBlockerOptions) => {
 
 type WithOpenEntityButtonProps = {
   extraction: AIExtractionTarget;
+  retryLabelKey: ReturnType<typeof aiCellRetryLabelKey>;
   retryBlockerKey: ReturnType<typeof cellRetryBlockerKey>;
   sourceFile: SourceFileTarget;
 };
@@ -588,6 +593,7 @@ type WithOpenEntityButtonProps = {
 const WithOpenEntityButton = ({
   extraction,
   retryBlockerKey,
+  retryLabelKey,
   sourceFile,
   children,
 }: PropsWithChildren<WithOpenEntityButtonProps>) => {
@@ -689,7 +695,7 @@ const WithOpenEntityButton = ({
             <EyeIcon className="size-3.5" />
           </Button>
           <Button
-            aria-label={t("common.retry")}
+            aria-label={t(retryLabelKey)}
             className={inlineActionClass}
             disabled={disabledReasonKey !== undefined}
             disabledReason={

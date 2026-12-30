@@ -144,6 +144,8 @@ jobs:
       # the publish (publish-npm.yml) first. Runs without an install.
       - name: Refuse a tag while the previous release is missing from npm
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/release-gate.sh" run npm-publish-lag bun scripts/check-npm-publish-lag.ts --previous-release-of HEAD
 
       - name: Check every package's public npm publishing evidence

@@ -14,6 +14,7 @@ export type DocxDocumentStatus =
   | "saved"
   | "synced"
   | "saveFailed"
+  | "storageFull"
   | "copyKept"
   | "reconnecting"
   | "viewOnly";
@@ -27,6 +28,7 @@ const NEEDS_ATTENTION = {
   synced: false,
   saveFailed: true,
   saving: false,
+  storageFull: true,
   viewOnly: false,
 } as const satisfies Record<DocxDocumentStatus, boolean>;
 
@@ -37,6 +39,7 @@ const STATUS_BY_AUTOSAVE = {
   failed: "saveFailed",
   kept: "copyKept",
   pending: "saving",
+  storageFull: "storageFull",
   synced: "saved",
   syncing: "saving",
 } as const satisfies Record<AutosaveStatus, DocxDocumentStatus>;

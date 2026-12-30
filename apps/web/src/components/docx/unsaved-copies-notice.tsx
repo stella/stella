@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -19,6 +20,7 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
@@ -110,14 +112,19 @@ type UnsavedCopiesNoticeProps = DocumentTarget & {
 };
 
 const CopyCheckFailed = ({ retry }: { retry: () => Promise<unknown> }) => {
+  const failureId = useId();
   const t = useTranslations();
+  if (useIsPageHeld()) {
+    return null;
+  }
   return (
     <div
       role="status"
       className="text-muted-foreground flex items-center gap-2 px-3 pt-3 text-sm"
     >
-      {t("folio.unsavedCopyCheckFailed")}
+      <span id={failureId}>{t("folio.unsavedCopyCheckFailed")}</span>
       <Button
+        aria-describedby={failureId}
         variant="ghost"
         size="sm"
         onClick={() => detached(retry(), "unsaved-copies-notice.retry")}
@@ -562,7 +569,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
                     <span className="wrap-anywhere">
                       {t("folio.unsavedCopyDetails", {
                         target: copy.isMainFile ? "main" : "other",
-                        file: `\u2068${copy.fileName}\u2069`,
+                        file: isolatedText(copy.fileName),
                         time,
                       })}
                     </span>

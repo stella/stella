@@ -15,7 +15,10 @@ import {
   acknowledgeViewerEdit,
   createViewerHandoff,
 } from "@/components/document-viewer/edit-transfer";
-import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
+import type {
+  EditReceipt,
+  NotStoredReason,
+} from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
@@ -49,7 +52,12 @@ export type EditingPhase =
   | { readonly status: "finishing"; readonly file: OpenedFile | null };
 
 /** Whether the edits so far are stored on the server. */
-export type SaveState = "saved" | "saving" | "notSaved";
+export type SaveState = "saved" | "saving" | "notSaved" | "notSavedStorageFull";
+
+const notSavedAfter = (
+  reason: NotStoredReason | "failed",
+): Extract<SaveState, `notSaved${string}`> =>
+  reason === "storageFull" ? "notSavedStorageFull" : "notSaved";
 
 /** Deletes an uploaded save from the cache: whether it is gone. */
 const removeUpload = (file: File): boolean =>
@@ -397,7 +405,8 @@ const useCheckpointQueue = ({
       if (!alive.current || unanswered.current === null) {
         return;
       }
-      if ((await queue.settle(checkpointNow)) !== "failed") {
+      const settled = await queue.settle(checkpointNow);
+      if (settled === "stored" || settled === "takenOver") {
         return;
       }
     }
@@ -541,7 +550,9 @@ const useDocumentSession = ({
       setLease({ session: stored.session, source });
     }
     // Settling an earlier save says nothing about what was typed since.
-    if (stored.outcome === "failed" || bytes === null) {
+    if (stored.outcome !== "stored") {
+      setSaveState(notSavedAfter(stored.outcome));
+    } else if (bytes === null) {
       setSaveState("notSaved");
     }
     return stored.outcome;
@@ -620,12 +631,15 @@ const useDocumentSession = ({
     editDirty: (generation: number) => {
       if (!saves.replacing()) {
         dirty.current = generation;
-        setSaveState("notSaved");
+        // Typing on does not make room: the reason stays until the next save.
+        setSaveState((current) =>
+          current === "notSavedStorageFull" ? current : "notSaved",
+        );
       }
     },
     dirty: () => dirty.current,
     saved,
-    failed: () => setSaveState("notSaved"),
+    failed: (reason: NotStoredReason) => setSaveState(notSavedAfter(reason)),
     resume: () => setPhase({ status: "editing", file: workingCopy.current }),
     block: () => setRefused(true),
     reloadReadOnly,
@@ -709,6 +723,10 @@ export const useDocumentEditing = ({
         editor.block();
         stayOrLeave(t("finishFailed"));
         return;
+      case "storageFull":
+        // The draft is stored and its session open: newer text still saves.
+        stayOrLeave(t("storageFullVersion"));
+        return;
       case "closeUnconfirmed":
         editor.reloadReadOnly();
         Alert.alert(t("closeUnconfirmed"));
@@ -752,7 +770,7 @@ export const useDocumentEditing = ({
       owns: () => editor.owns(owner) && !handoff.unavailable(),
       fail: (reason) => {
         if (receipt.type !== "unchanged" || reason === "notStored") {
-          editor.failed();
+          editor.failed(reason);
         }
         if (final) {
           handoff.received();
@@ -824,7 +842,7 @@ export const useDocumentEditing = ({
     /** The viewer's first page is on screen. */
     viewerReady: saves.ready,
     viewerFailed: () => {
-      editor.failed();
+      editor.failed("notStored");
       if (handoff.disconnect()) {
         stayOrLeave(t("notStored"));
       }

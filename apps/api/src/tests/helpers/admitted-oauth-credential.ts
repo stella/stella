@@ -12,6 +12,7 @@ export const admittedOAuthCredentialForTest = async (clientId: string) => {
     limit: async () => [],
   };
   const result = await admitOAuthCredential({
+    scopes: [],
     credential: { type: "oauth_client", clientId, issuedAt: 1_700_000_000 },
     organizationId: "organization",
     userId: "user",

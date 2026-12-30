@@ -79,10 +79,12 @@
     "rotateAddress": "Adresse erneuern",
     "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
     "rotateTitle": "{address} erneuern?",
+    "senderNotVerified": "nicht verifiziert",
     "senderUnconfirmed": "Diese Nachricht stammt möglicherweise nicht von <address>{sender}</address>.",
     "sentAt": "Gesendet am",
     "sentTo": "An <name>{recipients}</name>",
     "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
+    "sentWithShown": "{shown, number} von {total, number} angezeigt",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "states": {
       "handled": "Erledigt"
@@ -93,12 +95,19 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "adjustment": "Anpassung",
+    "allowance": "Nachlass",
+    "allowanceTotal": "Nachlässe gesamt",
+    "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
     "batchPosition": "Beleg {position, number} von {count, number}",
     "bic": "BIC-Code",
+    "charge": "Zuschlag",
+    "chargeTotal": "Zuschläge gesamt",
     "customer": "Kunde",
+    "documentAdjustments": "Anpassungen auf Belegebene",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
     "documentTypes": {
       "advance": "Anzahlungsrechnung",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Befreiungsgrund",
     "formatVersion": "{format}, Version {version}",
+    "grossDifference": "Differenz inkl. MwSt.",
     "grossTotal": "Gesamtbetrag inkl. USt.",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Ausstellungsdatum",
     "lineId": "Nr.",
     "lineItems": "Positionen",
+    "lineNetTotal": "Positionssumme ohne USt.",
     "linesShown": "{shown, number} von {count, plural, one {# Position} other {# Positionen}} angezeigt",
     "netAmount": "Nettobetrag",
     "netTotal": "Gesamtbetrag ohne USt.",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Fälligkeitsdatum",
     "paymentMeansCode": "Code der Zahlungsart",
     "paymentReference": "Verwendungszweck",
+    "paymentTermDate": "Fälligkeit laut Zahlungsbedingungen",
+    "precedingInvoice": "Vorherige Rechnung",
     "prepaidAmount": "Bereits gezahlt",
     "quantity": "Menge und Einheit",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "Der Vergleich wurde gespeichert, seine Datei konnte jedoch nicht geöffnet werden. Aktualisieren Sie den Versionsverlauf, um es erneut zu versuchen.",
     "compareRequestFailed": "Die Versionen konnten nicht verglichen werden.",
     "compareTo": "Vergleichen mit",
+    "compareUnresolvedBase": "{count, plural, one {# nachverfolgte Änderung in der Basisversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Basisversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# nachverfolgte Änderung in der Zielversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Zielversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
     "compareUnsupported": "{count, plural, one {# Teil nicht verglichen} other {# Teile nicht verglichen}}",
     "compareUnsupportedDescription": "Diese Dokumentteile wurden nicht verglichen:",
     "compareUnsupportedReasons": {
@@ -224,11 +239,18 @@
     "deleteVersion": "Version löschen",
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
+    "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
+    "displayTextPending": "Text wird gelesen…",
+    "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
+    "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
+    "displayWrongType": "Diese Datei ist kein Word-Dokument (.docx).",
     "documentActions": "Aktionen für das Dokument",
     "downloadRedline": "Redline herunterladen",
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
     "editLatestVersionDescription": "Dies ist nicht die aktuelle Version. Um sie im Browser zu bearbeiten, machen Sie sie zuerst zur neuesten Version und entsperren Sie sie dann zur Bearbeitung.",
     "editLatestVersionTitle": "Zum Bearbeiten zur neuesten Version machen",
+    "fileUnchanged": "Die Datei ist unverändert.",
     "generatingRedline": "Vergleich der nachverfolgten Änderungen wird erstellt…",
     "hideVersionList": "Versionsverlauf ausblenden",
     "inspectMode": "Untersuchen",
@@ -268,6 +290,7 @@
     "versionHistory": "Versionsverlauf",
     "viewVersionHistory": "Details und Verlauf anzeigen",
     "viewing": "Ansicht",
+    "wordOpenFailed": "Dieses Dokument konnte hier nicht geöffnet werden.",
     "wordsAdded": "Wörter hinzugefügt",
     "wordsRemoved": "Wörter entfernt"
   },
@@ -396,9 +419,9 @@
     "conflict": {
       "changed": "Die Datei wurde in SharePoint geändert, bevor eine hier gespeicherte Version dort ankam. Diese Version bleibt im Versionsverlauf.",
       "changedInSharepoint": "Diese Datei wurde in SharePoint geändert. Die neuere Version wird hinzugefügt, wenn die Bearbeitung endet.",
-      "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
+      "comparedUnresolved": "{count, plural, one {# nachverfolgte Änderung konnte weder angenommen noch abgelehnt werden und ist in den verglichenen Versionen noch enthalten.} other {# nachverfolgte Änderungen konnten weder angenommen noch abgelehnt werden und sind in den verglichenen Versionen noch enthalten.}}",
       "copyNotSaved": "Die Kopie wurde nicht in SharePoint gespeichert",
       "dismiss": "Aktuelle Version behalten",
       "dismissDescription": "Das Dokument bleibt, wie es jetzt ist. Ihre Version bleibt im Versionsverlauf.",
@@ -679,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Diese Quelle wurde bereits geprüft.",
     "archivedReadOnly": "Diese Akte ist archiviert und schreibgeschützt.",
+    "byClient": "Nach Mandanten",
     "calculations": {
       "choose": "Berechnen",
       "kinds": {
@@ -785,6 +809,18 @@
     "emptyMatters": {
       "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
+    },
+    "endingText": {
+      "deleteAnyway": "Trotzdem löschen",
+      "documents": "{count, plural, one {Betroffen ist # Dokument.} other {Betroffen sind # Dokumente.}}",
+      "failed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+      "kept": "Hier sind unveröffentlichte Änderungen gespeichert (von: {names}). Wenn Sie fortfahren, {count, plural, one {kann diese Person} other {können diese Personen}} die eigenen Änderungen noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "keptOwn": "Hier sind unveröffentlichte Änderungen von Ihnen gespeichert. Wenn Sie fortfahren, können Sie sie noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "lost": "{count, plural, one {Eine nicht gespeicherte Kopie (von: {names}) wird endgültig gelöscht. Sie wird nicht aufbewahrt.} other {Nicht gespeicherte Kopien (von: {names}) werden endgültig gelöscht. Sie werden nicht aufbewahrt.}}",
+      "lostOwn": "Ihre nicht gespeicherte Kopie wird endgültig gelöscht. Sie wird nicht aufbewahrt.",
+      "more": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
+      "nothingDeletedYet": "Es wurde noch nichts gelöscht.",
+      "unnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}"
     },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {
@@ -1253,8 +1289,8 @@
         "provenance": {
           "connected": "Über verbundenen Zugriff",
           "connectedBy": "Verbunden von {user}",
-          "delegated": "Von einem anderen Agenten delegiert",
-          "delegatedBy": "Von einem Agenten für {user} delegiert",
+          "delegated": "Von einer anderen KI-Aufgabe gestartet",
+          "delegatedBy": "Von einer KI-Aufgabe für {user} gestartet",
           "dispatched": "Von einem Benutzer beauftragt",
           "dispatchedBy": "Von {user} beauftragt",
           "dispatchedInChatBy": "Von {user} im Chat beauftragt",
@@ -1367,8 +1403,8 @@
           "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
         },
         "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
-        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
-        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
         "reasons": {
           "clipped": "Vom Rand eines Rahmens abgeschnitten",
           "covered": "Von etwas anderem verdeckt",

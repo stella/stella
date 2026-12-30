@@ -276,6 +276,20 @@ any way to know. The retention oracle's CONTENT_LOSS and MISSING_WORDS
 are the completeness guard and must be treated as errors; heading levels
 and section boundaries are fidelity and may carry a known tail.
 
+### 10a. No edits to the original source
+
+Reproduce the court's text one to one. Two kinds of processing are
+allowed: categorising the text into the AST, and cleaning clear
+leftovers of the medium, such as page numbers, the site's own
+navigation (rule 9), source markup (rule 11a), a wrong character set
+(rule 11b), and line breaks that only the page width caused. When it
+is not clear whether something is a leftover, keep it (rule 10).
+
+Anonymization follows the same rule. Where the published document
+hides a name from its reader, it stays hidden here (rule 7). Where it
+does not, the text stays as published. A later removal or correction
+by the publisher is followed.
+
 ### 11. Emit a parse signal every stored decision is covered by
 
 Parse quality is reported through structured logs, split by severity

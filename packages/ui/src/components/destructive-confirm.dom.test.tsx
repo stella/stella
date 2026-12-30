@@ -13,6 +13,7 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "../testing/disabled-control";
 import type { DestructiveConfirmOutcome } from "./destructive-confirm-dialog";
 
 GlobalRegistrator.register();
@@ -178,12 +179,15 @@ const Controlled = ({ onConfirm }: ControlledProps) => {
     />
   );
 };
-const Typed = ({ onConfirm }: ControlledProps) => {
+const Typed = ({
+  onConfirm,
+  confirmation = "Example matter",
+}: ControlledProps & { confirmation?: string }) => {
   const [open, setOpen] = useState(true);
   return (
     <DestructiveConfirmDialog
       cancelLabel="Cancel"
-      confirmation="Example matter"
+      confirmation={confirmation}
       confirmLabel="Delete matter"
       describeFailure={() => "Not deleted."}
       description="Its documents go with it."
@@ -195,6 +199,49 @@ const Typed = ({ onConfirm }: ControlledProps) => {
     />
   );
 };
+
+test.each([
+  { confirmation: "Example matter", value: "\u2068Example matter\u2069" },
+  { confirmation: "\u2068Example matter\u2069", value: "Example matter" },
+])(
+  "the field and Delete agree on a copied name ($value)",
+  async ({ confirmation, value }) => {
+    const onConfirm = mock(async () => "done" as const);
+    render(<Typed confirmation={confirmation} onConfirm={onConfirm} />);
+    const field = await page().findByRole("textbox");
+    fireEvent.change(field, { target: { value } });
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+    expect(field.hasAttribute("aria-invalid")).toBe(false);
+    expect(field.closest("[data-confirmed]")).not.toBeNull();
+    fireEvent.click(button("Delete matter"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each([
+  { confirmation: "Example matter", value: "Other matter" },
+  { confirmation: "Example matter", value: "example matter" },
+  { confirmation: "Example matter", value: "Example matter " },
+  { confirmation: "Example matter", value: "Example  matter" },
+  { confirmation: "Example matter", value: "\u2068\u2069" },
+  { confirmation: "Example matter", value: "" },
+  { confirmation: "\u2068\u2069", value: "" },
+  { confirmation: "\u2068\u2069", value: "\u2068\u2069" },
+  { confirmation: "", value: "" },
+])(
+  "an empty or different name cannot confirm '$confirmation' with '$value'",
+  async ({ confirmation, value }) => {
+    const onConfirm = mock(async () => "done" as const);
+    render(<Typed confirmation={confirmation} onConfirm={onConfirm} />);
+    const field = await page().findByRole("textbox");
+    fireEvent.change(field, { target: { value } });
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+    expect(field.closest("[data-confirmed]")).toBeNull();
+    fireEvent.click(button("Delete matter"));
+    expect(onConfirm).not.toHaveBeenCalled();
+  },
+);
 
 /** Every way out of a dialog that a person has. */
 const tryToLeave = () => {

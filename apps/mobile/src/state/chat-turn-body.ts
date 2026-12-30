@@ -28,6 +28,14 @@ type FieldEveryServerTakes =
   | "parentRunId"
   | "resume";
 
+/**
+ * Sent to every server, so that one that does not know the field refuses the
+ * request: without it, that server would take the request for another one.
+ * `shownCallInputs` says that the member allowed what the card showed, and only
+ * a server that knows the field sends exactly that.
+ */
+type FieldServerMustKnow = "shownCallInputs";
+
 /** The same for the envelope around those fields, which has no announced ones. */
 type EnvelopeField =
   | "context"
@@ -49,12 +57,12 @@ export type ChatTurnBody = { readonly forwardedProps: object };
 /** Every key of every member of a union, not only those they share. */
 type FieldOf<T> = T extends unknown ? keyof T : never;
 
-/** The fields of `TBody` that some server the app meets would refuse. */
+/** The fields of `TBody` a server may refuse without the app meaning it to. */
 type UnannouncedField<TBody extends ChatTurnBody> =
   | Exclude<FieldOf<TBody>, EnvelopeField>
   | Exclude<
       FieldOf<TBody["forwardedProps"]>,
-      AnnouncedField | FieldEveryServerTakes
+      AnnouncedField | FieldEveryServerTakes | FieldServerMustKnow
     >;
 
 /** `TBody`, unless it has a field no server announced: then nothing fits. */

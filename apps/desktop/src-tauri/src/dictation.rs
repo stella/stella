@@ -229,6 +229,8 @@ pub enum Failure {
   /// The microphone delivered sound but no speech came of it: nothing
   /// loud enough, or a model that heard no words.
   NothingHeard,
+  /// The Mac's lid is closed, cutting off its built-in microphone.
+  LidClosed,
 }
 
 /// A dictation that went wrong, and whether its text is in stella's
@@ -2984,6 +2986,7 @@ mod tests {
       (Failure::CloudTranscription, "cloudTranscription"),
       (Failure::NothingHeard, "nothingHeard"),
       (Failure::MicrophoneSilent, "microphoneSilent"),
+      (Failure::LidClosed, "lidClosed"),
     ] {
       assert_eq!(
         serde_json::to_value(failure).unwrap(),

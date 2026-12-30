@@ -1082,12 +1082,24 @@ const draftAgreesWithText = async (history: {
 
 // Each trace checks the live editor and parses the saved DOCX. Give short,
 // medium and long traces their own editor and replayable property, so every
-// run exercises the longer histories as well.
+// run exercises the longer histories as well. Each length has ten
+// traces in two tests: the first five, with the pinned ones, and from the
+// sixth on, which a path of its index alone starts at.
+const SIXTH_TRACE = "5";
+
 test("the draft agrees with the editor after each of 8 to 10 review steps", async () => {
   await assertProperty(
     "the draft agrees with the editor after each of 8 to 10 review steps",
     await draftAgreesWithText({ fewestSteps: 8, mostSteps: 10 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 8 to 10 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 8 to 10 further review steps",
+    await draftAgreesWithText({ fewestSteps: 8, mostSteps: 10 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });
 
@@ -1095,7 +1107,15 @@ test("the draft agrees with the editor after each of 11 to 13 review steps", asy
   await assertProperty(
     "the draft agrees with the editor after each of 11 to 13 review steps",
     await draftAgreesWithText({ fewestSteps: 11, mostSteps: 13 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 11 to 13 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 11 to 13 further review steps",
+    await draftAgreesWithText({ fewestSteps: 11, mostSteps: 13 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });
 
@@ -1103,6 +1123,14 @@ test("the draft agrees with the editor after each of 14 to 16 review steps", asy
   await assertProperty(
     "the draft agrees with the editor after each of 14 to 16 review steps",
     await draftAgreesWithText({ fewestSteps: 14, mostSteps: 16 }),
-    { numRuns: 10 },
+    { numRuns: 5 },
+  );
+});
+
+test("the draft agrees with the editor after each of 14 to 16 further review steps", async () => {
+  await assertProperty(
+    "the draft agrees with the editor after each of 14 to 16 further review steps",
+    await draftAgreesWithText({ fewestSteps: 14, mostSteps: 16 }),
+    { numRuns: 5, path: SIXTH_TRACE },
   );
 });

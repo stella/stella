@@ -111,6 +111,7 @@ import {
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
@@ -534,6 +535,7 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "chat.sendErrorImageInvalid",
   [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "chat.sendErrorImageUnsupported",
   [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "chat.sendErrorPdfHiddenText",
+  [CHAT_INPUT_REFUSAL_CODE.pdfNotChecked]: "chat.sendErrorPdfNotChecked",
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
@@ -761,7 +763,8 @@ const CODE_ERROR_KEYS = {
   ...SELLER_LOGO_REFUSAL_ERROR_KEYS,
   ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
   ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
-  [PAGE_MEMBER_CHANGED_CODE]: "admin.leaveRefusedOrganizationChanged",
+  // The page notice beside it names the way on, which depends on the page.
+  [PAGE_MEMBER_CHANGED_CODE]: "session.otherOrganization.title",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -905,6 +908,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillResourceLinksTooLarge",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.different",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",

@@ -5143,6 +5143,7 @@ const config = {
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/components/dotted-detail.native.tsx",
         "packages/ui/src/review/text-mark.tsx",
       ],
       rules: {

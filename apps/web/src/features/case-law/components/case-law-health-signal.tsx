@@ -46,15 +46,14 @@ export const CASE_LAW_HEALTH_LABEL_KEYS = {
 } as const satisfies Record<CaseLawHealth, TranslationKey>;
 
 /**
- * `disabled`, `snapshot` and `unknown` are neutral on purpose: a source
- * switched off on purpose, a fixed release, and one that has never run, are
- * not faults and must not read as one beside a court that genuinely stopped
- * answering.
+ * Silence is expected between manual checks. Like a fixed snapshot, it
+ * carries no warning tone.
  */
 export const CASE_LAW_HEALTH_TONES = {
   current: "success",
   delayed: "warning",
   disabled: "neutral",
+  "on-request": "neutral",
   snapshot: "neutral",
   stalled: "destructive",
   unknown: "neutral",
@@ -90,6 +89,25 @@ export const CaseLawSourceHealthLabel = ({
     case "snapshot":
     case "unknown":
       return t(CASE_LAW_HEALTH_LABEL_KEYS[health.state]);
+    case "on-request":
+      return (
+        <span className="flex flex-col">
+          <span>{t("caseLaw.coverage.healthOnRequest")}</span>
+          {health.lastSyncAt !== null && (
+            <span className="text-muted-foreground text-xs">
+              {t("caseLaw.coverage.lastSync")}{" "}
+              <time dateTime={health.lastSyncAt}>{day(health.lastSyncAt)}</time>
+            </span>
+          )}
+          {health.failure !== null && (
+            <span>
+              {t("caseLaw.coverage.healthFailing", {
+                date: day(health.failure.since),
+              })}
+            </span>
+          )}
+        </span>
+      );
     case "failing":
       return t("caseLaw.coverage.healthFailing", { date: day(health.since) });
     case "not-run":
@@ -138,7 +156,13 @@ export const CaseLawSourceHealthSignal = ({
   <span
     className={cn("inline-flex max-w-full items-baseline gap-1.5", className)}
   >
-    <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health.state]} />
+    <ReviewStatusDot
+      tone={
+        health.state === "on-request" && health.failure !== null
+          ? CASE_LAW_HEALTH_TONES.failing
+          : CASE_LAW_HEALTH_TONES[health.state]
+      }
+    />
     <span className="min-w-0 wrap-break-word whitespace-normal">
       <CaseLawSourceHealthLabel health={health} />
     </span>

@@ -25,6 +25,7 @@ import {
   MessageSquareTextIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -657,7 +658,7 @@ export const LibraryReaderInspector = ({
                         ) : null}
                       </div>
 
-                      <div className="border-primary/40 border-s-2 ps-2.5">
+                      <Quote>
                         <Button
                           className="w-full justify-start text-start"
                           layout="wrap"
@@ -674,7 +675,7 @@ export const LibraryReaderInspector = ({
                             {annotation.quote}
                           </TruncatedText>
                         </Button>
-                      </div>
+                      </Quote>
 
                       {annotation.body ? (
                         <p className="text-foreground leading-relaxed whitespace-pre-wrap">

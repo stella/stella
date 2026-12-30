@@ -51,6 +51,8 @@ type AuthorizedDesktopEditSession = {
    * not hold one for its lifetime.
    */
   scopedDb: ScopedDb;
+  /** Of the text saved last; null while the edit has saved nothing. */
+  savedSha256Hex: string | null;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 };
@@ -495,6 +497,7 @@ const authorizeSession = async (
         userId,
         workspaceIds: [session.workspaceId],
       }),
+      savedSha256Hex: session.checkpointSha256Hex,
       userId,
       workspaceId: session.workspaceId,
     },

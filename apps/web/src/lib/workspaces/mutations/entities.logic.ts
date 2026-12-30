@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
@@ -8,14 +9,22 @@ import {
   isCurrentSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
-import { shouldRetryAPIRequest } from "@/lib/errors/api";
+import { APIError, shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
 export type DeleteEntitiesVars = {
   workspaceId: string;
   entityIds: string[];
   name: string | null;
+  /** The answer to the question about unpublished text, if there was one. */
+  confirmedUnsavedText?: string | undefined;
 };
+
+const UNSAVED_TEXT_CODE = "unsaved_text_would_end" satisfies ApiRefusalCode;
+
+/** Nothing was deleted: there is unpublished text nobody was asked about. */
+export const isUnsavedTextRefusal = (error: unknown): boolean =>
+  APIError.is(error) && error.code === UNSAVED_TEXT_CODE;
 
 // A toast can outlive the menu, the selection and even the signed-in account.
 export const captureDeleteAttempt = (

@@ -164,6 +164,8 @@ type StoreTextOptions = {
   source: StoredFile | null;
   charCount?: number;
   extractedAt?: string;
+  /** The pages the text lacks, as found when the text was read at `at`. */
+  unread?: { pages: readonly number[]; at: string };
 };
 
 const storeText = async (
@@ -172,6 +174,7 @@ const storeText = async (
     source,
     charCount = 4,
     extractedAt = "2026-01-03T00:00:00.000Z",
+    unread,
   }: StoreTextOptions,
 ) =>
   await testDb.insert(extractedContent).values({
@@ -187,6 +190,13 @@ const storeText = async (
     charCount,
     citationsOutcome: "indexed",
     extractedAt: new Date(extractedAt),
+    ...(unread
+      ? {
+          unreadPages: Array.from(unread.pages),
+          unreadPagesExtractedAt: new Date(unread.at),
+          unreadPagesReaderVersion: 1,
+        }
+      : {}),
   });
 
 const read = async ({ entityId }: Seeded) =>
@@ -233,6 +243,43 @@ test.each(["empty", "wrong file", "wrong hash"] as const)(
     expect((await read(document)).fileText).toBeNull();
   },
 );
+
+test.each([
+  { reason: "lacks pages", pages: [2, 5], at: "2026-01-03", state: "partial" },
+  { reason: "has every page", pages: [], at: "2026-01-03", state: "ready" },
+  // The mark describes an earlier text, so nothing is known of this one.
+  { reason: "is newer", pages: [2], at: "2026-01-02", state: "ready" },
+] as const)(
+  "a text that $reason is reported as $state",
+  async ({ pages, at, state }) => {
+    const document = await seedDocument({ files: 1 });
+    const file = fileOf(document.current, 0);
+    await storeText(document, {
+      source: file,
+      unread: { pages, at: `${at}T00:00:00.000Z` },
+    });
+    // Recognition of the missing pages does not hide the text there is.
+    await testDb
+      .insert(documentProcessingRuns)
+      .values(run(document, file, { kind: "ocr" }));
+    const { fieldId } = file;
+    expect((await read(document)).fileText).toEqual(
+      state === "partial"
+        ? { fieldId, status: state, unreadPages: pages }
+        : { fieldId, status: state },
+    );
+  },
+);
+
+test("an empty text that lacks pages is no text", async () => {
+  const document = await seedDocument({ files: 1 });
+  await storeText(document, {
+    source: fileOf(document.current, 0),
+    charCount: 0,
+    unread: { pages: [1], at: "2026-01-03T00:00:00.000Z" },
+  });
+  expect((await read(document)).fileText).toBeNull();
+});
 
 test("text read from the version before is not shown as the current file's", async () => {
   const document = await seedDocument({ files: 1 });

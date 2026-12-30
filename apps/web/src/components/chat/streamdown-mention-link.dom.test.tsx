@@ -18,6 +18,7 @@ const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
   await import("@stll/api-contract");
 const { toSafeId } = await import("@/lib/safe-id");
 const { DocumentIcon } = await import("@/components/document-icon");
+const { CHIP_ICON_CLASS } = await import("@/components/chip-scale");
 const { documentFormat } = await import("@stll/api-contract/document-format");
 const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
   await import("@stll/api-contract/mime-types");
@@ -100,7 +101,7 @@ const renderChip = (href: string, workspaceId?: string) =>
 
 const sharedGlyph = (mimeType: string): string => {
   const view = render(
-    <DocumentIcon className="size-3 shrink-0" mimeType={mimeType} />,
+    <DocumentIcon className={CHIP_ICON_CLASS.text} mimeType={mimeType} />,
   );
   const html = view.container.innerHTML;
   view.unmount();

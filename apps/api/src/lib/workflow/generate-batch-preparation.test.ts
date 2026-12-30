@@ -138,6 +138,35 @@ describe("workflow batch input preparation", () => {
   });
 });
 
+test("a cancelled batch stops while its files are prepared", async () => {
+  const fixture = pdfSource("original");
+  const store = startFakeS3();
+  try {
+    const pdf = new PdfFixture();
+    pdf.addPage();
+    store.put(envBase.S3_BUCKET, fixture.key, pdf.bytes(), PDF_MIME_TYPE);
+    let asked = 0;
+    const result = await generateBatch(
+      { ...props, abortSignal: AbortSignal.abort() },
+      {
+        ...dependencies,
+        generateWorkflowData: async () => {
+          asked += 1;
+          return await Promise.resolve(
+            Result.err(new WorkflowIntegrationError({ message: "asked" })),
+          );
+        },
+      },
+    );
+    expect(result.isErr() && result.error.message).toBe(
+      "Failed to prepare workflow input files",
+    );
+    expect(asked).toBe(0);
+  } finally {
+    store.stop();
+  }
+});
+
 describe("an answer the batch request never returned", () => {
   const selectProperty = {
     ...aiProperty,
@@ -212,6 +241,7 @@ test("a DOCX's blocks and paragraph hashes come from one reading of it", async (
       [resolved],
       props.organizationId,
       props.workspaceId,
+      props.abortSignal,
     );
     if (prepared?.kind !== "docx") {
       expect.unreachable("Expected a prepared DOCX");
@@ -265,6 +295,7 @@ describe.each(["original", "derived"] as const)(
           [fixture.resolved],
           props.organizationId,
           props.workspaceId,
+          props.abortSignal,
         );
         expect(prepared).toMatchObject({
           kind: "pdf",
@@ -318,6 +349,7 @@ describe.each(["original", "derived"] as const)(
             [fixture.resolved],
             props.organizationId,
             props.workspaceId,
+            props.abortSignal,
           ).catch((error: unknown) => error);
           expect(failure).toHaveProperty(
             "_tag",

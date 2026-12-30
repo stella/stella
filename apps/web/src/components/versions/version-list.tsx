@@ -142,12 +142,6 @@ export const VersionRow = ({
 
   const header = (
     <>
-      {isSelected && (
-        <span
-          aria-hidden="true"
-          className="bg-primary absolute inset-y-1 start-0 w-0.5 rounded-full"
-        />
-      )}
       {/* Row 1: version title + status chips + diff stats */}
       <div className="flex w-full items-center gap-1.5">
         <span className="text-sm font-medium">{title}</span>

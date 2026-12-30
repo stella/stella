@@ -4,6 +4,7 @@ import { panic } from "better-result";
 
 import { PlusIcon } from "../../icons";
 import { Button, BUTTON_CONTENT, BUTTON_SIZE_CONTENT } from "../button";
+import { TooltipProvider } from "../tooltip";
 import { Popover, PopoverPanel, PopoverTrigger } from "../popover";
 
 type ButtonSize = keyof typeof BUTTON_SIZE_CONTENT;
@@ -56,4 +57,4 @@ const root = document.querySelector("#root");
 if (root === null) {
   panic("Missing button tooltip fixture root");
 }
-createRoot(root).render(<ButtonTooltipFixture />);
+createRoot(root).render(<TooltipProvider><ButtonTooltipFixture /></TooltipProvider>);

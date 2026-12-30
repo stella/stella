@@ -44,17 +44,20 @@ test("the document given last is on screen once its own load ended", async () =>
           initialProps: shownIn(PREVIEW),
         });
         let given = PREVIEW;
+        const error = new Error("Cannot read document");
         let rooms = 0;
         let load: DocxDocumentLoad = "loading";
         for (const step of steps) {
           switch (step) {
             case "loaded":
               // The editor reports only the load it started last.
-              act(() => result.current.noteDocumentLoaded());
+              act(() => {
+                result.current.noteDocumentLoaded();
+              });
               load = "shown";
               break;
             case "error":
-              act(() => result.current.noteEditorError());
+              act(() => result.current.noteEditorError(error));
               load = load === "loading" ? "unreadable" : load;
               break;
             case "draft":
@@ -78,12 +81,127 @@ test("the document given last is on screen once its own load ended", async () =>
             }
           }
           expect(result.current.documentLoad).toBe(load);
+          expect(result.current.loadError).toBe(
+            load === "unreadable" ? error : undefined,
+          );
         }
         unmount();
       },
     ),
   );
 });
+
+test("the old editor cannot fail or finish a later load of the same file", () => {
+  const { result, rerender } = renderHook(useShownDocument, {
+    initialProps: shownIn(PREVIEW),
+  });
+  const old = result.current;
+  rerender(shownIn(DRAFT));
+  rerender(shownIn(PREVIEW));
+  act(() => old.noteEditorError(new Error("Earlier editor")));
+  expect(result.current.loadError).toBeUndefined();
+  expect(result.current.documentLoad).toBe("loading");
+  act(() => {
+    old.noteDocumentLoaded();
+  });
+  expect(result.current.documentLoad).toBe("loading");
+});
+
+test("retry starts a fresh load and only that editor may report compatibility", () => {
+  const { result, rerender } = renderHook(useShownDocument, {
+    initialProps: shownIn(PREVIEW),
+  });
+  const old = result.current;
+  act(() => old.noteEditorError(new Error("Cannot read document")));
+  expect(result.current.documentLoad).toBe("unreadable");
+  act(() => result.current.retryDocument());
+  expect(result.current.editorKey).not.toBe(old.editorKey);
+  expect(result.current.reviewUnavailable).toBeTrue();
+  expect(result.current.loadError).toBeUndefined();
+  act(() => {
+    expect(old.noteDocumentLoaded()).toBeFalse();
+  });
+  const firstAttempt = result.current;
+  rerender(shownIn(PREVIEW.slice(0)));
+  expect(result.current.reviewUnavailable).toBeTrue();
+  act(() => {
+    expect(firstAttempt.noteDocumentLoaded()).toBeFalse();
+  });
+  expect(result.current.documentLoad).toBe("loading");
+  act(() => {
+    expect(result.current.noteDocumentLoaded()).toBeTrue();
+  });
+  expect(result.current.documentLoad).toBe("shown");
+  expect(result.current.reviewUnavailable).toBeFalse();
+});
+
+test("a retry after a failed read holds review and approvals through fetch and parsing", () => {
+  const { result, rerender } = renderHook(
+    (available: boolean) =>
+      useShownDocument({
+        ...shownIn(PREVIEW),
+        editorBuffer: available ? PREVIEW : undefined,
+        retryingRead: true,
+      }),
+    { initialProps: false },
+  );
+  const before = result.current;
+  expect(before.reviewUnavailable).toBeTrue();
+  rerender(true);
+  act(() => {
+    expect(before.noteDocumentLoaded()).toBeFalse();
+  });
+  expect(result.current.reviewUnavailable).toBeTrue();
+  act(() => {
+    expect(result.current.noteDocumentLoaded()).toBeTrue();
+  });
+  expect(result.current.reviewUnavailable).toBeFalse();
+});
+
+test.each([true, false])(
+  "a successful retry releases Review for the next document buffer (read retry: %s)",
+  (retryRead) => {
+    const { result, rerender } = renderHook(
+      (bytes: ArrayBuffer) => {
+        const [retryingRead, setRetryingRead] = useState(false);
+        const viewer = useShownDocument({
+          ...shownIn(bytes),
+          retryingRead,
+          onReadSuccess: () => setRetryingRead(false),
+        });
+        return {
+          ...viewer,
+          retry: () =>
+            retryRead ? setRetryingRead(true) : viewer.retryDocument(),
+        };
+      },
+      { initialProps: PREVIEW },
+    );
+    const failed = result.current;
+    act(() => failed.noteEditorError(new Error("Cannot read document")));
+    act(() => result.current.retry());
+    const second = PREVIEW.slice(0);
+    rerender(second);
+    expect(result.current.reviewUnavailable).toBeTrue();
+    act(() => result.current.noteEditorError(new Error("Still unreadable")));
+    expect(result.current.reviewUnavailable).toBeTrue();
+    act(() => result.current.retry());
+    rerender(PREVIEW);
+    act(() => {
+      failed.noteDocumentLoaded();
+    });
+    expect(result.current.reviewUnavailable).toBeTrue();
+    const key = result.current.editorKey;
+    act(() => {
+      result.current.noteDocumentLoaded();
+    });
+    expect(result.current.editorKey).toBe(key);
+    expect(result.current.documentLoad).toBe("shown");
+    rerender(DRAFT);
+    expect(result.current.documentLoad).toBe("loading");
+    expect(result.current.reviewUnavailable).toBeFalse();
+  },
+);
 
 test("a load that ends as the next one starts does not stand for it", () => {
   const { result, rerender } = renderHook(
@@ -102,7 +220,9 @@ test("a load that ends as the next one starts does not stand for it", () => {
   );
   rerender(DRAFT);
   expect(result.current.documentLoad).toBe("loading");
-  act(() => result.current.noteDocumentLoaded());
+  act(() => {
+    result.current.noteDocumentLoaded();
+  });
   expect(result.current.documentLoad).toBe("shown");
 });
 

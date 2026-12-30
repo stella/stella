@@ -243,6 +243,8 @@ const makeSafeDb = () => {
         {
           ...row,
           authType: row.type,
+          accountCredentialIv: Buffer.from("iv"),
+          staticTokenIv: null,
           responseDisposition: "normal",
           oauthConnectorIssuer: "https://auth.example.com",
           oauthConnectorConfirmedEndpointOrigins: null,
@@ -308,6 +310,9 @@ const oauthRow = (
   slug: "registry",
   type: "oauth2",
   url: "https://mcp.example.com/rpc",
+  account: "1",
+  accountKnown: true,
+  accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("conn_1"),
   ...overrides,
 });
@@ -896,6 +901,7 @@ describe("MCP upstream connection lifecycle", () => {
       await import("@/api/lib/mcp-upstream/connections");
     Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId,
@@ -930,6 +936,7 @@ describe("MCP upstream connection lifecycle", () => {
       await import("@/api/lib/mcp-upstream/connections");
     Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId,
@@ -1078,6 +1085,8 @@ describe("MCP upstream connection lifecycle", () => {
       staticTokenIv: Buffer.from("iv"),
       type: "bearer",
       url: "https://mcp.example.com/rpc",
+      account: "1",
+      accountRevision: 1,
       userConnectionId: toSafeId<"mcpUserConnection">("conn_1"),
     };
 
@@ -1121,6 +1130,8 @@ describe("loading a user's active MCP connections", () => {
     staticTokenEncrypted: null,
     staticTokenIv: null,
     url: "https://mcp.example.com/rpc",
+    accountCredentialIv: Buffer.from("iv"),
+    accountRevision: 1,
     userConnectionId: toSafeId<"mcpUserConnection">("conn_1"),
     ...overrides,
   });

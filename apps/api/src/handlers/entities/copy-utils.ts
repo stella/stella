@@ -6,6 +6,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   cellMetadata,
   entities,
@@ -82,7 +83,11 @@ import {
 } from "@/api/lib/folio-collab-rooms";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import {
+  getPgErrorCode,
+  isPgConstraintError,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 import { copyObject, headObject } from "@/api/lib/s3-presign";
 import type {
   S3ObjectMissingError,
@@ -2095,6 +2100,50 @@ export const copyEntities = async ({
     nativeExtractionRunIds,
     markedWorkspaceIds,
   });
+};
+
+const ENTITIES_PRIMARY_KEY_CONSTRAINT = "entities_pkey";
+
+type AnswerFailedCopyOptions<Replay, WriteError> = {
+  error: WriteError;
+  /** Looks up the caller's earlier copy; absent when they chose no target id. */
+  readReplay:
+    (() => Promise<Result<Replay | null | undefined, SafeDbError>>) | undefined;
+};
+
+/**
+ * What a copy that was not written answers. Another request may have made it
+ * under the chosen target id: then that copy is the answer. The id is called
+ * taken only once the lookup has shown that the item is not the caller's own.
+ */
+export const answerFailedCopy = async <Replay, WriteError>({
+  error,
+  readReplay,
+}: AnswerFailedCopyOptions<Replay, WriteError>): Promise<
+  Result<Replay, WriteError | HandlerError<409>>
+> => {
+  const replayed = await readReplay?.();
+  if (!replayed?.isOk()) {
+    return Result.err(error);
+  }
+  if (replayed.value !== null && replayed.value !== undefined) {
+    return Result.ok(replayed.value);
+  }
+  return Result.err(
+    isPgConstraintError(
+      error,
+      PG_ERROR.UNIQUE_VIOLATION,
+      ENTITIES_PRIMARY_KEY_CONSTRAINT,
+    )
+      ? new HandlerError({
+          status: 409,
+          code: "copy_target_id_in_use",
+          message: "targetEntityId is already in use.",
+          hint: "Send a new targetEntityId, or omit it.",
+          cause: error,
+        })
+      : error,
+  );
 };
 
 /**

@@ -762,6 +762,31 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
   });
 };
 
+/** Install how what a connected service is sent and returned ends, omitted by
+ *  schema push. */
+export const installPgliteConnectorCallsEnd = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261230095303_chat_connector_calls",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|CREATE TRIGGER)\s/u.test(
+      executableSql(statement),
+    ),
+  );
+  if (statements.length !== 11) {
+    panic("Expected four functions, their revokes and three triggers");
+  }
+  for (const statement of statements) {
+    // db-await-in-loop: a trigger needs the function before it.
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261004003000_tree_parent_cycle_guard",
@@ -1341,6 +1366,26 @@ export const installPgliteInvoiceLinks = async (
   for (const statement of [...statements, ...balance]) {
     await db.execute(sql.raw(statement));
   }
+  await replacePgliteInvoiceLinkDocument(db);
+};
+
+/** Install the projection and both access checks in the caller's transaction. */
+export const replacePgliteInvoiceLinkDocument = async (db: PgliteSchemaDb) => {
+  const invoice = readMigrationStatements(
+    latestInvoiceLinkMigration('CREATE FUNCTION public."invoice_link_invoice"'),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("DO $invoice_link_acl$") ||
+      source.includes('FUNCTION public."invoice_link_invoice"')
+    );
+  });
+  if (invoice.length !== 6) {
+    panic("Invoice link document projection, ACL checks or grants are missing");
+  }
+  for (const statement of invoice) {
+    await db.execute(sql.raw(statement));
+  }
 };
 
 const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
@@ -1351,12 +1396,11 @@ const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
 ] as const;
 
 /**
- * The newest migration that recreates the invoice link's seller projection.
+ * The newest migration that recreates an invoice link projection.
  * Found, not named, so a migration adding a column to it cannot leave tests
  * on an older definition. Migrations sort by their timestamp prefix.
  */
-const latestInvoiceLinkSellerMigration = (): string => {
-  const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
+const latestInvoiceLinkMigration = (recreated: string): string => {
   for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
     const migrationPath = nodePath.join(
       DRIZZLE_DIR,
@@ -1372,7 +1416,7 @@ const latestInvoiceLinkSellerMigration = (): string => {
       return migrationPath;
     }
   }
-  return panic("No migration creates the invoice link's seller projection");
+  return panic(`No migration contains ${recreated}`);
 };
 
 /**
@@ -1383,7 +1427,7 @@ export const installPgliteInvoiceLinkSeller = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
-    latestInvoiceLinkSellerMigration(),
+    latestInvoiceLinkMigration(INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1]),
   ).filter((statement) =>
     INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),

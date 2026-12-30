@@ -80,6 +80,8 @@ const readUserFileContent = createSafeRootHandler(
           return null;
         }
 
+        const isOrgScopedKey = s3Key.startsWith(`${activeOrganizationId}/`);
+
         return await auditedDownloadLink({
           readSessionAuthority: ownerSyntheticSessionAuthorityReader,
           tx,
@@ -91,6 +93,12 @@ const readUserFileContent = createSafeRootHandler(
           s3Key,
           expiresInSeconds: MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS,
           workspaceId: file.workspaceId,
+          ...(isOrgScopedKey
+            ? {
+                organizationId: activeOrganizationId,
+                signingWorkspaceId: null,
+              }
+            : {}),
           // A name forces a download; every other file reads in the browser.
           ...(isDownloadOnlyFileMimeType(file.mimeType)
             ? { fileName: sanitizeFilename(file.fileName) }

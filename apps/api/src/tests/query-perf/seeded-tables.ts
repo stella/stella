@@ -1,5 +1,6 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { getTableName, inArray, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
@@ -59,6 +60,52 @@ const hasRows = async (database: GatedTestDb, name: string) => {
   return isRecord(row) && row["populated"] === true;
 };
 
+const isUsedRelation = (row: unknown): row is { name: string; pages: number } =>
+  isRecord(row) &&
+  typeof row["name"] === "string" &&
+  typeof row["pages"] === "number";
+
+/**
+ * Fails when the fixture database was copied from one that tests have used.
+ * A copy takes the rows and the pages of deleted rows along, and both change
+ * the plans and the counts a scorecard measures. Migrations alone leave every
+ * table of an organization or a matter without a page, and its B-tree indexes
+ * with their first page only. The indexes tell after a vacuum: it gives the
+ * pages of deleted rows back, but never those of a B-tree. Run before the seed.
+ */
+export const assertUnusedCopy = async (database: GatedTestDb) => {
+  const used = executedRows(
+    await database.execute(sql`SELECT c.relname AS name,
+        (pg_relation_size(c.oid) / current_setting('block_size')::bigint)::integer AS pages
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = ${RELATION_KIND.TABLE}
+        AND (pg_relation_size(c.oid) > 0 OR EXISTS (
+          SELECT 1 FROM pg_index x
+          JOIN pg_class i ON i.oid = x.indexrelid
+          JOIN pg_am m ON m.oid = i.relam
+          WHERE x.indrelid = c.oid AND m.amname = 'btree'
+            AND pg_relation_size(i.oid) > current_setting('block_size')::bigint))
+        AND EXISTS (SELECT 1 FROM pg_attribute a
+          WHERE a.attrelid = c.oid AND NOT a.attisdropped
+            AND a.attname IN ('organization_id', 'workspace_id'))
+      ORDER BY c.relname`),
+  );
+  if (!used.every(isUsedRelation)) {
+    return panic("Could not decode the tables of a copied database");
+  }
+  if (used.length > 0) {
+    return panic(
+      `The test database was used before this measurement: ${used
+        .map(({ name, pages }) => `${name} (${String(pages)} pages)`)
+        .join(
+          ", ",
+        )}. Make it anew with \`bash scripts/shared-test-postgres.sh drop --tree "$PWD"\`, then \`prepare --tree "$PWD"\`. If a new one is refused too, a migration writes to these tables: leave them out of this check`,
+    );
+  }
+  return undefined;
+};
+
 const autovacuumOff = ({ name, kind, toasted }: Relation) => {
   const options = toasted
     ? sql`(autovacuum_enabled = false, toast.autovacuum_enabled = false)`
@@ -109,14 +156,21 @@ const SETTLE_PAUSE_MS = 250;
 const isUnsettledRelation = (row: unknown): row is { name: string } =>
   isRecord(row) && typeof row["name"] === "string";
 
-/** Relations with rows whose last VACUUM left a page not all-visible. */
-const unsettledRelations = async (database: GatedTestDb) => {
+/**
+ * Relations whose last VACUUM left a page not all-visible: the named ones, or
+ * every one with rows. A named one counts without rows too, since rows just
+ * deleted stay on its pages while another session may still read them.
+ */
+const unsettledRelations = async (
+  database: GatedTestDb,
+  names?: readonly string[],
+) => {
   const rows = executedRows(
     await database.execute(sql`SELECT c.relname AS name
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public'
         AND c.relkind IN (${RELATION_KIND.TABLE}, ${RELATION_KIND.MATERIALIZED_VIEW})
-        AND c.reltuples > 0
+        AND ${names === undefined ? sql`c.reltuples > 0` : inArray(sql`c.relname`, [...names])}
         AND c.relallvisible < c.relpages
       ORDER BY c.relname`),
   );
@@ -144,9 +198,12 @@ const oldestSnapshotHolder = async (database: GatedTestDb) =>
  * open transaction could still miss its rows, and another session may hold
  * one just then; the planner prices an index-only scan by the marked pages.
  */
-const settleVisibility = async (database: GatedTestDb) => {
+const settleVisibility = async (
+  database: GatedTestDb,
+  names?: readonly string[],
+) => {
   const startedAt = performance.now();
-  let unsettled = await unsettledRelations(database);
+  let unsettled = await unsettledRelations(database, names);
   while (unsettled.length > 0) {
     // db-await-in-loop: read while the relations are unsettled, so a holder still shows.
     const holder = await oldestSnapshotHolder(database);
@@ -165,8 +222,25 @@ const settleVisibility = async (database: GatedTestDb) => {
       await database.execute(sql`VACUUM ${sql.identifier(name)}`);
     }
     // db-await-in-loop: the relations the next attempt still has to vacuum.
-    unsettled = await unsettledRelations(database);
+    unsettled = await unsettledRelations(database, names);
   }
+};
+
+/**
+ * Clears the rows a fixture just deleted from its tables, waiting for any
+ * session that may still read them: left behind, they and their index entries
+ * add pages to the next measured run.
+ */
+export const vacuumDeletedRows = async (
+  database: GatedTestDb,
+  tables: readonly PgTable[],
+) => {
+  const names = tables.map(getTableName);
+  for (const name of names) {
+    // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
+    await database.execute(sql`VACUUM ${sql.identifier(name)}`);
+  }
+  await settleVisibility(database, names);
 };
 
 /**

@@ -6,6 +6,7 @@ import {
   maxRssBytesToMb,
   RSS_NEAR_CAP_RATIO,
   RSS_PLAN_DRIFT_RATIO,
+  soloPeakAnnotation,
 } from "./resource-usage";
 import { TEST_BATCH_RSS_HEADROOM_RATIO } from "./test-batch-plan";
 
@@ -15,6 +16,27 @@ describe("maxRssBytesToMb", () => {
     // 403,796 MB was a normal 394 MB byte count.
     expect(maxRssBytesToMb(413_487_104)).toBe(394);
   });
+});
+
+test("only a solo peak more than 100 MB and 10% above its record gets a warning", () => {
+  const file = "src/plan.db.test.ts";
+  const records = {
+    [file]: { peakMb: 1489 },
+    "small.test.ts": { peakMb: 500 },
+    "large.test.ts": { peakMb: 1500 },
+  };
+  const warning = soloPeakAnnotation([file], 1705, records);
+  expect(warning).toContain("::warning");
+  expect(warning).toContain(file);
+  expect(warning).toContain("1489 MB");
+  expect(warning).toContain("1705 MB");
+  expect(soloPeakAnnotation([file], 1600, records)).toBeUndefined();
+  expect(soloPeakAnnotation(["small.test.ts"], 600, records)).toBeUndefined();
+  expect(soloPeakAnnotation(["large.test.ts"], 1650, records)).toBeUndefined();
+  expect(soloPeakAnnotation(["new.test.ts"], 1705, records)).toBeUndefined();
+  expect(
+    soloPeakAnnotation([file, "small.test.ts"], 1705, records),
+  ).toBeUndefined();
 });
 
 describe("batchMemoryVerdict", () => {

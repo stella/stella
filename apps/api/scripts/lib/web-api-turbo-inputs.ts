@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import type { CompilerInputStamp } from "./compiler-input-stamp";
 
@@ -92,11 +92,10 @@ export const uncoveredCompilerInputs = (
     ...stamp.files.present,
   ]);
   return [...candidates]
+    .filter((file) => isPathInside(repoRoot, file))
     .map((file) => repoRelativePath(repoRoot, file))
     .filter(
       (file) =>
-        file !== ".." &&
-        !file.startsWith("../") &&
         !file.startsWith("node_modules/") &&
         !file.includes("/node_modules/") &&
         (!included.some((pattern) => matches(file, pattern)) ||

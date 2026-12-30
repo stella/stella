@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Avansa rēķini",
       "changed": "Summas ir mainījušās. Pirms lejupielādes pārbaudiet atjaunināto pārskatu.",
+      "currentExcess": "Pašreizējās pārmaksas",
       "download": "Lejupielādēt ZIP",
       "fallback": "Ja piegādes datums nav norādīts, izmanto rēķina datumu.",
       "large": "Pārskats ir pārāk liels. Eksportējiet katru lietu atsevišķi.",
@@ -15,7 +16,8 @@
       "refunded": "Atmaksāts",
       "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
       "title": "Mēneša eksports grāmatvedībai",
-      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa."
+      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa.",
+      "xmlRefusal": "Ja kaut vienā rēķinā pieprasīta samaksa skaidrā naudā vai ar karti, nevar lejupielādēt visu mēneša ZIP arhīvu ar XML failiem. Lai lejupielādētu arhīvu bez XML failiem, izvēlieties “{option}”."
     },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
@@ -182,12 +184,16 @@
       "continueToIssue": "Turpināt uz izrakstīšanu",
       "datesAndPayment": "Datumi un apmaksa",
       "days": "{days, plural, zero {# dienas} one {# diena} other {# dienas}}",
+      "defaultInstruction": "Parastie rēķina dati",
       "draftSavedTitle": "Rēķina melnraksts saglabāts",
       "dueIn": "Apmaksas termiņš",
       "dueOn": "apmaksāt līdz {date}",
       "flatFee": "Šai lietai ir fiksēta atlīdzība: rēķinā tiek iekļauti nolīgtie {amount}, un tālāk norādītais laiks ir ar to segts.",
       "flatFeeLine": "Nolīgtā fiksētā atlīdzība",
       "include": "Iekļaut šajā rēķinā",
+      "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionReview": "Apstipriniet šajā melnrakstā saglabāto maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionUnavailable": "Šai valūtai vai pircējam izvēlieties parastos rēķina datus.",
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
       "issuedTitle": "Rēķins {number} izrakstīts",
@@ -238,7 +244,10 @@
         "reverseCharge": "Klienta PVN numurs ir reģistrēts citā valstī",
         "sellerNotVatPayer": "Pārdevējs nav PVN maksātājs"
       },
-      "vatSummary": "Bez PVN {net} · PVN {vat}"
+      "vatSummary": "Bez PVN {net} · PVN {vat}",
+      "xmlBlocked": "Rēķini, kas liedz XML eksportu",
+      "xmlChoices": "Ja pieprasāt maksājumu skaidrā naudā vai ar karti, XML eksports nav pieejams šādām izvēlēm: {formats}. Joprojām varat eksportēt PDF failus un izklājlapas.",
+      "xmlLimits": "Rēķinus ar pieprasījumu maksāt skaidrā naudā vai ar karti nevar eksportēt kā e-rēķinu vai grāmatvedības XML. PDF un izklājlapas joprojām ir pieejamas."
     },
     "invoiceNarrative": "Rēķina apraksts",
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",
@@ -266,7 +275,8 @@
         "exceedsOriginalLastLine": "Pēdējās kreditētās rindas summa bez nodokļiem var būt ne vairāk kā {amount}. Ar lielāku summu kredītrēķini pārsniegtu sākotnējo rēķinu.",
         "exceedsOriginalNothingLeft": "Kredītrēķini jau aptver visu sākotnējā rēķina summu, tāpēc neko vairāk kreditēt nevar.",
         "full": "Pilnā apmērā",
-        "none": "Nekreditēt"
+        "none": "Nekreditēt",
+        "unreservedNet": "Pozīcijas atlikums bez PVN pēc kredītrēķiniem, ieskaitot melnrakstus: {amount}"
       },
       "creditExcess": "Pārmaksa {amount}",
       "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",
@@ -402,6 +412,7 @@
         "replacementNext": "Tagad izrakstiet laboto rēķinu",
         "replacementNumber": "Labotais rēķins {number}",
         "replacementReopened": "Labotais rēķins jau bija izrakstīts un atkal ir melnraksts. Izrakstiet to vēlreiz un pēc tam anulējiet.",
+        "replacementVatFinal": "Kredītrēķinos, kurus vairs nevar anulēt, PVN atšķiras no sākotnējā rēķina PVN. Dzēsiet laboto rēķinu un iekļaujiet darbu jaunā rēķinā.",
         "replacementVoided": "Labotais rēķins ir anulēts. Lai par darbu atkal izrakstītu rēķinu, izrakstiet kredītrēķinu par veselām rindām un pēc tam jaunu rēķinu.",
         "replacementVoidedCreditNote": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
         "replacementVoidedCreditNoteNumber": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu {number} un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
@@ -559,6 +570,7 @@
       "askForRate": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
       "clearBillableOrAdd": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai noņemiet atzīmi “{billable}”.",
       "clearBillableOrAsk": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai noņemiet atzīmi “{billable}”.",
+      "competingRate": "Pa šo laiku stundas likme ir noteikta {current} apmērā. Laiks tiks reģistrēts ar šo likmi, nevis ar ievadīto likmi {entered}.",
       "createRateCard": "Izveidot likmju sarakstu",
       "createRateTable": "Izveidot likmju tabulu",
       "defaultRate": "Noklusējuma likme",
@@ -580,6 +592,9 @@
       "firstCardIsDefault": "Pirmais likmju saraksts ir noklusējuma saraksts.",
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
+      "inThisMatter": "šajā lietā",
+      "inlineFrom": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from}.",
+      "inlineUntil": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from} līdz {to}.",
       "noRateCards": "Likmju sarakstu vēl nav",
       "noRateEntries": "Likmju ierakstu vēl nav",
       "noRateFound": "Likme nav konfigurēta",
@@ -594,15 +609,20 @@
       "rateCards": "Likmju saraksti",
       "rateCount": "{count, plural, zero {# likmes} one {# likme} other {# likmes}}",
       "rateResolved": "Likme noteikta",
+      "rateSavedCheckEntry": "Likme saglabāta. Pirms saglabāšanas pārbaudiet laika ierakstu.",
       "rateTables": "Likmju tabulas",
+      "rateUnavailable": "Pašlaik likmi nevar saglabāt. Laiks netika reģistrēts.",
       "rates": "Likmes",
+      "saveRateAndLogTime": "Saglabāt likmi un reģistrēt laiku",
+      "saveRateAndUpdateTime": "Saglabāt likmi un atjaunināt laiku",
       "setAsDefault": "Iestatīt kā noklusējumu",
       "source": {
         "client": "No klienta likmju saraksta",
         "matter": "No lietas likmju tabulas",
         "organization": "No komandas likmju saraksta"
       },
-      "tableNamePlaceholder": "piem. Standarta 2025"
+      "tableNamePlaceholder": "piem. Standarta 2025",
+      "usualRate": "ierastā likme"
     },
     "refunds": {
       "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",

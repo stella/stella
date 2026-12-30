@@ -3,8 +3,10 @@ import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import {
+  account,
   invitation,
   member,
+  oauthConsent,
   organization,
   organizationSsoPolicy,
   session,
@@ -29,6 +31,7 @@ import { typedPgArray } from "@/api/lib/search/sql";
  */
 
 export const SSO_ACCESS_STATUS = {
+  outsideScope: "outside_scope",
   /** The organization does not require SSO. */
   notRequired: "not_required",
   /** One of the organization's providers created this browser session. */
@@ -68,12 +71,45 @@ export const providerOfOrganization = (
       and ${ssoProvider.organizationId} = ${organizationId}
   )`;
 
+/** Resolve the origin in the session read. A missing binding leaves the source id intact. */
+export const sessionScopeColumns = {
+  ssoProviderId: session.ssoProviderId,
+  originConsentId: session.originConsentId,
+  scopeOrganizationId: sql<string | null>`case
+    when ${session.ssoProviderId} is not null and ${session.originConsentId} is null then (
+      select ${ssoProvider.organizationId} from ${ssoProvider}
+      where ${ssoProvider.id} = ${session.ssoProviderId}
+        and exists (
+          select 1 from ${account}
+          where ${account.userId} = ${session.userId}
+            and ${account.ssoProviderId} = ${ssoProvider.id}
+            and ${account.providerId} = ${ssoProvider.providerId}
+        )
+    )
+    when ${session.originConsentId} is not null and ${session.ssoProviderId} is null then (
+      select ${oauthConsent.referenceId} from ${oauthConsent}
+      where ${oauthConsent.id} = ${session.originConsentId}
+        and ${oauthConsent.userId} = ${session.userId}
+    )
+  end`,
+};
+
+/** Intersect with membership, liveness and the target's sign-in requirements. */
+export const sessionScopeAllowsOrganization = (
+  organizationId: SQLWrapper | SafeId<"organization">,
+) =>
+  sql<boolean>`case
+    when ${session.ssoProviderId} is null and ${session.originConsentId} is null then true
+    else coalesce((${sessionScopeColumns.scopeOrganizationId}) = ${organizationId}, false)
+  end`;
+
 /**
  * A boolean condition on a joined `session` row: the organization admits it.
  * The caller keeps its own liveness and membership conditions.
  */
 export const ssoAdmitsSession = (organizationId: SQLWrapper): SQL<boolean> =>
-  sql<boolean>`(not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)})`;
+  sql<boolean>`(${sessionScopeAllowsOrganization(organizationId)} and
+    (not ${organizationRequiresSso(organizationId)} or ${providerOfOrganization(session.ssoProviderId, organizationId)}))`;
 
 const constantStatus = (
   status: SsoAccess["status"],
@@ -93,18 +129,21 @@ export const ssoAccessColumn = (
     case "credential":
       return constantStatus(SSO_ACCESS_STATUS.notEvaluated);
     case "browser_session":
-      return sql<SsoAccess["status"]>`case
-        when not ${organizationRequiresSso(member.organizationId)}
-          then ${SSO_ACCESS_STATUS.notRequired}::text
-        when exists (
-          select 1 from ${session}
-          where ${session.id} = ${authentication.sessionId}
-            and ${session.userId} = ${member.userId}
-            and ${liveSessionPredicate(new Date(), session)}
-            and ${providerOfOrganization(session.ssoProviderId, member.organizationId)}
-        ) then ${SSO_ACCESS_STATUS.satisfied}::text
-        else ${SSO_ACCESS_STATUS.signInRequired}::text
-      end`;
+      // The member lookup already requires this live session. Scope also
+      // applies in organizations where signing in by SSO is optional.
+      return sql<SsoAccess["status"]>`(
+        select case
+          when not ${sessionScopeAllowsOrganization(member.organizationId)}
+            then ${SSO_ACCESS_STATUS.outsideScope}::text
+          when not ${organizationRequiresSso(member.organizationId)}
+            then ${SSO_ACCESS_STATUS.notRequired}::text
+          when ${session.ssoProviderId} is not null
+            then ${SSO_ACCESS_STATUS.satisfied}::text
+          else ${SSO_ACCESS_STATUS.signInRequired}::text
+        end from ${session}
+        where ${session.id} = ${authentication.sessionId}
+          and ${session.userId} = ${member.userId}
+      )`;
     default:
       authentication satisfies never;
       return panic("Unhandled member authentication");
@@ -123,7 +162,40 @@ export const ssoAccessOf = (status: string): SsoAccess => ({
 
 type SsoDecisionDb = Pick<Transaction, "execute">;
 
+/** Deleted provider rows still leave their generation on surviving identities and sessions. */
+export const hasCompanyHistory = ({
+  userId,
+}: {
+  userId: SafeId<"user">;
+}) => sql<boolean>`exists(
+  select 1 from ${account} where ${account.userId} = ${userId} and ${account.ssoProviderId} is not null
+  union all
+  select 1 from ${session} where ${session.userId} = ${userId} and ${session.ssoProviderId} is not null
+)`;
+
+type AccountGrantLookup = {
+  userId: SafeId<"user">;
+  organizationId: string;
+  clientId: string;
+  /** Refresh tokens identify the current consent by client, user and organization. */
+  source: { kind: "refresh" } | { kind: "access"; grantId: string | undefined };
+};
+
+export const needsIndependentApproval = (
+  lookup: AccountGrantLookup,
+) => sql<boolean>`(
+  ${hasCompanyHistory(lookup)} and not exists(
+    select 1 from ${oauthConsent}
+    where ${oauthConsent.clientId} = ${lookup.clientId}
+      and ${oauthConsent.userId} = ${lookup.userId}
+      and ${oauthConsent.referenceId} = ${lookup.organizationId}
+      and ${oauthConsent.independentAt} is not null
+      ${lookup.source.kind === "access" ? sql`and ${oauthConsent.id} = ${lookup.source.grantId ?? null}` : sql``}
+  )
+)`;
+
 type SessionSsoLookup = {
+  authority: "organization" | "account" | "refresh" | "service";
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   /** The session the access derives from; null when none is left. */
@@ -143,7 +215,13 @@ type SessionSsoLookup = {
  */
 export const readSessionSsoAccess = async (
   db: SsoDecisionDb,
-  { organizationId, userId, sessionId, session: liveness }: SessionSsoLookup,
+  {
+    organizationId,
+    userId,
+    sessionId,
+    session: liveness,
+    authority,
+  }: SessionSsoLookup,
 ): Promise<SsoAccess> => {
   const live =
     liveness === "live"
@@ -151,6 +229,16 @@ export const readSessionSsoAccess = async (
       : sql``;
   const rows = await db.execute<{ status: string }>(sql`
     select case
+      when ${
+        authority === "refresh" || authority === "service"
+          ? sql`false`
+          : sql`not exists(
+        select 1 from ${session}
+        where ${session.id} = ${sessionId} and ${session.userId} = ${userId}
+          ${live}
+          and ${authority === "account" ? sql`${session.ssoProviderId} is null and ${session.originConsentId} is null` : sessionScopeAllowsOrganization(organizationId)}
+      )`
+      } then ${SSO_ACCESS_STATUS.outsideScope}::text
       when not ${organizationRequiresSso(organizationId)}
         then ${SSO_ACCESS_STATUS.notRequired}::text
       when exists (
@@ -172,7 +260,7 @@ export const readSessionSsoAccess = async (
 /** The organizations one request can act on, as it names them. */
 export type SsoRequestLookup = Omit<
   SessionSsoLookup,
-  "organizationId" | "session"
+  "organizationId" | "session" | "authority"
 > & {
   /** Named by id, including the session's active organization. */
   organizationIds: readonly SafeId<"organization">[];
@@ -180,6 +268,8 @@ export type SsoRequestLookup = Omit<
   organizationSlugs: readonly string[];
   /** Named through an invitation the request answers or cancels. */
   invitationIds: readonly string[];
+  /** Resolve indirect targets against a bound session before checking the firm's SSO policy. */
+  onlyOrganizationId?: SafeId<"organization">;
 };
 
 /**
@@ -195,6 +285,7 @@ export const ssoRefusesSessionInAny = async (
     organizationIds,
     organizationSlugs,
     invitationIds,
+    onlyOrganizationId,
     userId,
     sessionId,
   }: SsoRequestLookup,
@@ -219,7 +310,9 @@ export const ssoRefusesSessionInAny = async (
     select exists (
       select 1
       from requested
-      where ${organizationRequiresSso(requested)}
+      where ${
+        onlyOrganizationId === undefined
+          ? sql`${organizationRequiresSso(requested)}
         and exists (
           select 1 from ${member}
           where ${member.organizationId} = ${requested}
@@ -231,7 +324,9 @@ export const ssoRefusesSessionInAny = async (
             and ${session.userId} = ${userId}
             and ${liveSessionPredicate(new Date(), session)}
             and ${providerOfOrganization(session.ssoProviderId, requested)}
-        )
+        )`
+          : sql`${requested} <> ${onlyOrganizationId}`
+      }
     ) as refused
   `);
   return rows.at(0)?.refused ?? panic("The SSO decision returned no row");

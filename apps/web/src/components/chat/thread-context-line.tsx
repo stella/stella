@@ -90,16 +90,21 @@ export const ThreadContextLine = ({
           <ReferenceChip
             interactive={false}
             reference={matterReference(matter)}
+            size="row"
           />
         </span>
       ))}
       {layout.inline.files.map((file) => (
         <span className={CHIP_SLOT_CLASS} key={`file-${file.id}`}>
-          <ReferenceChip interactive={false} reference={fileReference(file)} />
+          <ReferenceChip
+            interactive={false}
+            reference={fileReference(file)}
+            size="row"
+          />
         </span>
       ))}
       {layout.overflowCount > 0 ? (
-        <InlinePill className="shrink-0 tabular-nums">
+        <InlinePill className="shrink-0 tabular-nums" size="row">
           <span aria-hidden="true">
             {t("chat.historyContext.overflow", {
               count: layout.overflowCount,

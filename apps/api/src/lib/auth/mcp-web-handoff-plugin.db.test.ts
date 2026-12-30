@@ -36,6 +36,7 @@ import {
   oauthConsent,
   organization,
   session,
+  ssoProvider,
   user,
 } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
@@ -67,6 +68,11 @@ import {
   sendAuthRequest,
   testClientAddress,
 } from "@/api/tests/helpers/auth-request";
+import {
+  fixtureOidcConfig,
+  IDP_ORIGIN,
+  unique,
+} from "@/api/tests/helpers/sso-identity-provider";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -1014,6 +1020,77 @@ describe("MCP link sign-in", () => {
       )?.session.id,
     ).toBe(prior.session.id);
   });
+  test.each(["same", "other", "retired"] as const)(
+    "a browser signed in by the %s provider opens the link in the right session",
+    async (source) => {
+      const organizationId =
+        source === "other" ? browserOrganizationId : fixture.organizationId;
+      const providerId = `sso_${unique()}`;
+      const generation = Bun.randomUUIDv7();
+      await db.insert(ssoProvider).values({
+        id: generation,
+        providerId,
+        organizationId,
+        issuer: IDP_ORIGIN,
+        oidcConfig: fixtureOidcConfig(),
+        domain: "example.test",
+      });
+      await db.insert(account).values({
+        id: Bun.randomUUIDv7(),
+        providerId,
+        ssoProviderId: generation,
+        userId: fixture.userId,
+        accountId: Bun.randomUUIDv7(),
+        updatedAt: new Date(0),
+      });
+      const signedIn = await auth.api.signInEmail({
+        body: {
+          email: "handoff@example.test",
+          password: "test-fixture-password",
+        },
+        asResponse: true,
+      });
+      const cookie = cookieOf(signedIn);
+      const current = await auth.api.getSession({ headers: { cookie } });
+      expect(current).not.toBeNull();
+      const id = current!.session.id;
+      await db
+        .update(session)
+        .set({
+          ssoProviderId: generation,
+          activeOrganizationId: organizationId,
+        })
+        .where(eq(session.id, id));
+      if (source === "retired") {
+        await db.delete(ssoProvider).where(eq(ssoProvider.id, generation));
+      }
+      const code = await mint("click");
+      const response = await redeem(code, { cookie });
+      expect(response.status).toBe(200);
+      const opened = await auth.api.getSession({
+        headers: { cookie: cookieOf(response) },
+        query: { disableCookieCache: true },
+      });
+      expect(opened?.session.activeOrganizationId).toBe(fixture.organizationId);
+      expect(opened?.session.originConsentId).toBe(
+        source === "same" ? null : fixture.consentId,
+      );
+      expect(opened?.session.id === id).toBe(source === "same");
+      expect((await service.inspect(code))?.handoff.consumedSessionId).toBe(
+        opened?.session.id,
+      );
+      expect(
+        await db
+          .select({
+            organizationId: session.activeOrganizationId,
+            generation: session.ssoProviderId,
+            origin: session.originConsentId,
+          })
+          .from(session)
+          .where(eq(session.id, id)),
+      ).toEqual([{ organizationId, generation, origin: null }]);
+    },
+  );
   test("a same-account browser switches to the link organization while keeping its session", async () => {
     const signedIn = await auth.api.signInEmail({
       body: {

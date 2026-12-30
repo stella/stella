@@ -29,10 +29,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
-  ChevronDownIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -54,7 +54,6 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
@@ -826,9 +825,7 @@ const useClauseDetails = ({
           onClick={() => setDetailsOpen(!detailsOpen)}
         >
           {t("common.details")}
-          <ChevronDownIcon
-            className={cn("size-3.5", detailsOpen && "rotate-180")}
-          />
+          <DisclosureChevron className="size-3.5" open={detailsOpen} />
         </Button>
       </div>
     ),
@@ -1346,9 +1343,7 @@ const ClauseUsageNotesField = ({
         variant="muted"
         onClick={() => setNotesOpen(!notesOpen)}
       >
-        <ChevronDownIcon
-          className={cn("size-3.5", !notesOpen && "-rotate-90 rtl:rotate-90")}
-        />
+        <DisclosureChevron className="size-3.5" open={notesOpen} />
         {t("clauses.usageNotes")}
       </Button>
       <div hidden={!notesOpen}>{content}</div>

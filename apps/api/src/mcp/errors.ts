@@ -4,6 +4,7 @@ export class McpAuthenticationError extends TaggedError(
   "McpAuthenticationError",
 )<{
   message: string;
+  recovery?: "reconnect";
   cause?: unknown;
 }> {}
 
@@ -34,12 +35,26 @@ export class McpRunEndedError extends TaggedError("McpRunEndedError")<{
 }> {}
 
 /**
+ * A credential that verifies but is over its request limit. Not a rejected
+ * credential: the caller waits and sends the same one again.
+ */
+export class McpCredentialLimitedError extends TaggedError(
+  "McpCredentialLimitedError",
+)<{
+  message: string;
+  retryAfterMs?: number;
+}> {}
+
+/**
  * Every error that refuses a caller rather than reporting a server fault. The
  * transport answers each with the denial its total map names, so a refusal
  * added here cannot reach a client as a retryable server error.
  */
 export type McpAccessRefusalError =
-  McpAuthenticationError | McpOrganizationAccessError | McpRunEndedError;
+  | McpAuthenticationError
+  | McpCredentialLimitedError
+  | McpOrganizationAccessError
+  | McpRunEndedError;
 
 /**
  * An infrastructure failure while verifying the bearer token (JWKS fetch/network

@@ -3334,7 +3334,7 @@ test("the page is not left with text that cannot be saved, unless told to", asyn
   );
   await waitFor(() =>
     expect(
-      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+      Boolean(screen.queryByText(messages.common.leaveUnsavedDescription)),
     ).toBe(false),
   );
   expect(history.location.pathname).toBe(skillAddress);
@@ -3344,7 +3344,9 @@ test("the page is not left with text that cannot be saved, unless told to", asyn
     history.push(ELSEWHERE);
   });
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.confirm }),
+    await screen.findByRole("button", {
+      name: messages.common.leaveUnsavedAction,
+    }),
   );
   await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
 });
@@ -3668,7 +3670,7 @@ test("the page is not left with a description that cannot be saved, unless told 
   );
   await waitFor(() =>
     expect(
-      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+      Boolean(screen.queryByText(messages.common.leaveUnsavedDescription)),
     ).toBe(false),
   );
   expect(history.location.pathname).toBe(skillAddress);
@@ -3677,7 +3679,9 @@ test("the page is not left with a description that cannot be saved, unless told 
     history.push(ELSEWHERE);
   });
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.confirm }),
+    await screen.findByRole("button", {
+      name: messages.common.leaveUnsavedAction,
+    }),
   );
   await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
 });

@@ -264,6 +264,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/law-suggestions/**/*.{ts,tsx}",
   "apps/web/src/features/matter-import/**/*.{ts,tsx}",
   "apps/web/src/features/my-week/**/*.{ts,tsx}",
+  "apps/web/src/features/session/**/*.{ts,tsx}",
   "apps/web/src/features/sharepoint/**/*.{ts,tsx}",
   "apps/web/src/features/time-review/**/*.{ts,tsx}",
   "apps/web/src/features/time-timers/**/*.{ts,tsx}",

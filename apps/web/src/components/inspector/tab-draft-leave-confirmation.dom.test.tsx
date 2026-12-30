@@ -29,6 +29,7 @@ const {
   keepMarkdownDraft,
   markdownDraft,
 } = await import("@/components/inspector/markdown-drafts");
+const { useTabDraftLeave } = await import("@/components/inspector/tab-drafts");
 const { TabDraftLeaveConfirmation } =
   await import("./tab-draft-leave-confirmation");
 
@@ -39,8 +40,8 @@ const { duringPageWork } = await import("@/lib/account/page-work");
 const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
 
 const STAY = englishMessages.common.goBackToEditing;
-const LEAVE = englishMessages.common.confirm;
-const QUESTION = englishMessages.common.unsavedLeaveConfirm;
+const LEAVE = englishMessages.common.leaveUnsavedAction;
+const QUESTION = englishMessages.common.leaveUnsavedDescription;
 
 const fileTab = (id: string) =>
   ({
@@ -88,6 +89,61 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+test.each([390, 1280])(
+  "the leave question focuses back to editing and Escape keeps the draft at %i px",
+  async (width) => {
+    const { DetachedWindowAPI } = await import("happy-dom");
+    if (
+      !("happyDOM" in window) ||
+      !(window.happyDOM instanceof DetachedWindowAPI)
+    ) {
+      throw new Error("Expected a resizable window");
+    }
+    const browser = window.happyDOM;
+    const original = window.innerWidth;
+    try {
+      browser.setViewport({ width });
+      const view = await mount(PageWithInspector);
+      act(() => keepMarkdownDraft("first", "Typed"));
+      act(() => store().closeTab("first"));
+      const back = await view.findByRole("button", { name: STAY });
+      await waitFor(() => expect(document.activeElement === back).toBe(true));
+      fireEvent.keyDown(back, { key: "Escape", code: "Escape" });
+      await waitFor(() =>
+        expect(view.queryByText(QUESTION) === null).toBe(true),
+      );
+      expect(markdownDraft("first")).toBe("Typed");
+      expect(openTabs()).toContain("first");
+
+      const file = Promise.withResolvers<boolean>();
+      const upload = duringPageWork("upload", async () => await file.promise, {
+        isDone: (stored) => stored,
+      });
+      const outcome = settleBeforeSessionChange(
+        async () => await Promise.resolve("changed"),
+      );
+      await view.findByText(englishMessages.common.uploading);
+      await act(async () => {
+        file.resolve(false);
+        await upload;
+      });
+      await view.findByText(englishMessages.session.unfinishedWork);
+      expect(
+        view.getByRole("alertdialog", {
+          name: englishMessages.session.leaveTitle,
+        }),
+      ).toBeDefined();
+      const stay = view.getByRole("button", { name: STAY });
+      await waitFor(() => expect(document.activeElement === stay).toBe(true));
+      fireEvent.keyDown(stay, { key: "Escape", code: "Escape" });
+      expect(await outcome).toEqual({ type: "stayed" });
+      expect(markdownDraft("first")).toBe("Typed");
+    } finally {
+      act(() => browser.setViewport({ width: original }));
+    }
+  },
+);
+
 test("closing a tab with unsaved text asks, and only consent closes it", async () => {
   const view = await mount();
   act(() => keepMarkdownDraft("first", "Typed"));
@@ -96,7 +152,13 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   expect(openTabs()).toEqual(["first", "second"]);
 
   act(() => store().closeTab("first"));
-  await view.findByText(QUESTION);
+  expect(
+    view.getByRole("alertdialog", { name: "Leave without saving?" }),
+  ).toBeDefined();
+  expect(view.getByText("You will lose your unsaved changes.")).toBeDefined();
+  expect(
+    view.getByRole("button", { name: "Leave without saving" }).className,
+  ).toContain("text-destructive");
   expect(openTabs()).toEqual(["first", "second"]);
   fireEvent.click(view.getByRole("button", { name: STAY }));
   await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
@@ -107,6 +169,38 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   expect(openTabs()).toEqual(["second"]);
 });
 
+// DOM events do not supply the native keyboard click for a focused button.
+const pressEnter = (button: HTMLElement) => {
+  expect(document.activeElement === button).toBe(true);
+  if (fireEvent.keyDown(button, { key: "Enter", code: "Enter" })) {
+    fireEvent.click(button, { detail: 0 });
+  }
+};
+
+test("a single leave returns focus to the control that opened the question", async () => {
+  const view = await mount(() => (
+    <>
+      <button type="button" onClick={() => store().closeTab("first")}>
+        {englishMessages.common.close}
+      </button>
+      <TabDraftLeaveConfirmation />
+    </>
+  ));
+  act(() => keepMarkdownDraft("first", "Typed"));
+  const trigger = view.getByRole("button", {
+    name: englishMessages.common.close,
+  });
+  trigger.focus();
+  pressEnter(trigger);
+  const back = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === back).toBe(true));
+  const leave = view.getByRole("button", { name: LEAVE });
+  leave.focus();
+  pressEnter(leave);
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  expect(openTabs()).toEqual(["second", "clean"]);
+});
+
 test("closing every tab asks for each file with unsaved text", async () => {
   const view = await mount();
   act(() => {
@@ -115,9 +209,18 @@ test("closing every tab asks for each file with unsaved text", async () => {
   });
 
   act(() => store().closeAll());
-  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  const firstBack = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === firstBack).toBe(true));
+  const leave = view.getByRole("button", { name: LEAVE });
+  leave.focus();
+  expect(useTabDraftLeave.getState()).toMatchObject({ tabId: "first" });
+  pressEnter(leave);
+  expect(useTabDraftLeave.getState()).toMatchObject({ tabId: "second" });
   expect(openTabs()).toEqual(["first", "second", "clean"]);
-  fireEvent.click(await view.findByRole("button", { name: STAY }));
+  const secondBack = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === secondBack).toBe(true));
+  pressEnter(secondBack);
+  expect(markdownDraft("second")).toBe("Typed too");
   expect(openTabs()).toEqual(["first", "second", "clean"]);
 
   act(() => store().closeOthers("clean"));

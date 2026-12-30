@@ -154,6 +154,7 @@ describe("template uploads are scanned", () => {
       scopedDb: NO_DB,
     });
     const response = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb: context.safeDb,
       scopedDb: context.scopedDb,

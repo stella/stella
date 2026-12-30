@@ -21,37 +21,7 @@ export const organizationKeys = {
     ...organizationKeys.all,
     organizationId,
   ],
-  list: (userId: string) => [...organizationKeys.root, "list", userId],
 };
-
-/** Every organization the signed-in user belongs to.
- *
- * Single source for both the sidebar's active-organization label and its
- * organization switcher: `organization/list` returns the whole membership
- * list, so keying it per organization would issue one identical request per
- * consumer and blow the per-route network baseline. Consumers narrow to the
- * active organization client-side. */
-export const organizationListOptions = (userId: string) =>
-  resourceQueryOptions(
-    queryOptions({
-      queryKey: organizationKeys.list(userId),
-      queryFn: async () => {
-        const { authClient } = await import("@/lib/auth-client");
-        const result = await authClient.organization.list();
-
-        if (result.error) {
-          throw toAuthClientError(result.error);
-        }
-
-        return result.data;
-      },
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    }),
-    {
-      resources: [RESOURCE_TYPE.ORGANIZATION],
-      scope: { type: "user", userId },
-    },
-  );
 
 export const organizationOptions = (organizationId: string) =>
   resourceQueryOptions(

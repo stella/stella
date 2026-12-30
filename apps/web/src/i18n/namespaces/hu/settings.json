@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Ön az utolsó csapattag, aki egy csak a hozzárendelt személyek számára látható ügyhöz van rendelve. Mielőtt kilép, rendeljen hozzá egy másik csapattagot.",
     "leaveRefusedLockedMonth": "Futó időmérője van egy zárolt hónapban. Mielőtt kilép, kérje meg a rendszergazdát a hónap feloldására.",
     "leaveRefusedOnlyOwner": "Ön az egyetlen tulajdonos. Mielőtt kilép, tegyen tulajdonossá egy másik tagot.",
-    "leaveRefusedOrganizationChanged": "Ebben a böngészőben most egy másik szervezet van megnyitva. Töltse újra az oldalt, majd próbálja újra.",
     "leavingOrganization": "Kilépés a szervezetből…",
     "modelsAndProviders": "Modellek és szolgáltatók",
     "organizationChangeCompleted": "A szervezethez való hozzáférése már megváltozott.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> törölte az Ön által szerkesztett dokumentumot vagy verziót. Mentett piszkozatának megőrzési határideje: {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: egy e-mail nem került iktatásra",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
-      "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
+      "localRunLimitReset": "A számítógépén futó AI folytathatja a csevegést",
       "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
       "reportExportFailed": "A jelentés exportálása sikertelen",
       "reportExportSucceeded": "A jelentése elkészült",
@@ -162,8 +161,8 @@
           "title": "Önnek továbbadott elemek"
         },
         "localRunLimitReset": {
-          "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
-          "title": "Az ügynök folytathatja"
+          "description": "Amikor a számítógépén futó programozó AI folytathat egy csevegést, amelyre rákérdezett.",
+          "title": "Az AI folytathatja"
         },
         "mention": {
           "description": "Amikor valaki megemlíti Önt egy megjegyzésben.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Az ügy iratainak ellenőrzése állításonként egy lista tényeivel szemben",
       "betaInbox": "Beérkezett üzenetek és értesítések",
       "betaInboxDescription": "A Beérkezett üzenetek és az értesítési harang megjelenítése",
-      "betaLocalAgents": "Ügynökök a számítógépén",
+      "betaLocalAgents": "AI a számítógépén",
       "betaLocalAgentsDescription": "Csevegések futtatása Codexszel vagy Claude Code-dal a számítógépén a stella desktop segítségével",
       "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
       "betaTimeBillingDescription": "Időkövetés, számlák és költségek megjelenítése",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Teljes hozzáférés az ügyeidhez és dokumentumaidhoz.",
       "mcpLawLabel": "Jogi korpusz végpont",
       "mcpLawShortNote": "Csak nyilvános ítélkezési gyakorlat és jogszabályok, ügyadatok nélkül.",
-      "mcpSetupHint": "Add hozzá az URL-t egyéni csatlakozóként a Claude-ban, a Cursorban vagy más MCP-kliensben, majd jelentkezz be és hagyd jóvá a hozzáférést.",
+      "mcpSetupHint": "Adjon hozzá egy URL-t egyéni összekötőként a Claude-ban vagy más AI-alkalmazásban, majd jelentkezzen be, és engedélyezze a hozzáférést.",
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
+      "permissions": {
+        "description": "Amit az AI kérdés nélkül megtehet a számítógépén.",
+        "empty": "Nincs mentett engedély.",
+        "limited": "Ezek az engedélyek jelenleg nem érvényesek.",
+        "loadFailed": "Az engedélyeket nem sikerült betölteni.",
+        "open": "Keresés a weben és a talált oldalak megnyitása",
+        "remove": "A(z) {program} engedélyének visszavonása",
+        "removeFailed": "Nem sikerült visszavonni az engedélyt. Próbálja újra.",
+        "search": "Keresés a weben"
+      },
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "restricted": "Az irodában csak a kijelölt tagok csatlakoztathatnak alkalmazásokat. Forduljon a rendszergazdához.",
       "searchPlaceholder": "Kapcsolatok keresése",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Kiadva: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Jogi megőrzés elrendelve",
       "auditLogsSentenceLegalHoldReleased": "Jogi megőrzés feloldva",
-      "auditLogsSentenceNetworkPolicyRefused": "A kódoló ügynök futtatása elutasítva a hálózati korlát miatt",
+      "auditLogsSentenceNetworkPolicyRefused": "A hálózati korlátozás miatt az AI nem indulhatott el egy tag számítógépén",
       "auditLogsSentenceRedeemed": "Beváltva: {resource}",
       "auditLogsSentenceRefused": "Elutasítva: {resource}",
       "auditLogsSentenceReview": "Ellenőrizve: {resource}",
@@ -922,6 +931,7 @@
         "case_law_matter_link": "bírósági határozat ügyhöz kapcsolása",
         "case_law_reader_answer": "jogesetolvasó válasza",
         "case_law_research_column": "jogesetkutatási oszlop",
+        "chat_agent_permission": "MI-engedély",
         "chat_browser_site_grant": "csevegés webhely-engedélye",
         "chat_browser_site_note": "csevegés webhely-kutatási jegyzete",
         "chat_file": "csevegés fájlja",
@@ -1207,7 +1217,7 @@
       "leaveSummary": "Elveszíti a hozzáférést az iroda adataihoz, nyitott feladatai felelős nélkül maradnak.",
       "legalPractice": "Joggyakorlat",
       "localRuns": {
-        "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
+        "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: az AI, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Mit tehet a csevegés kérdés nélkül",
         "updated": "Csevegési engedélyek frissítve"
       },
@@ -1268,6 +1278,8 @@
           "providerDeleted": "Identitásszolgáltató eltávolítva",
           "providerDomains": "Domainek",
           "providerRemoval": "A tagok többé nem jelentkezhetnek be ezen a szolgáltatón keresztül: {provider}.",
+          "providerRemovalAccess": "Aki ezen a szolgáltatón ({provider}) keresztül jelentkezett be, azonnal elveszíti a hozzáférését ehhez a szervezethez. Ez Önre is vonatkozik, ha így jelentkezett be.",
+          "providerRemovalCode": "Az újbóli bejelentkezéshez e-mailben kapott kód használható.",
           "provisioningDescription": "Mi történik, ha valaki, aki még nem tag, először jelentkezik be SSO-val.",
           "provisioningTitle": "Új személyek az Ön domainjéből",
           "provisioningUpdated": "Az új személyekre vonatkozó beállítások frissítve",

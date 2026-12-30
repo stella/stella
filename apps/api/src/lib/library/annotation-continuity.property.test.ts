@@ -146,3 +146,28 @@ describe("placeInheritedLibraryMarks", () => {
     });
   });
 });
+
+test("an earlier reading keeps a short mark without context where its words occur once", () => {
+  const [mark] = placeInheritedLibraryMarks(
+    [
+      {
+        id: "m",
+        groupId: null,
+        origin: "earlier_reading",
+        blockAnchorId: "b-0",
+        startOffset: 4,
+        endOffset: 8,
+        quote: "rent",
+        quotePrefix: "",
+        quoteSuffix: "",
+      },
+    ],
+    [paragraph(0, "The rent fell.")],
+  );
+  expect(mark).toMatchObject({
+    blockAnchorId: "b-0",
+    startOffset: 4,
+    endOffset: 8,
+    placement: { status: "placed" },
+  });
+});

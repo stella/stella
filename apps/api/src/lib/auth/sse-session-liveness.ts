@@ -1,8 +1,9 @@
-import { and, inArray } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 
-import { session } from "@/api/db/auth-schema";
+import { member, session } from "@/api/db/auth-schema";
 import type { RootDatabase } from "@/api/db/types";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import { sessionScopeColumns } from "@/api/lib/db/sso-access";
 import type { SseSessionLivenessReader } from "@/api/lib/sse";
 
 /**
@@ -26,7 +27,15 @@ export const readLiveSseSessions = async (
     .select({ id: session.id, userId: session.userId })
     .from(session)
     .where(
-      and(inArray(session.id, [...owners.keys()]), liveSessionPredicate(now)),
+      and(
+        inArray(session.id, [...owners.keys()]),
+        liveSessionPredicate(now),
+        // A bound session's origin is fixed at creation. Its active selection
+        // can change, so only the original membership keeps a stream open.
+        sql`case when ${session.ssoProviderId} is null and ${session.originConsentId} is null then true
+          else exists (select 1 from ${member} where ${member.userId} = ${session.userId}
+            and ${member.organizationId} = (${sessionScopeColumns.scopeOrganizationId})) end`,
+      ),
     );
   return new Set(
     rows.filter((row) => owners.get(row.id) === row.userId).map(({ id }) => id),

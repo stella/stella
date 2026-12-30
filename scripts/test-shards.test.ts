@@ -25,6 +25,7 @@ import {
   fullTestPlan,
 } from "./api-test-shard-plan";
 import { planCiApiTests } from "./ci-api-test-plan";
+import { contextFromNested, evaluate } from "./github-expression";
 import {
   apiShardValue,
   apiTearModels,
@@ -338,7 +339,7 @@ test("the first API shard shows that every Tear model ran", () => {
     ).toThrow(omitted);
   }
   for (const output of [
-    "@stll/api:test:tear: The Tear models run in the first API shard.",
+    "@stll/api:test:tear: Another job runs the API Tear models.",
     modelLog(models).replaceAll("100/100", "0/0"),
     modelLog(models).replaceAll("100/100", "99/100"),
     modelLog(models).replaceAll("@stll/api:", "@stll/web:"),
@@ -361,7 +362,7 @@ test("the first API shard shows that every Tear model ran", () => {
 
 test("the shard check fails a job whose log lacks the Tear models", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "shard-output-"));
-  const verify = (output: string) => {
+  const verify = (output: string, mode = "") => {
     const plan = path.join(directory, "plan.json");
     const log = path.join(directory, "output.log");
     writeFileSync(
@@ -378,11 +379,20 @@ test("the shard check fails a job whose log lacks the Tear models", () => {
         plan,
         log,
       ],
-      { env: { ...process.env, API_TEST_SHARD_COUNT: "12" }, stderr: "pipe" },
+      {
+        env: {
+          ...process.env,
+          API_TEAR_MODELS: mode,
+          API_TEST_SHARD_COUNT: "12",
+        },
+        stderr: "pipe",
+      },
     );
   };
   try {
     const tests = "@stll/api:test: API test shard 1/12: 5/10 files";
+    expect(verify(tests, "other-shard").exitCode).toBe(0);
+    expect(verify("", "other-shard").exitCode).not.toBe(0);
     const refused = verify(tests);
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stderr.toString()).toContain(
@@ -394,7 +404,134 @@ test("the shard check fails a job whose log lacks the Tear models", () => {
   }
 });
 
-test("only a job beside api-1 leaves the Tear models to another shard", () => {
+test("only queue plans with API shards hand all models to the lib job", () => {
+  const jobs = v.parse(
+    v.object({
+      jobs: v.record(
+        v.string(),
+        v.looseObject({
+          outputs: v.optional(v.record(v.string(), v.string()), {}),
+        }),
+      ),
+    }),
+    workflow,
+  ).jobs;
+  const owner = jobs["ci-plan"]?.outputs["api_tear_in_lib"] ?? "";
+  const matrix = v.parse(
+    v.object({ matrix: v.object({ shard: v.array(v.string()) }) }),
+    jobs["code-quality-api"]?.["strategy"],
+  );
+  expect(matrix.matrix.shard.filter((job) => job === "lib")).toHaveLength(1);
+  const host = workflowJobSteps(workflow, "code-quality-api");
+  const run = workflowStepByName(host, "Test API Tear models");
+  const quarantine = workflowStepByName(
+    host,
+    "Configure flaky-test quarantine",
+  );
+  const verify = workflowStepByName(
+    workflowJobSteps(workflow, "ci-result"),
+    "Require API Tear models",
+  );
+  const env = v.parse(
+    v.record(v.string(), v.string()),
+    workflowStepByName(ciTestsSteps, "Test API or rest")["env"],
+  );
+  for (const event of [
+    "pull_request",
+    "merge_group",
+    "push",
+    "workflow_dispatch",
+  ]) {
+    for (const shards of ["", "0", "1", "12"]) {
+      const delegated = event === "merge_group" && Number(shards) > 0;
+      const value = evaluate(
+        owner,
+        contextFromNested({
+          github: { event_name: event },
+          steps: {
+            "api-tests": {
+              outputs: { ci_tests_required: "true", api_test_shards: shards },
+            },
+            "changed-files": { outputs: { package_checks_required: "true" } },
+          },
+        }),
+      );
+      expect(value).toBe(String(delegated));
+      for (const shard of ["api-1", "api-2", "lib", "rest", "handlers"]) {
+        const context = contextFromNested({
+          matrix: { shard },
+          needs: { "ci-plan": { outputs: { api_tear_in_lib: value } } },
+        });
+        expect(evaluate(String(run["if"]), context)).toBe(
+          delegated && shard === "lib",
+        );
+        expect(evaluate(String(env["API_TEAR_MODELS"]), context)).toBe(
+          shard === "api-2" || (shard === "api-1" && delegated)
+            ? "other-shard"
+            : "",
+        );
+      }
+    }
+  }
+  expect(host.indexOf(quarantine)).toBeLessThan(host.indexOf(run));
+  expect(run["run"]).toContain("set -o pipefail");
+  expect(run["run"]).toMatch(/--verify-tear[^\n]*\n\s*echo 'verified=true'/u);
+  expect(quarantine["if"]).toBe(run["if"]);
+  expect(quarantine["uses"]).toBe("./.github/actions/flaky-test-quarantine");
+  expect(run["run"]).toContain("turbo run test:tear --filter=@stll/api");
+  expect(run["run"]).toContain("flaky-test-quarantine.ts digest");
+  expect(run["run"]).toContain(
+    'scripts/test-shards.ts --verify-tear "$output"',
+  );
+  expect(run["id"]).toBe("api-tear");
+  expect(jobs["code-quality-api"]?.outputs["api_tear_verified"]).toBe(
+    `\${{ steps.api-tear.outputs.verified }}`,
+  );
+  for (const [result, proof, blocked] of [
+    ["success", "true", false],
+    ["success", "", true],
+    ["failure", "true", true],
+    ["skipped", "", true],
+  ] as const) {
+    const ctx = contextFromNested({
+      always: () => true,
+      needs: {
+        "ci-plan": { outputs: { api_tear_in_lib: "true" } },
+        "code-quality-api": { result, outputs: { api_tear_verified: proof } },
+      },
+    });
+    expect(evaluate(String(verify["if"]), ctx)).toBe(blocked);
+  }
+  expect(verify["run"]).toContain("exit 1");
+});
+
+test("the lib proof requires every model in the API log", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "tear-proof-"));
+  const file = path.join(dir, "output");
+  const models = apiTearModels();
+  const check = (log: string) => {
+    writeFileSync(file, log);
+    return Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(import.meta.dirname, "test-shards.ts"),
+        "--verify-tear",
+        file,
+      ],
+      { stderr: "pipe" },
+    );
+  };
+  try {
+    expect(check(modelLog(models)).exitCode).toBe(0);
+    const missing = check(modelLog(models.slice(1)));
+    expect(missing.exitCode).not.toBe(0);
+    expect(missing.stderr.toString()).toContain(String(models[0]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every API plan includes the default Tear owner", () => {
   const settings = readdirSync(
     path.join(import.meta.dirname, "../.github/workflows"),
   ).flatMap((filename) =>
@@ -407,7 +544,7 @@ test("only a job beside api-1 leaves the Tear models to another shard", () => {
       .map((line) => `${filename}: ${line.trim()}`),
   );
   expect(settings).toEqual([
-    `ci.yml: API_TEAR_MODELS: \${{ startsWith(matrix.shard, 'api-') && matrix.shard != 'api-1' && 'other-shard' || '' }}`,
+    `ci.yml: API_TEAR_MODELS: \${{ startsWith(matrix.shard, 'api-') && (matrix.shard != 'api-1' || needs.ci-plan.outputs.api_tear_in_lib == 'true') && 'other-shard' || '' }}`,
   ]);
   // Every plan with an API shard has the first one.
   for (let shards = 1; shards <= API_TEST_SHARD_IDS.length; shards += 1) {
@@ -468,7 +605,7 @@ test("the Tear runner skips only for the value it knows", () => {
   };
   expect(run("other-shard")).toEqual({
     exitCode: 0,
-    text: "The Tear models run in the first API shard.\n",
+    text: "Another job runs the API Tear models.\n",
   });
   const unknown = run("elsewhere");
   expect(unknown.exitCode).not.toBe(0);

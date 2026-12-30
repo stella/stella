@@ -112,6 +112,7 @@ export const issueDesktopAccountCredential = async ({
         identity.organizationId,
         async (tx) => {
           const fence = await CredentialIssuanceFence.hold(tx, {
+            organizationId: identity.organizationId,
             userId: identity.userId,
             sessionId: identity.sessionId,
           });

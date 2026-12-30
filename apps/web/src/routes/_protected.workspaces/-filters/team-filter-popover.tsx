@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { CheckIcon, XIcon } from "@stll/ui/icons";
-import { Input } from "@stll/ui/input";
+import { SearchField } from "@stll/ui/search-field";
 import { Separator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -42,6 +44,8 @@ export const TeamFilterPopover = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const [search, setSearch] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const query = toSearchQuery(search);
 
   const members: MemberOption[] = (() => {
     const map = new Map<string, MemberOption>();
@@ -65,7 +69,7 @@ export const TeamFilterPopover = ({
     );
   })();
 
-  const filtered = filterTeamMembersBySearch(members, search);
+  const filtered = filterTeamMembersBySearch(members, query);
 
   const selectedTeam: Set<string> = teamValue ? new Set(teamValue) : new Set();
   const toggleTeam = (id: string) => {
@@ -117,18 +121,23 @@ export const TeamFilterPopover = ({
         <p className="text-muted-foreground px-2 text-xs font-medium">
           {t("common.members")}
         </p>
-        <Input
+        <SearchField
+          ref={field}
           aria-label={t("common.searchMembers")}
-          onChange={(e) => setSearch(e.target.value)}
+          clearLabel={t("common.clearSearch")}
+          onValueChange={setSearch}
           placeholder={t("common.searchMembers")}
           size="sm"
           value={search}
         />
         <div className="max-h-56 overflow-y-auto">
           {filtered.length === 0 ? (
-            <p className="text-muted-foreground px-2 py-1.5 text-sm">
-              {t("workspaces.filters.noMatches")}
-            </p>
+            <CollectionEmpty
+              layout="row"
+              search={{ query, field, onClear: () => setSearch("") }}
+              filters={null}
+              noRecords={t("workspaces.filters.noMatches")}
+            />
           ) : (
             filtered.map((m) => {
               const active = selectedTeam.has(m.userId);

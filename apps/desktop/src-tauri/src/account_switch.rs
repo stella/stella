@@ -31,6 +31,10 @@ pub(crate) struct SwitchOffer<'a> {
   /// The linked account the confirmation names.
   pub current: &'a CurrentAccount,
   pub current_email: &'a str,
+  pub current_name: Option<&'a str>,
+  pub current_organization: Option<&'a str>,
+  pub namespace: &'a str,
+  pub name: Option<&'a str>,
   pub email: &'a str,
   pub organization_name: &'a str,
 }
@@ -208,6 +212,10 @@ mod tests {
     SwitchOffer {
       current,
       current_email: "current@example.test",
+      current_name: None,
+      current_organization: None,
+      namespace: "current",
+      name: None,
       email: "new@example.test",
       organization_name: "Fixture Legal",
     }

@@ -7,7 +7,7 @@ import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
-  VISIBLE_PDF_COPY_ARGUMENT,
+  VISIBLE_PDF_WANTED,
   type VisiblePdfReport,
   visiblePdfReportSchema,
 } from "@/api/lib/files/pdf-worker-protocol";
@@ -91,12 +91,18 @@ const runVisible = async (
 /** What a PDF's pages show, read outside the caller's event loop. */
 export const readVisiblePdf = async (
   source: Uint8Array,
-  options: VisiblePdfOptions = {},
+  {
+    everyPage = false,
+    ...options
+  }: VisiblePdfOptions & {
+    /** Give the text of the pages also when none hides any. */
+    everyPage?: boolean;
+  } = {},
 ): Promise<Result<VisiblePdfReport, SubprocessError>> =>
   (
     await runVisible(source, {
       ...options,
-      args: [],
+      args: everyPage ? [VISIBLE_PDF_WANTED.pages] : [],
       maxOutputBytes: REPORT_MAX_BYTES,
     })
   ).map(({ report }) => report);
@@ -106,6 +112,12 @@ export class HiddenTextNotRemovedError extends TaggedError(
   "HiddenTextNotRemovedError",
 )<{
   message: string;
+}> {}
+
+/** The check did not finish or could not read the file, so no model gets it. */
+export class PdfNotCheckedError extends TaggedError("PdfNotCheckedError")<{
+  message: string;
+  cause?: unknown;
 }> {}
 
 /** The caller withdrew before the PDF was ready. */
@@ -125,25 +137,26 @@ export type ModelPdfCheck = VisiblePdfReport | { status: "unfinished" };
 
 /**
  * A PDF as a model may read it. Only `read` makes one, so no route can hand a
- * model a PDF that was not checked for text its pages do not show. A file the
- * check could not read passes unchanged, and `check` says so.
+ * model a PDF that was not checked for text its pages do not show. A page the
+ * check cannot settle goes as a picture; a file it cannot read does not go.
  *
  * Transient: never store or deliver it in place of the document.
  */
 export class ModelPdf {
   readonly bytes: Uint8Array;
-  readonly check: ModelPdfCheck;
 
-  private constructor(bytes: Uint8Array, check: ModelPdfCheck) {
+  private constructor(bytes: Uint8Array) {
     this.bytes = bytes;
-    this.check = check;
   }
 
   static async read(
     source: Uint8Array,
     options: VisiblePdfOptions = {},
   ): Promise<
-    Result<ModelPdf, HiddenTextNotRemovedError | ModelPdfCancelledError>
+    Result<
+      ModelPdf,
+      HiddenTextNotRemovedError | PdfNotCheckedError | ModelPdfCancelledError
+    >
   > {
     const { signal } = options;
     if (signal?.aborted) {
@@ -151,7 +164,7 @@ export class ModelPdf {
     }
     const read = await runVisible(source, {
       ...options,
-      args: [VISIBLE_PDF_COPY_ARGUMENT],
+      args: [VISIBLE_PDF_WANTED.copy],
       maxOutputBytes: REPORT_MAX_BYTES + LIMITS.fileDerivativePdfMaxBytes,
     });
     if (read.isErr()) {
@@ -159,25 +172,42 @@ export class ModelPdf {
         return cancelled();
       }
       observeFailure(read.error, { sink: MODEL_PDF_CHECK_SINK });
-      return Result.ok(new ModelPdf(source, { status: "unfinished" }));
+      return Result.err(
+        new PdfNotCheckedError({
+          message: "The check of the PDF did not finish",
+          cause: read.error,
+        }),
+      );
     }
     const { report, rest } = read.value;
-    if (report.status === "refused" || report.shown === null) {
-      return Result.ok(new ModelPdf(source, report));
+    if (report.status === "refused") {
+      return Result.err(
+        new PdfNotCheckedError({
+          message: `The PDF could not be checked: ${report.reason}`,
+        }),
+      );
     }
-    return rest.byteLength > 0
-      ? Result.ok(new ModelPdf(rest, report))
-      : Result.err(
-          new HiddenTextNotRemovedError({
+    if (report.shown === null) {
+      return Result.ok(new ModelPdf(source));
+    }
+    if (rest.byteLength > 0) {
+      return Result.ok(new ModelPdf(rest));
+    }
+    return Result.err(
+      report.hiddenTotal > 0
+        ? new HiddenTextNotRemovedError({
             message: "The PDF contains hidden text that could not be left out",
+          })
+        : new PdfNotCheckedError({
+            message: "A page of the PDF could not be checked or drawn",
           }),
-        );
+    );
   }
 
   /** The same PDF with each page stamped, so a model can cite the page. */
   async labelled(label: (pageIndex: number) => string) {
     const { content, pageCount } = await labelPdfForModel(this.bytes, label);
-    return { content: new ModelPdf(content, this.check), pageCount };
+    return { content: new ModelPdf(content), pageCount };
   }
 
   toBase64() {
@@ -188,14 +218,24 @@ export class ModelPdf {
 /** The check may take this share of a reader's time; reading needs the rest. */
 const CHECK_TIME_SHARE = 0.5;
 
+/** A PDF's own text page by page. */
+export type PdfPageTexts = {
+  /** In page order; empty for a page that shows no text. */
+  texts: string[];
+  /** 1-based pages that draw something but have no text. */
+  unreadPages: number[];
+};
+
 /** What `readShownPdfText` found out, and the time left of the caller's. */
 type ShownPdfText = {
   /** Null when the file may be read as it is: nothing hidden, or unchecked. */
   shown: {
     pages: string[];
     hidingPages: number[];
-    scannedPages: number[];
+    unreadPages: number[];
   } | null;
+  /** Every page's own text, when asked for; null for an unchecked file. */
+  pages: PdfPageTexts | null;
   check: ModelPdfCheck;
   remainingMs: number;
 };
@@ -208,7 +248,9 @@ type ShownPdfText = {
 export const readShownPdfText = async (
   source: Uint8Array,
   timeoutMs: number,
-  options: Omit<VisiblePdfOptions, "timeoutMs"> = {},
+  options: Omit<VisiblePdfOptions, "timeoutMs"> & {
+    everyPage?: boolean;
+  } = {},
 ): Promise<Result<ShownPdfText, SubprocessError>> => {
   const started = performance.now();
   const report = await readVisiblePdf(source, {
@@ -228,12 +270,20 @@ export const readShownPdfText = async (
       observeFailure(report.error, { sink: SHOWN_TEXT_CHECK_SINK });
     }
   }
+  const read =
+    report.isOk() && report.value.status === "read" ? report.value : null;
+  const listed = read?.shown ?? null;
+  const shown = listed && listed.hidingPages.length > 0 ? listed : null;
   return Result.ok({
-    shown:
-      report.isOk() && report.value.status === "read"
-        ? report.value.shown
+    shown,
+    pages:
+      options.everyPage && listed
+        ? { texts: listed.pages, unreadPages: listed.unreadPages }
         : null,
-    check: report.unwrapOr({ status: "unfinished" }),
+    // The check says what a file hides, whoever asked for its pages.
+    check: read
+      ? { ...read, shown }
+      : report.unwrapOr({ status: "unfinished" }),
     remainingMs: Math.max(
       1,
       Math.floor(timeoutMs - (performance.now() - started)),

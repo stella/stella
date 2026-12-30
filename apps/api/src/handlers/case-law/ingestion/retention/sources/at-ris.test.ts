@@ -107,6 +107,60 @@ const expectRetained = async (decision: IngestionResult) => {
   ).toBe(true);
 };
 
+const stampXmlForListing = (
+  xml: string,
+  item: Record<string, unknown>,
+): string => {
+  const data = isRecord(item["Data"]) ? item["Data"] : undefined;
+  const meta = isRecord(data?.["Metadaten"]) ? data["Metadaten"] : undefined;
+  const tech = isRecord(meta?.["Technisch"]) ? meta["Technisch"] : undefined;
+  const jud = isRecord(meta?.["Judikatur"]) ? meta["Judikatur"] : undefined;
+  const rawDate =
+    typeof jud?.["Entscheidungsdatum"] === "string"
+      ? jud["Entscheidungsdatum"]
+      : undefined;
+  const [year, month, day] = rawDate ? rawDate.split("-") : [];
+  const gzObj = isRecord(jud?.["Geschaeftszahl"])
+    ? jud["Geschaeftszahl"]["item"]
+    : undefined;
+  let docket: string | undefined;
+  if (typeof gzObj === "string") {
+    docket = gzObj;
+  } else if (Array.isArray(gzObj) && typeof gzObj[0] === "string") {
+    docket = gzObj[0];
+  }
+  const organ = typeof tech?.["Organ"] === "string" ? tech["Organ"] : undefined;
+  const ecli =
+    typeof jud?.["EuropeanCaseLawIdentifier"] === "string"
+      ? jud["EuropeanCaseLawIdentifier"]
+      : undefined;
+  return xml
+    .replace(
+      /<absatz\b[^>]*\bct="(?:gericht|organ)"[^>]*>[^<]*<\/absatz>/u,
+      () =>
+        organ === undefined
+          ? ""
+          : `<absatz typ="erltext" ct="gericht" halign="j">${organ}</absatz>`,
+    )
+    .replace(
+      /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+      () =>
+        year && month && day
+          ? `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">${day}.${month}.${year}</absatz>`
+          : "",
+    )
+    .replace(/<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u, () =>
+      docket === undefined
+        ? ""
+        : `<absatz typ="erltext" ct="gz" halign="j">${docket}</absatz>`,
+    )
+    .replace(/<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u, () =>
+      ecli === undefined
+        ? ""
+        : `<absatz typ="erltext" ct="ecli" halign="j">${ecli}</absatz>`,
+    );
+};
+
 describe("RIS retention projection", () => {
   test.each(ADAPTERS)(
     "%s: the synthetic decision keeps its publisher text",
@@ -123,11 +177,15 @@ describe("RIS retention projection", () => {
     '<absatz ct="text">vor <binary>eins<liste>zwei</liste><ueberschrift>drei</ueberschrift>vier<abstand />fünf</binary> nach</absatz>',
     "<binary>\n<src>/a/1.png</src>\n</binary>",
   ])("reads a picture as the parser does: %s", async (body) => {
+    const item = await firstListedItem(ADAPTER_KEYS.AT_COURTS);
     const decision = assembleAtRisDecision(
       AT_RIS_SOURCES[ADAPTER_KEYS.AT_COURTS],
-      await firstListedItem(ADAPTER_KEYS.AT_COURTS),
+      item,
       {
-        documentXml: `<risdok><nutzdaten><abschnitt><absatz ct="text">Der Text davor.</absatz>${body}</abschnitt></nutzdaten></risdok>`,
+        documentXml: stampXmlForListing(
+          `<risdok><nutzdaten><abschnitt><absatz ct="gericht">x</absatz><absatz ct="entscheidungsdatum">01.01.2000</absatz><absatz ct="gz">x</absatz><absatz ct="text">Der Text davor.</absatz>${body}</abschnitt></nutzdaten></risdok>`,
+          item,
+        ),
       },
     );
     const projection =
@@ -147,11 +205,26 @@ describe("RIS retention projection", () => {
   test.each(CAPTURED_DOCUMENTS.map(({ adapter, file }) => [file, adapter]))(
     "%s (%s): the recorded decision keeps its publisher text",
     async (file, adapter) => {
-      const decision = assembleAtRisDecision(
-        AT_RIS_SOURCES[adapter],
-        await firstListedItem(adapter),
-        { documentXml: await Bun.file(new URL(file, PARSERS_DIR)).text() },
-      );
+      const rawItem = await firstListedItem(adapter);
+      const item = structuredClone(rawItem);
+      if (file.includes("-headnote.xml")) {
+        const data = isRecord(item["Data"]) ? item["Data"] : undefined;
+        const meta = isRecord(data?.["Metadaten"])
+          ? data["Metadaten"]
+          : undefined;
+        const jud = isRecord(meta?.["Judikatur"])
+          ? meta["Judikatur"]
+          : undefined;
+        if (jud !== undefined) {
+          jud["Dokumenttyp"] = "Rechtssatz";
+        }
+      }
+      const decision = assembleAtRisDecision(AT_RIS_SOURCES[adapter], item, {
+        documentXml: stampXmlForListing(
+          await Bun.file(new URL(file, PARSERS_DIR)).text(),
+          item,
+        ),
+      });
       expect(decision.isListingOnly).not.toBe(true);
       await expectRetained(decision);
     },
@@ -196,10 +269,11 @@ describe("RIS retention projection", () => {
       "</abschnitt></nutzdaten>",
       "<abstand>verloren</abstand></abschnitt></nutzdaten>",
     );
+    const item = await firstListedItem(ADAPTER_KEYS.AT_VWGH);
     const decision = assembleAtRisDecision(
       AT_RIS_SOURCES[ADAPTER_KEYS.AT_VWGH],
-      await firstListedItem(ADAPTER_KEYS.AT_VWGH),
-      { documentXml: xml },
+      item,
+      { documentXml: stampXmlForListing(xml, item) },
     );
     expect(decision.isListingOnly).not.toBe(true);
     expect(hasUsableAst(decision.documentAst)).toBe(true);

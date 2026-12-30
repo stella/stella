@@ -4,7 +4,7 @@ import type { PropsWithChildren } from "react";
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { View } from "react-native";
-import { useFormatter, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import {
   sharedByComment,
@@ -295,7 +295,6 @@ const NewThreadComment = ({
   const t = useTranslations("chat.comments");
   const tasks = useTranslations("tasks");
   const { source, threadId } = thread;
-  const format = useFormatter();
   const explain = useCommentRefusalText();
   const loadedPeople = use(thread.people.load);
   // One key per comment, kept through failed tries, so a retry stores it once.
@@ -312,7 +311,7 @@ const NewThreadComment = ({
     return names.length === 0
       ? null
       : {
-          heading: t("cannotOpenYet", { names: format.list(names) }),
+          heading: t("cannotOpenYet", { names: names.join(", ") }),
           explanation: t("shareExplained"),
           submitLabel: t("shareAndComment"),
         };

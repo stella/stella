@@ -79,10 +79,12 @@
     "rotateAddress": "Ruota indirizzo",
     "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
     "rotateTitle": "Ruotare {address}?",
+    "senderNotVerified": "non verificato",
     "senderUnconfirmed": "Questo messaggio potrebbe non provenire davvero da <address>{sender}</address>.",
     "sentAt": "Inviato il",
     "sentTo": "A <name>{recipients}</name>",
     "sentToWithCopies": "A <name>{recipients}</name>, in copia <name>{copies}</name>",
+    "sentWithShown": "Visualizzati {shown, number} di {total, number}",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
     "states": {
       "handled": "Gestito"
@@ -93,12 +95,19 @@
     "uploadedFile": "File email caricato"
   },
   "eInvoice": {
+    "adjustment": "Rettifica",
+    "allowance": "Sconto",
+    "allowanceTotal": "Totale sconti",
+    "alreadyClaimedGross": "Importo già detratto IVA inclusa",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "File allegati",
     "bankCode": "Codice bancario",
     "batchPosition": "Documento {position, number} di {count, number}",
     "bic": "Codice BIC",
+    "charge": "Maggiorazione",
+    "chargeTotal": "Totale maggiorazioni",
     "customer": "Cliente",
+    "documentAdjustments": "Rettifiche sul documento",
     "documentTitleNumbered": "{documentType, select, invoice {Fattura {number}} creditNote {Nota di credito {number}} debitNote {Nota di debito {number}} advance {Fattura di acconto {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Fattura di acconto",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Motivo dell’esenzione",
     "formatVersion": "{format}, versione {version}",
+    "grossDifference": "Differenza IVA inclusa",
     "grossTotal": "Totale con IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data di emissione",
     "lineId": "N.",
     "lineItems": "Righe",
+    "lineNetTotal": "Totale righe IVA esclusa",
     "linesShown": "Visualizzate {shown, number} di {count, plural, one {# riga} many {# righe} other {# righe}}",
     "netAmount": "Importo netto",
     "netTotal": "Totale senza IVA",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Scadenza del pagamento",
     "paymentMeansCode": "Codice del mezzo di pagamento",
     "paymentReference": "Riferimento del pagamento",
+    "paymentTermDate": "Scadenza prevista dalle condizioni di pagamento",
+    "precedingInvoice": "Fattura precedente",
     "prepaidAmount": "Pagato in anticipo",
     "quantity": "Quantità e unità",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "Il confronto è stato salvato, ma non è stato possibile aprire il file. Aggiorna la cronologia delle versioni e riprova.",
     "compareRequestFailed": "Non è stato possibile confrontare le versioni.",
     "compareTo": "Confronta con",
+    "compareUnresolvedBase": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione nella versione di partenza, che la contiene ancora.} many {Non è stato possibile accettare né rifiutare # revisioni nella versione di partenza, che le contiene ancora.} other {Non è stato possibile accettare né rifiutare # revisioni nella versione di partenza, che le contiene ancora.}}",
+    "compareUnresolvedTarget": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione nella versione di destinazione, che la contiene ancora.} many {Non è stato possibile accettare né rifiutare # revisioni nella versione di destinazione, che le contiene ancora.} other {Non è stato possibile accettare né rifiutare # revisioni nella versione di destinazione, che le contiene ancora.}}",
     "compareUnsupported": "{count, plural, one {# parte non confrontata} many {# parti non confrontate} other {# parti non confrontate}}",
     "compareUnsupportedDescription": "Queste parti del documento non sono state confrontate:",
     "compareUnsupportedReasons": {
@@ -224,11 +239,18 @@
     "deleteVersion": "Elimina versione",
     "descriptionPlaceholder": "Aggiungi una nota su questa versione…",
     "displayFailed": "Non è stato possibile visualizzare questo file.",
+    "displayProtected": "Il documento è protetto da una password. Rimuovi la password in Word e carica di nuovo il file.",
+    "displayTextPartial": "stella ha potuto leggere solo una parte del testo. Le risposte potrebbero essere incomplete.",
+    "displayTextPending": "Lettura del testo…",
+    "displayTooLarge": "Il documento è troppo grande per essere mostrato qui.",
+    "displayUnavailable": "Non è possibile mostrare questo documento qui. Il file è rimasto invariato.",
+    "displayWrongType": "Questo file non è un documento Word (.docx).",
     "documentActions": "Azioni sul documento",
     "downloadRedline": "Scarica il confronto",
     "dropToUploadVersion": "Rilascia per caricare come nuova versione",
     "editLatestVersionDescription": "Questa non è la versione corrente. Per modificarla nel browser, rendila prima la versione più recente, poi sbloccala per la modifica.",
     "editLatestVersionTitle": "Rendi questa la versione più recente per modificarla",
+    "fileUnchanged": "Il file è rimasto invariato.",
     "generatingRedline": "Generazione del confronto in corso…",
     "hideVersionList": "Nascondi cronologia versioni",
     "inspectMode": "Ispeziona",
@@ -268,6 +290,7 @@
     "versionHistory": "Cronologia versioni",
     "viewVersionHistory": "Mostra dettagli e cronologia",
     "viewing": "In visualizzazione",
+    "wordOpenFailed": "Non è stato possibile aprire questo documento qui.",
     "wordsAdded": "parole aggiunte",
     "wordsRemoved": "parole rimosse"
   },
@@ -396,9 +419,9 @@
     "conflict": {
       "changed": "Il file è cambiato in SharePoint prima che la tua versione potesse esservi salvata. Ora la versione corrente è quella di SharePoint; la tua resta nella cronologia delle versioni.",
       "changedInSharepoint": "Questo file è cambiato in SharePoint. La versione più recente viene aggiunta al termine della modifica.",
-      "choose": "Scegli",
       "compareDescription": "Salva come versione da esaminare un confronto tra la versione di SharePoint e la tua. La versione di SharePoint resta quella corrente.",
       "compared": "Confronto salvato come versione {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione, ancora presente nelle versioni confrontate.} many {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.} other {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.}}",
       "copyNotSaved": "La copia non è stata salvata su SharePoint",
       "dismiss": "Mantieni la versione di SharePoint",
       "dismissDescription": "Chiudi senza fare una copia. La tua versione resta nella cronologia delle versioni.",
@@ -679,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Questa fonte è già stata verificata.",
     "archivedReadOnly": "Questa pratica è archiviata ed è di sola lettura.",
+    "byClient": "Per cliente",
     "calculations": {
       "choose": "Calcola",
       "kinds": {
@@ -785,6 +809,18 @@
     "emptyMatters": {
       "description": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
       "title": "Crea la tua prima pratica"
+    },
+    "endingText": {
+      "deleteAnyway": "Elimina comunque",
+      "documents": "{count, plural, one {Riguarda # documento.} many {Riguarda # di documenti.} other {Riguarda # documenti.}}",
+      "failed": "Impossibile verificare se ci sono modifiche non pubblicate.",
+      "kept": "Qui sono salvate modifiche non pubblicate di {names}. Se continui, {count, plural, one {questa persona potrà} many {queste persone potranno} other {queste persone potranno}} scaricare le proprie modifiche da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "keptOwn": "Qui sono salvate le tue modifiche non pubblicate. Se continui, potrai scaricarle da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "lost": "{count, plural, one {Una copia non salvata di {names} verrà eliminata definitivamente. Non viene conservata.} many {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.} other {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.}}",
+      "lostOwn": "La tua copia non salvata verrà eliminata definitivamente. Non viene conservata.",
+      "more": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
+      "nothingDeletedYet": "Non è ancora stato eliminato nulla.",
+      "unnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}"
     },
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "fields": {
@@ -1253,8 +1289,8 @@
         "provenance": {
           "connected": "Tramite accesso connesso",
           "connectedBy": "Connesso da {user}",
-          "delegated": "Delegato da un altro agente",
-          "delegatedBy": "Delegato da un agente per conto di {user}",
+          "delegated": "Avviato da un’altra attività di AI",
+          "delegatedBy": "Avviato da un’attività di AI per {user}",
           "dispatched": "Avviato da un utente",
           "dispatchedBy": "Avviato da {user}",
           "dispatchedInChatBy": "Avviato da {user} nella chat",
@@ -1367,8 +1403,8 @@
           "unreadable": "Non è stato possibile cercare testo nascosto in questo file perché il contenuto non è leggibile. Carica di nuovo il file o chiedi un’altra copia."
         },
         "notYetChecked": "Il controllo del testo nascosto non è ancora stato eseguito.",
-        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
-        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
+        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
         "reasons": {
           "clipped": "Tagliato dal bordo di un riquadro",
           "covered": "Coperto da un altro elemento",

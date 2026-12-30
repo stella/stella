@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 
 import { panic } from "better-result";
+import { useTranslations } from "use-intl";
 
 import type {
   ConnectConnectorDecision,
@@ -19,6 +20,8 @@ import type {
   ChatSendMessageOptions,
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+
+export const WaitingForDocxDocument = createContext(false);
 
 export type NormalConnectionAction = "preserve" | "replace-with-receipt-only";
 
@@ -49,6 +52,8 @@ export type RequestSecretDecision =
  * the provider is a thin pass-through.
  */
 type ChatApprovalContextValue = {
+  /** These choices remain pending until the document being edited opens. */
+  waitsForDocument?: ((name: ApprovalToolName) => boolean) | undefined;
   activeOrganizationId: string;
   /** The surface's thread, whose composer keeps words typed into a card that
    *  closed unsent. */
@@ -86,7 +91,7 @@ type ChatApprovalContextValue = {
   ) => unknown;
   handleDeny: (id: string) => void | PromiseLike<void>;
   /** Approves a step on the member's computer for the rest of its run. */
-  handleApproveForRun: (id: string) => void | PromiseLike<void>;
+  handleApproveForRun: (id: string) => unknown;
   handleRequestSecret: (
     toolCallId: string,
     decision: RequestSecretDecision,
@@ -162,4 +167,12 @@ export const useChatApproval = (): ChatApprovalContextValue => {
     );
   }
   return value;
+};
+
+export const useApprovalBlockReason = (name: ApprovalToolName) => {
+  const { waitsForDocument } = useChatApproval();
+  const t = useTranslations();
+  return waitsForDocument?.(name) === true
+    ? t("docxReview.blockedOpening")
+    : null;
 };

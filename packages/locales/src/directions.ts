@@ -1,5 +1,5 @@
-import { UI_LOCALES } from "./languages.js";
-import type { UiLocale } from "./languages.js";
+import { UI_LOCALES } from "./language-codes.js";
+import type { UiLocale } from "./language-codes.js";
 
 export type TextDirection = "ltr" | "rtl";
 

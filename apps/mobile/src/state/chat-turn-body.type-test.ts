@@ -16,6 +16,10 @@ export const onlyKnownFieldsAreSent = (body: Body, isNamed: boolean) => {
     ...body,
     forwardedProps: { ...forwardedProps, expectedThread: "new" },
   });
+  post({
+    ...body,
+    forwardedProps: { ...forwardedProps, shownCallInputs: ["call-1"] },
+  });
 
   const unannounced = { ...forwardedProps, ofANewerServer: true };
   // @ts-expect-error A field no server announced cannot be sent.

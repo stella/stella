@@ -2,11 +2,13 @@ import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { organization } from "@/api/db/auth-schema";
 import {
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   desktopEditSessions,
   entities,
@@ -146,14 +148,17 @@ const upload = async (
   };
 };
 
-const intent = async (key: string) => {
+const intent = async (
+  key: string,
+  status: (typeof bufferObjectCleanupIntents.$inferInsert)["status"] = "orphaned",
+) => {
   const id = createSafeId<"pendingUpload">();
   await db.insert(bufferObjectCleanupIntents).values({
     id,
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
     objectKey: key,
-    status: "orphaned",
+    status,
   });
   return {
     id,
@@ -516,6 +521,78 @@ describe("an object that a row of a held matter names", () => {
       }
     },
   );
+
+  const whileMatterHeld = async (run: () => Promise<void>) => {
+    const holdId = createSafeId<"legalHold">();
+    await db.insert(legalHolds).values({
+      id: holdId,
+      organizationId: ids.orgA,
+      scopeType: "matter",
+      workspaceId: ids.wsA1,
+      placedBy: ids.userA1,
+      reason: "Preserve matter evidence",
+    });
+    try {
+      await run();
+    } finally {
+      await db.delete(legalHolds).where(eq(legalHolds.id, holdId));
+    }
+  };
+
+  const HOLDS = [
+    ["a document", whileHeld],
+    ["the matter", whileMatterHeld],
+  ] as const;
+
+  describe.each(HOLDS)("with a hold on %s", (_, whileHoldStands) => {
+    test("of the cleanup records, only a replaced draft's lets its object go", async () => {
+      const kept: string[] = [];
+      for (const status of Object.values(BUFFER_OBJECT_CLEANUP_INTENT_STATUS)) {
+        const key = objectKey(Bun.randomUUIDv7(), "docx");
+        // db-await-in-loop: one record at a time stands beside the hold
+        const { forget } = await intent(key, status);
+        fake.put(envBase.S3_BUCKET, key, "content");
+        try {
+          await whileHoldStands(async () => {
+            await erase(key);
+          });
+          if (stored(key)) {
+            kept.push(status);
+          }
+        } finally {
+          await forget();
+          fake.objects.delete(`${envBase.S3_BUCKET}/${key}`);
+        }
+      }
+      expect(kept.toSorted(compareCodeUnit)).toEqual([
+        "orphaned",
+        "recovering",
+        "writing",
+      ]);
+    });
+
+    test.each(NAMED_OBJECTS)(
+      "%s stays though a record calls it a replaced draft",
+      async (__, name) => {
+        const { forget, key } = await name();
+        const record = await intent(key, "replaced_draft");
+        fake.put(envBase.S3_BUCKET, key, "content");
+        try {
+          await whileHoldStands(async () => {
+            const refused = await erase(key);
+            expect(Result.isError(refused) && refused.error).toBeInstanceOf(
+              LegalHoldActiveError,
+            );
+            expect(stored(key)).toBe(true);
+          });
+        } finally {
+          await record.forget();
+          await forget();
+          fake.objects.delete(`${envBase.S3_BUCKET}/${key}`);
+        }
+      },
+    );
+  });
 
   test("an object no row names goes while another document is held", async () => {
     const key = objectKey(Bun.randomUUIDv7(), "pdf");

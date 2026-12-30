@@ -18,8 +18,9 @@ export const AUTO_CONNECT_ISSUER_CLAIM = "stella_auto_connect_issuer";
  * its granting session, so the row is not read again.
  */
 export const getOAuthGrantIdentityClaims = async (
-  { client, user, referenceId }: OAuthClaimExtensionInput,
-  recorded?: { grant: { id: string } | undefined },
+  { client, user, referenceId, sessionId }: OAuthClaimExtensionInput,
+  recorded: { grant: { id: string; company: boolean } | undefined } | undefined,
+  cliSignInMethod: (() => string | undefined) | undefined,
 ) => {
   if (!user || !referenceId) {
     return {};
@@ -31,8 +32,16 @@ export const getOAuthGrantIdentityClaims = async (
           clientId: client.clientId,
           userId: user.id,
           referenceId,
+          sessionId,
         })
       : recorded.grant;
 
-  return grant ? { [OAUTH_GRANT_ID_CLAIM]: grant.id } : {};
+  return grant
+    ? {
+        [OAUTH_GRANT_ID_CLAIM]: grant.id,
+        ...(grant.company && cliSignInMethod
+          ? { stella_sign_in_method: cliSignInMethod() ?? "organization-only" }
+          : {}),
+      }
+    : {};
 };

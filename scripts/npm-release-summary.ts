@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { readNpmReleaseGraph } from "./generate-npm-release-jobs";
+import {
+  prerequisitesOf,
+  readNpmReleaseGraph,
+} from "./generate-npm-release-jobs";
 import { npmReleaseJobId } from "./publish-packages";
 
 type ReleaseJobResult = "success" | "failure" | "skipped" | "cancelled";
@@ -53,6 +56,16 @@ export const summarizeNpmRelease = ({
             detail: "Publishing transaction was cancelled.",
           };
         case "skipped": {
+          const unmet = prerequisitesOf(directory).filter(
+            (job) => results[job] !== "success",
+          );
+          if (unmet.length > 0) {
+            return {
+              directory,
+              status: "skipped" as const,
+              detail: `Not published before ${unmet.join(", ")} succeeds; the first failed job names the platform.`,
+            };
+          }
           const blocked = dependencies.filter(
             (dependency) =>
               selected.includes(dependency) &&

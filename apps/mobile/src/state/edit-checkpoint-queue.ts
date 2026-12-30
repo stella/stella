@@ -39,12 +39,13 @@ export const runEditCheckpoint = async ({
   }
   if (stored.outcome !== "takenOver") {
     session.current = stored.session;
-    unanswered.current = stored.outcome === "failed" ? stored.unanswered : null;
+    unanswered.current = stored.outcome === "stored" ? null : stored.unanswered;
   }
   return stored;
 };
 
-export type CheckpointOutcome = "stored" | "takenOver" | "failed";
+export type CheckpointOutcome =
+  "stored" | "takenOver" | "storageFull" | "failed";
 type CheckpointStep = (bytes: Uint8Array | null) => Promise<CheckpointOutcome>;
 
 /** Runs one checkpoint at a time. */

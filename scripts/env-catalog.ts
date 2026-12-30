@@ -187,6 +187,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "FEATURE_GENERATED_VIEWS",
   "FEATURE_INBOX_DOCUMENT_SCOUTS",
   "FEATURE_INVOICE_LINKS",
+  "FEATURE_INVOICE_PAYMENT_INSTRUCTIONS",
   "FEATURE_LEGAL_LISTS",
   "FEATURE_MANAGED_PROVIDER_CHECKS",
   "FEATURE_MATTER_DEADLINES",
@@ -583,6 +584,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable model-backed inbox producers that read processed documents and review runs.",
   FEATURE_INVOICE_LINKS:
     "Kill switch for sending and opening invoice links. Off by default, including local development; also requires the organization invoice-links invitation grant and time-billing access. History and revocation use normal invoice access.",
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS:
+    "Allow explicit payment instructions on new domestic invoices. Off by default in every mode. Enable only when all API tasks and rollback targets enforce confirmation at issue and preserve instructions on correction. Disable to pause new drafts without changing issued documents.",
   FEATURE_GOVERNED_WORKFLOW:
     "Enable governed work obligations and task workflow semantics.",
   FEATURE_LEGAL_LISTS:
@@ -1002,6 +1005,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   FEATURE_GENERATED_VIEWS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INBOX_DOCUMENT_SCOUTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INVOICE_LINKS: ENV_CREDENTIAL_KIND.notCredential,
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_LEGAL_LISTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MANAGED_PROVIDER_CHECKS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MATTER_DEADLINES: ENV_CREDENTIAL_KIND.notCredential,
@@ -1910,7 +1914,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_SCOPE_UNKNOWN",
   // ci-plan tells its API test planners whether the generated sources exist.
   "RUNTIME_SOURCES_READY",
-  // Set on the API shards that leave the Tear models to the first one.
+  // Set on the API shards that leave the Tear models to another job.
   "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
@@ -2097,6 +2101,13 @@ export const TOOLING_ENV_KEYS = new Set([
   "REHEARSAL_BASE_DATABASE_URL",
   "REHEARSAL_BASE_IMAGE_REPOSITORY",
   "REHEARSAL_BASE_REF",
+  // The migration rehearsal's base: named by hand while production cannot be
+  // asked, and what the choosing step hands to the confirming one.
+  "MIGRATION_REHEARSAL_BASE",
+  "REHEARSED_COMMIT",
+  "REHEARSED_REF",
+  "REHEARSED_SOURCE",
+  "RELEASE_CANDIDATE",
   "REHEARSAL_CI_TOOLING",
   "REHEARSAL_DECISIONS",
   "REHEARSAL_MIGRATE_BUDGET_SECONDS",
@@ -2236,6 +2247,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "TANSTACK_DRIFT_INSTALL_OUTCOME",
   "TEST_API_ERROR",
   "TEST_LATER",
+  // Set by Playwright in each worker process; the e2e sign-in lock names it.
+  "TEST_WORKER_INDEX",
   "CI_GENERATED_SOURCES_MANIFEST",
   // Check pool: the job context its step hands over and an optional
   // concurrency override; the pool strips the context before running checks.

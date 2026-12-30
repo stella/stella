@@ -15,6 +15,7 @@ import {
   checkTestRetries,
   findTestRetryViolations,
 } from "./check-test-retries.ts";
+import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 const config = (source: string) =>
   findTestRetryViolations(
@@ -532,9 +533,13 @@ test("uses parsed YAML commands and rejects retry flags with any value", () => {
   expect(findings).toHaveLength(2);
 });
 
-test("the tracked repository has no automated test retries", () => {
-  expect(checkTestRetries()).toEqual([]);
-}, 15_000);
+test(
+  "the tracked repository has no automated test retries",
+  () => {
+    expect(checkTestRetries()).toEqual([]);
+  },
+  4500 * HOSTED_SCAN_FACTOR,
+);
 
 test("reads every tracked Playwright config, even one that spawns nothing", () => {
   const root = mkdtempSync(path.join(tmpdir(), "test-retries-"));

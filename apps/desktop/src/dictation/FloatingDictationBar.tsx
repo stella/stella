@@ -74,7 +74,7 @@ export const FloatingDictationBar = ({
   drag,
   microphones,
 }: FloatingDictationBarProps) => {
-  const { id, stage, icon, noSoundDevice, paused, menuOpen, microphoneFailed } =
+  const { id, stage, icon, noSoundDevice, paused, menuOpen, switchFailure } =
     snapshot;
   const t = useTranslations();
   const previous = useRef<{ x: number; y: number } | null>(null);
@@ -147,7 +147,7 @@ export const FloatingDictationBar = ({
           microphones={microphones}
         />
       ) : (
-        <PreviewMessage snapshot={snapshot} />
+        <PreviewMessage snapshot={snapshot} warning={warning} />
       )}
       {stage === "tapHint" ? null : (
         <section
@@ -204,7 +204,7 @@ export const FloatingDictationBar = ({
           {warning ? (
             <span data-slot="dictation-no-sound">
               {t.rich(
-                microphoneFailed
+                switchFailure === "microphone"
                   ? "dictation.preview.switchFailed"
                   : "dictation.preview.noSound",
                 {
@@ -345,14 +345,22 @@ const GLYPHS = {
 } satisfies Record<Action, React.ReactNode>;
 
 const PreviewMessage = ({
-  snapshot: { stage, text, cancel, finishKey, skipKey },
-}: Pick<FloatingDictationBarProps, "snapshot">) => {
+  snapshot: { stage, text, cancel, finishKey, skipKey, switchFailure },
+  warning,
+}: Pick<FloatingDictationBarProps, "snapshot"> & { warning: boolean }) => {
   const t = useTranslations("dictation.preview");
   const translate = useTranslations();
   if (cancel === "pressAgain") {
     return (
       <p data-slot="dictation-speech">
         {stage === "locked" ? t("discardAgain") : t("cancelAgain")}
+      </p>
+    );
+  }
+  if (warning && switchFailure === "lidClosed") {
+    return (
+      <p data-slot="dictation-speech">
+        {translate("dictation.notice.lidClosedBody")}
       </p>
     );
   }

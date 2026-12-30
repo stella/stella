@@ -255,6 +255,7 @@ describe("a chat read of a linked document", () => {
           name: document.name,
           text: document.text,
           charCount: document.text.length,
+          missingText: null,
           truncated: false,
           nextCursor: null,
         },

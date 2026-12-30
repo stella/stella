@@ -96,16 +96,17 @@ const openGate = ({
     previewEnabled: timeBilling,
     role,
   });
+  const chat =
+    role !== undefined &&
+    memberHasPermissions({
+      role,
+      billingAccess: false,
+      permissions: { chat: ["create"] },
+    });
   const open: Record<SettingsGate, boolean> = {
     ...known,
-    personalUsage:
-      known.usage &&
-      role !== undefined &&
-      memberHasPermissions({
-        role,
-        billingAccess: false,
-        permissions: { chat: ["create"] },
-      }),
+    chat,
+    personalUsage: known.usage && chat,
     timeBillingPreview: known.beta && previews.includes("time-billing"),
     activityPreview: known.beta && previews.includes("activity-timeline"),
     agentsPreview: known.beta && previews.includes("local-agents"),

@@ -35,7 +35,27 @@ const advertisedPart = (
     return undefined;
   }
   const { $schema: _dialect, ...part } = toRouteJsonSchema(schema);
-  return part;
+  if (
+    part.type !== "object" ||
+    !part.properties ||
+    (part.additionalProperties !== undefined &&
+      part.additionalProperties !== false)
+  ) {
+    return part;
+  }
+  // An optional never reserves a key at the decoder. Advertising it as a
+  // command argument suggests that a caller could supply a value for it.
+  const properties = Object.fromEntries(
+    Object.entries(part.properties).filter(
+      ([key, field]) =>
+        part.required?.includes(key) ||
+        typeof field !== "object" ||
+        typeof field.not !== "object" ||
+        Object.keys(field.not).length !== 0 ||
+        Object.keys(field).length !== 1,
+    ),
+  );
+  return { ...part, properties };
 };
 
 /** The three advertised part schemas of one capability's live endpoint config. */

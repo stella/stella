@@ -109,6 +109,7 @@ export const CHAT_INPUT_REFUSAL_CODE = {
   imageInvalid: "bedrock_image_invalid",
   imageUnsupported: "image_input_unsupported",
   pdfHiddenText: "chat_pdf_hidden_text",
+  pdfNotChecked: "chat_pdf_not_checked",
   toolsUnsupported: "chat_tools_unsupported",
 } as const;
 

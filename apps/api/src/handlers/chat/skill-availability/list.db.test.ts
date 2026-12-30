@@ -609,11 +609,11 @@ test.each(
         };
       }),
     );
-    await testDb.insert(agentSkills).values(rows);
     try {
       await testDb.transaction(async (tx) => {
         await seedDefaultSkills({ ...identity, tx: testTransaction(tx) });
       });
+      await testDb.insert(agentSkills).values(rows);
       const installed = await testDb
         .select({
           id: agentSkills.id,

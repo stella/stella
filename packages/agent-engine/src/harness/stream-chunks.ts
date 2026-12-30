@@ -695,6 +695,9 @@ class ChunkMapper {
                 ),
                 toolName: spelledOutName(request.toolCall.name),
                 toolNamedBy: request.toolNamedBy,
+                ...(request.standingPermission === undefined
+                  ? {}
+                  : { standingPermission: request.standingPermission }),
                 input: spelledOutValue(this.shownInput(request.toolCall)),
                 scope: approvalScope(request, this.context.workspaceDir),
                 approvalKind: request.kind,

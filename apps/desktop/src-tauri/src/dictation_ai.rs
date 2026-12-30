@@ -4,7 +4,7 @@
 use std::{future::Future, time::Duration};
 
 use crate::{
-  feature_access,
+  feature_access::{self, RefreshCause},
   feature_gate::{AiUse, FeatureGates},
 };
 
@@ -33,7 +33,7 @@ impl<'a> Permission<'a> {
   ) -> Option<Self> {
     Self::after_read(gates, binding, async {
       let refreshed = gates.next_decision();
-      feature_access::refresh_now();
+      feature_access::refresh_now(RefreshCause::DictationAiUnknown);
       refreshed.await;
     })
     .await
@@ -107,7 +107,7 @@ impl<'a> Permission<'a> {
   fn observe(self, status: reqwest::StatusCode) {
     if status == reqwest::StatusCode::FORBIDDEN && self.gates.question_ai(self.binding)
     {
-      feature_access::refresh_now();
+      feature_access::refresh_now(RefreshCause::DictationAiRefused);
     }
   }
 }

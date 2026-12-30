@@ -721,7 +721,7 @@ export const openDictationNoticeWindow = async (
   notice: {
     fix: "chooseMicrophone" | "openSettings" | "openSound" | "request" | null;
     inputDevice: string | null;
-    kind: "microphone" | "microphoneMissing" | "nothingHeard";
+    kind: "lidClosed" | "microphone" | "microphoneMissing" | "nothingHeard";
     missing: string | null;
   },
   options: WindowVariant,

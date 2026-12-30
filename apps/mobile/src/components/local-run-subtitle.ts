@@ -37,7 +37,7 @@ export const useLocalRunSubtitleText = () => {
 export const useAskedToolTitle = () => {
   const t = useTranslations("chat");
   return (call: { name: string; input: unknown }): string => {
-    const title = askedToolTitle(call);
+    const title = askedToolTitle(call, t("tool.unknown"));
     switch (title.type) {
       case "name":
         return title.text;

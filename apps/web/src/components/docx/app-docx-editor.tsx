@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 
 import { documentAuthorName } from "@stll/api-contract/document-comment";
+import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { DocxEditor as FolioDocxEditor } from "@stll/folio-react";
 import type {
   DocxEditorProps as FolioDocxEditorProps,
@@ -23,6 +24,20 @@ export type { DocxEditorRef } from "@stll/folio-react";
  */
 export type DocxEditorProps = FolioDocxEditorProps & { comments?: never };
 
+/** Folio keeps the current document and shows its own refusal notice. */
+export const handleDocxEditorError = (
+  error: Error,
+  onError: DocxEditorProps["onError"],
+) => {
+  if (error instanceof CanonicalSessionRefusalError) {
+    return;
+  }
+  if (!isCancellation(error)) {
+    reportActionFailure("docx-editor");
+  }
+  onError?.(error);
+};
+
 /**
  * App-bound `DocxEditor`: folio's editor with the app's design-system chrome
  * (`folioUIComponents`) pre-bound, so no render site can forget to inject the
@@ -44,12 +59,7 @@ export const DocxEditor = (
     <FolioDocxEditor
       {...props}
       {...(author === "" ? {} : { author })}
-      onError={(error) => {
-        if (!isCancellation(error)) {
-          reportActionFailure("docx-editor");
-        }
-        props.onError?.(error);
-      }}
+      onError={(error) => handleDocxEditorError(error, props.onError)}
       outlineDepth={props.outlineDepth ?? depth}
       onOutlineDepthChange={props.onOutlineDepthChange ?? setDepth}
       components={{ ...folioUIComponents, ...props.components }}

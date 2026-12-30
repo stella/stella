@@ -50,6 +50,7 @@ export const requestCode = async (page: Page, email: string) => {
 
 /** Types the mailed code. The page goes on by itself after the last digit. */
 export const enterMailedCode = async (page: Page, email: string) => {
+  await expect(codeInput(page)).toBeVisible(ready);
   await codeInput(page).fill(await readMailedCode(page.request, email));
 };
 

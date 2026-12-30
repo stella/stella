@@ -134,6 +134,8 @@
       "DialogTrigger",
       "DialogViewport",
       "DirectionalIcon",
+      "Disclosure",
+      "DisclosureChevron",
       "DiscordLogoIcon",
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -318,6 +320,7 @@
       "PreviewCardTrigger",
       "PreviewPane",
       "Prose",
+      "Quote",
       "ResizeSeparator",
       "ResourceCalendar",
       "ReviewAuthorAvatar",
@@ -860,6 +863,8 @@
       "DialogViewport"
     ],
     "./components/directional-icon": ["DirectionalIcon"],
+    "./components/disclosure": ["Disclosure"],
+    "./components/disclosure-chevron": ["DisclosureChevron"],
     "./components/field": [
       "Field",
       "FieldControl",
@@ -1165,7 +1170,7 @@
     ],
     "./date-picker-popover": ["DatePickerPopover"],
     "./date-range-filter": ["DateRangeFilter"],
-    "./day-calendar": ["DayCalendar"],
+    "./day-calendar": ["DayCalendar", "DayCalendarTimeline"],
     "./day-calendar.logic": [
       "DAY_CALENDAR_GRANULARITIES",
       "DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX",
@@ -1219,9 +1224,16 @@
       "DialogTrigger",
       "DialogViewport"
     ],
-    "./dialog-context": ["DialogProvider", "useDialogLabels"],
+    "./dialog-context": [
+      "DialogProvider",
+      "useDialogLabels",
+      "useDialogNoticePlace",
+      "useDialogNoticeTarget"
+    ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
+    "./disclosure": ["Disclosure"],
+    "./disclosure-chevron": ["DisclosureChevron"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
@@ -1999,7 +2011,7 @@
       "PreviewCardTrigger"
     ],
     "./preview-pane": ["MenuPreviewLayout", "PreviewPane"],
-    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose"],
+    "./prose": ["LEGAL_TEXT_CLASS_NAME", "Prose", "Quote"],
     "./reorder-handle": ["ReorderHandle", "ReorderList"],
     "./resource-calendar": ["ResourceCalendar"],
     "./resource-calendar.logic": [
@@ -2171,6 +2183,14 @@
     ],
     "./skill-mark": ["SkillMark"],
     "./sparkline": ["Sparkline"],
+    "./speech-level": [
+      "SILENT_DBFS",
+      "SPEECH_LEVEL",
+      "createAutoLevel",
+      "mixRgb",
+      "resolveDotScopePalette",
+      "stepAutoLevel"
+    ],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
@@ -2357,6 +2377,7 @@
     "AnimatedPreview.pace": ["beat", "glance", "read"],
     "AnimatedPreview.playback": ["loop", "once"],
     "AnimatedPreviewMotion.pace": ["beat", "glance", "read"],
+    "Avatar.size": ["default", "prose"],
     "Badge.size": ["sm", "xs"],
     "Badge.tone": [
       "destructive",
@@ -2674,6 +2695,18 @@
     "PreviewPane.size": ["default", "thumbnail"],
     "Prose.size": ["default", "lede", "sm"],
     "Prose.tone": ["default", "muted"],
+    "Quote.variant": [
+      "annotation",
+      "answer",
+      "citation",
+      "confirmation",
+      "evidence",
+      "excerpt",
+      "finding",
+      "history",
+      "passage",
+      "review"
+    ],
     "ReviewCommentNote.presence": ["dimmed", "highlighted", "normal"],
     "ReviewDecisionActions.emphasis": ["primary", "quiet"],
     "ReviewDecisionActions.size": ["sm", "xs"],

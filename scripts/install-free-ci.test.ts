@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -24,6 +25,8 @@ import {
   installFreeInvocations,
   lexShell,
 } from "./install-free-ci";
+import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
+import { submodulePaths } from "./submodule-paths";
 import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
 
@@ -365,10 +368,32 @@ const commands = (source: string): string[] =>
     event.type === "command" ? [event.words.join(" ")] : [],
   );
 
+type Environment = "ci" | "local";
+const ENVIRONMENT: Environment = process.env["CI"] ? "ci" : "local";
+
+/** The missing file a reason names, if its submodule is not checked out. */
+const fileOfAbsentSubmodule = (
+  root: string,
+  reason: string,
+): string | undefined => {
+  const file = /^(?<file>.+) does not exist$/u.exec(reason)?.groups?.["file"];
+  const submodule = submodulePaths(root).find((directory) =>
+    file?.startsWith(`${directory}/`),
+  );
+  if (submodule === undefined) {
+    return undefined;
+  }
+  const directory = path.join(root, submodule);
+  return existsSync(directory) && readdirSync(directory).length > 0
+    ? undefined
+    : file;
+};
+
 /** Problems with one invocation; none when it runs from a bare checkout. */
 const invocationProblems = (
   root: string,
   { classification, command, job, step }: InstallFreeInvocation,
+  environment: Environment = ENVIRONMENT,
 ): string[] => {
   const at = `${job} › ${step}: ${command}`;
   const { type } = classification;
@@ -394,6 +419,17 @@ const invocationProblems = (
         : [`${at}: fetches a package to run it`];
     }
     case "unclassified": {
+      // CI checks the submodules out; a local worktree often does not.
+      const unread =
+        environment === "local"
+          ? fileOfAbsentSubmodule(root, classification.reason)
+          : undefined;
+      if (unread !== undefined) {
+        console.warn(
+          `Not checked: ${unread}, its submodule is not checked out`,
+        );
+        return [];
+      }
       return [`${at}: unclassified (${classification.reason})`];
     }
     default: {
@@ -1795,6 +1831,64 @@ describe("install-free invocation classification", () => {
   });
 });
 
+describe("a called file that does not exist", () => {
+  const SUBMODULE_SCRIPT = "shared/rules/scripts/check.ts";
+  const problems = ({
+    file,
+    environment,
+    submodule = {},
+  }: {
+    file: string;
+    environment: Environment;
+    submodule?: Record<string, string>;
+  }) => {
+    const root = fixture({
+      ".gitmodules":
+        '[submodule "rules"]\n\tpath = shared/rules\n\turl = https://example.com/rules.git\n',
+      [CI_WORKFLOW]: `jobs:\n  check:\n    steps:\n      - name: Check\n        run: bun ${file}\n`,
+      ...submodule,
+    });
+    mkdirSync(path.join(root, "shared/rules"), { recursive: true });
+    const invocations = installFreeInvocations({ root, workflow: CI_WORKFLOW });
+    expect(invocations).toHaveLength(1);
+    return invocations.flatMap((invocation) =>
+      invocationProblems(root, invocation, environment),
+    );
+  };
+  const missing = (file: string) => [
+    `check › Check: bun ${file}: unclassified (${file} does not exist)`,
+  ];
+
+  test("is left out in a local submodule that is not checked out", () => {
+    expect(problems({ file: SUBMODULE_SCRIPT, environment: "local" })).toEqual(
+      [],
+    );
+  });
+
+  test("is a problem in CI, which checks the submodule out", () => {
+    expect(problems({ file: SUBMODULE_SCRIPT, environment: "ci" })).toEqual(
+      missing(SUBMODULE_SCRIPT),
+    );
+  });
+
+  test.each(["scripts/check.ts", "shared/rules-other/check.ts"])(
+    "is a problem outside a submodule: %s",
+    (file) => {
+      expect(problems({ file, environment: "local" })).toEqual(missing(file));
+    },
+  );
+
+  test("is a problem in a submodule that is checked out", () => {
+    expect(
+      problems({
+        file: SUBMODULE_SCRIPT,
+        environment: "local",
+        submodule: { "shared/rules/README.md": "" },
+      }),
+    ).toEqual(missing(SUBMODULE_SCRIPT));
+  });
+});
+
 test("everything CI runs without the dependency install imports only built-ins", () => {
   const invocations = installFreeInvocations({
     root: REPO_ROOT,
@@ -1865,21 +1959,26 @@ test("preserved staging proof commands resolve to their built-in import closure"
   }
 });
 
-test("every workflow's install-free Bun commands load only built-ins", () => {
-  const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
-    .filter((name) => /\.ya?ml$/u.test(name))
-    .map((name) => `.github/workflows/${name}`);
-  expect(workflows).toContain(CI_WORKFLOW);
-  const problems = workflows.flatMap((workflow) =>
-    installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
-      (invocation) =>
-        invocation.classification.type === "unclassified" &&
-        NO_FETCH_COMMAND.test(invocation.command)
-          ? []
-          : invocationProblems(REPO_ROOT, invocation).map(
-              (problem) => `${workflow}: ${problem}`,
-            ),
-    ),
-  );
-  expect(problems).toEqual([]);
-});
+// timeout: follows the install-free import graph across all workflows.
+test(
+  "every workflow's install-free Bun commands load only built-ins",
+  () => {
+    const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => `.github/workflows/${name}`);
+    expect(workflows).toContain(CI_WORKFLOW);
+    const problems = workflows.flatMap((workflow) =>
+      installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
+        (invocation) =>
+          invocation.classification.type === "unclassified" &&
+          NO_FETCH_COMMAND.test(invocation.command)
+            ? []
+            : invocationProblems(REPO_ROOT, invocation).map(
+                (problem) => `${workflow}: ${problem}`,
+              ),
+      ),
+    );
+    expect(problems).toEqual([]);
+  },
+  2000 * HOSTED_SCAN_FACTOR,
+);

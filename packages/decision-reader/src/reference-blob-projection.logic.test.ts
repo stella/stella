@@ -218,6 +218,7 @@ test("piece text preserves raw inline UTF-16 and table coordinates use the table
   const pieces = piecesOf(readerDecision([block, table]));
   expect(pieces).toEqual([
     {
+      kind: "body",
       field: "body",
       anchorId: "anchor-body",
       blockId: "body",
@@ -225,6 +226,7 @@ test("piece text preserves raw inline UTF-16 and table coordinates use the table
       text: raw,
     },
     {
+      kind: "body",
       field: "body",
       anchorId: tableCellPieceId({
         blockId: table.id,

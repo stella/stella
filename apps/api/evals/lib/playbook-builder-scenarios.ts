@@ -550,6 +550,7 @@ const MATTER_FIXTURES: MatterFixtures = {
         name: doc.name,
         kind: "document",
         headline: doc.text.slice(0, 160),
+        missingText: null,
       })),
     });
   },
@@ -567,6 +568,7 @@ const MATTER_FIXTURES: MatterFixtures = {
       charCount: doc.text.length,
       documentId: doc.id,
       kind: "document",
+      missingText: null,
       name: doc.name,
       text: doc.text,
       truncated: false,

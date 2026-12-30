@@ -256,6 +256,21 @@ const collect = async (evidence: EvidenceArtifact, runs: readonly CiRun[]) => {
   }
 };
 
+test("the queue model job's quarantine outcomes reach the history reader", async () => {
+  const record = { type: "loaded", file: "model.test.ts" } as const;
+  const read = await collect(
+    {
+      artifact: "flaky-test-quarantine-api-tear",
+      workflows: ["ci.yml"],
+      file: ".jsonl",
+    },
+    [{ headRepository: REPOSITORY, content: JSON.stringify(record) }],
+  );
+  expect(
+    read.evidence.quarantineReports.flatMap(({ records }) => records),
+  ).toEqual([record]);
+});
+
 const [quarantineEvidence = panic("No quarantine artifact")] =
   QUARANTINE_EVIDENCE;
 

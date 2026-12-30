@@ -541,7 +541,8 @@ const DictationPage = ({
       )}
       {(snapshot.failure === "microphone" ||
         snapshot.failure === "microphoneSilent" ||
-        snapshot.failure === "nothingHeard") && (
+        snapshot.failure === "nothingHeard" ||
+        snapshot.failure === "lidClosed") && (
         // Keyed by the failure, so a new one reads its action afresh.
         <DictationInputFix failure={snapshot.failure} key={snapshot.failure} />
       )}

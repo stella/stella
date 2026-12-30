@@ -5,6 +5,7 @@ import * as fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
+import { HOSTED_SCAN_FACTOR } from "../../../scripts/script-test-timeout";
 import { listApiTestPaths, planApiTestBatches } from "./api-test-plan";
 import { TEST_BATCH_KIND, type TestBatchKind } from "./test-batch-plan";
 import {
@@ -211,29 +212,34 @@ const laneWorkload = fc
   });
 
 describe("orderBatchesForLanes", () => {
-  test("the ordered live API plan includes every test file exactly once", async () => {
-    const apiRoot = `${import.meta.dir}/..`;
-    const files = listApiTestPaths(apiRoot);
-    const composed = await planApiTestBatches({
-      apiRoot,
-      executionMode: "batched",
-      propertyOnly: false,
-      testPaths: files,
-    });
-    const batches = composed.flatMap(({ testBatches, ...group }) =>
-      testBatches.map((testFiles) => ({ ...group, testFiles })),
-    );
-    const ordered = orderBatchesForLanes(batches, {});
-    const scheduledFiles = ordered.flatMap(({ testFiles }) => testFiles);
-    expect(scheduledFiles.toSorted()).toEqual(files.toSorted());
-    expect(new Set(scheduledFiles).size).toBe(files.length);
-    expect(ordered.length).toBe(batches.length);
-    for (const planned of batches) {
-      expect(ordered.filter((candidate) => candidate === planned).length).toBe(
-        1,
+  // timeout: builds the live batch plan from every API test file.
+  test(
+    "the ordered live API plan includes every test file exactly once",
+    async () => {
+      const apiRoot = `${import.meta.dir}/..`;
+      const files = listApiTestPaths(apiRoot);
+      const composed = await planApiTestBatches({
+        apiRoot,
+        executionMode: "batched",
+        propertyOnly: false,
+        testPaths: files,
+      });
+      const batches = composed.flatMap(({ testBatches, ...group }) =>
+        testBatches.map((testFiles) => ({ ...group, testFiles })),
       );
-    }
-  });
+      const ordered = orderBatchesForLanes(batches, {});
+      const scheduledFiles = ordered.flatMap(({ testFiles }) => testFiles);
+      expect(scheduledFiles.toSorted()).toEqual(files.toSorted());
+      expect(new Set(scheduledFiles).size).toBe(files.length);
+      expect(ordered.length).toBe(batches.length);
+      const scheduled = new Set(ordered);
+      expect(scheduled.size).toBe(ordered.length);
+      for (const planned of batches) {
+        expect(scheduled.has(planned)).toBe(true);
+      }
+    },
+    9500 * HOSTED_SCAN_FACTOR,
+  );
 
   test("sums every file and starts the longest batch across kinds, keeping ties stable", () => {
     const batches = [

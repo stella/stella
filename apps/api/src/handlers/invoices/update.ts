@@ -38,6 +38,8 @@ import {
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import { recalculateInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import { paymentInstructionRefusal } from "@/api/lib/billing/invoice-payment-instruction";
+import { addressCountry } from "@/api/lib/billing/invoice-prefill.logic";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -51,6 +53,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const updateInvoiceBodySchema = v.object({
+  // Instructions belong to the original draft and cannot be patched away.
+  paymentInstruction: v.exactOptional(v.never()),
   invoiceNumber: v.exactOptional(
     v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   ),
@@ -88,6 +92,26 @@ const updateInvoiceBodySchema = v.object({
   advanceDeductions: v.exactOptional(advanceDeductionsInputSchema),
 });
 
+const retainsInstruction = (
+  existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>,
+  body: v.InferOutput<typeof updateInvoiceBodySchema>,
+) => {
+  if (Object.hasOwn(body, "paymentInstruction")) {
+    return false;
+  }
+  if (
+    existing.paymentInstruction !== null &&
+    ((body.documentType ?? existing.documentType) !== existing.documentType ||
+      (body.sellerProfileId !== undefined &&
+        body.sellerProfileId !== existing.sellerProfileId) ||
+      (body.currency !== undefined && body.currency !== existing.currency) ||
+      (body.buyerCountry !== undefined &&
+        addressCountry(body.buyerCountry) !== "CZ"))
+  ) {
+    return false;
+  }
+  return true;
+};
 const BUYER_FIELDS = [
   "buyerName",
   "buyerRegistrationId",
@@ -512,6 +536,9 @@ const updateInvoice = createSafeHandler(
                 ? existing.sellerProfileId
                 : changedFields.sellerProfileId,
           };
+          if (!retainsInstruction(existing, body)) {
+            return Result.err(paymentInstructionRefusal());
+          }
           const issued = issuedIdentityRefusal(existing, {
             ...next,
             invoiceNumber: changedFields.invoiceNumber,

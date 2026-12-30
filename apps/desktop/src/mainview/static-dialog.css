@@ -1,5 +1,5 @@
 /* The small standing dialogs (takeover request, self-hosted connection, PDF
- * signing): plain documents that load no React, in the design system's own
+ * signing): plain documents in the design system's own
  * tokens. Buttons take the shared button classes (`static-dialog-buttons.ts`),
  * and the typefaces come after the page has loaded (`shared/typefaces.ts`). */
 @import "tailwindcss" source(none);
@@ -7,6 +7,19 @@
 @source "../../../../packages/ui/src/components/button-classes.ts";
 @source "../../../../packages/ui/src/components/button.shared.ts";
 @source "../../../../packages/ui/src/lib/touch-target.ts";
+
+/* Only the switch confirmation mounts the account rows and transcript detail. */
+@source "./SwitchAccountDialog.tsx";
+@source "../../../../packages/ui/src/components/avatar.tsx";
+@source "../../../../packages/ui/src/components/middle-truncate.tsx";
+@source "../../../../packages/ui/src/components/popover.tsx";
+@source "../../../../packages/ui/src/components/dotted-detail.tsx";
+@source "../../../../packages/ui/src/components/button.tsx";
+@source "../../../../packages/ui/src/components/heading.tsx";
+
+.dialog.switch-account {
+  @apply px-6 pt-11 pb-10;
+}
 
 /* Desktop windows are always driven by a pointer; see index.css. */
 @theme {

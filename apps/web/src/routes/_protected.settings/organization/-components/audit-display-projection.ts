@@ -97,6 +97,8 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.chat_tool_execution",
   [AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT]:
     "settings.organization.auditResourceKinds.chat_tool_grant",
+  [AUDIT_RESOURCE_TYPE.CHAT_AGENT_PERMISSION]:
+    "settings.organization.auditResourceKinds.chat_agent_permission",
   [AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_GRANT]:
     "settings.organization.auditResourceKinds.chat_browser_site_grant",
   [AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE]:

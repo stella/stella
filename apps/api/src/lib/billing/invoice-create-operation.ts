@@ -23,7 +23,10 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { requestedSellerRefusal } from "@/api/lib/billing/credit-note-seller";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
-import type { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
+import type {
+  createInvoiceBodySchema,
+  instructedInvoiceBody,
+} from "@/api/lib/billing/invoice-create-contract";
 import {
   notCreditable,
   type tInvoiceDocumentType,
@@ -39,6 +42,12 @@ import {
   manualLineDraft,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
+import {
+  paymentInstructionPaused,
+  paymentInstructionRefusal,
+  paymentInstructionWritesEnabled,
+  supportsPaymentInstruction,
+} from "@/api/lib/billing/invoice-payment-instruction";
 import {
   draftVatDate,
   invoiceLineVat,
@@ -74,7 +83,10 @@ type CreateInvoiceResult = {
   entryCount: number;
   expenseCount: number;
 };
-type CreateInvoiceBody = v.InferOutput<typeof createInvoiceBodySchema>;
+type CreateInvoiceBody = v.InferOutput<typeof createInvoiceBodySchema> &
+  Partial<
+    Pick<v.InferOutput<typeof instructedInvoiceBody>, "paymentInstruction">
+  >;
 // The request with its optional lists resolved once, so no step re-defaults them.
 type CreateInvoiceInput = Omit<
   CreateInvoiceBody,
@@ -703,6 +715,45 @@ type CreateDraftInvoiceOptions = {
 };
 type CreationMatterLocks =
   { type: "single_matter" } | AcquiredInvoiceMatterLocks;
+const requestedMethod = (body: CreateInvoiceInput) =>
+  body.paymentInstruction?.method ?? null;
+
+const instructionRefusal = ({
+  body,
+  documentType,
+  clientId,
+  prefill,
+}: {
+  body: CreateInvoiceInput;
+  documentType: InvoiceDocumentType;
+  clientId: CreateDraftInvoiceOptions["clientId"];
+  prefill: {
+    buyer: Pick<InvoiceBuyerSnapshot, "buyerCountry">;
+    seller: { id: SafeId<"sellerProfile">; country: string | null } | null;
+  } | null;
+}) => {
+  if (body.paymentInstruction === undefined) {
+    return null;
+  }
+  if (!paymentInstructionWritesEnabled()) {
+    return paymentInstructionPaused();
+  }
+  // The client-wide composer also uses this operation before widening scope.
+  if (
+    clientId !== undefined ||
+    documentType !== "invoice" ||
+    body.sellerProfileId === undefined ||
+    body.sellerProfileId !== prefill?.seller?.id ||
+    !supportsPaymentInstruction({
+      currency: body.currency,
+      buyerCountry: prefill.buyer.buyerCountry,
+      sellerCountry: prefill.seller.country,
+    })
+  ) {
+    return paymentInstructionRefusal();
+  }
+  return null;
+};
 type CheckCreationOptions = {
   organizationId: SafeId<"organization">;
   matterLocks: CreationMatterLocks;
@@ -990,6 +1041,9 @@ export const billCreatedDraft = async (
             invoiceNumber: created.invoiceNumber,
             invoiceDate: body.invoiceDate,
             currency: body.currency,
+            ...(body.paymentInstruction
+              ? { paymentInstruction: body.paymentInstruction.method }
+              : {}),
             entryCount: linkedCount,
             expenseCount: attachedExpenses.length,
             status: INVOICE_STATUS.DRAFT,
@@ -1147,6 +1201,10 @@ export const createDraftInvoice = async (
     return Result.err(defaults.error);
   }
   const { prefill, taxableSupplyDate, dueDate, language } = defaults.value;
+  const refused = instructionRefusal({ body, documentType, clientId, prefill });
+  if (refused !== null) {
+    return Result.err(refused);
+  }
   const billing: Result<DraftBilling, HandlerError> =
     prefill === null
       ? Result.ok({ type: "credit", groups: creditLines })
@@ -1184,6 +1242,7 @@ export const createDraftInvoice = async (
       dueDate,
       taxableSupplyDate,
       reference: body.reference ?? null,
+      paymentInstruction: requestedMethod(body),
       currency: body.currency,
       language,
       notes: body.notes ?? null,

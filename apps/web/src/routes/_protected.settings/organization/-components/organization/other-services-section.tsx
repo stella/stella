@@ -11,6 +11,7 @@ import {
   TavilyLogoIcon,
 } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { ChevronDownIcon, ChevronRightIcon, Trash2Icon } from "@stll/ui/icons";
 import { settingsRowIds } from "@stll/ui/settings";
@@ -205,7 +206,7 @@ const NativeReader = ({
             onClick={() => setOpen(!open)}
           >
             {t("settings.organization.aiPage.keyless")}
-            <ChevronDownIcon aria-hidden="true" className="size-4" />
+            <DisclosureChevron className="size-4" open={open} />
           </Button>
         </span>
       ) : (

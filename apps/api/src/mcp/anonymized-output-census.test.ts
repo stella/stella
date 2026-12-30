@@ -71,6 +71,7 @@ const REDACTED: ToolDecisions = {
 const CLOSED_SET = "one of a fixed list of words stella defines";
 const FORMAT = "a language, currency, colour or media type code";
 const FIXED_SENTENCE = "a sentence stella wrote, the same for every caller";
+const PAGES = "page numbers of the file, in words stella wrote";
 const MOMENT = "a point in time";
 const OPAQUE = "an opaque id, position or digest stella computed";
 const OWN_NUMBER = "a number or amount, or the firm's own invoice numbering";
@@ -113,10 +114,17 @@ const HARMLESS: Readonly<
   },
   fetch: {
     [OPAQUE]: ["id", "metadata.workspaceId", "nextCursor"],
+    [PAGES]: ["metadata.missingText"],
     [PUBLIC_LAW]: ["url", "source_url", "reference.caseNumber"],
   },
-  search_across_matters: { [OPAQUE]: ["nextCursor"] },
-  read_content_across_matters: { [OPAQUE]: ["nextCursor"] },
+  search_across_matters: {
+    [OPAQUE]: ["nextCursor"],
+    [PAGES]: ["hits[].missingText"],
+  },
+  read_content_across_matters: {
+    [OPAQUE]: ["nextCursor"],
+    [PAGES]: ["missingText"],
+  },
   list_matters: {
     [MOMENT]: [
       "matters[].lastActivityAt",
@@ -173,7 +181,8 @@ const HARMLESS: Readonly<
   list_documents: { [CLOSED_SET]: ["documents[].kind"] },
   read_document: {
     [MOMENT]: [
-      "contentState.updatedAt",
+      "contentState<status=ready>.updatedAt",
+      "contentState<status=partial>.updatedAt",
       "searchIndexState.updatedAt",
       "versions[].createdAt",
       "version.createdAt",
@@ -194,8 +203,11 @@ const HARMLESS: Readonly<
     ]),
     [OPAQUE]: inEveryCell([".id", ".sha256Hex", ".pdfFileId"]),
     [PUBLIC_LAW]: ["citations[].eli", "citations[].readerPath"],
+    [PAGES]: ["contentState.pagesWithoutText", "contentState.unreadPages"],
     [FIXED_SENTENCE]: [
       "contentState.remediation.instruction",
+      "contentState<status=partial>.recognition<status=failed>.remediation.instruction",
+      "contentState<status=partial>.recognition<status=not_started>.remediation.instruction",
       "contentState.reason",
       "searchIndexState.reason",
     ],

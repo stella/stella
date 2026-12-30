@@ -30,6 +30,7 @@ import {
   type ChatSkillLoadError,
   listAvailableChatSkillMetadata,
   loadAvailableChatSkills,
+  type LoadedChatSkill,
 } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -158,9 +159,60 @@ const linkedSkillsText = async (
   if (Result.isError(loaded)) {
     return Result.err(loaded.error);
   }
+  return Result.ok(formatLinkedSkills(referencedSlugs, loaded.value));
+};
+
+export type LinkedSkillReader = (names: ReadonlySet<string>) => Promise<
+  Result<
+    readonly {
+      name: string;
+      read: () => Promise<Result<LoadedChatSkill | null, Error>>;
+    }[],
+    Error
+  >
+>;
+
+export type TemplateSkillAccess =
+  { type: "member" } | { type: "session"; reader: LinkedSkillReader };
+export type TemplateSkillSource =
+  (TemplateSkillAccess & SkillToolsContext) | { type: "plain-text" };
+
+/** Only the stored instruction selects reads. Values and document text join later. */
+export const applyLinkedSkills = async (
+  instruction: string,
+  source: TemplateSkillAccess | { type: "plain-text" },
+) => {
+  if (source.type !== "session") {
+    return Result.ok(instruction);
+  }
+  const names = new Set(extractSkillRefSlugs(instruction));
+  if (names.size === 0) {
+    return Result.ok(instruction);
+  }
+  const skills = await source.reader(names);
+  if (Result.isError(skills)) {
+    return Result.err(skills.error);
+  }
+  const loaded = new Map<string, LoadedChatSkill>();
+  for (const skill of skills.value.slice(0, REQUESTED_SKILLS_PRELOAD_MAX)) {
+    const read = await skill.read();
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    if (read.value !== null) {
+      loaded.set(skill.name, read.value);
+    }
+  }
+  return Result.ok(`${formatLinkedSkills(names, loaded)}\n\n${instruction}`);
+};
+
+const formatLinkedSkills = (
+  referencedSlugs: ReadonlySet<string>,
+  loaded: ReadonlyMap<string, LoadedChatSkill>,
+) => {
   const sections = [
     `LINKED SKILLS: The instruction contains a link of the form [label](${SKILL_REF_HREF_PREFIX}slug). Apply that skill's method, given below, and do not narrate it.`,
-    ...[...loaded.value].map(([slug, { body, resources }]) => {
+    ...[...loaded].map(([slug, { body, resources }]) => {
       const cut = body.length > ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS;
       const limits = cut
         ? ` (first ${String(ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS)} characters; the rest is cut)`
@@ -172,15 +224,13 @@ const linkedSkillsText = async (
       return `SKILL ${slug} instructions${limits}:\n${body.slice(0, ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS)}${files}`;
     }),
   ];
-  const missing = [...referencedSlugs].filter(
-    (slug) => !loaded.value.has(slug),
-  );
+  const missing = [...referencedSlugs].filter((slug) => !loaded.has(slug));
   if (missing.length > 0) {
     sections.push(
       `These linked skills are not available here: ${missing.join(", ")}. Answer without them.`,
     );
   }
-  return Result.ok(sections.join("\n\n"));
+  return sections.join("\n\n");
 };
 
 type PromptWithLinkedSkillsOptions = {
@@ -225,7 +275,7 @@ export const prepareConditionSkills = async (
     return Result.err(tools.error);
   }
   return Result.ok({
-    question: conditionSkillCapability(prompt),
+    question: tools.value === undefined ? {} : conditionSkillCapability(prompt),
     generation:
       tools.value === undefined
         ? {}

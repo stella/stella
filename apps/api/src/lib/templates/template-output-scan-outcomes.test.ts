@@ -230,6 +230,7 @@ describe("template PDF output inspection", () => {
   test.each(cases)("raw PDF download answers $name", async (item) => {
     scan.mockResolvedValue(item.scan);
     const response = await fillHandler({
+      templateSkills: { type: "member" },
       budget: manualRequestBudget().budget,
       ...context(),
       body: {
@@ -265,6 +266,7 @@ describe("template PDF output inspection", () => {
     scan.mockResolvedValue(item.scan);
     const outcome = await Result.gen(() =>
       fillByIdLogic({
+        templateSkills: { type: "member" },
         budget: manualRequestBudget().budget,
         ...context(),
         templateId,
@@ -310,6 +312,7 @@ test("a stored PDF download whose conversion fails records no fill and no use", 
   );
   const outcome = await Result.gen(() =>
     fillByIdLogic({
+      templateSkills: { type: "member" },
       budget: manualRequestBudget().budget,
       ...context(),
       templateId,
@@ -329,6 +332,7 @@ test.each(["raw", "stored"] as const)(
     scan.mockResolvedValue(Result.err(failure));
     if (surface === "raw") {
       const response = await fillHandler({
+        templateSkills: { type: "member" },
         budget: manualRequestBudget().budget,
         ...context(),
         body: {
@@ -345,6 +349,7 @@ test.each(["raw", "stored"] as const)(
       const result = Result.unwrap(
         await Result.gen(() =>
           fillByIdLogic({
+            templateSkills: { type: "member" },
             budget: manualRequestBudget().budget,
             ...context(),
             templateId,
@@ -404,6 +409,7 @@ describe("the time a fill's texts leave its document", () => {
     const answer =
       surface === "raw"
         ? await fillHandler({
+            templateSkills: { type: "member" },
             ...call,
             body: {
               file: new File([bytes], "template.docx", {
@@ -415,6 +421,7 @@ describe("the time a fill's texts leave its document", () => {
           })
         : await Result.gen(() =>
             fillByIdLogic({
+              templateSkills: { type: "member" },
               ...call,
               templateId,
               body: { values: {} },

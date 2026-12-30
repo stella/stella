@@ -141,8 +141,8 @@ type SkillMarkProps = {
   /** Where the tile sits. Its look is the same everywhere. */
   className?: string | undefined;
   icon: SkillIconName;
-  /** The tile's side in pixels. */
-  size: number;
+  /** The tile's side in pixels, or `prose` inside running text, where it scales with the text. */
+  size: number | "prose";
 };
 
 /**
@@ -152,6 +152,29 @@ type SkillMarkProps = {
  */
 export const SkillMark = ({ className, icon, size }: SkillMarkProps) => {
   const Glyph = SKILL_GLYPHS[icon];
+  if (size === "prose") {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-grid size-[1em] shrink-0 place-items-center bg-(--sky-day-tint) text-(--sky-day-text)",
+          className,
+        )}
+        data-slot="skill-mark"
+        style={{ borderRadius: `${CORNER_SHARE * 100}%` }}
+      >
+        {/* Menus and buttons size and fade the svgs inside them. */}
+        <Glyph
+          style={{
+            height: `${GLYPH_SHARE * 100}%`,
+            margin: 0,
+            opacity: 1,
+            width: `${GLYPH_SHARE * 100}%`,
+          }}
+        />
+      </span>
+    );
+  }
   const side = Math.max(size, SMALLEST_TILE);
   const glyph = Math.round(side * GLYPH_SHARE);
   return (

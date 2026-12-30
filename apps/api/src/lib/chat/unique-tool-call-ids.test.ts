@@ -22,6 +22,7 @@ import {
   ToolCallIdLedger,
   withUniqueToolCallIds,
 } from "@/api/lib/chat/unique-tool-call-ids";
+import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // Few ids, so responses reuse the thread's ids and their own, as providers
@@ -176,6 +177,68 @@ describe("tool call ids from a provider", () => {
         },
       ),
       { numRuns: 200, seed: propertySeed() },
+    );
+  });
+
+  test.each([
+    { bytes: 256, id: "a".repeat(256), started: "a".repeat(256) },
+    { bytes: 257, id: "a".repeat(257), started: "call_2" },
+    { bytes: 256, id: "ř".repeat(128), started: "ř".repeat(128) },
+    { bytes: 257, id: `${"ř".repeat(128)}a`, started: "call_2" },
+    { bytes: 256, id: "🙂".repeat(64), started: "🙂".repeat(64) },
+    { bytes: 257, id: `${"🙂".repeat(64)}a`, started: "call_2" },
+  ])(
+    "keep an id of at most 256 bytes and replace a longer one ($bytes, case %#)",
+    async ({ bytes, id, started }) => {
+      expect(Buffer.byteLength(id)).toBe(bytes);
+      expect(await collect(callChunks(id, true), [])).toEqual(
+        callChunks(started, true),
+      );
+    },
+  );
+
+  test("fit their limit, are unique in the thread and name every chunk of their call", async () => {
+    const LIMIT = LIMITS.chatToolCallIdBytesMax;
+    const longId = fc
+      .record({
+        of: fc.constantFrom("a", "ř", "🙂"),
+        over: fc.integer({ min: -26, max: 3 }),
+      })
+      .map(({ of, over }) => {
+        const units = Math.floor((LIMIT + over) / Buffer.byteLength(of));
+        const id = of.repeat(units);
+        return id + "x".repeat(LIMIT + over - Buffer.byteLength(id));
+      });
+    const anyId = fc.oneof(ID, longId);
+    await assertProperty(
+      "fit their limit, are unique in the thread and name every chunk of their call",
+      fc.property(
+        fc.array(anyId, { maxLength: 4 }),
+        fc.array(fc.array(anyId, { minLength: 1, maxLength: 5 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        async (threadIds, responses) => {
+          const ledger = new ToolCallIdLedger(threadIds);
+          const seen = new Set(threadIds);
+          for (const ids of responses) {
+            const out = await collect(
+              ids.flatMap((id) => callChunks(id, true)),
+              [],
+              ledger,
+            );
+            const started = startedIdsOf(out);
+            expect(out).toEqual(started.flatMap((id) => callChunks(id, true)));
+            expect(started).toHaveLength(ids.length);
+            for (const id of started) {
+              expect(seen.has(id)).toBe(false);
+              expect(Buffer.byteLength(id)).toBeLessThanOrEqual(LIMIT);
+              seen.add(id);
+            }
+          }
+        },
+      ),
+      { numRuns: 300, seed: propertySeed() },
     );
   });
 
