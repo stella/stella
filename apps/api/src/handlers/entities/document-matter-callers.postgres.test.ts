@@ -53,7 +53,7 @@ import {
   createRootSafeDb,
 } from "@/api/lib/root-scoped-db";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
-import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
+import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
@@ -63,6 +63,7 @@ import {
 import type { SeededDocumentMatter } from "@/api/tests/helpers/document-matter-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
@@ -229,7 +230,10 @@ describe.skipIf(!enabled)("callers that work on a document's matter", () => {
     const context = authorizedMcpContextForTest(await chatContext([]));
     expect(context.accessibleWorkspaceIds).toHaveLength(2);
 
-    const answer = await TEMPLATE_TOOL_HANDLERS.save_filled_template({
+    const answer = await mcpToolHandler(
+      TEMPLATE_TOOL_SET,
+      "save_filled_template",
+    )({
       args: {
         action: "create_version",
         template_id: templateId,
