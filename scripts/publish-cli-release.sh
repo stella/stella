@@ -7,24 +7,35 @@
 # installed clients verify them against these checksums, and a wrong file needs
 # a new CLI version. A draft was never served, so a later run starts it over.
 #
+# Files and npm package of one version come from the same commit. A version npm
+# already serves without a release here never gets one, and a version npm lacks
+# is only built from the commit its tag names.
+#
 # GitHub's Latest belongs to the desktop release and is never moved here.
 #
-#   publish-cli-release.sh state OWNER/NAME TAG              published | pending
+#   publish-cli-release.sh state OWNER/NAME TAG SHA
+#     published  the release is public and complete
+#     none       npm serves the version, and it has no release: build nothing
+#     pending    build the files from SHA, then publish them
 #   publish-cli-release.sh publish OWNER/NAME TAG SHA DIRECTORY
 #
-# `state` fails on a public release that is not complete.
+# Both fail on a public release that is not complete, and when npm lacks a
+# version whose tag names another commit.
 set -euo pipefail
 
 usage() {
-  echo 'usage: publish-cli-release.sh state REPOSITORY TAG | publish REPOSITORY TAG SHA DIRECTORY' >&2
+  echo 'usage: publish-cli-release.sh state REPOSITORY TAG SHA | publish REPOSITORY TAG SHA DIRECTORY' >&2
   exit 2
 }
-[[ $# -ge 3 ]] || usage
+[[ $# -ge 4 ]] || usage
 command=$1
 repository=$2
 tag=$3
+sha=$4
 [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
 [[ "$tag" =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+version=${tag#cli-v}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export GH_RETRY_SCRIPT=${GH_RETRY_SCRIPT:-$script_dir/gh-retry.sh}
 executables=(stella-darwin-arm64 stella-darwin-x64 stella-linux-arm64 stella-linux-x64 stella-windows-x64.exe)
@@ -70,18 +81,32 @@ if [[ "$draft" == false ]]; then
   is_complete || fail "$tag is public but incomplete. Its files are never replaced: publish a new CLI version."
 fi
 
+# 200 and 404 are answers; anything else leaves the version unknown.
+npm_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+  --retry 4 --max-time 30 "https://registry.npmjs.org/@stll/cli/$version") || fail "npm could not be read."
+case "$npm_status:$draft" in
+  200:false | 404:false) state=published ;;
+  200:*) state=none ;;
+  404:*) state=pending ;;
+  *) fail "npm answered HTTP $npm_status for @stll/cli $version." ;;
+esac
+if [[ "$npm_status" == 404 ]]; then
+  target=$(bash "$GH_RETRY_SCRIPT" api "repos/$repository/git/matching-refs/tags/$tag" \
+    --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+  [[ -z "$target" || "$target" == "$sha" ]] ||
+    fail "$tag names $target, not the released commit $sha: publish a new CLI version."
+fi
+
 case "$command" in
   state)
-    [[ $# -eq 3 ]] || usage
-    if [[ "$draft" == false ]]; then echo published; else echo pending; fi
+    [[ $# -eq 4 ]] || usage
+    echo "$state"
     ;;
   publish)
     [[ $# -eq 5 ]] || usage
-    sha=$4
     directory=$5
-    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
-    if [[ "$draft" == false ]]; then
-      echo "$tag is already public and complete"
+    if [[ "$state" != pending ]]; then
+      echo "$tag needs no publication: $state"
       exit 0
     fi
     files=()
@@ -89,14 +114,9 @@ case "$command" in
       [[ -f "$directory/$name" ]] || fail "$name is missing; $tag stays unpublished."
       files+=("$directory/$name")
     done
-    # An existing tag decides the commit; --target only serves a missing one.
-    target=$(bash "$GH_RETRY_SCRIPT" api "repos/$repository/git/matching-refs/tags/$tag" \
-      --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
-    [[ -z "$target" || "$target" == "$sha" ]] || fail "$tag names $target, not the released commit $sha."
     if [[ "$draft" == true ]]; then
       bash "$GH_RETRY_SCRIPT" api --method DELETE "repos/$repository/releases/$(jq -r .id "$scratch/release.json")"
     fi
-    version=${tag#cli-v}
     bash "$script_dir/release-create-once.sh" "$repository" "$tag" \
       --draft --latest=false --target "$sha" --title "stella CLI $version" \
       --notes "Standalone executables of @stll/cli $version. checksums.txt lists their SHA-256 digests."

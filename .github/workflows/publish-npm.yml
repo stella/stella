@@ -510,8 +510,9 @@ jobs:
           fi
           echo "expected_production_commit=${release_sha}" >> "$GITHUB_OUTPUT"
           cli_release_tag="cli-v$(jq -er .version packages/cli/package.json)"
-          # A stella release can carry a CLI version that is already public.
-          cli_release_state=$(bash .pack-tooling/scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$cli_release_tag")
+          # A stella release can carry a CLI version that is already public, or
+          # one that npm serves without files: neither is built again.
+          cli_release_state=$(bash .pack-tooling/scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$cli_release_tag" "$source_sha")
           {
             echo "cli_release_tag=${cli_release_tag}"
             echo "cli_release_state=${cli_release_state}"
@@ -1076,6 +1077,7 @@ jobs:
       && (
         needs.cli-native-smoke.result == 'success'
         || needs.pack.outputs.cli_release_state == 'published'
+        || needs.pack.outputs.cli_release_state == 'none'
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -1087,6 +1089,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CLI_RELEASE_TAG: ${{ needs.pack.outputs.cli_release_tag }}
+      SOURCE_SHA: ${{ needs.pack.outputs.source_sha }}
     steps:
       - name: Checkout release asset tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1108,7 +1111,7 @@ jobs:
         id: release
         timeout-minutes: 3
         run: |
-          state=$(bash scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG")
+          state=$(bash scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA")
           echo "state=$state" >> "$GITHUB_OUTPUT"
 
       - name: Download standalone CLI binaries
@@ -1137,8 +1140,6 @@ jobs:
       - name: Publish the CLI release with every binary
         if: steps.release.outputs.state == 'pending'
         timeout-minutes: 10
-        env:
-          SOURCE_SHA: ${{ needs.pack.outputs.source_sha }}
         run: bash scripts/publish-cli-release.sh publish "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA" native-cli
 
   # npm-release-jobs:start
