@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, test } from "bun:test";
@@ -30,6 +32,7 @@ const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const {
   claimPage,
+  isDocumentEnding,
   isNewDocumentAt,
   isPageHeld,
   readSessionForPage,
@@ -60,6 +63,7 @@ afterEach(async () => {
   }
   opened = [];
   changes = [];
+  typed = "";
   window.history.replaceState(null, "", "/shown");
   await leaveOpenWork(async () => await Promise.resolve());
 });
@@ -77,13 +81,59 @@ const Editor = () => {
   return <UnsavedWorkDialog blocker={blocker} />;
 };
 
+/** What the person typed; each editor tells of it only when it is asked. */
+let typed = "";
+const isTyped = () => typed !== "";
+
+const ChatText = () => {
+  useUnsavedWork({
+    surface: "chat-draft",
+    guard: "silent-reload",
+    isDirty: false,
+    isOwnWork: isTyped,
+  });
+  return null;
+};
+
+const DocumentText = () => {
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty: false,
+    isDirtyNow: isTyped,
+  });
+  return null;
+};
+
+const FormText = () => {
+  const blocker = useUnsavedWork({
+    surface: "contact-person-details",
+    guard: "confirm-navigation",
+    isDirty: false,
+    isDirtyNow: isTyped,
+  });
+  return <UnsavedWorkDialog blocker={blocker} />;
+};
+
+/** Each kind of text, guarded as its own editor guards it. */
+const KINDS_OF_TEXT = [
+  { kind: "chat", TypedText: ChatText },
+  { kind: "document", TypedText: DocumentText },
+  { kind: "form", TypedText: FormText },
+];
+
 type OpenPageOptions = {
   hasEditor?: boolean;
+  TypedText?: () => ReactNode;
   leave?: Parameters<typeof endPageHoldOnNavigation>[1];
 };
 
 /** A page of the first organization with a link to another page. */
-const openPage = async ({ hasEditor = false, leave }: OpenPageOptions = {}) => {
+const openPage = async ({
+  hasEditor = false,
+  TypedText = () => null,
+  leave,
+}: OpenPageOptions = {}) => {
   const root = createRootRoute({
     component: () => (
       <>
@@ -92,6 +142,7 @@ const openPage = async ({ hasEditor = false, leave }: OpenPageOptions = {}) => {
         </Link>
         <Outlet />
         {hasEditor && <Editor />}
+        <TypedText />
         <OpenWorkQuestionHost />
       </>
     ),
@@ -146,6 +197,67 @@ const readSessionIn = async (activeOrganizationId: string | null) => {
 
 const leavesPageUnasked = () =>
   window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+test("text typed after the person's organization was closed is asked about on the way out", async () => {
+  const { findByText, findByRole, follow } = await openPage();
+  await readSessionIn(null);
+  expect(changes).toEqual(["emptied"]);
+  act(() => keepMarkdownDraft(DRAFT, TYPED));
+
+  follow();
+  await findByText(QUESTION);
+  fireEvent.click(await findByRole("button", { name: STAY }));
+  await waitFor(() => expect(isPageHeld()).toBe(true));
+  expect(window.location.pathname).toBe("/shown");
+  expect(markdownDraft(DRAFT)).toBe(TYPED);
+
+  follow();
+  await findByText(QUESTION);
+  fireEvent.click(await findByRole("button", { name: LEAVE }));
+  await waitFor(() => expect(window.location.pathname).toBe("/other"));
+});
+
+test.each(KINDS_OF_TEXT)(
+  "text typed into a $kind after the organization was closed stays until its person leaves it",
+  async ({ TypedText }) => {
+    const { findByRole, getAllByRole, follow } = await openPage({ TypedText });
+    await readSessionIn(null);
+    expect(changes).toEqual(["emptied"]);
+    typed = TYPED;
+
+    follow();
+    const stay = await findByRole("button", { name: STAY });
+    expect(getAllByRole("button", { name: STAY })).toHaveLength(1);
+    fireEvent.click(stay);
+    await waitFor(() => expect(isPageHeld()).toBe(true));
+    expect(window.location.pathname).toBe("/shown");
+
+    follow();
+    fireEvent.click(await findByRole("button", { name: LEAVE }));
+    await waitFor(() => expect(window.location.pathname).toBe("/other"));
+    expect(isNewDocumentAt("/another")).toBe(true);
+  },
+);
+
+test.each(KINDS_OF_TEXT)(
+  "the page's own read of a closed organization keeps text typed into a $kind",
+  async ({ TypedText }) => {
+    await openPage({ TypedText });
+    typed = TYPED;
+    await readSessionIn(null);
+    expect(changes).toEqual(["held"]);
+    expect(isDocumentEnding()).toBe(false);
+  },
+);
+
+test("a page nothing was typed on is left unasked once its organization was closed", async () => {
+  const { queryByText, follow } = await openPage();
+  await readSessionIn(null);
+  follow();
+  await waitFor(() => expect(window.location.pathname).toBe("/other"));
+  expect(queryByText(QUESTION)).toBeNull();
+  expect(isNewDocumentAt("/another")).toBe(true);
+});
 
 test("whoever stays on a held page has it as it was, and leaving asks once", async () => {
   const view = await openPage();
@@ -218,7 +330,7 @@ test("a page that is not held asks nothing about unsaved Markdown text", async (
 
 test.each([
   ["with unsaved Markdown text is held", TYPED, ["held"]],
-  ["without any text is left", null, ["left"]],
+  ["without any text may go", null, ["emptied"]],
 ])(
   "a page nobody has an organization for %s",
   async (_name, text, expected) => {
