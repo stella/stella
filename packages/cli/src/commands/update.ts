@@ -35,7 +35,7 @@ export class NativeUpdateError extends NativeUpdateErrorBase<{
 
 export type UpdateFetch = (
   input: string | URL | Request,
-  init?: RequestInit,
+  init?: RequestInit & { timeout?: false },
 ) => Promise<Response>;
 
 type StableVersion = { major: number; minor: number; patch: number };
@@ -60,6 +60,8 @@ const readLatestVersion = async (
 ): Promise<Result<string, NativeUpdateError>> => {
   const response = await fetcher(LATEST_VERSION_URL, {
     signal: AbortSignal.timeout(VERSION_TIMEOUT_MS),
+    // A short answer: the signal owns the one deadline.
+    timeout: false,
     redirect: "error",
   });
   if (!response.ok) {

@@ -280,6 +280,7 @@ jobs:
       packages: ${{ steps.pack.outputs.packages }}
       source_sha: ${{ steps.pack.outputs.source_sha }}
       cli_release_tag: ${{ steps.release-source.outputs.cli_release_tag }}
+      cli_release_state: ${{ steps.release-source.outputs.cli_release_state }}
     steps:
       - name: Checkout network retry helper
         timeout-minutes: 2
@@ -363,6 +364,8 @@ jobs:
             scripts/install-packed-cli.sh
             scripts/prepare-packed-cli-consumer.ts
             scripts/retry.sh
+            scripts/gh-retry.sh
+            scripts/publish-cli-release.sh
             scripts/check-release-source-on-main.sh
             scripts/release-branch.sh
           sparse-checkout-cone-mode: false
@@ -472,6 +475,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           MANUAL_RELEASE_REF: ${{ inputs.release_ref || '' }}
           UPSTREAM_RELEASE_REF: ${{ needs.release-trigger.outputs.release_ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           release_ref="$MANUAL_RELEASE_REF"
@@ -505,7 +509,13 @@ jobs:
             exit 1
           fi
           echo "expected_production_commit=${release_sha}" >> "$GITHUB_OUTPUT"
-          echo "cli_release_tag=cli-v$(jq -er .version packages/cli/package.json)" >> "$GITHUB_OUTPUT"
+          cli_release_tag="cli-v$(jq -er .version packages/cli/package.json)"
+          # A stella release can carry a CLI version that is already public.
+          cli_release_state=$(bash .pack-tooling/scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$cli_release_tag")
+          {
+            echo "cli_release_tag=${cli_release_tag}"
+            echo "cli_release_state=${cli_release_state}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up Node for the CLI smoke test
         if: contains(fromJSON(steps.pack.outputs.packages), 'cli')
@@ -785,7 +795,7 @@ jobs:
   cli-native-build:
     name: Build standalone CLI (${{ matrix.platform }})
     needs: pack
-    if: needs.pack.outputs.cli_release_tag != ''
+    if: needs.pack.outputs.cli_release_state == 'pending'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     permissions:
@@ -1059,6 +1069,14 @@ jobs:
   cli-native-upload:
     name: Publish standalone CLI release
     needs: [pack, cli-native-smoke]
+    if: >-
+      !cancelled()
+      && github.ref == 'refs/heads/main'
+      && needs.pack.result == 'success'
+      && (
+        needs.cli-native-smoke.result == 'success'
+        || needs.pack.outputs.cli_release_state == 'published'
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
