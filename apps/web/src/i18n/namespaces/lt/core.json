@@ -1102,8 +1102,8 @@
     "leaveAction": "Vis tiek išeiti",
     "leaveTitle": "Vis tiek išeiti?",
     "noOrganization": {
-      "description": "Jūsų tekstas vis dar čia. Jei jo reikia, nukopijuokite jį prieš tęsdami.",
-      "title": "Šiame puslapyje nebegalite nieko išsaugoti"
+      "description": "Jūsų tekstas vis dar čia. Nukopijuokite jį prieš tęsdami. Jei norite jį išsaugoti čia, atidarykite tą pačią organizaciją kitame skirtuke.",
+      "title": "Šioje naršyklėje neatidaryta jokia organizacija"
     },
     "otherOrganization": {
       "continueIn": "Tęsti čia: {organization}",

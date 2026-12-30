@@ -1102,8 +1102,8 @@
     "leaveAction": "Napriek tomu odísť",
     "leaveTitle": "Napriek tomu odísť?",
     "noOrganization": {
-      "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
-      "title": "Na tejto stránke už nemôžete nič uložiť"
+      "description": "Text tu zostal. Skôr než budete pokračovať, skopírujte si ho. Ak ho chcete uložiť tu, otvorte rovnakú organizáciu na inej karte.",
+      "title": "V tomto prehliadači nie je otvorená žiadna organizácia"
     },
     "otherOrganization": {
       "continueIn": "Pokračovať v organizácii {organization}",

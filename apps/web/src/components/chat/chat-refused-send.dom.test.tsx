@@ -60,7 +60,9 @@ globalThis.fetch = Object.assign(
 
 const { stellaToast } = await import("@stll/ui/toast");
 const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
-const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const { claimPage, readSessionForPage, setPageHost } =
+  await import("@/lib/account/page-document");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
 const { organizationListOptions } =
@@ -723,6 +725,79 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
   expect(editor.textContent).toBe("");
   expect(server.unexpected).toEqual([]);
 });
+
+test("a typed message stays while no organization is open and is answered once its own is open again", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const userId = "author";
+  // Only a page with typed text stays without an organization.
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  claimPage({ userId, organizationId: ORGANIZATION_ID });
+  let stop: (() => void) | undefined;
+  try {
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+      seedQueries: (client) => {
+        stop = installPageHeldNotice(client);
+      },
+      renderComposer: (session) => (
+        <>
+          <PageNoticeSlot />
+          <SendingComposer
+            send={async (draft) => {
+              const message = (await buildChatRequestMessage(draft)).unwrap();
+              return await session.sendMessage(
+                { ...message, id: toSafeId<"chatMessage">(REFUSED_ID) },
+                session.sendDestinationOf("send"),
+              );
+            }}
+          />
+        </>
+      ),
+    });
+    const page = within(live.view.container);
+    const editor = await page.findByRole("textbox");
+    const readSession = async (activeOrganizationId: string | null) => {
+      const session = {
+        user: { id: userId },
+        session: { activeOrganizationId },
+      };
+      await act(
+        async () =>
+          await readSessionForPage({
+            read: async () => await Promise.resolve(session),
+            shown: () => session,
+          }),
+      );
+    };
+    editor.textContent = REFUSED_TEXT;
+    fireEvent.input(editor);
+    await waitFor(() => expect(isTypedTextHeld()).toBe(true));
+
+    await readSession(null);
+    const { title, description } = en.session.noOrganization;
+    await findPageNotice(page, title);
+    expect(page.getByText(description)).toBeDefined();
+    expect(editor.textContent).toBe(REFUSED_TEXT);
+
+    await readSession(ORGANIZATION_ID);
+    await waitFor(() => expect(page.queryByText(title) === null).toBe(true));
+    expect(editor.textContent).toBe(REFUSED_TEXT);
+    expect(server.posted).toEqual([]);
+    server.allowed = true;
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter", keyCode: 13 });
+    await page.findByText(ANSWER);
+    expect(server.posted).toHaveLength(1);
+    expect(page.getAllByText(REFUSED_TEXT)).toHaveLength(1);
+    expect(editor.textContent).toBe("");
+  } finally {
+    stop?.();
+  }
+});
+
 test.each([
   { turn: "first", first: true },
   { turn: "later", first: false },
