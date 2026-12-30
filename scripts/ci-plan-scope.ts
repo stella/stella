@@ -1041,6 +1041,7 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     web_build_required: TRUE,
     web_image_smoke_required: TRUE,
     windows_scripts_required: TRUE,
+    windows_cli_required: TRUE,
     desktop_windows_dry_run_required: bool(desktopWindowsDryRun),
   };
 };
@@ -1164,6 +1165,7 @@ const deriveScopeFacts = (
         web_build_required: FALSE,
         web_image_smoke_required: FALSE,
         windows_scripts_required: FALSE,
+        windows_cli_required: FALSE,
         desktop_windows_dry_run_required: FALSE,
       },
     } as const;
@@ -1463,6 +1465,7 @@ export const OUTPUT_ORDER = [
   "web_build_required",
   "web_image_smoke_required",
   "windows_scripts_required",
+  "windows_cli_required",
   "desktop_windows_dry_run_required",
 ] as const;
 
@@ -1476,6 +1479,36 @@ const scopeRule = (
   evaluate: (facts: NormalScopeFacts) => string,
 ) =>
   facts.type === "override" ? (facts.outputs[output] ?? "") : evaluate(facts);
+
+/** The standalone CLI and the generators its compile runs first. */
+const WINDOWS_CLI_INPUTS = [
+  "packages/cli/src/*",
+  "packages/cli/scripts/*",
+  "packages/cli/package.json",
+  "packages/agent-input/src/*",
+  "packages/stable-stringify/src/*",
+  "packages/mcp-apps/scripts/*",
+  "packages/portable-path/src/*",
+  "packages/scripts/src/*",
+  "scripts/prepare-mcp-apps.ts",
+  "scripts/mcp-app-build-inputs.ts",
+  "scripts/generated-files.ts",
+  "scripts/generated-artifacts.ts",
+  "scripts/capability-catalog*.ts",
+  "apps/api/scripts/generate-capability-runtime.ts",
+  "apps/api/scripts/generate-mcp-app-contracts.ts",
+  "package.json",
+  "bun.lock",
+  ".github/workflows/ci.yml",
+  ".github/workflows/publish-npm.yml",
+] as const;
+
+/** A test is compiled into no executable and run by no step of its build. */
+const changesWindowsCli = ({ files }: NormalScopeFacts): boolean =>
+  anyMatches(
+    files.filter((file) => !/\.test\.tsx?$/u.test(file)),
+    WINDOWS_CLI_INPUTS,
+  );
 
 export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
@@ -1884,24 +1917,29 @@ export const OUTPUT_RULES = {
       ),
     ),
   windows_scripts_required: (facts) =>
-    scopeRule(facts, "windows_scripts_required", ({ p }) =>
+    scopeRule(facts, "windows_scripts_required", (scope) =>
       bool(
-        p([
-          "packages/scripts/*",
-          "packages/portable-path/*",
-          "apps/api/scripts/lib/compiler-input-stamp*.ts",
-          // The agent's process tree on Windows, which only runs there.
-          "packages/agent-engine/src/harness/process-tree.ts",
-          "packages/agent-engine/src/harness/windows-process-job*.ts",
-          "scripts/ci/test-windows-scripts.ps1",
-          "scripts/ci-install*.ts",
-          "scripts/desktop-starts/assets.py",
-          "scripts/retry.sh",
-          "package.json",
-          "bun.lock",
-          ".github/workflows/ci.yml",
-        ]),
+        changesWindowsCli(scope) ||
+          scope.p([
+            "packages/scripts/*",
+            "packages/portable-path/*",
+            "apps/api/scripts/lib/compiler-input-stamp*.ts",
+            // The agent's process tree on Windows, which only runs there.
+            "packages/agent-engine/src/harness/process-tree.ts",
+            "packages/agent-engine/src/harness/windows-process-job*.ts",
+            "scripts/ci/test-windows-scripts.ps1",
+            "scripts/ci-install*.ts",
+            "scripts/desktop-starts/assets.py",
+            "scripts/retry.sh",
+            "package.json",
+            "bun.lock",
+            ".github/workflows/ci.yml",
+          ]),
       ),
+    ),
+  windows_cli_required: (facts) =>
+    scopeRule(facts, "windows_cli_required", (scope) =>
+      bool(changesWindowsCli(scope)),
     ),
   desktop_windows_dry_run_required: (facts) =>
     scopeRule(
