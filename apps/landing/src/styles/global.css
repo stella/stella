@@ -115,6 +115,11 @@
   --accent-iris: #6264a7;
   --illustration-accent: #549cd1;
   --preview-window-shadow: rgb(15 23 42 / 0.5);
+  --landing-stage-shadow: 0 42px 110px -54px var(--preview-window-shadow);
+  --landing-menu-shadow: 0 24px 48px -20px
+    color-mix(in srgb, var(--color-black) 55%, transparent);
+  --landing-frame-shadow: 0 18px 42px -30px
+    color-mix(in srgb, var(--color-black) 50%, transparent);
   /* macOS window chrome drawn in the product mockups. */
   --mac-close: #ff5f57;
   --mac-maximize: #28c840;

@@ -367,7 +367,7 @@ export const CliMcpPreview = ({
         aria-label={windowLabels.workspace}
         aria-pressed={focusedWindow === "workspace"}
         className={cn(
-          "cli-main-window mac-window group bg-card absolute start-[18.5%] top-[8%] h-[81%] w-[63%] overflow-hidden border p-0 text-start shadow-[0_42px_110px_-54px_rgba(15,23,42,.5)]",
+          "cli-main-window mac-window group bg-card absolute start-[18.5%] top-[8%] h-[81%] w-[63%] overflow-hidden border p-0 text-start shadow-(--landing-stage-shadow)",
           discover && selection?.window === "workspace" && "cli-selected",
         )}
         onPointerDown={() => activateWindow("workspace")}
