@@ -42,6 +42,7 @@ const original = globalThis.fetch;
 afterEach(async () => {
   await act(async () => cleanup());
   globalThis.fetch = original;
+  listOnCard = nothingAllowed;
 });
 afterAll(async () => await unregisterDomEnvironment());
 const USER = {
@@ -141,6 +142,8 @@ const PermissionList = ({ query = "" }: { query?: string }) => (
 const listTitle = messages.settings.connections.browserSiteAllowed;
 const nothingAllowed = () =>
   Response.json({ permissions: [], organizationLimit: "none" });
+/** What the server answers a card that asks whether anything is allowed. */
+let listOnCard: () => Response = nothingAllowed;
 const steps = messages.chat.approval.steps;
 const GRANTABLE_STEPS = [
   "add_comment",
@@ -178,7 +181,11 @@ const show = (
   waiting = false,
   tool: "harness_web_search" | "mcp__registry__send" = "harness_web_search",
 ) => {
-  const { wrap, calls, client } = fixture(respond);
+  const { wrap, calls, client } = fixture((request) =>
+    request.method === "GET" && new URL(request.url).pathname === path
+      ? listOnCard()
+      : respond(request),
+  );
   const input = { query: "court fees" };
   const answers: string[] = [];
   const decisions: ("approve" | "approve_for_session" | "deny")[] = ["deny"];
@@ -277,9 +284,9 @@ test.each([
 );
 
 test("the permission list opens in a separate tab and leaves the request unanswered", async () => {
-  const { view, calls, answers } = show(grant, true, () =>
-    Response.json({ permissions: [stored], organizationLimit: "none" }),
-  );
+  listOnCard = () =>
+    Response.json({ permissions: [stored], organizationLimit: "none" });
+  const { view, calls, answers } = show(grant, true, () => Response.json({}));
   const item = await view.findByRole("link", { name: listTitle });
   expect(item.getAttribute("href")).toBe(
     "/settings/account/connections#settings.connections.browserSiteAllowed",
@@ -290,8 +297,7 @@ test("the permission list opens in a separate tab and leaves the request unanswe
   expect(calls).toEqual([`GET ${path}`]);
 });
 test("a card leads to the list only while the list is there", async () => {
-  let respond = nothingAllowed;
-  const { view, calls, client } = show(grant, true, () => respond());
+  const { view, calls, client } = show(grant, true, () => Response.json({}));
   const link = () => view.queryByRole("link", { name: listTitle });
   const readAgain = async () => {
     const reads = calls.length;
@@ -301,15 +307,15 @@ test("a card leads to the list only while the list is there", async () => {
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(link()).toBeNull();
   // Given elsewhere, then removed again while the card is still open.
-  respond = () =>
+  listOnCard = () =>
     Response.json({ permissions: [stored], organizationLimit: "none" });
   await readAgain();
   await waitFor(() => expect(link()).not.toBeNull());
-  respond = nothingAllowed;
+  listOnCard = nothingAllowed;
   await readAgain();
   await waitFor(() => expect(link()).toBeNull());
   // Settings says that the list could not be read, so there is a place to go.
-  respond = () => Response.json({}, { status: 503 });
+  listOnCard = () => Response.json({}, { status: 503 });
   await readAgain();
   await waitFor(() => expect(link()).not.toBeNull());
 });
@@ -331,9 +337,6 @@ test.each([true, false])(
       grant,
       session,
       async (request) => {
-        if (request.method === "GET") {
-          return nothingAllowed();
-        }
         posted.push(await request.json());
         return await pending.promise;
       },
@@ -367,8 +370,7 @@ test("a failed answer after storage reports the saved permission and never resen
   const { view, answers, calls, id } = show(
     grant,
     true,
-    ({ method }) =>
-      method === "GET" ? nothingAllowed() : Response.json(stored),
+    () => Response.json(stored),
     "not_sent",
   );
   fireEvent.click(view.getByRole("button", { name: labels.alwaysAllow }));
