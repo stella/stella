@@ -3994,6 +3994,78 @@ test("a repeated closed-lid failure after a silent dictation keeps the choose-mi
   expect(noticeReads.at(-1)).toEqual({ kind: "lidClosed" });
 });
 
+test("choosing another microphone clears a failed test message from the previous one", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const devices = {
+    chosenMissing: null,
+    defaultName: "Built-in Microphone",
+    devices: [
+      { id: "builtin", name: "Built-in Microphone", bluetooth: false },
+      { id: "usb", name: "USB", bluetooth: false },
+    ],
+  };
+  let chosen: string | null = "builtin";
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_set_microphone") {
+        const nextId: unknown =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "id")
+            : null;
+        chosen = typeof nextId === "string" ? nextId : null;
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_test_microphone_start") {
+        const testId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        harness.dispatch("dictation-microphone-level", {
+          testId,
+          device: null,
+          finished: true,
+          levelDb: -90,
+          peakDb: -90,
+          status: "zeros",
+        });
+        harness.dispatch("dictation-microphone-test-ended", testId);
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+
+  await view.findByText("No sound from Built-in Microphone.");
+
+  const options = await openSelect(view, mic.title);
+  const usb = within(options).getByRole("option", { name: "USB" });
+  await act(async () => {
+    fireEvent.pointerDown(usb, { pointerType: "mouse" });
+    fireEvent.click(usb);
+  });
+
+  await waitFor(() => {
+    expect(view.queryByText(/No sound/u)).toBeNull();
+  });
+});
+
 test.each(["stop", "unmount"] as const)(
   "a %s while subscribing starts no microphone test and leaves no listener",
   async (action) => {
