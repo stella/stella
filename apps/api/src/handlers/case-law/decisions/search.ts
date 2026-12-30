@@ -365,7 +365,10 @@ import {
 } from "@/api/lib/legal-search/legal-alternatives";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
-import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
+import {
+  publicReadTimeoutError,
+  publicReadTimeoutResponse,
+} from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
@@ -4841,6 +4844,11 @@ export const readsCaseLawHitWords = (
   legalSearchReads(projection).hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit ||
   caseLawHitGroup("all_terms", order) !== caseLawHitGroup("some_terms", order);
 
+const DESCRIPTION_TIMEOUT_SINK = failureSink({
+  event: "case_law.search_description.timed_out",
+  expected: [],
+});
+
 const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
   event: "case_law.search_term_decision_counts.skipped",
   expected: [],
@@ -5824,17 +5832,21 @@ const answerCorpusIndexSearch = async (
       // A read the request itself ended says nothing of the index, whether it
       // was the source registry's or the index's own. Told by the reason the
       // request ended with: an index that fails as its caller leaves is down.
-      const ended =
-        (signal === undefined
-          ? null
-          : requestAbortRefusal(signal, outcome.error)) ??
-        publicReadTimeoutError(outcome.error);
-      if (ended !== null) {
-        throw ended;
+      if (
+        signal !== undefined &&
+        requestAbortRefusal(signal, outcome.error) !== null
+      ) {
+        signal.throwIfAborted();
       }
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(outcome.error),
+        answer:
+          publicReadTimeoutError(outcome.error) === null
+            ? searchIndexUnavailableResponse(outcome.error)
+            : publicReadTimeoutResponse({
+                sink: DESCRIPTION_TIMEOUT_SINK,
+                cause: outcome.error,
+              }),
       };
     }
     report(0, emptyCorpusIndexScan());
