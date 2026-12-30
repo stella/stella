@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Impossible de confirmer que la source est à jour",
       "searchable": "Interrogeables",
       "sourceExceptions": "{count, plural, one {# source à vérifier} other {# sources à vérifier} many {# sources à vérifier}}",
-      "sourcesCurrent": "Sources consultées récemment",
+      "sourcesCurrent": "Sources à mise à jour régulière consultées récemment",
       "syncedAt": "Synchronisation : {time}",
       "title": "Couverture de la jurisprudence",
       "totalFrom": "Total au {date}",

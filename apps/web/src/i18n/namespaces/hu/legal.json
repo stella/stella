@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Nem igazolható, hogy a forrás naprakész",
       "searchable": "Kereshető",
       "sourceExceptions": "{count, plural, one {# forrás figyelmet igényel} other {# forrás figyelmet igényel}}",
-      "sourcesCurrent": "Nemrég ellenőrzött források",
+      "sourcesCurrent": "A rendszeresen frissülő források közül nemrég ellenőrizve",
       "syncedAt": "Szinkronizálva: {time}",
       "title": "Az ítélkezési gyakorlat lefedettsége",
       "totalFrom": "Összesítés {date} szerint",

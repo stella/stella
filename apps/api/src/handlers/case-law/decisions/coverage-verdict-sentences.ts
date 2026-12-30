@@ -54,7 +54,7 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
     case CASE_LAW_COVERAGE_HEALTH.ON_REQUEST: {
       const sentences = ["Checked on request"];
       if (health.lastSyncAt !== null) {
-        sentences.push(`Last checked ${dayOf(health.lastSyncAt)}`);
+        sentences.push(`Last sync ${dayOf(health.lastSyncAt)}`);
       }
       if (health.failure !== null) {
         sentences.push(`Updates failing since ${dayOf(health.failure.since)}`);

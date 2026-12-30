@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Nie można potwierdzić aktualności źródła",
       "searchable": "Wyszukiwalne",
       "sourceExceptions": "{count, plural, one {# źródło wymaga uwagi} few {# źródła wymagają uwagi} many {# źródeł wymaga uwagi} other {# źródła wymaga uwagi}}",
-      "sourcesCurrent": "Niedawno sprawdzone źródła",
+      "sourcesCurrent": "Regularnie aktualizowane źródła sprawdzone w ostatnim czasie",
       "syncedAt": "Zsynchronizowano {time}",
       "title": "Zakres orzecznictwa",
       "totalFrom": "Suma z {date}",

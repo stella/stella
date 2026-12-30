@@ -156,7 +156,13 @@ export const CaseLawSourceHealthSignal = ({
   <span
     className={cn("inline-flex max-w-full items-baseline gap-1.5", className)}
   >
-    <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health.state]} />
+    <ReviewStatusDot
+      tone={
+        health.state === "on-request" && health.failure !== null
+          ? CASE_LAW_HEALTH_TONES.failing
+          : CASE_LAW_HEALTH_TONES[health.state]
+      }
+    />
     <span className="min-w-0 wrap-break-word whitespace-normal">
       <CaseLawSourceHealthLabel health={health} />
     </span>

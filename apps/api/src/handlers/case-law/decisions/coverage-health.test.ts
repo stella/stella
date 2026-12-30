@@ -662,18 +662,13 @@ const expectedCountry = (
       health.state !== CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
   );
   if (expected.length === 0) {
-    if (
-      sources.every(
-        ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
-      )
-    ) {
-      return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
+    const enabled = sources.filter(({ health }) => health.state !== "disabled");
+    if (enabled.length === 0) {
+      return sources.length === 0 ? "unknown" : "disabled";
     }
-    return sources.some(
-      ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
-    )
-      ? CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
-      : CASE_LAW_COVERAGE_HEALTH.DISABLED;
+    return enabled.every(({ health }) => health.state === "snapshot")
+      ? "snapshot"
+      : "unknown";
   }
   if (
     expected.every(

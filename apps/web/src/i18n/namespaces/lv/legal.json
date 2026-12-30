@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Nevar apstiprināt, ka avots ir aktuāls",
       "searchable": "Meklējami",
       "sourceExceptions": "{count, plural, zero {# avotiem jāpievērš uzmanība} one {# avotam jāpievērš uzmanība} other {# avotiem jāpievērš uzmanība}}",
-      "sourcesCurrent": "Nesen pārbaudītie avoti",
+      "sourcesCurrent": "Nesen pārbaudītie regulāri atjauninātie avoti",
       "syncedAt": "Sinhronizēts {time}",
       "title": "Tiesu prakses aptvērums",
       "totalFrom": "Kopskaits uz {date}",

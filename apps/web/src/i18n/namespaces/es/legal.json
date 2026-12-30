@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "No se puede confirmar si la fuente está al día",
       "searchable": "Consultables",
       "sourceExceptions": "{count, plural, one {# fuente requiere atención} other {# fuentes requieren atención} many {# fuentes requieren atención}}",
-      "sourcesCurrent": "Fuentes consultadas recientemente",
+      "sourcesCurrent": "Fuentes de actualización periódica consultadas recientemente",
       "syncedAt": "Sincronizado {time}",
       "title": "Cobertura de jurisprudencia",
       "totalFrom": "Total a {date}",

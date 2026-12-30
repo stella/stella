@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Não foi possível confirmar se a fonte está atualizada",
       "searchable": "Pesquisáveis",
       "sourceExceptions": "{count, plural, one {# fonte precisa de atenção} other {# fontes precisam de atenção} many {# fontes precisam de atenção}}",
-      "sourcesCurrent": "Fontes consultadas recentemente",
+      "sourcesCurrent": "Fontes de atualização periódica consultadas recentemente",
       "syncedAt": "Sincronizado {time}",
       "title": "Cobertura da jurisprudência",
       "totalFrom": "Total em {date}",

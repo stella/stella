@@ -69,6 +69,7 @@ import {
  * search box that points there.
  */
 export type CaseLawCorpusStatus = {
+  sourceHealth?: v.InferOutput<typeof sourceHealthQuery>;
   countsFreshness?: LegalBrowseFacets["countsFreshness"];
   /**
    * Decisions of the requested country the corpus index serves, so the number
@@ -258,9 +259,14 @@ type CorpusStatusLoad = CorpusUpdatedAtRead & {
  */
 export type CaseLawCorpusSnapshot = Omit<
   CaseLawCorpusStatus,
-  "health" | "ingestionRun" | "latestSourceSyncAt" | "sources" | "sourcesBehind"
+  | "health"
+  | "ingestionRun"
+  | "latestSourceSyncAt"
+  | "sourceHealth"
+  | "sources"
+  | "sourcesBehind"
 > & {
-  /** When any shown source last recorded a cycle. */
+  /** When a standing source last recorded a cycle. */
   lastEventAt: Date | null;
   sources: readonly (Pick<
     CaseLawSourceHealthRow,
@@ -405,6 +411,7 @@ export const caseLawCorpusStatusAt = (
     lastEventAt,
   }: CaseLawCorpusSnapshot,
   now: Date,
+  { sourceHealth }: Pick<ReadCaseLawCorpusStatusQuery, "sourceHealth">,
 ): CaseLawCorpusStatus => {
   const judged = sources.map(
     ({ adapterKey, name, publicHomeUrl, publishedDecisions, ...source }) => ({
@@ -418,19 +425,25 @@ export const caseLawCorpusStatusAt = (
   );
   return {
     ...(countsFreshness ? { countsFreshness } : {}),
+    ...(sourceHealth && { sourceHealth }),
     decisions,
     updatedAt,
     ingestionRun: caseLawIngestionRun({ lastEventAt, now }),
     ...caseLawCountryFreshness(judged, now),
-    sources: judged.map(
-      ({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
+    // Older popovers count every unfamiliar source as behind.
+    sources: judged
+      .filter(
+        ({ health }) =>
+          sourceHealth !== undefined ||
+          health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+      )
+      .map(({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
         adapterKey,
         name,
         publicHomeUrl,
         health,
         lastSyncAt,
-      }),
-    ),
+      })),
   };
 };
 
@@ -540,15 +553,5 @@ export const readCaseLawCorpusStatusHandler = async (
     return unavailableCorpusStatus(result.error);
   }
 
-  const answer = caseLawCorpusStatusAt(result.value, new Date());
-  // Legacy popovers count even an unknown source as behind. They only need
-  // the tracked sources here. The coverage page still lists every source.
-  return sourceHealth === undefined
-    ? {
-        ...answer,
-        sources: answer.sources.filter(
-          ({ health }) => health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
-        ),
-      }
-    : answer;
+  return caseLawCorpusStatusAt(result.value, new Date(), { sourceHealth });
 };

@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "We can’t confirm that the source is up to date",
       "searchable": "Searchable",
       "sourceExceptions": "{count, plural, one {# source needs attention} other {# sources need attention}}",
-      "sourcesCurrent": "Sources checked recently",
+      "sourcesCurrent": "Regularly updated sources checked recently",
       "syncedAt": "Synced {time}",
       "title": "Case-law coverage",
       "totalFrom": "Total from {date}",

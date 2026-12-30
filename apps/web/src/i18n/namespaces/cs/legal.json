@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Aktuálnost zdroje nelze potvrdit",
       "searchable": "Dostupné k vyhledání",
       "sourceExceptions": "{count, plural, one {# zdroj vyžaduje pozornost} few {# zdroje vyžadují pozornost} other {# zdrojů vyžaduje pozornost} many {# zdroje vyžaduje pozornost}}",
-      "sourcesCurrent": "Nedávno zkontrolované zdroje",
+      "sourcesCurrent": "Nedávno zkontrolované zdroje s průběžnou aktualizací",
       "syncedAt": "Synchronizováno {time}",
       "title": "Pokrytí judikatury",
       "totalFrom": "Celkem k {date}",

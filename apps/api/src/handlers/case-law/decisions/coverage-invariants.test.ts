@@ -14,9 +14,14 @@ import {
   readStoredCaseLawCoverage,
   storedCoverageAnswerReadable,
 } from "@/api/handlers/case-law/decisions/coverage";
-import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
+import { coverageForQuery } from "@/api/handlers/case-law/decisions/read-coverage";
+import {
+  coverageResponseSchema,
+  coverageSnapshotSchema,
+} from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { boundedString } from "@/api/lib/search/response-text-bounds";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import {
@@ -24,7 +29,52 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 
-test("a v2 Czech summary excludes the collection even before its next refresh", () => {
+// origin/main df78ebd6967. Only the source discriminator changed. Freeze
+// every former branch independently of the current health constants.
+const instant = boundedString(128);
+const storedCount = v.optional(v.literal("stale"));
+const legacyHealth = v.variant("state", [
+  v.object({
+    storedCount,
+    state: v.picklist(["current", "delayed", "stalled"]),
+    lastSyncAt: instant,
+  }),
+  v.object({
+    storedCount,
+    state: v.literal("failing"),
+    since: instant,
+    failedAttempts: v.number(),
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    storedCount,
+    state: v.literal("not-run"),
+    lastAttemptAt: v.nullable(instant),
+    lastSyncAt: v.nullable(instant),
+  }),
+  v.object({
+    storedCount,
+    state: v.picklist(["disabled", "snapshot", "unknown"]),
+  }),
+]);
+const legacyCountries = v.object({
+  countries: v.array(
+    v.object({
+      health: v.picklist([
+        "current",
+        "delayed",
+        "stalled",
+        "disabled",
+        "snapshot",
+        "unknown",
+      ]),
+      sources: v.array(v.object({ health: legacyHealth })),
+    }),
+  ),
+});
+const legacyResponse = v.intersect([coverageResponseSchema, legacyCountries]);
+
+test("old open page + new server", () => {
   const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
   const [template] = country.sources;
   const lastSyncAt = "2026-09-19T12:00:00.000Z";
@@ -58,7 +108,7 @@ test("a v2 Czech summary excludes the collection even before its next refresh", 
   expect(storedCoverageAnswerReadable(answer)).toBe(true);
   const read = readStoredCaseLawCoverage({ answer, policyCurrent: true });
   if ("message" in read) {
-    return expect.unreachable(read.message);
+    expect.unreachable(read.message);
   }
   const czechia =
     read.answer.countries.at(0) ?? expect.unreachable("Missing Czech coverage");
@@ -72,79 +122,157 @@ test("a v2 Czech summary excludes the collection even before its next refresh", 
     lastSyncAt,
     failure: null,
   });
+  const response = {
+    ...read.answer,
+    freshness: { status: "current", ageSeconds: 0 },
+  } as const;
+  const scheduled = coverageForQuery(response, { sourceHealth: "schedule" });
+  expect(scheduled).toMatchObject({ sourceHealth: "schedule" });
+  expect(v.is(legacyResponse, scheduled)).toBe(false);
+  expect(
+    v.parse(coverageResponseSchema, scheduled).countries.at(0)?.sources.at(-1)
+      ?.health.state,
+  ).toBe("on-request");
+  const legacy = v.parse(legacyResponse, coverageForQuery(response, {}));
+  expect(legacy.countries.at(0)).toMatchObject({
+    health: "current",
+    sourcesBehind: 0,
+  });
+  const rows = legacy.countries.flatMap(({ sources }) => sources);
+  expect(rows.filter(({ health }) => health.state === "current")).toHaveLength(
+    5,
+  );
+  expect(rows).toHaveLength(5);
 });
 
 test("the v2 summary remains readable during rollout and preserves manual checks", () => {
   const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
   const [template] = country.sources;
-  const { lastSyncAt } = template;
-  // The only changed discriminator is the source health. Pin the pre-rollout
-  // branches that can carry a manual check through the v2 envelope.
-  const legacyHealth = v.variant("state", [
-    v.object({
-      state: v.literal("unknown"),
-      storedCount: v.optional(v.literal("stale")),
-    }),
-    v.object({
-      state: v.literal("failing"),
-      lastSyncAt: v.nullable(v.string()),
-      since: v.string(),
-      failedAttempts: v.number(),
-      storedCount: v.optional(v.literal("stale")),
-    }),
-  ]);
+
   const legacySummary = v.object({
-    answer: v.pipe(
-      coverageSnapshotSchema,
-      v.check((answer) =>
-        answer.countries.every((row) =>
-          row.sources.every(({ health }) => v.is(legacyHealth, health)),
-        ),
-      ),
-    ),
+    answer: v.intersect([coverageSnapshotSchema, legacyCountries]),
     policyCurrent: v.boolean(),
   });
-  for (const failure of [null, { since: lastSyncAt, failedAttempts: 3 }]) {
-    const health = {
-      state: "on-request",
-      lastSyncAt,
-      failure,
-      storedCount: "stale",
-    } as const;
-    const answer = {
-      ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
-      countries: [
-        {
-          ...country,
-          health: "unknown",
-          sources: [
-            {
-              ...template,
-              adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
-              edition: { type: "live" },
-              health,
-            },
-          ],
-        },
-      ],
-    } as const;
-    expect(v.is(legacySummary, { answer, policyCurrent: true })).toBe(false);
-    const summary = { answer: coverageForV2(answer), policyCurrent: true };
-    const legacy = v.parse(legacySummary, summary);
-    expect(legacy.answer.countries.at(0)?.sources.at(0)).toMatchObject({
-      lastSyncAt,
-      health: {
-        state: failure === null ? "unknown" : "failing",
+  for (const [lastSyncAt, state] of [
+    [template.lastSyncAt, "current"],
+    ["2026-09-28T12:00:00.000Z", "delayed"],
+    ["2026-09-19T12:00:00.000Z", "stalled"],
+    [null, "unknown"],
+  ] as const) {
+    for (const failure of [
+      null,
+      { since: template.lastSyncAt, failedAttempts: 3 },
+    ]) {
+      const health = {
+        state: "on-request",
+        lastSyncAt,
+        failure,
         storedCount: "stale",
+      } as const;
+      const answer = {
+        ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+        countries: [
+          {
+            ...country,
+            health: "unknown",
+            sources: [
+              {
+                ...template,
+                lastSyncAt,
+                adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+                edition: { type: "live" },
+                health,
+              },
+            ],
+          },
+        ],
+      } as const;
+      expect(v.is(legacySummary, { answer, policyCurrent: true })).toBe(false);
+      const summary = { answer: coverageForV2(answer), policyCurrent: true };
+      const legacy = v.parse(legacySummary, summary);
+      expect(legacy.answer.countries.at(0)?.sources.at(0)).toMatchObject({
+        lastSyncAt,
+        health: {
+          state: failure === null ? state : "failing",
+          storedCount: "stale",
+        },
+      });
+      expect(storedCoverageAnswerReadable(legacy.answer)).toBe(true);
+      const read = readStoredCaseLawCoverage(legacy);
+      if ("message" in read) {
+        expect.unreachable(read.message);
+      }
+      expect(read.answer.countries.at(0)?.sources.at(0)?.health).toEqual(
+        health,
+      );
+      expect(read.answer.countries.at(0)?.health).toBe("unknown");
+    }
+  }
+});
+
+test("manual comparisons from v2 become unverified at both source and country level", () => {
+  const snapshot = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE;
+  const [country] = snapshot.countries;
+  const [source] = country.sources;
+  for (const state of ["complete", "incomplete"] as const) {
+    const measurement = {
+      stored: 10,
+      storedAsOf: source.lastSyncAt,
+      reported: state === "complete" ? 10 : 11,
+      reportedAsOf: source.lastSyncAt,
+      reportedBy: "publisher",
+      publisherStatement: null,
+    } as const;
+    const read = readStoredCaseLawCoverage({
+      policyCurrent: true,
+      answer: {
+        ...snapshot,
+        countries: [
+          {
+            ...country,
+            health: "current",
+            latestSourceSyncAt: source.lastSyncAt,
+            completeness: {
+              ...country.completeness,
+              state,
+              stored: measurement.stored,
+              reported: measurement.reported,
+              completeSources: state === "complete" ? 1 : 0,
+              incompleteSources: state === "incomplete" ? 1 : 0,
+              unverifiedSources: 0,
+            },
+            sources: [
+              {
+                ...source,
+                adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+                edition: { type: "live" },
+                health: { state: "current", lastSyncAt: source.lastSyncAt },
+                completeness: {
+                  ...measurement,
+                  state,
+                  ...(state === "incomplete" && { missing: 1 }),
+                },
+              },
+            ],
+          },
+        ],
       },
     });
-    expect(storedCoverageAnswerReadable(legacy.answer)).toBe(true);
-    const read = readStoredCaseLawCoverage(legacy);
     if ("message" in read) {
-      return expect.unreachable(read.message);
+      expect.unreachable(read.message);
     }
-    expect(read.answer.countries.at(0)?.sources.at(0)?.health).toEqual(health);
-    expect(read.answer.countries.at(0)?.health).toBe("unknown");
+    const row = read.answer.countries.at(0);
+    expect(row?.sources.at(0)?.completeness).toEqual({
+      ...measurement,
+      state: "unverified",
+      reasons: [{ type: "updates-not-current" }],
+    });
+    expect(row?.completeness).toMatchObject({
+      state: "unverified",
+      unverifiedSources: 1,
+      completeSources: 0,
+      incompleteSources: 0,
+    });
   }
 });
 

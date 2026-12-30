@@ -41,6 +41,7 @@ import {
   caseLawSourceHealth,
   countIsStale,
   expireStoredComparison,
+  timedSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
   type CaseLawKnownGaps,
@@ -376,12 +377,18 @@ export const coverageAttemptTimeOf = (
   return lastAttempt === undefined ? null : new Date(lastAttempt);
 };
 
-/** Latest activity among the sources admitted by this public read. */
+/** Only standing attempts show that scheduled ingestion is running. */
 export const latestCoverageAttemptAt = (
-  sources: readonly { lastAttemptAt: Date | null }[],
+  sources: readonly { adapterKey: string; lastAttemptAt: Date | null }[],
 ): Date | null => {
   let latest: Date | null = null;
-  for (const { lastAttemptAt } of sources) {
+  for (const { adapterKey, lastAttemptAt } of sources) {
+    if (
+      MANIFEST_BY_ADAPTER_KEY.get(adapterKey)?.schedule !==
+      ADAPTER_SCHEDULE.STANDING
+    ) {
+      continue;
+    }
     if (lastAttemptAt !== null && (latest === null || lastAttemptAt > latest)) {
       latest = lastAttemptAt;
     }
@@ -1102,10 +1109,10 @@ const COVERAGE_UNAVAILABLE = {
   message: "Coverage is unavailable",
 } as const satisfies CaseLawCoverageUnavailable;
 
-/** v2 readers know failure runs and neutral unknown, but not manual schedules.
- * The source row carries its sync independently of this discriminator. */
+/** Freeze the legacy verdict at summary time, after computing the headline. */
 const sourceHealthForV2 = (
   health: CaseLawSourceHealth,
+  generatedAt: Date,
 ): Exclude<
   CaseLawSourceHealth,
   { state: typeof CASE_LAW_COVERAGE_HEALTH.ON_REQUEST }
@@ -1115,7 +1122,13 @@ const sourceHealthForV2 = (
   }
   const count = health.storedCount ? { storedCount: health.storedCount } : {};
   return health.failure === null
-    ? { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN, ...count }
+    ? {
+        ...timedSourceHealth(
+          health.lastSyncAt === null ? null : new Date(health.lastSyncAt),
+          generatedAt,
+        ),
+        ...count,
+      }
     : {
         state: CASE_LAW_COVERAGE_HEALTH.FAILING,
         lastSyncAt: health.lastSyncAt,
@@ -1124,21 +1137,24 @@ const sourceHealthForV2 = (
       };
 };
 
-/** Keep the shared summary and unversioned web reads compatible until all
+/** Keep the shared summary compatible until all
  * readers of stella_case_law_coverage_summary_v2 understand schedules. */
-export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
+export const coverageForV2 = ({
   countries,
   ...answer
-}: T) => ({
-  ...answer,
-  countries: countries.map((country) => ({
-    ...country,
-    sources: country.sources.map((source) => ({
-      ...source,
-      health: sourceHealthForV2(source.health),
+}: CaseLawCoverageSnapshot) => {
+  const generatedAt = new Date(answer.generatedAt);
+  return {
+    ...answer,
+    countries: countries.map((country) => ({
+      ...country,
+      sources: country.sources.map((source) => ({
+        ...source,
+        health: sourceHealthForV2(source.health, generatedAt),
+      })),
     })),
-  })),
-});
+  };
+};
 
 /**
  * The stored answer as the versioned summary function serves it: refused

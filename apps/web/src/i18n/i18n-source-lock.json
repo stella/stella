@@ -1470,7 +1470,7 @@
   "caseLaw.coverage.reasonUpdatesNotCurrent": "We can’t confirm that the source is up to date",
   "caseLaw.coverage.searchable": "Searchable",
   "caseLaw.coverage.sourceExceptions": "{count, plural, one {# source needs attention} other {# sources need attention}}",
-  "caseLaw.coverage.sourcesCurrent": "Sources checked recently",
+  "caseLaw.coverage.sourcesCurrent": "Regularly updated sources checked recently",
   "caseLaw.coverage.syncedAt": "Synced {time}",
   "caseLaw.coverage.title": "Case-law coverage",
   "caseLaw.coverage.totalFrom": "Total from {date}",

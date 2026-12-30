@@ -11370,7 +11370,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 lastSyncAt,
                 health: { state: "on-request", lastSyncAt, failure },
                 healthSentence:
-                  "Checked on request. Last checked 2026-09-01. Updates failing since 2026-09-02",
+                  "Checked on request. Last sync 2026-09-01. Updates failing since 2026-09-02",
               },
               {
                 lastSyncAt: null,

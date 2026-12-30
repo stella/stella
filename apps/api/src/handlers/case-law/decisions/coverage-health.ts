@@ -89,7 +89,7 @@ type SourceHealthRead = {
   failureRun: SourceFailureRuns | null;
   /** The source's latest ingestion event, whatever its status; null if none. */
   lastAttemptAt: Date | null;
-  /** The latest ingestion event of any shown source; null if none. */
+  /** The latest ingestion event of any standing source; null if none. */
   lastEventAt: Date | null;
   /** The instant the windows are measured back from. */
   now: Date;
@@ -111,6 +111,16 @@ const syncedState = (lastSyncAt: Date, now: Date) => {
     return CASE_LAW_COVERAGE_HEALTH.DELAYED;
   }
   return CASE_LAW_COVERAGE_HEALTH.STALLED;
+};
+
+export const timedSourceHealth = (lastSyncAt: Date | null, now: Date) => {
+  if (lastSyncAt === null) {
+    return { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN } as const;
+  }
+  const state = syncedState(lastSyncAt, now);
+  return state === CASE_LAW_COVERAGE_HEALTH.UNKNOWN
+    ? { state }
+    : { state, lastSyncAt: lastSyncAt.toISOString() };
 };
 
 /**
@@ -180,13 +190,7 @@ export const caseLawSourceHealth = ({
       lastSyncAt: lastSync,
     };
   }
-  if (lastSyncAt === null) {
-    return { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN };
-  }
-  const state = syncedState(lastSyncAt, now);
-  return state === CASE_LAW_COVERAGE_HEALTH.UNKNOWN
-    ? { state }
-    : { state, lastSyncAt: lastSyncAt.toISOString() };
+  return timedSourceHealth(lastSyncAt, now);
 };
 
 /**
@@ -321,14 +325,22 @@ const unexpectedCountryHealth = (
 ): CaseLawCountryHealth => {
   if (
     sources.some(
+      ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+    )
+  ) {
+    return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
+  }
+  if (
+    sources.some(
       ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
     )
   ) {
     return CASE_LAW_COVERAGE_HEALTH.SNAPSHOT;
   }
-  return sources.some(
-    ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED,
-  )
+  return sources.length > 0 &&
+    sources.every(
+      ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED,
+    )
     ? CASE_LAW_COVERAGE_HEALTH.DISABLED
     : CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
 };

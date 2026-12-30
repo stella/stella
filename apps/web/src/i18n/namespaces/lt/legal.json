@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Negalime patvirtinti, kad šaltinis yra atnaujintas",
       "searchable": "Prieinami paieškai",
       "sourceExceptions": "{count, plural, one {# šaltiniui reikia dėmesio} few {# šaltiniams reikia dėmesio} other {# šaltinių reikia dėmesio} many {# šaltinių reikia dėmesio}}",
-      "sourcesCurrent": "Neseniai patikrinti šaltiniai",
+      "sourcesCurrent": "Neseniai patikrinti reguliariai atnaujinami šaltiniai",
       "syncedAt": "Sinchronizuota {time}",
       "title": "Teismų praktikos aprėptis",
       "totalFrom": "Bendras skaičius {date}",

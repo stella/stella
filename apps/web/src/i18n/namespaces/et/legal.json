@@ -158,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Allika ajakohasust ei saa kinnitada",
       "searchable": "Otsitavad",
       "sourceExceptions": "{count, plural, one {# allikas vajab tähelepanu} other {# allikat vajab tähelepanu}}",
-      "sourcesCurrent": "Hiljuti kontrollitud allikad",
+      "sourcesCurrent": "Hiljuti kontrollitud regulaarselt uuendatavad allikad",
       "syncedAt": "Sünkroonitud {time}",
       "title": "Kohtupraktika kaetus",
       "totalFrom": "Koguarv seisuga {date}",
