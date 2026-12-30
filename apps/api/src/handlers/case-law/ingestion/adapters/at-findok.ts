@@ -864,6 +864,7 @@ const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
   IDENTITY_MISMATCH: DETAIL_IDENTITY.MISMATCH,
   IDENTITY_MISSING: DETAIL_IDENTITY.MISSING,
+  UNREADABLE_DOCKET: "detail-unreadable-docket",
   PARTIAL: "detail-partial",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
@@ -1188,11 +1189,15 @@ const compareDigitStrings = (left: string, right: string): number => {
 // Whole Findok docket forms (after normalizing spaces around "/" and dashes):
 //   BFG: RV/7500368/2025, RV/7500368/2026-RS1, RV/7500368/2026 - RS1
 //   UFS: RV/0123-W/02, RV/0123 - W/02, FSRV/0012-L/05
+//   UFS customs senates: ZRV/0200-Z3K/04, ZRV/0226-Z2L/07, ZRV/0525-Z1W/11
 const WHOLE_FINDOK_DOCKET =
-  /^(?<prefix>[A-Za-z]{1,4})\/(?<num>\d+)(?:-(?<office>[A-Za-z]{1,2}))?\/(?<year>\d{2}|\d{4})(?:-(?<suffix>[A-Za-z0-9]+))?$/u;
+  /^(?<prefix>[A-Za-z]{1,4})\/(?<num>\d+)(?:-(?<office>[A-Za-z]{1,2}|[A-Za-z]\d[A-Za-z]))?\/(?<year>\d{2}|\d{4})(?:-(?<suffix>[A-Za-z0-9]+))?$/u;
 
 const SHARED_YEAR_RANGE =
   /^(?<prefix>[A-Za-z]{1,4})\/(?<first>\d+)(?:-| bis )(?:(?<prefix2>[A-Za-z]{1,4})\/)?(?<last>\d+)\/(?<year>\d{2}|\d{4})$/iu;
+
+const COMPACT_TWO_DOCKET_RANGE =
+  /^(?<left>[A-Za-z]{1,4}\/\d+\/(?:\d{2}|\d{4}))-(?<right>[A-Za-z]{1,4}\/\d+\/(?:\d{2}|\d{4}))$/u;
 
 const COMPACT_SEPARATORS = /[;,\r\n+]+/gu;
 
@@ -1207,6 +1212,11 @@ const normalizeSingleDocketDelimiters = (value: string): string =>
     .replaceAll("- ", "-")
     .replaceAll(" -", "-")
     .trim();
+
+const normalizeDocketLineForExactEquality = (value: string): string =>
+  normalizeSingleDocketDelimiters(normalizedFieldText(value)).toLocaleLowerCase(
+    "de-AT",
+  );
 
 const stripLeadingGz = (value: string): string => {
   const lower = value.toLocaleLowerCase("de-AT");
@@ -1316,36 +1326,80 @@ const parseSharedYearRange = (
   return { type: "unreadable", raw: stripped };
 };
 
+const toSameYearRange = (
+  leftRaw: string,
+  rightRaw: string,
+  raw: string,
+): ParsedFindokDocketLine | null => {
+  const left = parseWholeFindokDocket(leftRaw);
+  const right = parseWholeFindokDocket(rightRaw);
+  if (
+    left === null ||
+    right === null ||
+    left.office !== undefined ||
+    right.office !== undefined ||
+    left.suffix !== undefined ||
+    right.suffix !== undefined
+  ) {
+    return null;
+  }
+  if (
+    left.prefix === right.prefix &&
+    left.year === right.year &&
+    compareDigitStrings(right.num, left.num) >= 0
+  ) {
+    return {
+      type: "range",
+      prefix: left.prefix,
+      first: left.num,
+      last: right.num,
+      year: left.year,
+    };
+  }
+  // Two whole dockets joined by a range sign/word with mismatched years,
+  // prefixes, or reversed bounds is an inconsistent range: unreadable, never a list.
+  return { type: "unreadable", raw };
+};
+
 const parseTwoDocketRange = (
   stripped: string,
 ): ParsedFindokDocketLine | null => {
   const lower = stripped.toLocaleLowerCase("de-AT");
-  const separators = [" bis ", " - ", " – ", " — "] as const;
-  for (const sep of separators) {
+  const bisIdx = lower.indexOf(" bis ");
+  if (bisIdx !== -1) {
+    if (bisIdx === 0 || lower.includes(" bis ", bisIdx + 5)) {
+      return { type: "unreadable", raw: stripped };
+    }
+    return (
+      toSameYearRange(
+        stripped.slice(0, bisIdx),
+        stripped.slice(bisIdx + 5),
+        stripped,
+      ) ?? { type: "unreadable", raw: stripped }
+    );
+  }
+  const compact = COMPACT_TWO_DOCKET_RANGE.exec(
+    normalizeSingleDocketDelimiters(stripped),
+  );
+  if (compact !== null) {
+    return toSameYearRange(
+      compact.groups?.["left"] ?? "",
+      compact.groups?.["right"] ?? "",
+      stripped,
+    );
+  }
+  for (const sep of [" - ", " – ", " — "] as const) {
     const idx = lower.indexOf(sep);
     if (idx <= 0 || lower.includes(sep, idx + sep.length)) {
       continue;
     }
-    const left = parseWholeFindokDocket(stripped.slice(0, idx));
-    const right = parseWholeFindokDocket(stripped.slice(idx + sep.length));
-    if (
-      left !== null &&
-      right !== null &&
-      left.office === undefined &&
-      right.office === undefined &&
-      left.suffix === undefined &&
-      right.suffix === undefined &&
-      left.prefix === right.prefix &&
-      left.year === right.year &&
-      compareDigitStrings(right.num, left.num) >= 0
-    ) {
-      return {
-        type: "range",
-        prefix: left.prefix,
-        first: left.num,
-        last: right.num,
-        year: left.year,
-      };
+    const range = toSameYearRange(
+      stripped.slice(0, idx),
+      stripped.slice(idx + sep.length),
+      stripped,
+    );
+    if (range !== null) {
+      return range;
     }
   }
   return null;
@@ -1396,34 +1450,54 @@ const stripOuterParens = (value: string): string => {
   return value.slice(start, end);
 };
 
+const stripLeadingMiterledigt = (value: string): string => {
+  const trimmed = value.trim();
+  const lower = trimmed.toLocaleLowerCase("de-AT");
+  if (lower.startsWith("miterledigt:")) {
+    return trimmed.slice(12).trim();
+  }
+  if (lower.startsWith("miterledigt ")) {
+    return trimmed.slice(12).trim();
+  }
+  return trimmed;
+};
+
 const splitWholeDocketParts = (stripped: string): string[] => {
   const withDelims = stripped
     .replaceAll("–", "-")
     .replaceAll("—", "-")
-    .replace(/\b(?:und|bis)\b/giu, ";")
+    .replace(/\bund\b/giu, ";")
+    .replace(/\bmiterledigt\b:?/giu, ";")
     .replaceAll("u. a.", ";")
     .replaceAll("u.a.", ";")
     .replaceAll("U. a.", ";")
     .replaceAll("U.a.", ";");
   const chunks = withDelims
     .split(COMPACT_SEPARATORS)
-    .map((chunk) => chunk.trim())
+    .map((chunk) => stripLeadingMiterledigt(chunk))
     .filter((chunk) => chunk !== "");
   const parts: string[] = [];
   for (const chunk of chunks) {
-    // Split space- or " - "-separated whole dockets only when the next token
-    // starts with a docket prefix+slash+digit (never inside "RV/0123 - W/02").
+    // Split space- or " - "-separated whole dockets only after a complete docket
+    // has already been accumulated, so office tokens like "W/02" in
+    // "RV/0123 - W/02, RV/0124 - W/02" are never split off.
     const tokens = chunk.split(" ");
     let current = "";
     for (let index = 0; index < tokens.length; index += 1) {
       const token = tokens[index] ?? "";
       const next = tokens[index + 1] ?? "";
-      if (token === "-" && /^[A-Za-z]{1,4}\/\d/u.test(next) && current !== "") {
+      const currentIsComplete =
+        current !== "" && parseWholeFindokDocket(current) !== null;
+      if (
+        token === "-" &&
+        currentIsComplete &&
+        /^[A-Za-z]{1,4}\/\d/u.test(next)
+      ) {
         parts.push(current);
         current = "";
         continue;
       }
-      if (/^[A-Za-z]{1,4}\/\d/u.test(token) && current !== "") {
+      if (currentIsComplete && /^[A-Za-z]{1,4}\/\d/u.test(token)) {
         parts.push(current);
         current = token;
         continue;
@@ -1470,7 +1544,9 @@ export const parseFindokDocketLine = (raw: string): ParsedFindokDocketLine => {
   // 2b. Two whole dockets of the same prefix and year joined by "bis" or dash -> one range.
   const twoRange = parseTwoDocketRange(stripped);
   if (twoRange !== null) {
-    return twoRange;
+    return twoRange.type === "unreadable"
+      ? { type: "unreadable", raw }
+      : twoRange;
   }
 
   // 3. Shared-year list ("RV/7500368+7500369/2026", "RV/7500368, 7500369/2026", "RV/7500368 und 7500369/2026").
@@ -1810,6 +1886,23 @@ type EvaluateFindokGrundkOptions = {
   listedRawDockets: readonly string[];
 };
 
+const exactDocketLinesAgree = (
+  listedRawDockets: readonly string[],
+  xmlRawDockets: readonly string[],
+): boolean => {
+  const listed = listedRawDockets
+    .map(normalizeDocketLineForExactEquality)
+    .filter((value) => value !== "");
+  const xml = xmlRawDockets
+    .map(normalizeDocketLineForExactEquality)
+    .filter((value) => value !== "");
+  if (listed.length === 0 || xml.length === 0) {
+    return false;
+  }
+  const listedSet = new Set(listed);
+  return xml.every((value) => listedSet.has(value));
+};
+
 const evaluateFindokGrundk = ({
   grundk,
   extraStammnrs,
@@ -1844,10 +1937,17 @@ const evaluateFindokGrundk = ({
       ? "agrees"
       : "conflicts";
   }
-  const rawDocket = compareFindokDocketSides(
-    listedDockets,
-    parseFindokDocketSide(grundk.dockets),
-  );
+  // First rule: identical whole lines (after normal spacing, dashes, and case)
+  // always agree regardless of docket form; form parsing runs only when lines differ.
+  const rawDocket: FindokDocketComparison = exactDocketLinesAgree(
+    listedRawDockets,
+    grundk.dockets,
+  )
+    ? "agrees"
+    : compareFindokDocketSides(
+        listedDockets,
+        parseFindokDocketSide(grundk.dockets),
+      );
   const unreadableDocket = rawDocket === "unreadable";
   let docket: FindokIdentityComparison;
   if (rawDocket === "unreadable") {
@@ -1932,6 +2032,20 @@ const evaluateFindokSegmentScope = ({
     (contributingGrundks.length === 0 || contributingSegks.length > 1) &&
     contributingSegks.some((entry) => entry.stammnrs.length === 0);
   if (contributingGrundks.length === 0) {
+    // Check the row's own docket line before taking the Segk-only stammnr path,
+    // so an unreadable listing cannot silently pass without an unreadable warning.
+    if (listedDockets.type === "unreadable") {
+      const conflicts: FindokIdentityField[] = allSegkStammnrs.some(
+        (value) => value !== stammnrText,
+      )
+        ? ["stammnr", "docket"]
+        : ["docket"];
+      return {
+        conflicts,
+        unreadableDocket: true,
+        matched: false,
+      };
+    }
     if (allSegkStammnrs.length === 0 || hasUnnumberedSegk) {
       return {
         conflicts: allSegkStammnrs.some((value) => value !== stammnrText)
@@ -2079,6 +2193,7 @@ type VerifiedFindokHeadnotes = {
   status:
     | typeof DETAIL_STATUS.IDENTITY_MISMATCH
     | typeof DETAIL_STATUS.IDENTITY_MISSING
+    | typeof DETAIL_STATUS.UNREADABLE_DOCKET
     | undefined;
 };
 
@@ -2111,7 +2226,10 @@ const verifyFindokHeadnotes = (
       return {
         headnotes: undefined,
         refused: true,
-        status: DETAIL_STATUS.IDENTITY_MISMATCH,
+        status:
+          check.outcome === "unreadable-docket"
+            ? DETAIL_STATUS.UNREADABLE_DOCKET
+            : DETAIL_STATUS.IDENTITY_MISMATCH,
       };
     case "missing-identity":
       getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
@@ -2181,7 +2299,8 @@ const resolveListingOnlyFiscal = (
 ) => {
   const refusedDetail =
     reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
-    reason === DETAIL_STATUS.IDENTITY_MISSING;
+    reason === DETAIL_STATUS.IDENTITY_MISSING ||
+    reason === DETAIL_STATUS.UNREADABLE_DOCKET;
   if (refusedDetail) {
     return {
       headnotes: undefined,
@@ -2651,10 +2770,16 @@ export const assembleAtFindokDecision = (
         mismatchedFields: identityCheck.fields.join(","),
         outcome: identityCheck.outcome,
       });
-      return buildListingOnly(payload, DETAIL_STATUS.IDENTITY_MISMATCH, {
-        documentXml,
-        headnoteXml,
-      });
+      return buildListingOnly(
+        payload,
+        identityCheck.outcome === "unreadable-docket"
+          ? DETAIL_STATUS.UNREADABLE_DOCKET
+          : DETAIL_STATUS.IDENTITY_MISMATCH,
+        {
+          documentXml,
+          headnoteXml,
+        },
+      );
     case "missing-identity":
       getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
         adapterKey: ADAPTER_KEYS.AT_FINDOK,
