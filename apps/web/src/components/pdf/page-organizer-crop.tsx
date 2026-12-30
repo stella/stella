@@ -455,7 +455,7 @@ const CropPreview = ({
                 width: `${box.width * 100}%`,
                 height: `${box.height * 100}%`,
                 boxShadow:
-                  "0 0 0 100vmax color-mix(in srgb, var(--foreground) 40%, transparent)",
+                  "0 0 0 100vmax color-mix(in srgb, var(--color-black) 42%, transparent)",
               }}
               className="absolute"
             />

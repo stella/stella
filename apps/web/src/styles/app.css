@@ -29,6 +29,13 @@
 :root {
   --untinted-background: var(--background);
   --untinted-sidebar: var(--sidebar);
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-neutral-900) 12%, transparent);
+}
+
+.dark {
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-black) 36%, transparent);
 }
 
 @source "../../../../packages/decision-reader/src/**/*.{ts,tsx}";
