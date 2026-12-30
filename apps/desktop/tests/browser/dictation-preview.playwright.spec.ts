@@ -758,3 +758,48 @@ test("pressing outside the RTL microphone menu closes it without changing the in
   await answer(page, HIDDEN);
   await expect(menu).toHaveCount(0);
 });
+
+test("stays empty and quiet while mounted idle ahead of a dictation", async ({
+  page,
+}) => {
+  for (const idle of [HIDDEN, { ...HIDDEN, floating: true }]) {
+    await openPanel(page, "dark", idle);
+    const main = page.locator("main.dictation-preview-window");
+    await expect(main).toBeAttached();
+    await expect(main).toHaveText("");
+    await expect(page.locator('[data-slot="dictation-capsule"]')).toHaveCount(
+      0,
+    );
+    await expect(page.locator('[data-slot="dictation-speech"]')).toHaveCount(0);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[aria-live]")).toHaveText("");
+
+    const snapshotCount = () =>
+      tauriInvocations(page).then(
+        (calls) =>
+          calls.filter(
+            ({ command }) => command === "dictation_preview_get_snapshot",
+          ).length,
+      );
+    const initialSnapshots = await snapshotCount();
+    expect(initialSnapshots).toBeGreaterThanOrEqual(1);
+    expect(initialSnapshots).toBeLessThanOrEqual(2);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    expect(await snapshotCount()).toBe(initialSnapshots);
+    const commands = (await tauriInvocations(page)).map(
+      ({ command }) => command,
+    );
+    expect(commands).not.toContain("dictation_preview_regions");
+    expect(commands).not.toContain("dictation_get_microphones");
+    expect(commands).not.toContain("dictation_preview_control");
+  }
+});

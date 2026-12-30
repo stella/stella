@@ -9,7 +9,7 @@
 
 use std::sync::{
   Mutex, OnceLock,
-  atomic::{AtomicBool, Ordering},
+  atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 use std::time::{Duration, Instant};
@@ -1168,12 +1168,54 @@ fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)>
   Some((screen, origin, anchor))
 }
 
-/// Creates the panel the first time it is needed; it is hidden, not closed,
-/// between dictations.
-fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-  if let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) {
+/// Serializes off-main-thread creation of the preview window so a warm-up
+/// and a concurrent key press never build two windows for the same label.
+/// Main-thread code (`follow`, `track_pointer`, commands) never takes this lock.
+static WINDOW_BUILD: Mutex<()> = Mutex::new(());
+
+const WARM_IDLE: u8 = 0;
+const WARM_IN_FLIGHT: u8 = 1;
+const WARM_FAILED: u8 = 2;
+
+static WARM_STATE: AtomicU8 = AtomicU8::new(WARM_IDLE);
+
+fn try_begin_warm(state: &AtomicU8, exists: bool) -> bool {
+  if exists {
+    return false;
+  }
+  state
+    .compare_exchange(
+      WARM_IDLE,
+      WARM_IN_FLIGHT,
+      Ordering::AcqRel,
+      Ordering::Acquire,
+    )
+    .is_ok()
+}
+
+fn finish_warm(state: &AtomicU8, created: bool) {
+  state.store(
+    if created { WARM_IDLE } else { WARM_FAILED },
+    Ordering::Release,
+  );
+}
+
+fn ensure_window_with<W>(
+  gate: &Mutex<()>,
+  mut existing: impl FnMut() -> Option<W>,
+  build: impl FnOnce() -> Option<W>,
+) -> Option<W> {
+  if let Some(window) = existing() {
     return Some(window);
   }
+  let _guard = gate.lock().unwrap_or_else(|error| error.into_inner());
+  if let Some(window) = existing() {
+    return Some(window);
+  }
+  build()
+}
+
+fn build_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   let builder = crate::app_window::builder(
     app,
     PREVIEW_WINDOW_LABEL,
@@ -1198,6 +1240,32 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
       None
     }
   }
+}
+
+/// Creates the panel the first time it is needed; it is hidden, not closed,
+/// between dictations.
+fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+  ensure_window_with(
+    &WINDOW_BUILD,
+    || app.get_webview_window(PREVIEW_WINDOW_LABEL),
+    || build_window(app),
+  )
+}
+
+/// Pre-creates the hidden preview window off the main thread so the first
+/// shortcut press does not stall the main thread building WebView2.
+pub fn warm_window(app: &AppHandle) {
+  if !try_begin_warm(
+    &WARM_STATE,
+    app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some(),
+  ) {
+    return;
+  }
+  let app = app.clone();
+  tauri::async_runtime::spawn_blocking(move || {
+    let created = window(&app).is_some();
+    finish_warm(&WARM_STATE, created);
+  });
 }
 
 /// Places the panel, creating it the first time. Called off the main thread:
@@ -2003,5 +2071,97 @@ mod tests {
     assert_eq!(clamp_loudness(f32::NAN), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::INFINITY), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::NEG_INFINITY), SILENT_DBFS);
+  }
+
+  #[test]
+  fn concurrent_window_calls_build_once_and_share_the_result() {
+    use std::sync::{Arc, Condvar, atomic::AtomicUsize};
+
+    let gate = Arc::new(Mutex::new(()));
+    let slot = Arc::new(Mutex::new(None::<u32>));
+    let builds = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new((Mutex::new(false), Condvar::new()));
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+
+    let first = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      let entered = Arc::clone(&entered);
+      let release = Arc::clone(&release);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *entered.0.lock().unwrap() = true;
+            entered.1.notify_all();
+            let mut go = release.0.lock().unwrap();
+            while !*go {
+              go = release.1.wait(go).unwrap();
+            }
+            *slot.lock().unwrap() = Some(42);
+            Some(42)
+          },
+        )
+      })
+    };
+
+    // Wait until the first caller is inside `build`, holding `gate`.
+    {
+      let mut started = entered.0.lock().unwrap();
+      while !*started {
+        started = entered.1.wait(started).unwrap();
+      }
+    }
+
+    let second = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *slot.lock().unwrap() = Some(99);
+            Some(99)
+          },
+        )
+      })
+    };
+
+    // Let the first builder finish and release the gate.
+    *release.0.lock().unwrap() = true;
+    release.1.notify_all();
+
+    assert_eq!(first.join().unwrap(), Some(42));
+    assert_eq!(second.join().unwrap(), Some(42));
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn failed_warm_does_not_retry_while_a_press_still_builds() {
+    let state = AtomicU8::new(WARM_IDLE);
+    let gate = Mutex::new(());
+    assert!(try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, false));
+    finish_warm(&state, false);
+    assert!(!try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, true));
+
+    // A real press calls `ensure_window_with` directly and still builds.
+    let created = std::cell::Cell::new(None);
+    let built = ensure_window_with(
+      &gate,
+      || created.get(),
+      || {
+        created.set(Some(7));
+        created.get()
+      },
+    );
+    assert_eq!(built, Some(7));
   }
 }
