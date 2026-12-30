@@ -9,10 +9,14 @@ import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-an
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
-import { StatuteText } from "@/features/statutes/components/statute-text";
+import {
+  statuteAnnotationBlocks,
+  StatuteText,
+} from "@/features/statutes/components/statute-text";
 import { citingDecisionKeys } from "@/features/statutes/queries/citing-decisions";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
@@ -457,4 +461,54 @@ describe("StatuteText", () => {
     ).toBeUndefined();
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
   });
+});
+
+test("a plain statute selection is drawn again on its printed authority", () => {
+  const quote = "48 Stat. 891";
+  const text = "(Sec. 10; 48 Stat. 891; 15 U.S.C. 78j)";
+  const fulltext = `in connection with the purchase or sale of any security.\n\n${text}`;
+  const startOffset = text.indexOf(quote);
+  const endOffset = startOffset + quote.length;
+  const mark = {
+    blockAnchorId: "fulltext:1",
+    quote,
+    startOffset,
+    endOffset,
+    quotePrefix: text.slice(0, startOffset),
+    quoteSuffix: text.slice(endOffset),
+    color: "yellow",
+    kind: "highlight",
+    style: "highlight",
+    id: "019b0121-9dd7-7000-8000-0000000000aa",
+  } as const;
+  const authority = {
+    type: "paragraph",
+    role: "apparatus",
+    anchorId: "authority",
+    id: "authority",
+    plainText: text,
+    inlines: inlineText(text),
+  } satisfies Block;
+  for (const document of [
+    { blocks: [], fulltext },
+    { blocks: [authority], fulltext: null },
+  ]) {
+    const pieces = statuteAnnotationBlocks(
+      document.blocks,
+      document.fulltext,
+    ).flatMap(readerAnchorPiecesOf);
+    const { placed, orphaned } = placeReaderMarks([mark], pieces);
+    expect(orphaned).toEqual([]);
+    const anchor =
+      document.fulltext === null ? authority.anchorId : mark.blockAnchorId;
+    expect(placed).toHaveLength(1);
+    expect(placed.at(0)).toMatchObject({
+      blockAnchorId: anchor,
+      startOffset,
+      endOffset,
+    });
+    const markup = renderStatute({ ...document, annotationAnchors: placed });
+    expect(markup).toContain(`data-anchor="${anchor}"`);
+    expect(markup).toContain(`data-annotation-id="${mark.id}"`);
+  }
 });

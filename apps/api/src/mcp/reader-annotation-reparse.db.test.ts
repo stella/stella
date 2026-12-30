@@ -1,11 +1,19 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import {
+  buildFulltextParagraphBlocks,
+  readerAnchorPiecesOf,
+} from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import {
+  placeReaderMarks,
+  type ReaderTextPiece,
+  readerTextQuoteContext,
+} from "@stll/legal-ast/reader-text-quote";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -15,9 +23,11 @@ import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
+import { formatAnnotationsForPrompt } from "@/api/handlers/chat/chat-prompt";
 import type { SafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
+import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { createAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
 import { PUBLIC_LAW_ANNOTATION_PLACEMENT } from "@/api/lib/legal-search/reader-annotations/target";
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
@@ -28,8 +38,10 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -150,7 +162,11 @@ const requestContext = (
         await Promise.resolve({
           status: "available" as const,
           readBlocks: async () =>
-            await Promise.resolve({ type: "blocks" as const, blocks }),
+            await Promise.resolve(
+              blocks.length === 0
+                ? { type: "no-blocks" as const }
+                : { type: "blocks" as const, blocks },
+            ),
           readTextPieces: async () =>
             await Promise.resolve({
               type: "pieces" as const,
@@ -610,3 +626,193 @@ describe("reader marks across a re-parse of their decision", () => {
     ]);
   });
 });
+
+const selected = ({ anchorId, text }: ReaderTextPiece, quote: string) => {
+  const startOffset = text.indexOf(quote);
+  expect(startOffset).toBeGreaterThanOrEqual(0);
+  const endOffset = startOffset + quote.length;
+  return {
+    blockAnchorId: anchorId,
+    quote,
+    startOffset,
+    endOffset,
+    ...readerTextQuoteContext(text, { startOffset, endOffset }),
+  };
+};
+
+test.each(["decision", "statute"] as const)(
+  "a %s comment follows the printed passage through listing and chat",
+  async (targetType) => {
+    const caller = await createCaller();
+    const decision = targetType === "decision";
+    const targetId = decision ? DECISION_ID : STATUTE_ID;
+    const { blocks } = decision ? uohsCaption() : ecfrAuthority;
+    const pieces = blocks.flatMap(readerAnchorPiecesOf);
+    const context = requestContext(caller, blocks);
+    const args = { target_type: targetType, target_id: targetId };
+    const list = async (current: readonly Block[]) =>
+      payloadOf(
+        await handleMcpToolCall({
+          mode: "advanced",
+          toolName: "list_reader_annotations",
+          context: requestContext(caller, current),
+          args,
+        }),
+      ).annotations;
+    const note = "Check the citation against the printed wording.";
+    const comment = { kind: "comment", body: note, targetId, targetType };
+    for (const spans of [
+      [],
+      [
+        {
+          blockAnchorId: "fulltext:0",
+          startOffset: 0,
+          endOffset: 1,
+          quote: "",
+        },
+      ],
+    ]) {
+      expect(v.is(createAnnotationBodySchema, { ...comment, spans })).toBe(
+        false,
+      );
+    }
+    const flat = buildFulltextParagraphBlocks(
+      pieces.map((piece) => piece.text).join("\n\n"),
+    ).flatMap(readerAnchorPiecesOf);
+    const unique = decision ? "UOHSX001MSSZ" : "48 Stat. 891";
+    const at = pieces.findIndex((piece) => piece.text.includes(unique));
+    expect(at).toBeGreaterThan(0);
+    const before = flat.at(at - 1) ?? panic("Missing preceding line");
+    const printed = pieces.at(at) ?? panic("Missing printed paragraph");
+    const passage = [
+      selected(before, before.text.slice(-8)),
+      selected(flat.at(at) ?? panic("Missing flat line"), unique),
+    ];
+    const repeated = decision
+      ? flat.filter((piece) => piece.text.includes("hospodářské soutěže"))
+      : [];
+    expect(repeated).toHaveLength(decision ? 2 : 0);
+    const split = `${before.text.slice(-8)} ${printed.text}`;
+    const cases = [
+      passage,
+      [selected(printed, unique)],
+      [selected({ anchorId: "fulltext:0", text: split }, split)],
+      ...repeated.map((piece) => [selected(piece, "hospodářské soutěže")]),
+      ...(decision
+        ? [
+            [
+              selected(
+                { anchorId: "supplement-summary:0", text: printed.text },
+                unique,
+              ),
+            ],
+          ]
+        : []),
+    ];
+    if (!decision) {
+      const refused = await handleMcpToolCall({
+        mode: "advanced",
+        toolName: "create_reader_annotation",
+        context: requestContext(caller, []),
+        args: {
+          ...args,
+          mark: { kind: "comment", body: note },
+          passages: [{ quote: unique }],
+        },
+      });
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(
+        "flat text without anchored blocks",
+      );
+      expect(await list([])).toEqual([]);
+    }
+    for (const spans of cases) {
+      const body = v.parse(createAnnotationBodySchema, { ...comment, spans });
+      // db-await-in-loop: preserve the creation order across independently saved selections.
+      const saved = await Result.gen(() =>
+        createReaderAnnotationHandler({
+          ...caller,
+          body,
+          safeDb: context.safeDb,
+          recordAuditEvent: async () => await Promise.resolve(),
+          replayIdentity: "spans",
+          placement: PUBLIC_LAW_ANNOTATION_PLACEMENT,
+        }),
+      );
+      if (Result.isError(saved)) {
+        throw saved.error;
+      }
+    }
+    const page = await Result.gen(() =>
+      listReaderAnnotationsHandler({
+        ...caller,
+        query: { targetType, targetId },
+        safeDb: context.safeDb,
+        readCopies: context.testDependencies?.readWithdrawnCopies,
+      }),
+    );
+    if (Result.isError(page)) {
+      throw page.error;
+    }
+    const rows = page.value.items;
+    expect(rows).toMatchObject(cases.flat());
+    const { placed, orphaned } = placeReaderMarks(rows, pieces);
+    expect(
+      orphaned.map(({ mark: item, reason }) => [item.quote, reason]),
+    ).toEqual([[split, "quote_not_found"]]);
+    const expected = [
+      pieces.at(at - 1) ?? panic("Missing preceding paragraph"),
+      printed,
+      printed,
+      ...pieces.filter((piece) => piece.text.includes("hospodářské soutěže")),
+      ...(decision ? [printed] : []),
+    ];
+    expect(placed.map((row) => row.blockAnchorId)).toEqual(
+      expected.map((piece) => piece.anchorId),
+    );
+    for (const [index, row] of placed.entries()) {
+      expect(
+        expected.at(index)?.text.slice(row.startOffset, row.endOffset),
+      ).toBe(row.quote.trim());
+    }
+    const listed = await list(blocks);
+    expect(listed).toHaveLength(cases.length);
+    expect(
+      listed.every((entry) => "body" in entry && entry.body === note),
+    ).toBe(true);
+    expect(listed.flatMap((entry) => entry.passages)).toEqual(
+      rows.map((row) => {
+        const location = placed.find((item) => item.id === row.id);
+        return location === undefined
+          ? {
+              placement: "orphaned",
+              quote: row.quote,
+              reason: "quote_not_found",
+            }
+          : {
+              placement: "placed",
+              quote: row.quote,
+              anchor: location.blockAnchorId,
+            };
+      }),
+    );
+    const prompt = formatAnnotationsForPrompt(
+      { rows: rows.map((row) => ({ ...row, mine: true })), total: rows.length },
+      blocks,
+    );
+    expect(prompt).toContain(note);
+    expect(prompt).toContain("with no place");
+    for (const piece of expected) {
+      expect(prompt).toContain(`[${piece.anchorId}]`);
+    }
+    if (!decision) {
+      const flatListing = await list([]);
+      expect(flatListing).toHaveLength(cases.length);
+      expect(
+        flatListing
+          .flatMap((entry) => entry.passages)
+          .every((item) => item["placement"] === "orphaned"),
+      ).toBe(true);
+    }
+  },
+);

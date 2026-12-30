@@ -1104,3 +1104,60 @@ test("already preferred collection keeps every paragraph, anchor and citation of
     expect(bodyText.slice(span.start, span.end)).toBe(citationText);
   }
 });
+
+test("the ÚOHS caption keeps the reader's anchors across document projections", async () => {
+  const { uohsCaption } = await import("@/api/tests/helpers/uohs-caption");
+  const id = createSafeId<"caseLawDecision">();
+  const documentAst = uohsCaption();
+  const fulltext = documentAst.blocks
+    .map((block) => block.plainText)
+    .join("\n\n");
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    documentAst,
+    fulltext,
+    caseNumber: "2 Cdo 2/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+  });
+  const read = await readApi(id);
+  // A host failing the former ordering check still sent its stored AST
+  // alongside the fallback text. The web reader parses that wire value.
+  const previous = decisionReaderTextPieces(
+    projectDecisionReader({ ...read, documentAst, fulltext }),
+  );
+  expect(previous).toContainEqual({
+    anchorId: documentAst.blocks.at(1)?.anchorId ?? panic("Missing caption"),
+    text: "UOHSX001MSSZ",
+  });
+  expect(
+    previous.some(({ anchorId }) => anchorId.startsWith("fulltext:")),
+  ).toBe(false);
+  expect(decisionReaderTextPieces(projectDecisionReader(read))).toEqual(
+    previous,
+  );
+  const target = await resolveAnnotationTarget(
+    { targetId: id, targetType: "decision" },
+    { caseLawDb },
+  );
+  if (target.status !== "available") {
+    panic("Expected public caption");
+  }
+  expect(await target.readTextPieces()).toEqual({
+    type: "pieces",
+    pieces: previous,
+  });
+  const structure = await target.readBlocks();
+  if (structure.type !== "blocks") {
+    panic("Expected anchored text");
+  }
+  const current = new Set(structure.blocks.map(({ anchorId }) => anchorId));
+  expect(
+    await target.resolveHeldAnchors(
+      [...current, "fulltext:0", "supplement-summary:0"],
+      current,
+    ),
+  ).toEqual(new Map());
+});
