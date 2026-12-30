@@ -228,6 +228,7 @@ import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
+import { requestAbortRefusal } from "@/api/lib/errors/request-abort";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
@@ -365,6 +366,7 @@ import {
 } from "@/api/lib/legal-search/legal-alternatives";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
+import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
@@ -5822,7 +5824,16 @@ const answerCorpusIndexSearch = async (
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
       const { cause } = outcome.error;
-      // A read the request itself ended says nothing of the index.
+      // A read the request itself ended says nothing of the index, whether it
+      // was the source registry's or the index's own.
+      const ended =
+        (signal === undefined
+          ? null
+          : requestAbortRefusal(signal, outcome.error)) ??
+        publicReadTimeoutError(outcome.error);
+      if (ended !== null) {
+        throw ended;
+      }
       if (
         CorpusIndexError.is(cause) &&
         (cause.reach === "caller_aborted" || cause.reach === "budget_expired")

@@ -20,6 +20,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import { HttpStatusResponse } from "@/api/http/status";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { sourceRegistryError } from "@/api/lib/case-law/non-redistributable-sources";
 import { bodyPreviewJoin } from "@/api/lib/case-law/search-sql";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { CorpusServingGenerationAbsentError } from "@/api/lib/legal-search/corpus-index-generation-store";
@@ -39,7 +40,10 @@ import {
   searchIndexUnavailableError,
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
-import { runWithinRequestLatencyCap } from "@/api/lib/load/request-latency-budget";
+import {
+  requestBudgetExpiry,
+  runWithinRequestLatencyCap,
+} from "@/api/lib/load/request-latency-budget";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -639,6 +643,7 @@ test.each([
   {
     label: "its caller's abort",
     query: "describe a read its caller ends",
+    endedRead: "index",
     abortsCaller: true,
     budgetMs: 10_000,
     expected: { status: 400, code: "request_aborted" },
@@ -646,13 +651,30 @@ test.each([
   {
     label: "its latency budget",
     query: "describe a read its budget ends",
+    endedRead: "index",
     abortsCaller: false,
     budgetMs: 50,
     expected: { status: 503, code: PUBLIC_READ_TIMEOUT_CODE },
   },
+  {
+    label: "its caller's abort of the source registry",
+    query: "describe a registry read its caller ends",
+    endedRead: "registry",
+    abortsCaller: true,
+    budgetMs: 10_000,
+    expected: { status: 400, code: "request_aborted" },
+  },
+  {
+    label: "its latency budget at the source registry",
+    query: "describe a registry read its budget ends",
+    endedRead: "registry",
+    abortsCaller: false,
+    budgetMs: 10_000,
+    expected: { status: 503, code: PUBLIC_READ_TIMEOUT_CODE },
+  },
 ])(
   "a description ended by $label is refused as that",
-  async ({ query, abortsCaller, budgetMs, expected }) => {
+  async ({ query, endedRead, abortsCaller, budgetMs, expected }) => {
     const originalFetch = globalThis.fetch;
     const caller = new AbortController();
     testFetchState.set(
@@ -663,9 +685,11 @@ test.each([
         ) => {
           const signal = init?.signal ?? panic("Expected a bounded read");
           const ended = Promise.withResolvers<never>();
-          signal.addEventListener("abort", () => {
-            ended.reject(signal.reason);
-          });
+          const reject = () => ended.reject(signal.reason);
+          signal.addEventListener("abort", reject);
+          if (signal.aborted) {
+            reject();
+          }
           if (abortsCaller) {
             caller.abort();
           }
@@ -720,10 +744,26 @@ test.each([
                 await Promise.resolve(courtWeightMapFromSeed()),
               readServingTarget: async () =>
                 await Promise.resolve(Result.ok(target)),
-              readSourceRegistry: async () =>
-                await Promise.resolve(
-                  Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-                ),
+              readSourceRegistry: async () => {
+                if (endedRead === "index") {
+                  return Result.ok({
+                    excludedSourceIds: [],
+                    nameById: new Map(),
+                  });
+                }
+                if (abortsCaller) {
+                  caller.abort();
+                }
+                return Result.err(
+                  sourceRegistryError(
+                    abortsCaller
+                      ? caller.signal.reason
+                      : requestBudgetExpiry("statement cancelled", {
+                          clampedTimeout: true,
+                        }),
+                  ),
+                );
+              },
             },
           }),
       ),
