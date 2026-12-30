@@ -19,7 +19,7 @@ type Messages = {
     "startFree": "Start free";
   };
   "footer": {
-    "agent": "AI agent";
+    "agent": "AI chat";
     "anonymization": "Anonymization";
     "connect": "Connect";
     "contact": "Contact us";
@@ -43,7 +43,7 @@ type Messages = {
   "hero": {
     "badge": "Actively developed";
     "selfHost": "Self-host";
-    "subtitle": "The <gh>open-source</gh> legal workspace: matters, documents, review, and an AI agent that answers with citations.";
+    "subtitle": "The <gh>open-source</gh> legal workspace: matters, documents, review, and AI that answers with citations.";
     "title": "Put AI to work on every matter.";
   };
   "home": {
@@ -57,7 +57,7 @@ type Messages = {
     "subtitle": "Bring live matter context into the tools where you work.";
     "title": "Workspace, meet MCP.";
     "toolsBody": "Search, read, and fill templates through the same registry that powers the stella CLI.";
-    "toolsTitle": "Tools for AI agents.";
+    "toolsTitle": "Tools for AI apps.";
   };
   "meta": {
     "homeDescription": "Open-source legal workspace for documents, matters, contract review, and case-law research. Self-host or use our cloud. Usage-based AI, no vendor lock-in.";
@@ -92,10 +92,10 @@ type Messages = {
     "product": "Product";
     "products": {
       "agent": {
-        "blurb": "Chat with your matters, documents, registries, and connected tools in one place. The AI agent acts with approvals and source previews, grounds its answers in citations, and extends through skills and external connectors.";
-        "discover": "Discover the AI agent";
-        "eyebrow": "AI agent";
-        "title": "An AI agent that works across your matters, files, and tools.";
+        "blurb": "Chat with your matters, documents, registries, and connected tools in one place. AI acts with approvals and source previews, grounds its answers in citations, and extends through skills and external connectors.";
+        "discover": "Discover AI chat";
+        "eyebrow": "AI chat";
+        "title": "AI that works across your matters, files, and tools.";
       };
       "anonymization": {
         "blurb": "Replaces the names, organisations, and identifying details it finds. You can check the result before you send it.";
@@ -116,7 +116,7 @@ type Messages = {
         "title": "Edit Word documents in the browser, without leaving the matter.";
       };
       "public-data": {
-        "blurb": "Case law and company registries from official public sources, collected by stella's Legal Atlas with their structure preserved. Read a decision, look up a company, follow citations, and reference any of it from a matter or hand it to the AI agent.";
+        "blurb": "Case law and company registries from official public sources, collected by stella's Legal Atlas with their structure preserved. Read a decision, look up a company, follow citations, and reference any of it from a matter or hand it to AI.";
         "discover": "Discover Public data";
         "eyebrow": "Public data";
         "title": "Legal data, ready for your work.";
@@ -164,7 +164,7 @@ type Messages = {
           "title": "Works across your matters";
         };
         "1": {
-          "body": "Bring documents into the conversation and ask the AI agent to read, compare, or summarise them.";
+          "body": "Bring documents into the conversation and ask AI to read, compare, or summarise them.";
           "title": "Reads your files";
         };
         "2": {
@@ -172,11 +172,11 @@ type Messages = {
           "title": "Connected tools";
         };
         "3": {
-          "body": "The AI agent asks before it acts, so you stay in control of each step.";
+          "body": "AI asks before it acts, so you stay in control of each step.";
           "title": "Approvals before acting";
         };
         "4": {
-          "body": "See what the AI agent is reading with a preview of the source behind each step.";
+          "body": "See what AI is reading with a preview of the source behind each step.";
           "title": "Source previews";
         };
         "5": {
@@ -185,15 +185,15 @@ type Messages = {
         };
       };
       "cta": {
-        "heading": "Hand the AI agent a real matter.";
+        "heading": "Try AI chat on a real matter.";
       };
       "faqs": {
         "0": {
           "answer": "No. It asks for approval before it acts, and it shows a source preview for what it reads, so you can follow and confirm each step.";
-          "question": "Does the AI agent act on its own?";
+          "question": "Does AI act on its own?";
         };
         "1": {
-          "answer": "Through skills (reusable instructions and tools) and external connectors that are MCP-compatible. Both extend what the AI agent can reach without changing the chat itself.";
+          "answer": "Through skills (reusable instructions and tools) and external connectors that are MCP-compatible. Both extend what AI can reach without changing the chat itself.";
           "question": "How do I add new capabilities?";
         };
         "2": {
@@ -201,25 +201,25 @@ type Messages = {
           "question": "Where do its answers come from?";
         };
       };
-      "metaDescription": "Chat with your matters, documents, registries, and connected tools. The AI agent acts with approvals, grounds answers in citations, and extends via skills.";
-      "metaTitle": "AI agent for legal matters | stella";
+      "metaDescription": "Chat with your matters, documents, registries, and connected tools. AI acts with approvals, grounds answers in citations, and extends via skills.";
+      "metaTitle": "AI chat for legal matters | stella";
       "quickAnswer": {
-        "answer": "The AI agent chats with your matters, files, company registries, and connected tools. It asks for approval before acting, shows a source preview for what it reads, and grounds answers in citations. You can extend it with reusable skills and external connectors that are MCP-compatible.";
-        "question": "What can the AI agent do?";
+        "answer": "AI chat works with your matters, files, company registries, and connected tools. It asks for approval before acting, shows a source preview for what it reads, and grounds answers in citations. You can extend it with reusable skills and external connectors that are MCP-compatible.";
+        "question": "What can AI chat do?";
       };
       "sections": {
         "0": {
           "bullets": {
             "0": "Chat over matters, documents, and contacts in one conversation";
             "1": "Pull company and registry data into the same thread";
-            "2": "Hand a tabular review to the AI agent for follow-up questions";
+            "2": "Hand a tabular review to AI for follow-up questions";
           };
           "heading": "Ask once, across everything in the matter";
         };
         "1": {
           "bullets": {
             "0": "Each action waits for your approval before it runs";
-            "1": "A source preview shows what the AI agent read for every step";
+            "1": "A source preview shows what AI read for every step";
             "2": "Citations open the source document at the exact passage";
           };
           "heading": "You stay in control";
@@ -227,7 +227,7 @@ type Messages = {
         "2": {
           "bullets": {
             "0": "Skills are instructions and tools you can reuse across matters";
-            "1": "External connectors are MCP-compatible, so the AI agent reaches more tools";
+            "1": "External connectors are MCP-compatible, so AI reaches more tools";
             "2": "Add capabilities without changing how the chat works";
           };
           "heading": "Extend it with skills and connectors";
@@ -338,7 +338,7 @@ type Messages = {
           "title": "Workspace permissions apply";
         };
         "4": {
-          "body": "Commands return machine-readable JSON for scripts and AI agents as well as readable terminal output for people.";
+          "body": "Commands return machine-readable JSON for scripts and AI apps as well as readable terminal output for people.";
           "title": "Structured output";
         };
         "5": {
@@ -366,7 +366,7 @@ type Messages = {
       "metaDescription": "Search, read, and work with stella from the command line or any MCP-compatible client. Both surfaces share the same capabilities, permissions, and data.";
       "metaTitle": "MCP server and CLI for your legal workspace | stella";
       "quickAnswer": {
-        "answer": "They are two interfaces to the same stella capabilities. The CLI mirrors the MCP tool registry as commands, while the MCP server lets compatible AI agents and tools work with matters, documents, templates, and public legal data under the same access controls.";
+        "answer": "They are two interfaces to the same stella capabilities. The CLI mirrors the MCP tool registry as commands, while the MCP server lets compatible AI apps and tools work with matters, documents, templates, and public legal data under the same access controls.";
         "question": "What are the stella CLI and MCP server?";
       };
       "sections": {
@@ -382,7 +382,7 @@ type Messages = {
           "bullets": {
             "0": "Expose matters, documents, case law, templates, and other approved tools";
             "1": "Keep the capability catalogue and CLI commands generated from one registry";
-            "2": "Connect compatible AI agents without copying legal data into another workspace";
+            "2": "Connect compatible AI apps without copying legal data into another workspace";
           };
           "heading": "The same capabilities through MCP";
         };
@@ -402,8 +402,8 @@ type Messages = {
             "body": "Add the server and sign in:";
           };
         };
-        "heading": "Connect an AI agent";
-        "intro": "Point any MCP-compatible client at the endpoint below, or at your own server's /mcp path when self-hosting. The first connection opens a browser sign-in, and the agent holds only the scopes you approve.";
+        "heading": "Connect an AI app";
+        "intro": "Point any MCP-compatible client at the endpoint below, or at your own server's /mcp path when self-hosting. The first connection opens a browser sign-in, and the client holds only the scopes you approve.";
         "outro": "Any client that speaks Streamable HTTP with OAuth 2.1 connects the same way. Prefer the terminal? Install the CLI and sign in:";
       };
     };
@@ -473,7 +473,7 @@ type Messages = {
           "question": "Can I open the same document in Microsoft Word?";
         };
         "5": {
-          "answer": "Yes. The document is part of its matter, so the AI agent can read it and propose edits as tracked changes in the same document.";
+          "answer": "Yes. The document is part of its matter, so AI can read it and propose edits as tracked changes in the same document.";
           "question": "Can stella's AI work on the document I am editing?";
         };
       };
@@ -499,7 +499,7 @@ type Messages = {
             "0": "Move between the document and its matter without uploading copies";
             "1": "Keep document properties and revisions with the file";
             "2": "Open the same document through the desktop bridge when needed";
-            "3": "Use the document as context for the AI agent";
+            "3": "Use the document as context for AI";
           };
           "heading": "Connected to the rest of the matter";
         };
@@ -542,7 +542,7 @@ type Messages = {
           "title": "By jurisdiction";
         };
         "5": {
-          "body": "Reference any source from a matter so the AI agent's answers stay traceable to it.";
+          "body": "Reference any source from a matter so AI answers stay traceable to it.";
           "title": "Grounded for AI";
         };
       };
@@ -559,14 +559,14 @@ type Messages = {
           "question": "Which jurisdictions and registries are covered?";
         };
         "2": {
-          "answer": "Yes. Public data referenced from a matter becomes a grounded source: the AI agent cites the underlying decision or record so its answers stay traceable.";
+          "answer": "Yes. Public data referenced from a matter becomes a grounded source: AI cites the underlying decision or record so its answers stay traceable.";
           "question": "Can the AI use this data?";
         };
       };
-      "metaDescription": "Case law and company registries from official public sources. Read decisions, look up companies, follow citations, and pull it into a matter or the AI agent.";
+      "metaDescription": "Case law and company registries from official public sources. Read decisions, look up companies, follow citations, and pull it into a matter or AI chat.";
       "metaTitle": "Case law and company registry data | stella";
       "quickAnswer": {
-        "answer": "Two kinds. Official public case law, collected with its structure preserved so you can read and search decisions and follow their citations. And direct access to national company and commercial registries, so you can pull official company data straight into a matter. Both are grounded sources the AI agent can cite.";
+        "answer": "Two kinds. Official public case law, collected with its structure preserved so you can read and search decisions and follow their citations. And direct access to national company and commercial registries, so you can pull official company data straight into a matter. Both are grounded sources AI can cite.";
         "question": "What public data does stella bring in?";
       };
       "sections": {
@@ -589,10 +589,10 @@ type Messages = {
         "2": {
           "bullets": {
             "0": "Reference a decision or company record from a matter";
-            "1": "The AI agent cites the underlying source, not a paraphrase";
+            "1": "AI cites the underlying source, not a paraphrase";
             "2": "Search across sources, not just within one";
           };
-          "heading": "One grounded source for the AI agent";
+          "heading": "One grounded source for AI";
         };
       };
     };
@@ -680,7 +680,7 @@ type Messages = {
         "2": {
           "bullets": {
             "0": "Reviews live in the matter, next to its files and chat";
-            "1": "Hand a review to the AI agent for follow-up questions";
+            "1": "Hand a review to AI for follow-up questions";
             "2": "Export the table or keep refining it in place";
           };
           "heading": "It lives where the work lives";
@@ -815,7 +815,7 @@ type Messages = {
           "title": "Review and research";
         };
         "3": {
-          "body": "Bring the AI agent and knowledge tools into the same workspace as your files.";
+          "body": "Bring AI and knowledge tools into the same workspace as your files.";
           "title": "Chat and knowledge tools";
         };
         "4": {
@@ -871,8 +871,8 @@ type Messages = {
     };
   };
   "story": {
-    "agentBody": "The AI agent searches the matter, reads the relevant text, and answers with citations that open the source at the exact passage. Use it in stella, or connect it to the tools you already work in.";
-    "agentEyebrow": "AI agent";
+    "agentBody": "AI searches the matter, reads the relevant text, and answers with citations that open the source at the exact passage. Use it in stella, or connect it to the tools you already work in.";
+    "agentEyebrow": "AI chat";
     "agentTitle": "Ask once. Every answer cites its source.";
     "bringEditorToFront": "Bring stella Editor to front";
     "bringTerminalToFront": "Bring stella terminal to front";
@@ -885,14 +885,14 @@ type Messages = {
     "dataMainAlt": "Czech Supreme Court decision 27 Cdo 59/2022 with numbered paragraphs, an AI issue note, a highlight and underline, a lawyer comment, and a chat with two questions and cited answers.";
     "dataSupremeAlt": "Czech Supreme Court decision 27 Cdo 1525/2025 with numbered paragraphs, an AI issue note, a highlight and underline, a lawyer comment, and a chat with two questions and cited answers.";
     "dataTitle": "Bring the law and the data with you.";
-    "exploreAgent": "Explore AI agent";
+    "exploreAgent": "Explore AI chat";
     "exploreAnonymization": "Explore Anonymization";
     "explorePublicData": "Explore Public data";
     "exploreTabularReview": "Explore Tabular Review";
     "exploreTemplates": "Explore Templates";
     "exploreWorkspace": "Explore Workspace";
     "eyebrow": "A connected workspace";
-    "intro": "Source material, review, and final documents stay in the matter and build on each other. Work on the matter with the AI agent, and verify every step it takes.";
+    "intro": "Source material, review, and final documents stay in the matter and build on each other. Work on the matter with AI, and verify every step it takes.";
     "openEditor": "Open Editor";
     "proofByokBody": "Use your own provider keys for AI features.";
     "proofByokTitle": "Bring your own models";

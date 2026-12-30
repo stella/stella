@@ -5,11 +5,11 @@ import { publicSiteUrl } from "@stll/api-contract/public-site";
 export const GUIDE_URL = publicSiteUrl("connectAiAssistantDocs");
 
 // The setup guide is in English in every locale.
-const GUIDE_HEADING = "Instructions for AI agents";
+export const GUIDE_HEADING = "Instructions for AI apps";
 
 /** Heading anchors on the setup guide, the single source of the steps. */
 export const GUIDE_ANCHOR = {
-  agent: "#instructions-for-ai-agents",
+  agent: `#${GUIDE_HEADING.toLowerCase().replaceAll(" ", "-")}`,
   claude: "#connect-claude",
   generic: "#connect-your-assistant",
 } as const;

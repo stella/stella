@@ -8,13 +8,13 @@ sidebar:
 stella exposes a remote MCP server. Any assistant that supports Streamable HTTP
 with OAuth can connect to the matters and documents you can access.
 
-The fastest way is to let your agent do it: copy the instructions from
-**Settings → Connections** in stella and paste them into Claude Code, Codex,
-Cursor, or another agent. The steps it follows are below.
+The fastest way is to let your AI app do it: copy the instructions from
+**Settings → Connections** in stella and paste them into Claude Code, Codex
+or another AI app. The steps it follows are below.
 
 ## Add stella to Claude Code or Codex
 
-Install the stella plugin, then ask your agent to connect to stella. The
+Install the stella plugin, then ask your AI app to connect to stella. The
 plugin adds stella's MCP server and a skill that runs the sign-in and checks
 the connection.
 
@@ -32,12 +32,12 @@ codex plugin marketplace add stella/plugins
 codex plugin add stella@stella
 ```
 
-Your agent shows you a sign-in link; open it, approve the connection in
-stella, and the agent confirms once the sign-in succeeds. **Settings →
+Your AI app shows you a sign-in link; open it, approve the connection in
+stella, and the app confirms once the sign-in succeeds. **Settings →
 Connections** in stella lists the connection afterwards, and you can
 disconnect it there.
 
-## Instructions for AI agents
+## Instructions for AI apps
 
 If your user asked you to connect them to stella, follow these steps. Use the
 server address they gave you; without one, use `https://api.stll.app/mcp`.

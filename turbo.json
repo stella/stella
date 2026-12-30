@@ -2708,6 +2708,7 @@
         "$TURBO_ROOT$/apps/api/scripts/**",
         "$TURBO_ROOT$/apps/desktop/src/**",
         "$TURBO_ROOT$/apps/landing/public/robots.txt",
+        "$TURBO_ROOT$/apps/landing/src/content/docs/docs/get-started/connect-ai-assistant.md",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
