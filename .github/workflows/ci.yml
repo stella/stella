@@ -7014,7 +7014,7 @@ jobs:
       - name: Install scripts workspace dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
+          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine...","--filter","stella"]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
           # Restored Windows global-store links can omit transitive dependency
