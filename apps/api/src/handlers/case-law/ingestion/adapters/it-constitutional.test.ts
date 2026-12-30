@@ -1373,7 +1373,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
       events: {
         level: "info" | "warn";
         message: string;
-        attrs?: Record<string, unknown>;
+        attrs?: Record<string, unknown> | undefined;
       }[],
       requestedUrls: string[],
     ) => Promise<void>,
@@ -1381,7 +1381,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     const events: {
       level: "info" | "warn";
       message: string;
-      attrs?: Record<string, unknown>;
+      attrs?: Record<string, unknown> | undefined;
     }[] = [];
     const requestedUrls: string[] = [];
     const sink = getIngestionDiagnosticsSink();
@@ -1448,7 +1448,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     const misfiled =
       page1980.decisions.find((d) => d.sourceDocumentId === "1982:69:S") ??
       panic("Missing 1982:69:S");
-    expect(misfiled.caseNumber).toBe("S 69/1982");
+    expect(String(misfiled.caseNumber)).toBe("S 69/1982");
     expect(misfiled.metadata).toMatchObject({
       italianArchive: {
         decision: { year: "1982", archiveYear: 1980, filedOutOfYear: true },
@@ -1477,18 +1477,25 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
       page: 0,
     });
     expect(rec1980.publisherCount).toBe(2);
-    expect(rec1980.items.map((i) => i.identity.sourceDocumentId)).toEqual([
-      "1980:1:S",
-      "1982:69:S",
-    ]);
+    expect(
+      rec1980.items.map((i) =>
+        i.identity.type === "document"
+          ? i.identity.sourceDocumentId
+          : panic("Expected document identity"),
+      ),
+    ).toEqual(["1980:1:S", "1982:69:S"]);
     const rec1982 = await itConstitutionalAdapter.reconciliation.listSlicePage({
       slice: "1982",
       page: 0,
     });
     expect(rec1982.publisherCount).toBe(1);
-    expect(rec1982.items.map((i) => i.identity.sourceDocumentId)).toEqual([
-      "1982:1:S",
-    ]);
+    expect(
+      rec1982.items.map((i) =>
+        i.identity.type === "document"
+          ? i.identity.sourceDocumentId
+          : panic("Expected document identity"),
+      ),
+    ).toEqual(["1982:1:S"]);
     // 1981_2000 was fetched once for the cross-year lookup and reused for 1982.
     expect(urls.filter((u) => u.includes("1981_2000"))).toHaveLength(2);
   });
@@ -1542,18 +1549,25 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
       page: 0,
     });
     expect(rec1980.publisherCount).toBe(1);
-    expect(rec1980.items.map((i) => i.identity.sourceDocumentId)).toEqual([
-      "1980:1:S",
-    ]);
+    expect(
+      rec1980.items.map((i) =>
+        i.identity.type === "document"
+          ? i.identity.sourceDocumentId
+          : panic("Expected document identity"),
+      ),
+    ).toEqual(["1980:1:S"]);
     const rec1982 = await itConstitutionalAdapter.reconciliation.listSlicePage({
       slice: "1982",
       page: 0,
     });
     expect(rec1982.publisherCount).toBe(2);
-    expect(rec1982.items.map((i) => i.identity.sourceDocumentId)).toEqual([
-      "1982:1:S",
-      "1982:69:S",
-    ]);
+    expect(
+      rec1982.items.map((i) =>
+        i.identity.type === "document"
+          ? i.identity.sourceDocumentId
+          : panic("Expected document identity"),
+      ),
+    ).toEqual(["1982:1:S", "1982:69:S"]);
   });
 
   // Case 3 & 4: In BOTH 1980 and 1982, and DIFFERENT; re-reading 1980 after 1982 changes nothing.
