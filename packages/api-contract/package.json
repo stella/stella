@@ -199,6 +199,7 @@
     "./sk-court-tiers": "./src/sk-court-tiers.ts",
     "./case-law-filter-scope": "./src/case-law-filter-scope.ts",
     "./case-law-decision-filters": "./src/case-law-decision-filters.ts",
+    "./case-law-coverage": "./src/case-law-coverage.ts",
     "./case-law-courts": "./src/case-law-courts.ts",
     "./court-citation-aliases": "./src/court-citation-aliases.ts",
     "./court-citation-directory": "./src/court-citation-directory.ts",

@@ -561,6 +561,34 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain("1 of 1");
   });
 
+  test("a current sync without a publisher total still dates a late count", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEVER_MEASURED,
+                  health: {
+                    state: "current",
+                    lastSyncAt: COVERAGE.generatedAt,
+                    storedCount: "stale",
+                  },
+                  storedAsOf: "2026-09-12T12:00:00.000Z",
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(markup).toContain(messages.common.outOfDate);
+    expect(markup).toContain("Our count dates from Sep 12, 2026");
+  });
+
   test("a source with no total yet still says since when its publisher cannot be read", () => {
     const markup = render(
       <CaseLawCoveragePage

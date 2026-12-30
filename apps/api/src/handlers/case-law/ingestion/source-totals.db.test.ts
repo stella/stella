@@ -10,7 +10,9 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
+import * as fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -39,6 +41,7 @@ import {
   SourceReportedTotalError,
   sourceStoredTotalNextRefreshAt,
   sourceStoredTotalRefreshClaim,
+  sourceStoredTotalRetryMs,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import {
@@ -59,6 +62,31 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
 // a set lands as all three, a rewrite replaces all three, a value no
 // publisher could state is refused, and a key no source carries writes
 // nothing at all.
+
+test("stored count retry waits are bounded and monotone in time overdue", async () => {
+  const hour = 3_600_000;
+  const offset = fc.oneof(
+    fc.integer(),
+    fc.constantFrom(4 * hour - 1, 4 * hour, 12 * hour - 1, 12 * hour),
+  );
+  await assertProperty(
+    "stored count retry waits are bounded and monotone in time overdue",
+    fc.property(offset, offset, (a, b) => {
+      const due = new Date(0);
+      const wait = (ms: number) =>
+        sourceStoredTotalRetryMs({ due, now: new Date(ms) });
+      const first = Math.min(a, b);
+      const last = Math.max(a, b);
+      expect(wait(first)).toBeLessThanOrEqual(wait(last));
+      for (const ms of [first, last]) {
+        const hours = wait(ms) / hour;
+        expect([4, 8, 24]).toContain(hours);
+        expect(hours === 4).toBe(ms < 4 * hour);
+        expect(hours === 24).toBe(ms >= 12 * hour);
+      }
+    }),
+  );
+});
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -530,6 +558,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       id,
       adapterKey,
       name: "stored total fixture",
+      createdAt: dueAt,
       storedTotalNextRefreshAt: dueAt,
     });
     if (rows > 0) {
@@ -803,6 +832,37 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(observedRoles).toEqual(["stella_ingestion"]);
   });
 
+  test("a deadline refusal on the count connection defers the claim without counting", async () => {
+    const sourceId = await seedCountedSource(0);
+    let starts = 0;
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: NOW,
+        acquireAdmission: async (phase) =>
+          phase === "start" && ++starts === 3 ? "out_of_time" : "granted",
+        countSource: async (id, options) =>
+          await countSourceThroughIngestionRole({
+            ...options,
+            database: markRlsDatabase({
+              transaction: async <T>(
+                fn: (tx: TransactionOf<typeof db>) => Promise<T>,
+              ) => await db.transaction(fn),
+            }),
+            sourceId: id,
+          }),
+      }),
+    ).toBe("held");
+    expect((await readOutcome(sourceId))?.outcome).toBe(
+      STORED_TOTAL_REFRESH_OUTCOME.HELD_DEADLINE,
+    );
+    expect((await readScheduledDue(sourceId)).getTime() - NOW.getTime()).toBe(
+      SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    expect((await readStoredPair(sourceId))?.storedTotal).toBeNull();
+  });
+
   test("the ingestion role writes the reported trio", async () => {
     const sourceId = createSafeId<"caseLawSource">();
     const adapterKey = `reported-total-role-${sourceId}`;
@@ -956,24 +1016,106 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     expect(calls).toBe(2);
   });
 
-  test("a repeatedly failing count stays bounded per day", async () => {
+  const failCount = async () => {
+    throw Object.assign(new Error("statement timeout"), { code: "57014" });
+  };
+
+  test("failed counts wait 4, 8, 24 and 24 hours across restarts", async () => {
     const sourceId = await seedCountedSource(0);
-    let calls = 0;
-    const countSource = async () => {
-      calls += 1;
-      throw new Error("statement timeout");
-    };
-    // db-await-in-loop: each attempt must observe the previous committed claim.
-    for (let hour = 0; hour < 24; hour += 1) {
-      const now = new Date(NOW.getTime() + hour * 60 * 60 * 1000);
-      expect(
-        await refreshForTest({ scopedDb, sourceId, now, countSource }),
-      ).toBe(hour % 4 === 0 ? "unavailable" : "fresh");
+    for (const [start, next] of [
+      [0, 4],
+      [4, 12],
+      [12, 36],
+      [36, 60],
+    ] as const) {
+      const now = new Date(NOW.getTime() + start * 3_600_000);
+      // db-await-in-loop: reopen after each independently committed claim.
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const worker = openClient();
+        await worker.db.execute(
+          sql.raw(`SET search_path TO ${schema}, public`),
+        );
+        const restartScope: ScopedDb = async (callback) =>
+          await worker.db.transaction(
+            async (tx) => await callback(testTransaction(tx)),
+          );
+        expect(
+          await refreshForTest({
+            scopedDb: restartScope,
+            sourceId,
+            now,
+            countSource: failCount,
+          }),
+        ).toBe("unavailable");
+        expect(await readScheduledDue(sourceId)).toEqual(
+          new Date(NOW.getTime() + next * 3_600_000),
+        );
+      });
     }
-    expect(calls).toBe(6);
-    expect(await readScheduledDue(sourceId)).toEqual(
-      new Date(NOW.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+  });
+
+  test("a first failure after a long hold immediately waits 24 hours", async () => {
+    const sourceId = await seedCountedSource(0);
+    const now = new Date(
+      NOW.getTime() + 2 * SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
     );
+    expect(
+      await refreshForTest({ scopedDb, sourceId, now, countSource: failCount }),
+    ).toBe("unavailable");
+    expect(await readScheduledDue(sourceId)).toEqual(
+      new Date(now.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS),
+    );
+  });
+
+  test("a gate hold between failures defers half an hour and success resets the daily phase", async () => {
+    const sourceId = await seedCountedSource(0);
+    const fail = async (now: Date) => {
+      expect(
+        await refreshForTest({
+          scopedDb,
+          sourceId,
+          now,
+          countSource: failCount,
+        }),
+      ).toBe("unavailable");
+      return await readScheduledDue(sourceId);
+    };
+    const held = await fail(NOW);
+    let starts = 0;
+    expect(
+      await refreshForTest({
+        scopedDb,
+        sourceId,
+        now: held,
+        acquireAdmission: async (phase) =>
+          phase === "start" && ++starts === 2 ? "held" : "granted",
+        countSource: async () => panic("A held count must not start"),
+      }),
+    ).toBe("held");
+    expect((await readOutcome(sourceId))?.outcome).toBe(
+      STORED_TOTAL_REFRESH_OUTCOME.HELD_GATE,
+    );
+    const retry = await readScheduledDue(sourceId);
+    expect(retry.getTime() - held.getTime()).toBe(
+      SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS,
+    );
+    const success = await fail(retry);
+    expect(success.getTime() - retry.getTime()).toBe(2 * retryMs);
+    expect(await refreshForTest({ scopedDb, sourceId, now: success })).toBe(
+      "refreshed",
+    );
+    const phase = sourceStoredTotalNextRefreshAt(
+      sourceId,
+      new Date(success.getTime() + 1),
+    );
+    expect(await readScheduledDue(sourceId)).toEqual(phase);
+    const next = new Date(
+      Math.max(
+        phase.getTime(),
+        success.getTime() + SOURCE_STORED_TOTAL_GLOBAL_SPACING,
+      ),
+    );
+    expect((await fail(next)).getTime() - next.getTime()).toBe(retryMs);
   });
 
   const interruptionCases = [
@@ -1069,7 +1211,9 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
     });
     expect((await readOutcome(sourceId))?.outcome).toBeNull();
     const failureDue = await readScheduledDue(sourceId);
-    expect(failureDue.getTime()).toBe(attempted.getTime() + retryMs);
+    expect(failureDue.getTime()).toBe(
+      attempted.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS,
+    );
     expect(await readStoredPair(sourceId)).toEqual({
       storedTotal: 7,
       storedTotalAsOf: asOf,
@@ -1087,7 +1231,12 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         return 9;
       };
       const outcomes = await Promise.all(
-        [phase, new Date(attempted.getTime() + retryMs - 1)].map(
+        [
+          phase,
+          new Date(
+            attempted.getTime() + SOURCE_STORED_TOTAL_REFRESH_INTERVAL_MS - 1,
+          ),
+        ].map(
           async (now) =>
             await refreshForTest({
               scopedDb: restartScope,
@@ -1604,7 +1753,16 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       ).at(0)?.at,
     ).toEqual(newer);
     expect(await readScheduledDue(sourceId)).toEqual(
-      new Date(newer.getTime() + retryMs),
+      new Date(
+        newer.getTime() +
+          sourceStoredTotalRetryMs({
+            due: sourceStoredTotalNextRefreshAt(
+              sourceId,
+              new Date(originalAsOf.getTime() + 1),
+            ),
+            now: newer,
+          }),
+      ),
     );
   });
 

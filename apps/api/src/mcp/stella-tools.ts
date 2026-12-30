@@ -3660,7 +3660,8 @@ const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => {
     edition: source.edition,
     lastSyncAt: source.lastSyncAt,
     health: source.health,
-    healthSentence: caseLawSourceHealthSentence(source.health),
+    storedAsOf: source.storedAsOf ?? null,
+    healthSentence: caseLawSourceHealthSentence(source),
     completeness: caseLawCoverageToolCompleteness(source.completeness),
     completenessSentences: [
       caseLawSourceCompletenessSentence(source.completeness),
@@ -3717,6 +3718,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
   }
   return toolDataResult({
     asOf: coverage.generatedAt,
+    totals: { stored: coverage.totals.stored },
     freshness: coverage.freshness,
     ingestionRun: coverage.ingestionRun,
     ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
@@ -3730,6 +3732,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             latestSourceSyncAt: entry.latestSourceSyncAt,
             sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
+            storedAsOf: entry.stored.asOf,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
@@ -3744,6 +3747,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             latestSourceSyncAt: entry.latestSourceSyncAt,
             sourcesBehind: entry.sourcesBehind,
             censusVerdict: entry.censusVerdict,
+            storedAsOf: entry.stored.asOf,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,

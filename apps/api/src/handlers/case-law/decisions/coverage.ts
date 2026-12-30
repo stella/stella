@@ -1478,6 +1478,7 @@ export const readCaseLawCoverageHandler = async (
       }
       return {
         ...source,
+        storedAsOf: observed,
         health: { ...source.health, storedCount: "stale" as const },
         completeness: expireStoredComparison(source.completeness),
       };

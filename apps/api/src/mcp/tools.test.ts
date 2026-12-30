@@ -11218,11 +11218,14 @@ describe("OpenAI-compatible MCP tools", () => {
       const lastSyncAt = CASE_LAW_COVERAGE_FIXTURE.generatedAt;
       const result = await call({ country: "CZ" }, async () => ({
         ...CASE_LAW_COVERAGE_FIXTURE,
-        freshness: { status: "refresh_pending", ageSeconds: 60 },
-        countsFreshness: { status: "stale", fold: 2, foldedAt: null },
+        totals: {
+          ...CASE_LAW_COVERAGE_FIXTURE.totals,
+          stored: { decisions: 150, asOf: "2026-09-20T12:00:00.000Z" },
+        },
         countries: [
           {
             ...country,
+            stored: { decisions: 150, asOf: "2026-09-20T12:00:00.000Z" },
             health: "current",
             latestSourceSyncAt: lastSyncAt,
             sources: [
@@ -11239,13 +11242,18 @@ describe("OpenAI-compatible MCP tools", () => {
       }));
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
+        totals: {
+          stored: { decisions: 150, asOf: "2026-09-20T12:00:00.000Z" },
+        },
         countries: [
           {
+            storedAsOf: "2026-09-20T12:00:00.000Z",
             sources: [
               {
+                storedAsOf: "2026-09-20T12:00:00.000Z",
                 health: { state: "current", storedCount: "stale" },
                 healthSentence:
-                  "Checked recently. The stored count is out of date.",
+                  "Checked recently. The stored count from 2026-09-20 is out of date.",
                 completeness: { state: "not-measured-yet" },
               },
             ],

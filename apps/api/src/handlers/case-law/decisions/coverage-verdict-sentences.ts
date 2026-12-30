@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { lateStoredCount } from "@stll/api-contract/case-law-coverage";
 import type { PublisherTotalStatement } from "@stll/case-law-ingestion-core/adapter-manifest";
 
 import type {
@@ -75,13 +76,18 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
   }
 };
 
-export const caseLawSourceHealthSentence = (
-  health: CaseLawSourceHealth,
-): string => {
-  if (health.storedCount !== "stale") {
-    return sourceSyncSentence(health);
+export const caseLawSourceHealthSentence = (source: {
+  health: CaseLawSourceHealth;
+  storedAsOf?: string | null | undefined;
+}): string => {
+  const sync = sourceSyncSentence(source.health);
+  const late = lateStoredCount(source);
+  if (late === null) {
+    return sync;
   }
-  return `${sourceSyncSentence(health)}. The stored count is out of date.`;
+  return late.asOf === null
+    ? `${sync}. The stored count is out of date. Its date is unknown.`
+    : `${sync}. The stored count from ${dayOf(late.asOf)} is out of date.`;
 };
 
 export const caseLawCompletenessReasonSentence = (

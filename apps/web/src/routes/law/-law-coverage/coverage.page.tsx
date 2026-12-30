@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { lateStoredCount } from "@stll/api-contract/case-law-coverage";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -720,6 +721,11 @@ const SourceRows = ({
   const courtsId = useId();
   const toggleId = useId();
   const sourceNameId = useId();
+  // Measured comparisons already list a dated reason beside the ratio.
+  const late =
+    source.completeness.state === "not-measured-yet"
+      ? lateStoredCount(source)
+      : null;
 
   return (
     <>
@@ -794,6 +800,18 @@ const SourceRows = ({
               completeness={source.completeness}
               knownGaps={source.knownGaps}
             />
+            {late !== null && (
+              <div className="text-muted-foreground text-xs">
+                {t("common.outOfDate")}
+                {late.asOf !== null && (
+                  <div>
+                    <CompletenessReasonLabel
+                      reason={{ type: "held-count-stale", asOf: late.asOf }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             {source.publisherCensus.type === "unknown" ? (
               <Collapsible className="mt-1">
                 <CollapsibleTrigger className="flex">

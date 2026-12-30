@@ -1759,6 +1759,12 @@ const {
 const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
   v.strictObject({
     asOf: v.string(),
+    totals: v.strictObject({
+      stored: v.strictObject({
+        decisions: v.number(),
+        asOf: v.nullable(v.string()),
+      }),
+    }),
     // refresh_pending: the figures are the last permitted answer, not a fresh one.
     freshness: v.strictObject({
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
@@ -1779,6 +1785,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
         latestSourceSyncAt: v.nullable(v.string()),
         sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
+        storedAsOf: v.nullable(v.string()),
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),
         decisionYearTo: v.nullable(v.number()),
@@ -1798,6 +1805,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            storedAsOf: v.nullable(v.string()),
             health: caseLawSourceHealthProjection,
             healthSentence: v.string(),
             completeness: caseLawSourceCompletenessProjection,
