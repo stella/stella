@@ -24,6 +24,8 @@ const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
   await import("@stll/api-contract/mime-types");
 const { sourceCitationMimeType } = await import("./citation-file-type.logic");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
+const { memoryAttributionOptions } =
+  await import("@/components/chat/chat-memory-attribution");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -399,7 +401,17 @@ describe("a memory citation", () => {
         </IntlProvider>
       </QueryClientProvider>,
     );
-    const read = () => client.getQueryCache().getAll().at(0)?.state.status;
+    /** How the read of a memory went; undefined when none was made. */
+    const read = () =>
+      client
+        .getQueryCache()
+        .findAll({
+          queryKey: memoryAttributionOptions(USER.id, MEMORY_ID).queryKey.slice(
+            0,
+            2,
+          ),
+        })
+        .at(0)?.state.status;
     return { read, view };
   };
   const chip = (view: ReturnType<typeof render>) =>
