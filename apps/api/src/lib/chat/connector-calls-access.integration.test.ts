@@ -235,6 +235,35 @@ describe("what a waiting call to a connected service will send", () => {
     ).toBe(0);
   });
 
+  test("stays while its turn still asks for it, and goes once it does not", async () => {
+    const { inputs, threadId } = await seedWaitingCall();
+    const waiting = async () =>
+      (
+        await fixture.testDb
+          .select({
+            inputJson: chatWaitingCallInputs.inputJson,
+            toolCallId: chatWaitingCallInputs.toolCallId,
+          })
+          .from(chatWaitingCallInputs)
+          .where(eq(chatWaitingCallInputs.threadId, threadId))
+          .orderBy(chatWaitingCallInputs.toolCallId)
+      ).map(({ inputJson, toolCallId }) => [toolCallId, inputJson]);
+    const kept = [CALL, JSON.stringify(SENT)];
+    const next = { input: SENT, sourceKey: "source", toolCallId: `${CALL}-2` };
+
+    (await inputs.replace([{ toolCallId: CALL }])).unwrap();
+    expect(await waiting()).toEqual([kept]);
+    (await inputs.replace([next, { toolCallId: CALL }])).unwrap();
+    expect(await waiting()).toEqual([
+      kept,
+      [next.toolCallId, JSON.stringify(SENT)],
+    ]);
+    (await inputs.replace([{ toolCallId: next.toolCallId }])).unwrap();
+    expect(await waiting()).toEqual([[next.toolCallId, JSON.stringify(SENT)]]);
+    (await inputs.replace([{ toolCallId: "a question" }])).unwrap();
+    expect(await waiting()).toEqual([]);
+  });
+
   test("is given out once, and to its own source only", async () => {
     const { inputs } = await seedWaitingCall();
     const other = await inputs.take({ sourceKey: "other", toolCallId: CALL });

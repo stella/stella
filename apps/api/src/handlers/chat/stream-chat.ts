@@ -2248,8 +2248,8 @@ const keepInputsOf = async ({
 /**
  * Keeps what each waiting call to a connected service will send before the
  * member is asked: the approval window reads it, and the allowed call sends
- * it. Whatever the turn asks next replaces what waited. Reads the run before its restoration, where the arguments are the
- * model's own. A turn that ended meanwhile keeps nothing, and its run then
+ * it. Whatever the turn asks next replaces what waited. Reads the run before
+ * its restoration, where the arguments are the model's own. A turn that ended meanwhile keeps nothing, and its run then
  * settles as that end. An allowed call that was not made says so in its
  * result (`EndedApprovedCallOutput`).
  */
