@@ -22,7 +22,7 @@ import {
   CONNECTED_ACCOUNT,
   DICTATION_READY,
 } from "./fixtures/desktop-window-snapshots";
-import { emitTauriEvent } from "./tauri-ipc";
+import { emitTauriEvent, tauriInvocations } from "./tauri-ipc";
 
 // What `conventions-ux` asks of every setup screen, measured on the rendered
 // window by the checks every surface shares, and what only this app's setup
@@ -371,7 +371,14 @@ test("the microphone's row stays one row while it is chosen and tried", async ({
   await expect(row.getByRole("combobox")).toBeVisible();
   expect(await findLooseParts(screenIn(page))).toEqual([]);
   await row.getByRole("button", { name: en.dictation.microphone.test }).click();
+  const testStarts = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "dictation_test_microphone_start",
+    );
+  await expect.poll(testStarts).toHaveLength(1);
+  const testId = (await testStarts())[0]?.args["testId"];
   await emitTauriEvent(page, "dictation-microphone-level", {
+    testId,
     device: "AirPods Pro 3",
     finished: false,
     levelDb: -20,
