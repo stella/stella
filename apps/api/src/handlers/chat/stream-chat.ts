@@ -4458,6 +4458,12 @@ const processPersistenceDelta = ({
   return { chunk, resumeChunks };
 };
 
+/** Whether a run finished one step of its tool loop, not its answer. */
+const endsToolStep = (chunk: StreamChunk): boolean =>
+  chunk.type === EventType.RUN_FINISHED &&
+  (chunk.finishReason ?? tanstackMetadata(chunk)?.finishReason) ===
+    "tool_calls";
+
 const processPersistenceChunk = ({
   responseMessageId,
   sourceChunk,
@@ -4470,9 +4476,9 @@ const processPersistenceChunk = ({
     sourceChunk.type === EventType.RUN_STARTED &&
     deferredRunFinishedChunks.length > 0
   ) {
-    // A later run in the same turn. The client always receives the
-    // canonical FINISH(A), START(B) order; what the persistence processor
-    // sees depends on whether B is a new run or another iteration of A.
+    // A later run in the same turn. What the client and the persistence
+    // processor see depends on whether B is a new run or another iteration
+    // of A; the client receives FINISH(A) before START(B), never after it.
     //
     // TanStack reuses one runId across the model iterations of a request
     // (server tool executed, model called again). An intermediate finish
@@ -4484,9 +4490,9 @@ const processPersistenceChunk = ({
     // never carries an interrupt (an interrupt ends the run), so the
     // processor loses nothing by seeing only the terminal finish.
     //
-    // A run with a different id (a fallback model attempt) must close the
-    // prior run for the processor, but only after B is registered, so the
-    // shared assistant message stays active across the attempts.
+    // A run with a different id must close the prior run for the processor,
+    // but only after B is registered, so the shared assistant message stays
+    // active across both.
     const priorRunFinishedChunks = deferredRunFinishedChunks.splice(0);
     const isSameRunIteration = priorRunFinishedChunks.every(
       (chunk) =>
@@ -4511,7 +4517,12 @@ const processPersistenceChunk = ({
     );
     return {
       type: "iteration",
-      chunks: [...priorRunFinishedChunks, sourceChunk],
+      // A client takes a finish that ends no tool step as the end of its run,
+      // so a run a second model answers on in reaches it as one that goes on.
+      chunks:
+        isSameRunIteration && !priorRunFinishedChunks.every(endsToolStep)
+          ? []
+          : [...priorRunFinishedChunks, sourceChunk],
     };
   }
   const chunk =

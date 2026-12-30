@@ -341,6 +341,22 @@ export const readOutputCeilingStopAsLength = async function* (
 
 type ChatStreamOptions = Parameters<AnyTextAdapter["chatStream"]>[0];
 
+// A run is named by the id its request gives it: some adapters name every
+// request on their own, and a reader pairs a run's start, its end and what it
+// waits for by that id.
+async function* withRequestedRunId(
+  chunks: AsyncIterable<StreamChunk>,
+  { runId }: ChatStreamOptions,
+): AsyncIterable<StreamChunk> {
+  for await (const chunk of chunks) {
+    yield runId !== undefined &&
+    (chunk.type === EventType.RUN_STARTED ||
+      chunk.type === EventType.RUN_FINISHED)
+      ? { ...chunk, runId }
+      : chunk;
+  }
+}
+
 // Each tool call's input as its tool declares it. A strict provider spells an
 // optional field it is not setting as `null`, some routes fill an optional
 // string with "", and a model on any provider may write either; where the
@@ -750,7 +766,7 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
         readOutputCeilingStopAsLength(
           decided(
             withToolCallSteps(
-              withUniqueToolCallIds(produced, {
+              withUniqueToolCallIds(withRequestedRunId(produced, options), {
                 ledger,
                 messages: options.messages,
               }),

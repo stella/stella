@@ -94,6 +94,30 @@ const run = async (adapter: AnyTextAdapter, signal?: AbortSignal) => {
 };
 
 describe("the provider stream contract", () => {
+  test.each([
+    { asked: "turn-run", named: "turn-run" },
+    { asked: undefined, named: "run" },
+  ])("a run asked for as $asked is named $named", async ({ asked, named }) => {
+    const runIds: string[] = [];
+    for await (const chunk of withProviderStreamContract(
+      adapterOf([started, delta, finished]),
+    ).chatStream({
+      threadId: "provider-stream-contract-thread",
+      logger: resolveDebugOption(false),
+      messages: [],
+      model: "model",
+      ...(asked === undefined ? {} : { runId: asked }),
+    })) {
+      if (
+        chunk.type === EventType.RUN_STARTED ||
+        chunk.type === EventType.RUN_FINISHED
+      ) {
+        runIds.push(chunk.runId);
+      }
+    }
+    expect(runIds).toEqual([named, named]);
+  });
+
   test("preserves activity snapshots and deltas while holding an output ceiling finish", async () => {
     const activities = [
       {
