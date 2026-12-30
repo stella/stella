@@ -1,0 +1,150 @@
+/* The one definition of stella's see-through surfaces. Every blur in the
+   product reads its values here; no other file sets a backdrop filter.
+
+   Plain CSS: it needs neither Tailwind nor React, so any host can import
+   `@stll/ui/soft-surface.css`. `theme.css` already does.
+
+   - `soft-surface`: a bar, card or notice that floats over content.
+   - `soft-surface soft-band`: a bar attached to an edge; content passes under
+     it, so it keeps the host's own border and has no softened end.
+   - `soft-veil`: quiets the text behind controls that have a surface of their
+     own. The host shapes it with a mask.
+   - `soft-scrim`: the dimmed layer behind a dialog.
+
+   A host may set `--soft-surface-fill` to the colour of its own surface. */
+@layer components {
+  :root {
+    --soft-surface-blur: 16px;
+    --soft-surface-saturation: 110%;
+    --soft-surface-tint: 70%;
+    --soft-surface-edge: 60%;
+    --soft-surface-fade: 3px;
+    --soft-surface-shadow:
+      0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
+    --soft-veil-tint: 40%;
+    --soft-scrim-blur: 8px;
+    --soft-scrim-tint: 32%;
+  }
+
+  .dark {
+    --soft-surface-tint: 74%;
+    --soft-surface-edge: 100%;
+    --soft-surface-shadow:
+      0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3);
+  }
+
+  /* The surface is a layer of its own: a filter or a mask on the host would
+     also catch its text and its menus. The host is positioned; `:where` lets
+     any placement of its own win. */
+  :where(.soft-surface) {
+    position: relative;
+  }
+
+  .soft-surface {
+    isolation: isolate;
+    box-shadow: var(--soft-surface-shadow);
+  }
+
+  .soft-surface::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--border);
+    border-radius: inherit;
+    background: var(--soft-surface-fill, var(--background));
+    pointer-events: none;
+  }
+
+  .soft-band {
+    box-shadow: none;
+  }
+
+  .soft-band::before {
+    border-width: 0;
+  }
+
+  .soft-veil {
+    background: color-mix(in srgb, var(--background) 75%, transparent);
+  }
+
+  .soft-scrim {
+    background: rgb(0 0 0 / var(--soft-scrim-tint));
+  }
+
+  @supports (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    .soft-surface::before {
+      border-color: color-mix(
+        in srgb,
+        var(--border) var(--soft-surface-edge),
+        transparent
+      );
+      background: color-mix(
+        in srgb,
+        var(--soft-surface-fill, var(--background)) var(--soft-surface-tint),
+        transparent
+      );
+      -webkit-backdrop-filter: blur(var(--soft-surface-blur))
+        saturate(var(--soft-surface-saturation));
+      backdrop-filter: blur(var(--soft-surface-blur))
+        saturate(var(--soft-surface-saturation));
+      -webkit-mask-image: linear-gradient(
+        black calc(100% - var(--soft-surface-fade)),
+        transparent
+      );
+      mask-image: linear-gradient(
+        black calc(100% - var(--soft-surface-fade)),
+        transparent
+      );
+    }
+
+    .soft-band::before {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+
+    .soft-veil {
+      background: color-mix(
+        in srgb,
+        var(--background) var(--soft-veil-tint),
+        transparent
+      );
+      -webkit-backdrop-filter: blur(var(--soft-surface-blur));
+      backdrop-filter: blur(var(--soft-surface-blur));
+    }
+
+    .soft-scrim {
+      -webkit-backdrop-filter: blur(var(--soft-scrim-blur));
+      backdrop-filter: blur(var(--soft-scrim-blur));
+    }
+  }
+
+  /* Asked for less transparency: the same rules, solid. Written as the
+     request, not its absence: an engine without the query would drop a
+     negated block and with it the blur. */
+  @media (prefers-reduced-transparency: reduce) {
+    :root,
+    .dark {
+      --soft-surface-blur: 0px;
+      --soft-surface-saturation: 100%;
+      --soft-surface-tint: 100%;
+      --soft-surface-edge: 100%;
+      --soft-surface-fade: 0px;
+      --soft-veil-tint: 100%;
+      --soft-scrim-blur: 0px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .soft-surface::before {
+      border-color: CanvasText;
+      background: Canvas;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+}

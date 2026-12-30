@@ -4,7 +4,7 @@
  * the bar is not drawn).
  */
 export const READER_NOTES_TOOLBAR_CLASS =
-  "bg-background shadow-floating absolute start-3 bottom-3 z-30 flex items-center overflow-hidden rounded-lg border max-lg:hidden";
+  "soft-surface absolute start-3 bottom-3 z-30 flex items-center overflow-hidden rounded-lg max-lg:hidden";
 
 /**
  * The room a note in that column keeps below itself when it is scrolled into

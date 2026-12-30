@@ -9,10 +9,9 @@ const PANE_MASK_IMAGE =
  * main-chat tray over the transcript, and every `DockedComposer`
  * surface (inspector chat tab, file/PDF overlay, Template Studio)
  * over documents. Single owner of the treatment so surfaces cannot
- * drift: heavy blur, low `bg-background` tint (the opaque token;
- * muted/secondary are translucent), a stronger tint fallback when
- * `backdrop-filter` is unsupported (the tint alone must then carry
- * the contrast), and a feathered top edge (mask fades the first
+ * drift: heavy blur, low tint and a
+ * stronger tint without `backdrop-filter` (`soft-veil` in
+ * `@stll/ui/soft-surface.css`), and a feathered top edge (mask fades the first
  * 2rem) so it reads as a soft veil, never a hard-edged bar.
  *
  * Contract: render it as the first child of a `relative` parent that
@@ -47,9 +46,9 @@ export const ComposerVeil = ({
       className={cn(
         "pointer-events-none absolute -z-10",
         variant === "tray" &&
-          "bg-background/75 supports-[backdrop-filter]:bg-background/40 inset-0 rounded-3xl [mask-image:linear-gradient(to_bottom,transparent,black_2rem)] backdrop-blur-xl",
+          "soft-veil inset-0 rounded-3xl [mask-image:linear-gradient(to_bottom,transparent,black_2rem)]",
         variant === "pane" &&
-          "via-background/45 to-background/75 supports-[backdrop-filter]:via-background/15 supports-[backdrop-filter]:to-background/30 inset-x-0 -top-5 -bottom-3.5 bg-linear-to-b from-transparent [mask-composite:intersect] backdrop-blur-md backdrop-saturate-50",
+          "soft-veil inset-x-0 -top-5 -bottom-3.5 [mask-composite:intersect]",
         className,
       )}
       style={

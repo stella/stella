@@ -278,7 +278,7 @@ const proofItems = [
 </section>
 
 <section class="relative px-4 pb-20 sm:px-6 lg:pb-28" aria-labelledby="control-title">
-  <div class="control-rail mx-auto max-w-300 overflow-hidden rounded-[1.65rem]">
+  <div class="control-rail soft-surface [--soft-surface-fill:var(--card)] mx-auto max-w-300 overflow-hidden rounded-[1.65rem]">
     <div class="grid gap-8 p-7 sm:p-9 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,2.65fr)] lg:items-center lg:p-12">
       <div data-reveal>
         <h2 id="control-title" class="text-balance text-3xl font-light tracking-tight leading-[1.08] sm:text-4xl">
@@ -512,69 +512,6 @@ const proofItems = [
   @media (max-width: 639px) {
     .story-window {
       aspect-ratio: 4 / 3;
-    }
-  }
-
-  /* Liquid-glass control rail: a thin translucent layer with a strong blur
-     and saturation boost, a bright specular top edge, and a diagonal sheen.
-     Solid fallbacks below for browsers without backdrop-filter and for
-     reduced-transparency users. */
-  .control-rail {
-    background: color-mix(in srgb, var(--card) 52%, transparent);
-    -webkit-backdrop-filter: blur(26px) saturate(1.7);
-    backdrop-filter: blur(26px) saturate(1.7);
-    border: 1px solid color-mix(in srgb, var(--color-white) 34%, transparent);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--color-white) 55%, transparent),
-      inset 0 -1px 0 color-mix(in srgb, var(--color-white) 12%, transparent),
-      0 36px 90px -58px color-mix(in srgb, var(--foreground) 45%, transparent);
-  }
-
-  :global(.dark) .control-rail {
-    border-color: color-mix(in srgb, var(--color-white) 14%, transparent);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--color-white) 20%, transparent),
-      inset 0 -1px 0 color-mix(in srgb, var(--color-white) 6%, transparent),
-      0 36px 90px -58px color-mix(in srgb, var(--color-black) 80%, transparent);
-  }
-
-  .control-rail::before {
-    position: absolute;
-    content: "";
-    pointer-events: none;
-    inset: 0;
-    background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--color-white) 30%, transparent),
-      transparent 24%,
-      transparent 70%,
-      color-mix(in srgb, var(--auth-gradient-end) 14%, transparent)
-    );
-  }
-
-  :global(.dark) .control-rail::before {
-    background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--color-white) 10%, transparent),
-      transparent 24%,
-      transparent 70%,
-      color-mix(in srgb, var(--auth-gradient-end) 18%, transparent)
-    );
-  }
-
-  /* Glass needs backdrop-filter; without it (or when the user asks for
-     reduced transparency) the rail falls back to a solid card. */
-  @supports not (backdrop-filter: blur(1px)) {
-    .control-rail {
-      background: color-mix(in srgb, var(--card) 92%, var(--background));
-    }
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    .control-rail {
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      background: color-mix(in srgb, var(--card) 92%, var(--background));
     }
   }
 

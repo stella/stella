@@ -67,7 +67,7 @@ export const CitationCheckCard = ({
   return (
     <aside
       aria-label={t("citationCheck.title")}
-      className="bg-popover text-popover-foreground border-border absolute start-6 bottom-24 z-20 flex w-[min(26rem,calc(100vw-3rem))] flex-col gap-2 rounded-lg border p-3 shadow-lg"
+      className="soft-surface text-popover-foreground absolute start-6 bottom-24 z-20 flex w-[min(26rem,calc(100vw-3rem))] flex-col gap-2 rounded-lg p-3 [--soft-surface-fill:var(--popover)]"
     >
       <header className="flex items-start justify-between gap-2">
         <span className="text-muted-foreground text-xs font-medium">

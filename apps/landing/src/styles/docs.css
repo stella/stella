@@ -6,6 +6,8 @@
  * overrides), so the blocks below follow that order.
  */
 
+@import "@stll/ui/soft-surface.css";
+
 @font-face {
   font-family: "DM Sans";
   src: url("/fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
@@ -149,7 +151,8 @@ body {
 
 /* Header: translucent like the landing's sticky bar. */
 .page > .header {
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(var(--soft-surface-blur))
+    saturate(var(--soft-surface-saturation));
 }
 
 /* One light line leads the page; the headings under it only name parts. */

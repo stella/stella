@@ -577,7 +577,7 @@ const ClipboardFormatShortcuts = ({
   const t = useTranslations("clipboard");
   return (
     <div
-      className="bg-background/90 text-muted-foreground ring-foreground/8 text-3xs absolute inset-x-3 bottom-15 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg p-1 leading-4 shadow-sm ring-1 backdrop-blur-md"
+      className="soft-surface text-muted-foreground text-3xs absolute inset-x-3 bottom-15 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg p-1 leading-4"
       data-clipboard-format-shortcuts=""
     >
       <Button
@@ -1077,11 +1077,10 @@ const DialogShell = ({
       open
     >
       <DialogPopup
-        backdropClassName="bg-background/50 backdrop-blur-xl"
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
         // The Clips window is often a short, wide strip: there the dialog
         // takes width instead of scrolling its content.
-        className="bg-popover/92 max-w-sm rounded-[26px] border-0 shadow-2xl backdrop-blur-3xl [@media(max-height:30rem)]:max-w-xl"
+        className="soft-surface max-w-sm rounded-[26px] border-0 bg-transparent [--soft-surface-fill:var(--popover)] [@media(max-height:30rem)]:max-w-xl"
         showCloseButton={false}
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
@@ -1244,7 +1243,7 @@ const ClipboardDialog = ({
         >
           <DialogPopup
             mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl has-[[role=alert]:not(:empty)]:mt-4"
+            className="soft-surface max-w-none border-0 bg-transparent [--soft-surface-fill:var(--popover)] has-[[role=alert]:not(:empty)]:mt-4"
             showCloseButton={false}
             viewportClassName="grid-rows-[1fr_auto_1fr]"
           >
