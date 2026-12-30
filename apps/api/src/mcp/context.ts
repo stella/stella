@@ -236,6 +236,8 @@ export type McpRequestContext = {
    * the row its answer is built on; set per call by the in-app chat.
    */
   onCurrentVersionRead?: ((read: CurrentVersionRead) => void) | undefined;
+  /** Told once a call of the in-app chat has read `shownVersion`. */
+  onShownVersionRead?: (() => void) | undefined;
   /** Explicit seams used by focused MCP tests; production contexts leave these unset. */
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   testDependencies?: {

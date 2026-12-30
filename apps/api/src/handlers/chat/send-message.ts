@@ -65,6 +65,7 @@ import {
 } from "@/api/handlers/chat/answer-again";
 import type { AnswerAgain } from "@/api/handlers/chat/answer-again";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
+import { recordShownVersionUse } from "@/api/handlers/chat/answered-from-version";
 import {
   bindActiveFile,
   withoutEditBinding,
@@ -4076,7 +4077,11 @@ export const createSendMessage = (
               return panic("Unhandled chat prompt target");
           }
         };
+        const versionUse = recordShownVersionUse(
+          shownVersionOf(boundActiveFile),
+        );
         const chatContextResult = await prepareChatContext({
+          onShownVersionRead: versionUse.onShownVersionRead,
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
           copiesFilesToComputer: turnCopiesFiles(localRun, body.sendMode),
@@ -4249,6 +4254,7 @@ export const createSendMessage = (
                   skillMetadata: chatContext.skillMetadata,
                   skillBindingScope: chatContext.skillBindingScope,
                   activeSkillContext: chatContext.activeSkillContext,
+                  onShownVersionRead: versionUse.onShownVersionRead,
                   onSkillLoaded: (skillId) => {
                     usedSkillIds.add(skillId);
                   },
@@ -4439,6 +4445,7 @@ export const createSendMessage = (
         };
 
         const answerChecks = {
+          versionMetadata: versionUse.versionMetadata,
           // Tool loads can add to this set until the source drains.
           usedSkillIds,
           readSkillLawNotices: async () => {
@@ -4809,6 +4816,8 @@ type PrepareChatContextProps = {
   activeDraft: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
   activeFile: BoundActiveFile | undefined;
+  /** Told once the version of `activeFile` on screen is given to the model. */
+  onShownVersionRead: () => void;
   activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   activeSkillContext: ActiveChatSkillContext | null;
   activeStatute: IncomingActiveStatute | undefined;
@@ -4901,6 +4910,7 @@ const recordLocalRunAttachments = async ({
       );
 
 const prepareChatContext = async ({
+  onShownVersionRead,
   caseLawDb,
   legislationDb,
   copiesFilesToComputer,
@@ -5058,6 +5068,13 @@ const prepareChatContext = async ({
         zipNameCodePage,
       }),
     );
+    if (
+      openFile?.copy.type === "in_folder" ||
+      activeFile?.docxEditSnapshot !== undefined ||
+      messagesWithActiveFileFallback !== hydratedMessages
+    ) {
+      onShownVersionRead();
+    }
     const messagesWithHydratedRefs = hydrateAssistantMessageRefs({
       messages: messagesWithActiveFileFallback,
       refRegistry,

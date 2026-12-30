@@ -64,6 +64,7 @@ import { toRegistryChatToolError } from "./registry-tool-error";
 import {
   describeVersionRead,
   recordCurrentVersion,
+  reportShownVersionRead,
   withVersionRead,
 } from "./version-read-note";
 
@@ -416,12 +417,13 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
-  // Named before the write: a failure after it would invite a second one.
-  const versionRead = await describeVersionRead({
+  const call = {
     args: normalized.value,
     context: authorizedContext,
     toolName,
-  });
+  };
+  // Named before the write: a failure after it would invite a second one.
+  const versionRead = await describeVersionRead(call);
   if (Result.isError(versionRead)) {
     return Result.err(versionRead.error);
   }
@@ -437,6 +439,7 @@ export const runRegistryWriteTool = async (
   if (finished.status === "error") {
     return Result.err(toRegistryChatToolError(finished.error));
   }
+  reportShownVersionRead(call);
 
   // Same single schema-driven pass as the read path: strict parse (an
   // undeclared field fails closed by construction), then strip, ref

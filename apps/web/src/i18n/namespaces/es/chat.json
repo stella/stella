@@ -150,6 +150,7 @@
       "textMode": "Texto de las celdas",
       "wrap": "Ajustar texto"
     },
+    "answeredFromVersion": "Basada en la versión {version}",
     "applyMode": {
       "description": "Word registra quién hizo cada cambio. Recordaremos tu elección.",
       "direct": "No, aplicar directamente",

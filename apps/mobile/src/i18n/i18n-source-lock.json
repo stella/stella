@@ -39,6 +39,7 @@
   "chat.answerSendFailed": "Your answer could not be sent. Try again.",
   "chat.answerStopped": "Stopped.",
   "chat.answerWorking": "Working…",
+  "chat.answeredFromVersion": "Based on version {version}",
   "chat.approvalAllowInConversation": "Allow in this chat",
   "chat.approvalAllowOnce": "Allow once",
   "chat.approvalAlwaysAllow": "Always allow",

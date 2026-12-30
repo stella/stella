@@ -181,6 +181,10 @@ export type ChatMessageMetadata = {
         versionNumber: number;
       }
     | undefined;
+  /** Server-owned: the number of the earlier version of the open document the
+   * answer read. Incoming client metadata deliberately does not accept this
+   * field. */
+  answeredFromVersion?: number | undefined;
   anonRestorations?: ChatAnonRestorationsData | undefined;
   /** Server-owned: what the answer's context left out (`context-notice.ts`).
    * `null` only on the live stream, withdrawing a notice a replaced attempt

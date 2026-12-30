@@ -653,6 +653,9 @@ export type GetChatToolsProps = {
         supportsDocxEdits?: boolean | undefined;
       }
     | undefined;
+  /** Told once a tool of the turn, or of a subagent, read the version of
+   *  `activeFile` that is on screen. */
+  onShownVersionRead?: ChatRegistryContextDeps["onShownVersionRead"];
   refRegistry: ChatRefRegistry;
   /**
    * The turn's server-defect memo, shared by every toolset built for this
@@ -1589,6 +1592,7 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
     safeDb,
     scopedDb,
     shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,
@@ -1953,6 +1957,7 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
     safeDb,
     scopedDb,
     shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,

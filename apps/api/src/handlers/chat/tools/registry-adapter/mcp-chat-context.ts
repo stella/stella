@@ -31,6 +31,7 @@ export type ChatRegistryContextDeps = {
   chatTurn?: McpChatTurn | undefined;
   /** The version of the open document that is on screen, if one is open. */
   shownVersion?: ShownVersion | undefined;
+  onShownVersionRead?: McpRequestResources["onShownVersionRead"];
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   userEmail: string;
@@ -137,6 +138,7 @@ export const buildMcpContextFromChat = (
     softLawReadSurface: SOFT_LAW_READ_SURFACE.chat,
     chatTurn: deps.chatTurn ?? null,
     shownVersion: deps.shownVersion,
+    onShownVersionRead: deps.onShownVersionRead,
     featureAccessSnapshot: deps.featureAccessSnapshot,
     ...(deps.testDependencies === undefined
       ? {}

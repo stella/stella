@@ -150,6 +150,7 @@
       "textMode": "Texte des cellules",
       "wrap": "Renvoyer à la ligne"
     },
+    "answeredFromVersion": "Fondée sur la version {version}",
     "applyMode": {
       "description": "Word enregistre l’auteur de chaque modification. Nous mémoriserons votre choix.",
       "direct": "Non, appliquer directement",

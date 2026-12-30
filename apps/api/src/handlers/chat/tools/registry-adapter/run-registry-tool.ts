@@ -79,6 +79,7 @@ import { toRegistryChatToolError } from "./registry-tool-error";
 import {
   describeVersionRead,
   recordCurrentVersion,
+  reportShownVersionRead,
   withVersionRead,
 } from "./version-read-note";
 
@@ -599,6 +600,7 @@ export const runRegistryReadTool = async ({
   if (Result.isError(versionRead)) {
     return versionRead;
   }
+  reportShownVersionRead({ args: outcome.args, context, toolName });
   onReadTargets?.([...dehydrated.value.inputTargets, ...outputTargets]);
   const appId =
     recordAppRead === undefined

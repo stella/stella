@@ -1355,7 +1355,15 @@ export const createApprovalHarness = ({
    */
   const send = async (
     ctx: SendMessageCtx,
-    options?: { ended?: "complete" | "stopped"; readAfterSettling?: boolean },
+    {
+      onStreamed,
+      ...options
+    }: {
+      ended?: "complete" | "stopped";
+      /** Given the response as a page would read it. */
+      onStreamed?: (body: string) => void;
+      readAfterSettling?: boolean;
+    } = {},
   ): Promise<
     { status: "streamed" } | { rejection: unknown; status: "rejected" }
   > => {
@@ -1363,6 +1371,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return outcome;
     }
+    onStreamed?.(outcome.text);
     const storedViolations = outcome.violations.filter(({ oracle }) =>
       STORED_THREAD_ORACLES.has(oracle),
     );

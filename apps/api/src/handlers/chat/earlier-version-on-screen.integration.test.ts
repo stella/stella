@@ -29,13 +29,14 @@ const EARLIER_SENDS = Object.values(CHAT_SEND_MODE).flatMap((sendMode) => [
 
 describe("a question about the version on screen", () => {
   test("reads the current version while that one is on screen, and says nothing of versions", async () => {
-    const { given, read } = await askAbout({
+    const { answeredFromVersion, given, read } = await askAbout({
       edits: "none",
       format: "word",
       onScreen: "current",
       sendMode: CHAT_SEND_MODE.rawOverride,
     });
 
+    expect(answeredFromVersion).toBeUndefined();
     expect(holds(read)).toEqual({ earlier: false, current: true });
     expect(read).not.toContain("versionRead");
     expect(given).not.toContain("VERSION ON SCREEN");
@@ -46,10 +47,11 @@ describe("a question about the version on screen", () => {
   test.each(EARLIER_SENDS)(
     "reads the earlier version, names it, and shows the model what the message may ($format, $sendMode, edits: $edits)",
     async (send) => {
-      const { given, read, seen } = await askAbout({
+      const { answeredFromVersion, given, read, seen } = await askAbout({
         onScreen: "earlier",
         ...send,
       });
+      expect(answeredFromVersion).toBe(1);
       const asItIs = send.sendMode === CHAT_SEND_MODE.rawOverride;
 
       expect(holds(given).current).toBe(false);

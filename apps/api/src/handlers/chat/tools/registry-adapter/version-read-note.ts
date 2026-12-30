@@ -69,6 +69,52 @@ const reviewNote = ({
     : undefined;
 };
 
+/** The document a call reads one version of, and which one it asks for. */
+const askedVersion = ({
+  args: { document_id: documentId, version_id: versionId },
+  shownVersion,
+  toolName,
+}: Pick<DescribeVersionReadOptions, "args" | "toolName"> &
+  Pick<McpRequestResources, "shownVersion">) =>
+  typeof documentId === "string" &&
+  (toolName === "read_content_across_matters" ||
+    toolName === "read_document" ||
+    toolName === "reformat_into_template_download" ||
+    toolName === "reformat_into_template")
+    ? {
+        documentId,
+        asked: versionForRead({
+          entityId: documentId,
+          namedVersionId: typeof versionId === "string" ? versionId : undefined,
+          shownVersion,
+        }),
+      }
+    : undefined;
+
+type ReportShownVersionReadOptions = Pick<
+  DescribeVersionReadOptions,
+  "args" | "toolName"
+> & {
+  context: Pick<McpRequestResources, "onShownVersionRead" | "shownVersion">;
+};
+
+/** Tells the turn that a call which succeeded read the version on screen. */
+export const reportShownVersionRead = ({
+  args,
+  context: { onShownVersionRead, shownVersion },
+  toolName,
+}: ReportShownVersionReadOptions) => {
+  const asked = askedVersion({ args, shownVersion, toolName })?.asked;
+  if (
+    asked?.type === "shown" ||
+    (asked?.type === "named" &&
+      shownVersion?.type === "earlier" &&
+      shownVersion.versionId === asked.versionId)
+  ) {
+    onShownVersionRead?.();
+  }
+};
+
 /**
  * Names the version a read of a document answered from, when that is not
  * simply its current one: the version on screen, or one the call named. The
@@ -94,23 +140,11 @@ export const describeVersionRead = async ({
   ) {
     return Result.ok(reviewNote({ args, shown: shownVersion, toolName }));
   }
-  if (
-    toolName !== "read_content_across_matters" &&
-    toolName !== "read_document" &&
-    toolName !== "reformat_into_template_download" &&
-    toolName !== "reformat_into_template"
-  ) {
+  const read = askedVersion({ args, shownVersion, toolName });
+  if (read === undefined) {
     return Result.ok(undefined);
   }
-  const { document_id: documentId, version_id: versionId } = args;
-  if (typeof documentId !== "string") {
-    return Result.ok(undefined);
-  }
-  const asked = versionForRead({
-    entityId: documentId,
-    namedVersionId: typeof versionId === "string" ? versionId : undefined,
-    shownVersion,
-  });
+  const { asked, documentId } = read;
   switch (asked.type) {
     // Only the read itself knows which one that was (`recordCurrentVersion`).
     case "current":

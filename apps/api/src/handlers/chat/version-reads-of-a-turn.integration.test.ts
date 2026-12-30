@@ -63,8 +63,10 @@ describe("a read by the tools of the turn", () => {
         onScreen: "earlier",
         sendMode,
       });
+      expect(turn.shownVersionReads()).toBe(0);
       const read = await turn.read();
 
+      expect(turn.shownVersionReads()).toBe(1);
       expect(holds(read)).toEqual({ earlier: true, current: false });
       expect(read).toContain(NOT_CURRENT);
       expect(read.includes(PERSON)).toBe(

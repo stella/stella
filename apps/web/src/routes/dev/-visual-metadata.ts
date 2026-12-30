@@ -128,6 +128,10 @@ export const visualRegistry = {
     layout: "plain",
   },
   "chat-answer-footer": { label: "Chat answer footer", layout: "plain" },
+  "chat-answered-version": {
+    label: "Chat answer from an earlier version",
+    layout: "plain",
+  },
   "chat-matter-reads": { label: "Chat matter reads", layout: "plain" },
   "chat-answer-typography": {
     label: "Chat answer typography",

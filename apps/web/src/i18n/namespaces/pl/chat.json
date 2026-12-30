@@ -150,6 +150,7 @@
       "textMode": "Tekst komórek",
       "wrap": "Zawijaj tekst"
     },
+    "answeredFromVersion": "Na podstawie wersji {version}",
     "applyMode": {
       "description": "Word zapisuje, kto wprowadził każdą zmianę. Zapamiętamy Twój wybór.",
       "direct": "Nie, zastosuj bezpośrednio",

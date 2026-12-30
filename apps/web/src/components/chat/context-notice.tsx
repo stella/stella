@@ -49,6 +49,28 @@ export const ContextNotice = ({
 };
 
 /**
+ * Says that the answer went by an earlier version of the open document. The
+ * server stores the number with the answer, so the line keeps naming the
+ * version that was read, whatever is open now.
+ */
+export const AnsweredFromVersionNotice = ({
+  metadata,
+}: {
+  metadata: ChatMessageMetadata | undefined;
+}) => {
+  const t = useTranslations();
+  const version = metadata?.answeredFromVersion;
+  if (version === undefined) {
+    return null;
+  }
+  return (
+    <p className="text-muted-foreground max-w-xl py-1 text-xs" role="status">
+      {t("chat.answeredFromVersion", { version: String(version) })}
+    </p>
+  );
+};
+
+/**
  * Names the files a local run could not share. The server stores them with the
  * answer and the live stream carries the same list, so it reads the same live
  * and after reload.

@@ -150,6 +150,7 @@
       "textMode": "Texto das células",
       "wrap": "Quebrar texto"
     },
+    "answeredFromVersion": "Com base na versão {version}",
     "applyMode": {
       "description": "O Word armazena quem fez cada alteração. Lembraremos da sua escolha.",
       "direct": "Não, aplicar diretamente",

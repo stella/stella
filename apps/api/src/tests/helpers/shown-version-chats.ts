@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
@@ -40,12 +41,22 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { resolveShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { createFileKey } from "@/api/lib/file-key";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import {
+  APPROVAL_TOOL_NAME,
+  approvalToolArguments,
+  createApprovalHarness,
+  pendingApprovalCallOf,
+} from "@/api/tests/helpers/chat-approval-harness";
+import {
+  loadReloadPage,
+  readClientStreamChunks,
+} from "@/api/tests/helpers/chat-live-view";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -109,15 +120,19 @@ export const DOCUMENT_REF = "ent_1";
 const readTextOf = (ref: string) =>
   `return await external_read_content_across_matters({ document_id: "${ref}" });`;
 
+const ASKING_CALL_ID = "call-asks-first";
+
 type Send = {
   onScreen: Version;
-  sendMode: (typeof CHAT_SEND_MODE)[keyof typeof CHAT_SEND_MODE];
+  sendMode: ChatSendMode;
   /** A page whose reader may edit the Word file sends the text it shows. */
   edits:
     "none" | (typeof CHAT_EDIT_APPLY_MODE)[keyof typeof CHAT_EDIT_APPLY_MODE];
   /** What the model runs before it answers; it reads the document by default. */
-  script?: string;
+  script?: string | undefined;
   answer?: string;
+  /** The answer stops at a call the member is asked about; see `approve`. */
+  waitsForApproval?: boolean;
 };
 
 type SeededDocument = {
@@ -349,9 +364,11 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
       onScreen,
       script = readTextOf(DOCUMENT_REF),
       sendMode,
+      waitsForApproval = false,
     }: Send) => {
       const callsBefore = model.handedOverTo(threadId).length;
       const toolCallId = `call-read-${callsBefore}`;
+      const runId = `run-${Bun.randomUUIDv7()}`;
       harness.script(threadId, [
         {
           type: "step",
@@ -363,8 +380,21 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
             },
           ],
         },
-        { type: "step", text: answer, toolCalls: [] },
+        {
+          type: "step",
+          text: answer,
+          toolCalls: waitsForApproval
+            ? [
+                {
+                  arguments: approvalToolArguments("Lease"),
+                  toolCallId: ASKING_CALL_ID,
+                  toolName: APPROVAL_TOOL_NAME,
+                },
+              ]
+            : [],
+        },
       ]);
+      let streamed = "";
       const sent = await harness.send(
         harness.sendContext({
           activeFile: {
@@ -389,10 +419,15 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
             parts: [{ content: "Who repairs the roof?", type: "text" }],
             role: "user",
           },
-          runId: `run-${Bun.randomUUIDv7()}`,
+          runId,
           sendMode,
           threadId,
         }),
+        {
+          onStreamed: (body) => {
+            streamed = body;
+          },
+        },
       );
       if (sent.status !== "streamed") {
         return panic(`The send was refused: ${JSON.stringify(sent)}`);
@@ -401,13 +436,15 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
       if (given === undefined || seen === undefined) {
         return panic("The model was not asked twice");
       }
-      const { parts } = await harness.lastAssistant(threadId);
+      const { metadata, parts } = await harness.lastAssistant(threadId);
       const read: unknown =
         parts
           .filter((part) => part.type === "tool-call")
           .find(({ id }) => id === toolCallId)?.output ??
         panic("The document was not read");
       return {
+        /** The earlier version stored with the answer as what it went by. */
+        answeredFromVersion: metadata?.answeredFromVersion,
         /** Everything the model holds before it reads anything itself. */
         given,
         /** The tools the model was offered with the question. */
@@ -416,14 +453,69 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
           panic("The model was offered nothing"),
         /** What its read gave the member's own chat, names included. */
         read: JSON.stringify(read),
+        runId,
         /** Everything the model holds once it has read. */
         seen,
+        /** The live answer, as the page receives it. */
+        streamed,
         text: parts
           .flatMap((part) => (part.type === "text" ? [part.content] : []))
           .join(""),
       };
     };
-    return { ask, close: harness.close, document, threadId };
+
+    /** The member says yes to the answer `asked` stopped at, which goes on in
+     *  a new turn on the page that shows it. */
+    const approve = async (
+      asked: { runId: string },
+      sendMode: ChatSendMode,
+    ) => {
+      const waiting = await harness.lastAssistant(threadId);
+      const { messages } = await loadReloadPage({
+        safeDb: scopes().safeDb,
+        threadId,
+        userId: ids.userA1,
+      });
+      harness.script(threadId, [
+        { type: "step", text: "Deleted.", toolCalls: [] },
+      ]);
+      const approval = harness.approveContext({
+        call: pendingApprovalCallOf(waiting.parts),
+        interruptedRunId: asked.runId,
+        messageId: waiting.id,
+        parts: waiting.parts,
+        sendMode,
+        threadId,
+      });
+      let streamed = "";
+      const sent = await harness.send(approval, {
+        onStreamed: (body) => {
+          streamed = body;
+        },
+      });
+      if (sent.status !== "streamed") {
+        return panic(`The approval was refused: ${JSON.stringify(sent)}`);
+      }
+      const page = createStreamMessageCapture({
+        initialMessages: messages,
+        capture: (message) => message,
+      });
+      for (const chunk of await readClientStreamChunks({
+        response: new Response(streamed, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+        runId: approval.body.runId,
+        threadId,
+      })) {
+        page.processor.processChunk(chunk);
+      }
+      page.processor.finalizeStream();
+      return {
+        shown: page.message(),
+        stored: await harness.lastAssistant(threadId),
+      };
+    };
+    return { approve, ask, close: harness.close, document, threadId };
   };
 
   const askAbout = async ({ format, ...send }: Send & { format: Format }) => {
@@ -464,6 +556,7 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
     });
     const refRegistry = createChatRefRegistry();
     const ref = refRegistry.toEntityRef({ entityId, workspaceId: ids.wsA1 });
+    let shownVersionReads = 0;
     const tools = getChatTools({
       activeFile: {
         entityId,
@@ -479,6 +572,9 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
       managedAIResidency: "eu" as const,
       memberRole: sessionMemberRole("owner"),
       memoryEnabled: false,
+      onShownVersionRead: () => {
+        shownVersionReads += 1;
+      },
       organizationId: ids.orgA,
       orgAIConfig: null,
       pastChatScope: { type: PAST_CHAT_SCOPE_TYPE.allChats },
@@ -516,7 +612,7 @@ export const createShownVersionChats = (testState: ShownVersionTestState) => {
       await awaitSandboxAdmissionIdle();
       return JSON.stringify(output);
     };
-    return { document, read };
+    return { document, read, shownVersionReads: () => shownVersionReads };
   };
 
   return {

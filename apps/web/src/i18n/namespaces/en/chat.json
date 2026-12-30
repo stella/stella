@@ -150,6 +150,7 @@
       "textMode": "Cell text",
       "wrap": "Wrap text"
     },
+    "answeredFromVersion": "Based on version {version}",
     "applyMode": {
       "description": "Word stores who made each change. We'll remember your choice.",
       "direct": "No, apply directly",

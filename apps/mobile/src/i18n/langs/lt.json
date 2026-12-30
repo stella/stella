@@ -50,6 +50,7 @@
     "answerSendFailed": "Atsakymo išsiųsti nepavyko. Bandykite dar kartą.",
     "answerStopped": "Sustabdyta.",
     "answerWorking": "Dirbu…",
+    "answeredFromVersion": "Remiasi {version} versija",
     "approvalAllowInConversation": "Leisti šiame pokalbyje",
     "approvalAllowOnce": "Leisti vieną kartą",
     "approvalAlwaysAllow": "Visada leisti",

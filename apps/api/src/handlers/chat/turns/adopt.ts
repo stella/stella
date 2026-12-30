@@ -517,9 +517,13 @@ const adoptChatTurn = async ({
     },
   });
   const { registry } = context.refs;
-  const usedSkillIds = new Set(checkpoint.metadata?.pendingLawSkillIds);
+  const { answeredFromVersion, pendingLawSkillIds } = checkpoint.metadata ?? {};
+  const usedSkillIds = new Set(pendingLawSkillIds);
   const production = produceChatTurn({
     usedSkillIds,
+    // An open page learns it at the answer's end, which is this task's.
+    versionMetadata: () =>
+      answeredFromVersion === undefined ? {} : { answeredFromVersion },
     readSkillLawNotices: async () =>
       await loadSkillLawNotices({
         scopedDb: caller.scopedDb,
