@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
@@ -15,6 +15,7 @@ import {
   chatMessages,
   chatThreads,
   chatTurns,
+  usageEvents,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -936,14 +937,18 @@ test.each(["automatic", "explicit"] as const)(
   TURN_TIMEOUT_MS,
 );
 
-// The chat model says nothing, so the second model answers: with a call that
-// asks first.
-const openSecondModelCall = async (provider: TanStackAIProvider) => {
+// The chat model ends with `first`, which says nothing, so the second model
+// answers: with a call that asks first.
+const openSecondModelCall = async (
+  provider: TanStackAIProvider,
+  first: "empty" | "reasoning-only" = "empty",
+) => {
   const threadId = newThreadId();
   replay.forgetSignedCalls();
   const answer = shapeAnswerOf(cassettes, provider, "tool-call");
-  if ("notApplicable" in answer) {
-    return panic("Every provider streams a call");
+  const silent = shapeAnswerOf(cassettes, provider, first);
+  if ("notApplicable" in answer || "notApplicable" in silent) {
+    return panic("The provider streams both answers");
   }
   const chatModel = chatModelOf(cassettes, provider);
   const secondModel = otherModelOf(provider);
@@ -963,8 +968,7 @@ const openSecondModelCall = async (provider: TanStackAIProvider) => {
   const client = await harness.openWebClient(threadId);
   replay.takeFindings();
   replay.answerSideCalls(
-    silentAnswerOf(provider, answersFor(provider, text.exchanges, chatModel))
-      .exchanges[0],
+    answersFor(provider, silent.exchanges, chatModel).exchanges[0],
   );
   replay.serve(answersFor(provider, answer.exchanges, secondModel));
   await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the draft");
@@ -1052,6 +1056,74 @@ test("a call of the second model takes only its own answer, once", async () => {
     await client.approve(callId, true);
     expect(harness.executions).toHaveLength(1);
     expect(await answerWith(call.approval.id)).toMatchObject({ code: 400 });
+    expect(harness.executions).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test("a turn answered by the second model records each model's call once", async () => {
+  const own = eq(usageEvents.userId, ids.userA1);
+  const before = await testDb
+    .select({ id: usageEvents.id })
+    .from(usageEvents)
+    .where(own);
+  const { close, harness, threadId } = await openSecondModelCall("openai");
+  try {
+    await harness.awaitRunsSettled(threadId);
+    const rows = await testDb
+      .select({
+        inputTokens: usageEvents.inputTokens,
+        modelRole: usageEvents.modelRole,
+        outputTokens: usageEvents.outputTokens,
+      })
+      .from(usageEvents)
+      .where(
+        and(
+          own,
+          notInArray(
+            usageEvents.id,
+            before.map(({ id }) => id),
+          ),
+        ),
+      );
+    expect(rows.map(({ modelRole }) => modelRole).toSorted()).toEqual([
+      "chat",
+      "reasoning",
+    ]);
+    const second = rows.find(({ modelRole }) => modelRole === "reasoning");
+    const { metadata } = await harness.lastAssistant(threadId);
+    // The message states the usage of the answer it holds, and what the whole
+    // turn has spent of its budget.
+    expect({
+      completionTokens: metadata?.usage?.completionTokens,
+      promptTokens: metadata?.usage?.promptTokens,
+    }).toEqual({
+      completionTokens: second?.outputTokens ?? undefined,
+      promptTokens: second?.inputTokens ?? undefined,
+    });
+    expect(metadata?.turnSpend?.promptTokens).toBe(
+      rows.reduce((sum, { inputTokens }) => sum + (inputTokens ?? 0), 0),
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("a second model's call keeps the thinking before it, live and stored", async () => {
+  const { callId, client, close, harness, threadId } =
+    await openSecondModelCall("anthropic", "reasoning-only");
+  try {
+    const { parts } = await harness.lastAssistant(threadId);
+    expect(parts.map(({ type }) => type)).toEqual(["thinking", "tool-call"]);
+    expect(
+      client
+        .messages()
+        .at(-1)
+        ?.parts.map(({ type }) => type),
+    ).toEqual(["thinking", "tool-call"]);
+    await client.approve(callId, true);
+    await harness.expectSoundWebClient({ client, threadId });
     expect(harness.executions).toHaveLength(1);
   } finally {
     await close();
