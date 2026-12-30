@@ -999,6 +999,18 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/standalone-cli-proof.yml/cli-native-build": {
+    "kind": "support",
+    "qualifier": "Builds standalone CLI files on a proof branch; publishes nothing."
+  },
+  "candidate:.github/workflows/standalone-cli-proof.yml/cli-native-smoke": {
+    "kind": "support",
+    "qualifier": "Starts the built standalone CLI files on fresh runners; publishes nothing."
+  },
+  "candidate:.github/workflows/standalone-cli-proof.yml/npm-windows": {
+    "kind": "support",
+    "qualifier": "Starts the published CLI package on Windows; publishes nothing."
+  },
   "candidate:.github/workflows/sync-branch-protection.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
