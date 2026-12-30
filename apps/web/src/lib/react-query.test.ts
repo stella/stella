@@ -22,6 +22,7 @@ import {
   prefetchRouteInfiniteQuery,
   ROUTE_QUERY_STALE_TIME_MS,
   routeQueryOptions,
+  settlePageParts,
   subscribeQueryCacheKey,
 } from "@/lib/react-query";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
@@ -474,5 +475,54 @@ describe("subscribeQueryCacheKey", () => {
     unsubPrefix();
     unsubExact();
     queryClient.clear();
+  });
+});
+
+describe("the later parts of a page", () => {
+  test("arrive with the page when they are read in time", async () => {
+    let isRead = false;
+    await settlePageParts(
+      async () => {
+        await Promise.resolve();
+        isRead = true;
+      },
+      () => undefined,
+    );
+    expect(isRead).toBe(true);
+  });
+
+  test("hold the page no longer than the limit", async () => {
+    jest.useFakeTimers();
+    try {
+      let isDrawn = false;
+      const drawPage = async () => {
+        await settlePageParts(
+          async () => await Promise.withResolvers<undefined>().promise,
+          () => undefined,
+        );
+        isDrawn = true;
+      };
+      const page = drawPage();
+      jest.advanceTimersByTime(1499);
+      await Promise.resolve();
+      expect(isDrawn).toBe(false);
+      jest.advanceTimersByTime(1);
+      await page;
+      expect(isDrawn).toBe(true);
+    } finally {
+      restoreRealTimers();
+    }
+  });
+
+  test("report a failed read and let the page draw", async () => {
+    const failure = new Error("unavailable");
+    const reported: unknown[] = [];
+    await settlePageParts(
+      async () => await Promise.reject(failure),
+      (error) => {
+        reported.push(error);
+      },
+    );
+    expect(reported).toEqual([failure]);
   });
 });
