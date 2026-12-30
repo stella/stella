@@ -16,6 +16,7 @@ import {
   readAdapterActivation,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   type IngestionResult,
   PUBLISHER_REQUEST,
@@ -1317,18 +1318,13 @@ test("empty headnote group is accepted as publisher-states-none, counted, and up
   });
 });
 
-test("a cross-year record in an annual file is taken under its own year, counted, deduplicated, and compared for differences", async () => {
+test("real walk handles cross-year records: only in 1980, in both equal, in both different, re-reading 1980 after 1982, and reconciliation", async () => {
   const reparse =
     itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
   const makeEntry = (yr: string, num: string, bodyText: string) =>
     `<pronuncia><pronuncia_testata><anno_pronuncia>${yr}</anno_pronuncia><numero_pronuncia>${num}</numero_pronuncia><ecli>ECLI:IT:COST:${yr}:${num}</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>10/03/${yr}</data_decisione><data_deposito>20/03/${yr}</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>LA CORTE COSTITUZIONALE</titolo></collegio><epigrafe><titolo>SENTENZA</titolo></epigrafe><testo>${bodyText}</testo><dispositivo>PER QUESTI MOTIVI</dispositivo></pronuncia_testo></pronuncia>`;
   const makeMassima = (yr: string, num: string, notaText: string) =>
     `<pronuncia><pronuncia_testata><anno_pronuncia>${yr}</anno_pronuncia><numero_pronuncia>${num}</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>10/03/${yr}</data_decisione><data_deposito>20/03/${yr}</data_deposito><tipologia_giudizio/></pronuncia_testata><massime><massima><numero>1</numero><titolo>TITOLO</titolo><testo>${notaText}</testo></massima></massime></pronuncia>`;
-
-  const entry1980 = makeEntry("1980", "1", "Testo del 1980");
-  const misfiled1982 = makeEntry("1982", "69", "Testo del 1982 in file 1980");
-  const massime1980 = `<corte_costituzionale_archiviomassime>${makeMassima("1980", "1", "Nota 1980")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`;
-  const pronunce1980 = `<elenco_pronunce>${entry1980}${misfiled1982}</elenco_pronunce>`;
 
   const buildPeriod = async (
     first: number,
@@ -1363,109 +1359,247 @@ test("a cross-year record in an annual file is taken under its own year, counted
     };
   };
 
+  const entry1980 = makeEntry("1980", "1", "Testo del 1980");
+  const entry1982Own = makeEntry("1982", "1", "Testo 1 del 1982");
+  const misfiled1982 = makeEntry("1982", "69", "Testo del 1982 in file 1980");
+  const differing1982 = makeEntry("1982", "69", "Testo del 1982 nel file 1982");
+  const pronunce1980 = `<elenco_pronunce>${entry1980}${misfiled1982}</elenco_pronunce>`;
+  const massime1980 = `<corte_costituzionale_archiviomassime>${makeMassima("1980", "1", "Nota 1980")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`;
   const p1956 = await buildPeriod(1956, 1980, 1980, pronunce1980, massime1980);
-  const opened1980 = openItalianArchive({
-    period: "1956_1980",
-    asOf: "1980-12-31",
-    ...p1956,
-  }).unwrap();
-  const snap1980 = (await opened1980.read(1980)).unwrap();
-  expect(snap1980.fileEntryCount).toBe(2);
-  expect(snap1980.inYearCount).toBe(1);
-  expect(snap1980.misfiledRecords).toEqual([
-    { decisionId: "1982:69:S", decisionYear: "1982", archiveYear: 1980 },
-  ]);
-  expect(snap1980.inYearCount + snap1980.misfiledRecords.length).toBe(
-    snap1980.fileEntryCount,
+
+  const runWalk = async (
+    p1981: { pronunce: Uint8Array; massime: Uint8Array },
+    fn: (
+      events: {
+        level: "info" | "warn";
+        message: string;
+        attrs?: Record<string, unknown>;
+      }[],
+      requestedUrls: string[],
+    ) => Promise<void>,
+  ) => {
+    const events: {
+      level: "info" | "warn";
+      message: string;
+      attrs?: Record<string, unknown>;
+    }[] = [];
+    const requestedUrls: string[] = [];
+    const sink = getIngestionDiagnosticsSink();
+    const origInfo = sink.info;
+    const origWarn = sink.warn;
+    // Reset archiveReader state via cursor=null on a clean fetch mock.
+    sink.info = (message, attrs) => {
+      events.push({ level: "info", message, attrs });
+      origInfo(message, attrs);
+    };
+    sink.warn = (message, attrs) => {
+      events.push({ level: "warn", message, attrs });
+      origWarn(message, attrs);
+    };
+    try {
+      await withTestFetch(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          requestedUrls.push(url.pathname);
+          const sourcePeriod = url.pathname.includes("1956_1980")
+            ? p1956
+            : p1981;
+          const bytes = url.pathname.includes("Pronunce")
+            ? sourcePeriod.pronunce
+            : sourcePeriod.massime;
+          return await Promise.resolve(
+            new Response(bytes, {
+              headers: { "Content-Type": "application/zip" },
+            }),
+          );
+        }),
+        async () => {
+          // Reset module-level archiveReader by starting a fresh walk.
+          (await itConstitutionalAdapter.fetchPage(null, {})).unwrap();
+          events.length = 0;
+          requestedUrls.length = 0;
+          await fn(events, requestedUrls);
+        },
+      );
+    } finally {
+      sink.info = origInfo;
+      sink.warn = origWarn;
+    }
+  };
+
+  // Case 1: 1982:69:S exists ONLY in 1980 (not in 1982).
+  const p1981Without = await buildPeriod(
+    1981,
+    2000,
+    1982,
+    `<elenco_pronunce>${entry1982Own}</elenco_pronunce>`,
+    `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}</corte_costituzionale_archiviomassime>`,
   );
-  const misfiledRecord =
-    snap1980.decisions.find((d) => d.decisionId === "1982:69:S") ??
-    panic("Missing misfiled 1982:69:S");
-  expect(misfiledRecord.year).toBe("1982");
-  expect(misfiledRecord.archiveYear).toBe(1980);
-  expect(misfiledRecord.filedOutOfYear).toBe(true);
-
-  const builtMisfiled = buildItalianDecision({
-    period: "1956_1980",
-    asOf: "1980-12-31",
-    archiveYear: 1980,
-    decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
-    massimeXml: misfiledRecord.massimeXml,
-  }).unwrap();
-  expect(builtMisfiled.sourceDocumentId).toBe("1982:69:S");
-  expect(builtMisfiled.caseNumber).toBe("S 69/1982");
-  expect(builtMisfiled.metadata).toMatchObject({
-    italianArchive: {
-      decision: {
-        year: "1982",
-        archiveYear: 1980,
-        filedOutOfYear: true,
+  await runWalk(p1981Without, async (events, urls) => {
+    const page1980 = (
+      await itConstitutionalAdapter.fetchPage("1980:0", {})
+    ).unwrap();
+    expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
+      "1980:1:S",
+      "1982:69:S",
+    ]);
+    const misfiled =
+      page1980.decisions.find((d) => d.sourceDocumentId === "1982:69:S") ??
+      panic("Missing 1982:69:S");
+    expect(misfiled.caseNumber).toBe("S 69/1982");
+    expect(misfiled.metadata).toMatchObject({
+      italianArchive: {
+        decision: { year: "1982", archiveYear: 1980, filedOutOfYear: true },
       },
-    },
-  });
-  expect(await reparse(storedInput(builtMisfiled))).toMatchObject({
-    type: "parsed",
-    result: {
-      sourceDocumentId: "1982:69:S",
-      rawHash: builtMisfiled.rawHash,
-      metadata: builtMisfiled.metadata,
-    },
+    });
+    expect(await reparse(storedInput(misfiled))).toMatchObject({
+      type: "parsed",
+      result: { sourceDocumentId: "1982:69:S", rawHash: misfiled.rawHash },
+    });
+    expect(
+      events.find(
+        (e) => e.message === "case_law.ingestion.annual_archive_summary",
+      )?.attrs,
+    ).toMatchObject({
+      source: "it-constitutional",
+      year: 1980,
+      fileEntries: 2,
+      takenHere: 2,
+      leftToOwnYear: 0,
+      emptyHeadnoteGroups: 0,
+    });
+    expect(events.filter((e) => e.level === "warn")).toEqual([]);
+    // Reconciliation agrees with the walk in both years.
+    const rec1980 = await itConstitutionalAdapter.reconciliation.listSlicePage({
+      slice: "1980",
+      page: 0,
+    });
+    expect(rec1980.publisherCount).toBe(2);
+    expect(rec1980.items.map((i) => i.identity.sourceDocumentId)).toEqual([
+      "1980:1:S",
+      "1982:69:S",
+    ]);
+    const rec1982 = await itConstitutionalAdapter.reconciliation.listSlicePage({
+      slice: "1982",
+      page: 0,
+    });
+    expect(rec1982.publisherCount).toBe(1);
+    expect(rec1982.items.map((i) => i.identity.sourceDocumentId)).toEqual([
+      "1982:1:S",
+    ]);
+    // 1981_2000 was fetched once for the cross-year lookup and reused for 1982.
+    expect(urls.filter((u) => u.includes("1981_2000"))).toHaveLength(2);
   });
 
-  // Same decision also in 1982 file: one identity, identical vs differing comparison reported.
-  const builtOwnSame = buildItalianDecision({
-    period: "1981_2000",
-    asOf: "2000-12-31",
-    archiveYear: 1982,
-    decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
-    massimeXml: misfiledRecord.massimeXml,
-  }).unwrap();
-  expect(builtOwnSame.sourceDocumentId).toBe(builtMisfiled.sourceDocumentId);
-
-  const differingEntry = makeEntry(
-    "1982",
-    "69",
-    "Testo del 1982 rivisto nel file 1982",
+  // Case 2: 1982:69:S stands in BOTH 1980 and 1982, and both copies are equal.
+  const p1981Equal = await buildPeriod(
+    1981,
+    2000,
+    1982,
+    `<elenco_pronunce>${entry1982Own}${misfiled1982}</elenco_pronunce>`,
+    `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`,
   );
-  const { compareCrossYearDecisions } = await import("./it-constitutional");
-  expect(
-    compareCrossYearDecisions(
-      {
-        decisionId: "1982:69:S",
-        archiveYear: 1982,
-        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
-        massimeXml: misfiledRecord.massimeXml,
-      },
-      {
-        decisionId: "1982:69:S",
-        archiveYear: 1980,
-        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
-        massimeXml: misfiledRecord.massimeXml,
-      },
-    ),
-  ).toEqual({ status: "identical", decisionId: "1982:69:S" });
+  await runWalk(p1981Equal, async (events) => {
+    const page1980 = (
+      await itConstitutionalAdapter.fetchPage("1980:0", {})
+    ).unwrap();
+    expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
+      "1980:1:S",
+    ]);
+    expect(
+      events.find(
+        (e) => e.message === "case_law.ingestion.annual_archive_summary",
+      )?.attrs,
+    ).toMatchObject({
+      year: 1980,
+      fileEntries: 2,
+      takenHere: 1,
+      leftToOwnYear: 1,
+      emptyHeadnoteGroups: 0,
+    });
+    expect(events.filter((e) => e.level === "warn")).toEqual([]);
 
-  expect(
-    compareCrossYearDecisions(
-      {
-        decisionId: "1982:69:S",
-        archiveYear: 1982,
-        decisionXml: `<elenco_pronunce>${differingEntry}</elenco_pronunce>`,
-        massimeXml: misfiledRecord.massimeXml,
+    const page1982 = (
+      await itConstitutionalAdapter.fetchPage("1982:0", {})
+    ).unwrap();
+    expect(page1982.decisions.map((d) => d.sourceDocumentId)).toEqual([
+      "1982:1:S",
+      "1982:69:S",
+    ]);
+    const ownCopy =
+      page1982.decisions.find((d) => d.sourceDocumentId === "1982:69:S") ??
+      panic("Missing own-year 1982:69:S");
+    expect(ownCopy.metadata).toMatchObject({
+      italianArchive: {
+        decision: { year: "1982", archiveYear: 1982, filedOutOfYear: false },
       },
-      {
-        decisionId: "1982:69:S",
-        archiveYear: 1980,
-        decisionXml: `<elenco_pronunce>${misfiledRecord.sourceXml}</elenco_pronunce>`,
-        massimeXml: misfiledRecord.massimeXml,
-      },
-    ),
-  ).toMatchObject({
-    status: "differs",
-    decisionId: "1982:69:S",
-    primaryArchiveYear: 1982,
-    misfiledArchiveYear: 1980,
-    decisionXmlDiffers: true,
-    massimeXmlDiffers: false,
+    });
+    // Reconciliation agrees in both years: neither calls 1982:69:S missing or surplus.
+    const rec1980 = await itConstitutionalAdapter.reconciliation.listSlicePage({
+      slice: "1980",
+      page: 0,
+    });
+    expect(rec1980.publisherCount).toBe(1);
+    expect(rec1980.items.map((i) => i.identity.sourceDocumentId)).toEqual([
+      "1980:1:S",
+    ]);
+    const rec1982 = await itConstitutionalAdapter.reconciliation.listSlicePage({
+      slice: "1982",
+      page: 0,
+    });
+    expect(rec1982.publisherCount).toBe(2);
+    expect(rec1982.items.map((i) => i.identity.sourceDocumentId)).toEqual([
+      "1982:1:S",
+      "1982:69:S",
+    ]);
+  });
+
+  // Case 3 & 4: In BOTH 1980 and 1982, and DIFFERENT; re-reading 1980 after 1982 changes nothing.
+  const p1981Diff = await buildPeriod(
+    1981,
+    2000,
+    1982,
+    `<elenco_pronunce>${entry1982Own}${differing1982}</elenco_pronunce>`,
+    `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`,
+  );
+  await runWalk(p1981Diff, async (events) => {
+    const page1980 = (
+      await itConstitutionalAdapter.fetchPage("1980:0", {})
+    ).unwrap();
+    expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
+      "1980:1:S",
+    ]);
+    expect(
+      events.find(
+        (e) =>
+          e.level === "warn" &&
+          e.message === "case_law.ingestion.cross_year_duplicate_differs",
+      )?.attrs,
+    ).toMatchObject({
+      source: "it-constitutional",
+      decisionId: "1982:69:S",
+      archiveYear: 1980,
+      ownYear: 1982,
+      decisionXmlDiffers: true,
+      massimeXmlDiffers: false,
+    });
+
+    const page1982 = (
+      await itConstitutionalAdapter.fetchPage("1982:0", {})
+    ).unwrap();
+    const ownCopy =
+      page1982.decisions.find((d) => d.sourceDocumentId === "1982:69:S") ??
+      panic("Missing own-year 1982:69:S");
+    expect(ownCopy.fulltext).toContain("Testo del 1982 nel file 1982");
+
+    // Re-reading 1980 after 1982 emits only 1980:1:S and never overwrites 1982:69:S.
+    const reread1980 = (
+      await itConstitutionalAdapter.fetchPage("1980:0", {})
+    ).unwrap();
+    expect(reread1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
+      "1980:1:S",
+    ]);
   });
 });

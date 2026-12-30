@@ -31,6 +31,7 @@ import {
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   encodeSourceRawEnvelope,
   type IngestionResult,
@@ -68,6 +69,10 @@ import { METADATA_URL_SCHEMAS } from "../metadata-url-schemas";
 
 const HOME = "https://dati.cortecostituzionale.it";
 const KEY = ADAPTER_KEYS.IT_CONSTITUTIONAL;
+const ANNUAL_ARCHIVE_SUMMARY_EVENT =
+  "case_law.ingestion.annual_archive_summary";
+const CROSS_YEAR_DUPLICATE_DIFFERS_EVENT =
+  "case_law.ingestion.cross_year_duplicate_differs";
 const CREDIT = publisherCredit(KEY, { type: "adapted" });
 const LICENCE =
   SOURCE_LICENCES[CREDIT.licence ?? panic("Missing Italian archive licence")];
@@ -241,13 +246,6 @@ export const openItalianArchive = ({
           const records = yield* parseItalianDecisions(texts.xml);
           const notes = yield* Result.await(readYear(m));
           const annotations = yield* parseItalianMassime(notes.xml);
-          const misfiledRecords = records
-            .filter((record) => record.year !== String(year))
-            .map((record) => ({
-              decisionId: record.decisionId,
-              decisionYear: record.year,
-              archiveYear: year,
-            }));
           const groups = new Map<string, string[]>();
           for (const {
             fields: { decisionId },
@@ -269,9 +267,6 @@ export const openItalianArchive = ({
             year,
             asOf,
             publisherCount: census.publisherCount,
-            fileEntryCount: records.length,
-            inYearCount: records.length - misfiledRecords.length,
-            misfiledRecords,
             decisions: records.map((record) => {
               const linkedGroups = groups.get(record.decisionId);
               return {
@@ -381,57 +376,6 @@ const payloadSchema = v.object({
   massimeXml: v.string(),
 });
 type ItalianPayload = v.InferOutput<typeof payloadSchema>;
-
-type CrossYearObservation = {
-  decisionId: string;
-  archiveYear: number;
-  decisionXml: string;
-  massimeXml: string;
-};
-
-type CrossYearComparison =
-  | { status: "identical"; decisionId: string }
-  | {
-      status: "differs";
-      decisionId: string;
-      primaryArchiveYear: number;
-      misfiledArchiveYear: number;
-      decisionXmlDiffers: boolean;
-      massimeXmlDiffers: boolean;
-      primaryDigest: string;
-      misfiledDigest: string;
-    };
-
-export const compareCrossYearDecisions = (
-  primary: CrossYearObservation,
-  misfiled: CrossYearObservation,
-): CrossYearComparison => {
-  const decisionXmlDiffers = primary.decisionXml !== misfiled.decisionXml;
-  const massimeXmlDiffers = primary.massimeXml !== misfiled.massimeXml;
-  if (!decisionXmlDiffers && !massimeXmlDiffers) {
-    return { status: "identical", decisionId: primary.decisionId };
-  }
-  return {
-    status: "differs",
-    decisionId: primary.decisionId,
-    primaryArchiveYear: primary.archiveYear,
-    misfiledArchiveYear: misfiled.archiveYear,
-    decisionXmlDiffers,
-    massimeXmlDiffers,
-    primaryDigest: sha256Hex(
-      JSON.stringify({
-        decisionXml: primary.decisionXml,
-        massimeXml: primary.massimeXml,
-      }),
-    ),
-    misfiledDigest: sha256Hex(
-      JSON.stringify({
-        decisionXml: misfiled.decisionXml,
-        massimeXml: misfiled.massimeXml,
-      }),
-    ),
-  };
-};
 
 const censusMatch = ({ period, asOf, retrieval }: ItalianPayload) => {
   if (!retrieval || asOf !== INVENTORY.asOf) {
@@ -800,6 +744,10 @@ type LoadedPeriod = Extract<
   Awaited<ReturnType<typeof loadPeriod>>,
   { status: "ok" }
 >["value"];
+type AnnualSnapshot = Extract<
+  Awaited<ReturnType<LoadedPeriod["archive"]["read"]>>,
+  { status: "ok" }
+>["value"];
 type ListedDecision = ItalianPayload & { decisionId: string };
 type AnnualListing = {
   year: number;
@@ -815,49 +763,132 @@ const recordRevision = ({ decisionXml, massimeXml }: ItalianPayload) => ({
 });
 const PAGE_SIZE = 20;
 
-// Keep at most one pair and one annual projection. A resumed page must still
-// describe the same XML, even after eviction or a process restart.
+const crossYearDigest = (decisionXml: string, massimeXml: string) =>
+  sha256Hex(JSON.stringify({ decisionXml, massimeXml }));
+
+// Keep loaded periods and annual projections in one bounded cache. An extra
+// period archive is requested only when a year's file holds a cross-year record.
 const archiveReader = () => {
-  let loaded: LoadedPeriod | undefined;
+  const periods = new Map<Period, { loaded: LoadedPeriod; expires: number }>();
+  const snapshots = new Map<number, AnnualSnapshot>();
   let annual: AnnualListing | undefined;
-  let expires = 0;
-  return async (year: number, signal?: AbortSignal) =>
+
+  const getPeriod = async (period: Period, signal?: AbortSignal) =>
     await Result.gen(async function* () {
-      const period = periodFor(year);
-      const cached =
-        loaded?.period === period &&
-        Temporal.Now.instant().epochMilliseconds < expires;
-      const publisherRequest = cached
-        ? PUBLISHER_REQUEST.NONE
-        : PUBLISHER_REQUEST.ANSWERED;
-      if (!loaded || !cached) {
+      const now = Temporal.Now.instant().epochMilliseconds;
+      const entry = periods.get(period);
+      if (entry && now < entry.expires) {
+        return Result.ok({ loaded: entry.loaded, fetched: false });
+      }
+      if (annual && periodFor(annual.year) === period) {
         annual = undefined;
-        loaded = undefined;
-        loaded = yield* Result.await(loadPeriod(period, signal));
-        expires = Temporal.Now.instant().epochMilliseconds + 30 * 60_000;
       }
-      if (annual?.year === year) {
-        return Result.ok({ ...annual, publisherRequest });
+      for (const cachedYear of snapshots.keys()) {
+        if (periodFor(cachedYear) === period) {
+          snapshots.delete(cachedYear);
+        }
       }
-      const { archive, retrieval } = loaded;
-      const snapshot = yield* Result.await(archive.read(year));
+      const loaded = yield* Result.await(loadPeriod(period, signal));
+      periods.set(period, { loaded, expires: now + 30 * 60_000 });
+      return Result.ok({ loaded, fetched: true });
+    });
+
+  const readSnapshot = async (year: number, signal?: AbortSignal) =>
+    await Result.gen(async function* () {
+      const { loaded, fetched } = yield* Result.await(
+        getPeriod(periodFor(year), signal),
+      );
+      const cached = snapshots.get(year);
+      if (cached) {
+        return Result.ok({ loaded, snapshot: cached, fetched });
+      }
+      const snapshot = yield* Result.await(loaded.archive.read(year));
       if (
         snapshot.massimaHeaders.some((header) => header.link !== "verified") ||
         snapshot.massime.some((note) => note.link !== "verified")
       ) {
         return Result.err(invalid("Unresolved massima parent"));
       }
-      const rows = snapshot.decisions.map(
-        ({ decisionId, sourceXml, massimeXml }) => ({
+      snapshots.set(year, snapshot);
+      return Result.ok({ loaded, snapshot, fetched });
+    });
+
+  return async (year: number, signal?: AbortSignal) =>
+    await Result.gen(async function* () {
+      const period = periodFor(year);
+      const primary = yield* Result.await(readSnapshot(year, signal));
+      if (annual?.year === year && !primary.fetched) {
+        return Result.ok({
+          ...annual,
+          publisherRequest: PUBLISHER_REQUEST.NONE,
+        });
+      }
+      const { loaded, snapshot } = primary;
+      let anyFetched = primary.fetched;
+      let leftToOwnYear = 0;
+      const rows: ListedDecision[] = [];
+
+      for (const decision of snapshot.decisions) {
+        const decisionXml = `<elenco_pronunce>${decision.sourceXml}</elenco_pronunce>`;
+        if (decision.year !== String(year)) {
+          const ownYear = parseIntegerToken(decision.year).unwrap(
+            "The parsed decision year has four digits",
+          );
+          const own = yield* Result.await(readSnapshot(ownYear, signal));
+          anyFetched = anyFetched || own.fetched;
+          const ownCopy = own.snapshot.decisions.find(
+            (candidate) => candidate.decisionId === decision.decisionId,
+          );
+          if (ownCopy) {
+            leftToOwnYear++;
+            const ownDecisionXml = `<elenco_pronunce>${ownCopy.sourceXml}</elenco_pronunce>`;
+            const decisionXmlDiffers = ownDecisionXml !== decisionXml;
+            const massimeXmlDiffers =
+              ownCopy.massimeXml !== decision.massimeXml;
+            if (decisionXmlDiffers || massimeXmlDiffers) {
+              getIngestionDiagnosticsSink().warn(
+                CROSS_YEAR_DUPLICATE_DIFFERS_EVENT,
+                {
+                  source: KEY,
+                  decisionId: decision.decisionId,
+                  archiveYear: year,
+                  ownYear,
+                  decisionXmlDiffers,
+                  massimeXmlDiffers,
+                  ownDigest: crossYearDigest(
+                    ownDecisionXml,
+                    ownCopy.massimeXml,
+                  ),
+                  misfiledDigest: crossYearDigest(
+                    decisionXml,
+                    decision.massimeXml,
+                  ),
+                },
+              );
+            }
+            continue;
+          }
+        }
+        rows.push({
           period,
           asOf: snapshot.asOf,
           archiveYear: year,
-          retrieval,
-          decisionId,
-          decisionXml: `<elenco_pronunce>${sourceXml}</elenco_pronunce>`,
-          massimeXml,
-        }),
-      );
+          retrieval: loaded.retrieval,
+          decisionId: decision.decisionId,
+          decisionXml,
+          massimeXml: decision.massimeXml,
+        });
+      }
+
+      getIngestionDiagnosticsSink().info(ANNUAL_ARCHIVE_SUMMARY_EVENT, {
+        source: KEY,
+        year,
+        fileEntries: snapshot.decisions.length,
+        takenHere: rows.length,
+        leftToOwnYear,
+        emptyHeadnoteGroups: snapshot.emptyMassimeGroupCount,
+      });
+
       const revision = sha256Hex(
         rows
           .map((row) => sha256Hex(JSON.stringify(recordRevision(row))))
@@ -868,11 +899,16 @@ const archiveReader = () => {
         revision,
         rows,
         nextYear:
-          PERIODS[period].last === null && year === archive.years.at(-1)
+          PERIODS[period].last === null && year === loaded.archive.years.at(-1)
             ? null
             : year + 1,
       };
-      return Result.ok({ ...annual, publisherRequest });
+      return Result.ok({
+        ...annual,
+        publisherRequest: anyFetched
+          ? PUBLISHER_REQUEST.ANSWERED
+          : PUBLISHER_REQUEST.NONE,
+      });
     });
 };
 
