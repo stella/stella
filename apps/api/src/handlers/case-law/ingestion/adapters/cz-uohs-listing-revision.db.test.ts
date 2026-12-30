@@ -594,7 +594,7 @@ test.each([
   },
 );
 
-test("a new record with a document that is gone for good is asked for weekly", async () => {
+test("a new record with the text of one document and another gone for good is asked for weekly", async () => {
   serveText("annex.rtf", "The annex");
   office.files.set(
     fileUrl("first.rtf"),
