@@ -506,6 +506,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",
   ),
+  "speech-level": notComponent("speech level and colour calculations"),
   "split-button": noNative(
     "a Button and a Menu side by side; each part has its own rule",
   ),

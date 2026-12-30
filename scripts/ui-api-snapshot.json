@@ -2177,6 +2177,14 @@
     ],
     "./skill-mark": ["SkillMark"],
     "./sparkline": ["Sparkline"],
+    "./speech-level": [
+      "SILENT_DBFS",
+      "SPEECH_LEVEL",
+      "createAutoLevel",
+      "mixRgb",
+      "resolveDotScopePalette",
+      "stepAutoLevel"
+    ],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
