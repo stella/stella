@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { chatPlaceholderOrigins, mcpUserConnections } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -18,6 +19,41 @@ import type { Connection } from "@/api/tests/helpers/connector-calls-chat";
 const { createThread, database, seedConnection } = registerConnectorCalls(
   import.meta.path,
 );
+
+/** A chat whose first turn read `RETURNED` from the connection. */
+const threadWithReturnedValue = async (connection: Connection) => {
+  const { allow, call, harness, threadId } = createThread(connection, () => ({
+    person: RETURNED,
+  }));
+  const page = await harness.openWebClient(threadId);
+  const read = call(READ, { query: "register" });
+  harness.script(threadId, [read]);
+  await page.sendUserMessage(Bun.randomUUIDv7(), "Who is it?", anonymized);
+  await allow(page, read, done);
+  page.dispose();
+  await harness.close();
+  return threadId;
+};
+
+/** What a later turn of the chat sends to `connection` for that value. */
+const sentInLaterTurn = async (
+  threadId: SafeId<"chatThread">,
+  connection: Connection,
+) => {
+  const { allow, call, harness, received } = createThread(
+    connection,
+    () => ({}),
+    threadId,
+  );
+  const page = await harness.openWebClient(threadId);
+  const again = call(READ, { query: "[PERSON_2]" });
+  harness.script(threadId, [again]);
+  await page.sendUserMessage(Bun.randomUUIDv7(), "Look again", anonymized);
+  await allow(page, again, done);
+  page.dispose();
+  await harness.close();
+  return received;
+};
 
 describe("a value a connected service returned", () => {
   test("goes back to it as a whole argument, in its own spelling; a typed name does not", async () => {
@@ -59,47 +95,20 @@ describe("a value a connected service returned", () => {
     await harness.close();
   });
 
-  test("goes back in a later turn, and to no other account, address or connection", async () => {
+  test("goes back in a later turn, and not once its connection is removed", async () => {
     const connection = await seedConnection();
-    const first = createThread(connection, () => ({ person: RETURNED }));
-    const page = await first.harness.openWebClient(first.threadId);
-    const read = first.call(READ, { query: "register" });
-    first.harness.script(first.threadId, [read]);
-    await page.sendUserMessage(Bun.randomUUIDv7(), "Who is it?", anonymized);
-    await first.allow(page, read, done);
-    page.dispose();
-    await first.harness.close();
+    const threadId = await threadWithReturnedValue(connection);
 
     const stored = await database()
       .select()
       .from(chatPlaceholderOrigins)
-      .where(eq(chatPlaceholderOrigins.threadId, first.threadId));
+      .where(eq(chatPlaceholderOrigins.threadId, threadId));
     expect(stored.map(({ value }) => value)).toEqual([RETURNED]);
     expect(JSON.stringify(stored)).not.toContain("secret-token");
 
-    const sentWith = async (later: Connection) => {
-      const next = createThread(later, () => ({}), first.threadId);
-      const reopened = await next.harness.openWebClient(first.threadId);
-      const again = next.call(READ, { query: "[PERSON_2]" });
-      next.harness.script(first.threadId, [again]);
-      await reopened.sendUserMessage(
-        Bun.randomUUIDv7(),
-        "Look again",
-        anonymized,
-      );
-      await next.allow(reopened, again, done);
-      reopened.dispose();
-      await next.harness.close();
-      return next.received;
-    };
-    expect(await sentWith(connection)).toEqual([{ query: RETURNED }]);
-    for (const other of [
-      { ...connection, account: "2" },
-      { ...connection, url: "https://other.example.test/mcp" },
-      await seedConnection(),
-    ]) {
-      expect(await sentWith(other)).toEqual([{ query: "[PERSON_2]" }]);
-    }
+    expect(await sentInLaterTurn(threadId, connection)).toEqual([
+      { query: RETURNED },
+    ]);
 
     await database()
       .delete(mcpUserConnections)
@@ -108,11 +117,29 @@ describe("a value a connected service returned", () => {
       await database().$count(
         chatPlaceholderOrigins,
         and(
-          eq(chatPlaceholderOrigins.threadId, first.threadId),
+          eq(chatPlaceholderOrigins.threadId, threadId),
           eq(chatPlaceholderOrigins.connectionId, connection.userConnectionId),
         ),
       ),
     ).toBe(0);
+  });
+
+  test.each<[string, (connection: Connection) => Promise<Connection>]>([
+    ["account", async (connection) => ({ ...connection, account: "2" })],
+    [
+      "address",
+      async (connection) => ({
+        ...connection,
+        url: "https://other.example.test/mcp",
+      }),
+    ],
+    ["connection", async () => await seedConnection()],
+  ])("goes to no other %s in a later turn", async (_other, otherThan) => {
+    const connection = await seedConnection();
+    const threadId = await threadWithReturnedValue(connection);
+    expect(
+      await sentInLaterTurn(threadId, await otherThan(connection)),
+    ).toEqual([{ query: "[PERSON_2]" }]);
   });
 });
 
