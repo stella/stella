@@ -2355,35 +2355,58 @@ describe("Austrian Findok adapter", () => {
     });
   });
 
-  it("accepts one-sided joined XML dockets when row docket is a member and refuses unrelated ones", async () => {
-    for (const joinedXmlGz of [
-      "RV/7500368/2026 und RV/7500369/2026",
-      "RV/7500368/2026 u.a.",
-    ]) {
-      const accepted = await buildFromFixtureXml({}, (xml) =>
-        xml.replace(
-          "<gz>RV/7500368/2026</gz>",
-          () => `<gz>${joinedXmlGz}</gz>`,
-        ),
+  it.each([
+    "RV/7500368/2026 und RV/7500369/2026",
+    "RV/7500368/2026 + RV/7500369/2026",
+    "RV/7500368/2026 bis RV/7500369/2026",
+    "RV/7500368/2026 - RV/7500369/2026",
+    "RV/7500368/2026 u.a.",
+    "RV/7500368/2026 ua",
+  ])(
+    "accepts one-sided joined docket %s in both directions and refuses unrelated lists",
+    async (joinedGz) => {
+      // Direction 1: single docket in row, joined list in XML.
+      const xmlJoined = await buildFromFixtureXml({}, (xml) =>
+        xml.replace("<gz>RV/7500368/2026</gz>", () => `<gz>${joinedGz}</gz>`),
       );
-      expect(accepted.isListingOnly).not.toBe(true);
-      expect(accepted.fulltext).toBeTruthy();
-      expect(accepted).toMatchObject({
+      expect(xmlJoined.isListingOnly).not.toBe(true);
+      expect(xmlJoined.fulltext).toBeTruthy();
+      expect(xmlJoined).toMatchObject({
         ecli: "ECLI:AT:BFG:2026:RV.7500368.2026",
       });
-    }
 
-    const unrelated = await buildFromFixtureXml({}, (xml) =>
-      xml.replace(
-        "<gz>RV/7500368/2026</gz>",
-        () => "<gz>RV/7500369/2026 und RV/7500370/2026</gz>",
-      ),
-    );
-    expect(unrelated).toMatchObject({
-      isListingOnly: true,
-      metadata: { detailStatus: "detail-identity-mismatch" },
-    });
-  });
+      // Direction 2: joined list in row, single docket in XML.
+      const rowJoined = await buildFromFixtureXml(
+        { gz: joinedGz },
+        (xml) => xml,
+      );
+      expect(rowJoined.isListingOnly).not.toBe(true);
+      expect(rowJoined.fulltext).toBeTruthy();
+      expect(rowJoined).toMatchObject({
+        ecli: "ECLI:AT:BFG:2026:RV.7500368.2026",
+      });
+
+      // Unrelated joined list in XML is refused.
+      const unrelated = joinedGz.replace("7500368", "7500370");
+      const refusedXml = await buildFromFixtureXml({}, (xml) =>
+        xml.replace("<gz>RV/7500368/2026</gz>", () => `<gz>${unrelated}</gz>`),
+      );
+      expect(refusedXml).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+
+      // Unrelated joined list in row is refused.
+      const refusedRow = await buildFromFixtureXml(
+        { gz: unrelated },
+        (xml) => xml,
+      );
+      expect(refusedRow).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    },
+  );
 
   it.each([
     "<ecli><v>ECLI:AT:BFG:2020:RV.1.2020</v></ecli>",

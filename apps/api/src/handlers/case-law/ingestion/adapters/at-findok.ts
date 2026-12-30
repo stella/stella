@@ -1155,13 +1155,24 @@ const normalizeDocketSpacing = (value: string): string =>
     .replace(/\s+/gu, " ")
     .trim();
 
+const stripTrailingUa = (part: string): string => {
+  const trimmed = part.trim();
+  return trimmed.endsWith(" ua") ? trimmed.slice(0, -3).trim() : trimmed;
+};
+
 const splitJoinedFindokDockets = (spaced: string): string[] =>
   spaced
     .toLocaleLowerCase("de-AT")
     .replaceAll(" und ", ";")
+    .replaceAll(" bis ", ";")
+    .replaceAll(" + ", ";")
+    .replaceAll("+", ";")
+    .replaceAll(" - ", ";")
     .replaceAll(" u. a.", ";")
     .replaceAll(" u.a.", ";")
-    .split(/[;,\r\n()]+/u);
+    .replaceAll(" ua ", ";")
+    .split(/[;,\r\n()]+/u)
+    .map(stripTrailingUa);
 
 const looksLikeFindokDocketToken = (token: string): boolean => {
   if (token.includes("/")) {
@@ -3141,6 +3152,7 @@ export const createAtFindokAdapter = (
     },
     language: LANGUAGE,
     minRequestIntervalMs: FINDOK_REQUEST_INTERVAL_MS,
+    // 10 items/page x (1.5s gate + fetch/parse) ~= 130s waiting per page against 600s pageTimeoutMs and 900s maxCycleMs.
     pageTimeoutMs: 10 * 60_000,
     maxCycleMs: 15 * 60_000,
     maxSyncPages: 1,
