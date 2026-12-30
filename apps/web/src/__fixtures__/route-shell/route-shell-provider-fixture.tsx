@@ -14,6 +14,7 @@ import { runInRequest } from "@stll/start-runtime/test-request";
 import { parseTimeZoneId } from "@stll/time";
 
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import { routeSearchRefusals } from "@/__fixtures__/route-shell/route-search-totality";
 import {
   authFixtureBeforeLoadData,
@@ -457,15 +458,9 @@ const installFixtureNetwork = () => {
           defaults: { country: null, language: null },
         } satisfies WebApiRoutes["skill-builds"]["threads"][":threadId"]["get"]["response"][200]);
       }
-      if (
-        pathname === "/v1/dictation/models" &&
-        new Request(input, init).method === "GET"
-      ) {
-        return Response.json({
-          defaultModelId: null,
-          models: [],
-          unavailable: null,
-        } satisfies WebApiRoutes["dictation"]["models"]["get"]["response"][200]);
+      const dictation = chatDictationModels(pathname, input, init);
+      if (dictation !== undefined) {
+        return dictation;
       }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname === "/v1/chat/local-runners") {
