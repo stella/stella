@@ -35,7 +35,9 @@ export const writeVisiblePdf = async (
   source: Uint8Array,
   wanted: VisiblePdfWanted | null,
 ): Promise<void> => {
-  const scan = await scanVisiblePdf(source);
+  const scan = await scanVisiblePdf(source, {
+    unsettledPage: wanted === VISIBLE_PDF_WANTED.copy ? "picture" : "refuse",
+  });
   if (scan.isErr()) {
     await writeReport(refusalOf(scan.error));
     return;
@@ -65,7 +67,7 @@ export const writeVisiblePdf = async (
   if (wanted !== VISIBLE_PDF_WANTED.copy || pages.size === 0) {
     return;
   }
-  // No bytes after a report of hidden text: the copy could not be made.
+  // No bytes after a report with `shown`: the copy could not be made.
   const copy = await visiblePdfCopy(source, scan.value);
   if (
     copy.isOk() &&

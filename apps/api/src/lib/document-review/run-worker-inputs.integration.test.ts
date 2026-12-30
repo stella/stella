@@ -263,6 +263,7 @@ describe("document review run revocation", () => {
         files.map(({ workspaceId }) => workspaceId),
       ),
     ).toEqual([[targetPin.workspaceId, referencePin.workspaceId]]);
+    expect(preparationSpy.mock.calls.at(0)?.at(2)).toBeInstanceOf(AbortSignal);
     expect(await readRun()).toMatchObject({
       status: "failed",
       errorCode: "unsupported_format",

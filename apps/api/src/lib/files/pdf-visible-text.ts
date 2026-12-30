@@ -158,7 +158,10 @@ const readPage = (
     return Result.ok({ hidden, visible, isPicture, ...size });
   });
 
-/** What a PDF shows. `pages` holds only the pages that hide text, by index. */
+/**
+ * What a PDF shows. `pages` holds only the pages that hide text, by index, and
+ * those a `picture` scan could not settle.
+ */
 export type VisiblePdfScan = {
   hidden: HiddenText[];
   pageCount: number;
@@ -172,12 +175,20 @@ export type VisiblePdfScan = {
 type ScanOptions = {
   /** A longer document is refused, for callers that share a time limit. */
   maxPages?: number;
+  /**
+   * A page that cannot be compared with its text. `picture` lists it with no
+   * text at all, so `visiblePdfCopy` puts its rendering in its place.
+   */
+  unsettledPage?: "refuse" | "picture";
 };
 
 /** Decodes untrusted bytes: call it inside a worker only. */
 export const scanVisiblePdf = async (
   source: Uint8Array,
-  { maxPages = Number.POSITIVE_INFINITY }: ScanOptions = {},
+  {
+    maxPages = Number.POSITIVE_INFINITY,
+    unsettledPage = "refuse",
+  }: ScanOptions = {},
 ): Promise<Result<VisiblePdfScan, PdfEngineError>> => {
   const opened = await openDarklineDocument(source);
   if (Result.isError(opened)) {
@@ -200,7 +211,19 @@ export const scanVisiblePdf = async (
     for (let index = 0; index < document.pageCount; index++) {
       const page = readPage(document, index);
       if (Result.isError(page)) {
-        return Result.err(page.error);
+        const size = document.pageSize(index);
+        if (unsettledPage === "refuse" || Result.isError(size)) {
+          return Result.err(page.error);
+        }
+        pages.set(index, {
+          hidden: [],
+          visible: [],
+          isPicture: true,
+          ...size.value,
+        });
+        texts.push("");
+        unreadPages.push(index + 1);
+        continue;
       }
       const { hidden, visible } = page.value;
       if (hidden.length > 0) {

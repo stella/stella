@@ -5135,6 +5135,15 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
       return Result.ok(hydratedMessages);
     }
 
+    // As for an attached file: the run reads a PDF from its copy, and text it
+    // could not extract without tools stays in the message.
+    if (
+      openFile?.copy.type === "in_folder" &&
+      activeFileBinding.source.type === "pdf"
+    ) {
+      return Result.ok(hydratedMessages);
+    }
+
     const activeFileFallback = yield* Result.await(
       readActiveFileFallbackForModel({
         organizationId,
@@ -5144,14 +5153,6 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
         zipNameCodePage,
       }),
     );
-    // As for an attached file: the run reads a PDF from its copy, and text it
-    // could not extract without tools stays in the message.
-    if (
-      openFile?.copy.type === "in_folder" &&
-      activeFileFallback.type === "pdf"
-    ) {
-      return Result.ok(hydratedMessages);
-    }
     // A withdrawal during storage access or parsing must fence the model delivery too.
     const delivered = yield* Result.await(
       safeDb(async (tx) => {

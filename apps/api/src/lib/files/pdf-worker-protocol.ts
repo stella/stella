@@ -169,7 +169,10 @@ export const visiblePdfReportSchema = v.variant("status", [
       v.strictObject({
         /** Each page's text in page order, without what it hides. */
         pages: v.array(v.string()),
-        /** The pages that hide text; the others read as in any reader. */
+        /**
+         * The pages that hide text, and in a `copy` those that could not be
+         * compared with their text; the others read as in any reader.
+         */
         hidingPages: v.array(pageNumber),
         /** Pages that draw something but show no text: only recognition reads them. */
         unreadPages: v.array(pageNumber),

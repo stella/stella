@@ -72,6 +72,7 @@ export const createProposePositions = ({
         orgAIConfigStatus,
         organizationId,
         safeDb,
+        signal: request.signal,
         userId: user.id,
         workspaceId,
       });

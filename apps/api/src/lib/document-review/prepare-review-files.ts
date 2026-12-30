@@ -18,7 +18,7 @@ type IndexedReviewFile = { index: number; file: ReviewFile };
 export const fetchAndPrepareReviewFiles = async (
   files: readonly ReviewFile[],
   organizationId: SafeId<"organization">,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
 ): Promise<PreparedInputFile[]> => {
   const groups = new Map<SafeId<"workspace">, IndexedReviewFile[]>();
   for (const [index, file] of files.entries()) {

@@ -99,7 +99,7 @@ export const fetchAndPrepareFiles = async (
   resolvedFiles: ResolvedFile[],
   organizationId: SafeId<"organization">,
   workspaceId: SafeId<"workspace">,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
 ): Promise<PreparedInputFile[]> =>
   await Promise.all(
     resolvedFiles.map(async (meta, index): Promise<PreparedInputFile> => {
@@ -186,7 +186,7 @@ export const fetchAndPrepareFiles = async (
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
         ...reading,
       });
-      const modelPdf = await ModelPdf.read(fileBuffer);
+      const modelPdf = await ModelPdf.read(fileBuffer, reading);
       if (modelPdf.isErr()) {
         throw new WorkflowIntegrationError({
           message: "Failed to prepare a PDF for AI review",
@@ -325,6 +325,7 @@ export const generateBatch = async (
             resolvedFiles,
             organizationId,
             workspaceId,
+            abortSignal,
           ),
         catch: (cause) =>
           new WorkflowIntegrationError({
