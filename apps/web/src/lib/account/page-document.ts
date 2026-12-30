@@ -64,6 +64,7 @@ type DocumentPage =
       readonly member: PageMember;
       /** The page that is still to finish its step, if any. */
       readonly step: string | null;
+      readonly choosingOrganization?: boolean;
     };
 
 export type PageHoldChange =
@@ -187,8 +188,12 @@ const showPage = (member: PageMember) => {
   }
 };
 
-const leavePage = (member: PageMember, step: string | null) => {
-  page = { status: "leaving", member, step };
+const leavePage = (
+  member: PageMember,
+  step: string | null,
+  choosingOrganization = false,
+) => {
+  page = { status: "leaving", member, step, choosingOrganization };
   tell({ type: "left" });
 };
 
@@ -352,7 +357,11 @@ const followRead = (found: PageMember): "found" | "shown" => {
     found.userId !== member.userId ||
     (found.organizationId === null && host?.isTypedTextHeld() !== true)
   ) {
-    leavePage(member, step);
+    leavePage(
+      member,
+      step,
+      found.userId === member.userId && found.organizationId === null,
+    );
     return "found";
   }
   const held = page.status === "held" ? page.hold : null;
@@ -389,6 +398,28 @@ type ReadSessionForPageOptions<TSession extends StoredSession> = {
   /** The page's own session, as last read. */
   shown: () => TSession | null | undefined;
 };
+
+/** A refused request can finish before the other tab's session signal. Use
+ * the same page decision for its fresh answer, without another network read. */
+export const followRefusedSession = (found: PageMember | null): void => {
+  const member = readPageMember();
+  if (!member) {
+    return;
+  }
+  if (found?.userId === member.userId && found.organizationId === null) {
+    followRead(found);
+  } else if (page.status === "held" && page.hold.reason === "no-organization") {
+    if (found === null) {
+      showPage(member);
+    } else {
+      followRead(found);
+    }
+  }
+};
+
+export const isChoosingOrganization = (): boolean =>
+  currentPageHold()?.reason === "no-organization" ||
+  (page.status === "leaving" && page.choosingOrganization === true);
 
 /** Reads that joined an answer from before a change ask again, at most twice. */
 const MAX_READS = 3;

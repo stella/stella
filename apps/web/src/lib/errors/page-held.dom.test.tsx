@@ -20,6 +20,7 @@ import {
 } from "@stll/api-contract/sso-entry";
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
@@ -50,6 +51,8 @@ let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
+  signedOut: false,
+  navigationReads: 0,
   needsCompany: false,
   sessionId: MEMBER_SESSION.session.id,
   contacts: new Map<string | null, unknown>(),
@@ -114,7 +117,18 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(sessionIn(server.open, server.sessionId));
+        return Response.json(
+          server.signedOut ? null : sessionIn(server.open, server.sessionId),
+        );
+      case "/v1/workspaces/navigation":
+        server.navigationReads += 1;
+        return Response.json(
+          { code: "permission_denied", message: "Sign in to continue." },
+          {
+            status: 401,
+            headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED },
+          },
+        );
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
       case "/api/auth/organization/list":
@@ -180,7 +194,8 @@ const { OpenWorkQuestionHost } =
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
-const { leaveHeldPage } = await import("@/lib/account/page-document");
+const { isDocumentEnding, leaveHeldPage } =
+  await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
 const { sessionOptions } = await import("@/lib/auth-query-options");
@@ -191,6 +206,8 @@ const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
 const { organizationListOptions } =
   await import("@/lib/organization/list-options");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 
@@ -254,6 +271,8 @@ afterEach(async () => {
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
+  server.signedOut = false;
+  server.navigationReads = 0;
   server.needsCompany = false;
   server.sessionId = MEMBER_SESSION.session.id;
   server.contacts.clear();
@@ -945,3 +964,59 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });
+
+test.each(["signal first", "refusal first", "then sign out", "clean page"])(
+  "another tab is choosing a firm when navigation is refused: %s",
+  async (order) => {
+    const { queryClient, readSession, save, expectStored } = openForm();
+    if (order === "clean page") {
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "" },
+      });
+    }
+    server.sessionId = "new-session";
+    server.open = null;
+    if (order === "signal first") {
+      await readSession();
+    }
+    const navigation = workspacesNavigationOptions({
+      userId: MEMBER_SESSION.user.id,
+      organizationId: SHOWN.id,
+    });
+    const readNavigation = async () => {
+      await act(async () => {
+        expect(
+          await rejectionOf(queryClient.query({ ...navigation, retry: false })),
+        ).toMatchObject({
+          status: 401,
+          code: "permission_denied",
+        });
+      });
+    };
+    await readNavigation();
+    expect(server.navigationReads).toBe(1);
+    expect(screen.queryByText(messages.session.expired)).toBeNull();
+    if (order === "clean page") {
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
+      expect(isDocumentEnding()).toBe(true);
+      return;
+    }
+    expect(
+      screen.getAllByText(messages.session.noOrganization.title),
+    ).toHaveLength(1);
+    expectTypedText();
+    if (order === "then sign out") {
+      server.signedOut = true;
+      await readNavigation();
+      await screen.findByText(messages.session.expired);
+      expectTypedText();
+      return;
+    }
+    server.open = SHOWN.id;
+    await readSession();
+    await save();
+    expectStored();
+  },
+);
