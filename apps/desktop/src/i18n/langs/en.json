@@ -164,7 +164,7 @@
         "titles": "recorded window titles and document names"
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
-      "control": "Nothing is recorded until you press Start recording.",
+      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day.",
       "never": {
         "audio": "Microphone sound",
         "keystrokes": "Keystrokes",

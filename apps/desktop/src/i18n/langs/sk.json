@@ -164,7 +164,7 @@
         "titles": "zaznamenané názvy okien a dokumentov"
       },
       "aiDraftProvider": "poskytovateľovi AI, ktorého používa vaša kancelária, alebo poskytovateľovi stella AI",
-      "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať.",
+      "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať. Môžete pozastaviť, vylúčiť aplikácie alebo vymazať ktorýkoľvek deň.",
       "never": {
         "audio": "Zvuk z mikrofónu",
         "keystrokes": "Údery klávesov",

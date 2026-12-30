@@ -164,7 +164,7 @@
         "titles": "zaznamenané názvy oken a dokumentů"
       },
       "aiDraftProvider": "poskytovateli AI, kterého používá vaše kancelář, nebo poskytovateli stella AI",
-      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat.",
+      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
       "never": {
         "audio": "Zvuk z mikrofonu",
         "keystrokes": "Úhozy kláves",

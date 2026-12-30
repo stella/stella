@@ -164,7 +164,7 @@
         "titles": "i titoli delle finestre e i nomi dei documenti registrati"
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
-      "control": "Non viene registrato nulla finché non premi Avvia registrazione.",
+      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno.",
       "never": {
         "audio": "Audio del microfono",
         "keystrokes": "Pressioni dei tasti",

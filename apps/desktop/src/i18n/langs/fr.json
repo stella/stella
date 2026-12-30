@@ -164,7 +164,7 @@
         "titles": "les titres de fenêtres et noms de documents enregistrés"
       },
       "aiDraftProvider": "le fournisseur d’IA de votre cabinet, ou celui de stella AI",
-      "control": "Rien n’est enregistré tant que vous n’avez pas cliqué sur Commencer l’enregistrement.",
+      "control": "Rien n’est enregistré tant que vous n’avez pas cliqué sur Commencer l’enregistrement. Mettez en pause, excluez des apps ou supprimez une journée.",
       "never": {
         "audio": "Son du microphone",
         "keystrokes": "Frappes au clavier",

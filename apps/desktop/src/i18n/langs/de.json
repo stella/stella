@@ -164,7 +164,7 @@
         "titles": "aufgezeichnete Fenstertitel und Dokumentnamen"
       },
       "aiDraftProvider": "den KI-Anbieter Ihrer Kanzlei oder den von stella KI",
-      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken.",
+      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen ist jederzeit möglich.",
       "never": {
         "audio": "Mikrofonton",
         "keystrokes": "Tastenanschläge",

@@ -164,7 +164,7 @@
         "titles": "a rögzített ablakcímek és dokumentumnevek"
       },
       "aiDraftProvider": "az irodája által használt AI-szolgáltatóhoz vagy a stella AI szolgáltatójához",
-      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra.",
+      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
       "never": {
         "audio": "Mikrofonhang",
         "keystrokes": "Billentyűleütések",

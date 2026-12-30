@@ -164,7 +164,7 @@
         "titles": "salvestatud akende pealkirjad ja dokumentide nimed"
       },
       "aiDraftProvider": "teie büroo kasutatavale AI-teenuse pakkujale või stella AI pakkujale",
-      "control": "Midagi ei salvestata enne, kui vajutate Alusta salvestamist.",
+      "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Saate salvestamise peatada, rakendusi välistada või mis tahes päeva kustutada.",
       "never": {
         "audio": "Mikrofoni heli",
         "keystrokes": "Klahvivajutused",

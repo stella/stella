@@ -164,7 +164,7 @@
         "titles": "įrašyti langų ir dokumentų pavadinimai"
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
-      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti.",
+      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
       "never": {
         "audio": "Mikrofono garsas",
         "keystrokes": "Klavišų paspaudimai",

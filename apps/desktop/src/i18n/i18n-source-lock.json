@@ -158,7 +158,7 @@
   "activity.disclosure.aiDraftInputs.matter": "the matter",
   "activity.disclosure.aiDraftInputs.titles": "recorded window titles and document names",
   "activity.disclosure.aiDraftProvider": "the AI provider your firm uses, or stella AI's",
-  "activity.disclosure.control": "Nothing is recorded until you press Start recording.",
+  "activity.disclosure.control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day.",
   "activity.disclosure.never.audio": "Microphone sound",
   "activity.disclosure.never.keystrokes": "Keystrokes",
   "activity.disclosure.never.screen": "Screen contents",

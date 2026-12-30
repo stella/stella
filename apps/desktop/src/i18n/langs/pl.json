@@ -164,7 +164,7 @@
         "titles": "rejestrowane tytuły okien i nazwy dokumentów"
       },
       "aiDraftProvider": "dostawcy AI, z którego korzysta kancelaria, albo dostawcy stella AI",
-      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis.",
+      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis. Możesz wstrzymać zapis, wykluczyć aplikacje lub usunąć dowolny dzień.",
       "never": {
         "audio": "Dźwięk z mikrofonu",
         "keystrokes": "Naciśnięcia klawiszy",

@@ -164,7 +164,7 @@
         "titles": "ierakstītie logu virsraksti un dokumentu nosaukumi"
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
-      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu.",
+      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
       "never": {
         "audio": "Mikrofona skaņa",
         "keystrokes": "Taustiņsitieni",

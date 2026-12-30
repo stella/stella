@@ -164,7 +164,7 @@
         "titles": "los títulos de ventana y nombres de documentos registrados"
       },
       "aiDraftProvider": "al proveedor de IA que usa tu despacho, o al de stella IA",
-      "control": "No se registra nada hasta que pulses Empezar a registrar.",
+      "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día.",
       "never": {
         "audio": "Sonido del micrófono",
         "keystrokes": "Pulsaciones de teclas",
