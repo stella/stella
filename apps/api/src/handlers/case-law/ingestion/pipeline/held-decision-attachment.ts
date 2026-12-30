@@ -348,6 +348,7 @@ const hostMatchTx = async (
               docketKeys,
               caseNumber: observed.caseNumber,
               statedOrder,
+              ecliValues: ecliIdentity?.primaryValues ?? null,
               orderMark: orderMarkFor(declaration, observed),
             },
           }),

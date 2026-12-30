@@ -586,6 +586,7 @@ test("dated attachment lookup can use both docket indexes", async () => {
           decisionDate: czech.decisionDate,
           caseNumber: "8 To 90/03",
           statedOrder: undefined,
+          ecliValues: null,
           docketKeys: ["8to90/03"],
         },
       }),
@@ -596,4 +597,39 @@ test("dated attachment lookup can use both docket indexes", async () => {
   const lines = JSON.stringify(plan.rows);
   expect(lines).toContain("case_law_decisions_docket_family_key_idx");
   expect(lines).toContain("case_law_decisions_case_number_idx");
+});
+
+test("another year spelling never outweighs an ECLI that names a different decision", async () => {
+  const f = await fixture(33);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.96.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 96/03",
+    ecli: ecli(1),
+  };
+  const full = {
+    ...czech,
+    caseNumber: "8 To 96/2003",
+    docketFamilyKey: "8to96/2003",
+  };
+  await f.host({ ...full, ecli: ecli(2) });
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const named = await f.host({
+    ...czech,
+    sourceId: f.collection.id,
+    caseNumber: incoming.caseNumber,
+    docketFamilyKey: "8to96/03",
+    ecli: ecli(1),
+  });
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: named },
+  });
+  const silent = await f.host({ ...full, ecli: null });
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: silent },
+  });
 });

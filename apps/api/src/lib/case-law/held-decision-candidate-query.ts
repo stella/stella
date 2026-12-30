@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -89,6 +89,8 @@ type CandidateIdentityPath =
       caseNumber: string;
       /** The sheet or part the record states, whether or not it is compared. */
       statedOrder: string | undefined;
+      /** Spellings of the ECLI the record states, null where it states none. */
+      ecliValues: readonly string[] | null;
       /** Set where the record states which order of the docket it is. */
       orderMark?: CandidateOrderMark | null | undefined;
     }
@@ -145,10 +147,30 @@ const comparesStatedOrder = ({
   statedOrder === undefined ||
   (orderMark?.sheetNumber ?? orderMark?.filePosition ?? null) !== null;
 
+const docketSpelledAs = (
+  caseNumber: string,
+  keys: readonly string[],
+  country: string,
+) =>
+  heldDocketPredicate({
+    candidateKey: caseLawDecisions.docketFamilyKey,
+    candidateNumber: caseLawDecisions.caseNumber,
+    expectedKeys: heldDocketStrings(keys),
+    expectedSpellings: heldDocketStrings([
+      ...new Set([
+        caseNumber,
+        // A held decision is the case its docket names, never another
+        // court's case of the number.
+        ...decisionDocketFamilySpellings(caseNumber, country, "same_case"),
+      ]),
+    ]),
+  });
+
 const candidateDocketPredicate = (
   path: Exclude<CandidateIdentityPath, { basis: "ecli" }>,
   country: string,
 ) => {
+  const stated = docketSpelledAs(path.caseNumber, path.docketKeys, country);
   const alternate =
     path.basis === "court-docket-date" && comparesStatedOrder(path)
       ? attachmentYearAlternative({
@@ -157,24 +179,29 @@ const candidateDocketPredicate = (
           decisionDate: path.decisionDate,
         })
       : null;
-  const numbers = [path.caseNumber];
-  const keys = [...path.docketKeys];
-  if (alternate !== null) {
-    numbers.push(alternate);
-    for (const key of docketFamilyKeysToRead(alternate, country, "same_case")) {
-      keys.push(key);
-    }
+  if (path.basis !== "court-docket-date" || alternate === null) {
+    return stated;
   }
-  const spellings = numbers.flatMap((number) => [
-    number,
-    ...decisionDocketFamilySpellings(number, country, "same_case"),
-  ]);
-  return heldDocketPredicate({
-    candidateKey: caseLawDecisions.docketFamilyKey,
-    candidateNumber: caseLawDecisions.caseNumber,
-    expectedKeys: heldDocketStrings(keys),
-    expectedSpellings: heldDocketStrings([...new Set(spellings)]),
-  });
+  // The other year spelling is weaker evidence than two ECLIs that differ.
+  return or(
+    stated,
+    and(
+      docketSpelledAs(
+        alternate,
+        docketFamilyKeysToRead(alternate, country, "same_case"),
+        country,
+      ),
+      path.ecliValues === null
+        ? undefined
+        : or(
+            isNull(caseLawDecisions.ecli),
+            inArray(
+              sql`upper(${caseLawDecisions.ecli})`,
+              path.ecliValues.map((value) => value.toLocaleUpperCase("und")),
+            ),
+          ),
+    ),
+  );
 };
 
 type HeldDecisionCandidateQueryOptions = {
