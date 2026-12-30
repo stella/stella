@@ -468,10 +468,8 @@ test("without a durable invalidation date an old source retries from creation af
   await scopedDb(
     async (tx) => await invalidateSourceStoredTotalTx(tx, sourceId),
   );
-  const { due } = await read(sourceId);
-  if (!due) {
-    return panic("Invalidation must schedule a recount");
-  }
+  const due =
+    (await read(sourceId)).due ?? panic("Invalidation must schedule a recount");
   const now = new Date(due.getTime() + 1);
   expect(await refresh(now, -1)).toBe("unavailable");
   expect((await read(sourceId)).due).toEqual(
