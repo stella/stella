@@ -639,6 +639,7 @@
   "bilingualTranslate.rows.title": "Rows",
   "billing.accountant.advances": "Advance invoices",
   "billing.accountant.changed": "The figures changed. Check the refreshed report before downloading.",
+  "billing.accountant.currentExcess": "Current excess payments",
   "billing.accountant.download": "Download ZIP",
   "billing.accountant.fallback": "Documents without a supply date use the invoice date.",
   "billing.accountant.large": "This report is too large. Export individual matters instead.",

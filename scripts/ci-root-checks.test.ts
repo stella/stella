@@ -591,6 +591,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",
     "scripts/prepare-typecheck-base.test.ts",
+    "scripts/shell-format.ts",
     "scripts/verify-admission.ts",
     "scripts/verify-fast.ts",
     "scripts/verify-workflow.test.ts",

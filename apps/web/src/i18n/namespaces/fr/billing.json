@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Factures d’acompte",
       "changed": "Les montants ont changé. Vérifiez le rapport actualisé avant le téléchargement.",
+      "currentExcess": "Trop-perçu actuel",
       "download": "Télécharger le ZIP",
       "fallback": "Sans date de prestation, la date de facture est utilisée.",
       "large": "Le rapport est trop volumineux. Exportez chaque dossier séparément.",
