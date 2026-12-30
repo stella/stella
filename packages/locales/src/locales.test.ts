@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   displayLanguageName,
+  getUiLocaleDirection,
   isLanguageCode,
   isUiLocale,
   LANGUAGES,
@@ -9,6 +10,7 @@ import {
   toLanguageCode,
   UI_LANGUAGES,
   UI_LOCALE_DIRECTIONS,
+  UI_LOCALES,
 } from "./index.js";
 
 test("locale directions preserve their public literal types", () => {
@@ -17,6 +19,32 @@ test("locale directions preserve their public literal types", () => {
 
   expect(arabicDirection).toBe("rtl");
   expect(englishDirection).toBe("ltr");
+});
+
+test("the ordered language tuple retains its literal fields", () => {
+  const first: "aa" = LANGUAGES[0].code;
+  const name: "Afar" = LANGUAGES[0].endonym;
+  const tag: "ar" = LANGUAGES[5].uiLocale;
+  expect([first, name, tag]).toEqual(["aa", "Afar", "ar"]);
+});
+
+test("code-only lookups agree with the full language entries in picker order", () => {
+  expect(UI_LOCALES).toEqual(UI_LANGUAGES.map(({ uiLocale }) => uiLocale));
+  for (const language of LANGUAGES) {
+    const { code, englishName, endonym } = language;
+    expect(isLanguageCode(code)).toBe(true);
+    expect(toLanguageCode(code.toUpperCase())).toBe(code);
+    expect(displayLanguageName(code)).toBe(endonym);
+    expect(displayLanguageName(code, { prefer: "english" })).toBe(englishName);
+    if (language.uiAvailable) {
+      expect(resolveUiLocale(code)).toBe(language.uiLocale);
+      expect(getUiLocaleDirection(language.uiLocale)).toBe(
+        code === "ar" ? "rtl" : "ltr",
+      );
+    } else {
+      expect(resolveUiLocale(code)).toBeNull();
+    }
+  }
 });
 
 describe("LANGUAGES", () => {
