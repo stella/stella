@@ -95,13 +95,19 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "adjustment": "Korrigeerimine",
+    "allowance": "Allahindlus",
+    "allowanceTotal": "Allahindlused kokku",
     "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
     "batchPosition": "Dokument {position, number}/{count, number}",
     "bic": "BIC-kood",
+    "charge": "Lisatasu",
+    "chargeTotal": "Lisatasud kokku",
     "customer": "Ostja",
+    "documentAdjustments": "Dokumendi korrigeerimised",
     "documentTitleNumbered": "{documentType, select, invoice {Arve {number}} creditNote {Kreeditarve {number}} debitNote {Deebetarve {number}} advance {Ettemaksuarve {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Ettemaksuarve",
@@ -116,6 +122,7 @@
     "issueDate": "Väljastamise kuupäev",
     "lineId": "Nr",
     "lineItems": "Read",
+    "lineNetTotal": "Ridade summa käibemaksuta",
     "linesShown": "Kuvatakse {shown, number} rida {count, plural, one {#-st} other {#-st}}",
     "netAmount": "Netosumma",
     "netTotal": "Kokku käibemaksuta",

@@ -95,13 +95,19 @@
     "uploadedFile": "Fichier e-mail importé"
   },
   "eInvoice": {
+    "adjustment": "Ajustement",
+    "allowance": "Remise",
+    "allowanceTotal": "Total des remises",
     "alreadyClaimedGross": "Montant déjà déduit TTC",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Fichiers joints",
     "bankCode": "Code banque",
     "batchPosition": "Document {position, number} sur {count, number}",
     "bic": "Code BIC",
+    "charge": "Majoration",
+    "chargeTotal": "Total des majorations",
     "customer": "Client",
+    "documentAdjustments": "Ajustements du document",
     "documentTitleNumbered": "{documentType, select, invoice {Facture {number}} creditNote {Avoir {number}} debitNote {Note de débit {number}} advance {Facture d’acompte {number}} other {Document {number}}}",
     "documentTypes": {
       "advance": "Facture d’acompte",
@@ -116,6 +122,7 @@
     "issueDate": "Date d’émission",
     "lineId": "N°",
     "lineItems": "Lignes",
+    "lineNetTotal": "Total des lignes hors TVA",
     "linesShown": "Affichage de {shown, number} sur {count, plural, one {# ligne} many {# lignes} other {# lignes}}",
     "netAmount": "Montant HT",
     "netTotal": "Total HT",

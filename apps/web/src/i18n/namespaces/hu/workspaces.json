@@ -95,13 +95,19 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "adjustment": "Korrekció",
+    "allowance": "Engedmény",
+    "allowanceTotal": "Engedmények összesen",
     "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
     "batchPosition": "{position, number}. bizonylat ({count, number} közül)",
     "bic": "BIC-kód",
+    "charge": "Felár",
+    "chargeTotal": "Felárak összesen",
     "customer": "Vevő",
+    "documentAdjustments": "Bizonylatszintű korrekciók",
     "documentTitleNumbered": "{documentType, select, invoice {Számla: {number}} creditNote {Jóváíró számla: {number}} debitNote {Terhelési értesítő: {number}} advance {Előlegszámla: {number}} other {Bizonylat: {number}}}",
     "documentTypes": {
       "advance": "Előlegszámla",
@@ -116,6 +122,7 @@
     "issueDate": "Kiállítás dátuma",
     "lineId": "Sorsz.",
     "lineItems": "Tételek",
+    "lineNetTotal": "Tételek összege áfa nélkül",
     "linesShown": "{count, plural, one {# tételből} other {# tételből}} {shown, number} látható",
     "netAmount": "Nettó érték",
     "netTotal": "Nettó végösszeg",

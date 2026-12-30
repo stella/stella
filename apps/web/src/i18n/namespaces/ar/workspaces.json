@@ -95,13 +95,19 @@
     "uploadedFile": "ملف بريد إلكتروني مرفوع"
   },
   "eInvoice": {
+    "adjustment": "تعديل",
+    "allowance": "خصم",
+    "allowanceTotal": "إجمالي الخصومات",
     "alreadyClaimedGross": "المبلغ المخصوم سابقًا شاملًا ضريبة القيمة المضافة",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "الملفات المرفقة",
     "bankCode": "رمز البنك",
     "batchPosition": "المستند {position, number} من {count, number}",
     "bic": "رمز BIC",
+    "charge": "رسم إضافي",
+    "chargeTotal": "إجمالي الرسوم الإضافية",
     "customer": "العميل",
+    "documentAdjustments": "تعديلات المستند",
     "documentTitleNumbered": "{documentType, select, invoice {فاتورة {number}} creditNote {إشعار دائن {number}} debitNote {إشعار مدين {number}} advance {فاتورة دفعة مقدمة {number}} other {مستند {number}}}",
     "documentTypes": {
       "advance": "فاتورة دفعة مقدمة",
@@ -116,6 +122,7 @@
     "issueDate": "تاريخ الإصدار",
     "lineId": "الرقم",
     "lineItems": "البنود",
+    "lineNetTotal": "إجمالي البنود دون ضريبة القيمة المضافة",
     "linesShown": "عرض {shown, number} من {count, plural, zero {# بند} one {بند واحد} two {بندين} few {# بنود} many {# بندًا} other {# بند}}",
     "netAmount": "المبلغ الصافي",
     "netTotal": "الإجمالي غير شامل ضريبة القيمة المضافة",

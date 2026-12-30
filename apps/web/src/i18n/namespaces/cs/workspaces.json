@@ -95,13 +95,19 @@
     "uploadedFile": "Nahraný soubor e-mailu"
   },
   "eInvoice": {
+    "adjustment": "Úprava",
+    "allowance": "Sleva",
+    "allowanceTotal": "Slevy celkem",
     "alreadyClaimedGross": "Již uplatněno včetně DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Přiložené soubory",
     "bankCode": "Kód banky",
     "batchPosition": "Doklad {position, number} z {count, number}",
     "bic": "Kód BIC",
+    "charge": "Příplatek",
+    "chargeTotal": "Příplatky celkem",
     "customer": "Odběratel",
+    "documentAdjustments": "Úpravy za celý doklad",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Dobropis {number}} debitNote {Vrubopis {number}} advance {Zálohová faktura {number}} other {Doklad {number}}}",
     "documentTypes": {
       "advance": "Zálohová faktura",
@@ -116,6 +122,7 @@
     "issueDate": "Datum vystavení",
     "lineId": "Č.",
     "lineItems": "Položky",
+    "lineNetTotal": "Položky celkem bez DPH",
     "linesShown": "Zobrazeno {shown, number} z {count, plural, one {# položky} few {# položek} many {# položky} other {# položek}}",
     "netAmount": "Cena bez DPH",
     "netTotal": "Celkem bez DPH",

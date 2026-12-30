@@ -95,13 +95,19 @@
     "uploadedFile": "Įkeltas el. laiško failas"
   },
   "eInvoice": {
+    "adjustment": "Koregavimas",
+    "allowance": "Nuolaida",
+    "allowanceTotal": "Nuolaidų suma",
     "alreadyClaimedGross": "Jau išskaičiuota su PVM",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pridėti failai",
     "bankCode": "Banko kodas",
     "batchPosition": "Dokumentas {position, number} iš {count, number}",
     "bic": "BIC kodas",
+    "charge": "Priemoka",
+    "chargeTotal": "Priemokų suma",
     "customer": "Pirkėjas",
+    "documentAdjustments": "Dokumento koregavimai",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
     "documentTypes": {
       "advance": "Išankstinė sąskaita faktūra",
@@ -116,6 +122,7 @@
     "issueDate": "Išrašymo data",
     "lineId": "Nr.",
     "lineItems": "Eilutės",
+    "lineNetTotal": "Eilučių suma be PVM",
     "linesShown": "Rodoma {shown, number} iš {count, plural, one {# eilutės} few {# eilučių} many {# eilutės} other {# eilučių}}",
     "netAmount": "Suma be PVM",
     "netTotal": "Iš viso be PVM",

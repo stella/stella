@@ -95,13 +95,19 @@
     "uploadedFile": "Archivo de correo subido"
   },
   "eInvoice": {
+    "adjustment": "Ajuste",
+    "allowance": "Descuento",
+    "allowanceTotal": "Total de descuentos",
     "alreadyClaimedGross": "Importe ya deducido con IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Archivos adjuntos",
     "bankCode": "Código bancario",
     "batchPosition": "Documento {position, number} de {count, number}",
     "bic": "Código BIC",
+    "charge": "Recargo",
+    "chargeTotal": "Total de recargos",
     "customer": "Cliente",
+    "documentAdjustments": "Ajustes del documento",
     "documentTitleNumbered": "{documentType, select, invoice {Factura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Factura de anticipo {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Factura de anticipo",
@@ -116,6 +122,7 @@
     "issueDate": "Fecha de emisión",
     "lineId": "N.º",
     "lineItems": "Líneas",
+    "lineNetTotal": "Total de líneas sin IVA",
     "linesShown": "Se muestran {shown, number} de {count, plural, one {# línea} many {# líneas} other {# líneas}}",
     "netAmount": "Importe neto",
     "netTotal": "Total sin IVA",

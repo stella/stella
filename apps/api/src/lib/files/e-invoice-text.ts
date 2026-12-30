@@ -34,6 +34,15 @@ const DOCUMENT_TYPE_NAMES = {
   other: "Document",
 } satisfies Record<EInvoice["documentType"], string>;
 
+const ADJUSTMENT_NAMES = {
+  allowance: "Allowance",
+  charge: "Charge",
+  unspecified: "Adjustment",
+} satisfies Record<
+  NonNullable<EInvoice["documentAdjustments"]>[number]["kind"],
+  string
+>;
+
 const IDENTIFIER_NAMES = {
   vat: "VAT ID",
   tax: "Tax ID",
@@ -171,6 +180,16 @@ const invoiceText = (invoice: EInvoice): string[] => {
             ].join("; "),
           ),
         ]),
+    ...arrayOrEmpty(invoice.documentAdjustments).map(
+      ({ kind, amount: value, reasons }) => {
+        const details = [amount(value), ...reasons]
+          .filter((part) => part !== null)
+          .join("; ");
+        return details
+          ? `${ADJUSTMENT_NAMES[kind]}: ${details}`
+          : ADJUSTMENT_NAMES[kind];
+      },
+    ),
     ...(invoice.vatBreakdown.length === 0
       ? []
       : [
@@ -189,6 +208,9 @@ const invoiceText = (invoice: EInvoice): string[] => {
     ...field(
       "Totals",
       fields(
+        ["lines", amount(invoice.totals.lineNetTotal ?? null)],
+        ["allowances", amount(invoice.totals.allowanceTotal ?? null)],
+        ["charges", amount(invoice.totals.chargeTotal ?? null)],
         ["net", amount(invoice.totals.netAmount)],
         ["VAT", amount(invoice.totals.taxAmount)],
         ["gross", amount(invoice.totals.grossAmount)],

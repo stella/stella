@@ -84,6 +84,16 @@ export const eInvoiceSchema = v.object({
   ),
   /** Lines the file holds; more than `lines` when the preview was cut short. */
   lineCount: v.number(),
+  /** Document scope only. Listed reasons describe the source adjustment, not a payment. */
+  documentAdjustments: v.optional(
+    v.array(
+      v.object({
+        kind: v.picklist(["allowance", "charge", "unspecified"]),
+        amount: stated,
+        reasons: v.array(v.string()),
+      }),
+    ),
+  ),
   vatBreakdown: v.array(
     v.object({
       rate: stated,
@@ -94,6 +104,9 @@ export const eInvoiceSchema = v.object({
     }),
   ),
   totals: v.object({
+    lineNetTotal: v.optional(stated),
+    allowanceTotal: v.optional(stated),
+    chargeTotal: v.optional(stated),
     netAmount: stated,
     taxAmount: stated,
     grossAmount: stated,

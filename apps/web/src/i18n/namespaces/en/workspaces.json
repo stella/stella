@@ -95,13 +95,19 @@
     "uploadedFile": "Uploaded email file"
   },
   "eInvoice": {
+    "adjustment": "Adjustment",
+    "allowance": "Allowance",
+    "allowanceTotal": "Total allowances",
     "alreadyClaimedGross": "Already claimed with VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Attached files",
     "bankCode": "Bank code",
     "batchPosition": "Document {position, number} of {count, number}",
     "bic": "BIC code",
+    "charge": "Charge",
+    "chargeTotal": "Total charges",
     "customer": "Customer",
+    "documentAdjustments": "Document adjustments",
     "documentTitleNumbered": "{documentType, select, invoice {Invoice {number}} creditNote {Credit note {number}} debitNote {Debit note {number}} advance {Advance invoice {number}} other {Document {number}}}",
     "documentTypes": {
       "advance": "Advance invoice",
@@ -116,6 +122,7 @@
     "issueDate": "Date of issue",
     "lineId": "No.",
     "lineItems": "Line items",
+    "lineNetTotal": "Line total without VAT",
     "linesShown": "Showing {shown, number} of {count, plural, one {# line} other {# lines}}",
     "netAmount": "Net amount",
     "netTotal": "Total without VAT",

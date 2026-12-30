@@ -95,13 +95,19 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "adjustment": "Anpassung",
+    "allowance": "Nachlass",
+    "allowanceTotal": "Nachlässe gesamt",
     "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
     "batchPosition": "Beleg {position, number} von {count, number}",
     "bic": "BIC-Code",
+    "charge": "Zuschlag",
+    "chargeTotal": "Zuschläge gesamt",
     "customer": "Kunde",
+    "documentAdjustments": "Anpassungen auf Belegebene",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
     "documentTypes": {
       "advance": "Anzahlungsrechnung",
@@ -116,6 +122,7 @@
     "issueDate": "Ausstellungsdatum",
     "lineId": "Nr.",
     "lineItems": "Positionen",
+    "lineNetTotal": "Positionssumme ohne USt.",
     "linesShown": "{shown, number} von {count, plural, one {# Position} other {# Positionen}} angezeigt",
     "netAmount": "Nettobetrag",
     "netTotal": "Gesamtbetrag ohne USt.",

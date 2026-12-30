@@ -103,6 +103,17 @@ const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
+const adjustmentKind = (node: InvoiceXmlNode) => {
+  const indicator = basic.text(node, "ChargeIndicator");
+  if (indicator === "true" || indicator === "1") {
+    return "charge";
+  }
+  if (indicator === "false" || indicator === "0") {
+    return "allowance";
+  }
+  return "unspecified";
+};
+
 export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const isCreditNote = root.localName === "CreditNote";
   const typeCode = textAt(
@@ -180,6 +191,17 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       }),
     ),
     lineCount: lines.length,
+    documentAdjustments: aggregate.all(root, "AllowanceCharge").map((row) => ({
+      kind: adjustmentKind(row),
+      amount: amount(row, "Amount"),
+      reasons: statedValues(
+        basic
+          .all(row, "AllowanceChargeReason")
+          .map((reason) =>
+            reason.children.length === 0 ? textOf(reason) : null,
+          ),
+      ),
+    })),
     vatBreakdown: taxTotals.flatMap((taxTotal) => {
       // A subtotal under a foreign or ambiguous tax total needs its own currency.
       const parentAmounts = basic.all(taxTotal, "TaxAmount");
@@ -197,6 +219,9 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       }));
     }),
     totals: {
+      lineNetTotal: amount(total, "LineExtensionAmount"),
+      allowanceTotal: amount(total, "AllowanceTotalAmount"),
+      chargeTotal: amount(total, "ChargeTotalAmount"),
       netAmount: amount(total, "TaxExclusiveAmount"),
       taxAmount: amountInCurrency(
         taxTotals.flatMap((taxTotal) => basic.all(taxTotal, "TaxAmount")),
