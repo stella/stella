@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
-import type { DictationSession } from "./dictation-session";
+import { ChatDictationHandoff } from "./dictation-handoff";
 
 export type DictationProps = {
   context: Pick<ComposerContextMenuProps, "threadRef"> | undefined;
@@ -64,7 +64,10 @@ export const ChatComposerDictation = ({
 }) => {
   const t = useTranslations();
   const ownsFocus = useRef(false);
-  const [Session, setSession] = useState<typeof DictationSession>();
+  const handoff = use(ChatDictationHandoff);
+  const [Session, setSession] = useState(
+    () => handoff?.read(props.context?.threadRef)?.session,
+  );
   const [loading, setLoading] = useState(false);
   const start = async () => {
     setLoading(true);
@@ -85,6 +88,7 @@ export const ChatComposerDictation = ({
           GUIDE_ANCHORS.chatSend,
           guideAnchorsEnabled && !isGenerating,
         )}
+        data-dictation-mic=""
         aria-label={t("chat.dictate")}
         disabled={props.disabled || loading}
         disabledReason={t("chat.dictate")}

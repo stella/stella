@@ -21,7 +21,12 @@ import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { Suspense, use } = await import("react");
+const { FakeRecorder, FakeTrack } =
+  await import("@/__fixtures__/dictation-recorder");
+const { ChatDictationHandoff, DictationHandoff } =
+  await import("./dictation-handoff");
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { StrictMode, Suspense, use } = await import("react");
 const { Editor } = await import("@tiptap/core");
 const { default: Document } = await import("@tiptap/extension-document");
 const { default: Paragraph } = await import("@tiptap/extension-paragraph");
@@ -41,51 +46,6 @@ const { ChatComposerDictation, dictationOwnerKey } =
   await import("./chat-composer-dictation");
 // Loaded before a test's clock stops, as the first press loads it.
 await import("./dictation-session");
-
-/** A microphone track as the page meets one; the test mutes and ends it. */
-class FakeTrack extends EventTarget {
-  readonly kind = "audio";
-  muted = false;
-  stopped = false;
-
-  mute() {
-    this.muted = true;
-    this.dispatchEvent(new Event("mute"));
-  }
-
-  unmute() {
-    this.muted = false;
-    this.dispatchEvent(new Event("unmute"));
-  }
-
-  stop() {
-    this.stopped = true;
-  }
-}
-
-class FakeRecorder {
-  static readonly made: FakeRecorder[] = [];
-  mimeType = "audio/webm";
-  state: RecordingState = "inactive";
-  ondataavailable: ((event: { data: Blob }) => void) | null = null;
-  onstop: (() => void) | null = null;
-
-  constructor() {
-    FakeRecorder.made.push(this);
-  }
-
-  start() {
-    this.state = "recording";
-  }
-
-  stop() {
-    this.state = "inactive";
-    queueMicrotask(() => {
-      this.ondataavailable?.({ data: new Blob(["recorded"]) });
-      this.onstop?.();
-    });
-  }
-}
 
 const originalMediaDevices = Object.getOwnPropertyDescriptor(
   navigator,
@@ -192,6 +152,7 @@ const fixture =
     client: InstanceType<typeof QueryClient>,
     editor: InstanceType<typeof Editor> | null,
     send: () => void,
+    handoff?: InstanceType<typeof DictationHandoff>,
   ) =>
   (
     threadKey: string,
@@ -200,46 +161,57 @@ const fixture =
     blank = true,
     phase: "idle" | "generating" | "disabled" = "idle",
   ) => (
-    <Suspense fallback={<div>{en.chat.dictationTranscribing}</div>}>
-      {pending && <Pause pending={pending} />}
-      <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <QueryClientProvider client={client}>
-          <TooltipProvider>
-            <button type="button">{en.common.close}</button>
-            <div data-chat-composer={blank ? "blank" : "draft"}>
-              <div data-dictation-recovery="" />
-              <div data-slot="composer-frame">
-                <Textarea
-                  aria-label="Draft"
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      send();
+    <ChatDictationHandoff value={handoff ?? null}>
+      <Suspense fallback={<div>{en.chat.dictationTranscribing}</div>}>
+        {pending && <Pause pending={pending} />}
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <QueryClientProvider client={client}>
+            <TooltipProvider>
+              <button type="button">{en.common.close}</button>
+              <div data-chat-composer={blank ? "blank" : "draft"}>
+                <div data-dictation-recovery="" />
+                <div data-slot="composer-frame">
+                  <Textarea
+                    aria-label="Draft"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        send();
+                      }
+                    }}
+                  />
+                  <ChatComposerDictation
+                    blank={blank}
+                    key={dictationOwnerKey(organization, threadKey)}
+                    context={
+                      handoff
+                        ? {
+                            threadRef: {
+                              scope: "global",
+                              threadId: toChatThreadId(threadKey),
+                            },
+                          }
+                        : undefined
                     }
-                  }}
-                />
-                <ChatComposerDictation
-                  blank={blank}
-                  key={dictationOwnerKey(organization, threadKey)}
-                  context={undefined}
-                  controller={{
-                    editor,
-                    focus: () => undefined,
-                    setContent: () => undefined,
-                  }}
-                  disabled={phase === "disabled"}
-                  guideAnchorsEnabled={false}
-                  isGenerating={phase === "generating"}
-                >
-                  <button type="button" onClick={send}>
-                    {en.chat.sendPrompt}
-                  </button>
-                </ChatComposerDictation>
+                    controller={{
+                      editor,
+                      focus: () => undefined,
+                      setContent: () => undefined,
+                    }}
+                    disabled={phase === "disabled"}
+                    guideAnchorsEnabled={false}
+                    isGenerating={phase === "generating"}
+                  >
+                    <button type="button" onClick={send}>
+                      {en.chat.sendPrompt}
+                    </button>
+                  </ChatComposerDictation>
+                </div>
               </div>
-            </div>
-          </TooltipProvider>
-        </QueryClientProvider>
-      </IntlProvider>
-    </Suspense>
+            </TooltipProvider>
+          </QueryClientProvider>
+        </IntlProvider>
+      </Suspense>
+    </ChatDictationHandoff>
   );
 
 /** Presses the microphone and returns once it records, on a stopped clock. */
@@ -247,16 +219,18 @@ const requestMic = async ({
   client = new QueryClient(),
   editor = null,
   send = () => undefined,
+  handoff,
   permission = "grant",
 }: {
   client?: InstanceType<typeof QueryClient>;
   editor?: InstanceType<typeof Editor> | null;
   send?: () => void;
+  handoff?: InstanceType<typeof DictationHandoff>;
   permission?: "grant" | "cancel" | "deny";
 } = {}) => {
   asked = Promise.withResolvers<undefined>();
   granted = Promise.withResolvers<undefined>();
-  const renderTake = fixture(client, editor, send);
+  const renderTake = fixture(client, editor, send, handoff);
   const view = render(renderTake("first", "firm"));
   await act(async () => {
     const button = view.getByRole("button", { name: en.chat.dictate });
@@ -650,7 +624,8 @@ test("denied microphone access shows only the permission message", async () => {
 
 test("hiding a live microphone stops and retains the take without automatic transcription on return", async () => {
   const mic = spyOn(navigator.mediaDevices, "getUserMedia");
-  const { view, renderTake, recorder } = await record();
+  const handoff = new DictationHandoff();
+  const { view, renderTake, recorder } = await record({ handoff });
   act(() => restoreRealTimers({ advanceMs: 0 }));
   const gate = Promise.withResolvers<undefined>();
   view.rerender(renderTake("first", "firm", gate.promise));
@@ -666,6 +641,16 @@ test("hiding a live microphone stops and retains the take without automatic tran
   expect(
     view.getByRole("button", { name: en.chat.dictationSave }),
   ).toBeDefined();
+  handoff.send("first");
+  view.rerender(<StrictMode>{renderTake("first", "firm")}</StrictMode>);
+  expect(
+    view.getByRole("button", { name: en.chat.dictationSave }),
+  ).toBeDefined();
+  expect(mic).toHaveBeenCalledTimes(1);
+  expect(decoded).toEqual([]);
+  expect(
+    handoff.read({ scope: "global", threadId: toChatThreadId("first") }),
+  ).toBeUndefined();
 });
 
 const failTake = async (options?: Parameters<typeof requestMic>[0]) => {
@@ -684,6 +669,34 @@ const failTake = async (options?: Parameters<typeof requestMic>[0]) => {
   return { ...result, post, retry };
 };
 
+test("a pending take stays with its signed-in person's organization and chat layout", async () => {
+  const handoff = new DictationHandoff();
+  const { view } = await failTake({ handoff });
+  handoff.send("first");
+  const thread = {
+    scope: "global",
+    threadId: toChatThreadId("first"),
+  } as const;
+  expect(handoff.read(thread)).toBeDefined();
+  // The protected app remounts the layout on either identity change.
+  for (const organization of ["other", "firm"]) {
+    const otherLayout = fixture(
+      new QueryClient(),
+      null,
+      () => undefined,
+      new DictationHandoff(),
+    );
+    view.rerender(
+      <StrictMode key={organization}>
+        {otherLayout("first", organization)}
+      </StrictMode>,
+    );
+    expect(
+      view.queryByRole("button", { name: en.chat.dictationSave }),
+    ).toBeNull();
+  }
+});
+
 test("a kept recording leaves the field and Enter available for sending", async () => {
   const send = mock(() => undefined);
   const { view, renderTake, retry } = await failTake({ send });
@@ -693,14 +706,19 @@ test("a kept recording leaves the field and Enter available for sending", async 
   expect(send).toHaveBeenCalledTimes(1);
   expect(view.getByRole("button", { name: en.chat.sendPrompt })).toBeDefined();
   expect(retry.closest("[data-dictation-recovery]")).not.toBeNull();
+  const frame = field.closest('[data-slot="composer-frame"]');
   expect(
-    field.closest("[data-slot]")?.querySelector("[data-dictation]"),
-  ).toBeNull();
+    frame?.contains(view.getByRole("button", { name: en.chat.sendPrompt })),
+  ).toBe(true);
+  expect(frame?.contains(retry)).toBe(false);
+  expect(frame?.querySelector("[data-dictation]")).toBeNull();
 });
 
 test("retry appends after the current draft without replacing selected text or taking focus back", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
   const editor = new Editor({
-    element: document.createElement("div"),
+    element: host,
     extensions: [Document, Paragraph, Text],
   });
   try {
@@ -714,9 +732,13 @@ test("retry appends after the current draft without replacing selected text or t
       expect(editor.getText()).toBe("Typed in the meantime. Next."),
     );
     expect(post).toHaveBeenCalledTimes(2);
-    expect(document.activeElement).toBe(outside);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(document.activeElement === outside).toBe(true);
   } finally {
     editor.destroy();
+    host.remove();
   }
 });
 
@@ -793,14 +815,19 @@ test.each(["no regional default", "no permission"])(
     );
     expect(read).toHaveBeenCalledTimes(1);
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: en.chat.dictate }));
+      const micButton = view.getByRole("button", { name: en.chat.dictate });
+      micButton.focus();
+      fireEvent.click(micButton);
       await microtasks(50);
     });
     expect(mic).not.toHaveBeenCalled();
     expect(view.getByRole("status").textContent).toBe(
       en.chat.dictationUnavailable,
     );
-    expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
+    expect(
+      document.activeElement ===
+        view.getByRole("button", { name: en.chat.dictate }),
+    ).toBe(true);
   },
 );
 

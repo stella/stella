@@ -1,10 +1,11 @@
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { type ReactNode, type RefObject, use, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
   useLatest,
+  useLayoutSyncEffect,
   useMountEffect,
   useMountLayoutEffect,
 } from "@stll/ui/effects";
@@ -23,13 +24,14 @@ import {
 } from "./chat-dictation-audio";
 import { dictationUnavailable, warmDictation } from "./dictation-availability";
 import { DictationControls } from "./dictation-controls";
+import { ChatDictationHandoff, type KeptTake } from "./dictation-handoff";
 
 export type Take =
   | { phase: "unavailable" }
   | { phase: "starting" }
   | { phase: "listening"; stream: MediaStream; started: number }
-  | { phase: "writing" }
-  | { phase: "failed"; audio: Blob; reason: "silent" | "too-long" | "error" };
+  | { phase: "writing"; recovery: KeptTake }
+  | KeptTake;
 
 export const DictationSession = (
   props: DictationProps & {
@@ -45,13 +47,30 @@ export const DictationSession = (
   const { ownsFocus } = props;
   const locale = useMessageLocale();
   const current = useLatest(props);
-  const [take, setTake] = useState<Take>({ phase: "starting" });
+  const handoff = use(ChatDictationHandoff);
+  const thread = props.context?.threadRef;
+  const [take, setTake] = useState<Take>(
+    () => handoff?.read(thread)?.take ?? { phase: "starting" },
+  );
+  const threadId = thread?.scope === "global" ? thread.threadId : undefined;
+  useLayoutSyncEffect(() => {
+    if (!threadId || (take.phase !== "failed" && take.phase !== "writing")) {
+      return undefined;
+    }
+    // The old request stops on unmount. Carry its recording, never resubmit it.
+    return handoff?.offer({
+      threadId,
+      session: DictationSession,
+      take: take.phase === "failed" ? take : take.recovery,
+    });
+  }, [handoff, threadId, take]);
   const active = useRef<DictationRecording | null>(null);
   const owner = useRef<AbortController | null>(null);
   const writing = useRef(false);
   const visible = useRef(false);
   const interrupted = useRef(false);
-  const transcribe = async (audio: Blob, signal: AbortSignal) => {
+  const transcribe = async (recovery: KeptTake, signal: AbortSignal) => {
+    const { audio } = recovery;
     const outcome = await transcribeDictationAudio({
       audio,
       context: current.current.context,
@@ -67,23 +86,28 @@ export const DictationSession = (
       outcome.type === "text" &&
       applyDictatedText(controller, outcome.text, locale, ownsFocus.current)
     ) {
+      if (threadId) {
+        handoff?.clear(threadId, audio);
+      }
       done();
       return;
     }
     setTake({
-      phase: "failed",
-      audio,
+      ...recovery,
       reason: outcome.type === "text" ? "error" : outcome.type,
     });
   };
-  const submit = (audio: Blob) => {
+  const submit = (recovery: KeptTake) => {
     const signal = owner.current?.signal;
     if (!signal || signal.aborted || writing.current) {
       return;
     }
     writing.current = true;
-    setTake({ phase: "writing" });
-    detached(transcribe(audio, signal), "chat-composer-dictation.transcribe");
+    setTake({ phase: "writing", recovery });
+    detached(
+      transcribe(recovery, signal),
+      "chat-composer-dictation.transcribe",
+    );
   };
   const release = () => {
     const recording = active.current;
@@ -129,11 +153,17 @@ export const DictationSession = (
           return;
         }
         release();
+        const recovery: KeptTake = {
+          phase: "failed",
+          audio,
+          reason: "error",
+          saved: false,
+        };
         if (interrupted.current || !visible.current) {
-          setTake({ phase: "failed", audio, reason: "error" });
+          setTake(recovery);
           return;
         }
-        submit(audio);
+        submit(recovery);
       },
     });
     if (outcome.type === "started") {
@@ -184,7 +214,11 @@ export const DictationSession = (
   useMountEffect(() => {
     const session = new AbortController();
     owner.current = session;
-    detached(start(session.signal), "chat-composer-dictation.acquire");
+    if (take.phase === "failed" && threadId) {
+      handoff?.clear(threadId, take.audio);
+    } else {
+      detached(start(session.signal), "chat-composer-dictation.acquire");
+    }
     return () => {
       session.abort();
       release();
@@ -196,7 +230,13 @@ export const DictationSession = (
       recorder.stop();
     }
   };
+  const forget = () => {
+    if (threadId && take.phase === "failed") {
+      handoff?.clear(threadId, take.audio);
+    }
+  };
   const discard = () => {
+    forget();
     owner.current?.abort();
     release();
     props.done();
@@ -214,6 +254,7 @@ export const DictationSession = (
     ) {
       return;
     }
+    forget();
     interrupted.current = false;
     setTake({ phase: "starting" });
     detached(start(signal), "chat-composer-dictation.acquire");
@@ -225,6 +266,11 @@ export const DictationSession = (
       idle={props.idle}
       restart={restart}
       take={take}
+      markSaved={() => {
+        if (take.phase === "failed") {
+          setTake({ ...take, saved: true });
+        }
+      }}
       finish={stop}
       discard={discard}
       retry={submit}

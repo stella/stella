@@ -17,6 +17,7 @@ import { cn } from "@stll/ui/utils";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
 
+import type { KeptTake } from "./dictation-handoff";
 import type { Take } from "./dictation-session";
 import { SpeechMeter } from "./speech-meter";
 import "./dictation.css";
@@ -62,9 +63,15 @@ const Elapsed = ({ started }: { started: number }) => {
   );
 };
 
+const idleControl = (composer: HTMLElement) =>
+  composer.querySelector<HTMLElement>("[data-dictation-mic]") ??
+  composer.querySelector<HTMLElement>("[role=textbox]");
+
 const useComposerFocus = (
   composer: HTMLElement | null | undefined,
-  setFocus: (inside: boolean) => void,
+  { setFocus, ownsFocus }: Pick<Controls, "setFocus" | "ownsFocus">,
+  controls: HTMLElement | null | undefined,
+  phase: Take["phase"] | "confirm",
 ) => {
   useLayoutSyncEffect(() => {
     if (!composer) {
@@ -80,6 +87,16 @@ const useComposerFocus = (
     document.addEventListener("focusin", sync);
     return () => document.removeEventListener("focusin", sync);
   }, [composer, setFocus]);
+  useLayoutSyncEffect(() => {
+    if (!composer || !ownsFocus.current) {
+      return;
+    }
+    const target =
+      phase === "unavailable"
+        ? idleControl(composer)
+        : controls?.querySelector<HTMLButtonElement>("[data-default-action]");
+    target?.focus({ preventScroll: true });
+  }, [phase, controls, ownsFocus, composer]);
 };
 
 type Controls = {
@@ -91,7 +108,8 @@ type Controls = {
   take: Take;
   finish: () => void;
   discard: () => void;
-  retry: (audio: Blob) => void;
+  markSaved: () => void;
+  retry: (take: KeptTake) => void;
   disabled: boolean;
 };
 
@@ -104,11 +122,11 @@ export const DictationControls = ({
   take,
   finish,
   discard,
+  markSaved,
   retry,
   disabled,
 }: Controls) => {
   const t = useTranslations();
-  const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState<{ take: Take; replace: boolean }>();
   const asking = confirm?.take === take;
   const recovered = take.phase === "failed" || take.phase === "unavailable";
@@ -136,7 +154,13 @@ export const DictationControls = ({
     asking,
     phase: take.phase,
   });
-  useComposerFocus(composer, setFocus);
+  const phase = asking ? "confirm" : take.phase;
+  useComposerFocus(
+    composer,
+    { setFocus, ownsFocus },
+    recovered ? recovery : row,
+    phase,
+  );
   useLayoutSyncEffect(() => {
     const root = row;
     if (!root) {
@@ -183,14 +207,6 @@ export const DictationControls = ({
     target.addEventListener("keydown", onKey, true);
     return () => target.removeEventListener("keydown", onKey, true);
   }, [commands, composer, row]);
-  useLayoutSyncEffect(() => {
-    if (!composer || !ownsFocus.current) {
-      return;
-    }
-    (recovered ? recovery : row)
-      ?.querySelector<HTMLButtonElement>("[data-default-action]")
-      ?.focus({ preventScroll: true });
-  }, [asking, take.phase, row, recovered, recovery, ownsFocus, composer]);
 
   const content = () => {
     if (take.phase === "unavailable") {
@@ -208,7 +224,9 @@ export const DictationControls = ({
             {live
               ? t("chat.dictationDiscardQuestion")
               : t("chat.dictationDelete")}{" "}
-            {!live && !saved ? t("chat.dictationUnsaved") : null}
+            {confirm.take.phase === "failed" && !confirm.take.saved
+              ? t("chat.dictationUnsaved")
+              : null}
           </span>
           <div className="w-full min-w-0">
             <DecisionBar
@@ -219,7 +237,6 @@ export const DictationControls = ({
                   onClick={() => {
                     setConfirm(undefined);
                     if (confirm.replace) {
-                      setSaved(false);
                       restart();
                     } else {
                       discard();
@@ -252,7 +269,7 @@ export const DictationControls = ({
           notifyUserError(result.error, t("workspaces.files.downloadFailed"));
           return;
         }
-        setSaved(true);
+        markSaved();
       };
       const tooLong = take.reason === "too-long";
       const saveButton = (
@@ -299,7 +316,7 @@ export const DictationControls = ({
                   size="sm"
                   disabled={disabled}
                   disabledReason={t("chat.composer.waitForChat")}
-                  onClick={() => retry(take.audio)}
+                  onClick={() => retry(take)}
                 >
                   {t("common.tryAgain")}
                 </Button>
@@ -371,7 +388,6 @@ export const DictationControls = ({
       </>
     );
   };
-  const phase = asking ? "confirm" : take.phase;
   const elapsed =
     take.phase === "listening" ? <Elapsed started={take.started} /> : null;
   const press =
