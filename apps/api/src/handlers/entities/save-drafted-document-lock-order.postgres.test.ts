@@ -16,6 +16,7 @@ import {
   CHAT_MESSAGE_EDIT_FORMAT,
   CHAT_MESSAGE_EDIT_TYPE,
 } from "@stll/api-contract/chat-message-revisions";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { sha256Hex } from "@stll/sha256/node";
 import { isNonNullObject } from "@stll/template-conditions/path";
 import { dbClock } from "@stll/test-kit/db";
@@ -39,7 +40,11 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { finalizeAssistantTurn } from "@/api/handlers/chat/chat-message-persistence";
+import {
+  finalizeAssistantTurn,
+  persistClaimedReplayMessage,
+  releaseAssistantTurn,
+} from "@/api/handlers/chat/chat-message-persistence";
 import {
   claimChatTurnForExecution,
   createChatTurnAcceptance,
@@ -49,11 +54,12 @@ import { normalizeRevisionContent } from "@/api/handlers/chat/messages/revisions
 import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
 import type { ChatMessageRevisionChange } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
-import type { ChatPart } from "@/api/handlers/chat/types";
+import type { ChatPart, ChatTurnOutcome } from "@/api/handlers/chat/types";
 import { uploadEntityHandler } from "@/api/handlers/entities/upload";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import { EMPTY_CHAT_THREAD_NAMES_READ } from "@/api/lib/chat/thread-names";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -110,6 +116,26 @@ const DRAFT_PARTS = [
     output: { success: true, destination: "draft", fileName: FILE_NAME },
   },
 ] satisfies ChatPart[];
+
+const ANSWER_TEXT = "The letter is ready.";
+const ANSWER_PARTS = [
+  ...DRAFT_PARTS,
+  { type: "text", content: ANSWER_TEXT },
+] satisfies ChatPart[];
+
+const QUESTION_INPUT = {
+  analysis: "The letter needs a date",
+  questions: [{ question: "Which date?", reason: "It starts the engagement." }],
+};
+const QUESTION = {
+  type: "tool-call",
+  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+  id: "ask-1",
+  name: "ask-user",
+  arguments: JSON.stringify(QUESTION_INPUT),
+  input: QUESTION_INPUT,
+  state: "input-complete",
+} satisfies ChatPart;
 
 const seed = async ({ observer, setup, store }: SeedOptions) => {
   const scene: Scene = {
@@ -310,6 +336,25 @@ const expectSavedOnce = async (
   expect(await draftMessageText(scene)).toContain(entityId);
 };
 
+/** The document stays saved: the same save again finds the one there is. */
+const expectStaysSaved = async (
+  scene: Scene,
+  client: Client,
+  saved: Awaited<ReturnType<typeof saveDraft>>,
+) => {
+  await expectSavedOnce(scene, saved);
+  const repeated = await saveDraft(scene, client);
+  expect(repeated.unwrap()).toEqual(saved.unwrap());
+  await expectSavedOnce(scene, repeated);
+};
+
+const draftMessageWith = (scene: Scene, parts: ChatPart[]) =>
+  toPersistableChatMessage({
+    id: scene.draftMessageId,
+    parts,
+    role: "assistant",
+  });
+
 /** Starts the chat's turn; `end` stores its answer over the drafting message. */
 const startTurn = async (scene: Scene, client: Client) => {
   const { organizationId, threadId, userId, userMessageId, workspaceId } =
@@ -342,34 +387,42 @@ const startTurn = async (scene: Scene, client: Client) => {
     workspaceId,
   });
   const execution = claimed.unwrap() ?? panic("The turn was not claimed");
+  const answerWrite = (parts: ChatPart[]) => ({
+    execution,
+    flushSearchRepairs: async () => await Promise.resolve(),
+    recordAuditEvent: auditRecorderDouble(),
+    responseMessage: draftMessageWith(scene, parts),
+    safeDb,
+    // The ledger already holds the thread's names and the answer shows no
+    // new matter, so nothing but the message write orders its locks.
+    shown: {
+      matters: { newWorkspaceIds: [] },
+      names: {
+        added: { refBindings: [], toolCallIds: [] },
+        read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" as const },
+      },
+    },
+    threadId,
+    userId,
+    workspaceId,
+  });
   return {
-    end: async (parts: ChatPart[]) =>
+    end: async (parts: ChatPart[], outcome: ChatTurnOutcome = COMPLETED) =>
       await finalizeAssistantTurn({
+        ...answerWrite(parts),
         acceptedSendMode: null,
         existingIds: new Set([userMessageId, scene.draftMessageId]),
-        execution,
-        flushSearchRepairs: async () => await Promise.resolve(),
-        outcome: { type: "completed" },
-        recordAuditEvent: auditRecorderDouble(),
-        responseMessage: toPersistableChatMessage({
-          id: scene.draftMessageId,
-          parts,
-          role: "assistant",
-        }),
-        safeDb,
-        // The ledger already holds the thread's names and the answer shows no
-        // new matter, so nothing but the message write orders its locks.
-        shown: {
-          matters: { newWorkspaceIds: [] },
-          names: {
-            added: { refBindings: [], toolCallIds: [] },
-            read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" },
-          },
-        },
-        threadId,
-        userId,
-        workspaceId,
+        outcome,
       }),
+    /** Stores the answer so far and gives the running turn away. */
+    handOver: async (parts: ChatPart[]) => {
+      const { responseMessage, ...write } = answerWrite(parts);
+      return await releaseAssistantTurn({
+        ...write,
+        owningAssistantMessage: responseMessage,
+        responseMessage,
+      });
+    },
     status: async () =>
       (
         await scene.setup.db
@@ -379,6 +432,8 @@ const startTurn = async (scene: Scene, client: Client) => {
       ).at(0)?.status,
   };
 };
+
+const COMPLETED = { type: "completed" } as const satisfies ChatTurnOutcome;
 
 const boundedWaits = async (tx: Transaction) => {
   await tx.execute(sql`SET LOCAL lock_timeout = '500ms'`);
@@ -486,18 +541,142 @@ describe.skipIf(!runPostgresTests)("a settling turn", () => {
       const turn = await startTurn(scene, chat);
 
       const saved = await saveDraft(scene, worker);
-      const settled = await turn.end([
-        ...DRAFT_PARTS,
-        { type: "text", content: "The letter is ready." },
-      ]);
-      expect(settled.isOk()).toBe(true);
-      expect(await turn.status()).toBe("completed");
-      await expectSavedOnce(scene, saved);
+      const settled = await turn.end(ANSWER_PARTS);
 
-      const repeated = await saveDraft(scene, worker);
-      expect(repeated.unwrap()).toEqual(saved.unwrap());
-      await expectSavedOnce(scene, repeated);
-      expect(await draftMessageText(scene)).toContain("The letter is ready.");
+      expect(settled.unwrap().outcome).toEqual({ type: "completed" });
+      expect(await turn.status()).toBe("completed");
+      await expectStaysSaved(scene, worker, saved);
+      expect(await draftMessageText(scene)).toContain(ANSWER_TEXT);
+    });
+  });
+
+  test.each([{ first: "save" }, { first: "turn" }] as const)(
+    "and a save that meet leave one saved document when the $first is first",
+    async ({ first }) => {
+      await withScene(async (scene, openClient) => {
+        const [holder, chat, worker] = [
+          openClient(),
+          openClient(),
+          openClient(),
+        ];
+        const pids = {
+          holder: await pidOf(holder),
+          save: await pidOf(worker),
+          turn: await pidOf(chat),
+        };
+        const turn = await startTurn(scene, chat);
+
+        const chatHeld = Promise.withResolvers<undefined>();
+        const bothWait = Promise.withResolvers<undefined>();
+        const holding = holder.db.transaction(async (tx) => {
+          await lockChatThreadForTurnOnTx({ threadId: scene.threadId, tx });
+          chatHeld.resolve(undefined);
+          await bothWait.promise;
+        });
+        await Promise.race([chatHeld.promise, holding]);
+        const waitsFor = async (waiting: "save" | "turn", held: number) =>
+          await waitForBlockedPid(scene.observer, {
+            waitingPid: pids[waiting],
+            holdingPid: held,
+          });
+        const save = async () => await saveDraft(scene, worker);
+        const end = async () => await turn.end(ANSWER_PARTS);
+
+        let saving: ReturnType<typeof save>;
+        let ending: ReturnType<typeof end>;
+        try {
+          if (first === "save") {
+            saving = save();
+            await waitsFor("save", pids.holder);
+            ending = end();
+            await waitsFor("turn", pids.save);
+          } else {
+            ending = end();
+            await waitsFor("turn", pids.holder);
+            saving = save();
+            await waitsFor("save", pids.turn);
+          }
+        } finally {
+          bothWait.resolve(undefined);
+          await holding;
+        }
+
+        expect((await ending).unwrap().outcome).toEqual({ type: "completed" });
+        await expectStaysSaved(scene, worker, await saving);
+        expect(await draftMessageText(scene)).toContain(ANSWER_TEXT);
+      });
+    },
+  );
+
+  test("keeps a draft saved when it is handed over", async () => {
+    await withScene(async (scene, openClient) => {
+      const [chat, worker] = [openClient(), openClient()];
+      const turn = await startTurn(scene, chat);
+
+      const saved = await saveDraft(scene, worker);
+      (await turn.handOver(ANSWER_PARTS)).unwrap();
+
+      expect(await turn.status()).toBe("handed-over");
+      await expectStaysSaved(scene, worker, saved);
+      expect(await draftMessageText(scene)).toContain(ANSWER_TEXT);
+    });
+  });
+
+  test("keeps a draft saved when the member answers its question", async () => {
+    await withScene(async (scene, openClient) => {
+      const [chat, worker] = [openClient(), openClient()];
+      const { organizationId, threadId, userId, workspaceId } = scene;
+      const turn = await startTurn(scene, chat);
+      const interaction = { toolCallId: "ask-1", type: "ask-user" } as const;
+      (
+        await turn.end([...DRAFT_PARTS, QUESTION], {
+          interaction,
+          type: "awaiting-user",
+        })
+      ).unwrap();
+      expect(await turn.status()).toBe("awaiting-user");
+
+      const saved = await saveDraft(scene, worker);
+      const answered = await persistClaimedReplayMessage({
+        answeredInterrupts: { interruptIds: [interaction.toolCallId] },
+        claim: {
+          acceptedTurnId: null,
+          continuationInteraction: interaction,
+          incomingMessageId: scene.draftMessageId,
+          incomingMessageRole: "assistant",
+          organizationId,
+          runTarget: CHAT_CLOUD_RUN_TARGET,
+          threadId,
+          userId,
+          workspaceId,
+        },
+        flushSearchRepairs: async () => await Promise.resolve(),
+        // The page that answers may still show the document as a draft.
+        persistencePlan: {
+          message: draftMessageWith(scene, [
+            ...DRAFT_PARTS,
+            QUESTION,
+            { type: "text", content: ANSWER_TEXT },
+          ]),
+          messageId: scene.draftMessageId,
+          type: "update",
+        },
+        recordAuditEvent: auditRecorderDouble(),
+        safeDb: memberDb(scene, chat),
+        threadId,
+        threadSettings: {
+          adoption: null,
+          matters: { type: "created" },
+          runTarget: { requested: undefined, resumed: false },
+        },
+        userId,
+        workspaceId,
+      });
+
+      expect(answered.unwrap()).toMatchObject({ execution: {} });
+      expect(await turn.status()).toBe("running");
+      await expectStaysSaved(scene, worker, saved);
+      expect(await draftMessageText(scene)).toContain(ANSWER_TEXT);
     });
   });
 });
@@ -507,11 +686,7 @@ describe.skipIf(!runPostgresTests)("a correction of the answer", () => {
     await withScene(async (scene, openClient) => {
       const worker = openClient();
       const turn = await startTurn(scene, worker);
-      const answer = [
-        ...DRAFT_PARTS,
-        { type: "text", content: "The letter is ready." },
-      ] satisfies ChatPart[];
-      expect((await turn.end(answer)).isOk()).toBe(true);
+      (await turn.end(ANSWER_PARTS)).unwrap();
       const revise = async (change: ChatMessageRevisionChange) =>
         (
           await memberDb(
@@ -562,14 +737,28 @@ describe.skipIf(!runPostgresTests)("a correction of the answer", () => {
         }),
       ).toMatchObject({ type: "ok" });
       const saved = await saveDraft(scene, worker);
+      const undone = { at: "2026-12-30T10:00:00.000Z" };
+      await scene.setup.db.transaction(
+        async (tx) =>
+          await changeStoredMessageContentOnTx({
+            change: {
+              type: "local-files-undone",
+              answers: eq(chatMessages.id, scene.draftMessageId),
+              undone,
+            },
+            tx,
+          }),
+      );
       expect(
         await revise({ type: "revert", baseRevision: 1, toRevision: 0 }),
       ).toMatchObject({ type: "ok" });
-      expect(await draftMessageText(scene)).toContain("The letter is ready.");
 
-      const repeated = await saveDraft(scene, worker);
-      expect(repeated.unwrap()).toEqual(saved.unwrap());
-      await expectSavedOnce(scene, repeated);
+      const text = await draftMessageText(scene);
+      expect(text).toContain(ANSWER_TEXT);
+      expect(text).toContain(
+        JSON.stringify({ localFilesUndone: undone }).slice(1, -1),
+      );
+      await expectStaysSaved(scene, worker, saved);
     });
   });
 });

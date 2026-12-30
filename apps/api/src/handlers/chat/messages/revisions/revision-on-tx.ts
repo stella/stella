@@ -26,6 +26,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { provePersistedChatMessageContentV3 } from "@/api/lib/chat/persisted-message-content";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import {
   chatThreadWriterColumns,
   chatThreadWriterOf,
@@ -199,6 +200,7 @@ export const writeChatMessageRevisionOnTx = async ({
       return { type: "revision-not-found" } as const;
     }
     // Do not decode/re-encode a snapshot: a revert restores the stored JSONB.
+    // What was saved or undone since the snapshot stays (`withStoredMarks`).
     content = target.content;
   } else {
     const candidate = change.content;
@@ -264,11 +266,16 @@ export const writeChatMessageRevisionOnTx = async ({
     edit,
     createdBy: userId,
   });
-  const updatedMessages = await tx
-    .update(chatMessages)
-    .set({ content, revision })
-    .where(eq(chatMessages.id, messageId))
-    .returning({ id: chatMessages.id });
+  const updatedMessages = await changeStoredMessageContentOnTx({
+    change: {
+      type: "replace",
+      columns: { revision },
+      content,
+      messageId,
+      threadId,
+    },
+    tx,
+  });
   await reconcileChatCompactionChainOnTx({
     deletedMessageIds: [],
     persistencePlan: {

@@ -2,7 +2,7 @@ import { isNonNullObject } from "@stll/template-conditions/path";
 
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
-type SavedGeneratedDocumentDraft = {
+export type SavedGeneratedDocumentDraft = {
   entityId: string;
   entityRef: string;
   fieldId: string;
@@ -14,13 +14,15 @@ type SavedGeneratedDocumentDraft = {
   workspaceId: string;
 };
 
+export type GeneratedDocumentDraftLocator = {
+  partIndex: number;
+  persistenceVersion: 2 | 3;
+};
+
 export type GeneratedDocumentDraftState =
   | { status: "invalid" }
   | { output: SavedGeneratedDocumentDraft; status: "saved" }
-  | {
-      locator: { partIndex: number; persistenceVersion: 2 | 3 };
-      status: "ready";
-    };
+  | { locator: GeneratedDocumentDraftLocator; status: "ready" };
 
 const toSavedGeneratedDocumentDraft = (
   value: unknown,
@@ -52,6 +54,41 @@ const toSavedGeneratedDocumentDraft = (
   };
 };
 
+type CreatedDocument =
+  | { status: "none" }
+  | { fileName: string; status: "draft" }
+  | { output: SavedGeneratedDocumentDraft; status: "saved" };
+
+/** What a finished `create-document` call left: a draft, or a saved document. */
+export const createdDocumentOf = (
+  part: unknown,
+  persistenceVersion: 2 | 3 = 3,
+): CreatedDocument => {
+  if (
+    !isNonNullObject(part) ||
+    part["type"] !== "tool-call" ||
+    part["name"] !== "create-document" ||
+    part["state"] !== "complete"
+  ) {
+    return { status: "none" };
+  }
+  const storedOutput = part["output"];
+  const output =
+    persistenceVersion === 3 && isNonNullObject(storedOutput)
+      ? storedOutput["value"]
+      : storedOutput;
+  const saved = toSavedGeneratedDocumentDraft(output);
+  if (saved !== null) {
+    return { output: saved, status: "saved" };
+  }
+  return isNonNullObject(output) &&
+    output["success"] === true &&
+    output["destination"] === "draft" &&
+    typeof output["fileName"] === "string"
+    ? { fileName: output["fileName"], status: "draft" }
+    : { status: "none" };
+};
+
 export const getGeneratedDocumentDraftState = ({
   persistedContent,
   fileName,
@@ -70,31 +107,17 @@ export const getGeneratedDocumentDraftState = ({
   }
   const persistenceVersion = persistedContent["version"];
   for (const [partIndex, part] of persistedContent["data"].entries()) {
-    if (
-      !isNonNullObject(part) ||
-      part["type"] !== "tool-call" ||
-      part["name"] !== "create-document" ||
-      part["id"] !== toolCallId ||
-      part["state"] !== "complete"
-    ) {
+    if (!isNonNullObject(part) || part["id"] !== toolCallId) {
       continue;
     }
-    const storedOutput = part["output"];
-    const output =
-      persistenceVersion === 3 && isNonNullObject(storedOutput)
-        ? storedOutput["value"]
-        : storedOutput;
-    const saved = toSavedGeneratedDocumentDraft(output);
-    if (saved !== null) {
-      return { output: saved, status: "saved" };
+    const created = createdDocumentOf(part, persistenceVersion);
+    if (created.status === "saved") {
+      return created;
     }
     if (
-      isNonNullObject(output) &&
-      output["success"] === true &&
-      output["destination"] === "draft" &&
-      typeof output["fileName"] === "string" &&
+      created.status === "draft" &&
       // The client names the draft; the upload arrives with the name cleaned.
-      sanitizeFilename(output["fileName"]) === sanitizeFilename(fileName)
+      sanitizeFilename(created.fileName) === sanitizeFilename(fileName)
     ) {
       return {
         locator: { partIndex, persistenceVersion },

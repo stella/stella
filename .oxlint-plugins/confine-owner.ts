@@ -58,6 +58,9 @@
 // literal. A builder or conflict option held in a stable local is followed;
 // a payload mutated after it is initialised, or built elsewhere and passed in
 // opaquely, is not.
+// A `table-column-update` row is its form for a column whose first insert is
+// free and whose later change is owned: it matches the update and the conflict
+// set alone, and counts a payload it cannot resolve as naming the column.
 // A `table-delete` row resolves the table the same way and matches a
 // `.delete(T)` call on any receiver, or a template interpolating `T` right
 // after `DELETE FROM` or `TRUNCATE`. A table spelled in SQL text is a
@@ -162,7 +165,11 @@ type TableColumnReadEntry = {
   columns: readonly string[];
 };
 
-type TableColumnWriteEntry = TableColumnReadEntry;
+type TableColumnWriteEntry = TableColumnReadEntry & {
+  /** Whether a payload that resolves to no literal counts as naming a column. */
+  opaquePayload: "ignored" | "reported";
+  writes: readonly WriteTarget["write"][];
+};
 
 type OwnedTable = Pick<TableColumnReadEntry, "table" | "modules">;
 
@@ -254,6 +261,18 @@ const memberCallReceiver = (enforcement: object): string | null => {
 /** The cache key of a rule configured without an options object. */
 const NO_OPTIONS = {};
 
+/** What a column write row covers, by its kind; none for another kind. */
+const coveredColumnWrites = (
+  kind: unknown,
+): Pick<TableColumnWriteEntry, "opaquePayload" | "writes"> | null => {
+  if (kind === "table-column-write") {
+    return { opaquePayload: "ignored", writes: ["insert", "update"] };
+  }
+  return kind === "table-column-update"
+    ? { opaquePayload: "reported", writes: ["update"] }
+    : null;
+};
+
 const configuredEntries = (context: {
   options?: readonly unknown[];
 }): ConfiguredEntries => {
@@ -304,16 +323,14 @@ const configuredEntries = (context: {
     const paths = allowedPathsFrom(entry, enforcement);
     const kind = Reflect.get(enforcement, "kind");
 
-    if (kind === "table-column-read" || kind === "table-column-write") {
+    const coveredWrites = coveredColumnWrites(kind);
+    if (kind === "table-column-read" || coveredWrites !== null) {
       const table = Reflect.get(enforcement, "table");
       const columns = stringsFrom(Reflect.get(enforcement, "columns"));
       if (typeof table !== "string" || columns.length === 0) {
         continue;
       }
-      (kind === "table-column-read"
-        ? tableColumnReadEntries
-        : tableColumnWriteEntries
-      ).push({
+      const columnEntry = {
         id,
         owner,
         paths,
@@ -322,7 +339,12 @@ const configuredEntries = (context: {
         ),
         table,
         columns,
-      });
+      };
+      if (coveredWrites === null) {
+        tableColumnReadEntries.push(columnEntry);
+      } else {
+        tableColumnWriteEntries.push({ ...columnEntry, ...coveredWrites });
+      }
       continue;
     }
 
@@ -1196,11 +1218,18 @@ const conflictSetTarget = (
     : { table: insert.receiver.arguments.at(0), payload: sets };
 };
 
+type WriteTarget = {
+  payload: unknown;
+  table: unknown;
+  /** A first insert, or a change of a row that may be there already. */
+  write: "insert" | "update";
+};
+
 /** The table argument and payload of an insert, update or conflict set. */
 const writeTarget = (
   context: ScopeContext,
   call: AstNode,
-): { table: unknown; payload: unknown } | null => {
+): WriteTarget | null => {
   const chain = chainedReceiver(context, call);
   if (
     chain === null ||
@@ -1217,28 +1246,36 @@ const writeTarget = (
     return {
       table: chain.receiver.arguments.at(0),
       payload: call.arguments.at(0),
+      write: chain.method === "set" ? "update" : "insert",
     };
   }
-  return chain.method === "onConflictDoUpdate" &&
-    chain.receiverMethod === "values"
-    ? conflictSetTarget(context, call, chain.receiver)
-    : null;
+  const conflict =
+    chain.method === "onConflictDoUpdate" && chain.receiverMethod === "values"
+      ? conflictSetTarget(context, call, chain.receiver)
+      : null;
+  return conflict === null ? null : { ...conflict, write: "update" };
 };
 
 /** Whether a write payload, as far as it resolves to literals, names one of `columns`. */
 const payloadNamesColumn = (
   context: ScopeContext,
   value: unknown,
-  columns: readonly string[],
+  {
+    columns,
+    opaquePayload,
+  }: Pick<TableColumnWriteEntry, "columns" | "opaquePayload">,
   seen = new Set<unknown>(),
 ): boolean => {
   if (Array.isArray(value)) {
     return value.some((item: unknown) =>
-      payloadNamesColumn(context, item, columns, seen),
+      payloadNamesColumn(context, item, { columns, opaquePayload }, seen),
     );
   }
   const node = stableValue(context, value);
-  if (node === null || seen.has(node)) {
+  if (node === null) {
+    return opaquePayload === "reported";
+  }
+  if (seen.has(node)) {
     return false;
   }
   seen.add(node);
@@ -1249,20 +1286,25 @@ const payloadNamesColumn = (
         isAstNode(element) && element.type === "SpreadElement"
           ? element.argument
           : element,
-        columns,
+        { columns, opaquePayload },
         seen,
       ),
     );
   }
   if (node.type !== "ObjectExpression" || !Array.isArray(node.properties)) {
-    return false;
+    return opaquePayload === "reported";
   }
   return node.properties.some((property: unknown) => {
     if (!isAstNode(property)) {
       return false;
     }
     if (property.type === "SpreadElement") {
-      return payloadNamesColumn(context, property.argument, columns, seen);
+      return payloadNamesColumn(
+        context,
+        property.argument,
+        { columns, opaquePayload },
+        seen,
+      );
     }
     if (property.type !== "Property") {
       return false;
@@ -1270,7 +1312,7 @@ const payloadNamesColumn = (
     const key = property.computed
       ? staticStringValue(property.key)
       : getPropertyName(property.key);
-    return key !== null && columns.includes(key);
+    return key === null ? opaquePayload === "reported" : columns.includes(key);
   });
 };
 
@@ -1288,8 +1330,9 @@ const createColumnWriteReporter =
     }
     for (const entry of entries) {
       if (
+        entry.writes.includes(target.write) &&
         isOwnedTable({ context, entry, value: target.table }) &&
-        payloadNamesColumn(context, target.payload, entry.columns)
+        payloadNamesColumn(context, target.payload, entry)
       ) {
         context.report({
           node,
