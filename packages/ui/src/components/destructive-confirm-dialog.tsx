@@ -259,7 +259,17 @@ const DestructiveConfirmDialog = ({
   const pending = phase.type === "pending";
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        // The Copy comes first in the order, the typing first in the task. On
+        // a touch screen the field would open a keyboard over the text, so the
+        // dialog takes the focus. Asked of the screen: a dialog opened by its
+        // `open` alone is not told what opened it.
+        initialFocus={() =>
+          window.matchMedia("(pointer: coarse)").matches
+            ? nameField.current?.closest<HTMLElement>('[role="alertdialog"]')
+            : nameField.current
+        }
+      >
         <AlertDialogHeader
           // One edge for the title, a long name in it and the lines below.
           className={

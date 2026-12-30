@@ -8,8 +8,11 @@ export type OneWriteRequest = {
   readonly path: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body: string;
-  /** How the body is framed on the wire; `content-length` by default. */
-  readonly framing?: "content-length" | "chunked";
+  /**
+   * How the body is framed on the wire; `content-length` by default. `none`
+   * announces no body at all, as some clients send a request without one.
+   */
+  readonly framing?: "content-length" | "chunked" | "none";
 };
 
 export type ServedResponse = {
@@ -27,14 +30,20 @@ const frame = ({
   body,
   framing = "content-length",
 }: OneWriteRequest): Buffer => {
+  if (framing === "none" && body !== "") {
+    return panic("A request with a body announces it");
+  }
   const bytes = Buffer.from(body, "utf-8");
+  const framingHeaders = {
+    "content-length": [`Content-Length: ${bytes.byteLength}`],
+    chunked: ["Transfer-Encoding: chunked"],
+    none: [],
+  } as const satisfies Record<typeof framing, readonly string[]>;
   const head = [
     `${method} ${path} HTTP/1.1`,
     "Host: localhost",
     ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
-    framing === "chunked"
-      ? "Transfer-Encoding: chunked"
-      : `Content-Length: ${bytes.byteLength}`,
+    ...framingHeaders[framing],
     "Connection: close",
     "",
     "",
