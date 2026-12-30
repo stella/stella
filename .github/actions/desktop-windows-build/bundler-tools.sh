@@ -34,13 +34,18 @@ fetch "$dir/nsis.zip" "$nsis_sha256" \
 fetch "$dir/utils.zip" "$utils_sha256" \
   "$releases/nsis-tauri-utils/releases/download/nsis_tauri_utils-v$utils_version/nsis_tauri_utils.zip"
 
+# Git Bash has no unzip and its own tar reads no zip; the one Windows brings does.
+unpack() { # file, folder
+  "$(cygpath --unix "${SYSTEMROOT:?}")/System32/tar.exe" -xf "$1" -C "$(cygpath --mixed "$2")"
+}
+
 tools="$(cygpath --unix "${LOCALAPPDATA:?}")/tauri"
 unpacked="$dir/unpacked"
 rm -rf "$unpacked" "$tools/NSIS-$nsis_version" "$tools/NSIS-plugins/nsis_tauri_utils-$utils_version"
 mkdir -p "$unpacked" "$tools/NSIS-plugins/nsis_tauri_utils-$utils_version"
-unzip -q "$dir/nsis.zip" -d "$unpacked"
+unpack "$dir/nsis.zip" "$unpacked"
 mv "$unpacked/nsis-$nsis_version" "$tools/NSIS-$nsis_version"
-unzip -q "$dir/utils.zip" -d "$tools/NSIS-plugins/nsis_tauri_utils-$utils_version"
+unpack "$dir/utils.zip" "$tools/NSIS-plugins/nsis_tauri_utils-$utils_version"
 rm -rf "$unpacked"
 test -f "$tools/NSIS-$nsis_version/NSIS.exe"
 test -f "$tools/NSIS-plugins/nsis_tauri_utils-$utils_version/Plugins/x86-unicode/nsis_tauri_utils.dll"
