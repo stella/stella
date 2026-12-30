@@ -9,12 +9,13 @@ import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member, user } from "@/api/db/auth-schema";
-import { rootDb } from "@/api/db/root";
+import { rlsDb, rootDb } from "@/api/db/root";
 import {
   desktopEditSessions,
   entities,
@@ -24,6 +25,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import {
+  createMembershipSafeDb,
+  createMembershipScopedDb,
+} from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
@@ -222,12 +227,36 @@ const prepare = async () => {
         ? outcome.error
         : panic("The deletion failed without an answer");
     },
-    /** The question as the dialog asks it, before the deletion. */
+    /** The person reaches the matter by their role alone, not as its member. */
+    reachByRole: async (role: "owner" | "admin") => {
+      // An organization always keeps an owner.
+      await rootDb
+        .update(member)
+        .set({ role: "owner" })
+        .where(eq(member.userId, colleagueId));
+      await rootDb
+        .update(member)
+        .set({ role })
+        .where(eq(member.userId, f.userId));
+      await rootDb
+        .update(workspaces)
+        .set({ visibility: MATTER_VISIBILITY.adminsAndAssigned })
+        .where(eq(workspaces.id, f.workspaceId));
+      await rootDb
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.userId, f.userId));
+    },
+    /** The question as the dialog asks it, with the rights of a request. */
     ask: async () => {
+      const identity = {
+        organizationId: f.organizationId,
+        serverValidatedWorkspaceIds: [f.workspaceId],
+        userId: f.userId,
+      };
       const answer = await readEndingText.handler(
         createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
-          scopedDb: f.scopedDb,
-          safeDb: f.safeDb,
+          scopedDb: createMembershipScopedDb(rlsDb, identity),
+          safeDb: createMembershipSafeDb(rlsDb, identity),
           // The question writes nothing, so nothing is recorded either.
           audit: async () => await Promise.resolve(panic("Nothing to record")),
           workspaceId: f.workspaceId,
@@ -476,6 +505,25 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
     expect(await matter.remove(asked.confirmation)).toBeNull();
     expect(await matter.isThere()).toBe(false);
   });
+
+  test.each(["owner", "admin"] as const)(
+    "an %s who is not a member of the matter is asked once, not forever",
+    async (role) => {
+      await matter.reachByRole(role);
+      await matter.openDraft();
+      await matter.keptDraft();
+      await matter.unsavedCopy();
+      await matter.hiddenDraft();
+
+      const asked = (await matter.ask()) ?? panic("The dialog has a question");
+      const refused = await matter.remove();
+
+      expect(asked.lost.names).toEqual([COLLEAGUE]);
+      expect(refused?.endingText).toEqual(asked);
+      expect(await matter.remove(asked.confirmation)).toBeNull();
+      expect(await matter.isThere()).toBe(false);
+    },
+  );
 
   test("text the person may not know about is not hinted at", async () => {
     await matter.hiddenDraft();
