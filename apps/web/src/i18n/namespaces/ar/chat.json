@@ -200,8 +200,12 @@
         "replaces": "يحل محل",
         "savedIn": "يُحفظ في"
       },
+      "permissionFailed": "تعذّر حفظ الإذن. لا يزال بإمكانك السماح بهذا البحث مرة واحدة.",
+      "permissionSaved": "حُفظ الإذن. يُرجى تأكيد هذا الطلب مرة أخرى.",
       "searchAllPastChatsDescription": "سيشمل البحث أيضًا دردشاتك المتعلقة بملفات قانونية أخرى.",
       "searchAllPastChatsQuestion": "هل تريد البحث في جميع دردشاتك؟",
+      "searchAndOpen": "السماح دائماً: سيبحث {program} في الويب ويفتح الصفحات التي يجدها دون أن يعرض عليك كلمات البحث مسبقًا.",
+      "searchWithoutAsking": "السماح دائماً: سيبحث {program} في الويب دون أن يعرض عليك كلمات البحث مسبقًا.",
       "uploadedDocumentPlaceholder": "(مستند مرفوع)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "الشيفرة المصدرية",
       "statusWaiting": "في الانتظار",
       "subagent": "جارٍ العمل على مهمة فرعية",
+      "subagentExplore": "جارٍ تصفح الملفات",
       "toggleDetails": "إظهار/إخفاء التفاصيل",
       "unrestoredFields": "تعذّر ملء {count, plural, zero {# حقل} one {حقل واحد} two {حقلين} few {# حقول} many {# حقلًا} other {# حقل}} بالقيم الحقيقية في وضع إخفاء الهوية. راجِع: {fields}",
       "updatePlan": "تحديث الخطة",

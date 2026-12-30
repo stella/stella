@@ -105,7 +105,12 @@ const authorMayOpen = async (
     .select({ id: entities.id })
     .from(entities)
     .where(
-      and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
+      and(
+        eq(entities.id, entityId),
+        eq(entities.workspaceId, workspaceId),
+        // Only a document has text; deleting anything else never asks.
+        eq(entities.kind, "document"),
+      ),
     )
     .limit(1);
   return rows.length > 0;

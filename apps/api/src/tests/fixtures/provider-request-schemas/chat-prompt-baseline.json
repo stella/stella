@@ -788,6 +788,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42504
+      },
+      {
+        "reason": "delete_document takes the answer to a refused deletion, about 60 tokens; the rest was added below the tolerance since the last entry",
+        "tokens": 42729
       }
     ],
     "mistral/extended": [
@@ -898,6 +902,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 43030
+      },
+      {
+        "reason": "delete_document takes the answer to a refused deletion, about 60 tokens; the rest was added below the tolerance since the last entry",
+        "tokens": 43256
       }
     ],
     "openai/default": [

@@ -306,6 +306,11 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     {
       type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId/payment-instructions",
+    },
+    {
+      type: "handler-route",
       method: "POST",
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
@@ -1300,6 +1305,20 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/mcp/connections/:connectionId",
+    },
+  ],
+  storeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/agent-permissions",
+    },
+  ],
+  removeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/agent-permissions/:permissionId",
     },
   ],
   disconnectOAuthConnection: [

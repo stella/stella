@@ -135,6 +135,32 @@ export type HandlerErrorUnsavedText = {
   | { kind: "recovery-draft"; columnName: string }
 );
 
+/** Whose text it is, as far as the person asking may know. */
+export type TextAuthors = {
+  /** The person asking has text among it. */
+  own: boolean;
+  /** Other people, a few of them by name. */
+  names: string[];
+  /** Further people: beyond those named, or whose name may not be read. */
+  others: number;
+};
+
+/**
+ * Saved text that no version holds and that a deletion would end. A client
+ * asks the person and repeats the deletion with `confirmation`.
+ */
+export type EndingText = {
+  /** Stands for exactly this text; other text needs a new answer. */
+  confirmation: string;
+  /** How many documents hold such text. */
+  documents: number;
+  /** Offered to its author as a saved draft for `keptDays` days. */
+  kept: TextAuthors;
+  keptDays: number;
+  /** Deleted together with the document. */
+  lost: TextAuthors;
+};
+
 /**
  * The task links a move would remove. A client asks the person and repeats the
  * move with this number.
@@ -230,12 +256,17 @@ export type SafeErrorBody = {
   /** The task links a move would remove (see HandlerErrorTaskLinks).
    *  Optional everywhere. */
   taskLinks?: HandlerErrorTaskLinks;
+  /** The saved text a deletion would end (see EndingText).
+   *  Optional everywhere. */
+  endingText?: EndingText;
   /** Why AI providers turned down the settings a save tried, one entry per
    *  provider, without the credentials it was given. Optional everywhere. */
   providerRefusals?: ProviderDiagnostic[];
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
+  /** Authorized selection only. Never put document numbers in diagnostics. */
+  blockedInvoiceNumbers?: string[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

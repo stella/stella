@@ -200,8 +200,12 @@
         "replaces": "Nahrádza",
         "savedIn": "Uloží sa do"
       },
+      "permissionFailed": "Povolenie sa nepodarilo uložiť. Hľadanie môžete povoliť jednorazovo.",
+      "permissionSaved": "Povolenie je uložené. Potvrďte túto žiadosť ešte raz.",
       "searchAllPastChatsDescription": "Prehľadajú sa aj vaše chaty k iným spisom.",
       "searchAllPastChatsQuestion": "Prehľadať všetky vaše chaty?",
+      "searchAndOpen": "Vždy povoliť: {program} bude hľadať na webe a otvárať nájdené stránky bez toho, aby vám vopred ukázal hľadané slová.",
+      "searchWithoutAsking": "Vždy povoliť: {program} bude hľadať na webe bez toho, aby vám vopred ukázal hľadané slová.",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "Zdrojový kód",
       "statusWaiting": "Čaká",
       "subagent": "Práca na čiastkovej úlohe",
+      "subagentExplore": "Prechádza súbory",
       "toggleDetails": "Prepnúť podrobnosti",
       "unrestoredFields": "{count, plural, one {# pole sa nepodarilo} few {# polia sa nepodarilo} many {# poľa sa nepodarilo} other {# polí sa nepodarilo}} v anonymizovanom režime vyplniť skutočnými hodnotami. Skontrolujte: {fields}",
       "updatePlan": "Aktualizácia plánu",

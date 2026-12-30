@@ -24,6 +24,9 @@ const MAX_DICTATION_SAMPLES = MAX_TRANSCRIPTION_AUDIO_SECONDS * SAMPLE_RATE;
 /** Recording stops itself a second short of the most audio one transcription takes. */
 const DICTATION_MAX_MS = (MAX_TRANSCRIPTION_AUDIO_SECONDS - 1) * 1000;
 
+/** A recording this small holds container headers and at most a moment of audio. */
+const EMPTY_RECORDING_MAX_BYTES = 1024;
+
 /** A headset or a call can mute the microphone for a moment; that is not told. */
 const MICROPHONE_MUTED_GRACE_MS = 1000;
 
@@ -239,6 +242,14 @@ export const transcribeDictationAudio = async ({
     );
   });
   if (Result.isError(result)) {
+    // A recorder stopped before its first audio packet hands over headers
+    // alone, which no browser decodes.
+    if (
+      audio.size <= EMPTY_RECORDING_MAX_BYTES &&
+      readErrorName(result.error) === "EncodingError"
+    ) {
+      return { type: "silent" };
+    }
     return { type: "error", error: result.error };
   }
   if (result.value.error) {

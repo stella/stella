@@ -19,6 +19,7 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatStopState } from "@/features/chat/chat-runtime";
 import type { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import type { TranslationKey } from "@/i18n/types";
+import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { chatRefusal } from "@/lib/errors/api";
 
 /**
@@ -324,6 +325,8 @@ export const canRetryAssistantMessage = ({
   canRetryChatRequest(error) &&
   !isGenerating &&
   isLatestAssistantMessage(message) &&
+  // The admission notice alone offers a retry when the refusal allows it.
+  !actionAdmissionOutcome(error) &&
   getAwaitedAssistantMessageId(message.messages) !== message.messageId;
 
 /**

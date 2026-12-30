@@ -26,6 +26,8 @@ import { buildMoneyS3Xml } from "./money-s3";
 import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
+  type InvoiceExportRecord,
+  invoiceXmlPaymentConflicts,
   quantityText,
   splitCzechAccountNumber,
   variableSymbolOf,
@@ -47,6 +49,24 @@ const between = (xml: string, tag: string): string[] =>
   ].map((match) => match[1] ?? "");
 
 describe("issued payment instructions", () => {
+  test("the selection keeps every affected invoice, even with repeated numbers", () => {
+    const documents: Pick<
+      InvoiceExportRecord,
+      "number" | "paymentInstruction"
+    >[] = [
+      { number: "01", paymentInstruction: "card" },
+      { number: "02", paymentInstruction: null },
+      { number: "01", paymentInstruction: "cash" },
+      { number: "03" },
+      { number: "04", paymentInstruction: "cash" },
+    ];
+    expect(invoiceXmlPaymentConflicts(documents)).toEqual([
+      { number: "01", paymentInstruction: "card" },
+      { number: "01", paymentInstruction: "cash" },
+      { number: "04", paymentInstruction: "cash" },
+    ]);
+  });
+
   test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
     "XML exports refuse the whole batch when a document requests %s",
     (paymentInstruction) => {
@@ -58,6 +78,7 @@ describe("issued payment instructions", () => {
       for (const records of [
         [DOMESTIC_INVOICE, explicit],
         [explicit, DOMESTIC_INVOICE],
+        [explicit, DOMESTIC_INVOICE, { ...explicit, number: "20260018" }],
       ]) {
         const results = [
           buildIsdocFiles(records),
@@ -72,8 +93,10 @@ describe("issued payment instructions", () => {
           expect(result.isErr()).toBe(true);
           if (result.isErr()) {
             expect(result.error.message).toContain(
-              `Invoice 20260017 requests payment by ${paymentInstruction}`,
+              "XML cannot preserve cash or card payment instructions",
             );
+            expect(result.error.message).not.toContain(explicit.number);
+            expect(result.error.message).not.toContain("20260018");
           }
         }
       }

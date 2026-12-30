@@ -2,6 +2,7 @@ import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompt
 
 import type { StreamChunkKind } from "../../src/features/chat/stream-chunk-commit-budget";
 import { STREAM_CHUNK_COMMIT_BUDGET } from "../../src/features/chat/stream-chunk-commit-budget";
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { RENDER_COMMIT_COUNT_GLOBAL } from "../../src/lib/render-storm-canary";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect, test } from "../helpers/test";
@@ -58,9 +59,9 @@ for (const kind of KINDS) {
       { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
     );
     const transcript = page.getByRole("log");
-    await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible(
-      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
-    );
+    await expect(
+      transcript.getByRole("button", { name: messages.common.regenerate }),
+    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 
     // The measured turn streams inside the settled thread route.
     const threadComposer = page.locator(
@@ -95,10 +96,10 @@ for (const kind of KINDS) {
         transcript.getByRole("button", { name: "Submit answers" }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
     } else {
-      // The initial reply already has one Retry action. The second proves the
+      // The initial reply already has one Regenerate action. The second proves the
       // browser processed this turn's terminal before sampling its commits.
       await expect(
-        transcript.getByRole("button", { name: "Retry" }),
+        transcript.getByRole("button", { name: messages.common.regenerate }),
       ).toHaveCount(2);
       await expect(
         transcript.getByRole("button", { name: "Resend" }),

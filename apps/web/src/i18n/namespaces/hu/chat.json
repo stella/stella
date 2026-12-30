@@ -200,8 +200,12 @@
         "replaces": "Ezt váltja fel",
         "savedIn": "Mentés helye"
       },
+      "permissionFailed": "Nem sikerült menteni az engedélyt. Ezt a keresést egyszer engedélyezheti.",
+      "permissionSaved": "Az engedélyt mentettük. Kérjük, erősítse meg újra ezt a kérést.",
       "searchAllPastChatsDescription": "Ez a keresés az Ön más ügyekhez tartozó csevegéseire is kiterjed.",
       "searchAllPastChatsQuestion": "Keresés az összes csevegésében?",
+      "searchAndOpen": "Mindig engedélyezés: a(z) {program} úgy keres a weben és nyitja meg a talált oldalakat, hogy előtte nem mutatja meg a keresőszavakat.",
+      "searchWithoutAsking": "Mindig engedélyezés: a(z) {program} úgy keres a weben, hogy előtte nem mutatja meg a keresőszavakat.",
       "uploadedDocumentPlaceholder": "(feltöltött dokumentum)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "Forráskód",
       "statusWaiting": "Várakozik",
       "subagent": "Részfeladat végrehajtása",
+      "subagentExplore": "Fájlok átnézése folyamatban",
       "toggleDetails": "Részletek megjelenítése",
       "unrestoredFields": "Anonimizált módban {count, plural, one {# mezőt} other {# mezőt}} nem sikerült valódi értékekkel kitölteni. Ellenőrizze: {fields}",
       "updatePlan": "A terv frissítése",

@@ -200,8 +200,12 @@
         "replaces": "Asendab",
         "savedIn": "Salvestuskoht"
       },
+      "permissionFailed": "Luba ei saanud salvestada. Saad lubada selle otsingu üheks korraks.",
+      "permissionSaved": "Luba on salvestatud. Palun kinnitage see taotlus uuesti.",
       "searchAllPastChatsDescription": "Otsitakse ka teie vestlustest, mis puudutavad teisi toimikuid.",
       "searchAllPastChatsQuestion": "Kas otsida kõigist teie vestlustest?",
+      "searchAndOpen": "Luba alati: {program} otsib veebist ja avab leitud lehti ilma Teile enne otsisõnu näitamata.",
+      "searchWithoutAsking": "Luba alati: {program} otsib veebist ilma Teile enne otsisõnu näitamata.",
       "uploadedDocumentPlaceholder": "(üles laaditud dokument)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "Lähtekood",
       "statusWaiting": "Ootel",
       "subagent": "Alamülesande täitmine",
+      "subagentExplore": "Vaatab faile läbi",
       "toggleDetails": "Üksikasjade lülitamine",
       "unrestoredFields": "Anonüümitud režiimis ei õnnestunud {count, plural, one {# välja} other {# välja}} tegelike väärtustega täita. Kontrollige: {fields}",
       "updatePlan": "Plaani uuendamine",

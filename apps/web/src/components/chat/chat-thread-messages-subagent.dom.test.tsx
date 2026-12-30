@@ -327,7 +327,9 @@ test("a subagent's steps show inside its group, and one waiting on the member sh
   await view.findByText("Check the lease");
   const inGroup = within(groupOf(view.container));
   expect(inGroup.getByText(messages.chat.toolCall.subagent)).toBeDefined();
-  expect(inGroup.getByText("Explore")).toBeDefined();
+  expect(
+    inGroup.getByText(messages.chat.toolCall.subagentExplore),
+  ).toBeDefined();
   // The pending question is a separate card outside these three rows.
   expect(inGroup.getByText("3 steps")).toBeDefined();
   // The connected server's tool is a row inside, never loose on the turn.

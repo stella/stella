@@ -77,6 +77,7 @@ const qualitySchema = v.strictObject({
   closedResults: count,
   unreachablePages: count,
 });
+const ownerSchema = v.pipe(v.string(), v.trim(), v.minLength(1));
 const measurementSchema = v.strictObject({
   work: workSchema,
   quality: qualitySchema,
@@ -92,10 +93,13 @@ const baselineSchema = v.strictObject({
   /** Growth over its limit, which may only shrink, with who brings it down. */
   growth: v.record(
     v.string(),
-    v.strictObject({
-      ratio: v.pipe(v.number(), v.minValue(0)),
-      owner: v.pipe(v.string(), v.trim(), v.minLength(1)),
-    }),
+    v.union([
+      v.strictObject({
+        ratio: v.pipe(v.number(), v.minValue(0)),
+        owner: ownerSchema,
+      }),
+      v.strictObject({ most: count, owner: ownerSchema }),
+    ]),
   ),
 });
 const STAGES = {
@@ -125,6 +129,9 @@ const SMALLEST_COUNT = {
   rowsRead: 64,
   statements: 1,
 } as const satisfies Record<keyof Measurement["work"], number>;
+
+/** The step only a full run measures; its growth is recorded as `most`. */
+const isFullRunGrowth = (key: string) => key.endsWith("@documents");
 
 /** Null until the measured numbers are committed; no run passes without them. */
 const readBaseline = () =>
@@ -159,6 +166,11 @@ test("the committed baseline holds every case, and nothing else", () => {
   );
   expect(
     Object.keys(baseline.growth).filter((key) => !growthKeys.has(key)),
+  ).toEqual([]);
+  expect(
+    Object.entries(baseline.growth)
+      .filter(([key, recorded]) => "most" in recorded !== isFullRunGrowth(key))
+      .map(([key]) => key),
   ).toEqual([]);
 });
 
@@ -320,7 +332,7 @@ const overLimitTable = (
   growth: v.InferOutput<typeof baselineSchema>["growth"],
 ) =>
   [
-    "| case | grows with | stage | small | large | ratio | owner |",
+    "| case | grows with | stage | small | large | recorded | owner |",
     "|---|---|---|---|---|---|---|",
     ...pairs
       .flatMap(({ shape, dimension, small, large }) =>
@@ -335,15 +347,19 @@ const overLimitTable = (
                   stage,
                   small: small[stage],
                   large: large[stage],
-                  ...known,
+                  recorded:
+                    "ratio" in known
+                      ? `${String(known.ratio)} times`
+                      : `at most ${String(known.most)}`,
+                  owner: known.owner,
                 },
               ];
         }),
       )
       .toSorted((left, right) => right.large - left.large)
       .map(
-        ({ shape, dimension, stage, small, large, ratio, owner }) =>
-          `| ${shape} | ${dimension} | ${stage} | ${String(small)} | ${String(large)} | ${String(ratio)} | ${owner} |`,
+        ({ shape, dimension, stage, small, large, recorded, owner }) =>
+          `| ${shape} | ${dimension} | ${stage} | ${String(small)} | ${String(large)} | ${recorded} | ${owner} |`,
       ),
   ].join("\n");
 
@@ -373,11 +389,24 @@ const measuredBaseline = (
       { work, quality, page },
     ]),
   );
+  const largest = new Map(
+    pairs.flatMap(({ shape, dimension, large }) =>
+      STAGES.work.map((stage) => [
+        scoreGrowthKey({ shape, dimension, stage }),
+        large[stage],
+      ]),
+    ),
+  );
   const growth = entries(
-    overLimit.map(({ shape, stage, branch }) => [
-      `${shape}#${stage}`,
-      { ratio: branch, owner: "" },
-    ]),
+    overLimit.map(({ shape, stage, branch }) => {
+      const key = `${shape}#${stage}`;
+      return [
+        key,
+        isFullRunGrowth(key)
+          ? { most: largest.get(key), owner: "" }
+          : { ratio: branch, owner: "" },
+      ];
+    }),
   );
   return `{"version": 1, "shapes": {\n${shapes}\n}, "growth": {\n${growth}\n}}`;
 };
@@ -478,7 +507,7 @@ const scoreGrowingOffice = async () => {
       // Without the last step its recorded growth has nothing to judge.
       const overLimit = Object.fromEntries(
         Object.entries(baseline.growth).filter(
-          ([key]) => full || !key.endsWith("@documents"),
+          ([key]) => full || !isFullRunGrowth(key),
         ),
       );
       const rows = [

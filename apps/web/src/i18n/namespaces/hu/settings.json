@@ -728,6 +728,16 @@
       "mcpSetupHint": "Adjon hozzá egy URL-t egyéni összekötőként a Claude-ban vagy más AI-alkalmazásban, majd jelentkezzen be, és engedélyezze a hozzáférést.",
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
+      "permissions": {
+        "description": "Amit az AI kérdés nélkül megtehet a számítógépén.",
+        "empty": "Nincs mentett engedély.",
+        "limited": "Ezek az engedélyek jelenleg nem érvényesek.",
+        "loadFailed": "Az engedélyeket nem sikerült betölteni.",
+        "open": "Keresés a weben és a talált oldalak megnyitása",
+        "remove": "A(z) {program} engedélyének visszavonása",
+        "removeFailed": "Nem sikerült visszavonni az engedélyt. Próbálja újra.",
+        "search": "Keresés a weben"
+      },
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "restricted": "Az irodában csak a kijelölt tagok csatlakoztathatnak alkalmazásokat. Forduljon a rendszergazdához.",
       "searchPlaceholder": "Kapcsolatok keresése",

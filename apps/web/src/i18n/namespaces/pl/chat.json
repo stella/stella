@@ -200,8 +200,12 @@
         "replaces": "Zastępuje",
         "savedIn": "Zapis w"
       },
+      "permissionFailed": "Nie udało się zapisać uprawnienia. Możesz zezwolić na to wyszukiwanie jednorazowo.",
+      "permissionSaved": "Zapisano uprawnienie. Potwierdź tę prośbę jeszcze raz.",
       "searchAllPastChatsDescription": "Przeszukane zostaną także Twoje czaty dotyczące innych spraw.",
       "searchAllPastChatsQuestion": "Przeszukać wszystkie Twoje czaty?",
+      "searchAndOpen": "Zawsze zezwalaj: {program} przeszukuje internet i otwiera znalezione strony bez wcześniejszego wyświetlania szukanych słów.",
+      "searchWithoutAsking": "Zawsze zezwalaj: {program} przeszukuje internet bez wcześniejszego wyświetlania szukanych słów.",
       "uploadedDocumentPlaceholder": "(przesłany dokument)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "Kod źródłowy",
       "statusWaiting": "Oczekuje",
       "subagent": "Praca nad podzadaniem",
+      "subagentExplore": "Przegląda pliki",
       "toggleDetails": "Przełącz szczegóły",
       "unrestoredFields": "W trybie anonimizacji nie udało się wypełnić prawdziwymi wartościami {count, plural, one {# pola} few {# pól} many {# pól} other {# pola}}. Sprawdź: {fields}",
       "updatePlan": "Aktualizowanie planu",

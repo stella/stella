@@ -200,8 +200,12 @@
         "replaces": "Substitui",
         "savedIn": "Salvo em"
       },
+      "permissionFailed": "Não foi possível salvar a permissão. Você pode permitir esta pesquisa uma vez.",
+      "permissionSaved": "Permissão salva. Confirme esta solicitação mais uma vez.",
       "searchAllPastChatsDescription": "A pesquisa também abrange seus chats sobre outros casos.",
       "searchAllPastChatsQuestion": "Pesquisar em todos os seus chats?",
+      "searchAndOpen": "Sempre permitir: {program} pesquisa na web e abre as páginas encontradas sem mostrar antes os termos de busca.",
+      "searchWithoutAsking": "Sempre permitir: {program} pesquisa na web sem mostrar antes os termos de busca.",
       "uploadedDocumentPlaceholder": "(documento enviado)"
     },
     "askUser": {
@@ -1273,6 +1277,7 @@
       "sourceCode": "Código-fonte",
       "statusWaiting": "Aguardando",
       "subagent": "Trabalhando em uma subtarefa",
+      "subagentExplore": "Examinando arquivos",
       "toggleDetails": "Alternar detalhes",
       "unrestoredFields": "{count, plural, one {# campo não pôde ser preenchido} other {# campos não puderam ser preenchidos} many {# campos não puderam ser preenchidos}} com valores reais no modo anonimizado. Revise: {fields}",
       "updatePlan": "Atualizando o plano",

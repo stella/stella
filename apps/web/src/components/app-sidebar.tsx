@@ -15,15 +15,6 @@ import { useShallow } from "zustand/react/shallow";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -180,8 +171,8 @@ import type { EntityKind } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
-import { useDeleteEntities } from "@/lib/workspaces/mutations/entities";
 import {
   workspaceActivityOptions,
   workspacesKeys,
@@ -1769,14 +1760,7 @@ export const MatterActivityList = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const mounted = useHasMounted();
-  const deleteEntities = useDeleteEntities();
-  const [contextTarget, setContextTarget] = useState<{
-    id: string;
-    title: string;
-  } | null>(null);
-  const [deleteReturnFocus, setDeleteReturnFocus] =
-    useState<HTMLElement | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const askToDelete = useEntityDeletionStore((state) => state.ask);
   const {
     data,
     fetchNextPage,
@@ -1881,165 +1865,126 @@ export const MatterActivityList = ({
   }
 
   return (
-    <>
-      <SidebarMenuSub className="border-0" id={id}>
-        {items.map((item) => {
-          const isTask = item.type === "entity" && item.entityKind === "task";
-          const isUnnamedTask = isTask && item.title.trim() === "";
-          const title =
-            item.type === "thread" && isPlaceholderThreadTitle(item.title)
-              ? t("chat.newChat")
-              : item.title;
-          const relativeTime = formatRelativeTime(item.activityAt);
-          const content = (
-            <>
-              {item.type === "thread" ? (
-                <MessageSquareIcon className="text-muted-foreground size-3.5 shrink-0" />
-              ) : (
-                <EntityKindIcon
-                  className="text-muted-foreground size-3.5 shrink-0"
-                  fileName={item.fileName}
-                  kind={item.entityKind}
-                  mimeType={item.mimeType}
-                  status={item.status}
-                  thumbnail={
-                    item.fieldId
-                      ? {
-                          fieldId: item.fieldId,
-                          hasThumbnail: item.hasThumbnail,
-                          workspaceId,
-                        }
-                      : null
-                  }
-                />
-              )}
-              {isUnnamedTask ? (
-                <TaskName
-                  className="flex-1 text-start"
-                  name={item.title}
-                  numberOfLines={1}
-                />
-              ) : (
-                <IdentityText className="min-w-0 flex-1 text-start">
-                  {title}
-                </IdentityText>
-              )}
-              {relativeTime ? (
-                <Tooltip
-                  content={formatFullTimestamp(item.activityAt)}
-                  render={
-                    <span className="text-muted-foreground shrink-0 tabular-nums" />
-                  }
-                >
-                  {relativeTime}
-                </Tooltip>
-              ) : null}
-            </>
-          );
-
-          if (item.type === "entity") {
-            return (
-              <SidebarEntityRow
-                updatedAt={item.activityAt}
-                entityId={item.id}
-                entityKind={item.entityKind}
-                onDelete={(opener) => {
-                  setContextTarget({
-                    id: item.id,
-                    title: isUnnamedTask ? unnamedTaskLabel : item.title,
-                  });
-                  setDeleteReturnFocus(opener);
-                  setDeleteOpen(true);
-                }}
-                key={`${item.type}-${item.id}`}
-                name={title}
-                renamePlaceholder={isTask ? unnamedTaskLabel : undefined}
-                onOpen={() =>
-                  detached(openEntity(item), "app-sidebar.open-entity")
-                }
-                taskStatus={
-                  item.entityKind === "task" && isTaskStatus(item.status)
-                    ? item.status
+    <SidebarMenuSub className="border-0" id={id}>
+      {items.map((item) => {
+        const isTask = item.type === "entity" && item.entityKind === "task";
+        const isUnnamedTask = isTask && item.title.trim() === "";
+        const title =
+          item.type === "thread" && isPlaceholderThreadTitle(item.title)
+            ? t("chat.newChat")
+            : item.title;
+        const relativeTime = formatRelativeTime(item.activityAt);
+        const content = (
+          <>
+            {item.type === "thread" ? (
+              <MessageSquareIcon className="text-muted-foreground size-3.5 shrink-0" />
+            ) : (
+              <EntityKindIcon
+                className="text-muted-foreground size-3.5 shrink-0"
+                fileName={item.fileName}
+                kind={item.entityKind}
+                mimeType={item.mimeType}
+                status={item.status}
+                thumbnail={
+                  item.fieldId
+                    ? {
+                        fieldId: item.fieldId,
+                        hasThumbnail: item.hasThumbnail,
+                        workspaceId,
+                      }
                     : null
                 }
-                workspaceId={workspaceId}
+              />
+            )}
+            {isUnnamedTask ? (
+              <TaskName
+                className="flex-1 text-start"
+                name={item.title}
+                numberOfLines={1}
+              />
+            ) : (
+              <IdentityText className="min-w-0 flex-1 text-start">
+                {title}
+              </IdentityText>
+            )}
+            {relativeTime ? (
+              <Tooltip
+                content={formatFullTimestamp(item.activityAt)}
+                render={
+                  <span className="text-muted-foreground shrink-0 tabular-nums" />
+                }
+              >
+                {relativeTime}
+              </Tooltip>
+            ) : null}
+          </>
+        );
+
+        if (item.type === "entity") {
+          return (
+            <SidebarEntityRow
+              updatedAt={item.activityAt}
+              entityId={item.id}
+              entityKind={item.entityKind}
+              onDelete={(opener) =>
+                askToDelete({
+                  workspaceId,
+                  entityIds: [item.id],
+                  name: isUnnamedTask ? unnamedTaskLabel : item.title,
+                  returnFocus: opener,
+                })
+              }
+              key={`${item.type}-${item.id}`}
+              name={title}
+              renamePlaceholder={isTask ? unnamedTaskLabel : undefined}
+              onOpen={() =>
+                detached(openEntity(item), "app-sidebar.open-entity")
+              }
+              taskStatus={
+                item.entityKind === "task" && isTaskStatus(item.status)
+                  ? item.status
+                  : null
+              }
+              workspaceId={workspaceId}
+            >
+              {content}
+            </SidebarEntityRow>
+          );
+        }
+        return (
+          <SidebarMenuSubItem
+            data-context-menu-target={item.id}
+            key={`${item.type}-${item.id}`}
+          >
+            <MatterActivityRow>
+              <Link
+                activeProps={{ "data-active": true }}
+                params={{ threadId: item.id, workspaceId }}
+                to="/chat/workspaces/$workspaceId/$threadId"
               >
                 {content}
-              </SidebarEntityRow>
-            );
-          }
-          return (
-            <SidebarMenuSubItem
-              data-context-menu-target={item.id}
-              key={`${item.type}-${item.id}`}
-            >
-              <MatterActivityRow>
-                <Link
-                  activeProps={{ "data-active": true }}
-                  params={{ threadId: item.id, workspaceId }}
-                  to="/chat/workspaces/$workspaceId/$threadId"
-                >
-                  {content}
-                </Link>
-              </MatterActivityRow>
-            </SidebarMenuSubItem>
-          );
-        })}
-        {hasNextPage ? (
-          <SidebarMenuSubItem>
-            <MatterActivityRow className="text-muted-foreground justify-start">
-              <Button
-                disabled={isFetchingNextPage}
-                disabledReason={t("caseLaw.loadingMore")}
-                onClick={() => {
-                  detached(fetchNextPage(), "app-sidebar.fetch-next-page");
-                }}
-                variant="plain"
-              >
-                {isFetchingNextPage
-                  ? t("common.loading")
-                  : t("common.showMore")}
-              </Button>
+              </Link>
             </MatterActivityRow>
           </SidebarMenuSubItem>
-        ) : null}
-      </SidebarMenuSub>
-      <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
-        <AlertDialogPopup finalFocus={() => deleteReturnFocus}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("workspaces.deleteItem")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              <bdi>{contextTarget?.title}</bdi>
-              <br />
-              {t("workspaces.deleteUndoHint")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={() => {
-                    if (contextTarget) {
-                      deleteEntities({
-                        workspaceId,
-                        entityIds: [contextTarget.id],
-                        name: contextTarget.title,
-                      });
-                    }
-                  }}
-                  variant="destructive"
-                />
-              }
+        );
+      })}
+      {hasNextPage ? (
+        <SidebarMenuSubItem>
+          <MatterActivityRow className="text-muted-foreground justify-start">
+            <Button
+              disabled={isFetchingNextPage}
+              disabledReason={t("caseLaw.loadingMore")}
+              onClick={() => {
+                detached(fetchNextPage(), "app-sidebar.fetch-next-page");
+              }}
+              variant="plain"
             >
-              {t("common.delete")}
-            </AlertDialogClose>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-    </>
+              {isFetchingNextPage ? t("common.loading") : t("common.showMore")}
+            </Button>
+          </MatterActivityRow>
+        </SidebarMenuSubItem>
+      ) : null}
+    </SidebarMenuSub>
   );
 };
 
