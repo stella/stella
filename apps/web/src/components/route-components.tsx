@@ -3,7 +3,7 @@ import { useRef, useState, useTransition } from "react";
 import { CancelledError, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -47,6 +47,8 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
+
+const loadFeedback = async () => await import("@/components/feedback-dialog");
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
@@ -471,11 +473,10 @@ const UnexpectedRouteError = ({
                   loading={opening}
                   onClick={() =>
                     startOpening(async () => {
-                      try {
-                        setDialog(await import("@/components/feedback-dialog"));
-                      } catch (error) {
+                      const loaded = await Result.tryPromise(loadFeedback);
+                      if (loaded.isErr()) {
                         setFailures(failures + 1);
-                        analytics.captureError(error, {
+                        analytics.captureError(loaded.error.cause, {
                           fingerprintKey: "route-error:feedback",
                           scope: {
                             type: "handler",
@@ -484,6 +485,7 @@ const UnexpectedRouteError = ({
                         });
                         return;
                       }
+                      setDialog(loaded.value);
                       setFailures(0);
                       analytics.captureFeedbackDialogOpened({
                         source: "route_error",
