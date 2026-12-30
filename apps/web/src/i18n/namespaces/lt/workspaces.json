@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
     "displayProtected": "Šis dokumentas apsaugotas slaptažodžiu. Pašalinkite slaptažodį programoje „Word“ ir iš naujo įkelkite failą.",
+    "displayTextPartial": "Programai stella pavyko perskaityti tik dalį teksto. Atsakymai gali būti neišsamūs.",
     "displayTextPending": "Skaitomas tekstas…",
     "displayTooLarge": "Šis dokumentas per didelis, kad jį būtų galima čia parodyti.",
     "displayUnavailable": "Šio dokumento čia parodyti negalima. Failas nepakeistas.",
@@ -806,6 +807,18 @@
     "emptyMatters": {
       "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
+    },
+    "endingText": {
+      "deleteAnyway": "Vis tiek ištrinti",
+      "documents": "{count, plural, one {Tai paveiks # dokumentą.} few {Tai paveiks # dokumentus.} many {Tai paveiks # dokumento.} other {Tai paveiks # dokumentų.}}",
+      "failed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų.",
+      "kept": "Čia įrašyta nepaskelbtų pakeitimų ({count, plural, =1 {autorius: {names}} one {autoriai: {names}} few {autoriai: {names}} many {autoriai: {names}} other {autoriai: {names}}}). Jei tęsite, {count, plural, =1 {autorius galės} one {autoriai galės} few {autoriai galės} many {autoriai galės} other {autoriai galės}} atsisiųsti savo pakeitimus šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "keptOwn": "Čia įrašyti jūsų nepaskelbti pakeitimai. Jei tęsite, galėsite juos atsisiųsti šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "lost": "{count, plural, =1 {Neįrašyta kopija (autorius: {names}) bus ištrinta visam laikui. Ji neišsaugoma.} one {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} few {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} many {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} other {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.}}",
+      "lostOwn": "Jūsų neįrašyta kopija bus ištrinta visam laikui. Ji neišsaugoma.",
+      "more": "{count, plural, one {dar # asmuo} few {dar # asmenys} many {dar # asmens} other {dar # asmenų}}",
+      "nothingDeletedYet": "Dar niekas neištrinta.",
+      "unnamed": "{count, plural, =1 {kažkas kitas} one {# kitas asmuo} few {# kiti asmenys} many {# kito asmens} other {# kitų asmenų}}"
     },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
     "fields": {

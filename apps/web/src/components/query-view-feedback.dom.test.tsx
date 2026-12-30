@@ -29,6 +29,34 @@ const renderFeedback = (
     </IntlProvider>,
   );
 
+test("each retry describes its own failure beside other failed reads", () => {
+  const view = {
+    type: "error",
+    error: new Error("offline"),
+    retry: async () => {
+      throw new Error("unexpected retry");
+    },
+  } as const;
+  const line = messages.knowledge.library.kinds.templates.loadFailed;
+  const menu = messages.folio.unsavedCopyCheckFailed;
+  const compact = messages.common.somethingWentWrong;
+  const feedback = render(
+    <IntlProvider locale="en" messages={messages}>
+      <QueryViewFeedback view={view} message={line} />
+      <QueryViewFeedback view={view} layout="menu" message={menu} />
+      <QueryViewFeedback view={view} layout="compact" />
+    </IntlProvider>,
+  );
+  for (const description of [line, menu, compact]) {
+    expect(
+      feedback.getByRole("button", {
+        name: messages.common.retry,
+        description,
+      }),
+    ).toBeDefined();
+  }
+});
+
 test("an initial failure offers retry instead of appearing empty", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

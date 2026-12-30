@@ -68,10 +68,10 @@ jobs:
           - part: 7
             select: --project=chromium --project=core --shard=7/7
             services: mail features legal ocr
-          # What needs SharePoint, so that only one part starts it.
+          # Keep the additional feature flags in one disposable stack.
           - part: 8
             select: --project=core-flagged
-            services: features sharepoint
+            services: features sharepoint invoice-instructions
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:

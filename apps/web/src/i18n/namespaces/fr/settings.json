@@ -728,6 +728,16 @@
       "mcpSetupHint": "Ajoutez une URL comme connecteur personnalisé dans Claude ou une autre application d’IA, puis connectez-vous et autorisez l’accès.",
       "mcpTitle": "Serveur MCP",
       "mcpUrlLabel": "URL du serveur",
+      "permissions": {
+        "description": "Ce que l’IA peut faire sur votre ordinateur sans vous le demander.",
+        "empty": "Aucune autorisation enregistrée.",
+        "limited": "Ces autorisations sont actuellement inactives.",
+        "loadFailed": "Impossible de charger les autorisations.",
+        "open": "Rechercher sur le Web et ouvrir les pages trouvées",
+        "remove": "Retirer l’autorisation de {program}",
+        "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
+        "search": "Rechercher sur le Web"
+      },
       "privateCredentialOnly": "Identifiant privé uniquement",
       "restricted": "Votre cabinet ne permet qu’à certains membres de connecter des applications. Contactez un administrateur.",
       "searchPlaceholder": "Rechercher des connexions",

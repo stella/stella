@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
     "displayProtected": "A dokumentumot jelszó védi. Távolítsd el a jelszót a Wordben, majd töltsd fel újra a fájlt.",
+    "displayTextPartial": "A stella csak a szöveg egy részét tudta elolvasni. A válaszok hiányosak lehetnek.",
     "displayTextPending": "Szöveg olvasása…",
     "displayTooLarge": "Ez a dokumentum túl nagy az itteni megjelenítéshez.",
     "displayUnavailable": "Ez a dokumentum itt nem jeleníthető meg. A fájl változatlan.",
@@ -806,6 +807,18 @@
     "emptyMatters": {
       "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
+    },
+    "endingText": {
+      "deleteAnyway": "Törlés mégis",
+      "documents": "{count, plural, one {Ez # dokumentumot érint.} other {Ez # dokumentumot érint.}}",
+      "failed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások.",
+      "kept": "Itt közzé nem tett módosítások vannak mentve ({count, plural, one {szerző: {names}} other {szerzők: {names}}}). Ha folytatja, {count, plural, one {a szerző még {days, plural, one {# napig} other {# napig}} letöltheti a saját módosításait} other {a szerzők még {days, plural, one {# napig} other {# napig}} letölthetik a saját módosításaikat}} ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "keptOwn": "Itt az Ön közzé nem tett módosításai vannak mentve. Ha folytatja, még {days, plural, one {# napig} other {# napig}} letöltheti őket ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "lost": "{count, plural, one {Egy nem mentett másolat (szerző: {names}) véglegesen törlődik. Nem őrizzük meg.} other {A nem mentett másolatok (szerzők: {names}) véglegesen törlődnek. Nem őrizzük meg őket.}}",
+      "lostOwn": "Az Ön nem mentett másolata véglegesen törlődik. Nem őrizzük meg.",
+      "more": "{count, plural, one {még # személy} other {még # személy}}",
+      "nothingDeletedYet": "Még semmi sem törlődött.",
+      "unnamed": "{count, plural, one {valaki más} other {# másik személy}}"
     },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {

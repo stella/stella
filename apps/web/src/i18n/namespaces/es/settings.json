@@ -728,6 +728,16 @@
       "mcpSetupHint": "Añade una URL como conector personalizado en Claude u otra aplicación de IA. Después, inicia sesión y autoriza el acceso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
+      "permissions": {
+        "description": "Lo que la IA puede hacer en tu ordenador sin preguntarte.",
+        "empty": "No hay permisos guardados.",
+        "limited": "Estos permisos no están activos.",
+        "loadFailed": "No se pudieron cargar los permisos.",
+        "open": "Buscar en Internet y abrir las páginas encontradas",
+        "remove": "Quitar el permiso de {program}",
+        "removeFailed": "No se pudo quitar el permiso. Inténtalo de nuevo.",
+        "search": "Buscar en Internet"
+      },
       "privateCredentialOnly": "Solo credencial privada",
       "restricted": "Tu despacho solo permite conectar aplicaciones a determinados miembros. Consulta con un administrador.",
       "searchPlaceholder": "Buscar conexiones",

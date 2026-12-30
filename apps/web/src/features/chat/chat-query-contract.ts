@@ -413,6 +413,12 @@ export const chatKeys = {
     userId,
     "browser-site-grants",
   ],
+  agentPermissions: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "agent-permissions",
+  ],
   browserSiteNotes: (activeOrganizationId: string, userId: string) => [
     ...chatKeys.all,
     activeOrganizationId,
@@ -620,6 +626,7 @@ export const CHAT_KEY_SCOPE = {
   queues: "collection",
   commentLists: "collection",
   browserSiteGrants: "collection",
+  agentPermissions: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
   localRunners: "collection",

@@ -27,6 +27,7 @@ import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { removeOwedDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { insertOwedObjectDeletion } from "@/api/lib/files/object-cleanup-intent-fence";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { prepareEditSession } from "@/api/tests/helpers/desktop-edit-session";
@@ -86,23 +87,41 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
   const openBrowser = async () =>
     await fixture.open({ as: fixture.f.userId, onExpiry: "finalize" });
 
+  const removeDocument = async (confirmedUnsavedText?: string) => {
+    const { colleagueId, document, f } = fixture;
+    return await Result.gen(() =>
+      deleteEntitiesHandler({
+        body: { entityIds: [document.entityId], confirmedUnsavedText },
+        deletedByUserId: colleagueId,
+        enqueueCleanup: async () => undefined,
+        flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+        organizationId: f.organizationId,
+        recordAuditEvent: f.recordAuditEvent,
+        safeDb: f.safeDb,
+        workspaceId: f.workspaceId,
+      }),
+    );
+  };
+
+  /** A colleague deletes without an answer; the refusal carries its value. */
+  const refusedDeletion = async () => {
+    const asked = await removeDocument();
+    const error = asked.isErr() ? asked.error : null;
+    const refusal = HandlerError.is(error)
+      ? error
+      : panic("The saved text was not asked about");
+    expect(refusal).toMatchObject({
+      status: 409,
+      code: "unsaved_text_would_end",
+    });
+    return (
+      refusal.endingText?.confirmation ?? panic("The question has no value")
+    );
+  };
+
   /** A colleague deletes the document, which ends the edit and keeps its text. */
   const deleteDocument = async () => {
-    const { colleagueId, document, f } = fixture;
-    Result.unwrap(
-      await Result.gen(() =>
-        deleteEntitiesHandler({
-          body: { entityIds: [document.entityId] },
-          deletedByUserId: colleagueId,
-          enqueueCleanup: async () => undefined,
-          flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
-          organizationId: f.organizationId,
-          recordAuditEvent: f.recordAuditEvent,
-          safeDb: f.safeDb,
-          workspaceId: f.workspaceId,
-        }),
-      ),
-    );
+    Result.unwrap(await removeDocument(await refusedDeletion()));
   };
 
   /** What the author gets who downloads the kept draft. */
@@ -306,6 +325,23 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
       await rootDb.execute(sql.raw(`DROP FUNCTION ${name}() CASCADE`));
     }
   };
+
+  test("a deletion nobody confirmed leaves the edit, its text and its file as they were", async () => {
+    const opened = await openBrowser();
+    const { rotatedSessionToken } = await fixture.save(opened, first);
+    const before = await fixture.read();
+    const files = storedDrafts();
+
+    await refusedDeletion();
+    await cleanUpEverythingOwed();
+
+    expect(await fixture.read()).toEqual(before);
+    expect(storedDrafts()).toEqual(files);
+    expect(await savedText()).toBe("first");
+    // The author never notices and goes on writing.
+    await fixture.send(opened, second, rotatedSessionToken);
+    expect(await savedText()).toBe("second");
+  });
 
   test("a save the database cannot record leaves the earlier text to an edit that ends right then", async () => {
     const opened = await openBrowser();

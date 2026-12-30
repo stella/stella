@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -9,10 +10,13 @@ import { COVERAGE_CURRENT_WITHIN_MS } from "@/api/handlers/case-law/decisions/co
 import {
   caseLawCorpusStatusAt,
   loadCaseLawCorpusSnapshot,
+  readCaseLawCorpusStatusQuerySchema,
 } from "@/api/handlers/case-law/decisions/status";
 import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
+import { decodeRouteInput } from "@/api/http/route-input";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
+import { tPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
 
 /**
@@ -94,7 +98,9 @@ const loadWith = async ({
     readUpdatedAt: async () => UPDATED_AT,
     readSources,
   });
-  const result = snapshot.map((value) => caseLawCorpusStatusAt(value, NOW));
+  const result = snapshot.map((value) =>
+    caseLawCorpusStatusAt(value, NOW, { sourceHealth: "schedule" }),
+  );
   return { result, scopes, snapshot };
 };
 
@@ -126,6 +132,7 @@ test("counts the bucket of the jurisdiction it was scoped to", async () => {
   // Buckets are count-ordered, so the jurisdiction's own bucket is wherever
   // its size puts it: reading the first one would report another country's.
   expect(result.value).toEqual({
+    sourceHealth: "schedule",
     decisions: 1_034_211,
     updatedAt: UPDATED_AT,
     health: "current",
@@ -221,9 +228,7 @@ test("the country reads as the sources holding most of its decisions", async () 
       sourceOf(ADAPTER_KEYS.CZ_REGIONAL, 3, { decisions: 1000 }),
     ]),
   ).toBe("delayed");
-  // A small source behind is listed with its own sync and counted; the
-  // headline's time is when the country last changed: the newest sync among
-  // the sources expected to update, never held back by the one behind.
+  // The collection keeps its own date without adding to the country tally.
   const { result } = await loadWith({
     readSources: async () =>
       complete([
@@ -238,7 +243,7 @@ test("the country reads as the sources holding most of its decisions", async () 
   expect(result.value.latestSourceSyncAt).toBe(
     new Date(NOW.getTime() - 4 * DAY_IN_MS).toISOString(),
   );
-  expect(result.value.sourcesBehind).toBe(2);
+  expect(result.value.sourcesBehind).toBe(1);
   expect(
     result.value.sources.map(({ adapterKey, health }) => [
       adapterKey,
@@ -246,8 +251,89 @@ test("the country reads as the sources holding most of its decisions", async () 
     ]),
   ).toEqual([
     [ADAPTER_KEYS.CZ_NS, "delayed"],
-    [ADAPTER_KEYS.CZ_NS_SBIRKA, "stalled"],
+    [ADAPTER_KEYS.CZ_NS_SBIRKA, "on-request"],
   ]);
+});
+
+test("pre-schedule route validators accept the schedule query", async () => {
+  // df78ebd6967: coverage declared no query slot and ignored the raw
+  // query. Status used v.object, which strips extra keys on decoding.
+  const route = "/case/coverage";
+  const request = {
+    route,
+    readBody: async () => undefined,
+    ctx: {
+      request: new Request(
+        "https://example.test/case/coverage?sourceHealth=schedule",
+      ),
+      route,
+      routeEntry: undefined,
+      path: route,
+      server: null,
+      params: {},
+      query: { sourceHealth: "schedule" },
+      set: { headers: {} },
+    },
+  };
+  const coverage = await decodeRouteInput(
+    { effect: "unverified" },
+    request,
+    undefined,
+  );
+  expect(coverage.query).toEqual({ sourceHealth: "schedule" });
+  const status = await decodeRouteInput(
+    { effect: "unverified", query: v.object({ country: tPublicLawCountry }) },
+    {
+      ...request,
+      ctx: { ...request.ctx, query: { ...request.ctx.query, country: "CZE" } },
+    },
+    undefined,
+  );
+  expect(status.query).toEqual({ country: "CZE" });
+});
+
+test("status exposes manual rows only to schedule readers without changing the headline", async () => {
+  const { snapshot } = await loadWith({
+    readSources: async () =>
+      complete([CURRENT_CZ_SOURCE, sourceOf(ADAPTER_KEYS.CZ_NS_SBIRKA, 12)]),
+  });
+  if (Result.isError(snapshot)) {
+    throw snapshot.error;
+  }
+  for (const query of [
+    { country: "CZE" },
+    { country: "CZE", sourceHealth: "schedule" as const },
+  ]) {
+    const parsed = v.parse(readCaseLawCorpusStatusQuerySchema, query);
+    const status = caseLawCorpusStatusAt(snapshot.value, NOW, parsed);
+    expect(status.sourceHealth).toBe(query.sourceHealth);
+    expect(status).toMatchObject({ health: "current", sourcesBehind: 0 });
+    expect(status.sources.map(({ health }) => health.state)).toEqual(
+      query.sourceHealth ? ["current", "on-request"] : ["current"],
+    );
+  }
+});
+
+test("manual events today do not change quiet standing sources across countries", async () => {
+  const standing = { ...sourceOf(ADAPTER_KEYS.CZ_NS, 5), lastAttemptAt: null };
+  const read = async (rows: SourceRow[]) => {
+    const { result } = await loadWith({
+      readSources: async () => complete(rows),
+    });
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    const { ingestionRun, health, sources } = result.value;
+    return { ingestionRun, health, standing: sources.at(0)?.health };
+  };
+  const quiet = await read([standing]);
+  expect(quiet.standing?.state).toBe("delayed");
+  for (const key of [
+    ADAPTER_KEYS.CZ_NS_SBIRKA,
+    ADAPTER_KEYS.IT_CONSTITUTIONAL,
+  ]) {
+    expect(await read([standing, sourceOf(key, 0)])).toEqual(quiet);
+  }
 });
 
 test("judges the country only by its own sources", async () => {
@@ -297,9 +383,9 @@ test("a cached snapshot is judged at the instant it is served", async () => {
 
   // The coverage page measures from its own request; a snapshot served two
   // minutes later must not keep the verdict its window has since passed.
-  expect(caseLawCorpusStatusAt(snapshot.value, NOW).health).toBe("current");
+  expect(caseLawCorpusStatusAt(snapshot.value, NOW, {}).health).toBe("current");
   expect(
-    caseLawCorpusStatusAt(snapshot.value, new Date(NOW.getTime() + 120_000))
+    caseLawCorpusStatusAt(snapshot.value, new Date(NOW.getTime() + 120_000), {})
       .health,
   ).toBe("delayed");
 });

@@ -172,6 +172,7 @@
         "./capabilities/invoices.lines.delete.json",
         "./capabilities/invoices.lines.update.json",
         "./capabilities/invoices.list.json",
+        "./capabilities/invoices.payment-instructions.create.json",
         "./capabilities/invoices.payments.create.json",
         "./capabilities/invoices.payments.list.json",
         "./capabilities/invoices.payments.void.json",

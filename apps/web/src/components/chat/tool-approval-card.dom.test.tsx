@@ -39,6 +39,7 @@ const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const { shownCallInputsOf } = await import("@/features/chat/shown-call-inputs");
+const { mcpConnectionsOptions } = await import("@/lib/knowledge/queries");
 const { SIGNED_OUT_QUERY_OWNER } =
   await import("@/lib/account/auth-query-owner");
 const { workspacesNavigationOptions } =
@@ -1357,8 +1358,11 @@ const renderServiceCard = (
   toolCallId: string,
   /** `null` for a call that came without arguments. */
   query: string | null = "Tomáš Vrbický",
+  /** What the member's connection allows, once they always allowed the tool. */
+  alwaysAllowed?: "allow_writes" | "ask_before_writing",
 ) => {
   const approved: string[] = [];
+  let confirmations = 0;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -1367,6 +1371,18 @@ const renderServiceCard = (
     Object.assign(
       async (request: Parameters<typeof fetch>[0]) => {
         const url = request instanceof Request ? request.url : String(request);
+        if (alwaysAllowed !== undefined && url.endsWith("/mcp/connections")) {
+          return Response.json({
+            connections: [
+              {
+                connectorSlug: "registry",
+                enabled: true,
+                readOnlyExposedToolNames: [],
+                writePolicy: alwaysAllowed,
+              },
+            ],
+          });
+        }
         // Nothing else the card reads is answered.
         return url.includes("/waiting-calls/")
           ? Response.json(await read.promise)
@@ -1388,6 +1404,17 @@ const renderServiceCard = (
             take={(how) => {
               approved.push(how);
             }}
+            value={
+              alwaysAllowed === undefined
+                ? {}
+                : {
+                    alwaysApprovedTools: new Set(["mcp__registry__search"]),
+                    confirmStoredApprovalGrant: async () => {
+                      confirmations += 1;
+                      return await Promise.resolve(true);
+                    },
+                  }
+            }
           >
             <ToolApprovalCard
               isAwaitingUser
@@ -1438,6 +1465,7 @@ const renderServiceCard = (
   return {
     allow,
     approved,
+    confirmations: () => confirmations,
     namedAsShown,
     openDetails,
     queryClient,
@@ -1582,5 +1610,68 @@ test("a connected service's call cannot be allowed while its arguments cannot be
     ),
   ).toBe(false);
   expect(namedAsShown(true)).toEqual([]);
+  queryClient.clear();
+});
+
+const alwaysAllow = (view: ReturnType<typeof renderServiceCard>["view"]) =>
+  view.queryByRole("button", { name: messages.chat.approval.alwaysAllow });
+
+test("an always allowed call to a connected service is answered once the card shows what it sends", async () => {
+  const { approved, confirmations, namedAsShown, queryClient, read, view } =
+    renderServiceCard("call-always", undefined, "allow_writes");
+  await waitFor(() => {
+    expect(alwaysAllow(view)).not.toBeNull();
+  });
+  expect(confirmations()).toBe(0);
+  expect(approved).toEqual([]);
+
+  read.resolve({
+    type: "kept",
+    input: { query: "[PERSON_1]" },
+    placeholders: "some",
+  });
+  await waitFor(() => {
+    expect(approved).toEqual(["once"]);
+  });
+  expect(namedAsShown(true)).toEqual(["call-always"]);
+  queryClient.clear();
+});
+
+test("an always allowed call to a connected service asks where what it sends cannot be read", async () => {
+  const { allow, approved, confirmations, queryClient, read, view } =
+    renderServiceCard("call-always-unread", undefined, "allow_writes");
+  read.reject(new TypeError("offline"));
+  await waitFor(() => {
+    expect(alwaysAllow(view)).not.toBeNull();
+    expect(view.queryAllByRole("alert").length).toBe(1);
+  });
+  expect(isDisabledControl(allow())).toBe(true);
+  expect(confirmations()).toBe(0);
+  expect(approved).toEqual([]);
+  queryClient.clear();
+});
+
+test("a stored answer covers no write of a connection that asks before writing", async () => {
+  const { allow, approved, confirmations, queryClient, read, view } =
+    renderServiceCard("call-asks", undefined, "ask_before_writing");
+  await waitFor(() => {
+    expect(
+      queryClient.getQueryData(
+        mcpConnectionsOptions(MEMBER.activeOrganizationId, MEMBER.id).queryKey,
+      )?.connections,
+    ).toMatchObject([{ writePolicy: "ask_before_writing" }]);
+  });
+  // Read after the connections, so a card that shows it has drawn them too.
+  read.resolve({
+    type: "kept",
+    input: { query: "Harbourline" },
+    placeholders: "none",
+  });
+  await waitFor(() => {
+    expect(isDisabledControl(allow())).toBe(false);
+  });
+  expect(alwaysAllow(view)).toBeNull();
+  expect(confirmations()).toBe(0);
+  expect(approved).toEqual([]);
   queryClient.clear();
 });

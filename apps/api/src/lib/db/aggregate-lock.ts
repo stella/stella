@@ -5261,6 +5261,7 @@ export const lockInvoiceInStatus = async (
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       correctsInvoiceId: invoices.correctsInvoiceId,
+      paymentInstruction: invoices.paymentInstruction,
       finalizedAt: invoices.finalizedAt,
       currency: invoices.currency,
       language: invoices.language,

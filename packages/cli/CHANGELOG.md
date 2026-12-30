@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 11.3.0
+
+### Minor Changes
+
+- [#13547](https://github.com/stella/stella/pull/13547) [`56b65d1`](https://github.com/stella/stella/commit/56b65d17200f17d5eb36f0f6688b89beb1032c82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability matters correspondence-list` and `correspondence-get` return `coverings`: what a forwarder sent with an original message. `correspondence-get` also returns `coveringOf`, the original such a message belongs to.
+
+- [#13209](https://github.com/stella/stella/pull/13209) [`aecb58c`](https://github.com/stella/stella/commit/aecb58c61f5c74491d94d5bb792e035823cf5e4b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices transition` issues a credit note with a `credited_line` only when its other lines state VAT that the original states. `stella capability invoices get` answers `vat_is_final` when the credit notes that hold a replacement can no longer be voided.
+
+- [#13563](https://github.com/stella/stella/pull/13563) [`286dc4f`](https://github.com/stella/stella/commit/286dc4f33e8998cc4897e1931f203c20d19f43d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability rates first-create` creates a matter’s first rate table and one person’s hourly rate together.
+
+- [#13487](https://github.com/stella/stella/pull/13487) [`668ba9c`](https://github.com/stella/stella/commit/668ba9c6afbde72ca65f290ffd48002e43102c25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` returns `draftNumber`: whether a draft that was never finalized can take its invoice number, or its seller already used it.
+
+- [#13612](https://github.com/stella/stella/pull/13612) [`7aca249`](https://github.com/stella/stella/commit/7aca249f665558142c33b2f5fc7e8ba82d9e0b70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability rates suggestions-list` lists up to three suggested hourly rates for a time entry.
+
+### Patch Changes
+
+- [#13623](https://github.com/stella/stella/pull/13623) [`ba4d1c2`](https://github.com/stella/stella/commit/ba4d1c2fe52ed59b175fdc7b9417cc9d29967a73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The standalone executables carry the schema pattern engine, so they start without any other file.
+
+- [#13545](https://github.com/stella/stella/pull/13545) [`dad8dcc`](https://github.com/stella/stella/commit/dad8dccde5adc1520346274f53b53210262de020) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comparing document versions answers `unresolvedTrackedChanges`: how many tracked changes of each version could not be accepted or rejected and are still in the compared text. The version list carries the same counts for a saved comparison.
+
+- [#13559](https://github.com/stella/stella/pull/13559) [`8324440`](https://github.com/stella/stella/commit/832444027f3c8ad2504795ff161babf71a8f926b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The tool reference describes how a result names the pages of a PDF that have no text: `missingText` when searching or reading across matters, a partial `contentState` when reading one document.
+
+- [#13479](https://github.com/stella/stella/pull/13479) [`c753190`](https://github.com/stella/stella/commit/c753190e5eb6d3296db8fc71678a401f9e7e58de) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose the sign-in methods available on an installation. The CLI explains when signing in through an organization limits the permissions an app can request and how to connect again.
+
+  DialogProvider now accepts an optional holdDirtyForm callback so an app can keep a dialog open while it contains unsaved changes.
+
 ## 11.2.0
 
 ### Minor Changes

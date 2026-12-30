@@ -18,8 +18,10 @@ import {
 } from "@/api/handlers/chat/stream-chat";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  adoptedSource,
   createComputer,
   harnessChunks,
+  isAsk,
   localSource,
 } from "@/api/tests/helpers/fake-local-computer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -178,11 +180,84 @@ describe("a step the run asked the member to approve", () => {
       const live = askedIn(read);
       expect(live).toMatchObject({
         status: "pending",
-        ask: { standingPermission: { type: "web_search" } },
+        ask: {
+          standingPermission: {
+            harness: "codex",
+            subject: { type: "web_search" },
+          },
+        },
       });
       expect(reloadedWhileAsking(read)).toEqual(
         live === undefined ? [] : [live],
       );
+    });
+
+    test("only the turn names the program, ignoring desktop metadata", async () => {
+      const chunks = await harnessChunks(searchAsked({ type: "web_search" }));
+      const fromComputer: unknown = JSON.parse(
+        JSON.stringify(chunks).replaceAll(
+          '"standingPermission":',
+          '"harness":"antigravity","standingPermission":',
+        ),
+      );
+      const read = await readOf(asTestRaw<typeof chunks>(fromComputer));
+      const permission = { harness: "codex", subject: { type: "web_search" } };
+      expect(askedIn(read)?.ask).toMatchObject({
+        standingPermission: permission,
+      });
+    });
+
+    test("a task taking over a running turn keeps its program on a pending and a new ask", async () => {
+      const events = searchAsked({ type: "web_search" });
+      const second = events.find(
+        (event) => event.type === "approval.requested",
+      );
+      if (second === undefined) {
+        throw new Error("Missing approval fixture");
+      }
+      const chunks = await harnessChunks([
+        ...events.slice(0, -1),
+        {
+          ...second,
+          request: {
+            ...second.request,
+            requestId: "00000000-0000-4000-8000-0000000000a2",
+            toolCall: { ...second.request.toolCall, id: "call-4" },
+          },
+        },
+        ...events.slice(-1),
+      ]);
+      const cut = chunks.findIndex(isAsk) + 1;
+      expect(cut).toBeGreaterThan(0);
+      const computer = createComputer();
+      computer.events(chunks);
+      computer.finish();
+      computer.releaseAt(cut);
+      const read: StreamChunk[] = [];
+      for await (const chunk of adoptedSource(computer)(
+        new AbortController().signal,
+      )) {
+        read.push(chunk);
+      }
+      const pending = read
+        .map((chunk) =>
+          "metadata" in chunk ? chatLocalRunRequestsOf(chunk.metadata) : [],
+        )
+        .find(
+          (requests) =>
+            requests.filter((request) => request.status === "pending")
+              .length === 2,
+        );
+      const ask = {
+        standingPermission: {
+          harness: "codex",
+          subject: { type: "web_search" },
+        },
+      };
+      expect(pending).toMatchObject([
+        { requestId: REQUEST_ID, ask },
+        { requestId: "00000000-0000-4000-8000-0000000000a2", ask },
+      ]);
     });
 
     test("is absent where the computer names none", async () => {

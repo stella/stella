@@ -201,8 +201,12 @@
         "replaces": "Sustituye a",
         "savedIn": "Se guarda en"
       },
+      "permissionFailed": "No se pudo guardar el permiso. Puedes permitir esta búsqueda una sola vez.",
+      "permissionSaved": "Permiso guardado. Vuelve a confirmar esta solicitud.",
       "searchAllPastChatsDescription": "También se buscará en tus chats sobre otros asuntos.",
       "searchAllPastChatsQuestion": "¿Buscar en todos tus chats?",
+      "searchAndOpen": "Permitir siempre: {program} buscará en Internet y abrirá las páginas que encuentre sin mostrarte antes los términos de búsqueda.",
+      "searchWithoutAsking": "Permitir siempre: {program} buscará en Internet sin mostrarte antes los términos de búsqueda.",
       "uploadedDocumentPlaceholder": "(documento subido)"
     },
     "askUser": {
@@ -802,6 +806,7 @@
       "noResults": "Sin habilidades coincidentes",
       "tryOne": "Prueba uno de estos para empezar"
     },
+    "questionAt": "Pregunta {number}: {preview}",
     "queue": {
       "actions": "Acciones del mensaje en cola",
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",
@@ -1273,6 +1278,7 @@
       "sourceCode": "Código fuente",
       "statusWaiting": "En espera",
       "subagent": "Trabajando en una subtarea",
+      "subagentExplore": "Revisando archivos",
       "toggleDetails": "Mostrar detalles",
       "unrestoredFields": "{count, plural, one {# campo no se pudo} other {# campos no se pudieron} many {# campos no se pudieron}} rellenar con valores reales en el modo anonimizado. Revise: {fields}",
       "updatePlan": "Actualizando el plan",

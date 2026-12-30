@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
     "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
     "displayTextPending": "Text wird gelesen…",
     "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
     "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
@@ -806,6 +807,18 @@
     "emptyMatters": {
       "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
+    },
+    "endingText": {
+      "deleteAnyway": "Trotzdem löschen",
+      "documents": "{count, plural, one {Betroffen ist # Dokument.} other {Betroffen sind # Dokumente.}}",
+      "failed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+      "kept": "Hier sind unveröffentlichte Änderungen gespeichert (von: {names}). Wenn Sie fortfahren, {count, plural, one {kann diese Person} other {können diese Personen}} die eigenen Änderungen noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "keptOwn": "Hier sind unveröffentlichte Änderungen von Ihnen gespeichert. Wenn Sie fortfahren, können Sie sie noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "lost": "{count, plural, one {Eine nicht gespeicherte Kopie (von: {names}) wird endgültig gelöscht. Sie wird nicht aufbewahrt.} other {Nicht gespeicherte Kopien (von: {names}) werden endgültig gelöscht. Sie werden nicht aufbewahrt.}}",
+      "lostOwn": "Ihre nicht gespeicherte Kopie wird endgültig gelöscht. Sie wird nicht aufbewahrt.",
+      "more": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
+      "nothingDeletedYet": "Es wurde noch nichts gelöscht.",
+      "unnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}"
     },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {

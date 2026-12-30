@@ -111,13 +111,13 @@ describe("playbooks page", () => {
       { ...ACTIONS, startFrom: noop },
     );
     expect(withRetry).toContain("The catalogue is not available right now.");
-    expect(withRetry).toContain("Retry");
+    expect(withRetry).toContain(messages.common.retry);
 
     const withoutRetry = render(
       { starters: failed },
       { ...ACTIONS, startFrom: noop },
     );
     expect(withoutRetry).toContain("The catalogue is not available right now.");
-    expect(withoutRetry).not.toContain("Retry");
+    expect(withoutRetry).not.toContain(messages.common.retry);
   });
 });

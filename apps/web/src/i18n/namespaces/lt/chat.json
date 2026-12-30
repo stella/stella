@@ -201,8 +201,12 @@
         "replaces": "Pakeičia",
         "savedIn": "Išsaugoma skiltyje"
       },
+      "permissionFailed": "Nepavyko išsaugoti leidimo. Šią paiešką galite leisti vieną kartą.",
+      "permissionSaved": "Leidimas išsaugotas. Dar kartą patvirtinkite šią užklausą.",
       "searchAllPastChatsDescription": "Bus ieškoma ir jūsų pokalbiuose apie kitas bylas.",
       "searchAllPastChatsQuestion": "Ieškoti visuose jūsų pokalbiuose?",
+      "searchAndOpen": "Visada leisti: „{program}“ ieškos internete ir atvers rastus puslapius iš anksto neparodžiusi paieškos žodžių.",
+      "searchWithoutAsking": "Visada leisti: „{program}“ ieškos internete iš anksto neparodžiusi paieškos žodžių.",
       "uploadedDocumentPlaceholder": "(įkeltas dokumentas)"
     },
     "askUser": {
@@ -802,6 +806,7 @@
       "noResults": "Nėra atitinkančių įgūdžių",
       "tryOne": "Pradėk vienu iš šių"
     },
+    "questionAt": "{number} klausimas: {preview}",
     "queue": {
       "actions": "Eilėje esančios žinutės veiksmai",
       "editNeedsComposer": "Atidarykite šį pokalbį, kad redaguotumėte eilėje esančią žinutę.",
@@ -1273,6 +1278,7 @@
       "sourceCode": "Pirminis kodas",
       "statusWaiting": "Laukiama",
       "subagent": "Atliekama papildoma užduotis",
+      "subagentExplore": "Peržiūri failus",
       "toggleDetails": "Perjungti detales",
       "unrestoredFields": "Anonimizuotu režimu nepavyko tikromis reikšmėmis užpildyti {count, plural, one {# lauko} few {# laukų} many {# lauko} other {# laukų}}. Patikrinkite: {fields}",
       "updatePlan": "Atnaujinamas planas",

@@ -2,13 +2,15 @@ import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
-  beforeAll,
   describe,
   expect,
   setDefaultTimeout,
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestState } from "@stll/test-state";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import {
@@ -24,12 +26,21 @@ import {
   vatRates,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { clientInvoicesRoute } from "@/api/handlers/client-invoices/routes";
+import createCorrection from "@/api/handlers/invoices/corrections/create";
+import getInvoice from "@/api/handlers/invoices/get";
+import updateInvoice from "@/api/handlers/invoices/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { HTTP_FAILURE } from "@/api/http/errors";
+import { decodeRequestInput } from "@/api/http/input";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { isValibotSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { advertisedSchemas } from "@/api/mcp/advertised-schema";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -43,7 +54,9 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import invoiceAiActivity from "./ai-activity";
 import createInvoice from "./create";
 import addEntries from "./entries/add";
+import createInstructedInvoice from "./payment-instructions/create";
 import prefillInvoice from "./prefill";
+import { invoicesRoute } from "./routes";
 import transitionInvoice from "./transition";
 
 setDefaultTimeout(120_000);
@@ -56,7 +69,8 @@ const sellerIds: SafeId<"sellerProfile">[] = [];
 const vatRateIds: SafeId<"vatRate">[] = [];
 const seriesIds: SafeId<"numberSeries">[] = [];
 
-beforeAll(async () => {
+const state = createTestState({ file: import.meta.path, config: env });
+state.beforeAll(async () => {
   const fixture = await getRlsFixture();
   db = fixture.testDb;
   ids = fixture.ids;
@@ -276,20 +290,32 @@ const setClient = async ({
     .where(eq(contacts.id, ids.contactA2));
 };
 
-type CreateBody = Parameters<typeof createInvoice.handler>[0]["body"];
+type CreateBody = Omit<
+  Parameters<typeof createInvoice.handler>[0]["body"],
+  "paymentInstruction"
+> &
+  Partial<
+    Pick<
+      Parameters<typeof createInstructedInvoice.handler>[0]["body"],
+      "paymentInstruction"
+    >
+  >;
 const create = async (body: Partial<CreateBody>, role?: MemberRole) => {
-  const result = await createInvoice.handler(
-    context(
-      createInvoice.handler,
-      {
-        invoiceDate: "2026-10-12",
-        currency: "CZK",
-        timeEntryIds: [],
-        ...body,
-      },
-      role === undefined ? {} : { role },
-    ),
-  );
+  const payload = {
+    invoiceDate: "2026-10-12",
+    currency: "CZK",
+    timeEntryIds: [],
+    ...body,
+  };
+  const acting = role === undefined ? {} : { role };
+  const result =
+    body.paymentInstruction === undefined
+      ? await createInvoice.handler(
+          context(createInvoice.handler, payload, acting),
+        )
+      : await createInstructedInvoice.handler(
+          context(createInstructedInvoice.handler, payload, acting),
+        );
   if ("id" in result) {
     invoiceIds.push(result.id);
   }
@@ -305,7 +331,359 @@ const readInvoice = async (id: SafeId<"invoice">) =>
 const createdId = (result: Awaited<ReturnType<typeof create>>) =>
   "id" in result ? result.id : panic(JSON.stringify(result));
 
+const advertisedBody = (body: unknown) =>
+  isValibotSchema(body)
+    ? advertisedSchemas({ body }).body
+    : panic("Expected invoice request schema");
+
 describe("invoice prefill", () => {
+  test("only the dedicated draft route accepts a payment instruction", async () => {
+    const standard =
+      invoicesRoute.find(
+        (entry) =>
+          entry.method === "PUT" &&
+          entry.path.endsWith("/invoices/:workspaceId"),
+      )?.definition.config.body ?? panic("Missing invoice PUT");
+    const client =
+      clientInvoicesRoute.find((entry) => entry.method === "PUT")?.definition
+        .config.body ?? panic("Missing client PUT");
+    const edit =
+      invoicesRoute.find(
+        (entry) =>
+          entry.method === "PATCH" && entry.path.endsWith("/:invoiceId"),
+      )?.definition.config.body ?? panic("Missing draft update");
+    for (const body of [standard, client, edit]) {
+      const advertised = advertisedBody(body);
+      expect(advertised?.properties).toHaveProperty("currency");
+      expect(advertised?.properties).not.toHaveProperty("paymentInstruction");
+    }
+    const detail = { invoiceDate: "2026-10-12", currency: "CZK" };
+    const matter = { ...detail, timeEntryIds: [] };
+    const batch = {
+      ...detail,
+      matters: [
+        {
+          workspaceId: createSafeId<"workspace">(),
+          timeEntryIds: [],
+          expenseIds: [],
+        },
+      ],
+    };
+    expect(
+      await decodeRequestInput(standard, { ...matter, unrelated: true }),
+    ).toEqual(matter);
+    expect(
+      await decodeRequestInput(client, { ...batch, unrelated: true }),
+    ).toEqual(batch);
+    const invalid = { kind: HTTP_FAILURE.invalidRequest };
+    await Promise.all(
+      [{ method: "cash", xml: "unavailable" }, "card", null].map(
+        async (paymentInstruction) => {
+          expect(
+            await rejectionOf(
+              decodeRequestInput(standard, { ...matter, paymentInstruction }),
+            ),
+          ).toMatchObject(invalid);
+          expect(
+            await rejectionOf(
+              decodeRequestInput(edit, {
+                notes: "For review",
+                paymentInstruction,
+              }),
+            ),
+          ).toMatchObject(invalid);
+          expect(
+            await rejectionOf(
+              decodeRequestInput(client, { ...batch, paymentInstruction }),
+            ),
+          ).toMatchObject(invalid);
+        },
+      ),
+    );
+  });
+
+  test("instruction writes have a separate PUT and a recognized finalization action", async () => {
+    const draft =
+      invoicesRoute.find(
+        (entry) =>
+          entry.method === "PUT" &&
+          entry.path.endsWith("/invoices/:workspaceId/payment-instructions"),
+      )?.definition.config.body ?? panic("Missing draft route");
+    const change =
+      invoicesRoute.find(
+        (entry) =>
+          entry.method === "POST" &&
+          entry.path.endsWith("/:invoiceId/transition"),
+      )?.definition.config.body ?? panic("Missing transition");
+    const paymentInstruction = { method: "cash", xml: "unavailable" };
+    const body = {
+      invoiceDate: "2026-10-12",
+      currency: "CZK",
+      sellerProfileId: createSafeId<"sellerProfile">(),
+      timeEntryIds: [],
+      paymentInstruction,
+    };
+    const advertised = advertisedBody(draft);
+    expect(advertised?.properties).toHaveProperty("paymentInstruction");
+    expect(advertised?.required).toContain("paymentInstruction");
+    expect(await decodeRequestInput(draft, body)).toMatchObject(body);
+    const refusal = async (input: unknown) =>
+      await rejectionOf(decodeRequestInput(draft, input));
+    const invalid = { kind: HTTP_FAILURE.invalidRequest };
+    expect(
+      await refusal({ ...body, paymentInstruction: { method: "cash" } }),
+    ).toMatchObject(invalid);
+    expect(
+      await refusal({ ...body, documentType: "credit_note" }),
+    ).toMatchObject(invalid);
+    expect(await refusal({ ...body, currency: "EUR" })).toMatchObject(invalid);
+    const adjustment = {
+      timeEntryId: createSafeId<"timeEntry">(),
+      billedMinutes: 45,
+      noCharge: false,
+    };
+    const adjusted = {
+      ...body,
+      timeEntryIds: [adjustment.timeEntryId],
+      entryAdjustments: [adjustment],
+    };
+    expect(await decodeRequestInput(draft, adjusted)).toEqual(adjusted);
+    const extra = [{ ...adjustment, unrelated: true }];
+    expect(
+      await refusal({ ...adjusted, entryAdjustments: extra }),
+    ).toMatchObject(invalid);
+    const { paymentInstruction: _instruction, ...legacy } = adjusted;
+    expect(
+      await decodeRequestInput(createInvoice.config.body, {
+        ...legacy,
+        entryAdjustments: extra,
+      }),
+    ).toEqual(legacy);
+    const reviewed = {
+      action: "finalize_with_payment_instruction",
+      expectedUpdatedAt: "2026-10-12T10:00:00.000Z",
+      confirmPaymentInstruction: paymentInstruction,
+    };
+    expect(await decodeRequestInput(change, reviewed)).toMatchObject(reviewed);
+  });
+
+  test.each(["cash", "card"] as const)(
+    "a %s instruction survives edits and needs a fresh review to issue",
+    async (method) => {
+      const sellerProfileId = await seedSeller("CZ12345678");
+      await seedVatRates();
+      await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+      state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+      const paymentInstruction = { method, xml: "unavailable" } as const;
+      const seriesId = createSafeId<"numberSeries">();
+      seriesIds.push(seriesId);
+      await db.insert(numberSeries).values({
+        id: seriesId,
+        organizationId: ids.orgA,
+        documentType: "invoice",
+        name: "Invoices",
+        pattern: "ISS-{YYYY}-{SEQ}",
+        padding: 4,
+        isDefault: true,
+      });
+      const invoiceId = createdId(
+        await create({
+          sellerProfileId,
+          paymentInstruction,
+          timeEntryIds: [await seedEntry("2026-09-10", 60)],
+        }),
+      );
+      const params = { invoiceId };
+      const draft = await readInvoice(invoiceId);
+      expect(draft).toMatchObject({
+        paymentInstruction: method,
+        status: "draft",
+        paidAt: null,
+      });
+      const edit = async (body: Record<string, unknown>) =>
+        await updateInvoice.handler(
+          context(updateInvoice.handler, body, { params }),
+        );
+      expect(await edit({ notes: "For review" })).toMatchObject({
+        id: invoiceId,
+      });
+      expect(await edit({ paymentInstruction: null })).toMatchObject({
+        code: 409,
+      });
+      expect(await edit({ buyerCountry: "SK" })).toMatchObject({ code: 409 });
+      expect(await edit({ documentType: "advance" })).toMatchObject({
+        code: 409,
+      });
+      const current = await readInvoice(invoiceId);
+      expect(current).toMatchObject({
+        notes: "For review",
+        paymentInstruction: method,
+        totalAmount: draft.totalAmount,
+        dueDate: draft.dueDate,
+      });
+      const issue = async (body: Record<string, unknown>) =>
+        await transitionInvoice.handler(
+          context(
+            transitionInvoice.handler,
+            { action: "finalize", ...body },
+            { params },
+          ),
+        );
+      const expectedUpdatedAt = current.updatedAt.toISOString();
+      const reviewed = {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt,
+        confirmPaymentInstruction: paymentInstruction,
+      };
+      expect(await issue({ expectedUpdatedAt })).toMatchObject({ code: 409 });
+      expect(
+        await issue({
+          action: "finalize_with_payment_instruction",
+          confirmPaymentInstruction: paymentInstruction,
+        }),
+      ).toMatchObject({ code: 409 });
+      expect(
+        await issue({
+          ...reviewed,
+          expectedUpdatedAt: draft.updatedAt.toISOString(),
+        }),
+      ).toMatchObject({ code: 409 });
+      expect(
+        await issue({
+          ...reviewed,
+          confirmPaymentInstruction: {
+            ...paymentInstruction,
+            method: method === "cash" ? "card" : "cash",
+          },
+        }),
+      ).toMatchObject({ code: 409 });
+      expect(await readInvoice(invoiceId)).toMatchObject({
+        status: "draft",
+        invoiceNumber: null,
+      });
+      expect(
+        await transitionInvoice.handler(
+          context(transitionInvoice.handler, reviewed, {
+            params,
+            role: "member",
+          }),
+        ),
+      ).toMatchObject({ code: 403 });
+      expect(
+        await getInvoice.handler(
+          context(getInvoice.handler, undefined, { params }),
+        ),
+      ).toMatchObject({ paymentInstruction: method });
+      expect(await issue({ ...reviewed, action: "finalize" })).toMatchObject({
+        code: 400,
+      });
+      state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", false);
+      expect(await issue(reviewed)).toMatchObject({ code: 409 });
+      state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+      expect(await issue(reviewed)).toEqual({ id: invoiceId });
+      expect(await readInvoice(invoiceId)).toMatchObject({
+        status: "finalized",
+        paymentInstruction: method,
+        invoiceNumber: "ISS-2026-0001",
+        paidAt: null,
+      });
+      const send = await transitionInvoice.handler(
+        context(transitionInvoice.handler, { action: "send" }, { params }),
+      );
+      expect(send).toEqual({ id: invoiceId });
+      state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", false);
+      expect(
+        await createCorrection.handler(
+          context(
+            createCorrection.handler,
+            { creditNoteDate: "2026-10-14" },
+            { params },
+          ),
+        ),
+      ).toMatchObject({ code: 409 });
+      expect(await readInvoice(invoiceId)).toMatchObject({
+        status: "sent",
+        paymentInstruction: method,
+      });
+      state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+      const corrected = await createCorrection.handler(
+        context(
+          createCorrection.handler,
+          { creditNoteDate: "2026-10-14" },
+          { params },
+        ),
+      );
+      if (!("replacementInvoiceId" in corrected)) {
+        panic(JSON.stringify(corrected));
+      }
+      invoiceIds.push(corrected.creditNoteId, corrected.replacementInvoiceId);
+      expect(await readInvoice(corrected.creditNoteId)).toMatchObject({
+        paymentInstruction: null,
+      });
+      const replacement = await readInvoice(corrected.replacementInvoiceId);
+      expect(replacement).toMatchObject({
+        paymentInstruction: method,
+        status: "draft",
+        correctsInvoiceId: invoiceId,
+      });
+      expect(
+        await transitionInvoice.handler(
+          context(
+            transitionInvoice.handler,
+            {
+              action: "finalize",
+              expectedUpdatedAt: replacement.updatedAt.toISOString(),
+            },
+            { params: { invoiceId: replacement.id } },
+          ),
+        ),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_payment_instruction_confirmation_required" },
+      });
+    },
+  );
+  test("a payment instruction requires a domestic invoice and an explicit seller", async () => {
+    const sellerProfileId = await seedSeller(null);
+    await setClient({ taxId: "87654321", country: "SK" });
+    state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+    const paymentInstruction = { method: "cash", xml: "unavailable" } as const;
+    expect(await create({ sellerProfileId, paymentInstruction })).toMatchObject(
+      {
+        code: 409,
+        response: { code: "invoice_payment_instruction_unavailable" },
+      },
+    );
+    await setClient({ taxId: "87654321" });
+    state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", false);
+    expect(await create({ sellerProfileId, paymentInstruction })).toMatchObject(
+      { code: 409 },
+    );
+    state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+    const prefill = async () =>
+      await prefillInvoice.handler(context(prefillInvoice.handler, {}));
+    expect(await prefill()).toMatchObject({
+      paymentInstructionCurrency: "CZK",
+    });
+    state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", false);
+    expect(await prefill()).not.toHaveProperty("paymentInstructionCurrency");
+    state.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+    expect(await create({ paymentInstruction })).toMatchObject({ code: 409 });
+    expect(
+      await create({ sellerProfileId, paymentInstruction }, "member"),
+    ).toMatchObject({ code: 403 });
+    expect(
+      await create({ sellerProfileId, paymentInstruction, currency: "EUR" }),
+    ).toMatchObject({ code: 409 });
+    expect(
+      await create({
+        sellerProfileId,
+        paymentInstruction,
+        documentType: "advance",
+      }),
+    ).toMatchObject({ code: 409 });
+  });
+
   test("creation freezes explicit, client, organization and seller language precedence", async () => {
     const previousContact =
       (await db.query.contacts.findFirst({

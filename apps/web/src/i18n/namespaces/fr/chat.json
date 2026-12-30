@@ -201,8 +201,12 @@
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
+      "permissionFailed": "Impossible d’enregistrer l’autorisation. Vous pouvez autoriser cette recherche une seule fois.",
+      "permissionSaved": "Autorisation enregistrée. Veuillez confirmer à nouveau cette demande.",
       "searchAllPastChatsDescription": "Cette recherche couvre aussi vos conversations liées à d’autres dossiers.",
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
+      "searchAndOpen": "Toujours autoriser: {program} effectue des recherches sur le Web et ouvre les pages trouvées sans vous montrer les mots-clés au préalable.",
+      "searchWithoutAsking": "Toujours autoriser: {program} effectue des recherches sur le Web sans vous montrer les mots-clés au préalable.",
       "uploadedDocumentPlaceholder": "(document importé)"
     },
     "askUser": {
@@ -802,6 +806,7 @@
       "noResults": "Aucune compétence correspondante",
       "tryOne": "Essayez l’une d’entre elles pour commencer"
     },
+    "questionAt": "Question {number} : {preview}",
     "queue": {
       "actions": "Actions du message en file d’attente",
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
@@ -1273,6 +1278,7 @@
       "sourceCode": "Code source",
       "statusWaiting": "En attente",
       "subagent": "Sous-tâche en cours",
+      "subagentExplore": "Parcourt les fichiers",
       "toggleDetails": "Afficher les détails",
       "unrestoredFields": "En mode anonymisé, {count, plural, one {# champ n’a pas pu être rempli} other {# champs n’ont pas pu être remplis} many {# champs n’ont pas pu être remplis}} avec des valeurs réelles. À vérifier : {fields}",
       "updatePlan": "Mise à jour du plan",

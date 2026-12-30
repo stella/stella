@@ -20,6 +20,7 @@ import {
   type BrowserStepAskReason,
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
+import { WEB_SEARCH_TOOL_BY_HARNESS } from "@stll/api-contract/chat-agent-permission-subject";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import {
@@ -41,6 +42,7 @@ import {
 import {
   CHAT_LOCAL_RUN_TOOL_NAMES,
   isChatLocalRunToolName,
+  parseChatLocalRunToolCall,
 } from "@stll/api-contract/chat-local-run-tool";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import {
@@ -80,7 +82,10 @@ import { cn } from "@stll/ui/utils";
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AuthorNameRequiredDialog } from "@/components/chat/author-name-required-dialog";
-import { useChatApproval } from "@/components/chat/chat-approval-context";
+import {
+  useApprovalBlockReason,
+  useChatApproval,
+} from "@/components/chat/chat-approval-context";
 import { memoryAttributionOptions } from "@/components/chat/chat-memory-attribution";
 import {
   getApprovalToolName,
@@ -136,6 +141,7 @@ import type {
   ToolCallAction,
   ToolFailureLabelKey,
 } from "@/components/chat/tool-call-card";
+import { WebSearchApproval } from "@/components/chat/web-search-approval";
 import { readerAnnotationKeys } from "@/components/legal-reader/annotations/reader-annotations-query";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
 import {
@@ -956,6 +962,11 @@ export const ToolApprovalCard = ({
   const approvalId =
     part.state === "approval-requested" ? getApprovalId(part) : null;
   const { automaticStep, setAutomatic } = useAutomaticAnswer(approvalId);
+  // Sending the decision temporarily replaces its controls. Keep the receipt
+  // on the card so it survives the controls mounting again on failure.
+  const [unconfirmedSearch, setUnconfirmedSearch] = useState<string | null>(
+    null,
+  );
   // The runtime says where the answer is; it has none for one that failed.
   const responded =
     approvalId !== null &&
@@ -1045,7 +1056,9 @@ export const ToolApprovalCard = ({
     browserApproval.siteGrantOrigin === null
       ? async () => await confirmStoredApprovalGrant(name)
       : async () => await browserApproval.confirmSiteGrant();
+  // Like the member's own click, it waits until the card shows what is sent.
   const shouldAutoApprove =
+    waitingInput.type === "shown" &&
     !waitsForDocument?.(name) &&
     !isBlocked &&
     automaticStep !== "answered" &&
@@ -1104,6 +1117,19 @@ export const ToolApprovalCard = ({
   // A blocked tool is denied on its own, or by the member if that failed.
   const isAwaitingDecision =
     asksForDecision && (!isBlocked || automaticStep === "answered");
+
+  const search = webSearchCard({
+    approvalId,
+    waiting: isAwaitingDecision && !isBlocked,
+    asked,
+    name,
+    unconfirmedSearch,
+    onUnconfirmed: setUnconfirmedSearch,
+    offered,
+  });
+  if (search) {
+    return search;
+  }
 
   return (
     <ApprovalCardFrame
@@ -1249,24 +1275,20 @@ const ApprovalAnswers = ({
     handleApprove,
     handleApproveForRun,
     handleDeny,
-    waitsForDocument,
   } = useChatApproval();
   // A call is allowed only once the card shows what it sends.
   const notShownReason =
     waitingInput.type === "shown"
-      ? undefined
+      ? null
       : t(NOT_SHOWN_REASON[waitingInput.type]);
-  const blockedReason =
-    waitsForDocument?.(name) === true
-      ? t("docxReview.blockedOpening")
-      : notShownReason;
+  const blockReason = useApprovalBlockReason(name) ?? notShownReason;
   return (
     <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
         <Button
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           autoFocus
-          disabled={blockedReason !== undefined}
-          disabledReason={blockedReason}
           onClick={() => {
             handleApprove(approvalId, name);
           }}
@@ -1286,8 +1308,8 @@ const ApprovalAnswers = ({
       )}
       {offered.conversation !== null && (
         <Button
-          disabled={blockedReason !== undefined}
-          disabledReason={blockedReason}
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           onClick={() => {
             if (offered.conversation === "run") {
               handleApproveForRun(approvalId);
@@ -1303,8 +1325,8 @@ const ApprovalAnswers = ({
       )}
       {offered.always && (
         <Button
-          disabled={blockedReason !== undefined}
-          disabledReason={blockedReason}
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           onClick={() => {
             handleAlwaysAllow(approvalId, name);
           }}
@@ -2592,4 +2614,94 @@ const ToolApprovalLeadingIcon = ({
 
   const Icon = TOOL_ICON_COMPONENTS[getChatToolIcon(toolName ?? "")];
   return <Icon className="text-muted-foreground size-4 shrink-0" />;
+};
+
+const webSearchCard = ({
+  approvalId,
+  waiting,
+  asked,
+  name,
+  unconfirmedSearch,
+  onUnconfirmed,
+  offered,
+}: {
+  approvalId: string | null;
+  waiting: boolean;
+  asked: ToolApprovalCardProps["asked"];
+  name: ApprovalToolName;
+  unconfirmedSearch: string | null;
+  onUnconfirmed: (id: string) => void;
+  offered: ReturnType<typeof offeredApprovals>;
+}) => {
+  if (
+    approvalId &&
+    waiting &&
+    asked &&
+    name === CHAT_LOCAL_RUN_TOOL_NAMES.webSearch
+  ) {
+    const call = parseChatLocalRunToolCall(name, asked.input);
+    if (call?.name === CHAT_LOCAL_RUN_TOOL_NAMES.webSearch) {
+      const permissionSaved = unconfirmedSearch === approvalId;
+      const permission = permissionSaved
+        ? null
+        : (asked.standingPermission ?? null);
+      const forRun =
+        offered.conversation === "run" && (!permissionSaved || !offered.once);
+      const scope =
+        permission === null ? asked.scope : searchScopeForCard(asked);
+      return (
+        <ApprovalCardFrame asksForDecision revealKey={approvalId}>
+          <WebSearchApproval
+            key={`web-search:${approvalId}`}
+            id={approvalId}
+            name={name}
+            query={call.input.query}
+            permission={permission}
+            permissionSaved={permissionSaved}
+            onUnconfirmed={onUnconfirmed}
+            once={offered.once}
+            forRun={forRun}
+            reason={asked.reason}
+          >
+            <ApprovalScope
+              scope={scope}
+              answers={answersSentTo(
+                forRun ? offered : { ...offered, conversation: null },
+              )}
+            />
+          </WebSearchApproval>
+        </ApprovalCardFrame>
+      );
+    }
+  }
+
+  return null;
+};
+
+/** The standing sentence already names the harness's own bare search.
+ * A rule, a different spelling or an unattributed tool remains explicit. */
+const searchScopeForCard = ({
+  scope,
+  toolName,
+  toolNamedBy,
+  standingPermission,
+}: ChatLocalRunApprovalAsk): ChatLocalRunApprovalScope => {
+  if (
+    scope.type !== "known" ||
+    !standingPermission ||
+    toolName !== CHAT_LOCAL_RUN_TOOL_NAMES.webSearch ||
+    toolNamedBy !== "harness"
+  ) {
+    return scope;
+  }
+  const search = WEB_SEARCH_TOOL_BY_HARNESS[standingPermission.harness];
+  return {
+    ...scope,
+    grants: scope.grants.filter(
+      (g) =>
+        g.by !== "approve_for_session" ||
+        g.type !== "tool" ||
+        g.name !== search,
+    ),
+  };
 };

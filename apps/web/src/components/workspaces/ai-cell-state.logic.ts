@@ -61,6 +61,20 @@ export const propertyAiCellState = (
   }
 };
 
+export const aiCellRetryLabelKey = (
+  field: Parameters<typeof propertyAiCellState>[0],
+) => {
+  if (field?.content.type === "unsupported" && !field.aiSettlement) {
+    return "common.retry";
+  }
+  const { type } = propertyAiCellState(field);
+  return type === "done" ||
+    type === "not_stated" ||
+    type === "not_found_in_cut_document"
+    ? "common.regenerate"
+    : "common.retry";
+};
+
 type QuestionAiCellStateOptions = {
   answer: QuestionAnswer | undefined;
   queued?: boolean;

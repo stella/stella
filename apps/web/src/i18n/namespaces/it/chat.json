@@ -201,8 +201,12 @@
         "replaces": "Sostituisce",
         "savedIn": "Salvato in"
       },
+      "permissionFailed": "Impossibile salvare l’autorizzazione. Puoi consentire questa ricerca una sola volta.",
+      "permissionSaved": "Autorizzazione salvata. Conferma di nuovo questa richiesta.",
       "searchAllPastChatsDescription": "Questa ricerca include anche le tue chat su altre pratiche.",
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
+      "searchAndOpen": "Consenti sempre: {program} cerca sul web e apre le pagine trovate senza mostrarti prima i termini di ricerca.",
+      "searchWithoutAsking": "Consenti sempre: {program} cerca sul web senza mostrarti prima i termini di ricerca.",
       "uploadedDocumentPlaceholder": "(documento caricato)"
     },
     "askUser": {
@@ -802,6 +806,7 @@
       "noResults": "Nessuna skill corrispondente",
       "tryOne": "Provane una per iniziare"
     },
+    "questionAt": "Domanda {number}: {preview}",
     "queue": {
       "actions": "Azioni sul messaggio in coda",
       "editNeedsComposer": "Apri questa chat per modificare un messaggio in coda.",
@@ -1273,6 +1278,7 @@
       "sourceCode": "Codice sorgente",
       "statusWaiting": "In attesa",
       "subagent": "Sottoattività in corso",
+      "subagentExplore": "Esamina i file",
       "toggleDetails": "Mostra o nascondi i dettagli",
       "unrestoredFields": "{count, plural, one {# campo non è stato compilato} many {# campi non sono stati compilati} other {# campi non sono stati compilati}} con valori reali in modalità anonimizzata. Controlla: {fields}",
       "updatePlan": "Aggiornamento del piano",
