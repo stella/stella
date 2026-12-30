@@ -1233,6 +1233,7 @@
         "title": "Co chcete sledovat?"
       }
     },
+    "manualRedactionTitle": "Označené oblasti",
     "matterActions": "Akce se spisem",
     "matterInfo": "Informace o spisu",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisů} many {# spisu}}",

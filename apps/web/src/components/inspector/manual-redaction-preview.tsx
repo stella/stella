@@ -10,7 +10,8 @@ const loadTools = async () => {
   return { default: ManualRedactionTools };
 };
 
-export const ManualRedactionSection = framePart(loadTools, "inline");
+const markingNotice = { partLabel: "workspaces.manualRedactionTitle" } as const;
+export const ManualRedactionSection = framePart(loadTools, markingNotice);
 
 type Overlay = (pageId: string) => ReactNode;
 
@@ -28,7 +29,11 @@ export const ManualRedactionPreview = ({
   const [layers, setLayers] = useState<RedactionLayers | null>(null);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <FramePart load={load} place="inline" props={{ onReady: setLayers }} />
+      <FramePart
+        load={load}
+        place={markingNotice}
+        props={{ onReady: setLayers }}
+      />
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {children(
           layers

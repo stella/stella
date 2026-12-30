@@ -1233,6 +1233,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "manualRedactionTitle": "Märgitud alad",
     "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",

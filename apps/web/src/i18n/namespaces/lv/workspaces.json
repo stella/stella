@@ -1233,6 +1233,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "manualRedactionTitle": "Atzīmētie apgabali",
     "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",

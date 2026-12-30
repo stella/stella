@@ -1233,6 +1233,7 @@
         "title": "Ką norite stebėti?"
       }
     },
+    "manualRedactionTitle": "Pažymėtos sritys",
     "matterActions": "Bylos veiksmai",
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",

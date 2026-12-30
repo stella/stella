@@ -59,6 +59,9 @@ test("a document offers one retry for its marking tools and keeps all pages moun
     name: messages.common.retry,
   });
   expect(page.getAllByRole("alert")).toHaveLength(1);
+  expect(page.getByRole("alert").textContent).toContain(
+    messages.workspaces.manualRedactionTitle,
+  );
   expect(report).toHaveBeenCalledTimes(1);
   expect(load).toHaveBeenCalledTimes(1);
   fireEvent.click(retry);

@@ -1233,6 +1233,7 @@
         "title": "Que souhaitez-vous suivre ?"
       }
     },
+    "manualRedactionTitle": "Zones marquées",
     "matterActions": "Actions sur le dossier",
     "matterInfo": "Informations sur le dossier",
     "mattersCount": "{count, plural, one {# dossier} other {# dossiers} many {# dossiers}}",

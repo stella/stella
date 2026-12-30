@@ -1233,6 +1233,7 @@
         "title": "O que você quer acompanhar?"
       }
     },
+    "manualRedactionTitle": "Áreas marcadas",
     "matterActions": "Ações do caso",
     "matterInfo": "Informações do caso",
     "mattersCount": "{count, plural, one {# caso} many {# casos} other {# casos}}",
