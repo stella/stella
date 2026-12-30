@@ -14,6 +14,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { detached } from "@/lib/detached";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law?country=cze" });
@@ -101,6 +102,17 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false } },
   });
+  if (reader === "unknown") {
+    // A read already under way that never answers. The page's own would load
+    // its code on demand and could send its request after the test has ended.
+    detached(
+      client.query({
+        queryKey: sessionOptions.queryKey,
+        queryFn: async () => await Promise.withResolvers<null>().promise,
+      }),
+      "law-home-test.unanswered-session",
+    );
+  }
   if (reader === "visitor") {
     client.setQueryData(sessionOptions.queryKey, null);
   }
