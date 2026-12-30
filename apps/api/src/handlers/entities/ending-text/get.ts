@@ -14,6 +14,10 @@ const config = {
   effect: "unverified",
   contract: "patch",
   access: "read",
+  aggregateMutation: {
+    type: "independent",
+    reason: "Only reads; the deletion asks again under its own locks.",
+  },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:
     "Whose saved, unpublished text deleting these items or this version would " +

@@ -13,6 +13,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -389,6 +390,12 @@ const seed = async () => {
       "withdrawing the version": { type: "version", versionId: current },
     } as const;
     const target = targets[ending];
+    // Rights come from the membership, not from a list the test vouches for.
+    const scopedDb = createMembershipScopedDb(db, {
+      organizationId,
+      serverValidatedWorkspaceIds: [],
+      userId,
+    });
     return await askEndingText.handler(
       createTestHandlerContext<Parameters<typeof askEndingText.handler>[0]>({
         workspaceId,
@@ -400,16 +407,16 @@ const seed = async () => {
           target.type === "items"
             ? { type: target.type, entityIds: [...target.entityIds] }
             : target,
-        // Rights come from the membership, not from a list the test vouches for.
-        safeDb: asTestRaw<SafeDb>(
-          createMembershipSafeDb(db, {
-            organizationId,
-            serverValidatedWorkspaceIds: [],
-            userId,
-          }),
+        // The route is declared as one that only reads: any write fails here.
+        safeDb: safeDbFromScoped(
+          async (run) =>
+            await driverScopedDb(scopedDb)(async (tx) => {
+              await tx.execute(sql`SET TRANSACTION READ ONLY`);
+              return await run(tx);
+            }),
         ),
         scopedDb: NO_DB,
-        audit: async () => undefined,
+        audit: async () => panic("A question records nothing"),
       }),
     );
   };
