@@ -260,7 +260,6 @@ import {
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
 import {
-  CorpusIndexError,
   type CorpusIndexHit,
   corpusSearchHasRoomFor,
 } from "@/api/lib/legal-search/corpus-index-client";
@@ -380,7 +379,6 @@ import type {
   ScoredCandidate,
 } from "@/api/lib/legal-search/rerank";
 import {
-  corpusIndexReadRefusal,
   searchIndexUnavailableError,
   searchIndexUnavailableResponse,
 } from "@/api/lib/legal-search/search-index-unavailable";
@@ -4244,7 +4242,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable"; error: Error }
+  | { status: "unavailable"; error: unknown }
 > => {
   if (
     queryFor === null ||
@@ -5823,9 +5821,9 @@ const answerCorpusIndexSearch = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
-      const { cause } = outcome.error;
       // A read the request itself ended says nothing of the index, whether it
-      // was the source registry's or the index's own.
+      // was the source registry's or the index's own. Told by the reason the
+      // request ended with: an index that fails as its caller leaves is down.
       const ended =
         (signal === undefined
           ? null
@@ -5833,12 +5831,6 @@ const answerCorpusIndexSearch = async (
         publicReadTimeoutError(outcome.error);
       if (ended !== null) {
         throw ended;
-      }
-      if (
-        CorpusIndexError.is(cause) &&
-        (cause.reach === "caller_aborted" || cause.reach === "budget_expired")
-      ) {
-        throw corpusIndexReadRefusal(cause, searchIndexUnavailableError);
       }
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,

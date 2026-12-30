@@ -639,6 +639,29 @@ test("a description refused for an unreadable aggregation observes the facet rea
   expect(refusal?.attributes?.["error.class"]).toBe("CorpusSearchFacetsError");
 });
 
+/** The base Czech corpus group, serving. */
+const readyCzechTarget = () => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  return {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+};
+
 test.each([
   {
     label: "its caller's abort",
@@ -699,26 +722,6 @@ test.each([
       ),
     );
     const logs = installRecordingLogger();
-    const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
-    const resolution = corpusIndexReadTarget({
-      manifest,
-      jurisdiction: "CZE",
-      attestedGroups: new Set(),
-      enrolledGroups: new Set(),
-    });
-    if (resolution.type !== "ready") {
-      panic("Expected the base Czech corpus group to be ready");
-    }
-    const target = {
-      ...resolution.target,
-      manifest,
-      serving: {
-        family: "case_law",
-        generation: manifest.generation,
-        cluster: manifest.cluster,
-      },
-    } as const satisfies ServingCorpusIndexTarget;
-
     const refusal = await rejectionOf(
       runWithinRequestLatencyCap(
         { label: "description", budgetMs },
@@ -743,7 +746,7 @@ test.each([
               loadCourtWeights: async () =>
                 await Promise.resolve(courtWeightMapFromSeed()),
               readServingTarget: async () =>
-                await Promise.resolve(Result.ok(target)),
+                await Promise.resolve(Result.ok(readyCzechTarget())),
               readSourceRegistry: async () => {
                 if (endedRead === "index") {
                   return Result.ok({
@@ -778,3 +781,53 @@ test.each([
     );
   },
 );
+
+test("an index that fails as its caller leaves is still reported as down", async () => {
+  const originalFetch = globalThis.fetch;
+  const caller = new AbortController();
+  testFetchState.set(
+    Object.assign(
+      async () => {
+        caller.abort();
+        return await Promise.reject(new TypeError("Unable to connect"));
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const logs = installRecordingLogger();
+
+  const answer = await searchCorpusIndexDecisions({
+    body: {
+      query: "describe an index that fails as its caller leaves",
+      country: "CZE",
+      limit: 1,
+      strict: true,
+      facets: ["court"],
+      describeOnly: true,
+    },
+    caseLawDb: Object.assign(
+      async () => panic("A description alone must not read decision rows"),
+      caseLawPublicReadDb,
+    ),
+    observer: "unobserved",
+    signal: caller.signal,
+    dependencies: {
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readServingTarget: async () =>
+        await Promise.resolve(Result.ok(readyCzechTarget())),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+    },
+  }).finally(() => {
+    testFetchState.restore();
+    logs.restore();
+  });
+
+  expect(answer).toMatchObject({
+    code: 503,
+    response: { code: SEARCH_INDEX_UNAVAILABLE_CODE, retryable: true },
+  });
+});
