@@ -800,3 +800,110 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
     expect(commands).not.toContain("dictation_preview_control");
   }
 });
+
+for (const language of ["cs", "de", "pl"] as const) {
+  test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
+    page,
+  }) => {
+    const shortDevice = "AirPods Pro 3";
+    const longDevice =
+      "Conference Room USB Audio Interface with Beamforming Microphone Array";
+    for (const noSoundDevice of [shortDevice, longDevice]) {
+      const lockedSilent = {
+        ...silentHold,
+        stage: "locked",
+        noSoundDevice,
+      } as const satisfies Snapshot;
+      await openPanel(page, "dark", lockedSilent, language);
+      const bar = page.locator('[data-slot="dictation-capsule"]');
+      const noSound = bar.locator('[data-slot="dictation-no-sound"]');
+      const trigger = bar.locator("[data-microphone-trigger]");
+      const buttons = bar.locator('[data-slot="dictation-buttons"]');
+      await expect(noSound).toBeVisible();
+      await expect(buttons).toBeHidden();
+
+      const measure = async () =>
+        await bar.evaluate((capsule) => {
+          const sentence = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-no-sound"]',
+          );
+          const chooser = capsule.querySelector<HTMLElement>(
+            "[data-microphone-trigger]",
+          );
+          const chevron = chooser?.querySelector("svg");
+          const controls = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-buttons"]',
+          );
+          if (!sentence || !chooser) {
+            return null;
+          }
+          const sentenceRect = sentence.getBoundingClientRect();
+          let contentRight = sentenceRect.left;
+          let surroundingTextWidth = 0;
+          for (const child of sentence.childNodes) {
+            if (child instanceof HTMLElement) {
+              contentRight = Math.max(
+                contentRight,
+                child.getBoundingClientRect().right,
+              );
+            } else if (
+              child.nodeType === Node.TEXT_NODE &&
+              child.textContent?.trim()
+            ) {
+              const range = document.createRange();
+              range.selectNodeContents(child);
+              const rect = range.getBoundingClientRect();
+              surroundingTextWidth += rect.width;
+              contentRight = Math.max(contentRight, rect.right);
+            }
+          }
+          return {
+            capsule: capsule.getBoundingClientRect().toJSON(),
+            sentence: sentenceRect.toJSON(),
+            contentRight,
+            surroundingTextWidth,
+            textContent: sentence.textContent ?? "",
+            chooser: chooser.getBoundingClientRect().toJSON(),
+            chevronRight: chevron?.getBoundingClientRect().right ?? 0,
+            controls: controls?.getBoundingClientRect().toJSON() ?? null,
+          };
+        });
+
+      const rest = await measure();
+      expect(rest).not.toBeNull();
+      expect(rest!.capsule.right).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(rest!.contentRight).toBeLessThanOrEqual(
+        rest!.sentence.right + 0.5,
+      );
+      expect(rest!.surroundingTextWidth).toBeGreaterThan(20);
+      expect(rest!.chevronRight).toBeLessThanOrEqual(
+        rest!.sentence.right + 0.5,
+      );
+
+      await bar.hover();
+      await expect(buttons).toBeVisible();
+
+      const hovered = await measure();
+      expect(hovered).not.toBeNull();
+      expect(hovered!.controls).not.toBeNull();
+      expect(hovered!.capsule.right).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(hovered!.surroundingTextWidth).toBe(0);
+      expect(hovered!.textContent).toContain(noSoundDevice);
+      expect(hovered!.contentRight).toBeLessThanOrEqual(
+        hovered!.controls!.left + 0.5,
+      );
+      expect(hovered!.chooser.right).toBeLessThanOrEqual(
+        hovered!.controls!.left + 0.5,
+      );
+      expect(hovered!.chooser.width).toBeGreaterThanOrEqual(48);
+      expect(hovered!.chevronRight).toBeLessThanOrEqual(
+        hovered!.controls!.left + 0.5,
+      );
+
+      await trigger.click();
+      await expect
+        .poll(async () => await microphoneActions(page))
+        .toEqual([{ id: lockedSilent.id, open: true }]);
+    }
+  });
+}
