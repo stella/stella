@@ -479,6 +479,10 @@
     },
     "continueAs": "Tęsti kaip {email}",
     "enterCallbackAddress": "Įklijuokite visą adresą iš naršyklės prisijungimo kortelės.",
+    "expiredNotice": {
+      "body": "Prisijungus stella vėl galės juo naudotis.",
+      "title": "Prisijunkite prie {tool} iš naujo"
+    },
     "failure": {
       "browserUnavailable": "Nepavyko atidaryti naršyklės. Bandykite dar kartą.",
       "callbackUnavailable": "Šiame kompiuteryje nepavyko paruošti prisijungimo. Bandykite dar kartą.",

@@ -21,6 +21,7 @@ mod activity_setup;
 mod activity_store;
 mod activity_titles;
 mod activity_window;
+mod ai_sign_in_notice;
 mod app_data;
 mod app_exit;
 mod app_lifecycle;
@@ -426,6 +427,7 @@ pub fn run() {
       dictation_notice::listen_for_clicks(&handle);
       chatgpt_auth_commands::manage(&handle);
       claude_code_auth_commands::manage(&handle);
+      ai_sign_in_notice::start(&handle);
       activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
@@ -810,23 +812,46 @@ impl PreferencesTab {
 /// coding agents: their whole group, or one agent's card. The ids are
 /// `AGENT_SETTINGS_FOCUS` in `src/mainview/settings-pages.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentSettingsRow {
+  Codex,
+  ClaudeCode,
+  Antigravity,
+}
+
+impl AgentSettingsRow {
+  const fn id(self) -> &'static str {
+    match self {
+      Self::Codex => "row-codex",
+      Self::ClaudeCode => "row-claude-code",
+      Self::Antigravity => "row-antigravity",
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AgentSettingsFocus {
   All,
   Harness(harness_release::ManagedHarness),
+  /// Scrolls to and highlights the row without auto-starting a sign-in flow.
+  Row(AgentSettingsRow),
 }
 
 impl AgentSettingsFocus {
   #[cfg(test)]
-  const ALL: [Self; 3] = [
+  const ALL: [Self; 6] = [
     Self::All,
     Self::Harness(harness_release::ManagedHarness::Codex),
     Self::Harness(harness_release::ManagedHarness::ClaudeCode),
+    Self::Row(AgentSettingsRow::Codex),
+    Self::Row(AgentSettingsRow::ClaudeCode),
+    Self::Row(AgentSettingsRow::Antigravity),
   ];
 
   const fn id(self) -> &'static str {
     match self {
       Self::All => "agents",
       Self::Harness(harness) => harness.id(),
+      Self::Row(row) => row.id(),
     }
   }
 }

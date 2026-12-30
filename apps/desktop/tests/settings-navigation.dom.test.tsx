@@ -535,6 +535,37 @@ test("a link to a coding agent opens AI and agents and brings its card into view
   }
 });
 
+test("a notification row focus opens AI and agents at that row without starting sign-in", async () => {
+  const scrolled: string[] = [];
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
+    scrolled.push(this.dataset["settingsTarget"] ?? "");
+  };
+  try {
+    const { commands, findByText, nav } = await renderApp({});
+
+    await act(async () => {
+      await emit("activate-tab", { tab: "agents", focus: "row-codex" });
+    });
+
+    expect(currentEntries(nav)).toEqual([
+      { current: "page", name: pages.agents },
+    ]);
+    const card = (
+      await findByText(defaultMessages.agentSubscriptions.chatGpt)
+    ).closest<HTMLElement>("[data-settings-target]");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(card);
+    });
+    expect(scrolled.filter(Boolean)).toEqual(["agents-codex"]);
+    // Unlike a deep link ("codex"), focusing a row from a notification must
+    // not auto-open a browser sign-in flow.
+    expect(commands).not.toContain("chatgpt_auth_start");
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});
+
 test("a focus sent with any other page is ignored", async () => {
   const { nav } = await renderApp({});
 

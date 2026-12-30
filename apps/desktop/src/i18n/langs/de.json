@@ -479,6 +479,10 @@
     },
     "continueAs": "Weiter als {email}",
     "enterCallbackAddress": "Fügen Sie die vollständige Adresse aus dem Anmelde-Tab im Browser ein.",
+    "expiredNotice": {
+      "body": "stella kann es nach der Anmeldung wieder nutzen.",
+      "title": "Erneut bei {tool} anmelden"
+    },
     "failure": {
       "browserUnavailable": "Ihr Browser konnte nicht geöffnet werden. Versuchen Sie es erneut.",
       "callbackUnavailable": "Die Anmeldung konnte auf diesem Computer nicht vorbereitet werden. Versuchen Sie es erneut.",
