@@ -44,16 +44,14 @@ import {
   isChatLocalRunToolName,
   parseChatLocalRunToolCall,
 } from "@stll/api-contract/chat-local-run-tool";
-import {
-  requiresPerCallChatApproval,
-  USE_CONNECTOR_SECRET_TOOL_NAME,
-} from "@stll/api-contract/chat-secret";
+import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import {
   formatReadableInputValue,
+  getApprovalInputRows,
   getCompleteConnectorInputRows,
-  getReadableInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
@@ -157,6 +155,8 @@ import {
 import { useBrowserSiteGrants } from "@/features/chat/browser-control/browser-site-grants";
 import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
+import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
+import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
 import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
@@ -173,6 +173,7 @@ import {
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
+import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
@@ -1002,6 +1003,13 @@ export const ToolApprovalCard = ({
     responded,
   });
   const mcpIconHref = useMcpApprovalIconHref({ activeOrganizationId, name });
+  // A tool the member's own computer runs is asked about by that run.
+  const waitingInput = useWaitingCallInput({
+    approvalId,
+    asked,
+    providerName: externalMcpProviderName,
+    toolCallId: part.id,
+  });
   const rawErrorDetails = isFailed
     ? getToolOutputError(part.output)
     : undefined;
@@ -1048,7 +1056,9 @@ export const ToolApprovalCard = ({
     browserApproval.siteGrantOrigin === null
       ? async () => await confirmStoredApprovalGrant(name)
       : async () => await browserApproval.confirmSiteGrant();
+  // Like the member's own click, it waits until the card shows what is sent.
   const shouldAutoApprove =
+    waitingInput.type === "shown" &&
     !waitsForDocument?.(name) &&
     !isBlocked &&
     automaticStep !== "answered" &&
@@ -1164,6 +1174,7 @@ export const ToolApprovalCard = ({
         activeFileName={activeFileName}
         browserSite={browserApproval.site}
         externalInput={showsExternalInput ? externalInput : undefined}
+        waitingInput={waitingInput}
         isAwaitingDecision={isAwaitingDecision}
         part={part}
         scope={scope}
@@ -1191,6 +1202,7 @@ export const ToolApprovalCard = ({
             approveSite={browserApproval.approveSite}
             name={name}
             offered={offered}
+            waitingInput={waitingInput}
           />
         </>
       )}
@@ -1247,12 +1259,14 @@ const ApprovalAnswers = ({
   approveSite,
   name,
   offered,
+  waitingInput,
 }: {
   allowSite: ReturnType<typeof useBrowserCardApproval>["sites"]["allow"];
   approvalId: string;
   approveSite: ReturnType<typeof useBrowserCardApproval>["approveSite"];
   name: ApprovalToolName;
   offered: ReturnType<typeof offeredApprovals>;
+  waitingInput: WaitingInputView;
 }) => {
   const t = useTranslations();
   const {
@@ -1262,7 +1276,12 @@ const ApprovalAnswers = ({
     handleApproveForRun,
     handleDeny,
   } = useChatApproval();
-  const blockReason = useApprovalBlockReason(name);
+  // A call is allowed only once the card shows what it sends.
+  const notShownReason =
+    waitingInput.type === "shown"
+      ? null
+      : t(NOT_SHOWN_REASON[waitingInput.type]);
+  const blockReason = useApprovalBlockReason(name) ?? notShownReason;
   return (
     <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
@@ -1369,10 +1388,12 @@ const ToolApprovalSummary = ({
   part,
   scope,
   providerName,
+  waitingInput,
 }: {
   activeFileName: string | undefined;
   browserSite: string | null;
   externalInput: unknown;
+  waitingInput: WaitingInputView;
   isAwaitingDecision: boolean;
   part: ApprovalToolPart;
   scope: ChatLocalRunApprovalScope | null;
@@ -1396,6 +1417,10 @@ const ToolApprovalSummary = ({
   const isRunToolCall =
     name === LOCAL_RUN_PERMISSIONS_TOOL ||
     (scope !== null && !isChatLocalRunToolName(name));
+  // What such a call sends may be kept apart from what the conversation holds,
+  // so its summary shows also where the conversation holds no arguments.
+  const waitsForService =
+    isAwaitingDecision && !isRunToolCall && isExternalMcpToolName(name);
   return (
     <>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
@@ -1415,17 +1440,15 @@ const ToolApprovalSummary = ({
           site={browserSite}
         />
       )}
-      {externalInput !== undefined && (
-        <ExternalMcpInputSummary
-          extent={
-            isRunToolCall || name === USE_CONNECTOR_SECRET_TOOL_NAME
-              ? "whole"
-              : "readable"
-          }
+      {(externalInput !== undefined || waitsForService) && (
+        <SentInputSummary
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
+          isRunToolCall={isRunToolCall}
+          name={name}
           providerName={providerName}
-          toolName={getExternalMcpTool(name)}
+          toolCallId={part.id}
+          waitingInput={waitingInput}
         />
       )}
       {!isRunToolCall &&
@@ -2197,31 +2220,177 @@ const SearchAllPastChatsSummary = ({
   );
 };
 
-const ExternalMcpInputSummary = ({
-  extent,
-  input,
-  isAwaitingDecision,
+type KeptInput = Extract<ChatWaitingCallInput, { type: "kept" }>;
+
+type WaitingInputView =
+  | { type: "loading" }
+  | { type: "failed"; retry: () => Promise<unknown> }
+  /** `kept` is what the call will send where that is not what the
+   *  conversation shows. */
+  | { type: "shown"; kept: KeptInput | null };
+
+const NOT_SHOWN_REASON = {
+  failed: "common.somethingWentWrong",
+  loading: "common.loading",
+} as const satisfies Record<
+  Exclude<WaitingInputView["type"], "shown">,
+  TranslationKey
+>;
+
+/** What a call to a connected service that waits for the member will send. */
+const useWaitingCallInput = ({
+  approvalId,
+  asked,
   providerName,
-  toolName,
+  toolCallId,
 }: {
-  /** `whole` where the approval sends the arguments exactly as shown. */
-  extent: "readable" | "whole";
-  input: unknown;
-  isAwaitingDecision: boolean;
-  providerName: string;
-  /** The connector's own name for the tool; `null` for a tool of stella's. */
-  toolName: string | null;
+  approvalId: string | null;
+  asked: ToolApprovalCardProps["asked"];
+  providerName: string | null;
+  toolCallId: string;
+}): WaitingInputView => {
+  const { activeOrganizationId, threadRef } = useChatApproval();
+  const user = useMaybeAuthenticatedUser();
+  const reads =
+    approvalId !== null &&
+    asked === null &&
+    providerName !== null &&
+    user !== null;
+  const view = queryView(
+    useQuery({
+      ...waitingCallInputOptions({
+        activeOrganizationId,
+        threadId: toSafeId<"chatThread">(threadRef.threadId),
+        toolCallId,
+        userId: user?.id ?? SIGNED_OUT_QUERY_OWNER,
+      }),
+      enabled: reads,
+    }),
+  );
+  if (!reads) {
+    return { type: "shown", kept: null };
+  }
+  switch (view.type) {
+    case "pending":
+      return { type: "loading" };
+    case "error":
+      return { type: "failed", retry: view.retry };
+    case "empty":
+      return { type: "shown", kept: null };
+    case "items":
+      return {
+        type: "shown",
+        kept: view.items.type === "kept" ? view.items : null,
+      };
+    default:
+      view satisfies never;
+      return panic("Unhandled query view status");
+  }
+};
+
+/** Mounted beside the arguments kept for a call: its answer then says that
+ *  its member saw them. */
+const KeptInputShown = ({ toolCallId }: { toolCallId: string }) => {
+  const { threadRef } = useChatApproval();
+  useMountEffect(() => {
+    recordShownCallInput(threadRef.threadId, toolCallId);
+  });
+  return null;
+};
+
+const WaitingInputNotice = ({
+  view,
+}: {
+  view: Exclude<WaitingInputView, { type: "shown" }>;
 }) => {
   const t = useTranslations();
+  return (
+    <div className="border-border/50 flex items-center gap-2 border-t px-3 py-2 text-xs">
+      {view.type === "loading" ? (
+        <Loader label={t("common.loading")} size="sm" />
+      ) : (
+        <>
+          <span className="text-destructive" role="alert">
+            {t("common.somethingWentWrong")}
+          </span>
+          <Button
+            onClick={() =>
+              detached(view.retry(), "tool-approval-card.retry-waiting-input")
+            }
+            size="xs"
+            variant="ghost"
+          >
+            {t("common.retry")}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+};
+
+/** What a call sends: the arguments kept for it, all of them, or else
+ *  `input`. */
+const SentInputSummary = ({
+  input,
+  toolCallId,
+  waitingInput,
+  ...call
+}: {
+  input: unknown;
+  isAwaitingDecision: boolean;
+  isRunToolCall: boolean;
+  name: ApprovalToolName;
+  providerName: string;
+  toolCallId: string;
+  waitingInput: WaitingInputView;
+}) => {
+  if (waitingInput.type !== "shown") {
+    return <WaitingInputNotice view={waitingInput} />;
+  }
+  const { kept } = waitingInput;
+  if (kept === null) {
+    return <ExternalMcpInputSummary {...call} input={input} />;
+  }
+  return (
+    <>
+      <KeptInputShown key={toolCallId} toolCallId={toolCallId} />
+      <ExternalMcpInputSummary
+        {...call}
+        input={kept.input}
+        placeholders={kept.placeholders}
+      />
+    </>
+  );
+};
+
+const ExternalMcpInputSummary = ({
+  input,
+  isAwaitingDecision,
+  isRunToolCall,
+  name,
+  placeholders = "none",
+  providerName,
+}: {
+  input: unknown;
+  isAwaitingDecision: boolean;
+  /** A run sends every argument to the tool as given, whatever its name. */
+  isRunToolCall: boolean;
+  name: ApprovalToolName;
+  /** Whether some stand in the input for details of someone else. */
+  placeholders?: KeptInput["placeholders"];
+  providerName: string;
+}) => {
+  const t = useTranslations();
+  /** The connector's own name for the tool; `null` for a tool of stella's. */
+  const toolName = getExternalMcpTool(name);
   const rowOptions = {
     emptyLabel: t("common.empty"),
     input,
     requestLabel: t("chat.toolCall.input"),
   };
-  const rows =
-    extent === "whole"
-      ? getCompleteConnectorInputRows(rowOptions)
-      : getReadableInputRows(rowOptions);
+  const rows = isRunToolCall
+    ? getCompleteConnectorInputRows(rowOptions)
+    : getApprovalInputRows({ ...rowOptions, toolName: name });
 
   return (
     <div className="border-border/50 space-y-2 border-t px-3 py-2">
@@ -2238,7 +2407,11 @@ const ExternalMcpInputSummary = ({
                 })}
           </p>
           <p className="text-muted-foreground mt-0.5 text-xs">
-            {t("chat.approval.externalMcpDescription")}
+            {placeholders === "some"
+              ? t("chat.approval.externalMcpPlaceholders", {
+                  placeholder: "[PERSON_1]",
+                })
+              : t("chat.approval.externalMcpDescription")}
           </p>
         </div>
       )}

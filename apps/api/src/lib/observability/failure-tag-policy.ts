@@ -672,6 +672,9 @@ export const TAGGED_FAILURE_REASON = {
   SoftLawItemError: "tagged_failure",
   SoftLawListingIncompleteError: "tagged_failure",
   SoftLawPageCapacityError: "tagged_failure",
+  // A web source's redirect was not read: the answer keeps the link as it was.
+  SourceLinkError: "upstream_unavailable",
+  SourceLinksUnreadError: "upstream_unavailable",
   SourceReportedTotalError: "tagged_failure",
   SourceStoredTotalAdmissionExpired: "tagged_failure",
   SourceStoredTotalOutcomeUnrecorded: "tagged_failure",

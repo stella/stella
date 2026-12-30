@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Jste poslední člen týmu přiřazený ke spisu, který vidí jen přiřazení lidé. Než odejdete, přiřaďte k němu jiného člena týmu.",
     "leaveRefusedLockedMonth": "V uzamčeném měsíci vám běží časovač. Než organizaci opustíte, požádejte správce o odemčení tohoto měsíce.",
     "leaveRefusedOnlyOwner": "Jste jediný vlastník. Než organizaci opustíte, udělejte vlastníkem jiného člena.",
-    "leaveRefusedOrganizationChanged": "V tomto prohlížeči je teď otevřená jiná organizace. Načtěte stránku znovu a zkuste to ještě jednou.",
     "leavingOrganization": "Probíhá opouštění organizace…",
     "modelsAndProviders": "Modely a poskytovatelé",
     "organizationChangeCompleted": "Váš přístup k organizaci se již změnil.",

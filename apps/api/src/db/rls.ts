@@ -3468,6 +3468,76 @@ export const chatThreadPlaceholderPolicies = () => [
   }),
 ];
 
+const ownsChatPlaceholderOrigins = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_placeholder_origins'::regclass)`;
+const ownsChatWaitingCallInputs = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass)`;
+
+/** A connected service is one member's own, so only the thread's owner reads
+ *  what it returned under a placeholder, or adds to it. The table's owner
+ *  sees rows for the functions that clean up as the owner. */
+export const chatPlaceholderOriginPolicies = () => [
+  p.pgPolicy("chat_placeholder_origin_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_placeholder_origins.thread_id`),
+  }),
+  p.pgPolicy("chat_placeholder_origin_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadScopeCheck(
+      sql`chat_placeholder_origins.thread_id`,
+    ),
+  }),
+  p.pgPolicy("chat_placeholder_origin_owner_select", {
+    for: "select",
+    to: "public",
+    using: ownsChatPlaceholderOrigins,
+  }),
+  p.pgPolicy("chat_placeholder_origin_owner_delete", {
+    for: "delete",
+    to: "public",
+    using: ownsChatPlaceholderOrigins,
+  }),
+];
+
+/** What a waiting call will send is the thread owner's alone to read, also in
+ *  a thread others may read or write. The table's owner sees rows for the
+ *  functions that clean up as the owner, and only withdraws or deletes. */
+export const chatWaitingCallInputPolicies = () => [
+  p.pgPolicy("chat_waiting_call_input_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_waiting_call_inputs.thread_id`),
+  }),
+  p.pgPolicy("chat_waiting_call_input_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatDerivedThreadScopeCheck(
+      sql`chat_waiting_call_inputs.thread_id`,
+    ),
+  }),
+  p.pgPolicy("chat_waiting_call_input_delete", {
+    for: "delete",
+    to: stella,
+    using: chatDerivedThreadScopeCheck(sql`chat_waiting_call_inputs.thread_id`),
+  }),
+  p.pgPolicy("chat_waiting_call_input_owner_select", {
+    for: "select",
+    to: "public",
+    using: ownsChatWaitingCallInputs,
+  }),
+  p.pgPolicy("chat_waiting_call_input_owner_update", {
+    for: "update",
+    to: "public",
+    using: sql`${ownsChatWaitingCallInputs} AND state = 'waiting'`,
+    withCheck: sql`${ownsChatWaitingCallInputs} AND state = 'withdrawn'`,
+  }),
+  p.pgPolicy("chat_waiting_call_input_owner_delete", {
+    for: "delete",
+    to: "public",
+    using: ownsChatWaitingCallInputs,
+  }),
+];
+
 export const fileChatThreadPolicies = () => [
   p.pgPolicy("file_chat_thread_select", {
     for: "select",

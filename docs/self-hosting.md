@@ -481,6 +481,10 @@ docker compose --env-file deploy/selfhost/.env \
   bun /app/apps/api/src/db/migrate.js
 ```
 
+When a migration stops, the line with `"event":"migrate.schema_step"` and
+`"outcome":"failed"` names it. From `v0.9.149`, `hint` in that line holds the
+instruction if the migration gives one.
+
 A database last migrated by a release before `v0.9.82` first needs `v0.9.141`:
 run the migration command with that image until it completes, then upgrade to
 the newest release. That release numbers the chat turns stored earlier; a newer

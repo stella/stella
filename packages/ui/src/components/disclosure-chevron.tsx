@@ -5,8 +5,9 @@ type DisclosureChevronProps = {
   className?: string | undefined;
   "data-slot"?: string | undefined;
   /**
-   * Whether the content is shown. Leave it out inside a `CollapsibleTrigger`
-   * or an `AccordionTrigger`: the chevron follows the trigger around it.
+   * Whether the content is shown. Leave it out inside a `CollapsibleTrigger`,
+   * an `AccordionTrigger` or the `summary` of a `details`: the chevron follows
+   * the trigger around it.
    */
   open?: boolean | undefined;
 };
@@ -28,7 +29,7 @@ export const DisclosureChevron = ({
     className={cn(
       "shrink-0 opacity-80 transition-transform duration-150 motion-reduce:transition-none",
       open === undefined &&
-        "in-data-panel-open:rotate-90 rtl:-scale-x-100 rtl:in-data-panel-open:scale-x-100",
+        "in-data-panel-open:rotate-90 in-[details[open]>summary]:rotate-90 rtl:-scale-x-100 rtl:in-data-panel-open:scale-x-100 rtl:in-[details[open]>summary]:scale-x-100",
       open === true && "rotate-90",
       open === false && "rtl:-scale-x-100",
       className,

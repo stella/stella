@@ -87,6 +87,7 @@ import {
   chatRunLogs,
   chatSubagentRuns,
   chatThreads,
+  chatTurns,
   clauses,
   clauseVariants,
   contacts,
@@ -113,6 +114,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  mcpUserConnections,
   numberSeries,
   numberSeriesCounters,
   organizationDataExports,
@@ -5786,6 +5788,31 @@ export const lockChatThreadForTurnOnTx = async ({
   return retainChatRow({ rows, threadId, tx });
 };
 
+/**
+ * Lock a turn that `executionId` still runs, for a write that goes with the
+ * turn's end: the turn cannot end before the transaction does. False once it
+ * ended or another execution runs it. A caller that also locks the thread
+ * locks it first.
+ */
+export const lockRunningChatTurnOnTx = async ({
+  executionId,
+  turnId,
+  tx,
+}: {
+  executionId: string;
+  turnId: SafeId<"chatTurn">;
+  tx: Transaction;
+}): Promise<boolean> => {
+  const running = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(eq(chatTurns.id, turnId), eq(chatTurns.executionId, executionId)),
+    )
+    .for("update");
+  return running.length === 1;
+};
+
 type LockChatThreadsOptions = {
   threadIds: readonly SafeId<"chatThread">[];
   tx: Transaction;
@@ -5982,6 +6009,30 @@ export const lockChatThreadAgainstDeletionOnTx = async ({
     .where(eq(chatThreads.id, threadId))
     .for("key share");
   return rows.length === 1;
+};
+
+/**
+ * Hold those of the connections that still exist until the transaction ends,
+ * and answer with them. A removal that comes later waits, then takes what the
+ * transaction stored for its connection. One that came first is waited for,
+ * and its connection is not in the answer. Taken after a chat's row and its
+ * placeholders.
+ */
+export const holdMcpUserConnectionsOnTx = async ({
+  connectionIds,
+  tx,
+}: {
+  connectionIds: readonly SafeId<"mcpUserConnection">[];
+  tx: Pick<Transaction, "select">;
+}): Promise<SafeId<"mcpUserConnection">[]> => {
+  const held = await tx
+    .select({ id: mcpUserConnections.id })
+    .from(mcpUserConnections)
+    .where(inArray(mcpUserConnections.id, connectionIds))
+    .orderBy(asc(mcpUserConnections.id))
+    .limit(connectionIds.length)
+    .for("key share");
+  return held.map(({ id }) => id);
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */

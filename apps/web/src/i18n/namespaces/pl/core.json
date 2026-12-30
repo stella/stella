@@ -1101,16 +1101,16 @@
       "title": "Na tej stronie nie możesz już nic zapisać"
     },
     "otherOrganization": {
-      "continueIn": "Kontynuuj w kancelarii {organization}",
+      "continueIn": "Kontynuuj w organizacji {organization}",
       "notSent": "Nie wysłano. Twój tekst nadal tu jest.",
       "signInToSave": "Twój tekst należy do organizacji {organization}. Zaloguj się, otwórz organizację {organization}, wróć na tę kartę i zapisz tekst ponownie.",
       "signInToSaveUnnamed": "Twój tekst należy do innej organizacji. Zaloguj się, otwórz ją, wróć na tę kartę i zapisz tekst ponownie.",
-      "stillShown": "Aby wysłać lub zapisać, wróć do kancelarii {organization}.",
+      "stillShown": "Aby wysłać lub zapisać, wróć do organizacji {organization}.",
       "switchBack": "Przełącz z powrotem",
       "switchBackFailed": "Nie udało się przełączyć z powrotem",
       "title": "W tej przeglądarce jest teraz otwarta inna organizacja",
       "unsaved": "Zmiana nie została zapisana. Wpisana treść pozostaje na tej stronie.",
-      "unsavedUntilSwitchBack": "Nie zapisano. Wróć do kancelarii {organization} i spróbuj ponownie."
+      "unsavedUntilSwitchBack": "Nie zapisano. Wróć do organizacji {organization} i spróbuj ponownie."
     },
     "rateLimitExceeded": "Zbyt wiele prób. Spróbuj ponownie później.",
     "reauthenticationRequired": "Zaloguj się ponownie, aby kontynuować tę czynność.",

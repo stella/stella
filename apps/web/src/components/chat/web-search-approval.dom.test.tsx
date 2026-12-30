@@ -124,6 +124,7 @@ const show = (
   scope: ChatLocalRunApprovalScope = searchScope(),
   toolNamedBy: "harness" | "agent" = "harness",
   waiting = false,
+  tool: "harness_web_search" | "mcp__registry__send" = "harness_web_search",
 ) => {
   const { wrap, calls } = fixture(respond);
   const input = { query: "court fees" };
@@ -150,6 +151,7 @@ const show = (
           handleDeny: (approvalId) => {
             answers.push(`deny ${approvalId}`);
           },
+          handleAlwaysAllow: answer("always"),
           handleApprove: answer("approve"),
           handleApproveForRun: answer("approve_for_session"),
         }}
@@ -159,7 +161,7 @@ const show = (
           isTurnActive
           asked={{
             kind: "approval",
-            toolName: "harness_web_search",
+            toolName: tool,
             message: "Search",
             toolNamedBy,
             input,
@@ -172,11 +174,14 @@ const show = (
               : { standingPermission: permission }),
           }}
           part={{
-            approval: { id, needsApproval: true },
+            approval: {
+              id: engineApprovalId("search"),
+              needsApproval: true,
+            },
             arguments: JSON.stringify(input),
             id: "search",
             input,
-            name: "harness_web_search",
+            name: tool,
             state: "approval-requested",
             type: "tool-call",
           }}
@@ -601,3 +606,36 @@ test.each([
     expect(view.queryByText(name) === null).toBe(hidden);
   },
 );
+
+test("always allowing a connected service's tool never stores the search permission", async () => {
+  const { view, calls, answers, id } = show(
+    grant,
+    true,
+    async ({ url }) => {
+      if (!url.endsWith("/mcp/connections")) {
+        return await Promise.withResolvers<never>().promise;
+      }
+      return Response.json({
+        connections: [
+          {
+            connectorSlug: "registry",
+            enabled: true,
+            readOnlyExposedToolNames: [],
+            writePolicy: "allow_writes",
+          },
+        ],
+      });
+    },
+    "sent",
+    null,
+    searchScope(),
+    "harness",
+    false,
+    "mcp__registry__send",
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: labels.alwaysAllow }),
+  );
+  expect(answers).toEqual([`always ${id}`]);
+  expect(calls).not.toContain(`POST ${path}`);
+});

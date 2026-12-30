@@ -255,6 +255,11 @@
             "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
+          },
+          "waitingInputs": {
+            "call-1": {
+              "type": "none"
+            }
           }
         }
       ]
@@ -650,6 +655,11 @@
             "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:21.000Z"
+          },
+          "waitingInputs": {
+            "call-2": {
+              "type": "none"
+            }
           }
         }
       ]

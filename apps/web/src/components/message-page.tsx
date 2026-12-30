@@ -3,13 +3,7 @@ import type { ReactNode, Ref } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
-import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { Disclosure } from "@stll/ui/disclosure";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
@@ -69,18 +63,13 @@ export const MessagePage = ({
 const MessageDetails = ({ children }: { children: ReactNode }) => {
   const t = useTranslations();
   return (
-    <Collapsible className="mx-auto mt-6 w-full max-w-xs">
-      <CollapsibleTrigger
-        render={<Button className="w-full" size="xs" variant="ghost" />}
-      >
-        {t("common.details")}
-        <DisclosureChevron />
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <div className="text-muted-foreground flex flex-col items-center gap-3 pt-2 pb-3 text-sm">
-          {children}
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
+    <Disclosure
+      className="mx-auto mt-6 w-full max-w-xs"
+      label={t("common.details")}
+    >
+      <div className="text-muted-foreground flex flex-col items-center gap-3 pt-2 pb-3 text-sm">
+        {children}
+      </div>
+    </Disclosure>
   );
 };

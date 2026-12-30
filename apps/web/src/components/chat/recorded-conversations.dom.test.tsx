@@ -14,6 +14,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -23,6 +25,7 @@ import {
   CHAT_TOOL_GRANT_SCOPES,
   externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { compareCodeUnit } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -115,6 +118,8 @@ type RecordedExchange = {
   page: RecordedPage;
   request: Record<string, unknown>;
   response: { body: string; status: number; turnId: string | null };
+  /** What the API answered for the input of each call that waits then. */
+  waitingInputs?: Record<string, ChatWaitingCallInput>;
 };
 type RecordedAction =
   | { messageId: string; text: string; type: "send" }
@@ -134,7 +139,10 @@ type RecordedAction =
   | { messageId: string; text: string; type: "continue" };
 type RecordedConversation = {
   initialPage: RecordedPage;
+  /** What the API answers for the calls that wait on `initialPage`. */
+  initialWaitingInputs?: RecordedExchange["waitingInputs"];
   scenario: string;
+  sendMode?: ChatSendMode;
   steps: { action: RecordedAction; exchanges: RecordedExchange[] }[];
   threadId: string;
 };
@@ -381,6 +389,30 @@ const createRecordedServer = (
     });
   };
 
+  /** The server keeps a call's input before its card reaches the page, so
+   *  the latest request's answers hold from its first event on. */
+  const waitingInputs = () =>
+    (
+      posted.at(-1)?.exchange ?? {
+        waitingInputs: recording.initialWaitingInputs,
+      }
+    ).waitingInputs ?? {};
+  const answerWaitingCall = (url: URL, method: string): Response | null => {
+    const call =
+      /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/waiting-calls\/(?<toolCallId>[^/]+)\/input$/u.exec(
+        url.pathname,
+      )?.groups;
+    if (
+      url.origin !== API_ORIGIN ||
+      method !== "GET" ||
+      call?.["threadId"] !== recording.threadId
+    ) {
+      return null;
+    }
+    const answer = waitingInputs()[call["toolCallId"] ?? ""];
+    return answer === undefined ? null : Response.json(answer);
+  };
+
   const fetch = async (
     input: string | URL | Request,
     init?: RequestInit,
@@ -413,6 +445,10 @@ const createRecordedServer = (
       url.pathname === `/v1/chat/threads/${recording.threadId}/queue`
     ) {
       return Response.json({ hold: null, items: [] });
+    }
+    const waitingCall = answerWaitingCall(url, method);
+    if (waitingCall !== null) {
+      return waitingCall;
     }
     if (
       url.origin === API_ORIGIN &&
@@ -515,6 +551,7 @@ const createRecordedServer = (
     /** Responses the page is still reading. */
     streaming: () => streaming,
     unexpected,
+    waitingInputs,
   };
 };
 
@@ -535,6 +572,7 @@ const openPage = async (
   } = {},
 ) =>
   await openChatThreadDomPage({
+    getSendMode: () => recording.sendMode ?? CHAT_SEND_MODE.rawOverride,
     organizationId,
     routeHandoff,
     threadId: recording.threadId,
@@ -649,6 +687,7 @@ const readScreen = (container: HTMLElement): ScreenState => {
 type PageToolCall = {
   approval?: { approved?: boolean; id: string } | undefined;
   id: string;
+  input?: unknown;
   name: string;
   output?: unknown;
   state: string;
@@ -1174,6 +1213,41 @@ const finding = (
   where: string,
 ) => JSON.stringify({ oracle, where });
 
+/** Every text in a call's arguments. */
+const textsOf = (value: unknown): string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  return typeof value === "object" && value !== null
+    ? Object.values(value).flatMap(textsOf)
+    : [];
+};
+
+/** Each waiting card shows what its call will send: the arguments the server
+ *  keeps for it, or else the conversation's own. */
+const expectWaitingInputs = ({
+  check,
+  container,
+  server,
+}: {
+  check: string;
+  container: HTMLElement;
+  server: ReturnType<typeof createRecordedServer>;
+}) => {
+  const stored = server.page().messages.flatMap(partsOf).filter(isPageToolCall);
+  for (const [toolCallId, waiting] of Object.entries(server.waitingInputs())) {
+    const input =
+      waiting.type === "kept"
+        ? waiting.input
+        : stored.find(({ id }) => id === toolCallId)?.input;
+    const card = approvalCard(container, toolCallId).textContent;
+    expect(
+      textsOf(input).filter((text) => !card.includes(text)),
+      check,
+    ).toEqual([]);
+  }
+};
+
 /** Where a conversation's first message is typed. */
 const FIRST_SEND = {
   /** On the thread page, which then sends it. */
@@ -1292,6 +1366,7 @@ const replay = async (
       expected: stored,
     });
     expect(shown, cards).toEqual(stored);
+    expectWaitingInputs({ check: cards, container, server });
     const reloaded = await readReload({
       check: cards,
       expected: stored,
@@ -1562,12 +1637,17 @@ describe("a recorded conversation, rendered", () => {
   test("a reopened thread whose waiting card a grant covers starts no tool call until the user answers", async () => {
     const recording = readRecording("conversation-grant");
     const [sent, ...later] = recording.steps;
-    const waiting =
-      sent?.exchanges.at(-1)?.page ??
+    const { page: waiting, waitingInputs: initialWaitingInputs = {} } =
+      sent?.exchanges.at(-1) ??
       expect.unreachable("The recording must start with a send");
     // The page opens the thread as the first turn left it: call-1 waits,
     // and the conversation grant covers its tool.
-    const reopened = { ...recording, initialPage: waiting, steps: later };
+    const reopened = {
+      ...recording,
+      initialPage: waiting,
+      initialWaitingInputs,
+      steps: later,
+    };
     const grants = grantPlan(recording).initial;
     // The fixture must reach the fault: a grant, and the page answered
     // the same card on its own while it watched the turn ask.

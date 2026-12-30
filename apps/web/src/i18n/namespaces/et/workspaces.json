@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
     "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
     "editLatestVersionTitle": "Muutmiseks määra see uusimaks versiooniks",
+    "fileUnchanged": "Fail jäi muutmata.",
     "generatingRedline": "Redline-võrdluse koostamine…",
     "hideVersionList": "Peida versiooniajalugu",
     "inspectMode": "Uuri",
@@ -289,6 +290,7 @@
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
     "viewing": "Vaatamisel",
+    "wordOpenFailed": "Seda dokumenti ei saanud siin avada.",
     "wordsAdded": "sõna lisatud",
     "wordsRemoved": "sõna eemaldatud"
   },

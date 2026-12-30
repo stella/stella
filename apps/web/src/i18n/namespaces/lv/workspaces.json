@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Nometiet, lai augšupielādētu kā jaunu versiju",
     "editLatestVersionDescription": "Šī nav pašreizējā versija. Lai to rediģētu pārlūkā, vispirms padariet to par jaunāko versiju, pēc tam atbloķējiet rediģēšanai.",
     "editLatestVersionTitle": "Padariet šo par jaunāko versiju, lai rediģētu",
+    "fileUnchanged": "Fails nav mainīts.",
     "generatingRedline": "Ģenerē izsekoto izmaiņu salīdzinājumu…",
     "hideVersionList": "Slēpt versiju vēsturi",
     "inspectMode": "Pārbaudīt",
@@ -289,6 +290,7 @@
     "versionHistory": "Versiju vēsture",
     "viewVersionHistory": "Rādīt informāciju un vēsturi",
     "viewing": "Skata",
+    "wordOpenFailed": "Šo dokumentu šeit neizdevās atvērt.",
     "wordsAdded": "vārdi pievienoti",
     "wordsRemoved": "vārdi noņemti"
   },

@@ -33,6 +33,7 @@
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
     "./disabled-control": "./src/testing/disabled-control.ts",
+    "./speech-level": "./src/lib/speech-level.ts",
     "./setup-arrival": {
       "react-native": "./src/components/setup-arrival.native.tsx",
       "default": "./src/components/setup-arrival.tsx"
@@ -126,6 +127,7 @@
     "./dialog": "./src/components/dialog.tsx",
     "./dialog-context": "./src/components/dialog-context.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
+    "./disclosure": "./src/components/disclosure.tsx",
     "./disclosure-chevron": "./src/components/disclosure-chevron.tsx",
     "./dotted-detail": {
       "react-native": "./src/components/dotted-detail.native.tsx",
@@ -326,6 +328,7 @@
     "./components/destructive-confirm-dialog": "./src/components/destructive-confirm-dialog.tsx",
     "./components/dialog": "./src/components/dialog.tsx",
     "./components/directional-icon": "./src/components/directional-icon.tsx",
+    "./components/disclosure": "./src/components/disclosure.tsx",
     "./components/disclosure-chevron": "./src/components/disclosure-chevron.tsx",
     "./components/field": "./src/components/field.tsx",
     "./components/form": "./src/components/form.tsx",

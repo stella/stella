@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { Accordion, AccordionItem, AccordionTrigger } from "./accordion";
+import { Disclosure } from "./disclosure";
 import { DisclosureChevron } from "./disclosure-chevron";
 
 const classesOf = (markup: string) =>
@@ -36,5 +37,14 @@ describe("DisclosureChevron", () => {
     );
     expect(trigger).toContain("lucide-chevron-right");
     expect(trigger).toContain("in-data-panel-open:rotate-90");
+  });
+
+  test("a native disclosure marks itself with it", () => {
+    const summary = classesOf(
+      renderToStaticMarkup(<Disclosure label="Details">Reference</Disclosure>),
+    );
+    expect(summary).toContain("lucide-chevron-right");
+    expect(summary).toContain("in-[details[open]&gt;summary]:rotate-90");
+    expect(summary).toContain("rtl:in-[details[open]&gt;summary]:scale-x-100");
   });
 });
