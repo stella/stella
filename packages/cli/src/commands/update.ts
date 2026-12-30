@@ -6,6 +6,12 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { createFetchWithTimeout, type Fetcher } from "@stll/fetch";
+import {
+  readBodyJsonWithIdleDeadline,
+  readBodyTextWithIdleDeadline,
+  readBodyWithIdleDeadline,
+} from "@stll/fetch/body-reader";
 
 import { CliCommandError } from "../cli-exit-code.js";
 import type { Context } from "../context.js";
@@ -22,8 +28,11 @@ import { sha256Hex } from "../sha256.js";
 const LATEST_VERSION_URL = "https://registry.npmjs.org/@stll/cli/latest";
 const RELEASE_DOWNLOAD_URL =
   "https://github.com/stella/stella/releases/download";
-const VERSION_TIMEOUT_MS = 30_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+const HEADERS_TIMEOUT_MS = 30_000;
+// A slow line may take as long as it needs while bytes keep arriving.
+const BODY_IDLE_MS = 30_000;
+const TEXT_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 1024 * 1024 };
+const EXECUTABLE_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 512 * 1024 * 1024 };
 const NPM_INSTALL_HINT = `Install with npm instead: ${upgradeCommandFor("npm")}`;
 const latestVersionSchema = v.object({ version: v.string() });
 const NativeUpdateErrorBase: TaggedErrorClass<"NativeUpdateError"> =
@@ -32,11 +41,6 @@ export class NativeUpdateError extends NativeUpdateErrorBase<{
   message: string;
   cause?: unknown;
 }> {}
-
-export type UpdateFetch = (
-  input: string | URL | Request,
-  init?: RequestInit & { timeout?: false },
-) => Promise<Response>;
 
 type StableVersion = { major: number; minor: number; patch: number };
 
@@ -56,12 +60,10 @@ const parseStableVersion = (version: string): StableVersion | undefined => {
 
 /** The newest published CLI version; npm names it once its files are public. */
 const readLatestVersion = async (
-  fetcher: UpdateFetch,
+  fetcher: Fetcher,
 ): Promise<Result<string, NativeUpdateError>> => {
-  const response = await fetcher(LATEST_VERSION_URL, {
-    signal: AbortSignal.timeout(VERSION_TIMEOUT_MS),
-    // A short answer: the signal owns the one deadline.
-    timeout: false,
+  const response = await createFetchWithTimeout(fetcher)(LATEST_VERSION_URL, {
+    timeout: { type: "headers", ms: HEADERS_TIMEOUT_MS },
     redirect: "error",
   });
   if (!response.ok) {
@@ -71,7 +73,10 @@ const readLatestVersion = async (
       }),
     );
   }
-  const latest = v.safeParse(latestVersionSchema, await response.json());
+  const latest = v.safeParse(
+    latestVersionSchema,
+    await readBodyJsonWithIdleDeadline(response, TEXT_LIMIT),
+  );
   if (
     !latest.success ||
     parseStableVersion(latest.output.version) === undefined
@@ -88,7 +93,7 @@ const readLatestVersion = async (
 type DownloadAssetOptions = {
   name: string;
   version: string;
-  fetcher: UpdateFetch;
+  fetcher: Fetcher;
 };
 
 const downloadAsset = async ({
@@ -98,8 +103,9 @@ const downloadAsset = async ({
 }: DownloadAssetOptions): Promise<Result<Response, NativeUpdateError>> => {
   let url = `${RELEASE_DOWNLOAD_URL}/cli-v${version}/${name}`;
   for (let redirects = 0; redirects < 5; redirects += 1) {
-    const response = await fetcher(url, {
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- each address comes from the previous redirect; five at most
+    const response = await createFetchWithTimeout(fetcher)(url, {
+      timeout: { type: "headers", ms: HEADERS_TIMEOUT_MS },
       redirect: "manual",
     });
     if (![301, 302, 303, 307, 308].includes(response.status)) {
@@ -150,7 +156,7 @@ type UpdateNativeOptions = {
     to: string;
     direction: "upgrade" | "downgrade";
   }) => void;
-  fetcher?: UpdateFetch;
+  fetcher?: Fetcher;
 };
 
 export const updateNative = async ({
@@ -226,8 +232,13 @@ export const updateNative = async ({
       if (Result.isError(sums)) {
         return sums;
       }
-      const bytes = new Uint8Array(await binary.value.arrayBuffer());
-      const expected = (await sums.value.text())
+      const bytes = await readBodyWithIdleDeadline(
+        binary.value,
+        EXECUTABLE_LIMIT,
+      );
+      const expected = (
+        await readBodyTextWithIdleDeadline(sums.value, TEXT_LIMIT)
+      )
         .split(/\r?\n/u)
         .map((line) => line.trim().split(/\s+/u))
         .find((parts) => parts.at(1) === asset)
