@@ -728,6 +728,16 @@
       "mcpSetupHint": "Fügen Sie in Claude oder einer anderen KI-App eine URL als benutzerdefinierten Konnektor hinzu. Melden Sie sich dann an und erlauben Sie den Zugriff.",
       "mcpTitle": "MCP-Server",
       "mcpUrlLabel": "Server-URL",
+      "permissions": {
+        "description": "Was die KI auf Ihrem Computer ohne Rückfrage tun darf.",
+        "empty": "Keine Berechtigungen gespeichert.",
+        "limited": "Diese Berechtigungen gelten derzeit nicht.",
+        "loadFailed": "Berechtigungen konnten nicht geladen werden.",
+        "open": "Im Web suchen und gefundene Seiten öffnen",
+        "remove": "Berechtigung für {program} entfernen",
+        "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
+        "search": "Im Web suchen"
+      },
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "restricted": "In Ihrer Kanzlei können nur ausgewählte Mitglieder Apps verbinden. Fragen Sie einen Administrator.",
       "searchPlaceholder": "Verbindungen durchsuchen",

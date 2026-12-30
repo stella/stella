@@ -24,6 +24,7 @@ import { claimCommentKeys } from "@/features/avt/claim-comments-query";
 import { readerAnswersOptions } from "@/features/case-law/components/case-viewer/reader-answers-query";
 import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
 import { browserSiteNotesOptions } from "@/features/chat/browser-control/browser-site-notes";
+import { agentPermissionsOptions } from "@/features/chat/chat-agent-permissions";
 import { chatFileDocumentsOptions } from "@/features/chat/chat-file-documents-queries";
 import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
@@ -533,8 +534,13 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   },
   "chat/saved-secret.ts": { kind: "owned-id", reason: OWNED_THREAD },
   "chat/agent-permissions/list.ts": {
-    kind: "no-web-caller",
+    kind: "keyed",
     calls: ['api.chat["agent-permissions"].get'],
+    files: ["features/chat/chat-agent-permissions.ts"],
+    keys: () => [
+      agentPermissionsOptions({ activeOrganizationId: ORG, userId: USER })
+        .queryKey,
+    ],
   },
   "chat/tool-grants/list.ts": {
     kind: "keyed",

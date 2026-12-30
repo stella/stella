@@ -26,6 +26,7 @@ export type SettingsGate =
   | "billing"
   | "browserExtension"
   | "browserSites"
+  | "chat"
   | "addService"
   | "citationCheck"
   | "dataBoxes"
@@ -190,6 +191,15 @@ export const SETTINGS_MENU = [
           {
             labelKey: "settings.account.security.desktopApp",
             words: ["settings.connections.computer"],
+          },
+          {
+            labelKey: "settings.connections.browserSiteAllowed",
+            words: [
+              "chat.approval.alwaysAllow",
+              "catalogue.toolNames.webSearch",
+              "settings.connections.permissions.search",
+            ],
+            gate: "chat",
           },
         ],
       },

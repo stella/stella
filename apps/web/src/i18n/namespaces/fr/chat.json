@@ -200,8 +200,12 @@
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
+      "permissionFailed": "Impossible d’enregistrer l’autorisation. Vous pouvez autoriser cette recherche une seule fois.",
+      "permissionSaved": "Autorisation enregistrée. Veuillez confirmer à nouveau cette demande.",
       "searchAllPastChatsDescription": "Cette recherche couvre aussi vos conversations liées à d’autres dossiers.",
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
+      "searchAndOpen": "Toujours autoriser: {program} effectue des recherches sur le Web et ouvre les pages trouvées sans vous montrer les mots-clés au préalable.",
+      "searchWithoutAsking": "Toujours autoriser: {program} effectue des recherches sur le Web sans vous montrer les mots-clés au préalable.",
       "uploadedDocumentPlaceholder": "(document importé)"
     },
     "askUser": {

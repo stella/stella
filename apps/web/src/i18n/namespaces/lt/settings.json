@@ -728,6 +728,16 @@
       "mcpSetupHint": "Programoje „Claude“ arba kitoje DI programoje pridėkite URL kaip pasirinktinę jungtį, tada prisijunkite ir suteikite prieigą.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Serverio URL",
+      "permissions": {
+        "description": "Ką DI gali daryti jūsų kompiuteryje neatsiklausęs.",
+        "empty": "Išsaugotų leidimų nėra.",
+        "limited": "Šie leidimai šiuo metu negalioja.",
+        "loadFailed": "Nepavyko įkelti leidimų.",
+        "open": "Ieškoti internete ir atverti rastus puslapius",
+        "remove": "Panaikinti „{program}“ leidimą",
+        "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
+        "search": "Ieškoti internete"
+      },
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "restricted": "Jūsų kontoroje programas gali prijungti tik pasirinkti nariai. Kreipkitės į administratorių.",
       "searchPlaceholder": "Ieškoti ryšių",

@@ -200,8 +200,12 @@
         "replaces": "Ersetzt",
         "savedIn": "Gespeichert unter"
       },
+      "permissionFailed": "Die Berechtigung konnte nicht gespeichert werden. Sie können diese Suche einmal erlauben.",
+      "permissionSaved": "Berechtigung gespeichert. Bitte bestätigen Sie diese Anfrage erneut.",
       "searchAllPastChatsDescription": "Es werden auch Ihre Chats zu anderen Akten durchsucht.",
       "searchAllPastChatsQuestion": "Alle Ihre Chats durchsuchen?",
+      "searchAndOpen": "Immer erlauben: {program} durchsucht das Web und öffnet gefundene Seiten, ohne Ihnen die Suchbegriffe vorher zu zeigen.",
+      "searchWithoutAsking": "Immer erlauben: {program} durchsucht das Web, ohne Ihnen die Suchbegriffe vorher zu zeigen.",
       "uploadedDocumentPlaceholder": "(hochgeladenes Dokument)"
     },
     "askUser": {

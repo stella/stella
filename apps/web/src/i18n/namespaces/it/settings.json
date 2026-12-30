@@ -728,6 +728,16 @@
       "mcpSetupHint": "Aggiungi un URL come connettore personalizzato in Claude o in un’altra app di AI, poi accedi e autorizza l’accesso.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "URL del server",
+      "permissions": {
+        "description": "Cosa può fare l’AI sul tuo computer senza chiedertelo.",
+        "empty": "Nessuna autorizzazione salvata.",
+        "limited": "Queste autorizzazioni non sono attive.",
+        "loadFailed": "Impossibile caricare le autorizzazioni.",
+        "open": "Cercare sul web e aprire le pagine trovate",
+        "remove": "Revoca l’autorizzazione per {program}",
+        "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
+        "search": "Cercare sul web"
+      },
       "privateCredentialOnly": "Solo credenziale privata",
       "restricted": "Il tuo studio consente solo ad alcuni membri di collegare app. Chiedi a un amministratore.",
       "searchPlaceholder": "Cerca connessioni",

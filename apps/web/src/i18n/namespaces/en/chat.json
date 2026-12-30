@@ -200,8 +200,12 @@
         "replaces": "Replaces",
         "savedIn": "Saved in"
       },
+      "permissionFailed": "Couldn’t save the permission. You can still allow this search once.",
+      "permissionSaved": "Permission saved. Please confirm this request once more.",
       "searchAllPastChatsDescription": "This search also covers your chats about other matters.",
       "searchAllPastChatsQuestion": "Search all your chats?",
+      "searchAndOpen": "Always allow: {program} searches the web and opens pages it finds without showing you the search words first.",
+      "searchWithoutAsking": "Always allow: {program} searches the web without showing you the search words first.",
       "uploadedDocumentPlaceholder": "(uploaded document)"
     },
     "askUser": {

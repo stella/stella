@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import type { ChatLocalRunHarness } from "./chat-run-target";
+
 /**
  * What a member lets one agent do without asking, in every conversation. A
  * subject names the action exactly, from what the harness itself says about a
@@ -17,6 +19,14 @@ export type ChatAgentPermissionSubject = v.InferOutput<
   typeof chatAgentPermissionSubjectSchema
 >;
 export type ChatAgentPermissionSubjectType = ChatAgentPermissionSubject["type"];
+
+/** Native tool names, not the normalized name of the step in chat.
+ * Codex reports a completed search without a named session grant. */
+export const WEB_SEARCH_TOOL_BY_HARNESS = {
+  antigravity: "search_web",
+  "claude-code": "WebSearch",
+  codex: null,
+} as const satisfies Record<ChatLocalRunHarness, string | null>;
 
 export const CHAT_AGENT_PERMISSION_SUBJECT_TYPES = [
   "web_search",
