@@ -346,6 +346,12 @@
       "sha256": "16b360e826ee2348354f6f305c32d5caa125dc79435bf24f27c9019b40daab34"
     },
     {
+      "bytes": 1176569,
+      "contentType": "video/mp4",
+      "path": "media/changelog/memory.mp4",
+      "sha256": "c73bdf02876c974ed35e30aa22abc090ea086888dba9356458ce36d543f68a60"
+    },
+    {
       "bytes": 689405,
       "contentType": "video/mp4",
       "path": "media/changelog/pdf-signing.mp4",
