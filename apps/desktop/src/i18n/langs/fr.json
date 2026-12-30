@@ -1095,6 +1095,12 @@
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
     "holdToSpeak": "Maintenez <key>{shortcut}</key> et parlez.",
+    "insertText": {
+      "description": "Le contenu précédent du presse-papiers est rétabli après le collage.",
+      "paste": "Le coller",
+      "title": "Insertion du texte",
+      "type": "Le saisir"
+    },
     "instructionPhrases": {
       "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
       "phrases": "Phrases qui introduisent une consigne",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Ouvrir les Paramètres",
       "openSoundMac": "Ouvrir les réglages Son",
       "openSoundPc": "Ouvrir les paramètres de son",
+      "pasteReplacedBody": "Le contenu du presse-papiers a changé pendant le collage. Vérifiez le texte inséré avant de reprendre la dictée.",
+      "pasteTitle": "Vérifiez votre dictée",
+      "pasteUnreadBody": "Le texte est dans le presse-papiers. S’il n’apparaît pas, appuyez sur {shortcut} pour le coller.",
       "silentBody": "Choisissez un autre micro, puis réessayez.",
       "title": "stella n'entend pas votre micro"
     },

@@ -1095,6 +1095,12 @@
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
     "holdToSpeak": "Hoidke all klahve <key>{shortcut}</key> ja rääkige.",
+    "insertText": {
+      "description": "Pärast kleepimist taastatakse lõikelaua eelmine sisu.",
+      "paste": "Kleebi",
+      "title": "Teksti sisestamine",
+      "type": "Trüki"
+    },
     "instructionPhrases": {
       "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
       "phrases": "Fraasid, millega juhis algab",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Ava sätted",
       "openSoundMac": "Ava heliseaded",
       "openSoundPc": "Ava heliseaded",
+      "pasteReplacedBody": "Lõikelaua sisu muutus kleepimise ajal. Enne uuesti dikteerimist kontrollige, mis kleebiti.",
+      "pasteTitle": "Kontrollige dikteeritud teksti",
+      "pasteUnreadBody": "Tekst on lõikelaual. Kui seda pole ilmunud, vajutage kleepimiseks {shortcut}.",
       "silentBody": "Vali teine mikrofon ja proovi uuesti.",
       "title": "stella ei kuule teie mikrofoni"
     },

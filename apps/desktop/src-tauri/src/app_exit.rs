@@ -73,7 +73,10 @@ pub(crate) fn quit(app: &AppHandle) {
 
 pub(crate) fn exit(app: &AppHandle, _clearance: &ExitClearance, code: i32) {
   #[cfg(dictation)]
-  crate::dictation::cancel_active(app);
+  {
+    crate::dictation::cancel_active(app);
+    crate::dictation::drop_temporary_last(app);
+  }
   CLEARED.store(true, Ordering::SeqCst);
   app.exit(code);
 }
@@ -81,7 +84,10 @@ pub(crate) fn exit(app: &AppHandle, _clearance: &ExitClearance, code: i32) {
 /// Restarts the app once its run loop has exited.
 pub(crate) fn restart(app: &AppHandle, _clearance: &ExitClearance) {
   #[cfg(dictation)]
-  crate::dictation::cancel_active(app);
+  {
+    crate::dictation::cancel_active(app);
+    crate::dictation::drop_temporary_last(app);
+  }
   CLEARED.store(true, Ordering::SeqCst);
   app.request_restart();
 }
@@ -90,7 +96,11 @@ pub(crate) fn restart(app: &AppHandle, _clearance: &ExitClearance) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn restart_now(app: &AppHandle, _clearance: &ExitClearance) -> ! {
   #[cfg(dictation)]
-  crate::dictation::cancel_active(app);
+  {
+    crate::dictation::cancel_active(app);
+    crate::dictation::drop_temporary_last(app);
+    crate::dictation_paste::delivery::quit();
+  }
   CLEARED.store(true, Ordering::SeqCst);
   app.restart()
 }

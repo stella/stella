@@ -1095,6 +1095,12 @@
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
     "holdToSpeak": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen.",
+    "insertText": {
+      "description": "Beillesztés után a vágólap korábbi tartalma visszakerül.",
+      "paste": "Beillesztés",
+      "title": "Szöveg bevitele",
+      "type": "Gépelés"
+    },
     "instructionPhrases": {
       "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
       "phrases": "Utasítást kezdő kifejezések",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Beállítások megnyitása",
       "openSoundMac": "Hangbeállítások megnyitása",
       "openSoundPc": "Hangbeállítások megnyitása",
+      "pasteReplacedBody": "Beillesztés közben megváltozott a vágólap tartalma. Mielőtt újra diktálna, ellenőrizze, mi került a szövegbe.",
+      "pasteTitle": "Ellenőrizze a diktált szöveget",
+      "pasteUnreadBody": "A szöveg a vágólapon van. Ha nem jelent meg, illessze be a {shortcut} billentyűkombinációval.",
       "silentBody": "Válasszon másik mikrofont, majd próbálja újra.",
       "title": "A stella nem hallja a mikrofont"
     },
