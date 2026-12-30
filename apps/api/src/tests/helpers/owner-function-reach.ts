@@ -113,14 +113,21 @@ const PLAIN_UPDATE = new RegExp(
  * The columns an update moves from one word to another: a policy may admit
  * only that step. It is read from one closed form, matched as a whole:
  * `UPDATE t [AS a] SET c = 'done', … WHERE a.c = 'open' AND a.id = given …`.
- * An update of any other form is probed without a step.
+ * An update of any other form is probed without a step, and so is one that
+ * writes a column it does not look for.
  */
-const wordChangesOf = (statement: string): readonly WordChange[] => {
+const wordChangesOf = (
+  statement: string,
+  updated: string,
+): readonly WordChange[] => {
   const update = PLAIN_UPDATE.exec(statement)?.groups;
   if (update === undefined) {
     return [];
   }
   const { alias, sought = "", table = "", written = "" } = update;
+  if (foldName(table) !== updated) {
+    return [];
+  }
   const itemsOf = (list: string, item: string) =>
     [...list.matchAll(new RegExp(item, "giu"))].map(({ groups }) => ({
       column: foldName(groups?.["column"] ?? panic("An item has a column")),
@@ -136,7 +143,7 @@ const wordChangesOf = (statement: string): readonly WordChange[] => {
     const [item, ...others] = items.filter((one) => one.column === column);
     return others.length === 0 ? item : undefined;
   };
-  return assignments.flatMap(({ column }) => {
+  const changes = assignments.flatMap(({ column }) => {
     const to = only(assignments, column)?.word;
     const from = only(conditions, column);
     return to === undefined ||
@@ -145,6 +152,7 @@ const wordChangesOf = (statement: string): readonly WordChange[] => {
       ? []
       : [{ column, from: from.word, to }];
   });
+  return changes.length === assignments.length ? changes : [];
 };
 
 /** What one statement of a function needs of the tables it names. */
@@ -164,7 +172,8 @@ const statementUses = (statement: string): TableUse[] => {
   return [
     ...matches.flatMap(({ kind, table }) => [
       {
-        changes: kind === STATEMENT.update ? wordChangesOf(statement) : [],
+        changes:
+          kind === STATEMENT.update ? wordChangesOf(statement, table) : [],
         statement: kind,
         table,
       },

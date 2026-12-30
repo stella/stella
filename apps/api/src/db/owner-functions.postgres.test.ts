@@ -239,6 +239,11 @@ describe("the tables an owner function names", () => {
         { column: "kind", from: "a", to: "b" },
       ],
     },
+    {
+      source:
+        "IF note = 'update ledgers' THEN UPDATE entries SET state = 'done' WHERE state = 'open'",
+      changes: [{ column: "state", from: "open", to: "done" }],
+    },
   ])("the words $source moves a column between", ({ source, changes }) => {
     expect(
       tableUsesOf(source, TABLES).uses.flatMap((use) => use.changes),
@@ -266,6 +271,8 @@ describe("the tables an owner function names", () => {
     "UPDATE entries SET state = 'done' WHERE state = 'open' AND state = 'held'",
     "UPDATE entries SET state = 'done' WHERE state = 'open' AND state = given",
     "UPDATE entries SET state = 'done', state = 'held' WHERE state = 'open'",
+    "UPDATE entries SET state = 'done', kind = 'b' WHERE state = 'open'",
+    "UPDATE entries SET state = 'done', kind = 'b' WHERE state = 'open' AND kind = 'a' AND kind = 'c'",
     "UPDATE entries SET state = 'done' WHERE state = 'open' RETURNING id",
     "UPDATE entries AS e SET state = 'done' WHERE entries.state = 'open'",
     "UPDATE entries SET note = 'x, state = ''done''' WHERE state = 'open'",
