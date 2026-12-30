@@ -404,6 +404,9 @@ export const ANTIGRAVITY: AcpAgentDefinition = {
     kind: "search",
     queryKey: "query",
   },
+  // The site's name is only the link's text; the address behind it is opaque.
+  sourceLinkRedirect:
+    "https://vertexaisearch.cloud.google.com/grounding-api-redirect/",
   classifyErrorOutput: classifyAntigravityError,
   minimumVersion: null,
   // A probe's session would otherwise stay in the member's history.
