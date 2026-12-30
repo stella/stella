@@ -197,12 +197,12 @@ const openViewer = async ({
   notice,
   readyField,
 }: OpenViewerOptions) => {
-  // Only the notice cases open a live chat beside the file.
+  const withChat = readyField !== undefined || notice !== undefined;
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const url = input instanceof Request ? input.url : String(input);
-        if (notice) {
+        if (withChat) {
           const { pathname } = new URL(url);
           if (pathname.endsWith("/organization-settings/ai-availability")) {
             return Response.json(aiAvailableResponse());
@@ -285,6 +285,8 @@ const openViewer = async ({
         ? Result.ok(pdf)
         : Result.err(new PDFViewerError({ code: notice, message: "PDF" })),
     );
+  }
+  if (withChat) {
     client.setQueryData(detailKey, detail(readyField));
   }
   const store = createRef<Store>();
@@ -329,7 +331,7 @@ const openViewer = async ({
       </IntlProvider>
     </QueryClientProvider>
   );
-  const view = notice
+  const view = withChat
     ? render(
         <RouterProvider
           router={createRouter({
@@ -339,6 +341,9 @@ const openViewer = async ({
         />,
       )
     : render(contents);
+  if (!notice && withChat) {
+    await waitFor(() => expect(store.current).toBeTruthy());
+  }
   await act(async () => {
     if (!notice) {
       store.current?.getState().setDocument(pdf);
@@ -550,15 +555,13 @@ test("an open PDF announces partial text once only for this anonymized chat and 
     entityCount: 0,
     redactionMap: new Map(),
   });
-  const { view, client, store } = await withNotice("PASSWORD_REQUIRED");
+  const { view, client, store } = await openViewer({
+    comments: [],
+    hiddenText: { status: "none_found" },
+    readyField: DOCUMENT.fieldId,
+  });
   const line = messages.fileDetail.displayTextPartial;
   await view.findByText(messages.chat.sourcePlaceholderAction);
-  const input = view.getByLabelText(messages.workspaces.pdf.passwordLabel);
-  fireEvent.change(input, { target: { value: "correct" } });
-  fireEvent.click(
-    view.getByRole("button", { name: messages.workspaces.pdf.unlock }),
-  );
-  await waitFor(() => expect(store.current?.getState().document).toBeTruthy());
   await act(async () => setChatAnonymized(fileThread, false));
   try {
     await act(async () => {
@@ -590,6 +593,58 @@ test("an open PDF announces partial text once only for this anonymized chat and 
   }
 });
 
+test("switching from a partial PDF to another file clears the notice in an anonymized chat", async () => {
+  const { OpenPdfTextNotice } =
+    await import("@/components/ai-suggestions/open-pdf-text-notice");
+  const next = {
+    entityId: "0199a3c4-5b6d-7e8f-9a0b-000000001011",
+    fieldId: "0199a3c4-5b6d-7e8f-9a0b-000000001012",
+    workspaceId: DOCUMENT.workspaceId,
+  };
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(detailKey, partialDetail);
+  client.setQueryData(
+    entitiesKeys.detail(next.workspaceId, next.entityId),
+    detail(next.fieldId),
+  );
+  const store = createRef<Store>();
+  const chat = (file: typeof DOCUMENT) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <PDFProvider
+          fieldId={file.fieldId}
+          fitToWidth={null}
+          startPage={1}
+          surface="document-pdf"
+        >
+          <ExposeStore ref={store} />
+          <OpenPdfTextNotice
+            anonymized
+            workspaceId={file.workspaceId}
+            file={{ entityId: file.entityId, fileFieldId: file.fieldId }}
+          />
+        </PDFProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const view = render(chat(DOCUMENT));
+  const first = await openDocument(DOCUMENT.fieldId);
+  await act(async () => {
+    store.current?.getState().setDocument(first);
+  });
+  const line = messages.fileDetail.displayTextPartial;
+  expect(await view.findByText(line)).toBeTruthy();
+  const second = await openDocument(next.fieldId);
+  view.rerender(chat(next));
+  await act(async () => {
+    store.current?.getState().setDocument(second);
+  });
+  expect(view.queryByText(line)).toBeNull();
+  expect(view.getByRole("status").textContent).toBe("");
+});
+
 const checkPartialChat = async (code: PDFViewerCode) => {
   const { view, client } = await withNotice(code, "older");
   const line = messages.fileDetail.displayTextPartial;
@@ -612,8 +667,8 @@ test("load failure offers chat for partial text and keeps it when reading finish
   await checkPartialChat("LOAD_FAILED"));
 test("unsupported browser keeps partial chat when reading finishes", async () =>
   await checkPartialChat("BROWSER_UNSUPPORTED"));
-test("password prompt keeps partial chat when reading finishes", async () =>
-  await checkPartialChat("PASSWORD_REQUIRED"));
+test("a PDF without renderable pages keeps partial chat when reading finishes", async () =>
+  await checkPartialChat("NO_RENDERABLE_PAGES"));
 
 test("PASSWORD_REQUIRED keeps the partly typed password when file chat appears and retains the same chat after unlock", async () => {
   const { view, client, store } = await withNotice(

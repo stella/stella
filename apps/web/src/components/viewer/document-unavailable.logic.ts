@@ -16,7 +16,8 @@ export const readableTextState = (
     case "ready":
       return signal.status;
     case "partial":
-      return signal.unreadPages?.length &&
+      return signal.unreadPages !== undefined &&
+        signal.unreadPages.length > 0 &&
         signal.unreadPages.every(
           (page) => Number.isSafeInteger(page) && page > 0,
         )
