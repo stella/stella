@@ -282,6 +282,7 @@ jobs:
       web_build_required: ${{ steps.changed-files.outputs.web_build_required }}
       web_image_smoke_required: ${{ steps.changed-files.outputs.web_image_smoke_required }}
       windows_scripts_required: ${{ steps.changed-files.outputs.windows_scripts_required }}
+      windows_cli_required: ${{ steps.changed-files.outputs.windows_cli_required }}
       desktop_windows_dry_run_required: ${{ steps.changed-files.outputs.desktop_windows_dry_run_required }}
     steps:
       - name: Resolve PR coverage pilot
@@ -6976,7 +6977,7 @@ jobs:
       )
       )
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: write
@@ -7012,6 +7013,7 @@ jobs:
           install-cache: none
 
       - name: Install scripts workspace dependencies
+        if: ${{ needs.ci-plan.outputs.windows_cli_required != 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine...","--filter","stella"]'
@@ -7020,6 +7022,16 @@ jobs:
           # Restored Windows global-store links can omit transitive dependency
           # links. Rebuild the isolated graph locally from cached package files.
           BUN_INSTALL_GLOBAL_STORE: "0"
+          NPM_TOKEN: ""
+
+      # The whole workspace in the global store, as a release installs it.
+      - name: Install CLI build dependencies
+        if: ${{ needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        uses: ./.git/workflow-actions/.github/actions/ci-install
+        with:
+          flags: '["--frozen-lockfile","--ignore-scripts"]'
+          log-file: "${{ runner.temp }}/bun-install/windows-cli.log"
+        env:
           NPM_TOKEN: ""
 
       - *upload_failed_bun_install_logs
@@ -7039,6 +7051,49 @@ jobs:
         env:
           CHANNEL: prod
         run: python3 scripts/desktop-starts/assets.py served
+
+      # The Windows leg of publish-npm.yml, without its signing and upload;
+      # ci-plan.test.ts keeps both commands equal to the release's.
+      - name: Compile standalone CLI
+        if: ${{ needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        shell: bash
+        timeout-minutes: 10
+        env:
+          CLI_TARGET: bun-windows-x64-baseline
+          CLI_AOT: "false"
+          CLI_ASSET: stella-windows-x64.exe
+        run: |
+          bun run --cwd packages/cli codegen:runtime
+          mkdir -p native-cli
+          cd packages/cli
+          # AOT requires a native target. Keep the x64 baseline CPU targets and
+          # the macOS x64 build for Rosetta on the ARM64 runner.
+          compile_flags=(--compile --trim)
+          if [[ "$CLI_AOT" == true ]]; then
+            compile_flags+=(--aot)
+          fi
+          bash ../../scripts/retry.sh bun build src/cli.ts "${compile_flags[@]}" \
+            --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
+            --asset src/generated/registry-snapshot.json \
+            --no-compile-autoload-dotenv --no-compile-autoload-bunfig
+
+      - name: Smoke test standalone CLI
+        if: ${{ needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        shell: bash
+        timeout-minutes: 3
+        env:
+          CLI_ASSET: stella-windows-x64.exe
+        run: |
+          "./native-cli/$CLI_ASSET" --version
+          "./native-cli/$CLI_ASSET" --help
+          "./native-cli/$CLI_ASSET" auth --help
+          cd packages/cli
+          for command in "matter save" "contact delete"; do
+            read -r resource action <<< "$command"
+            bun src/cli.ts "$resource" "$action" --schema > source-schema.json
+            "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
+            diff -u source-schema.json standalone-schema.json
+          done
 
       - *merge_group_cancel
 

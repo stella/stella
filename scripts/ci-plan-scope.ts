@@ -1041,6 +1041,7 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     web_build_required: TRUE,
     web_image_smoke_required: TRUE,
     windows_scripts_required: TRUE,
+    windows_cli_required: TRUE,
     desktop_windows_dry_run_required: bool(desktopWindowsDryRun),
   };
 };
@@ -1164,6 +1165,7 @@ const deriveScopeFacts = (
         web_build_required: FALSE,
         web_image_smoke_required: FALSE,
         windows_scripts_required: FALSE,
+        windows_cli_required: FALSE,
         desktop_windows_dry_run_required: FALSE,
       },
     } as const;
@@ -1463,6 +1465,7 @@ export const OUTPUT_ORDER = [
   "web_build_required",
   "web_image_smoke_required",
   "windows_scripts_required",
+  "windows_cli_required",
   "desktop_windows_dry_run_required",
 ] as const;
 
@@ -1476,6 +1479,25 @@ const scopeRule = (
   evaluate: (facts: NormalScopeFacts) => string,
 ) =>
   facts.type === "override" ? (facts.outputs[output] ?? "") : evaluate(facts);
+
+/** The standalone CLI and the generators its compile runs first. */
+const WINDOWS_CLI_INPUTS = [
+  "packages/cli/*",
+  "packages/mcp-apps/scripts/*",
+  "packages/portable-path/*",
+  "packages/scripts/*",
+  "scripts/prepare-mcp-apps.ts",
+  "scripts/mcp-app-build-inputs.ts",
+  "scripts/generated-files.ts",
+  "scripts/generated-artifacts.ts",
+  "scripts/capability-catalog*.ts",
+  "apps/api/scripts/generate-capability-runtime.ts",
+  "apps/api/scripts/generate-mcp-app-contracts.ts",
+  "package.json",
+  "bun.lock",
+  ".github/workflows/ci.yml",
+  ".github/workflows/publish-npm.yml",
+] as const;
 
 export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
@@ -1889,6 +1911,7 @@ export const OUTPUT_RULES = {
           "packages/scripts/*",
           "packages/portable-path/*",
           "apps/api/scripts/lib/compiler-input-stamp*.ts",
+          ...WINDOWS_CLI_INPUTS,
           // The agent's process tree on Windows, which only runs there.
           "packages/agent-engine/src/harness/process-tree.ts",
           "packages/agent-engine/src/harness/windows-process-job*.ts",
@@ -1901,6 +1924,10 @@ export const OUTPUT_RULES = {
           ".github/workflows/ci.yml",
         ]),
       ),
+    ),
+  windows_cli_required: (facts) =>
+    scopeRule(facts, "windows_cli_required", ({ p }) =>
+      bool(p(WINDOWS_CLI_INPUTS)),
     ),
   desktop_windows_dry_run_required: (facts) =>
     scopeRule(

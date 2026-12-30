@@ -2989,6 +2989,85 @@ test("every file the Windows script job runs selects it", () => {
   }
 });
 
+test("the files of the Windows CLI compile select it and its job", () => {
+  for (const file of [
+    "packages/cli/src/cli.ts",
+    "packages/mcp-apps/scripts/lib/plugin-filters.ts",
+    "packages/scripts/src/generated-output-cache.ts",
+    "scripts/prepare-mcp-apps.ts",
+    ".github/workflows/publish-npm.yml",
+  ]) {
+    expect(
+      runSelector([file], ["windows_scripts_required", "windows_cli_required"]),
+      file,
+    ).toEqual(["true", "true"]);
+  }
+  expect(
+    runSelector(
+      ["scripts/ci-install.ts"],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["true", "false"]);
+});
+
+test("the Windows CLI steps run the release's commands with its values", () => {
+  const release = v.parse(
+    v.looseObject({
+      jobs: v.looseObject({
+        "cli-native-build": v.looseObject({
+          strategy: v.looseObject({
+            matrix: v.looseObject({
+              include: v.array(
+                v.object({
+                  platform: v.string(),
+                  runner: v.string(),
+                  target: v.string(),
+                  aot: v.boolean(),
+                  extension: v.string(),
+                }),
+              ),
+            }),
+          }),
+          steps: v.array(v.looseObject({})),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(readFileSync(".github/workflows/publish-npm.yml", "utf-8")),
+  ).jobs["cli-native-build"];
+  const leg =
+    release.strategy.matrix.include.find(
+      ({ platform }) => platform === "windows-x64",
+    ) ?? panic("The release compiles no Windows CLI");
+  const stepNamed = (steps: readonly Record<string, unknown>[], name: string) =>
+    steps.find((step) => step["name"] === name);
+  const job = v.parse(
+    v.looseObject({ steps: v.array(v.looseObject({})) }),
+    ciJobs["windows-scripts"],
+  );
+  expect(job).toMatchObject({ "runs-on": leg.runner });
+  const asset = `stella-${leg.platform}${leg.extension}`;
+  const environments = {
+    "Compile standalone CLI": {
+      CLI_TARGET: leg.target,
+      CLI_AOT: String(leg.aot),
+      CLI_ASSET: asset,
+    },
+    "Smoke test standalone CLI": { CLI_ASSET: asset },
+  };
+  for (const [name, env] of Object.entries(environments)) {
+    const released = stepNamed(release.steps, name);
+    expect(released?.["run"], name).toBeString();
+    expect(
+      stepNamed(flattenWorkflowSteps(job.steps), name),
+      name,
+    ).toMatchObject({
+      env,
+      run: released?.["run"],
+      shell: released?.["shell"],
+    });
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];
