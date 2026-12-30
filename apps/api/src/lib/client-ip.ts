@@ -26,17 +26,23 @@ import { panic } from "better-result";
 import { timingSafeEqual } from "node:crypto";
 import { BlockList, isIP, isIPv4, isIPv6 } from "node:net";
 
+import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
+import {
+  openReaderAddress,
+  READER_SEAL_HEADER,
+} from "@stll/api-contract/reader-address-seal";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import { env } from "@/api/env";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
-  ORIGIN_VERIFY_HEADER,
   SIGNUP_RATE_LIMIT_IP_SOURCE,
   type SignupRateLimitIpSource,
 } from "@/api/lib/client-ip-config";
 import { logger } from "@/api/lib/observability/logger";
 import {
+  requestPageReader,
   sealedRequestClientAddress,
   sealRequestClientAddress,
 } from "@/api/lib/observability/request-context";
@@ -53,7 +59,7 @@ export { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip-config";
  * `STELLA_ORIGIN_VERIFY_SECRET` or `STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS` is
  * set, the edge address header is read only from requests carrying either value.
  */
-export { ORIGIN_VERIFY_HEADER } from "@/api/lib/client-ip-config";
+export { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
 
 const EDGE_ADDRESS_FORMAT = {
   withPort: "with-port",
@@ -310,18 +316,25 @@ export const clientAddressConfigurationWarning = ({
     ? "client_ip.viewer_address_unconfigured"
     : null;
 
-let cachedOriginSecrets: readonly string[] | null = null;
+const getOriginSecrets = (options?: OriginSecrets): readonly string[] =>
+  normalizeOriginSecrets(
+    options ?? {
+      current: env.STELLA_ORIGIN_VERIFY_SECRET,
+      previous: env.STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS,
+    },
+  );
 
-const getOriginSecrets = (options?: OriginSecrets): readonly string[] => {
-  if (options) {
-    return normalizeOriginSecrets(options);
-  }
-  cachedOriginSecrets ??= normalizeOriginSecrets({
-    current: env.STELLA_ORIGIN_VERIFY_SECRET,
-    previous: env.STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS,
+/**
+ * The reader whose page the web server makes this read for, or `null` when the
+ * request carries no seal that opens. Only the public corpus routes ask: their
+ * budgets are charged to the reader, and nothing else learns the address.
+ */
+export const openPageReader = (request: Request): string | null =>
+  openReaderAddress({
+    nowMs: Temporal.Now.instant().epochMilliseconds,
+    seal: request.headers.get(READER_SEAL_HEADER),
+    secrets: getOriginSecrets(),
   });
-  return cachedOriginSecrets;
-};
 
 type TrustedPeerInput = {
   request: Request;
@@ -408,16 +421,18 @@ export const resolveClientAddress = (
 
 /**
  * Records the request's resolved address for later readers and removes the
- * edge headers, so handlers and logs never see the origin secret and later
- * lookups cannot re-read a header.
+ * edge headers and the reader's seal, so handlers and logs never see the
+ * origin secret and later lookups cannot re-read a header.
  */
 export const sealEdgeHeaders = (
   request: Request,
   clientAddress: ClientAddress | null,
+  pageReader: string | null,
 ): void => {
-  sealRequestClientAddress(clientAddress);
+  sealRequestClientAddress(clientAddress, pageReader);
   for (const header of [
     ORIGIN_VERIFY_HEADER,
+    READER_SEAL_HEADER,
     env.STELLA_CLIENT_ADDRESS_HEADER,
   ]) {
     if (header !== undefined) {
@@ -563,13 +578,16 @@ export type RateLimitClientAddressOptions = {
   clientAddressOptions?: ClientAddressOptions;
 };
 
+/** Who a budget is charged to: the page's reader, else the caller itself. */
 export const resolveRateLimitClientAddress = ({
   request,
   server,
   clientAddressOptions,
 }: RateLimitClientAddressOptions): string | null => {
-  const client = resolveClientAddress(request, server, clientAddressOptions);
-  return client === null
+  const address =
+    requestPageReader() ??
+    resolveClientAddress(request, server, clientAddressOptions)?.address;
+  return address === undefined
     ? null
-    : normalizeRateLimitClientAddress(client.address);
+    : normalizeRateLimitClientAddress(address);
 };

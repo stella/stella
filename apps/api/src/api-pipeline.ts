@@ -26,12 +26,14 @@ import {
 import { capabilityRequestGuard } from "@/api/lib/capability-request";
 import { loadCapabilityEndpoints } from "@/api/lib/capability-request-endpoints";
 import {
+  openPageReader,
   resolveClientAddress,
   resolveSignupRateLimitClientIp,
   sealEdgeHeaders,
   socketPeerOnce,
   stampClientAddressHeader,
 } from "@/api/lib/client-ip";
+import { PAGE_BUILD_ADDRESS_SOURCE } from "@/api/lib/client-ip-config";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { httpError } from "@/api/lib/errors/http-error";
@@ -63,6 +65,7 @@ import {
   CORS_EXPOSED_HEADERS,
   securityHeaders,
 } from "@/api/lib/security-headers";
+import { publicCorpusClassOf } from "@/api/public-corpus-policy";
 import { isLocalDevOpen, runtimeMode } from "@/api/runtime-mode";
 
 const SESSION_ID_HEADER = "x-posthog-session-id";
@@ -119,7 +122,10 @@ const requestScope: Middleware = async (ctx, inner) =>
  * Who is calling and from where, resolved once while the edge headers are
  * present, and the receipt id every answer carries so a caller can quote it.
  */
-const requestIdentity: Middleware = async ({ request, server }, inner) => {
+const requestIdentity: Middleware = async (
+  { request, routeEntry, server },
+  inner,
+) => {
   const rawSessionId = request.headers.get(SESSION_ID_HEADER);
   openRequestContext(
     rawSessionId !== null &&
@@ -134,12 +140,19 @@ const requestIdentity: Middleware = async ({ request, server }, inner) => {
   const clientAddress = resolveClientAddress(request, socket);
   // Better Auth reads the address from this header.
   stampClientAddressHeader(request, clientAddress);
+  const pageReader =
+    publicCorpusClassOf(routeEntry, new URL(request.url)) === undefined
+      ? null
+      : openPageReader(request);
   enrichRequestContext({
     clientIp: clientAddress?.address ?? null,
-    clientAddressSource: clientAddress?.source ?? null,
+    clientAddressSource:
+      pageReader === null
+        ? (clientAddress?.source ?? null)
+        : PAGE_BUILD_ADDRESS_SOURCE,
     signupRateLimitIp: resolveSignupRateLimitClientIp(request, socket),
   });
-  sealEdgeHeaders(request, clientAddress);
+  sealEdgeHeaders(request, clientAddress, pageReader);
 
   const response = await inner();
   const requestId = getRequestId();

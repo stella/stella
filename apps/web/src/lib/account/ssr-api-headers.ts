@@ -3,6 +3,7 @@ import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
 import { Result } from "better-result";
 
 import { isAnonymousRequest } from "@/anonymous-request";
+import { pageReaderHeadersOf } from "@/lib/account/page-reader.server";
 
 // Forward only the browser's cookies to the configured first-party API.
 // Never retain credentials in a module or forward arbitrary proxy headers.
@@ -12,6 +13,15 @@ export const ssrApiHeaders = createIsomorphicFn()
     return cookie === undefined ? {} : { cookie };
   })
   .client(() => ({}));
+
+// Whose page an API read is made for, sealed for the API. None in the browser,
+// and none outside a request.
+export const ssrPageReaderHeaders = createIsomorphicFn()
+  .server((): Record<string, string> => {
+    const request = Result.try(() => getRequest());
+    return request.isOk() ? pageReaderHeadersOf(request.value) : {};
+  })
+  .client((): Record<string, string> => ({}));
 
 /** What a server render may know of its request to bound itself. */
 export type SsrRequestShape = {

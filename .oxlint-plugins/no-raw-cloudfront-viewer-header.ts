@@ -5,10 +5,11 @@ import { filenameForContext, isStringLiteral } from "./utils.ts";
 /**
  * CloudFront's viewer headers are trustworthy only on a request that proved it
  * came through CloudFront (the origin secret); anyone reaching the API another
- * way can send them with any value. Their names live in two owners: the client
+ * way can send them with any value. Their names live in three owners: the client
  * address resolver, which honours the viewer address header only behind that
- * proof, and the viewer location reader, which reads the geolocation headers
- * only when the address was resolved that way.
+ * proof, the viewer location reader, which reads the geolocation headers only
+ * when the address was resolved that way, and the web server's page reader,
+ * which only withholds its own answer when the viewer address disagrees.
  *
  * Flags any string or template literal naming a `cloudfront-viewer-*` header,
  * in any case. Syntax only: a name assembled from fragments that do not
@@ -17,6 +18,7 @@ import { filenameForContext, isStringLiteral } from "./utils.ts";
 const VIEWER_HEADER_OWNERS = [
   "apps/api/src/lib/client-ip.ts",
   "apps/api/src/lib/auth/viewer-location.ts",
+  "apps/web/src/lib/account/page-reader.logic.ts",
 ] as const;
 
 const VIEWER_HEADER = /^cloudfront-viewer-/iu;

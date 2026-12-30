@@ -558,7 +558,7 @@ describe("edge origin verification", () => {
         fakeServer("10.0.0.5"),
         options,
       );
-      sealEdgeHeaders(sealed, address);
+      sealEdgeHeaders(sealed, address, null);
       expect(sealed.headers.get(ORIGIN_VERIFY_HEADER)).toBeNull();
       expect(resolveClientAddress(sealed, fakeServer("10.0.0.5"))).toEqual(
         address,
