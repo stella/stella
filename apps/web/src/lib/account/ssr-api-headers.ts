@@ -4,6 +4,7 @@ import { Result } from "better-result";
 
 import { isAnonymousRequest } from "@/anonymous-request";
 import { pageReaderHeadersOf } from "@/lib/account/page-reader.server";
+import { noteSharedRenderAnswer } from "@/ssr-shared-render.server";
 
 // Forward only the browser's cookies to the configured first-party API.
 // Never retain credentials in a module or forward arbitrary proxy headers.
@@ -22,6 +23,13 @@ export const ssrPageReaderHeaders = createIsomorphicFn()
     return request.isOk() ? pageReaderHeadersOf(request.value) : {};
   })
   .client((): Record<string, string> => ({}));
+
+// What the API answered to a read of a render that several readers wait for.
+export const noteSsrReadAnswer = createIsomorphicFn()
+  .server((answer: Parameters<typeof noteSharedRenderAnswer>[0]): void =>
+    noteSharedRenderAnswer(answer),
+  )
+  .client((): void => undefined);
 
 /** What a server render may know of its request to bound itself. */
 export type SsrRequestShape = {
