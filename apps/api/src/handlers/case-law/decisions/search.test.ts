@@ -632,3 +632,86 @@ test("a description refused for an unreadable aggregation observes the facet rea
   );
   expect(refusal?.attributes?.["error.class"]).toBe("CorpusSearchFacetsError");
 });
+
+test("a description whose caller cancelled it is refused as a cancelled request", async () => {
+  const originalFetch = globalThis.fetch;
+  const caller = new AbortController();
+  testFetchState.set(
+    Object.assign(
+      async (
+        _input: string | URL | Request,
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        // The caller leaves while the engine is still counting.
+        caller.abort();
+        init?.signal?.throwIfAborted();
+        return await Promise.resolve(
+          panic("The facet read must carry its caller's signal"),
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const logs = installRecordingLogger();
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  const target = {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+
+  const refusal = await rejectionOf(
+    searchCorpusIndexDecisions({
+      body: {
+        // A query no other test caches an aggregation for.
+        query: "describe a cancelled court aggregation",
+        country: "CZE",
+        limit: 1,
+        strict: true,
+        facets: ["court"],
+        describeOnly: true,
+      },
+      caseLawDb: Object.assign(
+        async () => panic("A description alone must not read decision rows"),
+        caseLawPublicReadDb,
+      ),
+      observer: "unobserved",
+      signal: caller.signal,
+      dependencies: {
+        loadCourtWeights: async () =>
+          await Promise.resolve(courtWeightMapFromSeed()),
+        readServingTarget: async () => await Promise.resolve(Result.ok(target)),
+        readSourceRegistry: async () =>
+          await Promise.resolve(
+            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+          ),
+      },
+    }),
+  ).finally(() => {
+    testFetchState.restore();
+    logs.restore();
+  });
+
+  expect(resolveHandlerError(refusal)).toMatchObject({
+    status: 400,
+    code: "request_aborted",
+  });
+  expect(
+    logs.records.some(
+      (record) => record.message === "legal_search.index_unavailable",
+    ),
+  ).toBe(false);
+});

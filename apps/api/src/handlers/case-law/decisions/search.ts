@@ -259,6 +259,7 @@ import {
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
 import {
+  CorpusIndexError,
   type CorpusIndexHit,
   corpusSearchHasRoomFor,
 } from "@/api/lib/legal-search/corpus-index-client";
@@ -377,6 +378,7 @@ import type {
   ScoredCandidate,
 } from "@/api/lib/legal-search/rerank";
 import {
+  corpusIndexReadRefusal,
   searchIndexUnavailableError,
   searchIndexUnavailableResponse,
 } from "@/api/lib/legal-search/search-index-unavailable";
@@ -4191,6 +4193,22 @@ const facetsRead = (
   outcome: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null,
 ) => (outcome?.status === "available" ? outcome.read : null);
 
+/**
+ * The answer to a description that could not be read. A read its caller
+ * cancelled, or one the request's budget ended, is refused as the page's scan
+ * refuses it; any other failure is the index being unavailable.
+ */
+const descriptionRefusal = (error: Error) => {
+  const { cause } = error;
+  if (
+    cause instanceof CorpusIndexError &&
+    (cause.reach === "caller_aborted" || cause.reach === "budget_expired")
+  ) {
+    throw corpusIndexReadRefusal(cause, searchIndexUnavailableError);
+  }
+  return searchIndexUnavailableResponse(error);
+};
+
 type SettleAnswerPartsOptions = {
   counts: SettledTermDecisionCounts;
   facets: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null;
@@ -4240,7 +4258,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable"; error: unknown }
+  | { status: "unavailable"; error: Error }
 > => {
   if (
     queryFor === null ||
@@ -5821,7 +5839,7 @@ const answerCorpusIndexSearch = async (
     if (outcome.status === "unavailable") {
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(outcome.error),
+        answer: descriptionRefusal(outcome.error),
       };
     }
     report(0, emptyCorpusIndexScan());
