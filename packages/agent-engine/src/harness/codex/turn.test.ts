@@ -461,6 +461,7 @@ describe("errors Codex says it will retry", () => {
     ]);
 
     const withTrailingNoise = await eventsOf((notify) => {
+      notify("error", retrying("Reconnecting... 1/5"));
       notify("turn/completed", {
         threadId: MAIN_THREAD,
         turn: {

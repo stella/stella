@@ -210,7 +210,12 @@ const AgentMessageSchema = v.object({
 });
 
 /** A summary can repeat a streamed item. The turn lifecycle deduplicates by id. */
-export const summaryAnswer = (items: readonly unknown[]) => {
+export const summaryAnswer = (
+  items: readonly unknown[],
+  options?: { readonly preferLatest?: boolean },
+) => {
+  const preferLatest = options?.preferLatest ?? false;
+  let unphased: v.InferOutput<typeof AgentMessageSchema> | undefined;
   for (const raw of items.toReversed()) {
     const parsed = v.safeParse(AgentMessageSchema, raw);
     if (
@@ -221,15 +226,17 @@ export const summaryAnswer = (items: readonly unknown[]) => {
       continue;
     }
     const message = parsed.output;
-    if (
-      message.phase === "final_answer" ||
-      message.phase === null ||
-      message.phase === undefined
-    ) {
+    if (message.phase === "final_answer") {
       return message;
     }
+    if (message.phase === null || message.phase === undefined) {
+      if (preferLatest) {
+        return message;
+      }
+      unphased ??= message;
+    }
   }
-  return undefined;
+  return unphased;
 };
 
 export const CodexItemSchema = v.variant("type", [

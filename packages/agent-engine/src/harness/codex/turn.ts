@@ -506,6 +506,8 @@ export class CodexTurnSession {
    * display text, which is not read.
    */
   private reconnects = 0;
+  /** Whether Codex announced a retry during this turn. */
+  private retried = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<AppServerClient>;
   private readonly workspaceDir: string;
@@ -794,6 +796,7 @@ export class CodexTurnSession {
         // its reconnect schedule, then fail the same way.
         if (parsed.willRetry && !isAuthFailure(parsed.error)) {
           this.reconnects += 1;
+          this.retried = true;
           this.emit({
             type: "notice",
             notice: {
@@ -902,7 +905,9 @@ export class CodexTurnSession {
     const { turn } = parsed;
     switch (turn.status) {
       case "completed": {
-        const answer = summaryAnswer(turn.items ?? []);
+        const answer = summaryAnswer(turn.items ?? [], {
+          preferLatest: this.retried,
+        });
         if (answer !== undefined) {
           this.emit({
             type: "text.completed",
