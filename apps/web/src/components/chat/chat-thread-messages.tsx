@@ -561,11 +561,10 @@ const LiveTurnStatusContext = createContext<
 const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
   const entries = toAssistantPartRenderEntries(message.parts);
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const last = toAssistantPartRenderGroups(
-    entries,
-    drawnIntentIndex(message, answeredCalls, true),
-    answeredCalls,
-  ).at(-1);
+  const intent = drawnIntentIndex(message, entries, answeredCalls, true);
+  const last = toAssistantPartRenderGroups(entries, intent, answeredCalls).at(
+    -1,
+  );
   if (
     last?.kind !== "process" ||
     last.startIndex + last.items.length !== entries.length
@@ -576,7 +575,11 @@ const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
     toToolCallRenderEntries(entries),
   );
   return last.items
-    .filter(isVisibleProcessEntry)
+    .filter(
+      (entry) =>
+        (intent === null || entry !== entries[intent]) &&
+        isVisibleProcessEntry(entry),
+    )
     .some(
       (entry) =>
         !(
@@ -3631,8 +3634,9 @@ const toLocalRunSubagentGroups = (toolCalls: readonly ToolCallRenderEntry[]) =>
  * formatted text and restored names to the normal prose renderer. */
 const drawnIntentIndex = (
   message: ChatUIMessage,
+  entries: readonly AssistantPartRenderEntry[],
   answeredCalls: AnsweredLocalRunCalls,
-  active: boolean,
+  hasLiveLine: boolean,
 ): number | null => {
   const { parts } = message;
   const index = narratedIntentIndex(parts);
@@ -3649,27 +3653,28 @@ const drawnIntentIndex = (
   ) {
     return null;
   }
-  const later = parts.slice(index + 1);
+  // Until an answer follows, the opening can leave the prose only for
+  // a live line in this very run. A separate card ends the run.
+  const later = entries.slice(index + 1);
   if (
     !later.some(
-      (part) => part.type === "text" && part.content.trim().length > 0,
+      (entry) =>
+        entry.type === "standard" &&
+        entry.part.type === "text" &&
+        entry.part.content.trim().length > 0,
     ) &&
-    (!active ||
-      !later.every(
-        (part) => isProcessPart(part) || part.type === "tool-result",
-      ))
+    (!hasLiveLine ||
+      !later.every((entry) => isProcessRenderEntry(entry, answeredCalls)))
   ) {
     return null;
   }
-  const next = toAssistantPartRenderEntries(parts)
-    .slice(index + 1)
-    .find(
-      (entry) =>
-        entry.type !== "standard" ||
-        (entry.part.type !== "thinking" &&
-          entry.part.type !== "tool-result" &&
-          !(entry.part.type === "text" && entry.part.content.trim() === "")),
-    );
+  const next = later.find(
+    (entry) =>
+      entry.type !== "standard" ||
+      (entry.part.type !== "thinking" &&
+        entry.part.type !== "tool-result" &&
+        !(entry.part.type === "text" && entry.part.content.trim() === "")),
+  );
   return next !== undefined && isProcessRenderEntry(next, answeredCalls)
     ? index
     : null;
@@ -3958,7 +3963,13 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       ? "recovered"
       : "terminal";
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const intentIndex = drawnIntentIndex(message, answeredCalls, isTurnActive);
+  const liveLine = use(LiveTurnStatusContext);
+  const intentIndex = drawnIntentIndex(
+    message,
+    renderEntries,
+    answeredCalls,
+    isTurnActive && liveLine !== null,
+  );
   const intentEntry =
     intentIndex === null ? undefined : renderEntries[intentIndex];
   const renderGroups = toAssistantPartRenderGroups(
