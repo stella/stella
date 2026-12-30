@@ -101,6 +101,7 @@ const invoiceFunctionRowSchema = v.pick(invoicesRowSchema, [
   "invoiceNumber",
   "invoiceDate",
   "dueDate",
+  "paymentInstruction",
   "taxableSupplyDate",
   "currency",
   "language",

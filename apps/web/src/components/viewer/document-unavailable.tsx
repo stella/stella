@@ -65,6 +65,32 @@ export const OriginalDownload = ({ file }: { file: UnavailableFile }) => {
   );
 };
 
+const FileTextStatus = ({
+  text,
+  className,
+}: {
+  text: ReturnType<typeof readableTextState>;
+  className?: string;
+}) => {
+  const t = useTranslations();
+  if (text !== "pending" && text !== "partial") {
+    return null;
+  }
+  return (
+    <p
+      role="status"
+      className={cn(
+        "text-muted-foreground max-w-[29rem] text-center text-xs text-balance",
+        className,
+      )}
+    >
+      {text === "partial"
+        ? t("fileDetail.displayTextPartial")
+        : t("fileDetail.displayTextPending")}
+    </p>
+  );
+};
+
 export const DocumentUnavailable = ({
   file,
   error,
@@ -136,16 +162,12 @@ export const DocumentUnavailable = ({
               {error.message}
             </p>
           )}
-          {text === "pending" && (
-            <p role="status" className="text-muted-foreground mt-3 text-xs">
-              {t("fileDetail.displayTextPending")}
-            </p>
-          )}
+          <FileTextStatus text={text} className="mt-3" />
         </div>
       </div>
     </ScrollArea>
   );
-  if (text !== "ready") {
+  if (text !== "ready" && text !== "partial") {
     return panel;
   }
   return (
@@ -171,14 +193,20 @@ const PDFNoticeActions = ({ file }: { file: UnavailableFile }) => {
   const store = usePDFStoreApi();
   const query = useQuery(entityOptions(file.workspaceId, file.entityId));
   useQueryViewError(queryView(query), "DocumentUnavailable:entity");
-  const ready =
-    !query.isError &&
-    readableTextState(query.data?.fileText, file.fieldId) === "ready";
+  const text = query.isError
+    ? null
+    : readableTextState(query.data?.fileText, file.fieldId);
+  const ready = text === "ready" || text === "partial";
   useExternalSyncEffect(() => {
     store.setState({ noticeChatFieldId: ready ? file.fieldId : null });
     return () => store.setState({ noticeChatFieldId: null });
   }, [ready, file.fieldId, store]);
-  return <OriginalDownload file={file} />;
+  return (
+    <>
+      <OriginalDownload file={file} />
+      {text === "partial" && <FileTextStatus text={text} className="px-4" />}
+    </>
+  );
 };
 
 export const pdfFileRecovery = (file: UnavailableFile) => ({

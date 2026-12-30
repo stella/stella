@@ -214,7 +214,7 @@ const requestedPlace = ({
           status: 422,
           code: CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan,
           message:
-            "An agent run changes data, and this chat is at Plan. Choose Ask and send the message again.",
+            "This kind of AI task changes data, and this chat is at Plan. Choose Ask and send your message again.",
         }),
       )
     : Result.ok({ type: "cloud", sandbox: { approvals } });

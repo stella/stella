@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
     "displayProtected": "Šis dokumentas apsaugotas slaptažodžiu. Pašalinkite slaptažodį programoje „Word“ ir iš naujo įkelkite failą.",
+    "displayTextPartial": "Programai „stella“ pavyko perskaityti tik dalį teksto. Atsakymai gali būti neišsamūs.",
     "displayTextPending": "Skaitomas tekstas…",
     "displayTooLarge": "Šis dokumentas per didelis, kad jį būtų galima čia parodyti.",
     "displayUnavailable": "Šio dokumento čia parodyti negalima. Failas nepakeistas.",
@@ -1274,8 +1275,8 @@
         "provenance": {
           "connected": "Naudojant prijungtą prieigą",
           "connectedBy": "Prijungė {user}",
-          "delegated": "Perdavė kitas agentas",
-          "delegatedBy": "Agentas perdavė naudotojo {user} vardu",
+          "delegated": "Pradėjo kita DI užduotis",
+          "delegatedBy": "Pradėjo naudotojui {user} skirta DI užduotis",
           "dispatched": "Paleido naudotojas",
           "dispatchedBy": "Paleido {user}",
           "dispatchedInChatBy": "{user} paleido pokalbyje",
@@ -1388,8 +1389,8 @@
           "unreadable": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes nepavyko perskaityti jo turinio. Įkelkite failą dar kartą arba paprašykite kitos kopijos."
         },
         "notYetChecked": "Paslėptas tekstas dar netikrintas.",
-        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
-        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. DI jūsų kompiuteryje jį vis tiek skaito.",
+        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. DI jūsų kompiuteryje jį vis tiek skaito.",
         "reasons": {
           "clipped": "Nukirptas rėmelio krašto",
           "covered": "Uždengtas kito elemento",

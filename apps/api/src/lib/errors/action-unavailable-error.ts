@@ -69,28 +69,28 @@ const COMPUTER_ANSWERS = {
     status: 409,
     message:
       "None of your computers is connected. Open stella desktop on your " +
-      "computer, check that Agents on your computer is on in Settings, then " +
+      "computer, check that AI on your computer is on in Settings, then " +
       "try again.",
   },
   needs_login: {
     kind: "local_runner_needs_login",
     status: 409,
     message:
-      "The coding agent on your computer needs you to sign in again. Sign in " +
+      "AI on your computer needs you to sign in again. Sign in " +
       "through stella desktop, then try again.",
   },
   limited: {
     kind: "local_runner_limit_reached",
     status: 409,
     message:
-      "The coding agent on your computer reached its usage limit. Try again " +
+      "AI on your computer reached its usage limit. Try again " +
       "once the limit resets.",
   },
   harness_unavailable: {
     kind: "local_runner_harness_unavailable",
     status: 409,
     message:
-      "The coding agent on your computer cannot take this request right now. " +
+      "AI on your computer cannot take this request right now. " +
       "Check it in stella desktop.",
   },
   went_away: {
@@ -122,8 +122,7 @@ const COMPUTER_ANSWERS = {
   failed: {
     kind: "local_runner_failed",
     status: 409,
-    message:
-      "The coding agent on your computer stopped without an answer. Try again.",
+    message: "AI on your computer stopped without an answer. Try again.",
   },
   too_large: {
     kind: "local_runner_turn_too_large",
@@ -135,8 +134,7 @@ const COMPUTER_ANSWERS = {
     kind: "deadline_exceeded",
     status: 409,
     message:
-      "The coding agent on your computer did not finish in time. Try again in " +
-      "a moment.",
+      "AI on your computer did not finish in time. Try again in a moment.",
   },
   invalid_answer: {
     kind: "output_invalid",
@@ -213,7 +211,7 @@ export const refusedByComputer = (
           code: AI_FAILURE_CODES.role_not_configured,
           status: 403,
           message:
-            "Agents on your computer is off, and your organization has no " +
+            "AI on your computer is off, and your organization has no " +
             "cloud AI model set up. Turn it on in Settings, or ask an " +
             "organization admin to add an AI key.",
           cause: cloudRefusal,

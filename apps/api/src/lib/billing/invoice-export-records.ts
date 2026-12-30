@@ -598,6 +598,7 @@ export const invoiceAccountingRecords = (
       issueDate: invoice.invoiceDate,
       taxableSupplyDate: invoice.taxableSupplyDate,
       dueDate: invoice.dueDate,
+      paymentInstruction: invoice.paymentInstruction,
       paidDate: invoice.paidDate,
       currency: invoice.currency,
       reference: invoice.reference,

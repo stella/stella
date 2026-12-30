@@ -214,6 +214,7 @@ import {
   runReservedChatCommand,
 } from "@/lib/reserved-chat-commands";
 
+import { OpenPdfTextNotice } from "./open-pdf-text-notice";
 import {
   SkillFileComposer,
   type SkillFileContext,
@@ -2400,6 +2401,13 @@ const OpenFileChatOverlay = ({
           workspaceId={workspaceId ?? threadRef.threadId}
         />
         <PromptBar
+          fileNotice={
+            <OpenPdfTextNotice
+              anonymized={anonymized}
+              file={savedFile}
+              workspaceId={workspaceId}
+            />
+          }
           draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled

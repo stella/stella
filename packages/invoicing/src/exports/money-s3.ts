@@ -8,6 +8,7 @@ import {
 import type { InvoiceParty } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   clip,
   countryCodeOf,
   czechVatBandOf,
@@ -160,8 +161,9 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildMoneyS3Xml = (
   records: readonly InvoiceExportRecord[],
 ): InvoiceExportResult<string> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   const deducting = refuseAdvanceDeductions({
     records,

@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
     "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
     "displayTextPending": "Text wird gelesen…",
     "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
     "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
@@ -1274,8 +1275,8 @@
         "provenance": {
           "connected": "Über verbundenen Zugriff",
           "connectedBy": "Verbunden von {user}",
-          "delegated": "Von einem anderen Agenten delegiert",
-          "delegatedBy": "Von einem Agenten für {user} delegiert",
+          "delegated": "Von einer anderen KI-Aufgabe gestartet",
+          "delegatedBy": "Von einer KI-Aufgabe für {user} gestartet",
           "dispatched": "Von einem Benutzer beauftragt",
           "dispatchedBy": "Von {user} beauftragt",
           "dispatchedInChatBy": "Von {user} im Chat beauftragt",
@@ -1388,8 +1389,8 @@
           "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
         },
         "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
-        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
-        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
         "reasons": {
           "clipped": "Vom Rand eines Rahmens abgeschnitten",
           "covered": "Von etwas anderem verdeckt",

@@ -16,7 +16,7 @@
     "startFree": "Sākt bez maksas"
   },
   "footer": {
-    "agent": "AI aģents",
+    "agent": "Tērzēšana ar AI",
     "anonymization": "Anonimizācija",
     "connect": "Sazināties",
     "contact": "Sazinieties ar mums",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Aktīvā izstrādē",
     "selfHost": "Savā serverī",
-    "subtitle": "<gh>Atvērtā pirmkoda</gh> juridiskā darbvieta: lietas, dokumenti, pārskatīšana un AI aģents, kas atbild, norādot avotus.",
+    "subtitle": "<gh>Atvērtā pirmkoda</gh> juridiskā darbvieta: lietas, dokumenti, pārskatīšana un AI, kas atbild, norādot avotus.",
     "title": "Lieciet AI strādāt katrā lietā."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Ienesiet aktuālo lietas kontekstu rīkos, ar kuriem strādājat.",
     "title": "Darbvieta tagad saprot MCP.",
     "toolsBody": "Meklējiet, lasiet un aizpildiet veidnes, izmantojot to pašu reģistru, uz kura balstās lietotnes stella CLI.",
-    "toolsTitle": "Rīki AI aģentiem."
+    "toolsTitle": "Rīki AI lietotnēm."
   },
   "meta": {
     "homeDescription": "Atvērtā pirmkoda juridiskā darbvieta: dokumenti, lietas, pārskatīšana un izpēte. Izvietojiet paši vai mūsu mākonī. AI pēc lietojuma, bez piesaistes.",
@@ -89,10 +89,10 @@
     "product": "Produkts",
     "products": {
       "agent": {
-        "blurb": "Sarunājieties ar savām lietām, dokumentiem, reģistriem un pievienotajiem rīkiem vienuviet. AI aģents rīkojas ar apstiprinājumu un avotu priekšskatījumiem, atbildes balsta uz citātiem un paplašinās ar prasmēm un ārējiem savienotājiem.",
-        "discover": "Atklājiet AI aģentu",
-        "eyebrow": "AI aģents",
-        "title": "AI aģents, kas strādā ar jūsu lietām, failiem un rīkiem."
+        "blurb": "Sarunājieties ar savām lietām, dokumentiem, reģistriem un pievienotajiem rīkiem vienuviet. AI rīkojas ar apstiprinājumu un avotu priekšskatījumiem, atbildes balsta uz citātiem un paplašinās ar prasmēm un ārējiem savienotājiem.",
+        "discover": "Atklājiet tērzēšanu ar AI",
+        "eyebrow": "Tērzēšana ar AI",
+        "title": "AI, kas strādā ar jūsu lietām, failiem un rīkiem."
       },
       "anonymization": {
         "blurb": "Aizstāj atrastos vārdus, organizācijas un identificējošo informāciju. Rezultātu varat pārbaudīt pirms nosūtīšanas.",
@@ -113,7 +113,7 @@
         "title": "Rediģējiet Word dokumentus pārlūkā, nepametot lietu."
       },
       "public-data": {
-        "blurb": "Tiesu prakse un uzņēmumu reģistri no oficiāliem publiskiem avotiem, ko lietotnes stella Legal Atlas apkopo, saglabājot to struktūru. Izlasiet nolēmumu, pārbaudiet uzņēmumu, sekojiet citātiem un atsaucieties uz jebkuru no tiem lietā vai nododiet to AI aģentam.",
+        "blurb": "Tiesu prakse un uzņēmumu reģistri no oficiāliem publiskiem avotiem, ko lietotnes stella Legal Atlas apkopo, saglabājot to struktūru. Izlasiet nolēmumu, pārbaudiet uzņēmumu, sekojiet citātiem un atsaucieties uz jebkuru no tiem lietā vai nododiet to AI.",
         "discover": "Atklājiet Publiskos datus",
         "eyebrow": "Publiskie dati",
         "title": "Juridiskie dati, gatavi Jūsu darbam."
@@ -161,7 +161,7 @@
           "title": "Strādā ar visām jūsu lietām"
         },
         "1": {
-          "body": "Ienesiet dokumentus sarunā un lūdziet AI aģentam tos izlasīt, salīdzināt vai apkopot.",
+          "body": "Ienesiet dokumentus sarunā un lūdziet AI tos izlasīt, salīdzināt vai apkopot.",
           "title": "Lasa jūsu failus"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Pievienotie rīki"
         },
         "3": {
-          "body": "AI aģents pajautā, pirms rīkojas, tāpēc katru soli kontrolējat jūs.",
+          "body": "AI pajautā, pirms rīkojas, tāpēc katru soli kontrolējat jūs.",
           "title": "Apstiprinājums pirms darbības"
         },
         "4": {
-          "body": "Redziet, ko AI aģents lasa: pie katra soļa tiek rādīts avota priekšskatījums.",
+          "body": "Redziet, ko AI lasa: pie katra soļa tiek rādīts avota priekšskatījums.",
           "title": "Avotu priekšskatījumi"
         },
         "5": {
@@ -182,15 +182,15 @@
         }
       },
       "cta": {
-        "heading": "Uzticiet AI aģentam īstu lietu."
+        "heading": "Izmēģiniet tērzēšanu ar AI reālā lietā."
       },
       "faqs": {
         "0": {
           "answer": "Nē. Pirms rīkoties tas lūdz apstiprinājumu un parāda avota priekšskatījumu tam, ko lasa, tāpēc katru soli varat izsekot un apstiprināt.",
-          "question": "Vai AI aģents rīkojas patstāvīgi?"
+          "question": "Vai AI rīkojas patstāvīgi?"
         },
         "1": {
-          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI aģents var sasniegt, nemainot pašu tērzēšanu.",
+          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI var sasniegt, nemainot pašu tērzēšanu.",
           "question": "Kā pievienot jaunas iespējas?"
         },
         "2": {
@@ -198,25 +198,25 @@
           "question": "No kurienes nāk tā atbildes?"
         }
       },
-      "metaDescription": "Sarunājieties ar savām lietām, dokumentiem, reģistriem un rīkiem. AI aģents rīkojas ar apstiprinājumu, atbild ar citātiem un paplašinās ar prasmēm.",
-      "metaTitle": "AI aģents juridiskajām lietām | stella",
+      "metaDescription": "Sarunājieties ar savām lietām, dokumentiem, reģistriem un rīkiem. AI rīkojas ar apstiprinājumu, atbild ar citātiem un paplašinās ar prasmēm.",
+      "metaTitle": "Tērzēšana ar AI juridiskās lietās | stella",
       "quickAnswer": {
-        "answer": "AI aģents sarunājas ar jūsu lietām, failiem, uzņēmumu reģistriem un pievienotajiem rīkiem. Pirms rīkoties tas lūdz apstiprinājumu, parāda avota priekšskatījumu tam, ko lasa, un atbildes balsta uz citātiem. To varat paplašināt ar atkārtoti izmantojamām prasmēm un ar MCP saderīgiem ārējiem savienotājiem.",
-        "question": "Ko spēj AI aģents?"
+        "answer": "AI sarunājas ar jūsu lietām, failiem, uzņēmumu reģistriem un pievienotajiem rīkiem. Pirms rīkoties tas lūdz apstiprinājumu, parāda avota priekšskatījumu tam, ko lasa, un atbildes balsta uz citātiem. To varat paplašināt ar atkārtoti izmantojamām prasmēm un ar MCP saderīgiem ārējiem savienotājiem.",
+        "question": "Ko var paveikt tērzēšanā ar AI?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Lietas, dokumenti un kontakti vienā tērzēšanā",
             "1": "Ienesiet uzņēmumu un reģistru datus tajā pašā pavedienā",
-            "2": "Nododiet tabulāro pārskatīšanu AI aģentam papildu jautājumiem"
+            "2": "Nododiet tabulāro pārskatīšanu AI papildu jautājumiem"
           },
           "heading": "Viens jautājums visai lietai"
         },
         "1": {
           "bullets": {
             "0": "Katra darbība gaida jūsu apstiprinājumu",
-            "1": "Avota priekšskatījums rāda, ko AI aģents izlasīja katrā solī",
+            "1": "Avota priekšskatījums rāda, ko AI izlasīja katrā solī",
             "2": "Citāti atver avota dokumentu tieši vajadzīgajā vietā"
           },
           "heading": "Kontrole paliek jums"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Prasmes ir instrukcijas un rīki, ko izmantot dažādās lietās",
-            "1": "Ārējie savienotāji ir saderīgi ar MCP, tāpēc AI aģents sasniedz vairāk rīku",
+            "1": "Ārējie savienotāji ir saderīgi ar MCP, tāpēc AI sasniedz vairāk rīku",
             "2": "Pievienojiet iespējas, nemainot tērzēšanas darbību"
           },
           "heading": "Paplašiniet to ar prasmēm un savienotājiem"
@@ -335,7 +335,7 @@
           "title": "Darbvietas atļaujas paliek spēkā"
         },
         "4": {
-          "body": "Komandas atgriež mašīnlasāmu JSON skriptiem un AI aģentiem, kā arī lasāmu termināļa izvadi cilvēkiem.",
+          "body": "Komandas atgriež mašīnlasāmu JSON skriptiem un AI lietotnēm, kā arī lasāmu termināļa izvadi cilvēkiem.",
           "title": "Strukturēta izvade"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Meklējiet, lasiet un strādājiet ar lietotni stella no komandrindas vai ar MCP saderīga klienta. Abas saskarnes izmanto tās pašas iespējas un atļaujas.",
       "metaTitle": "MCP serveris un CLI juridiskajai darbvietai | stella",
       "quickAnswer": {
-        "answer": "Tās ir divas saskarnes uz vienām un tām pašām lietotnes stella iespējām. CLI atveido MCP rīku reģistru kā komandas, savukārt MCP serveris ļauj saderīgiem AI aģentiem un rīkiem strādāt ar lietām, dokumentiem, veidnēm un publiskiem juridiskiem datiem, ievērojot tos pašus piekļuves noteikumus.",
+        "answer": "Tās ir divas saskarnes uz vienām un tām pašām lietotnes stella iespējām. CLI atveido MCP rīku reģistru kā komandas, savukārt MCP serveris ļauj saderīgām AI lietotnēm un rīkiem strādāt ar lietām, dokumentiem, veidnēm un publiskiem juridiskiem datiem, ievērojot tos pašus piekļuves noteikumus.",
         "question": "Kas ir lietotnes stella CLI un MCP serveris?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Atveriet lietas, dokumentus, tiesu praksi, veidnes un citus apstiprinātus rīkus",
             "1": "Iespēju katalogs un CLI komandas tiek ģenerētas no viena reģistra",
-            "2": "Pievienojiet saderīgus AI aģentus, nekopējot juridiskos datus citā darbvietā"
+            "2": "Pievienojiet saderīgas AI lietotnes, nekopējot juridiskos datus citā darbvietā"
           },
           "heading": "Tās pašas iespējas caur MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Pievienojiet serveri un pierakstieties:"
           }
         },
-        "heading": "Pievienojiet AI aģentu",
-        "intro": "Norādiet jebkuram ar MCP saderīgam klientam zemāk redzamo adresi vai sava servera /mcp ceļu, ja izvietojat lietotni stella savā infrastruktūrā. Pirmais savienojums atver pierakstīšanos pārlūkā, un AI aģents saņem tikai tās atļaujas, kuras apstiprināt.",
+        "heading": "Pievienojiet AI lietotni",
+        "intro": "Norādiet jebkuram ar MCP saderīgam klientam zemāk redzamo adresi vai sava servera /mcp ceļu, ja izvietojat lietotni stella savā infrastruktūrā. Pirmais savienojums atver pierakstīšanos pārlūkā, un AI lietotne saņem tikai tās atļaujas, kuras apstiprināt.",
         "outro": "Tāpat pieslēdzas jebkurš klients, kas atbalsta Streamable HTTP ar OAuth 2.1. Ērtāk terminālī? Instalējiet CLI un pierakstieties:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Vai to pašu dokumentu varu atvērt programmā Microsoft Word?"
         },
         "5": {
-          "answer": "Jā. Dokuments ir daļa no lietas, tāpēc AI aģents var to izlasīt un ieteikt labojumus kā izsekotas izmaiņas tajā pašā dokumentā.",
+          "answer": "Jā. Dokuments ir daļa no lietas, tāpēc AI var to izlasīt un ieteikt labojumus kā izsekotas izmaiņas tajā pašā dokumentā.",
           "question": "Vai lietotnes stella AI var strādāt ar dokumentu, ko rediģēju?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Pārejiet starp dokumentu un tā lietu, neaugšupielādējot kopijas",
             "1": "Turiet dokumenta rekvizītus un versijas kopā ar failu",
             "2": "Vajadzības gadījumā atveriet to pašu dokumentu caur tiltu uz datoru",
-            "3": "Izmantojiet dokumentu kā kontekstu AI aģentam"
+            "3": "Izmantojiet dokumentu kā kontekstu AI"
           },
           "heading": "Saistīts ar pārējo lietu"
         }
@@ -539,7 +539,7 @@
           "title": "Pēc jurisdikcijas"
         },
         "5": {
-          "body": "Atsaucieties uz jebkuru avotu lietā, lai AI aģenta atbildes paliktu izsekojamas līdz tam.",
+          "body": "Atsaucieties uz jebkuru avotu lietā, lai AI atbildes paliktu izsekojamas līdz tam.",
           "title": "Pamats AI atbildēm"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Kādas jurisdikcijas un reģistri ir aptverti?"
         },
         "2": {
-          "answer": "Jā. Publiskie dati, uz kuriem atsaucas lietā, kļūst par pamatotu avotu: AI aģents citē pašu nolēmumu vai ierakstu, tāpēc tā atbildes paliek izsekojamas.",
+          "answer": "Jā. Publiskie dati, uz kuriem atsaucas lietā, kļūst par pamatotu avotu: AI citē pašu nolēmumu vai ierakstu, tāpēc tā atbildes paliek izsekojamas.",
           "question": "Vai AI var izmantot šos datus?"
         }
       },
       "metaDescription": "Tiesu prakse un uzņēmumu reģistri no oficiāliem publiskiem avotiem. Lasiet nolēmumus, pārbaudiet uzņēmumus, sekojiet citātiem un ienesiet tos lietā.",
       "metaTitle": "Tiesu prakse un uzņēmumu reģistri | stella",
       "quickAnswer": {
-        "answer": "Divu veidu. Oficiāla publiska tiesu prakse, apkopota, saglabājot tās struktūru, tāpēc varat lasīt un meklēt nolēmumus un sekot to citātiem. Un tieša piekļuve valsts uzņēmumu un komercreģistriem, lai oficiālus uzņēmumu datus ienestu tieši lietā. Abi ir pamatoti avoti, ko AI aģents var citēt.",
+        "answer": "Divu veidu. Oficiāla publiska tiesu prakse, apkopota, saglabājot tās struktūru, tāpēc varat lasīt un meklēt nolēmumus un sekot to citātiem. Un tieša piekļuve valsts uzņēmumu un komercreģistriem, lai oficiālus uzņēmumu datus ienestu tieši lietā. Abi ir pamatoti avoti, ko AI var citēt.",
         "question": "Kādus publiskos datus stella ienes?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Atsaucieties uz nolēmumu vai uzņēmuma ierakstu tieši lietā",
-            "1": "AI aģents citē pašu avotu, nevis pārstāstu",
+            "1": "AI citē pašu avotu, nevis pārstāstu",
             "2": "Meklējiet pāri visiem avotiem, ne tikai vienā"
           },
-          "heading": "Viens pamatots avots AI aģentam"
+          "heading": "Viens pamatots avots AI"
         }
       }
     },
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Pārskatīšana glabājas lietā, līdzās tās failiem un sarunām",
-            "1": "Nododiet pārskatīšanu AI aģentam papildu jautājumiem",
+            "1": "Nododiet pārskatīšanu AI papildu jautājumiem",
             "2": "Eksportējiet tabulu vai turpiniet to precizēt uz vietas"
           },
           "heading": "Tur, kur norit darbs"
@@ -812,7 +812,7 @@
           "title": "Pārskatīšana un izpēte"
         },
         "3": {
-          "body": "Turiet AI aģentu un zināšanu rīkus tajā pašā darbvietā, kur atrodas faili.",
+          "body": "Turiet AI un zināšanu rīkus tajā pašā darbvietā, kur atrodas faili.",
           "title": "Tērzēšana un zināšanu rīki"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "AI aģents pārmeklē lietu, izlasa būtisko tekstu un atbild ar citātiem, kas atver avotu tieši vajadzīgajā vietā. Izmantojiet to tieši lietotnē stella vai savienojiet ar rīkiem, ar kuriem jau strādājat.",
-    "agentEyebrow": "AI aģents",
+    "agentBody": "AI pārmeklē lietu, izlasa būtisko tekstu un atbild ar citātiem, kas atver avotu tieši vajadzīgajā vietā. Izmantojiet to tieši lietotnē stella vai savienojiet ar rīkiem, ar kuriem jau strādājat.",
+    "agentEyebrow": "Tērzēšana ar AI",
     "agentTitle": "Pietiek pajautāt. Katra atbilde norāda avotu.",
     "bringEditorToFront": "Pārvietot lietotnes stella redaktoru priekšplānā",
     "bringTerminalToFront": "Pārvietot lietotnes stella termināli priekšplānā",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 59/2022 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataSupremeAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 1525/2025 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataTitle": "Tiesu prakse un reģistri pa rokai.",
-    "exploreAgent": "Iepazīt AI aģentu",
+    "exploreAgent": "Iepazīstiet tērzēšanu ar AI",
     "exploreAnonymization": "Iepazīt anonimizāciju",
     "explorePublicData": "Iepazīt publiskos datus",
     "exploreTabularReview": "Iepazīt tabulāro pārskatīšanu",
     "exploreTemplates": "Iepazīt veidnes",
     "exploreWorkspace": "Iepazīt darbvietu",
     "eyebrow": "Savienota darbvieta",
-    "intro": "Avota materiāli, pārskatīšana un gala dokumenti paliek lietā un balstās cits uz cita. Pie lietas strādājiet kopā ar AI aģentu un pārbaudiet katru tā soli.",
+    "intro": "Avota materiāli, pārskatīšana un gala dokumenti paliek lietā un balstās cits uz cita. Pie lietas strādājiet kopā ar AI un pārbaudiet katru tā soli.",
     "openEditor": "Atvērt redaktoru",
     "proofByokBody": "AI funkcijām izmantojiet savas pakalpojumu sniedzēja atslēgas.",
     "proofByokTitle": "Izmantojiet savus modeļus",

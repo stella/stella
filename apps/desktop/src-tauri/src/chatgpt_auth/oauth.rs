@@ -572,11 +572,7 @@ mod tests {
       html.matches("data-slot=\"outcome-button-label\"").count(),
       1
     );
-    for label in [
-      "AI&#32;and&#32;agents",
-      "AI&#32;subscriptions",
-      "Sign&#32;in",
-    ] {
+    for label in ["AI", "AI&#32;subscriptions", "Sign&#32;in"] {
       assert!(html.contains(&format!(">{label}</bdi>")), "{label}");
     }
   }

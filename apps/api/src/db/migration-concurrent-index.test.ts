@@ -201,6 +201,10 @@ const APPROVED_PROCEDURAL_STATEMENTS = new Set([
   // The body is static DDL under the migration's 1s lock and 5s statement
   // budgets; a table with rows is left alone.
   "20261229102551_invoice_number_unique/migration.sql:10bce9835870dff871db9dd2bff6b09cb0260307174da0ad1844cf7fb66fb8a6",
+  // Check the existing invoice link owner and grants, then verify that the
+  // recreated function has exactly the same privileges in this transaction.
+  "20261230072351_invoice_payment_instruction/migration.sql:0274385a25a3515339d36faacad2b2a4089f8edf9f98120aa96f9b527d3911b1",
+  "20261230072351_invoice_payment_instruction/migration.sql:78a46b98da934dfe9f8d6c896936192f38e12e6e13bf704201065c211b2df5af",
 ]);
 
 // These exact fingerprints cover the 94 generated catalog lookups plus their
