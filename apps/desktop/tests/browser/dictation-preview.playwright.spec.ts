@@ -829,6 +829,7 @@ for (const language of ["cs", "de", "pl"] as const) {
     const longDevice =
       "Conference Room USB Audio Interface with Beamforming Microphone Array";
     for (const noSoundDevice of [shortDevice, longDevice]) {
+      await page.mouse.move(1, 1);
       const lockedSilent = {
         ...silentHold,
         stage: "locked",

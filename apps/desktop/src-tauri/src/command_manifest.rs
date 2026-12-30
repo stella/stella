@@ -60,6 +60,7 @@ macro_rules! with_stella_commands {
       dictation::dictation_set_citation_form => "dictation_set_citation_form",
       dictation::dictation_set_sounds => "dictation_set_sounds",
       dictation::dictation_set_bar_placement => "dictation_set_bar_placement",
+      dictation::dictation_set_insert_text => "dictation_set_insert_text",
       dictation::dictation_set_retype_shortcut => "dictation_set_retype_shortcut",
       dictation::dictation_set_fix_shortcut => "dictation_set_fix_shortcut",
       dictation_learned::dictation_learned_get => "dictation_learned_get",

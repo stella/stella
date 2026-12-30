@@ -1095,6 +1095,12 @@
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
     "holdToSpeak": "Przytrzymaj <key>{shortcut}</key> i mów.",
+    "insertText": {
+      "description": "Po wklejeniu poprzednia zawartość schowka wraca na miejsce.",
+      "paste": "Wklej",
+      "title": "Wstawianie tekstu",
+      "type": "Wpisz"
+    },
     "instructionPhrases": {
       "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
       "phrases": "Frazy rozpoczynające instrukcję",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Otwórz Ustawienia",
       "openSoundMac": "Otwórz ustawienia Dźwięku",
       "openSoundPc": "Otwórz ustawienia dźwięku",
+      "pasteReplacedBody": "Zawartość schowka zmieniła się podczas wklejania. Zanim ponownie zaczniesz dyktować, sprawdź, co zostało wklejone.",
+      "pasteTitle": "Sprawdź podyktowany tekst",
+      "pasteUnreadBody": "Tekst jest w schowku. Jeśli się nie pojawił, naciśnij {shortcut}, aby go wkleić.",
       "silentBody": "Wybierz inny mikrofon i spróbuj ponownie.",
       "title": "stella nie słyszy mikrofonu"
     },

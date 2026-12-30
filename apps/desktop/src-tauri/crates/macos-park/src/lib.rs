@@ -167,6 +167,8 @@ mod input_count;
 pub use input_count::{InputCount, input_count, pointer_count};
 
 #[cfg(target_os = "macos")]
+pub mod pasteboard;
+#[cfg(target_os = "macos")]
 mod text_input;
 #[cfg(target_os = "macos")]
 pub use text_input::{
@@ -265,6 +267,8 @@ mod clipboard_turn;
 pub use clipboard_turn::{ClipboardTurn, ClipboardTurns};
 #[cfg(target_os = "windows")]
 mod windows_clipboard_turn;
+#[cfg(any(test, target_os = "windows"))]
+pub mod windows_pasteboard;
 
 #[cfg(target_os = "windows")]
 mod windows_password_field;

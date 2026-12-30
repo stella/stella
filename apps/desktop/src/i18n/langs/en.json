@@ -1095,6 +1095,12 @@
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
     "holdToSpeak": "Hold <key>{shortcut}</key> and speak.",
+    "insertText": {
+      "description": "Your previous clipboard comes back after a paste.",
+      "paste": "Paste it",
+      "title": "Insert text",
+      "type": "Type it"
+    },
     "instructionPhrases": {
       "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
       "phrases": "Phrases that start an instruction",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Open Settings",
       "openSoundMac": "Open Sound settings",
       "openSoundPc": "Open sound settings",
+      "pasteReplacedBody": "The clipboard changed during the paste. Check which words appeared before you dictate again.",
+      "pasteTitle": "Check your dictation",
+      "pasteUnreadBody": "Your text is on the clipboard. If it hasn’t appeared, press {shortcut} to paste it.",
       "silentBody": "Choose another microphone, then try again.",
       "title": "stella could not hear your microphone"
     },

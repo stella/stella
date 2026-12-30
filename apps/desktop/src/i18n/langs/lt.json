@@ -1095,6 +1095,12 @@
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
     "holdToSpeak": "Laikykite <key>{shortcut}</key> ir kalbėkite.",
+    "insertText": {
+      "description": "Po įklijavimo ankstesnis iškarpinės turinys grįžta.",
+      "paste": "Įklijuoti",
+      "title": "Teksto įterpimas",
+      "type": "Įvesti"
+    },
     "instructionPhrases": {
       "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
       "phrases": "Frazės, kuriomis prasideda nurodymas",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Atidaryti nustatymus",
       "openSoundMac": "Atidaryti garso nustatymus",
       "openSoundPc": "Atidaryti garso nustatymus",
+      "pasteReplacedBody": "Įklijuojant pasikeitė iškarpinės turinys. Prieš vėl diktuodami patikrinkite, kas buvo įklijuota.",
+      "pasteTitle": "Patikrinkite padiktuotą tekstą",
+      "pasteUnreadBody": "Tekstas yra iškarpinėje. Jei jis nepasirodė, paspauskite „{shortcut}“, kad jį įklijuotumėte.",
       "silentBody": "Pasirinkite kitą mikrofoną ir bandykite dar kartą.",
       "title": "„stella“ negirdi mikrofono"
     },

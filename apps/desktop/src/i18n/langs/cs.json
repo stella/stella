@@ -1095,6 +1095,12 @@
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
     "holdToSpeak": "Podržte <key>{shortcut}</key> a mluvte.",
+    "insertText": {
+      "description": "Po vložení se do schránky vrátí její předchozí obsah.",
+      "paste": "Vložit",
+      "title": "Vkládání textu",
+      "type": "Napsat"
+    },
     "instructionPhrases": {
       "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
       "phrases": "Fráze, kterými začíná pokyn",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Otevřít Nastavení",
       "openSoundMac": "Otevřít nastavení Zvuku",
       "openSoundPc": "Otevřít nastavení zvuku",
+      "pasteReplacedBody": "Během vkládání se změnil obsah schránky. Než začnete znovu diktovat, zkontrolujte, co se vložilo.",
+      "pasteTitle": "Zkontrolujte nadiktovaný text",
+      "pasteUnreadBody": "Text je ve schránce. Pokud se neobjevil, vložte ho stisknutím {shortcut}.",
       "silentBody": "Vyberte jiný mikrofon a zkuste to znovu.",
       "title": "stella neslyší váš mikrofon"
     },

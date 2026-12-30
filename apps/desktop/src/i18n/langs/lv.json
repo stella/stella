@@ -1095,6 +1095,12 @@
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
     "holdToSpeak": "Turiet <key>{shortcut}</key> un runājiet.",
+    "insertText": {
+      "description": "Pēc ielīmēšanas starpliktuves iepriekšējais saturs atgriežas.",
+      "paste": "Ielīmēt",
+      "title": "Teksta ievietošana",
+      "type": "Ierakstīt"
+    },
     "instructionPhrases": {
       "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
       "phrases": "Frāzes, ar kurām sākas norādījums",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Atvērt iestatījumus",
       "openSoundMac": "Atvērt skaņas iestatījumus",
       "openSoundPc": "Atvērt skaņas iestatījumus",
+      "pasteReplacedBody": "Ielīmēšanas laikā mainījās starpliktuves saturs. Pirms turpināt diktēt, pārbaudiet, kas tika ielīmēts.",
+      "pasteTitle": "Pārbaudiet diktēto tekstu",
+      "pasteUnreadBody": "Teksts ir starpliktuvē. Ja tas nav parādījies, nospiediet {shortcut}, lai to ielīmētu.",
       "silentBody": "Izvēlieties citu mikrofonu un mēģiniet vēlreiz.",
       "title": "stella nedzird jūsu mikrofonu"
     },

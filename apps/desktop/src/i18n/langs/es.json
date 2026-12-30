@@ -1095,6 +1095,12 @@
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
     "holdToSpeak": "Mantén pulsado <key>{shortcut}</key> y habla.",
+    "insertText": {
+      "description": "El contenido anterior del portapapeles vuelve tras pegar.",
+      "paste": "Pegarlo",
+      "title": "Insertar texto",
+      "type": "Escribirlo"
+    },
     "instructionPhrases": {
       "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
       "phrases": "Frases que inician una instrucción",
@@ -1180,6 +1186,9 @@
       "openSettingsPc": "Abrir Configuración",
       "openSoundMac": "Abrir ajustes de Sonido",
       "openSoundPc": "Abrir configuración de sonido",
+      "pasteReplacedBody": "El contenido del portapapeles cambió al pegar. Comprueba qué se ha pegado antes de volver a dictar.",
+      "pasteTitle": "Revisa el texto dictado",
+      "pasteUnreadBody": "El texto está en el portapapeles. Si no ha aparecido, pulsa {shortcut} para pegarlo.",
       "silentBody": "Elige otro micrófono y vuelve a intentarlo.",
       "title": "stella no oye tu micrófono"
     },
