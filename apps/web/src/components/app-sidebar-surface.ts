@@ -38,19 +38,17 @@ const appSidebarFill = (surface: AppSidebarSurface): string => {
 };
 
 type AppSidebarSurfaceProps = {
-  className: string;
-  style: CSSProperties & { "--app-sidebar-fill": string };
+  style: CSSProperties & { "--soft-surface-fill": string };
+  surface: "soft";
 };
 
 /**
- * The props that paint a sidebar's surface: the values of Soft
- * (`@stll/ui/soft-surface.css`) over the surface's fill, on the panel itself,
- * which the shared sidebar draws. The only place that styles the sidebar's inner panel.
+ * The props that paint a sidebar's surface: Soft over the surface's fill,
+ * drawn by the shared sidebar on its own panel.
  */
 export const appSidebarSurfaceProps = (
   surface: AppSidebarSurface,
 ): AppSidebarSurfaceProps => ({
-  className:
-    "[&_[data-slot=sidebar-inner]]:bg-[color-mix(in_srgb,var(--app-sidebar-fill)_var(--soft-surface-tint),transparent)] [&_[data-slot=sidebar-inner]]:backdrop-blur-(--soft-surface-blur)",
-  style: { "--app-sidebar-fill": appSidebarFill(surface) },
+  style: { "--soft-surface-fill": appSidebarFill(surface) },
+  surface: "soft",
 });

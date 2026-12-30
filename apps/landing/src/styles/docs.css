@@ -149,10 +149,9 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Header: translucent like the landing's sticky bar. */
+/* The header draws the shared surface itself (docs/Header.astro). */
 .page > .header {
-  backdrop-filter: blur(var(--soft-surface-blur))
-    saturate(var(--soft-surface-saturation));
+  background: none;
 }
 
 /* One light line leads the page; the headings under it only name parts. */

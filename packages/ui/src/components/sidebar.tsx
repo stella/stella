@@ -220,11 +220,17 @@ const Sidebar = ({
   collapsible = "offcanvas",
   mobileTitle = DEFAULT_MOBILE_TITLE,
   mobileDescription = DEFAULT_MOBILE_DESCRIPTION,
+  surface = "solid",
   className,
   style,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  /**
+   * What the panel is made of: its own colour, or the shared see-through
+   * surface over `--soft-surface-fill`.
+   */
+  surface?: "solid" | "soft";
   /**
    * Which edge the sidebar docks to. Despite the physical name, this is
    * applied as a *logical* position: `"left"` docks at the CSS inline-start
@@ -290,7 +296,10 @@ const Sidebar = ({
             <SheetDescription>{mobileDescription}</SheetDescription>
           </SheetHeader>
           <div
-            className="flex h-full w-full flex-col"
+            className={cn(
+              "flex h-full w-full flex-col",
+              surface === "soft" && "soft-surface soft-band",
+            )}
             data-slot="sidebar-inner"
           >
             {children}
@@ -352,7 +361,10 @@ const Sidebar = ({
         {...props}
       >
         <div
-          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
+          className={cn(
+            "group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm",
+            surface === "soft" ? "soft-surface soft-band" : "bg-sidebar",
+          )}
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
         >

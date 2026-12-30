@@ -2772,6 +2772,7 @@
     "SheetPopup.variant": ["default", "inset"],
     "Sidebar.collapsible": ["icon", "none", "offcanvas"],
     "Sidebar.side": ["left", "right"],
+    "Sidebar.surface": ["soft", "solid"],
     "Sidebar.variant": ["floating", "inset", "sidebar"],
     "SidebarMenuButton.size": ["default", "lg", "rail", "sm"],
     "SidebarMenuButton.variant": ["default", "outline"],

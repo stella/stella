@@ -17,6 +17,7 @@ const appUrl = "https://my.stll.app";
 const githubUrl = "https://github.com/stella/stella";
 ---
 
+<div class="surface soft-surface soft-band" aria-hidden="true"></div>
 <div class="header">
   <div class="title-wrapper sl-flex">
     <a href={localizePath("/", locale)} class="wordmark sl-flex">
@@ -50,6 +51,12 @@ const githubUrl = "https://github.com/stella/stella";
 </div>
 
 <style>
+  /* Fills Starlight's fixed bar around this content, padding included. */
+  .surface {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
   .header {
     display: flex;
     gap: var(--sl-nav-gap);
