@@ -500,6 +500,8 @@ pub fn install_update(
   package: &crate::updater::VerifiedUpdatePackage,
   _clearance: &crate::updater::RelaunchClearance<'_>,
 ) -> Result<(), String> {
+  #[cfg(dictation)]
+  crate::dictation_paste::delivery::quit();
   update
     .install(package.as_bytes())
     .map_err(|error| error.to_string())

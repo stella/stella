@@ -19,10 +19,10 @@ use crate::{
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const SETTLE: Duration = Duration::from_millis(100);
-// A provider can be asked only once. If another reader got there before
-// the shortcut, later reads can hit the system cache invisibly. Allow a full
-// second for the queued shortcut instead of treating that read as delivery.
-const EARLY_GRACE: Duration = Duration::from_secs(1);
+// Hold the pasted text on the clipboard for at least 3 s after the shortcut
+// before restoring the user's copy in the background. An app that reads later
+// than 3 s after the shortcut can still see the restored copy.
+const RESTORE_HOLD: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ownership {
@@ -47,6 +47,9 @@ enum Next {
   Continue,
 }
 
+// Foreground progression after the shortcut. A read before the shortcut never
+// counts as the app's read; with several runs, a clipboard manager that reads
+// right after the shortcut looks like the app.
 fn next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
   sent: T,
   read: Option<T>,
@@ -59,11 +62,40 @@ fn next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
     Ownership::Ours => {}
   }
   match read {
-    Some(at) if at <= sent && now >= sent + EARLY_GRACE => Next::Continue,
     Some(at) if at > sent && now >= at + SETTLE => Next::Continue,
     None if now >= sent + READ_TIMEOUT => Next::Unread,
     _ => Next::Wait,
   }
+}
+
+// Background restore readiness: never restore before `RESTORE_HOLD` after the
+// shortcut, and for a post-shortcut read also wait `SETTLE` after the read.
+fn restore_next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
+  sent: T,
+  read: Option<T>,
+  now: T,
+  owner: Ownership,
+) -> Next {
+  match owner {
+    Ownership::Unknown => return Next::Wait,
+    Ownership::Replaced => return Next::Replaced,
+    Ownership::Ours => {}
+  }
+  match read {
+    None => Next::Unread,
+    Some(at) if now >= sent + RESTORE_HOLD && (at <= sent || now >= at + SETTLE) => {
+      Next::Continue
+    }
+    Some(_) => Next::Wait,
+  }
+}
+
+fn quit_restore<S, E>(
+  slot: &mut Option<Pending<S>>,
+  restore: impl FnOnce(isize, &S) -> Result<(), E>,
+) -> Option<Result<(), E>> {
+  let last = slot.take()?;
+  Some(restore(last.count, &last.original))
 }
 
 // The engine can finish after a read even when the board is unavailable.
@@ -136,6 +168,26 @@ impl<T: Copy + Ord + std::ops::Add<Duration, Output = T>> Run<T> {
     let owner = ownership(backup.count, current);
     match self.sent {
       Some(sent) => next(sent, self.signal.get().copied(), now, owner),
+      None => match owner {
+        Ownership::Ours => Next::Continue,
+        Ownership::Unknown => Next::Wait,
+        Ownership::Replaced => Next::Replaced,
+      },
+    }
+  }
+
+  fn restore_status<S>(
+    &self,
+    pending: Option<&Pending<S, T>>,
+    current: Option<isize>,
+    now: T,
+  ) -> Next {
+    let Some(backup) = pending.filter(|p| Arc::ptr_eq(&p.signal, &self.signal)) else {
+      return Next::Replaced;
+    };
+    let owner = ownership(backup.count, current);
+    match self.sent {
+      Some(sent) => restore_next(sent, self.signal.get().copied(), now, owner),
       None => match owner {
         Ownership::Ours => Next::Continue,
         Ownership::Unknown => Next::Wait,
@@ -231,8 +283,8 @@ trait DeliveryOps {
     reason: TypingReason,
   ) -> Result<(), Failure>;
   fn publish(&mut self, text: &str) -> Result<PublishOutcome, Failure>;
-  fn send_paste(&mut self) -> Result<PasteOutcome, Failure>;
-  fn wait_run(&mut self) -> RunOutcome;
+  fn send_paste(&mut self, has_later_text: bool) -> Result<PasteOutcome, Failure>;
+  fn wait_run(&mut self, has_later_text: bool) -> RunOutcome;
   fn replace_unread(
     &mut self,
     rest_text: &str,
@@ -315,7 +367,7 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
       }
     }
 
-    match ops.send_paste()? {
+    match ops.send_paste(has_later_text)? {
       PasteOutcome::Sent => {
         any_pasted = true;
       }
@@ -341,7 +393,7 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
     }
 
     remaining = after_run;
-    match ops.wait_run() {
+    match ops.wait_run(has_later_text) {
       RunOutcome::Continued => {}
       RunOutcome::Replaced { read } => {
         let to_type = if read { after_run } else { run_and_rest };
@@ -519,14 +571,22 @@ pub mod delivery {
     PENDING.lock().unwrap_or_else(|error| error.into_inner())
   }
 
-  /// Materialize a pending shortcut before the provider exits. Its
-  /// in-memory backup dies with the process.
+  /// Restores the user's original clipboard whenever a held or unread
+  /// dictation item is still owned at exit or update. Runs at most once and
+  /// never overwrites an external copy.
   pub fn quit() {
-    let last = pending().take();
-    if let Some(last) = last
-      && !pasteboard::materialize(last.count)
-    {
-      tracing::debug!("pending dictation clipboard unavailable at exit");
+    let outcome = quit_restore(&mut pending(), |count, original| {
+      pasteboard::restore(count, original).map(|_| ())
+    });
+    match outcome {
+      None => {}
+      Some(Ok(())) => tracing::debug!("restored dictation clipboard at exit"),
+      Some(Err(WriteError::Replaced)) => {
+        tracing::debug!("dictation clipboard already replaced at exit");
+      }
+      Some(Err(error)) => {
+        tracing::debug!(?error, "dictation clipboard restore unavailable at exit");
+      }
     }
     #[cfg(target_os = "windows")]
     if !pasteboard::quit() {
@@ -598,7 +658,7 @@ pub mod delivery {
     let signal = &run.signal;
     let backup = pending().clone();
     let status =
-      run.status(backup.as_ref(), pasteboard::change_count(), Instant::now());
+      run.restore_status(backup.as_ref(), pasteboard::change_count(), Instant::now());
     let Some(backup) = backup.filter(|p| Arc::ptr_eq(&p.signal, signal)) else {
       return Attempt::Finished(ClipboardEnd::Replaced);
     };
@@ -639,8 +699,18 @@ pub mod delivery {
       self.status(backup.as_ref(), pasteboard::change_count(), Instant::now())
     }
 
+    fn restore_poll(&self) -> Next {
+      let backup = pending().clone();
+      self.restore_status(backup.as_ref(), pasteboard::change_count(), Instant::now())
+    }
+
     fn restore(self, app: &AppHandle) -> ClipboardEnd {
       self.restore_after_wait(app, 0)
+    }
+
+    fn restore_immediate(mut self, app: &AppHandle) -> ClipboardEnd {
+      self.sent = None;
+      self.restore(app)
     }
 
     fn restore_after_wait(self, app: &AppHandle, mut attempts: usize) -> ClipboardEnd {
@@ -673,7 +743,7 @@ pub mod delivery {
 
     fn wait_late(self, app: AppHandle, attempts: usize) {
       tauri::async_runtime::spawn(async move {
-        while matches!(self.poll(), Next::Wait | Next::Unread) {
+        while matches!(self.restore_poll(), Next::Wait | Next::Unread) {
           tokio::time::sleep(Duration::from_millis(250)).await;
         }
         tauri::async_runtime::spawn_blocking(move || {
@@ -898,20 +968,30 @@ pub mod delivery {
       }
     }
 
-    fn send_paste(&mut self) -> Result<PasteOutcome, Failure> {
+    fn send_paste(&mut self, has_later_text: bool) -> Result<PasteOutcome, Failure> {
       let expected = self.expected;
+      let signal = self.current_signal.clone().unwrap_or_default();
       #[cfg(target_os = "windows")]
       let shortcut = self.shortcut;
+      enum PostAttempt {
+        Unknown,
+        EarlyRead,
+        Posted(Instant),
+      }
       let start = Instant::now();
       let sent = loop {
         if let Err(err) = guard(self.app, self.focus) {
           return Ok(PasteOutcome::Failed(err));
         }
+        let check_signal = signal.clone();
         let posted = on_board(self.app, move |_| {
           match ownership(expected, pasteboard::change_count()) {
-            Ownership::Unknown => return Ok(None),
+            Ownership::Unknown => return Ok(PostAttempt::Unknown),
             Ownership::Replaced => return Err(Failure::PasteReplaced),
             Ownership::Ours => {}
+          }
+          if has_later_text && check_signal.get().is_some() {
+            return Ok(PostAttempt::EarlyRead);
           }
           #[cfg(target_os = "macos")]
           pasteboard::press_paste().map_err(|_post| Failure::Accessibility)?;
@@ -919,12 +999,17 @@ pub mod delivery {
           if !dictation_input::paste(shortcut) {
             return Err(Failure::Accessibility);
           }
-          Ok(Some(Instant::now()))
+          Ok(PostAttempt::Posted(Instant::now()))
         })?;
         match posted {
-          Ok(Some(at)) => break at,
-          Ok(None) if start.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
-          Ok(None) => {
+          Ok(PostAttempt::Posted(at)) => break at,
+          Ok(PostAttempt::EarlyRead) => {
+            return Ok(PasteOutcome::Fallback(TypingReason::EarlyRead));
+          }
+          Ok(PostAttempt::Unknown) if start.elapsed() < READ_TIMEOUT => {
+            thread::sleep(POLL);
+          }
+          Ok(PostAttempt::Unknown) => {
             return Ok(PasteOutcome::Fallback(TypingReason::SnapshotUnavailable));
           }
           // SendInput inserted zero events. A higher-integrity destination
@@ -940,7 +1025,7 @@ pub mod delivery {
           Err(failure) => return Ok(PasteOutcome::Failed(failure)),
         }
       };
-      let signal = self.current_signal.take().unwrap_or_default();
+      let signal = self.current_signal.take().unwrap_or(signal);
       self.owned = Some(Run {
         signal,
         sent: Some(sent),
@@ -953,7 +1038,7 @@ pub mod delivery {
       Ok(PasteOutcome::Sent)
     }
 
-    fn wait_run(&mut self) -> RunOutcome {
+    fn wait_run(&mut self, has_later_text: bool) -> RunOutcome {
       let Some(run) = self.owned.clone() else {
         return RunOutcome::Replaced { read: false };
       };
@@ -961,6 +1046,10 @@ pub mod delivery {
         return RunOutcome::Replaced { read: false };
       };
       loop {
+        if !has_later_text && run.signal.get().is_some_and(|&at| at <= sent) {
+          self.record_read(sent, &run.signal);
+          return RunOutcome::Continued;
+        }
         match foreground(run.poll(), sent.elapsed(), run.signal.get().is_some()) {
           Next::Wait => thread::sleep(POLL),
           Next::Replaced => {
@@ -1110,17 +1199,13 @@ pub mod delivery {
 
     fn restore_owned(&mut self) {
       if let Some(run) = self.owned.take() {
-        run.restore(self.app);
+        run.restore_immediate(self.app);
       }
     }
 
     fn rollback_unread(&mut self) {
       if let Some(run) = self.owned.take() {
-        let rollback = Run {
-          signal: run.signal,
-          sent: None,
-        };
-        rollback.restore(self.app);
+        run.restore_immediate(self.app);
       }
     }
 
@@ -1195,13 +1280,24 @@ pub mod delivery {
       ..
     } = ops;
     if let Some(run) = owned {
-      let clipboard = run.restore(app);
-      if matches!(method, Method::Pasted { .. }) {
-        *method = Method::Pasted {
-          read,
-          early_read,
-          clipboard,
-        };
+      if result.is_ok() && run.sent.is_some() {
+        run.wait_late(app.clone(), 0);
+        if matches!(method, Method::Pasted { .. }) {
+          *method = Method::Pasted {
+            read,
+            early_read,
+            clipboard: ClipboardEnd::Left,
+          };
+        }
+      } else {
+        let clipboard = run.restore_immediate(app);
+        if matches!(method, Method::Pasted { .. }) {
+          *method = Method::Pasted {
+            read,
+            early_read,
+            clipboard,
+          };
+        }
       }
     }
     result
@@ -1322,11 +1418,17 @@ mod tests {
       original: "original",
       signal: run.signal.clone(),
     };
-    let settled = now + EARLY_GRACE;
+    let settled = now + RESTORE_HOLD;
     run.cleared(Some(&mut backup), 8);
     assert_eq!(backup.original, "original");
-    assert_eq!(run.status(Some(&backup), Some(8), settled), Next::Continue);
-    assert_eq!(run.status(Some(&backup), Some(9), settled), Next::Replaced);
+    assert_eq!(
+      run.restore_status(Some(&backup), Some(8), settled),
+      Next::Continue
+    );
+    assert_eq!(
+      run.restore_status(Some(&backup), Some(9), settled),
+      Next::Replaced
+    );
     backup.signal = Arc::default();
     run.cleared(Some(&mut backup), 10);
     assert_eq!(backup.count, 8);
@@ -1452,19 +1554,63 @@ mod tests {
   }
 
   #[test]
-  fn early_reader_does_not_authorize_an_immediate_restore() {
+  fn early_reader_never_counts_as_app_read_and_holds_for_three_seconds() {
     let early = Duration::ZERO;
     let sent = early + Duration::from_secs(2);
     for read in [early, sent] {
+      // Early read never counts as the app's read in `next()`.
       assert_eq!(
         next(sent, Some(read), sent + SETTLE, Ownership::Ours),
         Next::Wait
       );
       assert_eq!(
-        next(sent, Some(read), sent + EARLY_GRACE, Ownership::Ours),
+        next(sent, Some(read), sent + RESTORE_HOLD, Ownership::Ours),
+        Next::Wait
+      );
+      // Background restore holds the clipboard until at least 3 s after shortcut.
+      assert_eq!(
+        restore_next(
+          sent,
+          Some(read),
+          sent + Duration::from_secs(2),
+          Ownership::Ours
+        ),
+        Next::Wait
+      );
+      assert_eq!(
+        restore_next(sent, Some(read), sent + RESTORE_HOLD, Ownership::Ours),
         Next::Continue
       );
     }
+    // Even a normal post-shortcut read holds until at least 3 s after shortcut.
+    let normal_read = sent + Duration::from_millis(50);
+    assert_eq!(
+      restore_next(
+        sent,
+        Some(normal_read),
+        normal_read + SETTLE,
+        Ownership::Ours
+      ),
+      Next::Wait
+    );
+    assert_eq!(
+      restore_next(
+        sent,
+        Some(normal_read),
+        sent + Duration::from_secs(2),
+        Ownership::Ours
+      ),
+      Next::Wait
+    );
+    assert_eq!(
+      restore_next(
+        sent,
+        Some(normal_read),
+        sent + RESTORE_HOLD,
+        Ownership::Ours
+      ),
+      Next::Continue
+    );
   }
 
   #[test]
@@ -1620,6 +1766,7 @@ mod tests {
     ReplacedBeforeShortcut,
     ReplacedAfterShortcutUnread,
     ReplacedAfterShortcutRead,
+    EarlyReadBeforeShortcut,
   }
 
   struct FakeBoard {
@@ -1712,18 +1859,23 @@ mod tests {
       Ok(PublishOutcome::Published)
     }
 
-    fn send_paste(&mut self) -> Result<PasteOutcome, Failure> {
-      if matches!(self.current_script, Some(RunScript::ReplacedBeforeShortcut)) {
-        self.clipboard = "external copy".into();
-        self.external_clipboard = Some("external copy".into());
-        return Ok(PasteOutcome::Replaced);
+    fn send_paste(&mut self, has_later_text: bool) -> Result<PasteOutcome, Failure> {
+      match self.current_script {
+        Some(RunScript::ReplacedBeforeShortcut) => {
+          self.clipboard = "external copy".into();
+          self.external_clipboard = Some("external copy".into());
+          Ok(PasteOutcome::Replaced)
+        }
+        Some(RunScript::EarlyReadBeforeShortcut) if has_later_text => {
+          Ok(PasteOutcome::Fallback(TypingReason::EarlyRead))
+        }
+        _ => Ok(PasteOutcome::Sent),
       }
-      Ok(PasteOutcome::Sent)
     }
 
-    fn wait_run(&mut self) -> RunOutcome {
+    fn wait_run(&mut self, _has_later_text: bool) -> RunOutcome {
       match self.current_script.unwrap_or(RunScript::Continue) {
-        RunScript::Continue => {
+        RunScript::Continue | RunScript::EarlyReadBeforeShortcut => {
           self.inserted_text.push_str(&self.clipboard);
           RunOutcome::Continued
         }
@@ -2039,5 +2191,202 @@ mod tests {
         Step::Paste("c ".into()),
       ]
     );
+  }
+
+  #[test]
+  fn clipboard_manager_early_read_on_multi_run_rolls_back_and_types_all_runs() {
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([RunScript::EarlyReadBeforeShortcut]);
+    assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
+    assert_eq!(board.clipboard, "prior user clipboard");
+    assert!(board.restored);
+    assert_eq!(board.formatting_keys, 2);
+
+    // On a single/last run, an early read still pastes and leaves the hold active.
+    let single = plan(&[text("only run", false)], AppClass::Rich);
+    let mut single_board = FakeBoard::new([RunScript::EarlyReadBeforeShortcut]);
+    assert_eq!(deliver_runs(&single, &mut single_board), Ok(()));
+    assert_eq!(single_board.inserted_text, "only run ");
+    assert!(!single_board.restored);
+  }
+
+  #[test]
+  fn second_dictation_during_hold_inherits_original_and_ends_first_hold() {
+    let sent1 = Duration::ZERO;
+    let first_run = Run {
+      signal: Arc::default(),
+      sent: Some(sent1),
+    };
+    first_run
+      .signal
+      .set(sent1 + Duration::from_millis(20))
+      .unwrap();
+    let mut pending = Some(Pending {
+      count: 7,
+      original: "user original copy",
+      signal: first_run.signal.clone(),
+    });
+
+    // At 1 s (inside the 3 s hold), the first hold is still waiting.
+    assert_eq!(
+      first_run.restore_status(
+        pending.as_ref(),
+        Some(7),
+        sent1 + Duration::from_secs(1)
+      ),
+      Next::Wait
+    );
+
+    // Second dictation starts inside the hold: inherits "user original copy",
+    // never snapshots the first dictation as "old copy".
+    let held_backup = Pending {
+      count: pending.as_ref().unwrap().count,
+      original: pending.as_ref().unwrap().original,
+      signal: Arc::default(),
+    };
+    let (expected, inherited) = prepare(
+      InsertText::Paste,
+      AppClass::Rich,
+      Some(&held_backup),
+      || Some(7),
+      |_, _| {
+        panic!("must inherit original backup instead of snapshotting first dictation")
+      },
+    )
+    .unwrap();
+    assert_eq!(expected, 7);
+    assert_eq!(inherited, "user original copy");
+
+    // Second dictation publishes (advancing generation & signal).
+    let sent2 = Duration::from_secs(1);
+    let second_run = Run {
+      signal: Arc::default(),
+      sent: Some(sent2),
+    };
+    second_run
+      .signal
+      .set(sent2 + Duration::from_millis(30))
+      .unwrap();
+    pending = Some(Pending {
+      count: 8,
+      original: inherited,
+      signal: second_run.signal.clone(),
+    });
+
+    // First hold immediately sees replacement and exits without restoring.
+    assert_eq!(
+      first_run.restore_status(pending.as_ref(), Some(8), sent1 + RESTORE_HOLD),
+      Next::Replaced
+    );
+    // Second hold waits until 3 s after sent2, then restores "user original copy".
+    assert_eq!(
+      second_run.restore_status(
+        pending.as_ref(),
+        Some(8),
+        sent2 + Duration::from_secs(2)
+      ),
+      Next::Wait
+    );
+    assert_eq!(
+      second_run.restore_status(pending.as_ref(), Some(8), sent2 + RESTORE_HOLD),
+      Next::Continue
+    );
+    assert_eq!(pending.as_ref().unwrap().original, "user original copy");
+  }
+
+  #[test]
+  fn quit_or_update_during_hold_restores_original_once_and_never_overwrites_new_copy() {
+    let mut restored_calls = Vec::new();
+    let mut slot = Some(Pending {
+      count: 11,
+      original: "user original copy",
+      signal: Arc::default(),
+    });
+
+    // First quit/update during hold restores the user's original copy.
+    let first = quit_restore(&mut slot, |count, orig| {
+      restored_calls.push((count, *orig));
+      Ok::<(), ()>(())
+    });
+    assert_eq!(first, Some(Ok(())));
+    assert_eq!(restored_calls, vec![(11, "user original copy")]);
+
+    // Second quit call does nothing (never twice).
+    let second = quit_restore(&mut slot, |_, _| -> Result<(), ()> {
+      panic!("quit_restore must never run twice")
+    });
+    assert_eq!(second, None);
+
+    // If the user already copied something new, restore refuses and keeps it.
+    let mut replaced_slot = Some(Pending {
+      count: 12,
+      original: "user original copy",
+      signal: Arc::default(),
+    });
+    let current_board_count = 13;
+    let mut board_text = "user new copy";
+    let outcome = quit_restore(&mut replaced_slot, |expected, orig| {
+      if current_board_count != expected {
+        return Err("replaced");
+      }
+      board_text = orig;
+      Ok(())
+    });
+    assert_eq!(outcome, Some(Err("replaced")));
+    assert_eq!(board_text, "user new copy");
+
+    // Structural check: every exit/update path calls dictation_paste::delivery::quit().
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for (file, needle) in [
+      ("lib.rs", "dictation_paste::delivery::quit()"),
+      ("app_exit.rs", "dictation_paste::delivery::quit()"),
+      ("local_store.rs", "dictation_paste::delivery::quit()"),
+    ] {
+      let body = std::fs::read_to_string(src_dir.join(file)).unwrap();
+      assert!(
+        body.contains(needle),
+        "{file} must invoke {needle} before ending the process"
+      );
+    }
+  }
+
+  #[test]
+  fn user_copy_during_hold_even_same_text_ends_hold_and_stays() {
+    let sent = Duration::ZERO;
+    let run = Run {
+      signal: Arc::default(),
+      sent: Some(sent),
+    };
+    run.signal.set(sent + Duration::from_millis(20)).unwrap();
+    let pending = Pending {
+      count: 20,
+      original: "prior copy",
+      signal: run.signal.clone(),
+    };
+    // Even if the user copies the exact same text as the dictation, the OS
+    // increments the clipboard generation (20 -> 21), ending the hold at once.
+    assert_eq!(
+      run.restore_status(Some(&pending), Some(21), sent + Duration::from_secs(1)),
+      Next::Replaced
+    );
+    assert_eq!(
+      run.restore_status(Some(&pending), Some(21), sent + RESTORE_HOLD),
+      Next::Replaced
+    );
+  }
+
+  #[test]
+  fn guard_refusal_during_hold_pastes_and_types_nothing() {
+    let strokes = three_formatted_runs();
+    for refusal in [Failure::PasswordField, Failure::ShortcutHeld] {
+      let mut board = FakeBoard::new([RunScript::EarlyReadBeforeShortcut])
+        .with_guards([Err(refusal)]);
+      assert_eq!(deliver_runs(&strokes, &mut board), Err(refusal));
+      assert_eq!(board.inserted_text, "");
+      assert_eq!(board.formatting_keys, 0);
+      assert_eq!(board.clipboard, "prior user clipboard");
+      assert!(board.restored);
+    }
   }
 }

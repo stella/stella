@@ -104,6 +104,7 @@ pub enum TypingReason {
   Preparation,
   HistoryBusy,
   ClipboardReplaced,
+  EarlyRead,
   #[cfg(any(target_os = "windows", test))]
   UnknownShortcut,
   #[cfg(target_os = "windows")]
