@@ -39,6 +39,10 @@ import {
   replacedDecisionState,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
+  applySourceDatePolicy,
+  type SourceDatePolicy,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
+import {
   DECISION_DATE_OUT_OF_BOUNDS,
   DECISION_DOCKET_NOT_CANONICAL,
   DECISION_ECLI_IDENTITY_AMBIGUOUS,
@@ -46,6 +50,8 @@ import {
   ECLI_IDENTITY_ADOPTABLE_ROWS,
   FOREIGN_OWNER,
   MAX_LEGACY_DOCKET_CANDIDATES,
+  MAX_LOGGED_DECISION_DATE_LENGTH,
+  MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
@@ -163,12 +169,16 @@ const reportObservation = ({
 }) => {
   const docket = observedDocketOf(input);
   if (docket.type !== "kept") {
+    // The row is written either way; the event is the flag an operator
+    // counts and samples by source.
     logger.warn(DECISION_DOCKET_NOT_CANONICAL, {
       sourceId,
       country: input.country,
       outcome: docket.type,
-      count: 1,
-      kind: "docket",
+      caseNumber: input.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH),
+      ...(docket.type === "unparsed"
+        ? {}
+        : { canonical: docket.caseNumber.slice(0, MAX_LOGGED_DOCKET_LENGTH) }),
     });
   }
   const rejectedDecisionDate =
@@ -176,8 +186,11 @@ const reportObservation = ({
   if (rejectedDecisionDate !== undefined) {
     logger.warn(DECISION_DATE_OUT_OF_BOUNDS, {
       sourceId,
-      count: 1,
-      kind: "date",
+      caseNumber: observed.caseNumber,
+      decisionDate: rejectedDecisionDate.slice(
+        0,
+        MAX_LOGGED_DECISION_DATE_LENGTH,
+      ),
     });
   }
 };
@@ -1528,6 +1541,10 @@ const isRetiredTwinTx = async (
 };
 
 type ResolveDecisionIdentityOptions = ObservedDecision & {
+  dateContext?: {
+    policy: SourceDatePolicy | undefined;
+    provenance: DecisionInputProvenance;
+  };
   sourceId: SafeId<"caseLawSource">;
   statedEcliIdentity: StatedEcliIdentity;
   /** The id a decision nothing stored yet is inserted under. */
@@ -1878,15 +1895,15 @@ const bindCanonicalSourceDocumentIdTx = async (
 const conflictsWithAttachedRulingTx = async (
   tx: Transaction,
   id: SafeId<"caseLawDecision">,
-  {
+  options: ResolveDecisionIdentityOptions,
+) => {
+  const {
     exactSourceIdentityCandidates,
-    observed,
     printedCaseNumber,
-    persistedDecisionDate,
     storedFence,
     sourceId,
-  }: ResolveDecisionIdentityOptions,
-) => {
+    dateContext,
+  } = options;
   if (
     exactSourceIdentityCandidates.length === 0 ||
     !(await hasAttachmentTx(tx, eq(caseLawDecisions.id, id)))
@@ -1897,6 +1914,13 @@ const conflictsWithAttachedRulingTx = async (
   if (!stored) {
     return panic("Locked decision disappeared during identity resolution");
   }
+  const { observed, persistedDecisionDate } = dateContext
+    ? applySourceDatePolicy({
+        ...dateContext,
+        storedDate: stored.decisionDate,
+        observation: options,
+      })
+    : options;
   return !keepsRulingIdentity(stored, observed, {
     sourceId,
     printedCaseNumber,

@@ -19,6 +19,7 @@ import {
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { isCourtDirectoryJurisdiction } from "@/api/lib/case-law/decision-court-id-sql";
 import { resolveDecisionCourtId } from "@/api/lib/case-law/decision-court-identity";
 import { ecliPublisherSpellings } from "@/api/lib/case-law/ecli-spellings";
 import { fallbackEcliComparisonKey } from "@/api/lib/case-law/fallback-decision-identity";
@@ -102,14 +103,13 @@ const courtOf = ({ country, court, courtId }: RulingIdentity) => {
   if (!court.trim()) {
     return single(courtId);
   }
-  const id = resolveDecisionCourtId({ country, court });
-  if (id.isErr() && !courtId) {
-    return null;
-  }
-  const resolved = id.unwrapOr(null);
-  return resolved && courtId && resolved !== courtId
+  const input = isCourtDirectoryJurisdiction(country)
+    ? { country, court, courtId: courtId ?? undefined }
+    : { country, court };
+  const id = resolveDecisionCourtId(input);
+  return id.isErr() || (courtId && id.value !== courtId)
     ? null
-    : single(courtId ?? resolved ?? folded(court));
+    : single(id.value ?? folded(court));
 };
 
 const equalParts = (a: Set<string>, b: Set<string>) =>
@@ -130,12 +130,13 @@ const readLabel = (label: string, { country }: RulingIdentity) => {
       : [expanded];
   let complete = true;
   let parts = single();
-  const dockets = entries.map((raw) => {
+  let leading: string | undefined;
+  for (const [index, raw] of entries.entries()) {
     const text = foldDecisionIdentifierInput(raw);
     const entry = text.replaceAll(/ ?- ?(?=\d)/gu, "-");
     const reference = readDecisionDocketReference(entry, { grammar });
     const docket = storedDecisionDocketOf(entry, country);
-    complete &&= !!reference || !label.trim();
+    complete &&= (!!reference && docket.type !== "unparsed") || !label.trim();
     const selector = reference?.selector;
     const stated =
       docket.type === "trimmed"
@@ -145,9 +146,11 @@ const readLabel = (label: string, { country }: RulingIdentity) => {
       complete &&= !parts.size || equalParts(parts, stated);
       parts = stated;
     }
-    return reference?.family.formatted;
-  });
-  return { leading: dockets.at(0), parts, complete, entries };
+    if (index === 0) {
+      leading = reference?.family.formatted;
+    }
+  }
+  return { leading, parts: complete ? parts : null, entries };
 };
 
 const ecliKeys = (country: string, value?: string | null): Evidence => {
@@ -166,9 +169,12 @@ const ecliKeys = (country: string, value?: string | null): Evidence => {
   return valid ? new Set(spellings.map(fallbackEcliComparisonKey)) : null;
 };
 
-const consistent = (a: Evidence, b: Evidence) => {
+const consistent = (a: Evidence, b: Evidence, kind: "part" | "ecli") => {
   if (!a || !b || !a.size || !b.size) {
     return a && b && a.union(b);
+  }
+  if (kind === "part") {
+    return equalParts(a, b) ? a : null;
   }
   return a.isDisjointFrom(b) ? null : a.intersection(b);
 };
@@ -184,6 +190,8 @@ export const keepsRulingIdentity = (
   }: RulingWriteOptions = {},
 ): boolean => {
   const { country, identifiers = [] } = stored;
+  const date = decisionDate ?? stored.decisionDate;
+  const dated = date && isApiDate(date) ? date : null;
   const compare = (kind: Kind, a: Evidence, b: Evidence) => {
     if (!a || !b) {
       logger.warn("case_law.ingestion.unread_ruling_evidence", {
@@ -197,6 +205,11 @@ export const keepsRulingIdentity = (
       return ABSENT;
     }
     if (a.isDisjointFrom(b)) {
+      if (kind === "docket" && country === "CZE" && !dated) {
+        const meets = (x: Set<string>, y: Set<string>) =>
+          [...x].some((key) => y.has(key.replace(/\/\d{2}(\d{2})$/u, "/$1")));
+        return meets(a, b) || meets(b, a) ? ABSENT : DIFFERENT;
+      }
       return DIFFERENT;
     }
     return kind === "part" && !equalParts(a, b) ? ABSENT : SAME;
@@ -205,31 +218,6 @@ export const keepsRulingIdentity = (
   const read = (value: string) => readLabel(value, stored);
   const prior = read(stored.caseNumber);
   const next = read(label);
-  let parts: Evidence = prior.complete ? prior.parts : null;
-  let ecli = ecliKeys(country, stored.ecli);
-  const labels = new Set([stored.metadata?.["caseNumber"]]);
-  for (const { type, value } of identifiers) {
-    if (type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
-      labels.add(value);
-    }
-    if (type === DECISION_IDENTIFIER_TYPES.ECLI) {
-      ecli = consistent(ecli, ecliKeys(country, value));
-    }
-  }
-  for (const value of labels) {
-    if (typeof value !== "string" || value === stored.caseNumber) {
-      continue;
-    }
-    const printed = read(value);
-    if (printed.leading && printed.leading === prior.leading) {
-      parts = consistent(parts, printed.complete ? printed.parts : null);
-    }
-  }
-  const current = ecliKeys(country, incoming.ecli);
-  const legacy = ecliKeys(country, incoming.legacyEcli);
-  const aliases =
-    incoming.ecli && current && legacy ? current.union(legacy) : current;
-  const dated = decisionDate && isApiDate(decisionDate) ? decisionDate : null;
   const keys = ({ leading: caseNumber, entries }: ReturnType<typeof read>) => {
     if (!caseNumber) {
       return entries.some((entry) => entry.trim()) ? null : single();
@@ -246,13 +234,39 @@ export const keepsRulingIdentity = (
     const numbers = alternate ? [caseNumber, alternate] : [caseNumber];
     return new Set(numbers.flatMap(family));
   };
-  const docket = compare("docket", keys(prior), keys(next));
+  const priorKeys = keys(prior);
+  let parts = prior.parts;
+  let ecli = ecliKeys(country, stored.ecli);
+  const labels = new Set([stored.metadata?.["caseNumber"]]);
+  for (const { type, value } of identifiers) {
+    if (type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+      labels.add(value);
+    }
+    if (type === DECISION_IDENTIFIER_TYPES.ECLI) {
+      ecli = consistent(ecli, ecliKeys(country, value), "ecli");
+    }
+  }
+  for (const value of labels) {
+    if (typeof value !== "string" || value === stored.caseNumber) {
+      continue;
+    }
+    const printed = read(value);
+    const printedKeys = keys(printed);
+    if (priorKeys && printedKeys && !priorKeys.isDisjointFrom(printedKeys)) {
+      parts = consistent(parts, printed.parts, "part");
+    }
+  }
+  const current = ecliKeys(country, incoming.ecli);
+  const legacy = ecliKeys(country, incoming.legacyEcli);
+  const aliases =
+    incoming.ecli && current && legacy ? current.union(legacy) : current;
+  const docket = compare("docket", priorKeys, keys(next));
   const results = [
     docket,
     compare("court", single(country), single(incoming.country)),
     compare("court", courtOf(stored), courtOf(incoming)),
     compare("date", dateOf(stored.decisionDate), dateOf(decisionDate)),
-    compare("part", parts, next.complete ? next.parts : null),
+    compare("part", parts, next.parts),
     compare("ecli", ecli, aliases),
   ];
   if (results.includes(DIFFERENT)) {

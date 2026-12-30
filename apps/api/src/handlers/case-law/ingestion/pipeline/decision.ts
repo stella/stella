@@ -605,7 +605,11 @@ const finishAppliedDecision = async ({
 
 type ResolveAttemptIdentityOptions = Pick<
   ProcessDecisionAttemptOptions,
-  "scopedDb" | "sourceId" | "statedEcliIdentity" | "inputProvenance"
+  | "scopedDb"
+  | "sourceId"
+  | "statedEcliIdentity"
+  | "inputProvenance"
+  | "datePolicy"
 >;
 
 const SETTLED_BEFORE_WRITE = "settled-before-write";
@@ -710,7 +714,7 @@ const settleResolvedIdentity = (
  * document is a retired twin.
  */
 const resolveAttemptIdentity: AttemptIdentityResolver = async (
-  { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+  { scopedDb, sourceId, statedEcliIdentity, inputProvenance, datePolicy },
   observation,
 ) => {
   const proposedDecisionId = createSafeId<"caseLawDecision">();
@@ -718,6 +722,7 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
     async (tx) =>
       await resolveDecisionIdentityTx(tx, {
         ...observation,
+        dateContext: { policy: datePolicy, provenance: inputProvenance },
         sourceId,
         statedEcliIdentity,
         proposedDecisionId,
@@ -730,7 +735,7 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
 const resolveStoredAttemptIdentity: AttemptIdentityResolver<
   StoredIdentityConflictResult
 > = async (
-  { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+  { scopedDb, sourceId, statedEcliIdentity, inputProvenance, datePolicy },
   observation,
 ) => {
   if (inputProvenance.type !== "stored") {
@@ -743,6 +748,7 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
         async (tx) =>
           await resolveStoredDecisionIdentityTx(tx, {
             ...observation,
+            dateContext: { policy: datePolicy, provenance: inputProvenance },
             sourceId,
             statedEcliIdentity,
             proposedDecisionId,

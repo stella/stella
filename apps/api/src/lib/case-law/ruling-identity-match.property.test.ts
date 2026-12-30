@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
@@ -249,11 +250,14 @@ test("publisher spellings preserve a ruling", async () => {
       spelling,
       fc.boolean(),
       fc.boolean(),
-      (a, b, left, right) => {
+      fc.boolean(),
+      (a, b, left, right, dated) => {
+        const decisionDate = dated ? "1999-01-01" : null;
         expect(
           keepsRulingIdentity(
-            publish(a, { part: left ? "I" : "" }),
+            { ...publish(a, { part: left ? "I" : "" }), decisionDate },
             publish(b, { part: right ? "I" : "" }),
+            { decisionDate },
           ),
         ).toBe(true);
       },
@@ -266,6 +270,24 @@ test("publisher spellings preserve stated contradictions", async () => {
     "publisher spellings preserve stated contradictions",
     fc.property(spelling, spelling, (a, b) => {
       const prior = publish(a);
+      const alternate = publish({ ...a, short: !a.short, form: "bare" });
+      const copies = {
+        ...prior,
+        caseNumber: publish({ ...a, form: "bare" }, { part: "" }).caseNumber,
+        metadata: { caseNumber: alternate.caseNumber },
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            value: alternate.caseNumber.replaceAll(" ", "  "),
+          },
+        ],
+      };
+      expect(
+        keepsRulingIdentity(
+          copies,
+          publish({ ...b, form: "bare" }, { part: "II" }),
+        ),
+      ).toBe(false);
       expect(keepsRulingIdentity(prior, publish(b, { number: 497 }))).toBe(
         false,
       );
@@ -406,4 +428,142 @@ test("unread and conflicting evidence counts only the kind and source", () => {
   } finally {
     warn.mockRestore();
   }
+});
+
+test("filing year uses the available date or leaves the century absent", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    for (const decisionDate of [null, "1999-05-20"]) {
+      const short = { ...ruling("2 Cdon 1548/97"), decisionDate };
+      const full = { ...short, caseNumber: "2 Cdon 1548/1997" };
+      expect(keepsRulingIdentity(short, full, { decisionDate: null })).toBe(
+        true,
+      );
+      expect(keepsRulingIdentity(full, short, { decisionDate: null })).toBe(
+        true,
+      );
+      expect(
+        keepsRulingIdentity(short, ruling("2 Cdon 1548/1998"), {
+          decisionDate: null,
+        }),
+      ).toBe(false);
+      expect(
+        keepsRulingIdentity(short, ruling("2 Cdon 1548/1897"), {
+          decisionDate: null,
+        }),
+      ).toBe(decisionDate === null);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("unequal part sets on one side stay unread", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    for (const parts of ["I.", "I., III."]) {
+      const stored = {
+        ...ruling("6 Tdo 1/2021 - I., II."),
+        metadata: { caseNumber: `6 Tdo 1/2021 - ${parts}` },
+      };
+      expect(keepsRulingIdentity(stored, ruling("6 Tdo 1/2021 - II."))).toBe(
+        true,
+      );
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    for (const [, fields] of warn.mock.calls) {
+      expect(fields).toEqual({ kind: "part", count: 1, sourceId: undefined });
+    }
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("equivalent stored docket keys carry part evidence", () => {
+  const prior = ruling("2 Cdon 1548/1997");
+  const caseNumber = "2 Cdon 1548/97 - I.";
+  for (const copy of [
+    { metadata: { caseNumber } },
+    {
+      identifiers: [
+        { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: caseNumber },
+      ],
+    },
+  ]) {
+    expect(
+      keepsRulingIdentity(
+        { ...prior, ...copy },
+        ruling("2 Cdon 1548/1997 - II."),
+      ),
+    ).toBe(false);
+  }
+});
+
+test("a reference with an unparsed part remains unread", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    expect(
+      keepsRulingIdentity(
+        ruling("6 Tdo 1 / 2021 - I., II."),
+        ruling("6 Tdo 1/2021 - III."),
+      ),
+    ).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "case_law.ingestion.unread_ruling_evidence",
+      { kind: "part", count: 1, sourceId: undefined },
+    );
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("directory court names are checked beside their ids", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    const row = {
+      ...ruling("21-123"),
+      country: "USA",
+      courtId: "scotus",
+      court: "Supreme Court of the United States",
+    };
+    expect(keepsRulingIdentity(row, row)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    expect(
+      keepsRulingIdentity(row, { ...row, court: "unresolved", courtId: "ca9" }),
+    ).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "case_law.ingestion.unread_ruling_evidence",
+      { kind: "court", count: 1, sourceId: undefined },
+    );
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("filing year, spacing, prefix and omitted part preserve a ruling", async () => {
+  await assertProperty(
+    "filing year, spacing, prefix and omitted part preserve a ruling",
+    fc.property(
+      rulingOf(COUNTRIES.CZE.registers),
+      fc.boolean(),
+      fc.boolean(),
+      (value, left, right) => {
+        const base = COUNTRIES.CZE.docket(value);
+        const short = base.replace(/\/\d{2}/u, "/");
+        const part = value.part ? ` - ${value.part}.` : "";
+        for (const decisionDate of [null, "2026-12-01"]) {
+          const prior = { ...ruling(base + (left ? part : "")), decisionDate };
+          const next = {
+            ...ruling(
+              `sp. zn. ${short.replaceAll(" ", "  ")}${right ? part : ""}`,
+            ),
+            decisionDate,
+          };
+          expect(keepsRulingIdentity(prior, next, { decisionDate })).toBe(true);
+          expect(keepsRulingIdentity(next, prior, { decisionDate })).toBe(true);
+        }
+      },
+    ),
+  );
 });

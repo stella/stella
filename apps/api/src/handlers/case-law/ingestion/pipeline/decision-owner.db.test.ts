@@ -1348,6 +1348,46 @@ describe("a record that declares a held-decision attachment", () => {
     };
   };
 
+  test("attached refresh compares the date retained by the source policy", async () => {
+    const caseNumber = "2 Cdon 7042/1997";
+    const { host, collection, declaration, hostRow } =
+      await heldSources(caseNumber);
+    await store({
+      sourceId: collection.id,
+      input: collectionEntry("7042", caseNumber),
+      order: 1,
+      declaration,
+    });
+    const attachments = await db
+      .select({ hostDecisionId: caseLawHeldDecisionAttachments.hostDecisionId })
+      .from(caseLawHeldDecisionAttachments)
+      .where(eq(caseLawHeldDecisionAttachments.sourceId, collection.id));
+    expect(attachments).toEqual([{ hostDecisionId: hostRow.id }]);
+    const candidateDate = "1999-05-21";
+    const result = await processDecision(
+      {
+        sourceId: host.id,
+        input: observation({
+          sourceDocumentId: HOST_DOCUMENT_ID,
+          caseNumber,
+          decisionDate: candidateDate,
+        }),
+        scopedDb,
+        corpus,
+        observedAt: new Date("2026-11-02T10:00:00Z"),
+        observationOrder: 20n,
+      },
+      async () => sourceContractForAdapter("hu-bhgy"),
+    );
+    expect(result.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const after = await onlyRow(host.id);
+    expect(after.id).toBe(hostRow.id);
+    expect(after.decisionDate).toBe(HELD_DATE);
+    expect(
+      after.metadata?.[DECISION_DATE_OBSERVATION_METADATA_KEY],
+    ).toMatchObject({ type: "stored-date-disagrees", candidateDate });
+  });
+
   const branch = "Krajský soud v Hradci Králové, pobočka Pardubice";
   const official = "Krajský soud v Hradci Králové – pobočka v Pardubicích";
   const supreme = "Najvyšší súd Slovenskej republiky";
