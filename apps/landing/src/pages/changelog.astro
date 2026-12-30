@@ -325,7 +325,7 @@ const formatReleaseDate = (publishedAt: string) =>
     }
 
     :global(.changelog-feature-release) {
-      box-shadow: 0 24px 72px color-mix(in srgb, var(--foreground) 7%, transparent);
+      box-shadow: var(--landing-changelog-featured-shadow);
       overflow: hidden;
       position: relative;
     }
@@ -365,7 +365,7 @@ const formatReleaseDate = (publishedAt: string) =>
     :global(.changelog-patch-release:hover),
     :global(.changelog-patch-release[open]) {
       border-color: color-mix(in srgb, var(--foreground) 18%, var(--border));
-      box-shadow: 0 14px 44px color-mix(in srgb, var(--foreground) 5%, transparent);
+      box-shadow: var(--landing-changelog-card-shadow);
     }
 
     :global(.changelog-patch-release[open]) {

@@ -43,7 +43,7 @@ export const PreviewCardPopup = ({
     >
       <PreviewCardPrimitive.Popup
         className={cn(
-          "bg-popover text-popover-foreground relative flex w-64 origin-(--transform-origin) rounded-lg border p-4 text-sm text-balance shadow-lg/5 transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          "bg-popover text-popover-foreground shadow-popup before:shadow-edge relative flex w-64 origin-(--transform-origin) rounded-lg border p-4 text-sm text-balance transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] data-ending-style:opacity-0 data-starting-style:opacity-0",
           ANCHORED_POPUP_MOTION.popup,
           className,
         )}
