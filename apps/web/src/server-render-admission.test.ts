@@ -1376,6 +1376,68 @@ describe("one render for a burst of identical anonymous documents", () => {
     },
   );
 
+  test.each([
+    { name: "sets a cookie", answer: { setsCookie: true } },
+    {
+      name: "depends on another request header",
+      answer: { headers: { Vary: "User-Agent" } },
+    },
+  ])(
+    "a refused page that $name stays with its own request",
+    async ({ answer }) => {
+      const { serverFetch, settleEverything } = setup({
+        flights: sharing(),
+        page: { ...pageRefused(readOverReaderLimit), ...answer },
+      });
+      const burst = times(2, over(1)).map(
+        async (reader) =>
+          await serverFetch(
+            anonymousDocument(STATUTE, { headers: readBy(reader) }),
+          ),
+      );
+      await flush();
+      pages[0]?.finish();
+      const [own, waiter] = await Promise.all(burst);
+      expect(await own?.text()).toBe(PAGE_HTML);
+      expect(waiter?.status).toBe(429);
+      expect(waiter?.headers.get("Retry-After")).toBe("37");
+      expect(waiter?.headers.get("Set-Cookie")).toBeNull();
+      expect(await waiter?.text()).not.toBe(PAGE_HTML);
+      expect(pages).toHaveLength(1);
+      await settleEverything(burst);
+    },
+  );
+
+  test("a refused page nobody else waits for is read only as its viewer reads it", async () => {
+    const { serverFetch, settleEverything } = failingForOverLimit();
+    const alone = serverFetch(
+      anonymousDocument(STATUTE, { headers: readBy(over(1)) }),
+    );
+    await flush();
+    const CHUNKS = 200;
+    let sent = 0;
+    pages[0]?.finish(
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          sent += 1;
+          controller.enqueue(new TextEncoder().encode("<p>part</p>"));
+          if (sent === CHUNKS) {
+            controller.close();
+          }
+        },
+      }),
+    );
+    const answer = await alone;
+    // Time enough for a second reader of the page to reach its end.
+    for (let chunk = 0; chunk < CHUNKS; chunk += 1) {
+      await flush();
+    }
+    expect(sent).toBeLessThan(CHUNKS / 10);
+    await answer.text();
+    expect(sent).toBe(CHUNKS);
+    await settleEverything([alone]);
+  });
+
   test("a request that never shares tells its reader about their limit too", async () => {
     const { serverFetch, settleEverything } = failingForOverLimit();
     const head = serverFetch(

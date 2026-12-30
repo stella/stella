@@ -114,15 +114,19 @@ const WAITER_STATUSES: readonly number[] = [
   301, 302, 303, 307, 308, 400, 404, 410,
 ];
 
+/** Whether the answer holds for its own request only, whatever its status. */
+const isForOneRequest = ({ headers }: Response): boolean =>
+  headers.has("set-cookie") ||
+  (headers
+    .get("vary")
+    ?.split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "")
+    .some((name) => !SHARED_VARY.includes(name)) ??
+    false);
+
 const responseSharing = (response: Response): ResponseSharing => {
-  const vary = response.headers.get("vary");
-  const varies =
-    vary
-      ?.split(",")
-      .map((name) => name.trim().toLowerCase())
-      .filter((name) => name !== "")
-      .some((name) => !SHARED_VARY.includes(name)) ?? false;
-  if (response.headers.has("set-cookie") || varies) {
+  if (isForOneRequest(response)) {
     return "none";
   }
   if (
@@ -566,6 +570,10 @@ export const createSingleFlight = ({
     const rendered = await rendering;
     if (reads.leaderRetryAfter !== null) {
       const answer = refusedLeaderAnswer(rendered, reads.leaderRetryAfter);
+      if (flight.waiters === 0 || isForOneRequest(answer)) {
+        settle({ type: "refused" });
+        return answer;
+      }
       const { own, copy } = withCopy(answer);
       settle({ type: "refused" }, completedPage(collect(copy, answer, false)));
       return own;

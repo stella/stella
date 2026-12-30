@@ -146,17 +146,17 @@ export const createPageReaderLog = ({
       isUnconfirmed || counts.different + counts.unreadable > 0
         ? "WARNING"
         : "INFO";
-    writeDiagnostic(
-      `${JSON.stringify({
-        severity,
-        message: "ssr.page_reader",
-        ...counts,
-        lawSame: law.same,
-        lawMissing: law.missing,
-      })}\n`,
-    );
+    const line = JSON.stringify({
+      severity,
+      message: "ssr.page_reader",
+      ...counts,
+      lawSame: law.same,
+      lawMissing: law.missing,
+    });
+    // Before the write: the next page starts a new interval even if it fails.
     counts = NO_PAGES;
     law = NO_PAGES;
+    writeDiagnostic(`${line}\n`);
   };
   return ({ kind, pathname }: CountedPage): void => {
     if (counts === NO_PAGES) {
