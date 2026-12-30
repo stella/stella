@@ -366,6 +366,7 @@ if (!databaseUrl || !enabled) {
             decisionId: standalone,
             sourceId,
             result: observed.observed,
+            printedCaseNumber: observed.printedCaseNumber,
             persistedDecisionDate: observed.persistedDecisionDate,
             storageIdentity: observed.storageIdentity,
             composedSupplements: [],

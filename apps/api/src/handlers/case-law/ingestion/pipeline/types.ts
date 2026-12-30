@@ -26,6 +26,7 @@ import type { AbsorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import type { RereadGateDecision } from "@/api/lib/case-law/reread-gate";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -82,6 +83,7 @@ export type AttemptStep =
 
 export const DECISION_ROW_WRITE_STATUS = {
   APPLIED: "applied",
+  HELD_IDENTITY_CONFLICT: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
   /** The row the update was planned against belongs to another source. */
   FOREIGN_OWNER,
   /** A compatible fallback publication appeared after identity resolution. */
@@ -237,6 +239,8 @@ export type DecisionInputProvenance =
   | { type: "recovery"; fence: DecisionRecoveryFence }
   | {
       type: "stored";
+      /** Exact stored spelling proved by a document-keyed replay, outside the parsed text. */
+      replayCaseNumber?: string | undefined;
       replacement?: VerifiedReplacement;
       sourceRawS3Key: string;
       decisionId: SafeId<"caseLawDecision">;

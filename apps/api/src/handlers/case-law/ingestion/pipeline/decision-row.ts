@@ -43,6 +43,7 @@ import type {
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { hasAttachmentTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
@@ -85,6 +86,7 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import {
   lockCaseLawFallbackIdentities,
   lockCaseLawSourceRows,
@@ -711,10 +713,8 @@ const writeDecisionRow = async (
       composedSupplements,
       inputProvenance,
     } = write;
-    const replacement =
-      inputProvenance.type === "stored"
-        ? inputProvenance.replacement
-        : undefined;
+    const { replacement, replayCaseNumber } =
+      inputProvenance.type === "stored" ? inputProvenance : {};
     if (replacement) {
       // The ledger needs UPDATE. Upgrading a projection share after the
       // decision lock can wait on an attachment taking those locks in order.
@@ -801,6 +801,20 @@ const writeDecisionRow = async (
             });
       if (replacement !== undefined && prior === null) {
         return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
+      const { result, persistedDecisionDate } = write;
+      if (
+        !staleDatePolicyBasis &&
+        replacedState &&
+        !keepsRulingIdentity(replacedState, result, {
+          sourceId,
+          printedCaseNumber: write.printedCaseNumber,
+          decisionDate: persistedDecisionDate,
+          replayCaseNumber,
+        }) &&
+        (await hasAttachmentTx(tx, where))
+      ) {
+        return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations

@@ -2865,6 +2865,10 @@ describe("processDecision — fields on an existing row", () => {
                                 {
                                   citationKey: bareCitationKey("X/1/2026"),
                                   country: "SVK",
+                                  court: "Najvyšší súd Slovenskej republiky",
+                                  courtId: null,
+                                  storedCaseNumber: "X/1/2026",
+                                  ecli: null,
                                   language: "sk",
                                   decisionDate:
                                     decisionDate === undefined

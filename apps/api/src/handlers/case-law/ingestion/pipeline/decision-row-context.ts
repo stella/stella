@@ -48,7 +48,10 @@ import { recordRereadTx } from "../reread-proof";
 
 /** Everything one decision's row write reads, decided before it runs. */
 export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
-  Pick<ObservedDecision, "persistedDecisionDate" | "storageIdentity"> & {
+  Pick<
+    ObservedDecision,
+    "printedCaseNumber" | "persistedDecisionDate" | "storageIdentity"
+  > & {
     /** Rechecked against the snapshot the existing update already locks. */
     datePolicyBasis?: {
       storedDate: string | null;
