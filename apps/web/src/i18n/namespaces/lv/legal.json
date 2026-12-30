@@ -111,7 +111,6 @@
       "supreme": "Augstākās tiesas"
     },
     "coverage": {
-      "allCurrent": "Nesen pārbaudīti visi regulāri atjauninātie avoti",
       "censusComparison": "{stored} saglabāti / {publisher} publicēti · {withText} ar tekstu",
       "censusComplete": "Pilnīgs",
       "censusIncomplete": "Nepilnīgs",
@@ -120,6 +119,7 @@
       "completenessHelp": "Saglabāto nolēmumu skaits attiecībā pret izdevēja norādīto kopskaitu, tā sarakstu vai reģistrētu kopskaitu. Izdevēja sarakstā iekļautie nolēmumi, kuru trūkumu atklāja salīdzināšana, netiek ieskaitīti.",
       "councilOfEurope": "Eiropas Padome",
       "countryNavigation": "Pāriet uz valsti",
+      "countsAgree": "Skaiti sakrīt",
       "countsMatch": "Mūsu skaits uz {storedDate} sakrīt ar izdevēja kopskaitu uz {reportedDate}",
       "courtsHeading": "Pēc tiesas",
       "decisionYears": "Nolēmumu gadi",
@@ -1861,7 +1861,6 @@
     "importFailed": "Neizdevās importēt vietējo vēsturi. Tā joprojām ir saglabāta šajā ierīcē.",
     "inForceFrom": "Stājas spēkā {date}",
     "newAndChangedLaws": "Jauni un grozīti likumi",
-    "newFromHighestCourts": "Augstāko tiesu jaunākie nolēmumi",
     "noRecent": "Vēl nav nesenu darbību",
     "recent": "Nesenie",
     "recentCasesFilter": "Nolēmumi",

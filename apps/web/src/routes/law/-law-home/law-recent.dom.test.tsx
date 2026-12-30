@@ -192,6 +192,18 @@ const click = async (name: string | RegExp) =>
     fireEvent.click(screen.getByRole("button", { name }));
   });
 
+/** The filter is one menu, named with its current choice: open it, then pick. */
+const pickFilter = async (
+  name: string,
+  catalog: { common: { filter: string } } = messages,
+) => {
+  await click(new RegExp(`^${catalog.common.filter} · `, "u"));
+  const option = await screen.findByRole("menuitemradio", { name });
+  await act(async () => {
+    fireEvent.click(option);
+  });
+};
+
 for (const [locale, catalog] of [
   ["en", messages],
   ["ar", arabicMessages],
@@ -241,7 +253,7 @@ for (const [locale, catalog] of [
       await click(catalog.common.showLess);
       expect(rows()).toHaveLength(5);
       await click(more);
-      await click(catalog.lawHome.recentSearchFilter);
+      await pickFilter(catalog.lawHome.recentSearchFilter, catalog);
       expect(rows()).toHaveLength(5);
       expect(
         screen
@@ -272,16 +284,9 @@ test("server recent rows render known court chips, unknown decision icons and st
   expect(identity?.textContent).toContain("172/26");
   expect(identity?.textContent).toContain("172/2026");
   expect(statute.querySelector("svg")).toBeNull();
-  const statuteTitle = screen.getByText(/Zákon č. 172\/2026 Sb\./u);
-  for (
-    let element: HTMLElement | null = statuteTitle;
-    element !== null && element !== statute;
-    element = element.parentElement
-  ) {
-    expect(element.className).not.toMatch(
-      /truncate|line-clamp|overflow-hidden/u,
-    );
-  }
+  // The act's number leads its title; two lines, never one, before a cut.
+  const statuteTitle = screen.getByText(/^Zákon č. 172\/2026 Sb\./u);
+  expect(statuteTitle.className).toContain("line-clamp-2");
 });
 
 test("every recent row puts its mark in one column, so titles start at the same edge", async () => {
@@ -316,11 +321,11 @@ test("every recent row puts its mark in one column, so titles start at the same 
 
 test("server recents filter, reopen queries and delete their server entry id", async () => {
   const calls = await mount();
-  await click(messages.lawHome.recentSearchFilter);
+  await pickFilter(messages.lawHome.recentSearchFilter);
   expect(screen.queryAllByRole("link")).toHaveLength(0);
   await click(/náhrada škody/u);
   expect(calls.searches).toEqual(["náhrada škody"]);
-  await click(messages.lawHome.recentCasesFilter);
+  await pickFilter(messages.lawHome.recentCasesFilter);
   const row = screen.getByRole("link", { name: /23 Cdo 1001/u }).parentElement;
   if (row === null) {
     throw new TypeError("Recent row is absent");
@@ -736,7 +741,7 @@ test("recents tabs fetch each kind beyond the newest twenty mixed entries", asyn
       ).toBeTruthy(),
     );
     expect(screen.queryAllByRole("link")).toHaveLength(0);
-    await click(messages.lawHome.recentCasesFilter);
+    await pickFilter(messages.lawHome.recentCasesFilter);
     await waitFor(() =>
       expect(screen.getByRole("link", { name: /23 Cdo 1001/u })).toBeTruthy(),
     );
@@ -747,7 +752,7 @@ test("recents tabs fetch each kind beyond the newest twenty mixed entries", asyn
           url.searchParams.get("limit") === "20",
       ),
     ).toBe(true);
-    await click(messages.statutes.title);
+    await pickFilter(messages.statutes.title);
     await waitFor(() =>
       expect(screen.getByRole("link", { name: /172\/2026/u })).toBeTruthy(),
     );
@@ -759,7 +764,7 @@ test("recents tabs fetch each kind beyond the newest twenty mixed entries", asyn
           url.searchParams.get("limit") === "20",
       ),
     ).toBe(true);
-    await click(messages.lawHome.recentSearchFilter);
+    await pickFilter(messages.lawHome.recentSearchFilter);
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: /Recent query 0(?:\s|$)/u }),

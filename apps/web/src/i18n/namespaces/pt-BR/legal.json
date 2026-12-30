@@ -111,7 +111,6 @@
       "supreme": "Tribunais superiores"
     },
     "coverage": {
-      "allCurrent": "Todas as fontes atualizadas regularmente foram consultadas recentemente",
       "censusComparison": "{stored} armazenadas / {publisher} publicadas · {withText} com texto",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -120,6 +119,7 @@
       "completenessHelp": "Decisões armazenadas em relação ao total informado pelo publicador, à sua listagem ou a uma contagem registrada. Decisões listadas pelo publicador que a conciliação apontou como ausentes não são contadas.",
       "councilOfEurope": "Conselho da Europa",
       "countryNavigation": "Ir para um país",
+      "countsAgree": "As contagens coincidem",
       "countsMatch": "Nossa contagem de {storedDate} coincide com o total do publicador de {reportedDate}",
       "courtsHeading": "Por tribunal",
       "decisionYears": "Anos das decisões",
@@ -1861,7 +1861,6 @@
     "importFailed": "Não foi possível importar o histórico local. Ele continua salvo neste dispositivo.",
     "inForceFrom": "Em vigor a partir de {date}",
     "newAndChangedLaws": "Leis novas e alteradas",
-    "newFromHighestCourts": "Novidades dos tribunais superiores",
     "noRecent": "Nenhuma atividade recente",
     "recent": "Recentes",
     "recentCasesFilter": "Decisões",

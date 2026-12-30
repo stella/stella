@@ -14,10 +14,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { detached } from "@/lib/detached";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law?country=cze" });
-const { act, cleanup, render, screen, waitFor, within } =
+const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -101,6 +102,17 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false } },
   });
+  if (reader === "unknown") {
+    // A read already under way that never answers. The page's own would load
+    // its code on demand and could send its request after the test has ended.
+    detached(
+      client.query({
+        queryKey: sessionOptions.queryKey,
+        queryFn: async () => await Promise.withResolvers<null>().promise,
+      }),
+      "law-home-test.unanswered-session",
+    );
+  }
   if (reader === "visitor") {
     client.setQueryData(sessionOptions.queryKey, null);
   }
@@ -235,10 +247,10 @@ test("shows what moved in the law and what the reader searched for", async () =>
     screen.getByRole("button", { name: new RegExp(RECENT_QUERY, "u") }),
   ).toBeTruthy();
   expect(
-    within(
-      screen.getByRole("group", { name: messages.common.filter }),
-    ).getAllByRole("button"),
-  ).toHaveLength(4);
+    screen.getByRole("button", {
+      name: new RegExp(`^${messages.common.filter} · `, "u"),
+    }),
+  ).toBeTruthy();
 });
 
 test("leaves out the columns that have nothing to say", async () => {
@@ -246,7 +258,7 @@ test("leaves out the columns that have nothing to say", async () => {
   expect(columns).toBe(1);
   expect(
     screen.queryByText(messages.statutes.title, {
-      selector: "[data-slot=landing-columns] a",
+      selector: "[data-slot=landing-columns] a *",
     }),
   ).toBeNull();
   expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
@@ -286,7 +298,7 @@ test("holds the signals' place while they load", async () => {
   expect(columns).toBe(2);
   expect(
     screen.getByText(messages.statutes.title, {
-      selector: "[data-slot=landing-columns] a",
+      selector: "[data-slot=landing-columns] a *",
     }),
   ).toBeTruthy();
 });
@@ -298,7 +310,7 @@ test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
     expect(columns).toBe(2);
     expect(
       screen.getByText(messages.statutes.title, {
-        selector: "[data-slot=landing-columns] a",
+        selector: "[data-slot=landing-columns] a *",
       }),
     ).toBeTruthy();
     expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();

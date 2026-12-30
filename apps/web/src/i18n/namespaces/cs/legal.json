@@ -111,7 +111,6 @@
       "supreme": "Nejvyšší soudy"
     },
     "coverage": {
-      "allCurrent": "Všechny průběžně aktualizované zdroje byly nedávno zkontrolovány",
       "censusComparison": "{stored} uložených / {publisher} zveřejněných · {withText} s textem",
       "censusComplete": "Úplné",
       "censusIncomplete": "Neúplné",
@@ -120,6 +119,7 @@
       "completenessHelp": "Počet uložených rozhodnutí vůči počtu uvedenému vydavatelem, jeho seznamu nebo ručně zaznamenanému údaji. Rozhodnutí ze seznamu vydavatele, jejichž chybění zjistilo porovnání, se nezapočítávají.",
       "councilOfEurope": "Rada Evropy",
       "countryNavigation": "Přejít na zemi",
+      "countsAgree": "Počty souhlasí",
       "countsMatch": "Náš počet k {storedDate} odpovídá celkovému počtu vydavatele k {reportedDate}",
       "courtsHeading": "Podle soudu",
       "decisionYears": "Roky rozhodnutí",
@@ -1861,7 +1861,6 @@
     "importFailed": "Místní historii se nepodařilo importovat. Zůstává uložená v tomto zařízení.",
     "inForceFrom": "Účinné od {date}",
     "newAndChangedLaws": "Nové a změněné zákony",
-    "newFromHighestCourts": "Nejnovější rozhodnutí nejvyšších soudů",
     "noRecent": "Zatím žádná nedávná aktivita",
     "recent": "Nedávné",
     "recentCasesFilter": "Rozhodnutí",
