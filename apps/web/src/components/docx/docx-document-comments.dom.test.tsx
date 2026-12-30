@@ -792,6 +792,7 @@ const draftRetry = () => {
     panic("Draft alert missing");
   return within(panel).getByRole("button", {
     name: englishMessages.common.tryAgain,
+    description: englishMessages.fileDetail.displayUnavailable,
   });
 };
 
