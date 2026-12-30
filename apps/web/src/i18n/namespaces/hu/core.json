@@ -376,6 +376,9 @@
     "lastPageReached": "Az utolsó oldalon van.",
     "lastUpdated": "Utoljára frissítve",
     "layoutResetAfterProblem": "Egy probléma miatt visszaállítottuk az alapértelmezett elrendezést.",
+    "leaveUnsavedAction": "Kilépés mentés nélkül",
+    "leaveUnsavedDescription": "A nem mentett módosítások elvesznek.",
+    "leaveUnsavedTitle": "Kilép mentés nélkül?",
     "legalDatabase": "Jogi adatbázis",
     "legislation": "Jogszabályok",
     "letterhead": {
@@ -1096,6 +1099,8 @@
     "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Kijelentkeztettük. A szövege itt marad.",
+    "leaveAction": "Kilépés mégis",
+    "leaveTitle": "Mégis kilép?",
     "noOrganization": {
       "description": "A szövege továbbra is itt van. Ha szüksége van rá, másolja ki, mielőtt folytatja.",
       "title": "Ezen az oldalon már nem tud menteni"

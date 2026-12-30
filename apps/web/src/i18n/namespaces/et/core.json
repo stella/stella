@@ -376,6 +376,9 @@
     "lastPageReached": "Olete viimasel lehel.",
     "lastUpdated": "Viimati uuendatud",
     "layoutResetAfterProblem": "Pärast tõrget taastati vaikimisi paigutus.",
+    "leaveUnsavedAction": "Lahku salvestamata",
+    "leaveUnsavedDescription": "Salvestamata muudatused lähevad kaotsi.",
+    "leaveUnsavedTitle": "Kas lahkuda salvestamata?",
     "legalDatabase": "Õigusandmebaas",
     "legislation": "Õigusaktid",
     "letterhead": {
@@ -1096,6 +1099,8 @@
     "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Teid logiti välja. Teie tekst jääb siia.",
+    "leaveAction": "Lahku sellegipoolest",
+    "leaveTitle": "Kas lahkuda sellegipoolest?",
     "noOrganization": {
       "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
       "title": "Sellel lehel ei saa te enam salvestada"
@@ -1125,7 +1130,7 @@
       "onlyOpen": "Logisite sisse organisatsiooni {organization} kaudu, seega saate avada ainult selle organisatsiooni.",
       "openAnother": "Teise organisatsiooni avamiseks logige sisse {method} või selle organisatsiooni kaudu.",
       "openCreated": "Organisatsiooni {organization} avamiseks logige sisse {method}.",
-      "pageNotice": "Teie büroo palub sisse logida töökontoga.",
+      "pageNotice": "Teie organisatsioon palub sisse logida töökontoga.",
       "passwordMethod": "oma parooliga",
       "providerMethod": "teenuse {provider} kontoga",
       "signInRequiredDescription": "Logige sisse selle organisatsiooni kaudu, naaske sellele vahelehele ja proovige uuesti.",
@@ -1133,7 +1138,7 @@
       "throughAnother": "Teise organisatsiooni avamiseks logige sisse selle organisatsiooni kaudu."
     },
     "twoFactor": {
-      "pageNotice": "Teie büroo nõuab sisselogimisel teist sammu.",
+      "pageNotice": "Teie organisatsioon nõuab sisselogimisel teist sammu.",
       "setUp": "Seadista kaheastmeline autentimine",
       "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
       "setupRequiredTitle": "Nõutav on kaheastmeline autentimine",

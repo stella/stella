@@ -376,6 +376,9 @@
     "lastPageReached": "Sie befinden sich auf der letzten Seite.",
     "lastUpdated": "Zuletzt aktualisiert",
     "layoutResetAfterProblem": "Das Layout wurde nach einem Problem zurückgesetzt.",
+    "leaveUnsavedAction": "Ohne Speichern verlassen",
+    "leaveUnsavedDescription": "Ihre nicht gespeicherten Änderungen gehen verloren.",
+    "leaveUnsavedTitle": "Ohne Speichern verlassen?",
     "legalDatabase": "Rechtsdatenbank",
     "legislation": "Gesetzgebung",
     "letterhead": {
@@ -1096,6 +1099,8 @@
     "endedDescription": "Nach der Anmeldung kehren Sie auf diese Seite zurück.",
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Sie wurden abgemeldet. Ihr Text bleibt hier.",
+    "leaveAction": "Trotzdem verlassen",
+    "leaveTitle": "Trotzdem verlassen?",
     "noOrganization": {
       "description": "Ihr Text ist noch da. Wenn Sie ihn brauchen, kopieren Sie ihn, bevor Sie fortfahren.",
       "title": "Auf dieser Seite können Sie nicht mehr speichern"
