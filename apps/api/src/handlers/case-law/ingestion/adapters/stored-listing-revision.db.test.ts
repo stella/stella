@@ -39,12 +39,13 @@ import {
 /**
  * A source that compares a stored row with its listing asks for a record
  * again when the two differ. What the write itself changes in a value (a
- * no-break space, a zero width character, an address it refuses) is no
- * difference, for every source of the registry that compares.
+ * no-break space, a zero width character, an encoded ampersand, an address it
+ * refuses) is no difference, for every source of the registry that compares.
  */
 
 const NO_BREAK = "\u00A0";
 const ZERO_WIDTH = "\u200B";
+const ENCODED_AMPERSAND = "&amp;";
 const NOW = new Date("2026-12-16T12:00:00.000Z");
 const MAX_UNITS = 8;
 
@@ -65,7 +66,10 @@ const LISTED: Readonly<Record<string, () => Promise<ListedFixture>>> = {
       payload: {
         ...listed,
         dokument: [
-          { typ: `Digitální${NO_BREAK}objekt`, url: `${files}/first.rtf` },
+          {
+            typ: `Digitální${NO_BREAK}objekt`,
+            url: `${files}/first.rtf?a=1${ENCODED_AMPERSAND}b=2`,
+          },
           {
             typ: `Digi${ZERO_WIDTH}tální objekt`,
             url: `${files}/an${NO_BREAK}nex${ZERO_WIDTH}.rtf`,
@@ -213,6 +217,7 @@ test.each(comparing.map((adapter) => [adapter.key, adapter] as const))(
     const stored = JSON.stringify(row?.metadata?.[revisionKey]);
     expect(stored).not.toContain(NO_BREAK);
     expect(stored).not.toContain(ZERO_WIDTH);
+    expect(stored).not.toContain(ENCODED_AMPERSAND);
     expect(stored).not.toContain("ftp://");
 
     const again = await walk(new Date(NOW.getTime() + 2 * DAY_IN_MS));

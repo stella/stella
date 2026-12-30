@@ -244,6 +244,23 @@ test("a document the office adds to a record stored without one is fetched and s
   expect((await storedRow(before.iri)).fulltext).toContain("The late document");
 });
 
+test("a refused address in a stored list keeps the note that says why", async () => {
+  const instance = "https://uohs.gov.cz/cs/ciselniky/instance/2.html";
+  const listed = {
+    ...recordWith(null),
+    instance: ["ftp://uohs.gov.cz/instance/2.html", instance],
+  };
+  office.records = [listed];
+  await runDay(0);
+  const { metadata } = await storedRow(listed.iri);
+  expect(metadata).toMatchObject({
+    instance: [null, instance],
+    metadataUrlDiagnostics: {
+      entries: [{ address: "instance[0]", reason: "unsafe-protocol" }],
+    },
+  });
+});
+
 test("a readable document added to a record stored with an unreadable one is fetched and stored", async () => {
   serveUnreadable("scan.bin");
   const before = recordWith([listedFile("scan.bin")]);

@@ -210,19 +210,6 @@ const isPreparedDocumentAst = (
   ast: PreparedCorpusAst["ast"],
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
 
-/**
- * Assembled metadata as a decision write persists it. Metadata that is no
- * plain text goes on as it is: the write's assembly quarantines the decision.
- */
-const persistedMetadataOf = (
-  metadata: Record<string, unknown>,
-  metadataUrlSchema: unknown,
-): Record<string, unknown> => {
-  const sanitized = sanitizeMetadata(metadata);
-  const persisted = toPlainTextMetadataObject(sanitized, metadataUrlSchema);
-  return persisted.isOk() ? persisted.value : sanitized;
-};
-
 type PersistedMetadataValueOptions = {
   key: string;
   value: unknown;
@@ -230,19 +217,22 @@ type PersistedMetadataValueOptions = {
 };
 
 /**
- * A value an adapter states under a metadata key, as its row keeps it: read
- * through the assembly and the write themselves, so a listing can be compared
- * with a stored row. A value the write refuses stays as stated.
+ * A value an adapter states under a metadata key, as its row keeps it, so a
+ * listing can be compared with a stored row. It takes the write's steps in the
+ * write's order: the adapter's plain-text assembly, then the cleaning and the
+ * assembly with the source's address rules in {@link sanitizeResult}. A value
+ * an assembly refuses stays as stated.
  */
 export const persistedMetadataValueOf = ({
   key,
   value,
   metadataUrlSchema,
 }: PersistedMetadataValueOptions): unknown => {
-  const assembled = toPlainTextMetadataObject({ [key]: value });
-  return assembled.isOk()
-    ? (persistedMetadataOf(assembled.value, metadataUrlSchema)[key] ?? null)
-    : value;
+  const persisted = toPlainTextMetadataObject({ [key]: value }).andThen(
+    (assembled) =>
+      toPlainTextMetadataObject(sanitizeMetadata(assembled), metadataUrlSchema),
+  );
+  return persisted.isOk() ? (persisted.value[key] ?? null) : value;
 };
 
 /**
@@ -402,9 +392,9 @@ export const sanitizeResult = (
   });
   const metadata = storeDecisionIdentifiersInMetadata(
     Object.fromEntries(
-      Object.entries(
-        persistedMetadataOf(storedMetadata, metadataUrlSchema),
-      ).filter(([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key)),
+      Object.entries(sanitizeMetadata(storedMetadata)).filter(
+        ([key]) => !PIPELINE_OWNED_METADATA_KEYS.has(key),
+      ),
     ),
     identifiers,
   );
