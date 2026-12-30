@@ -1,3 +1,4 @@
+import { INVOICE_XML_FORMAT } from "@stll/api-contract/invoice-report";
 import {
   type InvoiceExportRecord,
   invoiceXmlPaymentConflicts,
@@ -5,29 +6,10 @@ import {
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import type { Transaction } from "@/api/db/types";
-import type { INVOICE_EXPORT_FORMATS } from "@/api/lib/billing/invoice-export-file";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-
-type Format = (typeof INVOICE_EXPORT_FORMATS)[number] | "none";
-
-const XML_FORMAT = {
-  none: false,
-  xlsx: false,
-  xlsx_lines: false,
-  xlsx_payments: false,
-  eso9: false,
-  ledes_1998b: false,
-  pohoda: true,
-  money_s3: true,
-  flexibee: true,
-  isdoc: true,
-  ubl: true,
-  peppol_sk: true,
-  ksef_fa3: true,
-} as const satisfies Record<Format, boolean>;
 
 type Selection = Pick<InvoiceExportRecord, "paymentInstruction"> & {
   invoiceNumber: string | null;
@@ -35,9 +17,9 @@ type Selection = Pick<InvoiceExportRecord, "paymentInstruction"> & {
 
 /** Check every selected document before splitting by seller or rendering individual files. */
 export const invoiceXmlConflicts = (
-  format: Format,
+  format: keyof typeof INVOICE_XML_FORMAT,
   selection: readonly Selection[],
-) => (XML_FORMAT[format] ? invoiceXmlPaymentConflicts(selection) : []);
+) => (INVOICE_XML_FORMAT[format] ? invoiceXmlPaymentConflicts(selection) : []);
 
 type RefusalOptions = {
   conflicts: readonly Selection[];

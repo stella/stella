@@ -16,7 +16,8 @@
       "refunded": "Rimborsato",
       "scope": "Tutte le pratiche accessibili. Pagamenti e rimborsi seguono le rispettive date.",
       "title": "Esportazione contabile mensile",
-      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile."
+      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile.",
+      "xmlRefusal": "Basta una fattura che richieda il pagamento in contanti o con carta per bloccare il download dell’intero archivio ZIP mensile con XML. Scegli «{option}» per scaricare lo ZIP senza XML."
     },
     "addEntry": "Aggiungi voce",
     "amount": "Importo",
@@ -191,6 +192,7 @@
       "flatFeeLine": "Compenso forfettario concordato",
       "include": "Includi in questa fattura",
       "instructionNotice": "Salva una bozza e verifica il metodo di pagamento prima dell’emissione. La fattura non conterrà dati bancari né codici QR per il pagamento. L’esportazione XML non è disponibile. Non viene registrato alcun pagamento.",
+      "instructionReview": "Conferma il metodo di pagamento salvato in questa bozza. La fattura non conterrà dati bancari né codici QR per il pagamento. L’esportazione XML non è disponibile. Non viene registrato alcun pagamento.",
       "instructionUnavailable": "Per questa valuta o questo destinatario scegli i dati standard della fattura.",
       "issueFailed": "La bozza è stata salvata ma non è stato possibile emetterla.",
       "issueInvoice": "Emetti fattura",
@@ -244,6 +246,7 @@
       },
       "vatSummary": "Imponibile {net} · IVA {vat}",
       "xmlBlocked": "Fatture che impediscono l’esportazione XML",
+      "xmlChoices": "Se richiedi il pagamento in contanti o con carta, l’esportazione XML non è disponibile per {formats}. Puoi comunque esportare PDF e fogli di calcolo.",
       "xmlLimits": "Le fatture che richiedono il pagamento in contanti o con carta non possono essere esportate come fattura elettronica o XML contabile. PDF e fogli di calcolo restano disponibili."
     },
     "invoiceNarrative": "Descrizione in fattura",

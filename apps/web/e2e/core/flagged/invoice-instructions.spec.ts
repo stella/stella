@@ -43,7 +43,7 @@ test(
     await pressNext(button("Continue to issue"), ready);
     const method = page.getByRole("combobox", { name: "Payment method" });
     await expect(method).toHaveAccessibleDescription(
-      "Invoices requesting cash or card cannot be exported as e-invoice or accounting XML. PDF and spreadsheet exports remain available.",
+      /cash or card.*XML.*POHODA.*PDF.*spreadsheet/u,
       ready,
     );
     await method.click(ready);
@@ -68,7 +68,11 @@ test(
     await button("Finalize").click(ready);
     const review = page.getByRole("alertdialog", { name: "Cash" });
     await expect(review).toBeVisible(ready);
+    await expect(review).toContainText(
+      "Confirm the payment method saved on this draft.",
+    );
     await expect(review).toContainText("XML export is unavailable.");
+    await expect(review).toContainText("No payment is recorded.");
     const saved = await apiGet<
       ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">
     >(request, `/invoices/${matter.id}/${id}`);
