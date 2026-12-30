@@ -1199,6 +1199,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
       fs: vocabulary(DESKTOP_RUNNER_FS_POLICIES),
       approvals: vocabulary(DESKTOP_RUNNER_APPROVAL_MODES),
       browserSiteGrants: SIZE,
+      agentPermissions: SIZE,
     }),
     mcp: object({ serverName: OPAQUE, expiresAt: INSTANT, url: SIZE }),
     workspaceDir: SIZE,

@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Advance invoices",
       "changed": "The figures changed. Check the refreshed report before downloading.",
+      "currentExcess": "Current excess payments",
       "download": "Download ZIP",
       "fallback": "Documents without a supply date use the invoice date.",
       "large": "This report is too large. Export individual matters instead.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "The last credited line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
         "exceedsOriginalNothingLeft": "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
         "full": "In full",
-        "none": "Not credited"
+        "none": "Not credited",
+        "unreservedNet": "Net left on this line after credits, including drafts: {amount}"
       },
       "creditExcess": "Excess payment {amount}",
       "creditFor": "Credit note for {invoiceNumber}",

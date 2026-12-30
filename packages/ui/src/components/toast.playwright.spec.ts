@@ -4,36 +4,6 @@ import type { ToastPosition } from "./toast";
 
 const fixturePath = "/src/components/fixtures/toast.fixture.html";
 
-test("a long primary action below the text wraps within the notice", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(fixturePath);
-  await page.getByRole("button", { name: "Long action" }).click();
-  const action = page.getByRole("button", {
-    name: /Continue in North Harbour/u,
-  });
-  await expect(action).toBeVisible();
-  const lines = await action.evaluate((button) => {
-    const text = document.createRange();
-    text.selectNodeContents(button);
-    const bounds = button.getBoundingClientRect();
-    const notice = button.closest("[data-position]")?.getBoundingClientRect();
-    return [...text.getClientRects()].map(
-      (line) =>
-        notice !== undefined &&
-        line.left >= notice.left &&
-        line.right <= notice.right &&
-        line.left >= bounds.left &&
-        line.right <= bounds.right &&
-        line.top >= bounds.top &&
-        line.bottom <= bounds.bottom,
-    );
-  });
-  expect(lines).not.toContain(false);
-  expect(lines.length).toBeGreaterThan(1);
-});
-
 const reason = `Anthropic: The complete provider rejection must remain available. ${"UnbrokenProviderDiagnostic".repeat(
   20,
 )}`;
@@ -244,3 +214,129 @@ test("success toasts retain their automatic timeout", async ({ page }) => {
   await page.clock.fastForward(10_000);
   await expect(title).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`translated actions leave readable text and fit the card at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    const response = await request.get("/toast-samples.json");
+    const cases: {
+      lang: string;
+      samples: { title: string; label: string; description?: string }[];
+    }[] = await response.json();
+    expect(cases.length).toBeGreaterThanOrEqual(14);
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const { lang, samples } of cases) {
+      for (const sample of samples) {
+        await page.goto(`${fixturePath}?${new URLSearchParams(sample)}`);
+        await page.evaluate((locale) => {
+          document.documentElement.lang = locale;
+          document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+        }, lang);
+        await page.getByRole("button", { name: "Show action" }).click();
+        const action = page.locator('[data-slot="toast-action"]');
+        await expect(action).toBeVisible();
+        await expect
+          .poll(async () => action.evaluate(actionGeometry), {
+            message: `${lang}: ${sample.label}`,
+          })
+          .toEqual({
+            endAligned: true,
+            readable: true,
+            mirrored: true,
+            inside: true,
+            labelFits: true,
+            canClose: true,
+          });
+      }
+    }
+  });
+}
+
+test("a short action stays beside the message, level with close", async ({
+  page,
+}) => {
+  const sample = new URLSearchParams({
+    title: "Task completed",
+    description: "The task has moved to the completed list.",
+    label: "Undo",
+  });
+  await page.goto(`${fixturePath}?${sample}`);
+  await page.getByRole("button", { name: "Show action" }).click();
+  const action = page.locator('[data-slot="toast-action"]');
+  await expect(action).toBeVisible();
+  const aligned = await action.evaluate((element) => {
+    const button = element.getBoundingClientRect();
+    const close = document
+      .querySelector('[data-slot="toast-close"]')
+      ?.getBoundingClientRect();
+    const title = document
+      .querySelector('[data-slot="toast-title"]')
+      ?.getBoundingClientRect();
+    return (
+      close &&
+      title &&
+      title.right < button.left &&
+      button.right < close.left &&
+      Math.abs(button.top + button.height / 2 - close.top - close.height / 2) <
+        1
+    );
+  });
+  expect(aligned).toBe(true);
+});
+
+function actionGeometry(element: HTMLElement | SVGElement) {
+  const card = element.closest("[data-position]")?.getBoundingClientRect();
+  const title = document
+    .querySelector('[data-slot="toast-title"]')
+    ?.getBoundingClientRect();
+  const close = document
+    .querySelector('[data-slot="toast-close"]')
+    ?.getBoundingClientRect();
+  const button = element.getBoundingClientRect();
+  const message = document
+    .querySelector('[data-slot="scroll-area-viewport"]')
+    ?.getBoundingClientRect();
+  if (!card || !title || !close || !message) {
+    return null;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const lines = [...range.getClientRects()];
+  const rtl = document.dir === "rtl";
+  return {
+    endAligned:
+      button.top < message.bottom ||
+      Math.abs(
+        rtl ? button.left - message.left : button.right - message.right,
+      ) < 1,
+    readable: title.width >= 144,
+    mirrored:
+      document.dir === "rtl"
+        ? close.right < title.left
+        : close.left > title.right,
+    inside:
+      button.left > card.left &&
+      button.right < card.right &&
+      button.top > card.top &&
+      button.bottom < card.bottom,
+    // scrollWidth includes the invisible touch target on coarse pointers.
+    labelFits:
+      lines.length > 0 &&
+      lines.every(
+        (line) =>
+          line.left >= button.left &&
+          line.right <= button.right &&
+          line.top >= button.top &&
+          line.bottom <= button.bottom,
+      ),
+    canClose:
+      close.left > card.left &&
+      close.right < card.right &&
+      (button.right <= close.left ||
+        close.right <= button.left ||
+        close.bottom <= button.top),
+  };
+}

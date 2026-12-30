@@ -631,7 +631,7 @@
       "accountDeletionSoleOwner": "Prieš ištrindami paskyrą perduokite vien tik jums priklausančių organizacijų nuosavybę arba jas ištrinkite.",
       "accountDeletionTaskReassignmentInvalid": "Patikrinkite kiekvienos aktyvios užduoties perskyrimą. Kiekvienas gavėjas turi būti kitas asmuo, kuris gali atidaryti užduoties bylą ir dar nėra priskirtas užduočiai.",
       "accountDeletionTaskReassignmentLimitExceeded": "Reikia perskirti per daug aktyvių užduočių. Prieš ištrindami paskyrą užbaikite arba perskirkite dalį užduočių.",
-      "agentRunAnonymizedRefusal": "Agentas skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
+      "agentRunAnonymizedRefusal": "Atlikdamas tokio tipo užduotį DI skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
       "aiConfigDecisionInvalid": "Sprendimų modelio konfigūracija netinkama. Patikrinkite teikėją ir modelį.",
       "aiConfigDecisionValidationFailed": "Sprendimų modelis atmetė konfigūraciją. Patikrinkite API raktą ir modelį.",
       "aiConfigModelInvalid": "DI modelio konfigūracija netinkama. Patikrinkite pasirinktus modelius.",
@@ -721,7 +721,7 @@
       "legalSourceFilePropertyMissing": "Šioje byloje trūksta failo ypatybės, todėl dokumento sukurti nepavyko.",
       "letterheadNotApplied": "Nepavyko pridėti firminio blanko. Patikrinkite puslapines antraštes ir poraštes arba išjunkite firminį blanką ir bandykite dar kartą.",
       "libraryTitlePageUnreadable": "Pirmuosiuose šio failo puslapiuose nėra skaitomo teksto. Įveskite asmenis patys.",
-      "localRunAnonymizedRefusal": "Programavimo agentas jūsų kompiuteryje skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
+      "localRunAnonymizedRefusal": "DI jūsų kompiuteryje skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
       "matterContactCapacityExceeded": "Šioje byloje yra daugiau kontaktų, nei galima parodyti. Pašalinkite matomus kontaktų susiejimus, kad būtų parodyti likę kontaktai.",
       "matterContactCapacityReached": "Ši byla pasiekė kontaktų skaičiaus ribą. Prieš pridėdami kitą kontaktą, pašalinkite vieną kontaktų susiejimą.",
       "matterStewardHandoverRequired": "Kai bylą mato tik priskirti žmonės, prie jos turi likti priskirtas bent vienas komandos narys. Pirmiausia ką nors priskirkite.",
@@ -1095,21 +1095,22 @@
     "ended": "Jūsų sesija pasibaigė",
     "endedDescription": "Prisijungę grįšite į šį puslapį.",
     "expired": "Jūsų sesija baigėsi",
-    "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
+    "expiredDescription": "Jūs atjungti. Jūsų tekstas lieka čia.",
     "noOrganization": {
       "description": "Jūsų tekstas vis dar čia. Jei jo reikia, nukopijuokite jį prieš tęsdami.",
       "title": "Šiame puslapyje nebegalite nieko išsaugoti"
     },
     "otherOrganization": {
-      "continueIn": "Tęsti organizacijoje {organization}",
+      "continueIn": "Tęsti čia: {organization}",
+      "notSent": "Neišsiųsta. Jūsų tekstas liko čia.",
       "signInToSave": "Jūsų tekstas priklauso organizacijai „{organization}“. Prisijunkite, atverkite organizaciją „{organization}“, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
       "signInToSaveUnnamed": "Jūsų tekstas priklauso kitai organizacijai. Prisijunkite, atverkite ją, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
-      "stillShown": "Šis puslapis vis dar priklauso organizacijai {organization}. Tai, ką įvedėte, lieka čia. Norėdami toliau joje dirbti, persijunkite atgal.",
+      "stillShown": "Norėdami siųsti ar išsaugoti, grįžkite į {organization}.",
       "switchBack": "Persijungti atgal",
       "switchBackFailed": "Nepavyko persijungti atgal",
       "title": "Šioje naršyklėje dabar atidaryta kita organizacija",
       "unsaved": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje.",
-      "unsavedUntilSwitchBack": "Jūsų pakeitimas neišsaugotas. Tai, ką įvedėte, lieka šiame puslapyje. Norėdami tai išsaugoti, persijunkite atgal į organizaciją {organization} ir išsaugokite dar kartą."
+      "unsavedUntilSwitchBack": "Neišsaugota. Grįžkite į {organization} ir bandykite dar kartą."
     },
     "rateLimitExceeded": "Per daug bandymų. Bandykite dar kartą vėliau.",
     "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Prisijungėte per organizaciją „{organization}“, todėl galite atverti tik ją.",
       "openAnother": "Norėdami atverti kitą organizaciją, prisijunkite {method} arba per tą organizaciją.",
       "openCreated": "Norėdami atidaryti {organization}, prisijunkite {method}.",
+      "pageNotice": "Jūsų kontora prašo prisijungti darbo paskyra.",
       "passwordMethod": "naudodami slaptažodį",
       "providerMethod": "naudodami „{provider}“ paskyrą",
       "signInRequiredDescription": "Prisijunkite per šią organizaciją, grįžkite į šį skirtuką ir bandykite dar kartą.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Norėdami atverti kitą organizaciją, prisijunkite per ją."
     },
     "twoFactor": {
+      "pageNotice": "Jūsų kontora prašo antro prisijungimo žingsnio.",
       "setUp": "Nustatyti dviejų veiksnių autentifikavimą",
       "setupRequiredDescription": "Ši organizacija reikalauja dviejų veiksnių autentifikavimo. Norėdami tęsti, nustatykite autentifikavimo programėlę. Kitoms jūsų organizacijoms tai neturi įtakos.",
-      "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas"
+      "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas",
+      "startSetup": "Nustatyti"
     },
     "unfinishedWork": "Išsaugojimas arba įkėlimas šiame puslapyje nebuvo baigtas. Jei išeisite dabar, galite prarasti neišsaugotą darbą."
   },

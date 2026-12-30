@@ -13,6 +13,7 @@ import {
 
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import messages from "@/i18n/langs/en.json";
@@ -27,6 +28,12 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { WorkspaceViewSwitcher } =
+  await import("@stll/workspace-ui/view-switcher");
+const { INLINE_OVERFLOW_ITEM_ATTRIBUTE, INLINE_OVERFLOW_TRIGGER_ATTRIBUTE } =
+  await import("@stll/ui/use-inline-overflow");
+const { workspaceFilesOptions, workspaceFoldersOptions } =
+  await import("@/lib/workspaces/queries/entities");
 const { ViewToolbarChrome } = await import("@stll/ui/view-toolbar-shell");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -230,7 +237,7 @@ const boxOf = (box: Element) =>
 const boxesOf = (boxes: Iterable<Element>) => [...boxes].map(boxOf);
 
 const toolbarOf = (container: Element, slot: string) => {
-  const toolbar = container.querySelector(`[data-slot="${slot}"]`);
+  const toolbar = container.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
   if (toolbar === null) {
     throw new Error(`no ${slot}`);
   }
@@ -372,6 +379,133 @@ const sharedParts = (): Pick<
   sorts: [],
   hiddenProperties: [],
   calculations: [],
+});
+
+const filesToolbar = (
+  <ViewToolbar
+    paneRef={{ current: null }}
+    view={{ ...tableView, layout: { ...sharedParts(), type: "filesystem" } }}
+    workspaceId={WORKSPACE_ID}
+  />
+);
+
+const filesKey = workspaceFilesOptions(WORKSPACE_ID).queryKey;
+const foldersKey = workspaceFoldersOptions(WORKSPACE_ID).queryKey;
+const tabNames = ["Overview", "Table", "Files", "Tasks", "Correspondence"];
+
+for (const [room, count] of [
+  [550, 5],
+  [350, 3],
+] as const) {
+  test(`Files keeps the same ${count} visible tabs and focus while the organizer loads`, async () => {
+    const client = warmClient();
+    // happy-dom has no layout. Each tab needs 100px, Show more needs 30px
+    // and each inline loading message takes 80px from the adjacent strip.
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: HTMLElement) {
+        if (this.hasAttribute(INLINE_OVERFLOW_ITEM_ATTRIBUTE)) {
+          return new DOMRect(0, 0, 100, 32);
+        }
+        if (this.hasAttribute(INLINE_OVERFLOW_TRIGGER_ATTRIBUTE)) {
+          return new DOMRect(0, 0, 30, 32);
+        }
+        if (this.parentElement?.dataset["slot"] === "workspace-view-switcher") {
+          const loading = document.querySelectorAll(
+            '[data-slot="workspace-view-toolbar"] > [role="status"]',
+          );
+          return new DOMRect(0, 0, room - loading.length * 80, 32);
+        }
+        return original.call(this);
+      },
+    );
+    const Observer = globalThis.ResizeObserver;
+    const observers = new Set<() => void>();
+    globalThis.ResizeObserver = class extends Observer {
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        observers.add(() => callback([], this));
+      }
+    };
+    try {
+      const container = await renderInApp(
+        <>
+          <WorkspaceViewSwitcher
+            activeViewId="Files"
+            ariaLabel="Views"
+            direction="ltr"
+            overflowLabel="Show more"
+            onViewChange={() => undefined}
+            renderIcon={() => null}
+            reorder={null}
+            views={tabNames.map((name) => ({ id: name, name }))}
+          />
+          {filesToolbar}
+        </>,
+        false,
+        client,
+      );
+      const strip = toolbarOf(container, "workspace-view-switcher");
+      const visible = () =>
+        testing
+          .within(strip)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent);
+      const selected = () =>
+        testing
+          .within(strip)
+          .getByRole("tab", { selected: true, name: "Files" });
+      const first = visible();
+      const files = selected();
+      testing.act(() => files.focus());
+      const organizer = testing.screen.getByRole("button", {
+        name: messages.workspaces.importOrganizer.action,
+      });
+      expect(organizer.getAttribute("aria-disabled")).toBe("true");
+      client.setQueryData(foldersKey, []);
+      client.setQueryData(filesKey, []);
+      await testing.waitFor(() => {
+        expect(organizer.parentElement?.textContent).toContain(
+          messages.workspaces.importOrganizer.noFilesToOrganize,
+        );
+      });
+      testing.act(() => {
+        for (const notify of observers) {
+          notify();
+        }
+      });
+      expect(visible()).toEqual(first);
+      expect(selected()).toBe(files);
+      expect(document.activeElement).toBe(files);
+      expect(first).toEqual(tabNames.slice(0, count));
+    } finally {
+      globalThis.ResizeObserver = Observer;
+      testing.cleanup();
+      client.clear();
+    }
+  });
+}
+
+test("a failed organizer read still offers retry in the Files toolbar", async () => {
+  const client = warmClient();
+  client.setQueryData(foldersKey, []);
+  const container = await renderInApp(filesToolbar, false, client);
+  const read = client.query({
+    queryKey: filesKey,
+    queryFn: async () => {
+      throw new Error("Files unavailable");
+    },
+  });
+  expect(await rejectionOf(read)).toMatchObject({
+    message: "Files unavailable",
+  });
+  const toolbar = toolbarOf(container, "workspace-view-toolbar");
+  expect(
+    await testing
+      .within(toolbar)
+      .findByRole("button", { name: messages.common.retry }),
+  ).toBeTruthy();
+  client.clear();
 });
 
 const groupedBoard: ViewLayout = {

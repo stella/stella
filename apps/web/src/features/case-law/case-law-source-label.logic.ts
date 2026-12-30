@@ -1,3 +1,24 @@
+import type { CaseLawSourceHealth } from "@/features/case-law/components/case-law-health-signal";
+
+/** Only regularly checked sources belong in the recent-check denominator. */
+const REGULAR_CHECKS = {
+  current: true,
+  delayed: true,
+  disabled: false,
+  failing: true,
+  "not-run": true,
+  "on-request": false,
+  snapshot: false,
+  stalled: true,
+  unknown: true,
+} as const satisfies Record<CaseLawSourceHealth["state"], boolean>;
+
+export const isRegularlyCheckedSource = ({
+  health,
+}: {
+  health: CaseLawSourceHealth;
+}) => REGULAR_CHECKS[health.state];
+
 type LabelledSource = {
   adapterKey: string;
   /** The publisher as it names itself. */

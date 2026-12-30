@@ -523,6 +523,11 @@ export type CreditNoteReplacement = {
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;
 
+/** Optional instructions to the client. Never evidence of money received. */
+export const INVOICE_PAYMENT_INSTRUCTIONS = ["cash", "card"] as const;
+export type InvoicePaymentInstruction =
+  (typeof INVOICE_PAYMENT_INSTRUCTIONS)[number];
+
 /** How a client settled (part of) an invoice. */
 export const INVOICE_PAYMENT_METHODS = [
   "bank_transfer",

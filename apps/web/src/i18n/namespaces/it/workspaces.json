@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Aggiungi una nota su questa versione…",
     "displayFailed": "Non è stato possibile visualizzare questo file.",
     "displayProtected": "Il documento è protetto da una password. Rimuovi la password in Word e carica di nuovo il file.",
+    "displayTextPartial": "stella ha potuto leggere solo una parte del testo. Le risposte potrebbero essere incomplete.",
     "displayTextPending": "Lettura del testo…",
     "displayTooLarge": "Il documento è troppo grande per essere mostrato qui.",
     "displayUnavailable": "Non è possibile mostrare questo documento qui. Il file è rimasto invariato.",
@@ -1274,8 +1275,8 @@
         "provenance": {
           "connected": "Tramite accesso connesso",
           "connectedBy": "Connesso da {user}",
-          "delegated": "Delegato da un altro agente",
-          "delegatedBy": "Delegato da un agente per conto di {user}",
+          "delegated": "Avviato da un’altra attività di AI",
+          "delegatedBy": "Avviato da un’attività di AI per {user}",
           "dispatched": "Avviato da un utente",
           "dispatchedBy": "Avviato da {user}",
           "dispatchedInChatBy": "Avviato da {user} nella chat",
@@ -1388,8 +1389,8 @@
           "unreadable": "Non è stato possibile cercare testo nascosto in questo file perché il contenuto non è leggibile. Carica di nuovo il file o chiedi un’altra copia."
         },
         "notYetChecked": "Il controllo del testo nascosto non è ancora stato eseguito.",
-        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
-        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
+        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
         "reasons": {
           "clipped": "Tagliato dal bordo di un riquadro",
           "covered": "Coperto da un altro elemento",

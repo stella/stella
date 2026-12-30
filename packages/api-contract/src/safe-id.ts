@@ -90,6 +90,7 @@ export type SafeIdType =
   | "chatSubagentRun"
   | "chatSubagentRunLease"
   | "aiExecutionRecord"
+  | "chatAgentPermission"
   | "chatBrowserSiteGrant"
   | "chatBrowserSiteNote"
   | "chatToolGrant"

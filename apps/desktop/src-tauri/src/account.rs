@@ -1409,7 +1409,9 @@ impl AccountNotice {
   /// work in progress. Refresh rights without unloading that work.
   pub(crate) fn deliver(self, changed: impl FnOnce()) {
     match self {
-      Self::CredentialRenewed => crate::feature_access::refresh_now(),
+      Self::CredentialRenewed => crate::feature_access::refresh_now(
+        crate::feature_access::RefreshCause::CredentialRenewed,
+      ),
       Self::AccountChanged => changed(),
     }
   }

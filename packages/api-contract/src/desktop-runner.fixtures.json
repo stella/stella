@@ -192,7 +192,8 @@
       "folder.diff",
       "run.background_stop"
     ],
-    "desktopCapabilities": ["background_stop"],
+    "desktopCapabilities": ["background_stop", "web_search_permission"],
+    "agentPermissionTypes": ["web_search"],
     "answerLimits": {
       "maxQuestions": 32,
       "maxAnswersPerQuestion": 64,
@@ -232,7 +233,7 @@
             "state": "offline"
           }
         ],
-        "capabilities": ["background_stop"],
+        "capabilities": ["background_stop", "web_search_permission"],
         "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
@@ -755,7 +756,11 @@
           "network": "open",
           "fs": "workspace",
           "approvals": "ask",
-          "browserSiteGrants": ["https://example.com"]
+          "browserSiteGrants": ["https://example.com"],
+          "agentPermissions": {
+            "granted": [{ "type": "web_search" }],
+            "offered": ["web_search"]
+          }
         },
         "mcp": {
           "serverName": "stella",
@@ -2465,6 +2470,82 @@
             "expiresAt": "2026-10-28T09:15:00.000Z"
           },
           "kind": "batch"
+        }
+      },
+      {
+        "name": "a standing permission of a kind the desktop does not know",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "codex",
+          "harnessVersion": "0.48.0",
+          "model": "model-large",
+          "reasoningEffort": "xhigh",
+          "harnessSessionId": null,
+          "harnessForkBoundary": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Summarise the lease."
+            }
+          ],
+          "policy": {
+            "network": "open",
+            "fs": "workspace",
+            "approvals": "ask",
+            "agentPermissions": {
+              "granted": [{ "type": "from_a_newer_api" }],
+              "offered": []
+            }
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "a standing permission narrowed by a field the desktop does not know",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [],
+          "harness": "codex",
+          "harnessVersion": "0.48.0",
+          "model": "model-large",
+          "reasoningEffort": "xhigh",
+          "harnessSessionId": null,
+          "harnessForkBoundary": null,
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Summarise the lease."
+            }
+          ],
+          "policy": {
+            "network": "open",
+            "fs": "workspace",
+            "approvals": "ask",
+            "agentPermissions": {
+              "granted": [{ "type": "web_search", "site": "example.com" }],
+              "offered": []
+            }
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
         }
       },
       {

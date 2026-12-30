@@ -26,10 +26,7 @@ import {
   useCopyControlLabel,
 } from "@/components/copy-control";
 import { detached } from "@/lib/detached";
-import {
-  GUIDE_ANCHOR,
-  GUIDE_URL,
-} from "@/routes/_protected.settings/-components/assistant-setup";
+import { guideInstructions } from "@/routes/_protected.settings/-components/assistant-setup";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 type SetupRow = {
@@ -118,10 +115,10 @@ export const ClientSetupGroups = ({
         >
           <CopyControl
             label={t("agentSetup.copy")}
-            text={t("agentSetup.instructions", {
-              guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
-              mcpUrl: `${baseUrl}${MCP_HTTP_PATH}`,
-            })}
+            text={t(
+              "agentSetup.instructions",
+              guideInstructions(`${baseUrl}${MCP_HTTP_PATH}`),
+            )}
             size="sm"
           />
         </SettingsRow>

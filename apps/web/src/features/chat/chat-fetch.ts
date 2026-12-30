@@ -24,7 +24,7 @@ import {
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { ChatRequestError } from "@/features/chat/chat-request-error";
-import { sessionFetch } from "@/lib/account/session-fetch";
+import { chatCommandFetch, sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import type { APIError } from "@/lib/errors/api";
@@ -140,11 +140,16 @@ const fetchChatResponse = async (
 ): Promise<Response> => {
   const { signal, ...requestInit } = init ?? {};
   const effectiveSignal = requestSignalOf(input, init);
+  const send = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  ).has(CHAT_COMMAND_ID_HEADER)
+    ? chatCommandFetch
+    : sessionFetch;
   const received = await Result.tryPromise({
     try: async () =>
       // The timeout helper combines Request and init signals. Normalize an
       // overriding signal first to preserve fetch's replacement semantics.
-      await sessionFetch(
+      await send(
         input instanceof Request && signal !== undefined && signal !== null
           ? new Request(input, { signal })
           : input,

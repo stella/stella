@@ -66,6 +66,7 @@ export { default as constraints_invoice_amount_credits } from "./online-migratio
 export { default as constraints_invoice_correction_constraints } from "./online-migration-entries/constraints-invoice-correction-constraints";
 export { default as constraints_invoice_credited_line_constraints } from "./online-migration-entries/constraints-invoice-credited-line-constraints";
 export { default as constraints_invoice_language_constraints } from "./online-migration-entries/constraints-invoice-language-constraints";
+export { default as constraints_invoice_payment_instruction_constraint } from "./online-migration-entries/constraints-invoice-payment-instruction-constraint";
 export { default as constraints_kept_edit_drafts } from "./online-migration-entries/constraints-kept-edit-drafts";
 export { default as constraints_legal_list_purpose_constraints } from "./online-migration-entries/constraints-legal-list-purpose-constraints";
 export { default as constraints_legislation_binding_status_constraints } from "./online-migration-entries/constraints-legislation-binding-status-constraints";
@@ -388,6 +389,7 @@ export { default as repairs_invoice_credited_line_constraint_validation } from "
 export { default as repairs_invoice_language_constraint_validations } from "./online-migration-entries/repairs-invoice-language-constraint-validations";
 export { default as repairs_invoice_legacy_payment_backfill } from "./online-migration-entries/repairs-invoice-legacy-payment-backfill";
 export { default as repairs_invoice_number_duplicates } from "./online-migration-entries/repairs-invoice-number-duplicates";
+export { default as repairs_invoice_payment_instruction_constraint_validation } from "./online-migration-entries/repairs-invoice-payment-instruction-constraint-validation";
 export { default as repairs_invoice_sent_at_backfill } from "./online-migration-entries/repairs-invoice-sent-at-backfill";
 export { default as repairs_kept_edit_drafts } from "./online-migration-entries/repairs-kept-edit-drafts";
 export { default as repairs_legal_graph_edge_backfill } from "./online-migration-entries/repairs-legal-graph-edge-backfill";

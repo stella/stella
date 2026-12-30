@@ -10,6 +10,7 @@ import {
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -207,22 +208,11 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ]),
     ...field(
       "Totals",
-      fields(
-        ["lines", amount(invoice.totals.lineNetTotal ?? null)],
-        ["allowances", amount(invoice.totals.allowanceTotal ?? null)],
-        ["charges", amount(invoice.totals.chargeTotal ?? null)],
-        ["net", amount(invoice.totals.netAmount)],
-        ["VAT", amount(invoice.totals.taxAmount)],
-        ["gross", amount(invoice.totals.grossAmount)],
-        [
-          "already claimed with VAT",
-          amount(invoice.totals.alreadyClaimedGross ?? null),
-        ],
-        ["difference with VAT", amount(invoice.totals.grossDifference ?? null)],
-        ["prepaid", amount(invoice.totals.prepaidAmount)],
-        ["payable", amount(invoice.totals.payableAmount)],
-      ).join("; ") || null,
+      statedInvoiceTotals(invoice.totals)
+        .flatMap(({ summary, value }) => fields([summary, amount(value)]))
+        .join("; ") || null,
     ),
+    ...field("Payment reference", invoice.settlementReference ?? null),
     ...arrayOrEmpty(invoice.paymentTermDates).map(
       (day) => `Payment term due date: ${day}`,
     ),

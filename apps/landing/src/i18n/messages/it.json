@@ -16,7 +16,7 @@
     "startFree": "Inizia gratis"
   },
   "footer": {
-    "agent": "Agente AI",
+    "agent": "Chat con l’AI",
     "anonymization": "Anonimizzazione",
     "connect": "Connetti",
     "contact": "Contattaci",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "In sviluppo attivo",
     "selfHost": "Self-hosting",
-    "subtitle": "Lo spazio di lavoro giuridico <gh>open source</gh>: pratiche, documenti, revisione e un agente AI che risponde con citazioni.",
+    "subtitle": "Lo spazio di lavoro giuridico <gh>open source</gh>: pratiche, documenti, revisione e un’AI che risponde con citazioni.",
     "title": "Metti l’AI al lavoro su ogni pratica."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Porta il contesto aggiornato delle pratiche negli strumenti in cui lavori.",
     "title": "Il tuo spazio di lavoro parla MCP.",
     "toolsBody": "Cerca, leggi e compila modelli tramite lo stesso registro che alimenta la CLI di stella.",
-    "toolsTitle": "Strumenti per gli agenti AI."
+    "toolsTitle": "Strumenti per le app di AI."
   },
   "meta": {
     "homeDescription": "Spazio di lavoro giuridico open source per studi legali: pratiche, documenti, revisione di contratti e giurisprudenza. Self-hosting o cloud. AI a consumo.",
@@ -89,10 +89,10 @@
     "product": "Prodotto",
     "products": {
       "agent": {
-        "blurb": "Dialoga in un unico posto con le tue pratiche, i documenti, i registri e gli strumenti collegati. L’agente AI agisce con la tua approvazione e con anteprime delle fonti, fonda le risposte su citazioni e si estende con skill e connettori esterni.",
-        "discover": "Scopri l’agente AI",
-        "eyebrow": "Agente AI",
-        "title": "Un agente AI che lavora su pratiche, file e strumenti."
+        "blurb": "Dialoga in un unico posto con le tue pratiche, i documenti, i registri e gli strumenti collegati. L’AI agisce con la tua approvazione e con anteprime delle fonti, fonda le risposte su citazioni e si estende con skill e connettori esterni.",
+        "discover": "Scopri la chat con l’AI",
+        "eyebrow": "Chat con l’AI",
+        "title": "Un’AI che lavora su pratiche, file e strumenti."
       },
       "anonymization": {
         "blurb": "Sostituisce i nomi, le organizzazioni e i dati identificativi che trova. Verifichi il risultato prima di inviarlo.",
@@ -113,7 +113,7 @@
         "title": "Modifica i documenti Word nel browser, senza uscire dalla pratica."
       },
       "public-data": {
-        "blurb": "Giurisprudenza e registri delle imprese da fonti pubbliche ufficiali, raccolti dal Legal Atlas di stella con la struttura conservata. Leggi una decisione, consulta una società, segui le citazioni e richiama qualsiasi fonte da una pratica o affidala all’agente AI.",
+        "blurb": "Giurisprudenza e registri delle imprese da fonti pubbliche ufficiali, raccolti dal Legal Atlas di stella con la struttura conservata. Leggi una decisione, consulta una società, segui le citazioni e richiama qualsiasi fonte da una pratica o affidala all’AI.",
         "discover": "Scopri i dati pubblici",
         "eyebrow": "Dati pubblici",
         "title": "Dati giuridici, pronti per il tuo lavoro."
@@ -161,7 +161,7 @@
           "title": "Lavora su tutte le tue pratiche"
         },
         "1": {
-          "body": "Porta i documenti nella conversazione e chiedi all’agente AI di leggerli, confrontarli o riassumerli.",
+          "body": "Porta i documenti nella conversazione e chiedi all’AI di leggerli, confrontarli o riassumerli.",
           "title": "Legge i tuoi file"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Strumenti collegati"
         },
         "3": {
-          "body": "L’agente AI chiede prima di agire, così hai il controllo di ogni passaggio.",
+          "body": "L’AI chiede prima di agire, così hai il controllo di ogni passaggio.",
           "title": "Approvazione prima di agire"
         },
         "4": {
-          "body": "Vedi che cosa legge l’agente AI, con un’anteprima della fonte dietro ogni passaggio.",
+          "body": "Vedi che cosa legge l’AI, con un’anteprima della fonte dietro ogni passaggio.",
           "title": "Anteprime delle fonti"
         },
         "5": {
@@ -182,15 +182,15 @@
         }
       },
       "cta": {
-        "heading": "Affida all’agente AI una pratica vera."
+        "heading": "Prova la chat con l’AI su una pratica reale."
       },
       "faqs": {
         "0": {
           "answer": "No. Chiede l’approvazione prima di agire e mostra un’anteprima della fonte di ciò che legge, così puoi seguire e confermare ogni passaggio.",
-          "question": "L’agente AI agisce in autonomia?"
+          "question": "L’AI agisce in autonomia?"
         },
         "1": {
-          "answer": "Con le skill (istruzioni e strumenti riutilizzabili) e con connettori esterni compatibili con MCP. Entrambi ampliano ciò che l’agente AI può raggiungere senza modificare la chat.",
+          "answer": "Con le skill (istruzioni e strumenti riutilizzabili) e con connettori esterni compatibili con MCP. Entrambi ampliano ciò che l’AI può raggiungere senza modificare la chat.",
           "question": "Come aggiungo nuove funzionalità?"
         },
         "2": {
@@ -198,25 +198,25 @@
           "question": "Da dove vengono le sue risposte?"
         }
       },
-      "metaDescription": "Dialoga con pratiche, documenti, registri e strumenti collegati. L’agente AI agisce con approvazione, fonda le risposte su citazioni e si estende con skill.",
-      "metaTitle": "Agente AI per le pratiche legali | stella",
+      "metaDescription": "Dialoga con pratiche, documenti, registri e strumenti collegati. L’AI agisce con approvazione, fonda le risposte su citazioni e si estende con skill.",
+      "metaTitle": "Chat con l’AI per le pratiche legali | stella",
       "quickAnswer": {
-        "answer": "L’agente AI dialoga con le tue pratiche, i file, i registri delle imprese e gli strumenti collegati. Chiede l’approvazione prima di agire, mostra un’anteprima della fonte di ciò che legge e fonda le risposte su citazioni. Lo estendi con skill riutilizzabili e connettori esterni compatibili con MCP.",
-        "question": "Che cosa può fare l’agente AI?"
+        "answer": "Nella chat l’AI lavora con le tue pratiche, i file, i registri delle imprese e gli strumenti collegati. Chiede l’approvazione prima di agire, mostra un’anteprima della fonte di ciò che legge e fonda le risposte su citazioni. Puoi estenderla con skill riutilizzabili e connettori esterni compatibili con MCP.",
+        "question": "Cosa puoi fare nella chat con l’AI?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Pratiche, documenti e contatti in un’unica chat",
             "1": "Porta dati di società e registri nella stessa conversazione",
-            "2": "Affida una revisione tabellare all’agente AI per le domande successive"
+            "2": "Affida una revisione tabellare all’AI per le domande successive"
           },
           "heading": "Chiedi una volta, su tutto ciò che c’è nella pratica"
         },
         "1": {
           "bullets": {
             "0": "Ogni azione attende la tua approvazione prima di partire",
-            "1": "Un’anteprima della fonte mostra che cosa ha letto l’agente AI a ogni passaggio",
+            "1": "Un’anteprima della fonte mostra che cosa ha letto l’AI a ogni passaggio",
             "2": "Le citazioni aprono il documento di origine nel passaggio esatto"
           },
           "heading": "Il controllo resta a te"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Le skill sono istruzioni e strumenti riutilizzabili in tutte le pratiche",
-            "1": "I connettori esterni sono compatibili con MCP, così l’agente AI raggiunge più strumenti",
+            "1": "I connettori esterni sono compatibili con MCP, così l’AI raggiunge più strumenti",
             "2": "Aggiungi funzionalità senza cambiare il modo in cui funziona la chat"
           },
           "heading": "Estendilo con skill e connettori"
@@ -335,7 +335,7 @@
           "title": "Valgono i permessi dello spazio di lavoro"
         },
         "4": {
-          "body": "I comandi restituiscono JSON leggibile dalle macchine per script e agenti AI, oltre a un output leggibile nel terminale per le persone.",
+          "body": "I comandi restituiscono JSON leggibile dalle macchine per script e app di AI, oltre a un output leggibile nel terminale per le persone.",
           "title": "Output strutturato"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Cerca, leggi e lavora con stella dalla riga di comando o da qualsiasi client compatibile con MCP. Le due interfacce condividono funzionalità e permessi.",
       "metaTitle": "Server MCP e CLI per il tuo spazio di lavoro legale | stella",
       "quickAnswer": {
-        "answer": "Sono due interfacce alle stesse funzionalità di stella. La CLI riproduce il registro degli strumenti MCP sotto forma di comandi, mentre il server MCP permette ad agenti AI e strumenti compatibili di lavorare con pratiche, documenti, modelli e dati giuridici pubblici con gli stessi controlli di accesso.",
+        "answer": "Sono due interfacce alle stesse funzionalità di stella. La CLI riproduce il registro degli strumenti MCP sotto forma di comandi, mentre il server MCP permette ad app di AI e strumenti compatibili di lavorare con pratiche, documenti, modelli e dati giuridici pubblici con gli stessi controlli di accesso.",
         "question": "Che cosa sono la CLI e il server MCP di stella?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Esponi pratiche, documenti, giurisprudenza, modelli e altri strumenti approvati",
             "1": "Mantieni catalogo delle funzionalità e comandi della CLI generati da un unico registro",
-            "2": "Collega agenti AI compatibili senza copiare dati giuridici in un altro spazio di lavoro"
+            "2": "Collega app di AI compatibili senza copiare dati giuridici in un altro spazio di lavoro"
           },
           "heading": "Le stesse funzionalità tramite MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Aggiungi il server e accedi:"
           }
         },
-        "heading": "Collega un agente AI",
-        "intro": "Punta qualsiasi client compatibile con MCP all’endpoint qui sotto oppure, con il self-hosting, al percorso /mcp del tuo server. La prima connessione apre un accesso nel browser e l’agente ottiene solo gli ambiti che approvi.",
+        "heading": "Collega un’app di AI",
+        "intro": "Punta qualsiasi client compatibile con MCP all’endpoint qui sotto oppure, con il self-hosting, al percorso /mcp del tuo server. La prima connessione apre un accesso nel browser e l’app ottiene solo gli ambiti che approvi.",
         "outro": "Qualsiasi client che supporta Streamable HTTP con OAuth 2.1 si collega allo stesso modo. Preferisci il terminale? Installa la CLI e accedi:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Posso aprire lo stesso documento in Microsoft Word?"
         },
         "5": {
-          "answer": "Sì. Il documento fa parte della sua pratica, quindi l’agente AI può leggerlo e proporre modifiche come revisioni nello stesso documento.",
+          "answer": "Sì. Il documento fa parte della sua pratica, quindi l’AI può leggerlo e proporre modifiche come revisioni nello stesso documento.",
           "question": "L’AI di stella può lavorare sul documento che sto modificando?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Passa dal documento alla sua pratica senza caricare copie",
             "1": "Tieni proprietà e versioni insieme al file",
             "2": "Apri lo stesso documento tramite il ponte desktop quando serve",
-            "3": "Usa il documento come contesto per l’agente AI"
+            "3": "Usa il documento come contesto per l’AI"
           },
           "heading": "Collegato al resto della pratica"
         }
@@ -539,7 +539,7 @@
           "title": "Per giurisdizione"
         },
         "5": {
-          "body": "Richiama qualsiasi fonte da una pratica, così le risposte dell’agente AI restano riconducibili a essa.",
+          "body": "Richiama qualsiasi fonte da una pratica, così le risposte dell’AI restano riconducibili a essa.",
           "title": "Fonti solide per l’AI"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Quali giurisdizioni e registri sono coperti?"
         },
         "2": {
-          "answer": "Sì. I dati pubblici richiamati da una pratica diventano una fonte solida: l’agente AI cita la decisione o il record di origine, così le risposte restano riconducibili alla fonte.",
+          "answer": "Sì. I dati pubblici richiamati da una pratica diventano una fonte solida: l’AI cita la decisione o il record di origine, così le risposte restano riconducibili alla fonte.",
           "question": "L’AI può usare questi dati?"
         }
       },
       "metaDescription": "Giurisprudenza e registri delle imprese da fonti pubbliche ufficiali. Leggi le decisioni, consulta le società, segui le citazioni e portale in una pratica.",
       "metaTitle": "Giurisprudenza e dati dei registri delle imprese | stella",
       "quickAnswer": {
-        "answer": "Di due tipi. La giurisprudenza pubblica ufficiale, raccolta con la struttura conservata, così puoi leggere e cercare le decisioni e seguirne le citazioni. E l’accesso diretto ai registri nazionali delle imprese e del commercio, per portare i dati ufficiali delle società direttamente in una pratica. Entrambi sono fonti solide che l’agente AI può citare.",
+        "answer": "Di due tipi. La giurisprudenza pubblica ufficiale, raccolta con la struttura conservata, così puoi leggere e cercare le decisioni e seguirne le citazioni. E l’accesso diretto ai registri nazionali delle imprese e del commercio, per portare i dati ufficiali delle società direttamente in una pratica. Entrambi sono fonti solide che l’AI può citare.",
         "question": "Quali dati pubblici porta con sé stella?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Richiama una decisione o la scheda di una società da una pratica",
-            "1": "L’agente AI cita la fonte originale, non una parafrasi",
+            "1": "L’AI cita la fonte originale, non una parafrasi",
             "2": "Cerca tra più fonti, non solo all’interno di una"
           },
-          "heading": "Una fonte solida per l’agente AI"
+          "heading": "Una fonte solida per l’AI"
         }
       }
     },
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Le revisioni restano nella pratica, accanto a file e chat",
-            "1": "Affida una revisione all’agente AI per le domande successive",
+            "1": "Affida una revisione all’AI per le domande successive",
             "2": "Esporta la tabella o continua a rifinirla sul posto"
           },
           "heading": "Sta dove si lavora"
@@ -812,7 +812,7 @@
           "title": "Revisione e ricerca"
         },
         "3": {
-          "body": "Porta l’agente AI e gli strumenti di conoscenza nello stesso spazio di lavoro dei tuoi file.",
+          "body": "Porta l’AI e gli strumenti di conoscenza nello stesso spazio di lavoro dei tuoi file.",
           "title": "Chat e strumenti di conoscenza"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "L’agente AI cerca nella pratica, legge i testi rilevanti e risponde con citazioni che aprono la fonte nel passaggio esatto. Usalo in stella oppure collegalo agli strumenti con cui già lavori.",
-    "agentEyebrow": "Agente AI",
+    "agentBody": "L’AI cerca nella pratica, legge i testi rilevanti e risponde con citazioni che aprono la fonte nel passaggio esatto. Usala in stella oppure collegala agli strumenti con cui già lavori.",
+    "agentEyebrow": "Chat con l’AI",
     "agentTitle": "Chiedi una volta. Ogni risposta cita la fonte.",
     "bringEditorToFront": "Porta in primo piano l’editor di stella",
     "bringTerminalToFront": "Porta in primo piano il terminale di stella",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Decisione della Corte suprema della Repubblica Ceca 27 Cdo 59/2022 con paragrafi numerati, una nota sulla questione generata dall’AI, un’evidenziazione e una sottolineatura, un commento dell’avvocato e una chat con due domande e risposte con citazioni.",
     "dataSupremeAlt": "Decisione della Corte suprema della Repubblica Ceca 27 Cdo 1525/2025 con paragrafi numerati, una nota sulla questione generata dall’AI, un’evidenziazione e una sottolineatura, un commento dell’avvocato e una chat con due domande e risposte con citazioni.",
     "dataTitle": "Giurisprudenza e registri a portata di mano.",
-    "exploreAgent": "Esplora l’agente AI",
+    "exploreAgent": "Esplora la chat con l’AI",
     "exploreAnonymization": "Esplora l’anonimizzazione",
     "explorePublicData": "Esplora i dati pubblici",
     "exploreTabularReview": "Esplora la revisione tabellare",
     "exploreTemplates": "Esplora i modelli",
     "exploreWorkspace": "Esplora lo spazio di lavoro",
     "eyebrow": "Uno spazio di lavoro connesso",
-    "intro": "Materiale di partenza, revisione e documenti finali restano nella pratica e si costruiscono l’uno sull’altro. Lavora sulla pratica con l’agente AI e verifica ogni passaggio che compie.",
+    "intro": "Materiale di partenza, revisione e documenti finali restano nella pratica e si costruiscono l’uno sull’altro. Lavora sulla pratica con l’AI e verifica ogni passaggio che compie.",
     "openEditor": "Apri l’editor",
     "proofByokBody": "Usa le tue chiavi dei provider per le funzioni AI.",
     "proofByokTitle": "Porta i tuoi modelli",

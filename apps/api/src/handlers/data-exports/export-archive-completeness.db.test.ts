@@ -252,6 +252,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawStatuteCitationCounts: RESEARCH_CORPUS_EXCLUSION,
   caseLawStatuteCitationMemberships: RESEARCH_CORPUS_EXCLUSION,
   cellMetadata: FORMAT_SCOPE_EXCLUSION,
+  chatAgentPermissions: FORMAT_SCOPE_EXCLUSION,
   chatBrowserSiteGrants: FORMAT_SCOPE_EXCLUSION,
   chatBrowserSiteNotes: FORMAT_SCOPE_EXCLUSION,
   chatCommandReceipts: FORMAT_SCOPE_EXCLUSION,

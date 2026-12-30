@@ -149,6 +149,7 @@ import type {
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
+  CHAT_AGENT_PERMISSION_REFUSAL_CODE,
   ChatLocalRunRefusal,
   CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
@@ -231,6 +232,7 @@ export type DomainApiRefusalCode =
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>
+  | ValueOf<typeof CHAT_AGENT_PERMISSION_REFUSAL_CODE>
   | ValueOf<typeof CHAT_COMMAND_ERROR_CODE>
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
@@ -411,6 +413,7 @@ export type StructuralApiRefusalCode =
   | "contact_export_too_large"
   | "conflict"
   | "consult_local_target_conflict"
+  | "copy_target_id_in_use"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"

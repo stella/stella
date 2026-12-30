@@ -7,15 +7,21 @@ import {
   assessPublishLag,
   assessWithRetries,
   classifyPackage,
+  explainCliLag,
   laggingPackages,
   parseArgs,
+  parseWithheldVersions,
   readPublishablePackages,
   type RegistryFetcher,
   type RegistryView,
   renderLagTable,
   resolveRef,
+  WITHHELD_VERSIONS_PATH,
 } from "./check-npm-publish-lag";
-import { readNpmReleaseGraph } from "./generate-npm-release-jobs";
+import {
+  prerequisitesOf,
+  readNpmReleaseGraph,
+} from "./generate-npm-release-jobs";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
 
 const cli = { directory: "cli", name: "@stll/cli", version: "3.8.6" };
@@ -412,6 +418,89 @@ describe("parseArgs", () => {
   });
 });
 
+describe("a CLI version held back by its executables", () => {
+  const RUN = 41;
+  const reader =
+    (jobs: unknown, title = "Publish npm packages Release Artifacts v1.2.3") =>
+    (apiPath: string) =>
+      apiPath.includes("/jobs")
+        ? jobs
+        : {
+            workflow_runs: [
+              // A later run of the same release that had nothing to publish.
+              { id: RUN + 1, display_title: title, conclusion: "success" },
+              { id: RUN, display_title: title, conclusion: "failure" },
+            ],
+          };
+
+  test("the platforms that failed are named", () => {
+    const sentence = explainCliLag(
+      "v1.2.3",
+      reader({
+        jobs: [
+          { name: "Build standalone CLI (linux-x64)", conclusion: "success" },
+          { name: "Build standalone CLI (windows-x64)", conclusion: "failure" },
+          {
+            name: "Start standalone CLI on a clean runner (darwin-x64)",
+            conclusion: "timed_out",
+          },
+          { name: "Publish standalone CLI release", conclusion: "skipped" },
+          { name: "Publish @stll/ui", conclusion: "failure" },
+        ],
+      }),
+    );
+    expect(sentence).toBe(
+      `Failed in https://github.com/stella/stella/actions/runs/${RUN}: Build standalone CLI (windows-x64), Start standalone CLI on a clean runner (darwin-x64).`,
+    );
+  });
+
+  test("another release's run and a failed read are never a platform", () => {
+    expect(explainCliLag("v1.2", reader({ jobs: [] }))).toContain(
+      "No failed publication run of v1.2 was found.",
+    );
+    expect(explainCliLag("v1.2.3", reader(undefined))).toContain(
+      "could not be read",
+    );
+    expect(explainCliLag("v1.2.3", () => undefined)).toContain(
+      "could not be read",
+    );
+  });
+
+  test("the publication run carries the release tag in its name", async () => {
+    const { "run-name": runName } = v.parse(
+      v.looseObject({ "run-name": v.string() }),
+      Bun.YAML.parse(
+        await Bun.file(
+          new URL("../.github/workflows/publish-npm.yml", import.meta.url),
+        ).text(),
+      ),
+    );
+    expect(runName).toContain("github.event.workflow_run.display_title");
+    expect(runName).toContain("inputs.release_ref");
+  });
+
+  test("a withheld version names an exact version and a reason", async () => {
+    const reason = "Its commit does not build on one platform.";
+    expect([
+      ...parseWithheldVersions(JSON.stringify({ "@stll/cli@1.2.3": reason })),
+    ]).toEqual(["@stll/cli@1.2.3"]);
+    for (const [invalid, message] of [
+      [{ "@stll/cli": reason }, "invalid version"],
+      [{ "@stll/cli@1.2.x": reason }, "invalid version"],
+      [{ "@stll/cli@1.2.3": "" }, "needs a reason"],
+    ] as const) {
+      expect(() => parseWithheldVersions(JSON.stringify(invalid))).toThrow(
+        message,
+      );
+    }
+    parseWithheldVersions(
+      await Bun.file(
+        new URL(`../${WITHHELD_VERSIONS_PATH}`, import.meta.url),
+      ).text(),
+    );
+  });
+});
+
 describe("release workflows run the guard", () => {
   const workflow = async (name: string) =>
     Bun.file(new URL(`../.github/workflows/${name}`, import.meta.url)).text();
@@ -453,12 +542,14 @@ describe("release workflows run the guard", () => {
         "release-trigger",
         "pack",
         ...dependencies.map(npmReleaseJobId),
+        ...prerequisitesOf(directory),
       ]);
     }
     expect(needs("release-summary")).toEqual([
       "release-trigger",
       "pack",
       ...graph.map(({ directory }) => npmReleaseJobId(directory)),
+      "cli-native-upload",
     ]);
     expect(needs("verify-npm")).toEqual([
       "release-trigger",

@@ -431,6 +431,7 @@ export const ENUM_COLUMNS = {
   case_law_statute_citation_memberships: ["target_type"],
   case_law_withdrawal_holds: ["cannot_rebuild_reason", "owner_kind"],
   cell_metadata: ["entity_feature_gate"],
+  chat_agent_permissions: ["harness"],
   chat_browser_site_notes: ["kind"],
   chat_content_v3_backfill_receipts: ["outcome", "source"],
   chat_limit_reminders: ["on_reset"],
@@ -574,7 +575,12 @@ export const ENUM_COLUMNS = {
   invoice_lines: ["billing_purpose", "source", "vat_treatment"],
   invoice_payments: ["method", "origin"],
   invoice_sends: ["language"],
-  invoices: ["billing_mode", "document_type", "language"],
+  invoices: [
+    "billing_mode",
+    "document_type",
+    "language",
+    "payment_instruction",
+  ],
   justifications: ["entity_feature_gate"],
   kept_transcript_deletions: ["environment"],
   legal_graph_edges: [

@@ -244,6 +244,9 @@ export const ENUM_COLUMN_ROLES = {
   cell_metadata: {
     entity_feature_gate: ATTRIBUTE,
   },
+  chat_agent_permissions: {
+    harness: ATTRIBUTE,
+  },
   // What a site note records; a replacement may change it either way.
   chat_browser_site_notes: {
     kind: ATTRIBUTE,
@@ -577,6 +580,7 @@ export const ENUM_COLUMN_ROLES = {
     billing_mode: ATTRIBUTE,
     document_type: ATTRIBUTE,
     language: ATTRIBUTE,
+    payment_instruction: ATTRIBUTE,
   },
   justifications: {
     entity_feature_gate: ATTRIBUTE,

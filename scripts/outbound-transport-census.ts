@@ -1050,7 +1050,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "package-owned-client",
     reason:
       "Standalone CLI downloads verified release assets through a bounded injectable transport.",
-    transports: ["global:fetch"],
+    transports: ["global:fetch", "module:@stll/fetch"],
   },
   {
     path: "packages/cli/src/mcp-client.ts",

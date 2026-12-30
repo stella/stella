@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Fatture di acconto",
       "changed": "Gli importi sono cambiati. Controlla il riepilogo aggiornato prima di scaricarlo.",
+      "currentExcess": "Pagamenti in eccesso attuali",
       "download": "Scarica ZIP",
       "fallback": "Se manca la data della prestazione, si usa la data della fattura.",
       "large": "Il riepilogo è troppo grande. Esporta le pratiche singolarmente.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "L’ultima riga stornata può essere al massimo di {amount} al netto delle imposte. Con un importo maggiore le note di credito supererebbero la fattura originale.",
         "exceedsOriginalNothingLeft": "Le note di credito esauriscono già l’importo della fattura originale: non si può stornare altro.",
         "full": "Per intero",
-        "none": "Non stornata"
+        "none": "Non stornata",
+        "unreservedNet": "Importo netto residuo su questa riga dopo le note di credito, incluse le bozze: {amount}"
       },
       "creditExcess": "Pagamento in eccesso di {amount}",
       "creditFor": "Nota di credito per {invoiceNumber}",

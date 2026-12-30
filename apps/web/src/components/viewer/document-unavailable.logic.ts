@@ -1,6 +1,7 @@
 type TextSignal = {
   fieldId: string;
   status: string;
+  unreadPages?: readonly number[];
 };
 
 export const readableTextState = (
@@ -14,6 +15,14 @@ export const readableTextState = (
     case "pending":
     case "ready":
       return signal.status;
+    case "partial":
+      return signal.unreadPages !== undefined &&
+        signal.unreadPages.length > 0 &&
+        signal.unreadPages.every(
+          (page) => Number.isSafeInteger(page) && page > 0,
+        )
+        ? "partial"
+        : null;
     default:
       return null;
   }

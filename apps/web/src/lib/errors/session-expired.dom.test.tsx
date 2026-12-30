@@ -5,8 +5,11 @@ import { Result } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import englishMessages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
@@ -34,8 +37,13 @@ const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClientProvider } = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { notifyUserError } = await import("@/lib/errors/user-toast");
+const FALLBACK = "Subscription";
+const { showPageHeldNotice, endPageHeldNotice } =
+  await import("@/lib/errors/page-held");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { sessionOptions } = await import("@/lib/auth-query-options");
+const { rootKeys, sessionOptions } = await import("@/lib/auth-query-options");
 const { useCreateContact } = await import("@/lib/contacts/mutations");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
@@ -82,6 +90,9 @@ const renderForm = ({ signedIn }: RenderOptions) => {
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <ContactForm />
+        <PageNoticeSlot>
+          <span>{FALLBACK}</span>
+        </PageNoticeSlot>
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
     </QueryClientProvider>,
@@ -102,6 +113,7 @@ const renderForm = ({ signedIn }: RenderOptions) => {
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
   cleanup();
+  endPageHeldNotice();
   expectSession(false);
   setPageHost(null);
   answer = sessionRejection;
@@ -122,6 +134,7 @@ test("failed saves of an expired session show one notice and keep the form", asy
   await save();
   await save();
 
+  await findPageNotice(view, englishMessages.session.expired);
   expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   expect(view.queryByText(englishMessages.errors.actionFailed)).toBeNull();
   expect(view.queryByText(englishMessages.errors.api.unauthorized)).toBeNull();
@@ -184,6 +197,7 @@ test("a save refused because the session ended is not sent again and keeps the f
     expect(queryClient.isMutating()).toBe(0);
   });
 
+  await findPageNotice(view, englishMessages.session.expired);
   expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   expect(saves).toEqual([401]);
   expect(view.getByLabelText("Name")).toHaveProperty("value", "Test contact");
@@ -216,7 +230,9 @@ test("the sign-in action opens the way back in a new tab and runs nothing", asyn
   typeName("Test contact");
   await save();
 
-  fireEvent.click(view.getByText(englishMessages.session.signIn));
+  fireEvent.click(
+    await view.findByRole("button", { name: englishMessages.session.signIn }),
+  );
 
   expect(open).toHaveBeenCalledTimes(1);
   expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
@@ -233,6 +249,7 @@ test("a member's session read clears the notice and saving is left to the person
     signedIn: true,
   });
   await save();
+  await view.findByRole("button", { name: englishMessages.session.signIn });
 
   await act(async () => {
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
@@ -257,6 +274,7 @@ test("a session read that comes back empty leaves the notice available", async (
   });
   await save();
 
+  await findPageNotice(view, englishMessages.session.expired);
   expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   stopNotice();
 });
@@ -289,6 +307,7 @@ test("a failed read of an expired session shows the notice", async () => {
   await readWithEndedSession(queryClient);
   await readWithEndedSession(queryClient);
 
+  await findPageNotice(view, englishMessages.session.expired);
   expect(view.getAllByText(englishMessages.session.expired)).toHaveLength(1);
   stopNotice();
 });
@@ -326,3 +345,101 @@ test("a 401 that refuses something else is not an expired session", async () => 
   expect(view.getByText(englishMessages.errors.actionFailed)).toBeTruthy();
   stopNotice();
 });
+
+test("one page notice at a time, with the next action available after recovery", async () => {
+  const { view, queryClient, stopNotice } = renderForm({ signedIn: true });
+  const { session } = englishMessages;
+  const blocked = (code: string) =>
+    new APIError({ code, status: 403, message: "Required" });
+  const only = (label: string) => {
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(view.getByRole("button", { name: label })).toBeDefined();
+    expect(view.queryByText("Subscription")).toBeNull();
+  };
+  await act(async () => {
+    notifyUserError(blocked(TWO_FACTOR_SETUP_REQUIRED_CODE), FALLBACK);
+  });
+  await view.findByRole("alert");
+  only(session.twoFactor.startSetup);
+  await act(async () => {
+    notifyUserError(blocked(SSO_SIGN_IN_REQUIRED_CODE), FALLBACK);
+  });
+  only(session.signIn);
+  expect(view.getByText(session.sso.pageNotice)).toBeDefined();
+  await act(async () => {
+    notifyUserError(blocked(TWO_FACTOR_SETUP_REQUIRED_CODE), FALLBACK);
+  });
+  only(session.signIn);
+  expect(view.getByText(session.sso.pageNotice)).toBeDefined();
+  await act(async () => {
+    showPageHeldNotice({
+      reason: "elsewhere",
+      organizationName: "Second",
+      continueInOther: null,
+      switchBack: mock(() => undefined),
+    });
+  });
+  only(session.otherOrganization.switchBack);
+  await readWithEndedSession(queryClient);
+  only(session.signIn);
+  expect(view.getByText(session.expiredDescription)).toBeDefined();
+  await act(async () => {
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
+  only(session.otherOrganization.switchBack);
+  await act(async () => {
+    endPageHeldNotice();
+  });
+  only(session.signIn);
+  expect(view.getByText(session.sso.pageNotice)).toBeDefined();
+  await act(async () => {
+    stopNotice();
+  });
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByText("Subscription")).toBeDefined();
+});
+test.each([rootKeys.role, rootKeys.activeMember].map((key) => ({ key })))(
+  "a fresh protected $key read clears only the SSO refusal it started with",
+  async ({ key }) => {
+    const { view, queryClient, stopNotice } = renderForm({ signedIn: true });
+    const refuse = () =>
+      notifyUserError(
+        new APIError({
+          code: SSO_SIGN_IN_REQUIRED_CODE,
+          status: 403,
+          message: "Required",
+        }),
+        FALLBACK,
+      );
+    const notice = englishMessages.session.sso.pageNotice;
+    act(() => {
+      refuse();
+    });
+    await findPageNotice(view, notice);
+    await act(async () => {
+      queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+      queryClient.setQueryData(key, "cached");
+    });
+    expect(view.getByText(notice)).toBeDefined();
+    await act(async () => {
+      await queryClient.query({
+        queryKey: key,
+        staleTime: 0,
+        queryFn: async () => {
+          refuse();
+          return "older";
+        },
+      });
+    });
+    expect(view.getByText(notice)).toBeDefined();
+    await act(async () => {
+      await queryClient.query({
+        queryKey: key,
+        staleTime: 0,
+        queryFn: async () => "fresh",
+      });
+    });
+    expect(view.queryByText(notice)).toBeNull();
+    stopNotice();
+  },
+);

@@ -165,13 +165,11 @@ export const otherOrganizationNotice = (
   page: Page,
   { shown, open }: { shown: string; open: string },
 ) => ({
-  title: page
-    .locator('[data-slot="toast-title"]')
-    .filter({ hasText: NOTICE.title })
-    .first(),
+  title: page.getByRole("alert").filter({ hasText: NOTICE.title }).first(),
   stillShown: page
     .getByText(NOTICE.stillShown.replace("{organization}", () => shown))
     .first(),
+  notSent: page.getByText(NOTICE.notSent, { exact: true }).first(),
   unsaved: page
     .getByText(
       NOTICE.unsavedUntilSwitchBack.replace("{organization}", () => shown),

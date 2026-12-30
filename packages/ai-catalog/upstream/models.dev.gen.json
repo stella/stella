@@ -13285,12 +13285,12 @@
       },
       "deepseek/deepseek-v4.1-flash-1214": {
         "cost": {
-          "cache_read": 0.018,
-          "input": 0.02,
-          "output": 0.1
+          "cache_read": 0.0003,
+          "input": 0.015,
+          "output": 0.06
         },
         "limit": {
-          "output": 384000
+          "output": 393216
         },
         "modalities": {
           "input": [
@@ -14350,9 +14350,9 @@
       },
       "google/gemma-4-31b-it": {
         "cost": {
-          "cache_read": 0.04,
-          "input": 0.08,
-          "output": 0.133
+          "cache_read": 0.042,
+          "input": 0.083,
+          "output": 0.139
         },
         "limit": {
           "output": 16384
@@ -19985,8 +19985,9 @@
       },
       "qwen/qwen4-35b-a3b": {
         "cost": {
-          "input": 0.02,
-          "output": 0.15
+          "cache_read": 0.003,
+          "input": 0.06,
+          "output": 0.36
         },
         "limit": {
           "output": 65536
@@ -20691,9 +20692,9 @@
       },
       "tencent/hy4-flash": {
         "cost": {
-          "cache_read": 0.0015,
-          "input": 0.035,
-          "output": 0.1405
+          "cache_read": 0.003,
+          "input": 0.05,
+          "output": 0.2
         },
         "limit": {
           "output": 65536
@@ -20930,12 +20931,11 @@
       },
       "thinkingmachines/inkling-2-small": {
         "cost": {
-          "cache_read": 0.03,
-          "input": 0.15,
-          "output": 0.5
+          "input": 0.19,
+          "output": 1.5
         },
         "limit": {
-          "output": 262144
+          "output": 40960
         },
         "modalities": {
           "input": [
@@ -21713,9 +21713,9 @@
       },
       "z-ai/glm-5.2": {
         "cost": {
-          "cache_read": 0.14,
-          "input": 0.62,
-          "output": 2.42
+          "cache_read": 0.055,
+          "input": 0.065,
+          "output": 5.2
         },
         "limit": {
           "output": 131072
@@ -21742,9 +21742,9 @@
       },
       "z-ai/glm-5.3": {
         "cost": {
-          "cache_read": 0,
-          "input": 0.45,
-          "output": 2
+          "cache_read": 0.0765,
+          "input": 0.0774,
+          "output": 1.554
         },
         "limit": {
           "output": 131072
@@ -22187,12 +22187,12 @@
       },
       "~deepseek/deepseek-flash-latest": {
         "cost": {
-          "cache_read": 0.018,
-          "input": 0.02,
-          "output": 0.1
+          "cache_read": 0.0003,
+          "input": 0.015,
+          "output": 0.06
         },
         "limit": {
-          "output": 943718
+          "output": 393216
         },
         "modalities": {
           "input": [

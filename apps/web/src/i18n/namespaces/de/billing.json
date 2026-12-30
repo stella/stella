@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Anzahlungsrechnungen",
       "changed": "Die Beträge haben sich geändert. Prüfen Sie vor dem Download den aktualisierten Bericht.",
+      "currentExcess": "Aktuelle Überzahlungen",
       "download": "ZIP herunterladen",
       "fallback": "Ohne Leistungsdatum gilt das Rechnungsdatum.",
       "large": "Der Bericht ist zu groß. Exportieren Sie die Akten einzeln.",
@@ -266,7 +267,8 @@
         "exceedsOriginalLastLine": "Die letzte gutgeschriebene Position kann höchstens {amount} ohne Steuer betragen. Bei einem höheren Betrag würden die Gutschriften die ursprüngliche Rechnung übersteigen.",
         "exceedsOriginalNothingLeft": "Die Gutschriften schöpfen den Betrag der ursprünglichen Rechnung bereits aus. Mehr kann nicht gutgeschrieben werden.",
         "full": "Vollständig",
-        "none": "Nicht gutschreiben"
+        "none": "Nicht gutschreiben",
+        "unreservedNet": "Auf dieser Position nach Gutschriften einschließlich Entwürfen verbleibender Nettobetrag: {amount}"
       },
       "creditExcess": "Überzahlung {amount}",
       "creditFor": "Gutschrift zu {invoiceNumber}",

@@ -131,7 +131,10 @@ const termDueDate = (term: InvoiceXmlNode) => {
 
 export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const document = at(root, "ExchangedDocument");
-  const transaction = at(root, "SupplyChainTradeTransaction");
+  const transaction = invoiceFieldsIn(root.namespaceURI).one(
+    root,
+    "SupplyChainTradeTransaction",
+  );
   const agreement = at(transaction, "ApplicableHeaderTradeAgreement");
   const settlement = ram.one(transaction, "ApplicableHeaderTradeSettlement");
   const summation = ram.one(
@@ -220,26 +223,26 @@ export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       prepaidAmount: amount(summation, "TotalPrepaidAmount"),
       payableAmount: amount(summation, "DuePayableAmount"),
     },
-    payments: childrenOf(
-      settlement,
-      "SpecifiedTradeSettlementPaymentMeans",
-    ).map((means) => {
-      const account = at(means, "PayeePartyCreditorFinancialAccount");
-      return {
-        meansCode: textAt(means, "TypeCode"),
-        dueDate,
-        amount: null,
-        iban: textAt(account, "IBANID"),
-        bic: textAt(
+    settlementReference: ram.literal(settlement, "PaymentReference"),
+    payments: ram
+      .all(settlement, "SpecifiedTradeSettlementPaymentMeans")
+      .map((means) => {
+        const account = ram.one(means, "PayeePartyCreditorFinancialAccount");
+        const institution = ram.one(
           means,
           "PayeeSpecifiedCreditorFinancialInstitution",
-          "BICID",
-        ),
-        accountNumber: textAt(account, "ProprietaryID"),
-        bankCode: null,
-        reference: textAt(settlement, "PaymentReference"),
-      };
-    }),
+        );
+        return {
+          meansCode: ram.literal(means, "TypeCode"),
+          dueDate,
+          amount: null,
+          iban: ram.literal(account, "IBANID"),
+          bic: ram.literal(institution, "BICID"),
+          accountNumber: ram.literal(account, "ProprietaryID"),
+          bankCode: null,
+          reference: null,
+        };
+      }),
     notes: statedValues([
       ...childrenOf(document, "IncludedNote").map((note) =>
         textAt(note, "Content"),

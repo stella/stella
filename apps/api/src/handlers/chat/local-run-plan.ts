@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { agentPermissionLimitOf } from "@stll/api-contract/chat-agent-permissions";
 import {
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOWEST_APPROVAL_CEILING,
@@ -22,6 +23,7 @@ import {
   type LocalChatRun,
   type LocalRunContext,
   type LocalRunSteeredQueue,
+  type StoredAgentPermission,
 } from "@/api/handlers/chat/local-run-chunks";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
@@ -77,6 +79,13 @@ export type ResolveChatLocalRunOptions = {
    * turn starts: the run's browser steps on those websites follow them.
    */
   readBrowserSiteGrants: () => Promise<Result<readonly string[], SafeDbError>>;
+  /**
+   * What the member lets the agents on their computers do without asking,
+   * read when the turn starts.
+   */
+  readAgentPermissions: () => Promise<
+    Result<readonly StoredAgentPermission[], SafeDbError>
+  >;
   /**
    * Audits a turn refused because its harness could not keep to the
    * organization's network policy.
@@ -164,6 +173,7 @@ export const resolveChatLocalRun = async ({
   readApprovalCeiling,
   readLocalRunSettings,
   readBrowserSiteGrants,
+  readAgentPermissions,
   auditNetworkRefusal,
   steeredQueue,
   runtime = getDesktopRunnerControl(),
@@ -259,11 +269,19 @@ export const resolveChatLocalRun = async ({
   if (browserSiteGrants.isErr()) {
     return Result.err(browserSiteGrants.error);
   }
+  const agentPermissions = await readAgentPermissions();
+  if (agentPermissions.isErr()) {
+    return Result.err(agentPermissions.error);
+  }
   return Result.ok(
     createLocalChatRun(context, {
       type: "start",
       target: runTarget,
       browserSiteGrants: browserSiteGrants.value,
+      agentPermissions: {
+        limit: agentPermissionLimitOf({ maxApprovals, network: network.mode }),
+        stored: agentPermissions.value,
+      },
       network,
       auditNetworkRefusal: async () =>
         await auditNetworkRefusal({

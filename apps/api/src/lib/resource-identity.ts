@@ -127,6 +127,9 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   aiExecutionRecord: { type: "non_resource", reason: "event" },
   // A stored approval grant: the caller's own standing tool-approval policy.
   chatToolGrant: { type: "non_resource", reason: "policy" },
+  // What an agent on the caller's computers does without asking: their own
+  // standing policy.
+  chatAgentPermission: { type: "non_resource", reason: "policy" },
   // A stored browser site approval: the caller's own standing policy.
   chatBrowserSiteGrant: { type: "non_resource", reason: "policy" },
   // The agent's own notes about a website's mechanics, never matter content.

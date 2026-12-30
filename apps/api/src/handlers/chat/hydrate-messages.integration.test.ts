@@ -1,16 +1,21 @@
 import { Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
+  mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import {
+  PDF_MIME_TYPE,
   PLAIN_TEXT_MIME_TYPE,
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
@@ -21,9 +26,11 @@ import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { leftOutFileText } from "@/api/handlers/chat/upload-files";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { logger } from "@/api/lib/observability/logger";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -75,6 +82,8 @@ const ownXlsxFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const secondOwnXlsxFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const coworkerFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const foreignFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
+const damagedPdfId = toSafeId<"userFile">(Bun.randomUUIDv7());
+const DAMAGED_PDF = "%PDF-1.7 nothing a reader can open";
 
 const attachmentMessage = (
   fileId: SafeId<"userFile">,
@@ -119,6 +128,11 @@ beforeAll(async () => {
   const coworkerFileKey = createUserFileKey({
     fileId: coworkerFileId,
     mimeType: PLAIN_TEXT_MIME_TYPE,
+    organizationId: ids.orgA,
+  });
+  const damagedPdfKey = createUserFileKey({
+    fileId: damagedPdfId,
+    mimeType: PDF_MIME_TYPE,
     organizationId: ids.orgA,
   });
   const foreignFileKey = createUserFileKey({
@@ -169,6 +183,16 @@ beforeAll(async () => {
       threadId: ids.chatThreadWorkspaceA1,
     },
     {
+      id: damagedPdfId,
+      userId: ids.userA1,
+      fileName: "damaged.pdf",
+      mimeType: PDF_MIME_TYPE,
+      sizeBytes: DAMAGED_PDF.length,
+      sha256Hex: "e".repeat(64),
+      s3Key: damagedPdfKey,
+      threadId: ids.chatThreadWorkspaceA1,
+    },
+    {
       id: foreignFileId,
       userId: ids.userB1,
       fileName: sanitizeFilename("other-tenant-brief.txt"),
@@ -187,6 +211,7 @@ beforeAll(async () => {
   fake.put(bucket, secondOwnXlsxFileKey, xlsxBytes);
   fake.put(bucket, coworkerFileKey, attachmentBytes);
   fake.put(bucket, foreignFileKey, attachmentBytes);
+  fake.put(bucket, damagedPdfKey, new TextEncoder().encode(DAMAGED_PDF));
 });
 
 afterAll(async () => {
@@ -199,6 +224,7 @@ afterAll(async () => {
         secondOwnXlsxFileId,
         coworkerFileId,
         foreignFileId,
+        damagedPdfId,
       ]),
     );
   fake.stop();
@@ -233,6 +259,74 @@ const causeChainMessages = (thrown: unknown): string[] => {
   }
   return messages;
 };
+
+describe("a PDF that cannot be checked", () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
+  const hydrateThread = async (
+    sent: "the file" | "a later message" | "none",
+  ) => {
+    const holder = attachmentMessage(damagedPdfId, "damaged.pdf");
+    const next = asTestRaw<ChatMessage>({
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      role: "user",
+      parts: [{ type: "text", content: "And the second clause?" }],
+    });
+    const sentMessageId = {
+      "the file": holder.id,
+      "a later message": next.id,
+      none: undefined,
+    }[sent];
+    return await hydrateMessages({
+      filesPlace: { type: "in_messages" },
+      messages: sent === "a later message" ? [holder, next] : [holder],
+      safeDb,
+      sendMode: CHAT_SEND_MODE.rawOverride,
+      sentMessageId,
+      userId: ids.userA1,
+      zipNameCodePage: "ibm437",
+    });
+  };
+
+  test("refuses the message that sends it", async () => {
+    const hydrated = await hydrateThread("the file");
+    expect(hydrated.isErr() && hydrated.error).toMatchObject({
+      code: CHAT_INPUT_REFUSAL_CODE.pdfNotChecked,
+      status: 422,
+    });
+  });
+
+  for (const sent of ["a later message", "none"] as const) {
+    test(`is named but left out when the request sends ${sent}`, async () => {
+      const logged = spyOn(logger, "info");
+      const messages = (await hydrateThread(sent)).unwrap();
+      // The record gives the reason, never the member's file name.
+      expect(
+        logged.mock.calls.filter(
+          ([message]) => message === "chat.earlier_pdf_left_out",
+        ),
+      ).toEqual([
+        [
+          "chat.earlier_pdf_left_out",
+          { "error.code": CHAT_INPUT_REFUSAL_CODE.pdfNotChecked },
+        ],
+      ]);
+      expect(messages.at(0)?.parts).toEqual([
+        { type: "text", content: leftOutFileText("damaged.pdf") },
+      ]);
+      const request = JSON.stringify(messages);
+      expect(request).toContain("damaged.pdf");
+      expect(request).not.toContain(
+        new TextEncoder().encode(DAMAGED_PDF).toBase64(),
+      );
+      if (sent === "a later message") {
+        expect(request).toContain("And the second clause?");
+      }
+    });
+  }
+});
 
 describe("chat attachment hydration provenance", () => {
   test("names the attachment from the stored row, not from the request part", async () => {

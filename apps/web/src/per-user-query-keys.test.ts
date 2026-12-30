@@ -531,6 +531,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     },
   },
   "chat/saved-secret.ts": { kind: "owned-id", reason: OWNED_THREAD },
+  "chat/agent-permissions/list.ts": {
+    kind: "no-web-caller",
+    calls: ['api.chat["agent-permissions"].get'],
+  },
   "chat/tool-grants/list.ts": {
     kind: "keyed",
     calls: ['api.chat["tool-grants"].get'],

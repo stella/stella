@@ -83,7 +83,7 @@ test.each([
   ["chat_active_file_too_large", messages.chat.sendErrorActiveFileTooLarge],
   [
     "chat_agent_run_at_plan",
-    "An agent run changes data, and this chat is at Plan. Choose Ask and send your message again.",
+    "This kind of AI task changes data, and this chat is at Plan. Choose Ask and send your message again.",
   ],
   ["chat_agent_runs_disabled", messages.chat.sendErrorAgentRunsDisabled],
   ["chat_attachment_no_text", messages.chat.sendErrorAttachmentNoText],
@@ -92,6 +92,7 @@ test.each([
   ["bedrock_image_invalid", messages.chat.sendErrorImageInvalid],
   ["image_input_unsupported", messages.chat.sendErrorImageUnsupported],
   ["chat_pdf_hidden_text", messages.chat.sendErrorPdfHiddenText],
+  ["chat_pdf_not_checked", messages.chat.sendErrorPdfNotChecked],
   ["chat_tools_unsupported", messages.chat.sendErrorToolsUnsupported],
 ] as const)("the %s refusal says what to change", async (code, expected) => {
   const error = await refusedChatRequest({

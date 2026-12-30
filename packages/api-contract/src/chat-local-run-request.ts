@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { chatAgentPermissionSubjectSchema } from "./chat-agent-permission-subject";
 import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
   asksForSecret,
@@ -81,6 +82,15 @@ const approvalAskSchema = v.object({
   toolName: v.nullable(v.pipe(v.string(), v.maxLength(256))),
   /** An ask that does not say has a name nothing stored may rest on. */
   toolNamedBy: v.optional(v.picklist(CHAT_LOCAL_RUN_TOOL_NAMED_BY), "agent"),
+  /**
+   * What a lasting answer may be stored as (`POST /chat/agent-permissions`,
+   * which checks for itself). Set only where the stored permission would
+   * hold; a kind this reader does not know reads as `null`, which unlike
+   * `undefined` can be stored.
+   */
+  standingPermission: v.exactOptional(
+    v.fallback(v.nullable(chatAgentPermissionSubjectSchema), null),
+  ),
   /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
   /**

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { destructiveConfirmationState } from "../lib/destructive-confirmation";
 import { cn } from "../lib/utils";
 import { Field, FieldDescription, FieldLabel } from "./field";
 import { Input } from "./input";
@@ -31,8 +32,10 @@ const DestructiveActionConfirmation = ({
   value,
   ...props
 }: DestructiveActionConfirmationProps) => {
-  const confirmed = isDestructiveActionConfirmed({ confirmation, value });
-  const invalid = value.length >= confirmation.length && !confirmed;
+  const { confirmed, invalid } = destructiveConfirmationState({
+    confirmation,
+    value,
+  });
 
   return (
     <Field className={fieldClassName} data-confirmed={confirmed || undefined}>
@@ -74,7 +77,7 @@ const DestructiveActionConfirmation = ({
 
 function useDestructiveActionConfirmation(confirmation: string) {
   const [value, setValue] = React.useState("");
-  const confirmed = isDestructiveActionConfirmed({ confirmation, value });
+  const { confirmed } = destructiveConfirmationState({ confirmation, value });
 
   return {
     confirmed,
@@ -84,16 +87,6 @@ function useDestructiveActionConfirmation(confirmation: string) {
     },
     value,
   };
-}
-
-function isDestructiveActionConfirmed({
-  confirmation,
-  value,
-}: {
-  confirmation: string;
-  value: string;
-}) {
-  return value === confirmation;
 }
 
 export { DestructiveActionConfirmation, useDestructiveActionConfirmation };

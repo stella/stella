@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi> hat das Dokument oder die Version gelöscht, die Sie bearbeitet haben. Ihr gespeicherter Entwurf bleibt bis {keptUntil} erhalten.",
       "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
-      "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
+      "localRunLimitReset": "Die KI auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
       "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
       "reportExportSucceeded": "Ihr Bericht ist bereit",
@@ -162,8 +162,8 @@
           "title": "An Sie weitergegebene Einträge"
         },
         "localRunLimitReset": {
-          "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
-          "title": "Agent kann fortfahren"
+          "description": "Wenn die KI auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
+          "title": "Die KI kann fortfahren"
         },
         "mention": {
           "description": "Wenn Sie jemand in einem Kommentar erwähnt.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Die Dokumente einer Akte Aussage für Aussage mit den Fakten einer Liste abgleichen",
       "betaInbox": "Posteingang und Benachrichtigungen",
       "betaInboxDescription": "Posteingang und Benachrichtigungsglocke anzeigen",
-      "betaLocalAgents": "Agenten auf Ihrem Computer",
+      "betaLocalAgents": "KI auf Ihrem Computer",
       "betaLocalAgentsDescription": "Chats mit Codex oder Claude Code über stella desktop auf Ihrem Computer ausführen",
       "betaRequiresFeatures": "Aktivieren Sie zuerst {features}",
       "betaTimeBillingDescription": "Zeiterfassung, Rechnungen und Ausgaben anzeigen",
@@ -725,7 +725,7 @@
       "mcpFullNote": "Voller Zugriff auf Ihre Akten und Dokumente.",
       "mcpLawLabel": "Endpunkt für Rechtsquellen",
       "mcpLawShortNote": "Nur öffentliche Rechtsprechung und Gesetze, keine Aktendaten.",
-      "mcpSetupHint": "Fügen Sie eine URL als benutzerdefinierten Connector in Claude, Cursor oder einem anderen MCP-Client hinzu, melden Sie sich an und bestätigen Sie den Zugriff.",
+      "mcpSetupHint": "Fügen Sie in Claude oder einer anderen KI-App eine URL als benutzerdefinierten Konnektor hinzu. Melden Sie sich dann an und erlauben Sie den Zugriff.",
       "mcpTitle": "MCP-Server",
       "mcpUrlLabel": "Server-URL",
       "privateCredentialOnly": "Nur private Zugangsdaten",
@@ -899,7 +899,7 @@
       "auditLogsSentenceIssued": "Ausgestellt: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Rechtliche Aufbewahrung angeordnet",
       "auditLogsSentenceLegalHoldReleased": "Rechtliche Aufbewahrung aufgehoben",
-      "auditLogsSentenceNetworkPolicyRefused": "Coding-Agent-Lauf wegen der Netzwerkbeschränkung abgelehnt",
+      "auditLogsSentenceNetworkPolicyRefused": "Start der KI auf dem Computer eines Mitglieds wegen der Netzwerkbeschränkung abgelehnt",
       "auditLogsSentenceRedeemed": "Eingelöst: {resource}",
       "auditLogsSentenceRefused": "Abgelehnt: {resource}",
       "auditLogsSentenceReview": "Geprüft: {resource}",
@@ -922,6 +922,7 @@
         "case_law_matter_link": "Verknüpfung von Rechtsprechung mit einer Akte",
         "case_law_reader_answer": "Antwort des Rechtsprechungslesers",
         "case_law_research_column": "Rechtsprechungsrecherchespalte",
+        "chat_agent_permission": "KI-Freigabe",
         "chat_browser_site_grant": "Chat-Website-Freigabe",
         "chat_browser_site_note": "Chat-Recherchenotiz zu einer Website",
         "chat_file": "Chatdatei",
@@ -1207,7 +1208,7 @@
       "leaveSummary": "Sie verlieren den Zugriff auf Kanzleidaten. Ihre offenen Aufgaben sind dann niemandem zugewiesen.",
       "legalPractice": "Rechtspraxis",
       "localRuns": {
-        "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
+        "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: die KI, die einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Was der Chat ohne Nachfrage tun darf",
         "updated": "Chat-Berechtigungen aktualisiert"
       },
@@ -1268,6 +1269,8 @@
           "providerDeleted": "Identitätsanbieter entfernt",
           "providerDomains": "Domains",
           "providerRemoval": "Mitglieder können sich nicht mehr über {provider} anmelden.",
+          "providerRemovalAccess": "Wer sich über {provider} angemeldet hat, verliert sofort den Zugriff auf diese Organisation. Das gilt auch für Sie, wenn Sie sich so angemeldet haben.",
+          "providerRemovalCode": "Eine erneute Anmeldung ist mit einem Code per E-Mail möglich.",
           "provisioningDescription": "Was geschieht, wenn sich jemand, der noch kein Mitglied ist, zum ersten Mal über SSO anmeldet.",
           "provisioningTitle": "Neue Personen aus Ihrer Domain",
           "provisioningUpdated": "Einstellungen für neue Personen aktualisiert",

@@ -2630,6 +2630,31 @@ describe("Claude Code approval modes", () => {
     ).not.toHaveProperty("permissions");
   });
 
+  test.each([
+    ["ask", "WebSearch"],
+    // Nothing is allowed ahead of an approved plan.
+    ["plan", null],
+  ] as const)(
+    "a member who lets Claude Code search the web has at %s only its web search allowed ahead: %s",
+    async (approvals, allowed) => {
+      const { startups } = await run("tool_calls", {
+        overrides: {
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals,
+            agentPermissions: {
+              granted: [{ type: "web_search" }],
+              offered: ["web_search"],
+            },
+          },
+        },
+      });
+      const args = startups()[0]?.args ?? [];
+      expect(claudeArgValue(args, "--allowedTools") ?? null).toBe(allowed);
+    },
+  );
+
   test("ask accepts edits in the workspace and asks about the rest, without the sandbox", async () => {
     const args = await argsFor("ask");
     expect(claudeArgValue(args, "--permission-mode")).toBe("acceptEdits");
