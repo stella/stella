@@ -45,7 +45,7 @@ const assertLightweightPush = (config: unknown) => {
       changeset: checkout("--report bun scripts/changeset-guard.ts"),
       "source-guards": {
         files: pushFiles,
-        glob: "{.github/workflows/**,.github/actions/**,.github/ci-checks/**,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}",
+        glob: "{.github/workflows/**,.github/actions/**,.github/ci-checks/**,apps/api/docker/collab,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}",
         ...checkout("bun scripts/pre-push-guards.ts"),
       },
       ratchet: {
@@ -286,6 +286,10 @@ const fixture = () => {
     git("config", "user.email", "test@example.org");
     write("scripts/transfer-read-guard-baseline.json", "[]");
     write("scripts/ci-network-steps-allowlist.json", "[]");
+    write(
+      "scripts/ci/source-tools.sh",
+      "# mvdan/sh/releases/download/v3.15.0/shfmt_\n",
+    );
     write("package.json", '{"workspaces":[]}');
     expect(git("rev-parse", "--git-path", "index")).toBe(".git/index");
     const commitBase = () => {
@@ -328,7 +332,7 @@ jobs:
     const file = "apps/api/src/request.ts";
     write(file, "export const count = 1;");
     write("scripts/root.ts", "export const x = 1;");
-    write("scripts/download.sh", "echo ok");
+    write("scripts/download.sh", "echo ok\n");
     publish();
     write(
       file,
@@ -439,6 +443,91 @@ test("a shell's dependency under a listed directory can introduce a sparse impor
     expect(pushedGuardErrors(cwd)).toEqual([
       ".github/workflows/test.yml: sparse checkout lacks scripts/missing.ts",
     ]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("only adding, renaming or deleting a script test selects committed declarations", () => {
+  const { cwd, git, write, commitBase, publish } = fixture();
+  const ledger = "scripts/script-test-inputs.json";
+  const first = "scripts/unit/first.test.ts";
+  const other = "scripts/unit/second.test.ts";
+  const advance = () =>
+    git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+  try {
+    write(ledger, "{}");
+    git("update-ref", "refs/remotes/origin/main", commitBase());
+    write(first, "export {};");
+    publish();
+    write(ledger, JSON.stringify({ inputs: { [first]: ["**"] } }));
+    expect(pushedGuardErrors(cwd).join("\n")).toContain(first);
+    publish();
+    write(ledger, "{}");
+    expect(pushedGuardErrors(cwd)).toEqual([]);
+    advance();
+    write(first, "export const a = 1;");
+    publish();
+    expect(pushedGuardErrors(cwd)).toEqual([]);
+    advance();
+    git("mv", first, other);
+    publish();
+    expect(pushedGuardErrors(cwd).join("\n")).toContain(other);
+    write(first, "export {};");
+    publish();
+    advance();
+    git("rm", other);
+    publish();
+    expect(pushedGuardErrors(cwd).join("\n")).toContain(first);
+    advance();
+    const shellTest = "scripts/unit/third.test.sh";
+    write(shellTest, "echo ok\n");
+    publish();
+    expect(pushedGuardErrors(cwd).join("\n")).toContain(shellTest);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("shell formatting sees only committed content, with the version in the commit", () => {
+  const { cwd, git, write, commitBase, publish } = fixture();
+  const file = "scripts/test file.sh";
+  const seen: string[] = [];
+  const messages: string[] = [];
+  const check = (version: string | null) =>
+    pushedGuardErrors(cwd, {
+      version: () => version,
+      formatted: (name: string, source: string) => {
+        seen.push(name);
+        return source === "echo ok\n";
+      },
+      report: (message: string) => {
+        messages.push(message);
+      },
+    });
+  try {
+    git("update-ref", "refs/remotes/origin/main", commitBase());
+    write(file, "echo    ok\n");
+    publish();
+    write(file, "echo ok\n");
+    write("scripts/ci/source-tools.sh", "");
+    for (const version of [null, "0.1.0"]) {
+      expect(check(version)).toEqual([]);
+    }
+    expect(seen).toEqual([]);
+    expect(messages).toHaveLength(2);
+    for (const message of messages) {
+      expect(message).toContain("3.15.0");
+      expect(message).toContain("shfmt -w -i 2 -ci");
+    }
+    expect(check("3.15.0").join("\n")).toContain(
+      "shfmt -w -i 2 -ci './scripts/test file.sh'",
+    );
+    git("restore", "scripts/ci/source-tools.sh");
+    publish();
+    write(file, "echo    ok\n");
+    expect(check("3.15.0")).toEqual([]);
+    expect(seen).toEqual([file, file]);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

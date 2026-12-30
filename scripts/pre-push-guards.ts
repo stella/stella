@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import path from "node:path";
+import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
 
@@ -10,6 +11,20 @@ import {
 } from "../packages/scripts/src/git-objects";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { checkNetworkSteps } from "./check-ci-network-steps";
+import { formatLintCommand } from "./lint-command";
+import {
+  SCRIPT_TEST_INPUTS_PATH,
+  scriptTestDeclarationError,
+  scriptTestDeclarationsSchema,
+  TEST_GLOB,
+} from "./script-test-declarations";
+import {
+  ciShfmtVersion,
+  isShellSource,
+  readLocalShfmtVersion,
+  SHFMT_FLAGS,
+  SOURCE_TOOLS_FILE,
+} from "./shell-format";
 import {
   coveredBySparseCheckout,
   sparseCheckoutProblems,
@@ -26,9 +41,54 @@ import {
 const gitHint = (detail: string) =>
   `${detail.trim()}\nCould not read the pushed tree or its base. In a shallow clone, deepen the history first. Then run git fetch origin main and push again.`;
 
+const shellFormat = {
+  version: readLocalShfmtVersion,
+  report: (message: string) => console.warn(message),
+  formatted: (file: string, source: string) =>
+    Bun.spawnSync(["shfmt", ...SHFMT_FLAGS, "-d", "--filename", `./${file}`], {
+      stdin: new TextEncoder().encode(source),
+      stdout: "ignore",
+      stderr: "inherit",
+    }).exitCode === 0,
+};
+
+const checkShell = (
+  paths: string[],
+  read: (file: string) => string | null,
+  shell: typeof shellFormat,
+) => {
+  if (paths.length === 0) {
+    return [];
+  }
+  const wanted = ciShfmtVersion(read(SOURCE_TOOLS_FILE) ?? "");
+  const found = shell.version();
+  const repair = (files: string[]) =>
+    formatLintCommand([
+      "shfmt",
+      "-w",
+      ...SHFMT_FLAGS,
+      ...files.map((file) => `./${file}`),
+    ]);
+  if (found !== wanted) {
+    shell.report(
+      `pre-push: skipped shell format (needs shfmt ${wanted}, found ${found ?? "none"}). With that version run ${repair(paths)}`,
+    );
+    return [];
+  }
+  const dirty = paths.filter(
+    (file) => !shell.formatted(file, read(file) ?? panic(`Missing ${file}`)),
+  );
+  return dirty.length === 0
+    ? []
+    : [`Check the shell files with ${repair(dirty)} and commit the result.`];
+};
+
 // Use Git objects for the sources and their allowances. Neither unstaged edits
 // nor a partially staged fix should change the verdict for a pushed commit.
-export const pushedGuardErrors = (root: string): string[] => {
+export const pushedGuardErrors = (
+  root: string,
+  shell = shellFormat,
+): string[] => {
   const git = offlineGitIn(root);
   const text = (args: string[]) => {
     const result = git(args);
@@ -38,20 +98,41 @@ export const pushedGuardErrors = (root: string): string[] => {
   };
   const head = text(["rev-parse", "HEAD"]).trim();
   const base = text(["merge-base", "origin/main", head]).trim();
-  const changed = text([
+  const pairs = text([
     "diff",
     "--no-renames",
-    "--name-only",
+    "--name-status",
     "-z",
     base,
     head,
   ]).split("\0");
+  const changed: string[] = [];
+  const shellFiles: string[] = [];
+  const testGlob = new Bun.Glob(TEST_GLOB);
+  let checkDeclarations = false;
+  // --no-renames represents a move as a deletion and an addition.
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    const status = pairs[i];
+    const file = pairs[i + 1] ?? panic("Missing changed path");
+    changed.push(file);
+    if (status !== "D" && isShellSource(file)) {
+      shellFiles.push(file);
+    }
+    if ((status === "A" || status === "D") && testGlob.match(file)) {
+      checkDeclarations = true;
+    }
+  }
   const workflowEdit = changed.some((file) =>
     /^\.github\/(?:workflows|actions|ci-checks)\/|\.sh$/u.test(file),
   );
   const scripts = changed.filter((file) => file.endsWith(".ts"));
   const sources = new Set(changed.filter(isTransferSource));
-  if (!workflowEdit && scripts.length === 0 && sources.size === 0) {
+  if (
+    shellFiles.length === 0 &&
+    !workflowEdit &&
+    scripts.length === 0 &&
+    sources.size === 0
+  ) {
     return [];
   }
 
@@ -88,7 +169,22 @@ export const pushedGuardErrors = (root: string): string[] => {
     }
     return cache.get(file) ?? panic(gitHint(`Missing blob for ${file}`));
   };
-  const errors: string[] = [];
+  const errors = checkShell(shellFiles, read, shell);
+  if (checkDeclarations) {
+    const tests = [...files.keys()].filter(
+      (file) => testGlob.match(file) && !file.includes("/node_modules/"),
+    );
+    const ledger =
+      read(SCRIPT_TEST_INPUTS_PATH) ??
+      panic(`Missing ${SCRIPT_TEST_INPUTS_PATH}`);
+    const error = scriptTestDeclarationError(
+      tests,
+      v.parse(scriptTestDeclarationsSchema, JSON.parse(ledger)),
+    );
+    if (error !== undefined) {
+      errors.push(error);
+    }
+  }
   if (workflowEdit || scripts.length > 0) {
     const glob = (pattern: string) => {
       const matcher = new Bun.Glob(pattern);
