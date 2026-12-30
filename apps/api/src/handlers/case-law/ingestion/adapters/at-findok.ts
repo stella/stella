@@ -916,6 +916,62 @@ const decodedOccurrenceText = (occurrence: StoredFindokOccurrence): string =>
     .join("")
     .trim();
 
+const normalizedFieldText = (text: string): string =>
+  text
+    .replace(/\u00a0/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const buildChildIndex = (
+  occurrences: readonly StoredFindokOccurrence[],
+): Map<number, number[]> => {
+  const children = new Map<number, number[]>();
+  for (const [index, node] of occurrences.entries()) {
+    if (node.parent !== null) {
+      const list = children.get(node.parent);
+      if (list !== undefined) {
+        list.push(index);
+      } else {
+        children.set(node.parent, [index]);
+      }
+    }
+  }
+  return children;
+};
+
+const assembleSubtreeText = (
+  occurrences: readonly StoredFindokOccurrence[],
+  childrenByParent: ReadonlyMap<number, readonly number[]>,
+  nodeIndex: number,
+): string => {
+  const node = occurrences.at(nodeIndex);
+  if (node === undefined) {
+    return panic("Invalid Findok occurrence index");
+  }
+  const children = childrenByParent.get(nodeIndex);
+  const childCount = children === undefined ? 0 : children.length;
+  const parts: string[] = [];
+  let childCursor = 0;
+  for (const run of node.text.runs) {
+    const limit = Math.min(run.beforeChild, childCount);
+    if (children !== undefined) {
+      for (const childIdx of children.slice(childCursor, limit)) {
+        parts.push(
+          assembleSubtreeText(occurrences, childrenByParent, childIdx),
+        );
+      }
+    }
+    childCursor = limit;
+    parts.push(decodeURIComponent(run.value));
+  }
+  if (children !== undefined) {
+    for (const childIdx of children.slice(childCursor)) {
+      parts.push(assembleSubtreeText(occurrences, childrenByParent, childIdx));
+    }
+  }
+  return parts.join("");
+};
+
 type FindokGrundkScope = {
   contributing: boolean;
   stammnrs: string[];
@@ -961,23 +1017,23 @@ const isIdentityFieldName = (value: string): value is FindokIdentityFieldName =>
   value === "gz" ||
   value === "ecli";
 
-const nearestIdentityField = (
+const hasAncestorIdentityField = (
   occurrences: readonly StoredFindokOccurrence[],
   start: number,
   stopAt: number,
-): FindokIdentityFieldName | null => {
-  let cursor: number | null = start;
+): boolean => {
+  let cursor = occurrences.at(start)?.parent ?? null;
   while (cursor !== null && cursor !== stopAt) {
     const node = occurrences.at(cursor);
     if (node === undefined) {
-      return null;
+      return false;
     }
     if (isIdentityFieldName(node.localName)) {
-      return node.localName;
+      return true;
     }
     cursor = node.parent;
   }
-  return null;
+  return false;
 };
 
 const ancestorContainer = (
@@ -1002,6 +1058,7 @@ const ancestorContainer = (
 const collectFindokSegmentScopes = (
   occurrences: readonly StoredFindokOccurrence[],
 ): FindokSegmentScope[] => {
+  const childrenByParent = buildChildIndex(occurrences);
   const scopes = new Map<number, FindokSegmentScope>();
   const getScope = (key: number): FindokSegmentScope => {
     const existing = scopes.get(key);
@@ -1026,62 +1083,85 @@ const collectFindokSegmentScopes = (
       "Segment",
     );
     const scope = getScope(segmentIndex ?? -1);
-    const text = decodedOccurrenceText(node);
-    if (text === "") {
-      continue;
-    }
-    scope.contributing = true;
-    const fieldName = nearestIdentityField(occurrences, index, containerIndex);
-    if (segk !== null) {
-      let segkScope = scope.segks.get(segk);
-      if (segkScope === undefined) {
-        segkScope = { contributing: false, stammnrs: [] };
-        scope.segks.set(segk, segkScope);
-      }
-      segkScope.contributing = true;
-      if (fieldName === "stammnr") {
-        segkScope.stammnrs.push(text);
-      }
-      continue;
-    }
-    if (grundk === null) {
-      continue;
-    }
-    let grundkScope = scope.grundks.get(grundk);
-    if (grundkScope === undefined) {
-      grundkScope = emptyGrundkScope();
-      scope.grundks.set(grundk, grundkScope);
-    }
-    grundkScope.contributing = true;
-    if (fieldName !== null) {
-      switch (fieldName) {
-        case "stammnr":
-          grundkScope.stammnrs.push(text);
-          break;
-        case "behoerde":
-          grundkScope.authorities.push(text);
-          break;
-        case "appdat": {
-          const parsed = parseDate(text);
-          if (parsed !== undefined) {
-            grundkScope.days.push(parsed);
+    if (!hasAncestorIdentityField(occurrences, index, containerIndex)) {
+      const fieldName: FindokIdentityFieldName | null = isIdentityFieldName(
+        node.localName,
+      )
+        ? node.localName
+        : null;
+      const text =
+        fieldName !== null
+          ? normalizedFieldText(
+              assembleSubtreeText(occurrences, childrenByParent, index),
+            )
+          : decodedOccurrenceText(node);
+      if (text !== "") {
+        scope.contributing = true;
+        if (segk !== null) {
+          let segkScope = scope.segks.get(segk);
+          if (segkScope === undefined) {
+            segkScope = { contributing: false, stammnrs: [] };
+            scope.segks.set(segk, segkScope);
           }
-          break;
+          segkScope.contributing = true;
+          if (fieldName === "stammnr") {
+            segkScope.stammnrs.push(text);
+          }
+        } else if (grundk !== null) {
+          let grundkScope = scope.grundks.get(grundk);
+          if (grundkScope === undefined) {
+            grundkScope = emptyGrundkScope();
+            scope.grundks.set(grundk, grundkScope);
+          }
+          grundkScope.contributing = true;
+          if (fieldName !== null) {
+            switch (fieldName) {
+              case "stammnr":
+                grundkScope.stammnrs.push(text);
+                break;
+              case "behoerde":
+                grundkScope.authorities.push(text);
+                break;
+              case "appdat": {
+                const parsed = parseDate(text);
+                if (parsed !== undefined) {
+                  grundkScope.days.push(parsed);
+                }
+                break;
+              }
+              case "gz":
+                grundkScope.dockets.push(text);
+                break;
+              case "ecli":
+                grundkScope.eclis.push(text);
+                break;
+              default:
+                fieldName satisfies never;
+                panic("Unhandled Findok identity field");
+            }
+          }
         }
-        case "gz":
-          grundkScope.dockets.push(text);
-          break;
-        case "ecli":
-          grundkScope.eclis.push(text);
-          break;
-        default:
-          fieldName satisfies never;
-          panic("Unhandled Findok identity field");
       }
     }
   }
   return [...scopes.values()];
 };
+
+const normalizeDocketSpacing = (value: string): string =>
+  value
+    .split("/")
+    .map((part) => part.trim())
+    .join("/")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const splitJoinedFindokDockets = (spaced: string): string[] =>
+  spaced
+    .toLocaleLowerCase("de-AT")
+    .replaceAll(" und ", ";")
+    .replaceAll(" u. a.", ";")
+    .replaceAll(" u.a.", ";")
+    .split(/[;,\r\n()]+/u);
 
 const looksLikeFindokDocketToken = (token: string): boolean => {
   if (token.includes("/")) {
@@ -1103,7 +1183,8 @@ const normalizeFindokDocketTokens = (
 ): Set<string> => {
   const tokens = new Set<string>();
   for (const value of values) {
-    for (const part of value.split(/[;,\r\n()]+/u)) {
+    const spaced = normalizeDocketSpacing(value);
+    for (const part of splitJoinedFindokDockets(spaced)) {
       const token = part.replace(/\s+/gu, "").toLocaleLowerCase("de-AT");
       if (token !== "" && looksLikeFindokDocketToken(token)) {
         tokens.add(token);
@@ -1180,7 +1261,8 @@ const extractFindokDocketMatches = (
 ): FindokDocketMatches => {
   const exact = new Set<string>();
   const ranges: FindokDocketRange[] = [];
-  for (const value of values) {
+  for (const raw of values) {
+    const value = normalizeDocketSpacing(raw);
     for (const match of value.matchAll(EXACT_FINDOK_DOCKET)) {
       const [, prefix = "", serial = "", year = ""] = match;
       exact.add(`${prefix}/${serial}/${year}`.toLocaleLowerCase("de-AT"));
@@ -1223,50 +1305,26 @@ const VALID_AT_ECLI = /^ECLI:AT:([^:\s]+):(\d{4}):([^:\s]+)$/iu;
 const FOREIGN_COUNTRY_ECLI = /^ECLI:(?!AT:)[A-Z]{2}:[^:\s]+:\d{4}:[^:\s]+$/iu;
 const ANCHORED_ECLI_DOCKET =
   /^([A-Z]{1,3})\.(\d+)\.(\d{4})(?:\.[A-Z0-9-]+)?$/iu;
-const DOCKET_LIKE_PREFIX = /^[A-Z]{1,3}[.-]?\d/iu;
 
-const isWellFormedFindokEcli = (rawEcli: string): boolean => {
-  const trimmed = rawEcli.trim();
-  const match = VALID_AT_ECLI.exec(trimmed);
-  if (match === null) {
-    return false;
-  }
-  const docketPart = match[3] ?? "";
-  if (ANCHORED_ECLI_DOCKET.test(docketPart)) {
-    return true;
-  }
-  return !DOCKET_LIKE_PREFIX.test(docketPart);
+type FindokEcliVerdict = "agrees" | "conflicts" | "uncomparable";
+
+type FindokEcliContext = {
+  listedAuthority: string;
+  decisionDate: string | undefined;
+  rawDockets: readonly string[];
 };
 
-const sanitizeStoredFindokEcli = (
-  rawEcli: string | undefined,
-): { ecli: string | undefined; malformedEcli?: string } => {
-  if (rawEcli === undefined) {
-    return { ecli: undefined };
-  }
-  const trimmed = rawEcli.trim();
-  if (trimmed === "") {
-    return { ecli: undefined };
-  }
-  if (isWellFormedFindokEcli(trimmed)) {
-    return { ecli: trimmed };
-  }
-  return { ecli: undefined, malformedEcli: trimmed };
-};
-
-const isForeignFindokEcli = (
+const classifyFindokEcli = (
   rawEcli: string,
-  listedAuthority: string,
-  decisionDate: string,
-  rawDockets: readonly string[],
-): boolean => {
-  const trimmed = rawEcli.trim();
+  { listedAuthority, decisionDate, rawDockets }: FindokEcliContext,
+): FindokEcliVerdict => {
+  const trimmed = normalizedFieldText(rawEcli);
   if (FOREIGN_COUNTRY_ECLI.test(trimmed)) {
-    return true;
+    return "conflicts";
   }
   const match = VALID_AT_ECLI.exec(trimmed);
   if (match === null) {
-    return false;
+    return "uncomparable";
   }
   const [, courtPart, yearPart, docketPart] = match;
   if (
@@ -1274,31 +1332,84 @@ const isForeignFindokEcli = (
     yearPart === undefined ||
     docketPart === undefined
   ) {
-    return false;
+    return "uncomparable";
   }
-  if (!isWellFormedFindokEcli(trimmed)) {
-    return false;
+  const expectedAuthority = listedAuthority.trim().toLocaleLowerCase("de-AT");
+  if (expectedAuthority === "") {
+    return "uncomparable";
   }
-  if (
-    listedAuthority !== "" &&
-    courtPart.toLocaleLowerCase("de-AT") !== listedAuthority
-  ) {
-    return true;
+  if (courtPart.toLocaleLowerCase("de-AT") !== expectedAuthority) {
+    return "conflicts";
   }
-  if (yearPart !== decisionDate.slice(0, 4)) {
-    return true;
+  const expectedYear =
+    decisionDate === undefined ? "" : decisionDate.slice(0, 4);
+  if (!/^\d{4}$/u.test(expectedYear)) {
+    return "uncomparable";
+  }
+  if (yearPart !== expectedYear) {
+    return "conflicts";
   }
   const docketMatch = ANCHORED_ECLI_DOCKET.exec(docketPart);
-  if (docketMatch !== null) {
-    const matches = extractFindokDocketMatches(rawDockets);
-    if (matches.exact.size > 0 || matches.ranges.length > 0) {
-      const [, prefix = "", serial = "", year = ""] = docketMatch;
-      if (!docketMatchesSet(matches, prefix, serial, year)) {
-        return true;
+  if (docketMatch === null) {
+    return "uncomparable";
+  }
+  const matches = extractFindokDocketMatches(rawDockets);
+  if (matches.exact.size === 0 && matches.ranges.length === 0) {
+    return "uncomparable";
+  }
+  const [, prefix = "", serial = "", year = ""] = docketMatch;
+  return docketMatchesSet(matches, prefix, serial, year)
+    ? "agrees"
+    : "conflicts";
+};
+
+const xmlDocketsOf = (
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+): string[] => {
+  if (decision?.fiscalFields.type !== "present") {
+    return [];
+  }
+  const dockets: string[] = [];
+  for (const scope of collectFindokSegmentScopes(
+    decision.fiscalFields.occurrences,
+  )) {
+    for (const grundk of scope.grundks.values()) {
+      for (const docket of grundk.dockets) {
+        dockets.push(docket);
       }
     }
   }
-  return false;
+  return dockets;
+};
+
+const buildFindokEcliContext = (
+  item: FindokDocumentItem,
+  decisionDate: string | undefined,
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+): FindokEcliContext => ({
+  listedAuthority: item.behoerde,
+  decisionDate,
+  rawDockets: [item.gz, ...xmlDocketsOf(decision)],
+});
+
+const sanitizeStoredFindokEcli = (
+  rawEcli: string | undefined,
+  context: FindokEcliContext | undefined,
+): { ecli: string | undefined; malformedEcli?: string } => {
+  if (rawEcli === undefined) {
+    return { ecli: undefined };
+  }
+  const trimmed = normalizedFieldText(rawEcli);
+  if (trimmed === "") {
+    return { ecli: undefined };
+  }
+  if (
+    context !== undefined &&
+    classifyFindokEcli(trimmed, context) === "agrees"
+  ) {
+    return { ecli: trimmed };
+  }
+  return { ecli: undefined, malformedEcli: trimmed };
 };
 
 type EvaluateFindokGrundkOptions = {
@@ -1358,8 +1469,13 @@ const evaluateFindokGrundk = ({
     docket = rawDocket;
   }
   const ecliDockets = [...listedRawDockets, ...grundk.dockets];
-  const ecli: FindokIdentityComparison = grundk.eclis.some((value) =>
-    isForeignFindokEcli(value, listedAuthority, decisionDate, ecliDockets),
+  const ecli: FindokIdentityComparison = grundk.eclis.some(
+    (value) =>
+      classifyFindokEcli(value, {
+        listedAuthority,
+        decisionDate,
+        rawDockets: ecliDockets,
+      }) === "conflicts",
   )
     ? "conflicts"
     : "missing";
@@ -1617,9 +1733,11 @@ const memberAbsence = (member: FiscalMember) => {
 const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
-  entries: AtFindokDecisionPayloads = {},
+  entries: AtFindokDecisionPayloads & {
+    ecliContext?: FindokEcliContext | undefined;
+  } = {},
 ) => ({
-  ...sanitizeStoredFindokEcli(decision?.ecli),
+  ...sanitizeStoredFindokEcli(decision?.ecli, entries.ecliContext),
   validUntil: decision?.envelope?.validUntil,
   officiallyPublished: decision?.envelope?.officiallyPublished,
   originalCaseNumber: decision?.envelope?.originalCaseNumber,
@@ -1650,6 +1768,7 @@ type ListingOnlyEntries = AtFindokDecisionPayloads & {
 const resolveListingOnlyFiscal = (
   reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
   entries: ListingOnlyEntries | undefined,
+  item: FindokListingPayload["item"],
 ) => {
   const refusedDetail =
     reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
@@ -1677,12 +1796,17 @@ const resolveListingOnlyFiscal = (
       ? (entries.projection ??
         parseFindokFiscalEntry(entries.documentXml, "decision"))
       : undefined;
+  const ecliContext =
+    item.type === "quarantine"
+      ? undefined
+      : buildFindokEcliContext(item, parseDate(item.appdat), parsed);
   return {
     headnotes,
     parsed,
     fiscal: fiscalMetadata(parsed, headnotes, {
       documentXml: entries?.documentXml,
       headnoteXml: trustedHeadnoteMember,
+      ecliContext,
     }),
     trustedHeadnoteMember,
     headnoteStatus: verified?.status,
@@ -1696,7 +1820,7 @@ const buildListingOnly = (
 ): IngestionResult => {
   const { item, collection } = payload;
   const { headnotes, parsed, fiscal, trustedHeadnoteMember, headnoteStatus } =
-    resolveListingOnlyFiscal(reason, entries);
+    resolveListingOnlyFiscal(reason, entries, item);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
@@ -1814,7 +1938,10 @@ const decisionFields = ({
     // valid decision text.
     observationDetail = OBSERVATION_DETAIL.SECONDARY_REFUSED;
   }
-  const { ecli } = sanitizeStoredFindokEcli(decision?.ecli);
+  const { ecli } = sanitizeStoredFindokEcli(
+    decision?.ecli,
+    buildFindokEcliContext(item, parseDate(item.appdat), decision),
+  );
   return {
     ...(observationDetail !== undefined ? { observationDetail } : {}),
     ecli,
@@ -2157,6 +2284,22 @@ export const assembleAtFindokDecision = (
   const trustedHeadnoteMember = verifiedHeadnotes.refused
     ? undefined
     : headnoteXml;
+  const ecliContext = buildFindokEcliContext(item, decisionDate, parsed);
+  const { ecli: storedEcli } = sanitizeStoredFindokEcli(
+    parsed.ecli,
+    ecliContext,
+  );
+  const astMeta = parsed.documentAst.metadata;
+  const documentAst =
+    "ecli" in astMeta && (storedEcli ?? null) !== astMeta.ecli
+      ? {
+          ...parsed.documentAst,
+          metadata: {
+            ...astMeta,
+            ecli: storedEcli ?? null,
+          },
+        }
+      : parsed.documentAst;
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
@@ -2191,13 +2334,14 @@ export const assembleAtFindokDecision = (
       ...fiscalMetadata(parsed, headnotes, {
         documentXml,
         headnoteXml: trustedHeadnoteMember,
+        ecliContext,
       }),
       ...(parsed.textFidelity === undefined
         ? {}
         : { textFidelity: parsed.textFidelity }),
     }),
     rawHash: hashContent(raw.sourceRaw),
-    documentAst: parsed.documentAst,
+    documentAst,
     sections: sectionsFromAst(parsed.documentAst.blocks),
     parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK],
     ...raw,

@@ -1001,7 +1001,7 @@ describe("Austrian Findok adapter", () => {
   );
 
   const metadataXml =
-    "<Segmente><Segment><Grundk><stammnr>152257</stammnr><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
+    "<Segmente><Segment><Grundk><stammnr>152257</stammnr><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:RV.7500368.2026</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
     "<Segmente><Segment><Grundk><stammnr>152257</stammnr><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
   it.each([
@@ -1093,10 +1093,10 @@ describe("Austrian Findok adapter", () => {
       }
       if (xml === metadataXml) {
         expect(decision).toMatchObject({
-          ecli: "ECLI:AT:BFG:2026:TEST.1",
+          ecli: "ECLI:AT:BFG:2026:RV.7500368.2026",
           textFields: { summary: { type: "present", text: "Fiscal subject" } },
           metadata: {
-            ecli: "ECLI:AT:BFG:2026:TEST.1",
+            ecli: "ECLI:AT:BFG:2026:RV.7500368.2026",
             findokGid: "V42",
             validUntil: "31.12.2026",
           },
@@ -2290,8 +2290,12 @@ describe("Austrian Findok adapter", () => {
     "ECLI:AT:BFG:2020:RV.1.2020 (x)",
     "ECLI:AT:BFG:2026:RV.7500368.20269",
     "ECLI:AT:BFG:2026:RV7100001.2026",
+    "ECLI:AT:BFG:2026:???",
+    "ECLI:AT:BFG:2026:RV..7500368.2026",
+    "ECLI:AT:BFG:2026:FSRV.9.2026",
+    "ECLI:AT:BFG:2026:RV.7500368.2026.1.0",
   ])(
-    "keeps decision, drops malformed ECLI %s, and reports it in metadata",
+    "keeps decision, drops uncomparable or malformed ECLI %s, and reports it in metadata",
     async (broken) => {
       const decision = await buildFromFixtureXml({}, (xml) =>
         xml.replace("ECLI:AT:BFG:2026:RV.7500368.2026", () => broken),
@@ -2300,22 +2304,109 @@ describe("Austrian Findok adapter", () => {
       expect(decision.fulltext).toBeTruthy();
       expect(decision.ecli).toBeUndefined();
       expect(decision.metadata["ecli"]).toBeUndefined();
+      expect(decision.documentAst.metadata).toMatchObject({ ecli: null });
       expect(decision.metadata).toMatchObject({ malformedEcli: broken });
     },
   );
 
-  it("refuses a foreign ECLI wrapped in a child element and an unnumbered Segk with foreign text", async () => {
-    const childWrapped = await buildFromFixtureXml({}, (xml) =>
-      xml.replace(
-        "<ecli>ECLI:AT:BFG:2026:RV.7500368.2026</ecli>",
-        () => "<ecli><v>ECLI:AT:BFG:2020:RV.1.2020</v></ecli>",
-      ),
+  it.each([
+    ["RV/0123-W/02", "ECLI:AT:BFG:2026:RV.9.2026"],
+    ["RV/7500368/26", "ECLI:AT:BFG:2026:RV.9.2026"],
+    ["RV/7500368, 7500369/2026", "ECLI:AT:BFG:2026:RV.9.2026"],
+    ["RV/7500368-70/2026", "ECLI:AT:BFG:2026:RV.9.2026"],
+    ["FSRV/7500368/2026", "ECLI:AT:BFG:2026:FSRV.9.2026"],
+  ])(
+    "drops ECLI when docket %s cannot be compared against %s",
+    async (gz, ecli) => {
+      const decision = await buildFromFixtureXml({ gz }, (xml) =>
+        xml
+          .replace("<gz>RV/7500368/2026</gz>", () => `<gz>${gz}</gz>`)
+          .replace("ECLI:AT:BFG:2026:RV.7500368.2026", () => ecli),
+      );
+      expect(decision.isListingOnly).not.toBe(true);
+      expect(decision.fulltext).toBeTruthy();
+      expect(decision.ecli).toBeUndefined();
+      expect(decision.metadata["ecli"]).toBeUndefined();
+      expect(decision.documentAst.metadata).toMatchObject({ ecli: null });
+      expect(decision.metadata).toMatchObject({ malformedEcli: ecli });
+    },
+  );
+
+  it("normalizes whitespace around docket slashes across row, XML, and ECLI", async () => {
+    const spaced = "RV / 7500368 / 2026";
+    const matched = await buildFromFixtureXml({ gz: spaced }, (xml) =>
+      xml.replace("<gz>RV/7500368/2026</gz>", () => `<gz>${spaced}</gz>`),
     );
-    expect(childWrapped).toMatchObject({
+    expect(matched.isListingOnly).not.toBe(true);
+    expect(matched.fulltext).toBeTruthy();
+    expect(matched).toMatchObject({ ecli: "ECLI:AT:BFG:2026:RV.7500368.2026" });
+
+    const foreign = await buildFromFixtureXml({ gz: spaced }, (xml) =>
+      xml
+        .replace("<gz>RV/7500368/2026</gz>", () => `<gz>${spaced}</gz>`)
+        .replace(
+          "ECLI:AT:BFG:2026:RV.7500368.2026",
+          () => "ECLI:AT:BFG:2026:RV.7500369.2026",
+        ),
+    );
+    expect(foreign).toMatchObject({
       isListingOnly: true,
       metadata: { detailStatus: "detail-identity-mismatch" },
     });
+  });
 
+  it("accepts one-sided joined XML dockets when row docket is a member and refuses unrelated ones", async () => {
+    for (const joinedXmlGz of [
+      "RV/7500368/2026 und RV/7500369/2026",
+      "RV/7500368/2026 u.a.",
+    ]) {
+      const accepted = await buildFromFixtureXml({}, (xml) =>
+        xml.replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${joinedXmlGz}</gz>`,
+        ),
+      );
+      expect(accepted.isListingOnly).not.toBe(true);
+      expect(accepted.fulltext).toBeTruthy();
+      expect(accepted).toMatchObject({
+        ecli: "ECLI:AT:BFG:2026:RV.7500368.2026",
+      });
+    }
+
+    const unrelated = await buildFromFixtureXml({}, (xml) =>
+      xml.replace(
+        "<gz>RV/7500368/2026</gz>",
+        () => "<gz>RV/7500369/2026 und RV/7500370/2026</gz>",
+      ),
+    );
+    expect(unrelated).toMatchObject({
+      isListingOnly: true,
+      metadata: { detailStatus: "detail-identity-mismatch" },
+    });
+  });
+
+  it.each([
+    "<ecli><v>ECLI:AT:BFG:2020:RV.1.2020</v></ecli>",
+    "<ecli>ECLI:AT:BFG:<b>2020</b>:RV.1.2020</ecli>",
+    "<ecli>ECLI:AT:BFG:2026:<v>RV.7999999.2026</v></ecli>",
+    "<ecli>ECLI:DE:<v>BFH</v>:2020:U.010120.IR1.20.0</ecli>",
+  ])(
+    "checks the assembled ECLI value across child elements and refuses %s",
+    async (ecliElement) => {
+      const decision = await buildFromFixtureXml({}, (xml) =>
+        xml.replace(
+          "<ecli>ECLI:AT:BFG:2026:RV.7500368.2026</ecli>",
+          () => ecliElement,
+        ),
+      );
+      expect(decision).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    },
+  );
+
+  it("refuses a multi-Segk document when any Segk lacks a matching stammnr", async () => {
     const unnumberedSegk = await buildFromFixtureXml({}, (xml) =>
       xml.replace(
         "</Segment>",
