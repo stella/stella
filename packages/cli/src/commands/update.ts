@@ -3,6 +3,7 @@ import type { Command } from "@stricli/core";
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
@@ -18,8 +19,13 @@ import { EXIT_CODES } from "../mcp-constants.js";
 import { buildServerFlag } from "../output-flags.js";
 import { sha256Hex } from "../sha256.js";
 
-const RELEASE_BASE_URL = "https://github.com/stella/stella/releases";
+const LATEST_VERSION_URL = "https://registry.npmjs.org/@stll/cli/latest";
+const RELEASE_DOWNLOAD_URL =
+  "https://github.com/stella/stella/releases/download";
+const VERSION_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
+const NPM_INSTALL_HINT = `Install with npm instead: ${upgradeCommandFor("npm")}`;
+const latestVersionSchema = v.object({ version: v.string() });
 const NativeUpdateErrorBase: TaggedErrorClass<"NativeUpdateError"> =
   TaggedError("NativeUpdateError");
 export class NativeUpdateError extends NativeUpdateErrorBase<{
@@ -48,91 +54,60 @@ const parseStableVersion = (version: string): StableVersion | undefined => {
   return { major: major.value, minor: minor.value, patch: patch.value };
 };
 
+/** The newest published CLI version; npm names it once its files are public. */
+const readLatestVersion = async (
+  fetcher: UpdateFetch,
+): Promise<Result<string, NativeUpdateError>> => {
+  const response = await fetcher(LATEST_VERSION_URL, {
+    signal: AbortSignal.timeout(VERSION_TIMEOUT_MS),
+    redirect: "error",
+  });
+  if (!response.ok) {
+    return Result.err(
+      new NativeUpdateError({
+        message: `Could not read the latest CLI version from npm (HTTP ${response.status}); installation was not changed.`,
+      }),
+    );
+  }
+  const latest = v.safeParse(latestVersionSchema, await response.json());
+  if (
+    !latest.success ||
+    parseStableVersion(latest.output.version) === undefined
+  ) {
+    return Result.err(
+      new NativeUpdateError({
+        message: "npm names a missing or malformed stable CLI version.",
+      }),
+    );
+  }
+  return Result.ok(latest.output.version);
+};
+
 type DownloadAssetOptions = {
   name: string;
+  version: string;
   fetcher: UpdateFetch;
-  version?: string;
 };
 
 const downloadAsset = async ({
   name,
-  fetcher,
   version,
-}: DownloadAssetOptions): Promise<
-  Result<{ response: Response; version: string }, NativeUpdateError>
-> => {
-  let url = `${RELEASE_BASE_URL}/${version === undefined ? "latest/download" : `download/v${version}`}/${name}`;
-  let resolvedVersion = version;
-  // The pinned GitHub release redirect binds the binary and checksum to one version.
+  fetcher,
+}: DownloadAssetOptions): Promise<Result<Response, NativeUpdateError>> => {
+  let url = `${RELEASE_DOWNLOAD_URL}/cli-v${version}/${name}`;
   for (let redirects = 0; redirects < 5; redirects += 1) {
-    const parsed = new URL(url);
-    if (
-      parsed.protocol !== "https:" ||
-      !(
-        parsed.hostname === "github.com" ||
-        parsed.hostname.endsWith(".githubusercontent.com")
-      )
-    ) {
-      return Result.err(
-        new NativeUpdateError({
-          message: "CLI release downloads require a verified HTTPS GitHub URL.",
-        }),
-      );
-    }
-    if (
-      parsed.hostname === "github.com" &&
-      parsed.pathname.startsWith("/stella/stella/releases/download/")
-    ) {
-      const match =
-        /^\/stella\/stella\/releases\/download\/v([^/]+)\/([^/]+)$/u.exec(
-          parsed.pathname,
-        );
-      const advertisedVersion = match?.at(1);
-      if (
-        advertisedVersion === undefined ||
-        parseStableVersion(advertisedVersion) === undefined ||
-        match?.at(2) !== name
-      ) {
-        return Result.err(
-          new NativeUpdateError({
-            message:
-              "CLI release redirect has a missing or malformed stable version.",
-          }),
-        );
-      }
-      if (
-        resolvedVersion !== undefined &&
-        resolvedVersion !== advertisedVersion
-      ) {
-        return Result.err(
-          new NativeUpdateError({
-            message: "CLI release redirects disagree on the target version.",
-          }),
-        );
-      }
-      resolvedVersion = advertisedVersion;
-    }
     const response = await fetcher(url, {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       redirect: "manual",
     });
     if (![301, 302, 303, 307, 308].includes(response.status)) {
-      if (!response.ok) {
-        return Result.err(
-          new NativeUpdateError({
-            message: "Could not download the CLI release and checksums.",
-          }),
-        );
-      }
-      if (resolvedVersion === undefined) {
-        return Result.err(
-          new NativeUpdateError({
-            message:
-              "CLI release redirect did not identify a stable target version.",
-          }),
-        );
-      }
-      return Result.ok({ response, version: resolvedVersion });
+      return response.ok
+        ? Result.ok(response)
+        : Result.err(
+            new NativeUpdateError({
+              message: `Could not download ${name} of stella ${version} (HTTP ${response.status}); installation was not changed. ${NPM_INSTALL_HINT}`,
+            }),
+          );
     }
     const location = response.headers.get("location");
     if (location === null) {
@@ -142,7 +117,20 @@ const downloadAsset = async ({
         }),
       );
     }
-    url = new URL(location, url).href;
+    // The first address names the version. GitHub answers it from its file
+    // host; a redirect back to github.com could name another release.
+    const target = new URL(location, url);
+    if (
+      target.protocol !== "https:" ||
+      !target.hostname.endsWith(".githubusercontent.com")
+    ) {
+      return Result.err(
+        new NativeUpdateError({
+          message: "CLI release downloads require a verified HTTPS GitHub URL.",
+        }),
+      );
+    }
+    url = target.href;
   }
   return Result.err(
     new NativeUpdateError({ message: "Too many CLI release redirects." }),
@@ -196,11 +184,11 @@ export const updateNative = async ({
   const asset = `stella-${os}-${arch}${os === "windows" ? ".exe" : ""}`;
   const download = await Result.tryPromise({
     try: async () => {
-      const binary = await downloadAsset({ name: asset, fetcher });
-      if (Result.isError(binary)) {
-        return binary;
+      const latest = await readLatestVersion(fetcher);
+      if (Result.isError(latest)) {
+        return latest;
       }
-      const version = binary.value.version;
+      const version = latest.value;
       const current = parseStableVersion(CLI_VERSION);
       const target = parseStableVersion(version);
       if (current === undefined || target === undefined) {
@@ -224,16 +212,20 @@ export const updateNative = async ({
       if (comparison === 0) {
         return Result.ok(`stella ${CLI_VERSION} is already current.`);
       }
+      const binary = await downloadAsset({ name: asset, version, fetcher });
+      if (Result.isError(binary)) {
+        return binary;
+      }
       const sums = await downloadAsset({
         name: "checksums.txt",
-        fetcher,
         version,
+        fetcher,
       });
       if (Result.isError(sums)) {
         return sums;
       }
-      const bytes = new Uint8Array(await binary.value.response.arrayBuffer());
-      const expected = (await sums.value.response.text())
+      const bytes = new Uint8Array(await binary.value.arrayBuffer());
+      const expected = (await sums.value.text())
         .split(/\r?\n/u)
         .map((line) => line.trim().split(/\s+/u))
         .find((parts) => parts.at(1) === asset)
