@@ -22,10 +22,9 @@ export type SessionStateStore = {
 export const createSessionStateStore = (
   restored: AccessTokenSource | undefined,
 ): SessionStateStore => {
-  let state: SessionState =
-    restored === undefined || restored.session() === undefined
-      ? { status: "signed-out", ended: false }
-      : { status: "signed-in", source: restored };
+  let state: SessionState = restored?.session()
+    ? { status: "signed-in", source: restored }
+    : { status: "signed-out", ended: false };
   const listeners = new Set<() => void>();
   return {
     read: () => state,

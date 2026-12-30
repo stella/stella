@@ -59,7 +59,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 export const SessionProvider = ({ children }: React.PropsWithChildren) => {
   const { read, setState, subscribe } = use(deviceSessionState);
-  const state = useSyncExternalStore(subscribe, read);
+  // The web build draws every page once without a device, so it reads too.
+  const state = useSyncExternalStore(subscribe, read, read);
   const [boundary] = useState(createDeviceSessionEnd);
   const signedInSource =
     state.status === "signed-in" ? state.source : undefined;

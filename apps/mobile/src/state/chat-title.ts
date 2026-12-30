@@ -25,7 +25,7 @@ export const createChatTitle = ({
 }) => {
   let known = fallback;
   return {
-    known: async () => known,
+    known: async () => await Promise.resolve(known),
     read: async (): Promise<string> => {
       const newest = await readNewest();
       if (newest.isOk()) {

@@ -37,7 +37,9 @@ test("a screen made again after a sign-in finds the person signed in", () => {
   expect(store.read()).toEqual({ status: "signed-out", ended: false });
   const signedIn = { status: "signed-in", source: source() } as const;
   const first: unknown[] = [];
-  const leave = store.subscribe(() => first.push(store.read()));
+  const leave = store.subscribe(() => {
+    first.push(store.read());
+  });
   store.setState(() => signedIn);
   leave();
   // The second screen of the same process.
