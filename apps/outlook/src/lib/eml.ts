@@ -79,7 +79,9 @@ const stripAngleBrackets = (value: string): string => {
   return value.slice(start, end);
 };
 
-const sanitizeEmailAddress = (value: string): string => {
+const parseEmailAddress = (
+  value: string,
+): { address: string; fellBack: boolean } => {
   const stripped = stripAngleBrackets(
     value.replace(/\p{Cc}+/gu, "").trim(),
   ).trim();
@@ -89,9 +91,9 @@ const sanitizeEmailAddress = (value: string): string => {
     /[^\x21-\x7e]/u.test(stripped) ||
     /[<>,]/u.test(stripped)
   ) {
-    return FALLBACK_SENDER;
+    return { address: FALLBACK_SENDER, fellBack: true };
   }
-  return stripped;
+  return { address: stripped, fellBack: false };
 };
 
 const formatMailbox = ({
@@ -101,8 +103,10 @@ const formatMailbox = ({
   email: string;
   name?: string | null;
 }): string => {
-  const cleanEmail = sanitizeEmailAddress(email);
-  const cleanName = name ? sanitizeHeaderValue(name) : "";
+  const { address: cleanEmail, fellBack } = parseEmailAddress(email);
+  const explicitName = name ? sanitizeHeaderValue(name) : "";
+  const cleanName =
+    explicitName || (fellBack ? sanitizeHeaderValue(email) : "");
   if (cleanName.length === 0) {
     return `<${cleanEmail}>`;
   }

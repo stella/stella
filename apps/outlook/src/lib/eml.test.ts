@@ -64,19 +64,20 @@ const stripAngleBrackets = (value: string): string => {
   return value.slice(start, end);
 };
 
-const expectedEmailAddress = (value: string): string => {
+const expectedMailbox = ({ email, name }: MailAddress) => {
   const stripped = stripAngleBrackets(
-    value.replace(/\p{Cc}+/gu, "").trim(),
+    email.replace(/\p{Cc}+/gu, "").trim(),
   ).trim();
-  if (
+  const fellBack =
     stripped.length === 0 ||
     !stripped.includes("@") ||
     /[^\x21-\x7e]/u.test(stripped) ||
-    /[<>,]/u.test(stripped)
-  ) {
-    return FALLBACK_SENDER;
-  }
-  return stripped;
+    /[<>,]/u.test(stripped);
+  const address = fellBack ? FALLBACK_SENDER : stripped;
+  const explicitName = name ? sanitizeExpectedHeader(name) : "";
+  const resolvedName =
+    explicitName || (fellBack ? sanitizeExpectedHeader(email) : "");
+  return { address, name: resolvedName };
 };
 
 const expectedMediaType = (value: string): string => {
@@ -121,10 +122,7 @@ const assertRoundTrip = async (
     email: fallbackEmail,
     name: "",
   };
-  expect(parsed.from).toEqual({
-    address: expectedEmailAddress(sender.email),
-    name: sender.name ? sanitizeExpectedHeader(sender.name) : "",
-  });
+  expect(parsed.from).toEqual(expectedMailbox(sender));
 
   const expectAddressList = (
     actual: typeof parsed.to,
@@ -134,12 +132,27 @@ const assertRoundTrip = async (
       expect(actual ?? []).toEqual([]);
       return;
     }
-    expect(actual).toEqual(
-      expected.map(({ email, name }) => ({
-        address: expectedEmailAddress(email),
-        name: name ? sanitizeExpectedHeader(name) : "",
-      })),
-    );
+    expect(actual).toEqual(expected.map(expectedMailbox));
+    for (let index = 0; index < expected.length; index += 1) {
+      const source = expected[index];
+      const parsedEntry = actual?.[index];
+      if (!source || !parsedEntry) {
+        continue;
+      }
+      const cleanName = sanitizeExpectedHeader(source.name);
+      const cleanEmail = sanitizeExpectedHeader(source.email);
+      if (cleanName.length > 0) {
+        expect(parsedEntry.name).toBe(cleanName);
+      } else if (cleanEmail.length > 0) {
+        const strippedEmail = stripAngleBrackets(
+          source.email.replace(/\p{Cc}+/gu, "").trim(),
+        ).trim();
+        expect(
+          parsedEntry.address === strippedEmail ||
+            parsedEntry.name === cleanEmail,
+        ).toBe(true);
+      }
+    }
   };
 
   expectAddressList(parsed.to, snapshot.to);
@@ -411,7 +424,13 @@ describe("buildEmlFile", () => {
             ),
           ),
           to: fc.array(mailboxArb, { maxLength: 3 }),
-          userEmail: fc.constantFrom("lawyer@firm.example", "   ", ""),
+          userEmail: fc.constantFrom(
+            "lawyer@firm.example",
+            "ondřej@example.cz",
+            "EXCHANGE_USER",
+            "   ",
+            "",
+          ),
         }),
         async (input) => {
           const snapshot: MailSnapshot = {
