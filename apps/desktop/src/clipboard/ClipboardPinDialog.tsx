@@ -9,6 +9,7 @@ import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
@@ -346,27 +347,34 @@ export const ClipboardPinDialog = ({
           ) : null}
         </DialogPanel>
         <DialogFooter className="px-5 pb-5" variant="bare">
-          <DialogClose render={<Button type="button" variant="ghost" />}>
-            {reviewing && !sending ? t("cancel") : t("close")}
-          </DialogClose>
-          {reviewing ? (
-            <Button
-              disabled={empty}
-              disabledReason={t("pinSync.choose")}
-              loading={sending}
-              onClick={() => {
-                void confirm().catch(() => {
-                  setPhase({
-                    status: "error",
-                    message: failure,
-                  });
-                });
-              }}
-              variant={remove ? "destructive" : "default"}
-            >
-              {label}
-            </Button>
-          ) : null}
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                {reviewing && !sending ? t("cancel") : t("close")}
+              </DialogClose>
+            }
+            main={
+              reviewing ? (
+                <Button
+                  disabled={empty}
+                  disabledReason={t("pinSync.choose")}
+                  loading={sending}
+                  onClick={() => {
+                    void confirm().catch(() => {
+                      setPhase({
+                        status: "error",
+                        message: failure,
+                      });
+                    });
+                  }}
+                  variant={remove ? "destructive" : "default"}
+                >
+                  {label}
+                </Button>
+              ) : null
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
