@@ -503,7 +503,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   const { handleFinalize, ...leaving } = useDocxSessionEnding({
-    readOnlyBuffer: shown.readOnlyBuffer,
+    copySource: shown.copySource,
     autosave,
     collaboration: collaborationRuntime,
     editSession,

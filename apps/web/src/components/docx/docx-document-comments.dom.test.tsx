@@ -26,6 +26,7 @@ import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 import type { DocxEditorProps, DocxEditorRef } from "./app-docx-editor";
+import { writeDocumentCopy } from "./editor-snapshot";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
@@ -709,6 +710,13 @@ test("a grouped picture opens for reading and refuses an edit without a write", 
     await act(async () => await opened.leave());
     expect(opened.sessionsOpened).toEqual([]);
     expect(opened.uploads).toEqual([]);
+    expect(
+      await writeDocumentCopy(opened.editor(), {
+        buffer: bytes,
+        shapesAllowed: false,
+        changed: false,
+      }),
+    ).toBe(bytes);
     expect(save).not.toHaveBeenCalled();
   } finally {
     save.mockRestore();

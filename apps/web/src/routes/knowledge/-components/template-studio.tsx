@@ -1140,7 +1140,7 @@ const TemplateStudioSurface = ({
       if (hasUnsavedEditorChanges(editor)) {
         studio.getState().markDirty();
       }
-      const bytes = await editor.save();
+      const bytes = await editor.save({ selective: false });
       if (!bytes) {
         notifyUserProblem("template-save", t("templates.saveFailed"));
         return false;
