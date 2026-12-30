@@ -82,7 +82,7 @@ export const INVOICE_XML_REVIEW_ACCEPT =
   "application/vnd.stella.invoice-xml-refusal.v1+json, application/json";
 
 const blockedInvoiceDocumentSchema = v.object({
-  reason: v.optional(xmlRefusalReason),
+  reason: v.exactOptional(xmlRefusalReason),
   documentType: v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
   invoiceId: uuidSchema,
   number: v.pipe(v.string(), v.nonEmpty()),
