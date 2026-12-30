@@ -184,14 +184,9 @@ describe("reasoning provenance survives transcript boundaries", () => {
   );
 
   test("reasoning keeps its model when the next one is relieved before it writes", () => {
-    const [first, silent, last] = [
-      "gemini-3.6-flash",
-      "gemini-3.7-flash",
-      "gemini-3.8-flash",
-    ].map((modelId) => ({ provider: "google", modelId }) as const);
-    if (first === undefined || silent === undefined || last === undefined) {
-      return panic("Three models answer");
-    }
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const silent = { provider: "google", modelId: "gemini-3.7-flash" } as const;
+    const last = { provider: "google", modelId: "gemini-3.8-flash" } as const;
     const firstThought = { type: "thinking", content: "First" } as const;
     const answers = createAnswerReasoningStamp([]);
     answers.answerWith(first);
