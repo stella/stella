@@ -334,6 +334,12 @@ describe("Windows install script", () => {
       "(Join-Path $configDir 'install-path'), \"$destination`n\"",
     );
   });
+  // PowerShell turns a bare $null into "" for a .NET string parameter.
+  test("passes no bare $null to a .NET method", async () => {
+    const script = await readFile(POWERSHELL_SCRIPT, "utf-8");
+    expect(script).not.toMatch(/\]::\w+\([^\n]*\$null\b/u);
+    expect(script).toContain("[NullString]::Value)");
+  });
   test("preserves unexpanded PATH references in storage and the printed command", async () => {
     const script = await readFile(POWERSHELL_SCRIPT, "utf-8");
     expect(script).toContain(

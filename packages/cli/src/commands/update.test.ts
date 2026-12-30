@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   open,
@@ -32,6 +33,7 @@ const fakeRelease =
     checksum: string,
     version = newerVersion,
     requests: string[] = [],
+    asset = "stella-linux-x64",
   ): Fetcher =>
   async (input) => {
     const url = new URL(
@@ -51,7 +53,7 @@ const fakeRelease =
     }
     return new Response(
       url.pathname.endsWith("checksums.txt")
-        ? `${checksum}  stella-linux-x64\n`
+        ? `${checksum}  ${asset}\n`
         : replacement,
     );
   };
@@ -188,6 +190,46 @@ describe("native self update", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  // Windows refuses to overwrite a running program, so this needs a real one.
+  // timeout: copying and starting the runtime takes longer on a cold disk.
+  test("a running executable is replaced and keeps running", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "stella-running-"));
+    const windows = process.platform === "win32";
+    const executablePath = path.join(dir, windows ? "stella.exe" : "stella");
+    await copyFile(process.execPath, executablePath);
+    const child = Bun.spawn(
+      [
+        executablePath,
+        "--eval",
+        "process.stdout.write('up'); setInterval(() => {}, 1000);",
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    );
+    try {
+      const started = await child.stdout.getReader().read();
+      expect(new TextDecoder().decode(started.value)).toBe("up");
+      const result = await updateNative({
+        channel: "native",
+        executablePath,
+        fetcher: fakeRelease(
+          sha256Hex(replacement),
+          newerVersion,
+          [],
+          `stella-${windows ? "windows" : process.platform}-${process.arch}${windows ? ".exe" : ""}`,
+        ),
+      });
+      expect(result).toMatchObject({
+        value: expect.stringContaining("Updated stella"),
+      });
+      expect(await readFile(executablePath, "utf-8")).toBe("new executable");
+      expect(child.exitCode).toBeNull();
+    } finally {
+      child.kill();
+      await child.exited;
+      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
+    }
+  }, 30_000);
 
   test("a lower latest release refuses before changing the executable", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "stella-downgrade-"));
