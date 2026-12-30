@@ -3651,7 +3651,9 @@ const drawnIntentIndex = (
   }
   const later = parts.slice(index + 1);
   if (
-    !later.some((part) => part.type === "text" && part.content.trim()) &&
+    !later.some(
+      (part) => part.type === "text" && part.content.trim().length > 0,
+    ) &&
     (!active ||
       !later.every(
         (part) => isProcessPart(part) || part.type === "tool-result",
