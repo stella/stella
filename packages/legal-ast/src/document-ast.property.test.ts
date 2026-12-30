@@ -506,7 +506,9 @@ const documentAst: fc.Arbitrary<DocumentAst> = fc
     }),
   );
 
-test("every permutation of a valid document remains readable", async () => {
+test("every permutation of a valid document without footnote blocks remains readable", async () => {
+  // The generator omits footnote blocks. Shuffling can join separate groups
+  // with the same note id but different labels, which must still fail validation.
   const permutations = fc
     .tuple(documentAst, fc.constantFrom(...APPARATUS_ROLES))
     .chain(([ast, role]) => {
@@ -534,7 +536,7 @@ test("every permutation of a valid document remains readable", async () => {
         }));
     });
   await assertProperty(
-    "every permutation of a valid document remains readable",
+    "every permutation of a valid document without footnote blocks remains readable",
     fc.property(permutations, ({ original, shuffled }) => {
       expect(isDocumentAst(original)).toBe(true);
       expect(hasReadableAst(shuffled)).toBe(true);

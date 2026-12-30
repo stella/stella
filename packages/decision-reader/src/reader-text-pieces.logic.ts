@@ -23,6 +23,7 @@ import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   isHeadMatterBlock,
   parseDocumentAst,
+  startsDecisionBody,
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -316,10 +317,18 @@ const decisionTextFieldText = (field: TextField): string | null => {
 const paragraphsForSection = (
   blocks: readonly Block[],
   section: TopMatterSection,
-): ParagraphBlock[] =>
-  blocks.filter(
-    (block): block is ParagraphBlock => sectionOf(block) === section,
-  );
+): ParagraphBlock[] => {
+  const leading: ParagraphBlock[] = [];
+  for (const block of blocks) {
+    if (startsDecisionBody(block)) {
+      break;
+    }
+    if (block.type === "paragraph" && sectionOf(block) === section) {
+      leading.push(block);
+    }
+  }
+  return leading;
+};
 
 const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
   blocks.length === 0 ? null : { blocks, type: "blocks" };

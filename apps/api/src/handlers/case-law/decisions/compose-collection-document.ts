@@ -27,7 +27,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type { CollectionDocumentPartRead } from "@/api/lib/legal-search/collection-document-part-read";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
+import { storedPayloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type CollectionSource = Extract<
@@ -268,7 +268,7 @@ export const composeCollectionDocument = ({
   switch (plan.extent) {
     case "complete": {
       const { payload } = loadedOf(plan.publications[0]);
-      return payloadCarriesDocument(payload)
+      return storedPayloadCarriesDocument(payload)
         ? Result.ok({ plan, payload, contextLayouts: [] })
         : Result.err(
             new CollectionDocumentCompositionError({

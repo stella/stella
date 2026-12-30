@@ -22,6 +22,7 @@ import {
   PROVISION_KEYS_MAX_SERIALIZED_BYTES,
 } from "@/api/lib/case-law/provision-keys";
 import { LEGISLATION_PASSAGE_TEXT_MAX_BYTES } from "@/api/lib/corpus-index/chunking";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   PROJECTION_GENERATION_FIELD,
   UNDATED_DECISION_TIMESTAMP,
@@ -47,6 +48,7 @@ import type {
   CaseLawProjectionInput,
   LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import {
   caseLawProjectionInputFromCanonical,
   legislationProjectionRow,
@@ -60,6 +62,7 @@ import { deriveCorpusProjectionRow } from "@/api/lib/legal-search/corpus-index-p
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { LIMITS } from "@/api/lib/limits";
 import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
 
 const REVISION = toSafeId<"corpusIndexProjectionIntent">(
   "0198e331-e578-7000-8000-000000000001",
@@ -113,6 +116,60 @@ const LEGISLATION_INPUT = {
   eli: "eli/cz/sb/2012/89",
   ...EFFECTIVE_CONSOLIDATION,
 } as const satisfies LegislationV2ProjectionInput;
+
+test("stored late captions keep their desired projection fingerprints", () => {
+  const decision = uohsCaption();
+  if (decision.metadata.type === "guidance") {
+    panic("Expected decision metadata");
+  }
+  const hashOf = (ast: DocumentAst) =>
+    corpusContentHash({
+      ast,
+      sections: null,
+      text: ast.blocks.map((block) => block.plainText).join("\n\n"),
+    });
+  const ruling = {
+    ...CASE_LAW_INPUT,
+    contentHash: hashOf(decision),
+    documentType: decision.metadata.decisionType,
+    court: decision.metadata.court ?? panic("Missing court"),
+    caseNumber: decision.metadata.caseNumber,
+    decisionDate: decision.metadata.decisionDate,
+    identifiers: [],
+  };
+  const rule = {
+    ...LEGISLATION_INPUT,
+    jurisdiction: "USA",
+    language: "en",
+    documentType: "regulation",
+    title: ecfrAuthority.blocks.at(0)?.plainText ?? panic("Missing title"),
+    eli: ecfrAuthority.source.documentId,
+    effectiveDate: "2026-10-01",
+    versionValidFrom: "2026-10-01",
+    contentHash: hashOf(ecfrAuthority),
+  };
+  for (const [manifest, input, fingerprint] of [
+    [
+      CORPUS_INDEX_MANIFESTS.case_law_v11,
+      ruling,
+      "4ff2a6880ce98e8dd1c51d749287bdae12a23b88cd9220c3a0318650a583f9a0",
+    ],
+    [
+      CORPUS_INDEX_MANIFESTS.legislation_v2,
+      rule,
+      "d4b81ea8ff73402db26a7d12d5edc1694b7afd86805cf0c19fad9235bbc46a8e",
+    ],
+    [
+      CORPUS_INDEX_MANIFESTS.legislation_v4,
+      rule,
+      "cfc23ad691ce23301b243c21cc8e033ae2945a41d5f147a14b0fce70a4b78616",
+    ],
+  ] as const) {
+    const descriptor = deriveCorpusIndexProjectionDescriptor(manifest, input);
+    expect(descriptor).toMatchObject({ action: "upsert", fingerprint });
+  }
+});
+
 const DATED_CASE_LAW_INPUT = {
   ...CASE_LAW_INPUT,
   decisionDate: "2008-01-30",

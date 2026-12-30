@@ -77,6 +77,25 @@ const piecesOf = async (
 };
 
 describe("decisionAnnotationTextPieces", () => {
+  test("a late summary stays anchored after the ruling without plaintext", async () => {
+    const pieces = await piecesOf({
+      ast: astOf([
+        paragraph("body", BODY),
+        {
+          type: "paragraph",
+          id: "summary",
+          anchorId: "late",
+          role: "summary",
+          plainText: SUMMARY,
+          inlines: [{ type: "text", text: SUMMARY }],
+        },
+      ]),
+      fulltext: null,
+      metadata: null,
+    });
+    expect(pieces.map((piece) => piece.anchorId)).toEqual(["body", "late"]);
+  });
+
   // The decision's blocks carry no marked-up headnote, so the reader draws
   // the publisher's summary field above the body, and a mark made there is
   // stored against that supplement's anchor.

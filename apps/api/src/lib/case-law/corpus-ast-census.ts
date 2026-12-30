@@ -10,7 +10,7 @@ import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-numb
 import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   type Block,
-  hasReadableAst,
+  hasUsableAst,
   persistedDocumentAstSchema,
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
@@ -611,7 +611,7 @@ export const readCorpusNoteCallRefreshCandidates = async (
           report: { documentId: candidate.decisionId, jurisdiction },
         },
       );
-      return hasReadableAst(ast) && caseLawNoteCallProjectionChanges(ast);
+      return hasUsableAst(ast) && caseLawNoteCallProjectionChanges(ast);
     });
     signal.throwIfAborted();
     if (changed.isErr()) {

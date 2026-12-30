@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import {
   documentAstAnyOrderSchema,
-  hasReadableAst,
+  hasUsableAst,
 } from "@stll/legal-ast/document-ast";
 import {
   emptyAstSchema,
@@ -112,7 +112,7 @@ export const validateCollectionDocumentPart = (
           );
     case COLLECTION_DOCUMENT_EXTENT.SECTION:
       if (
-        !hasReadableAst(payload.ast) ||
+        !hasUsableAst(payload.ast) ||
         parsed.output.firstBlock >= parsed.output.afterLastBlock ||
         parsed.output.afterLastBlock > payload.ast.blocks.length ||
         !payloadCarriesDocument({

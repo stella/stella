@@ -56,7 +56,7 @@ import {
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import { hasReadableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
@@ -3001,22 +3001,24 @@ const textSideOf = (text: HeldRow["text"]): ReplayDocumentSide["text"] => {
     : { type: "read", length: value.length };
 };
 
-const treeSideOf = (tree: HeldRow["tree"]): ReplayDocumentSide["tree"] => {
+const treeSideOf = (
+  tree: HeldRow["tree"],
+  accepts: typeof hasReadableAst,
+): ReplayDocumentSide["tree"] => {
   if (tree.type === "unreadable") {
     return { type: "unreadable" };
   }
-  return hasReadableAst(tree.value)
+  return accepts(tree.value)
     ? { type: "read", blocks: tree.value.blocks.length }
     : { type: "none" };
 };
 
-const documentSideOf = ({
-  sections,
-  text,
-  tree,
-}: Pick<HeldRow, "sections" | "text" | "tree">): ReplayDocumentSide => ({
+const documentSideOf = (
+  { sections, text, tree }: Pick<HeldRow, "sections" | "text" | "tree">,
+  accepts: typeof hasReadableAst,
+): ReplayDocumentSide => ({
   text: textSideOf(text),
-  tree: treeSideOf(tree),
+  tree: treeSideOf(tree, accepts),
   sections:
     sections.type === "unreadable"
       ? { type: "unreadable" }
@@ -3060,14 +3062,17 @@ const previewReplayFields = async ({
   if (held === null) {
     return { type: "row-changed" };
   }
-  const before = documentSideOf(held);
+  const before = documentSideOf(held, hasReadableAst);
   const after = change.keepsStoredDocument
     ? before
-    : documentSideOf({
-        text: { type: "read", value: payload.text },
-        sections: { type: "read", value: payload.sections },
-        tree: { type: "read", value: payload.ast },
-      });
+    : documentSideOf(
+        {
+          text: { type: "read", value: payload.text },
+          sections: { type: "read", value: payload.sections },
+          tree: { type: "read", value: payload.ast },
+        },
+        hasUsableAst,
+      );
   const heldText = held.text.type === "read" ? (held.text.value ?? "") : null;
   const writtenText = change.keepsStoredDocument
     ? heldText

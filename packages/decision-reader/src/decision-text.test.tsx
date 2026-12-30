@@ -776,35 +776,82 @@ test("each additional edition is folded intact without supplying primary headnot
   }
 });
 
-test("a late publisher caption stays visible where it was printed", () => {
-  const caption = "UOHSX001MSSZ";
-  const blocks: DocumentAst["blocks"] = [
-    ...ast.blocks,
-    {
+test("only leading publisher matter folds or moves above the ruling", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  const previous = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const publisherLine = (
+    id: string,
+    role: "apparatus" | "headnotes" | "summary" | "syllabus",
+  ) =>
+    ({
       type: "paragraph",
-      id: "caption",
-      anchorId: "caption",
-      role: "apparatus",
-      plainText: caption,
-      inlines: [{ type: "text", text: caption }],
-    },
+      id,
+      anchorId: id,
+      role,
+      plainText: id,
+      inlines: [{ type: "text", text: id }],
+    }) satisfies DocumentAst["blocks"][number];
+  const late = [
+    publisherLine("UOHSX001MSSZ", "apparatus"),
+    publisherLine("Late headnote", "headnotes"),
+    publisherLine("Late summary", "summary"),
+    publisherLine("Late syllabus", "syllabus"),
   ];
-  const markup = renderReaderFixture(
-    <DecisionText
-      decision={{ ...decision, documentAst: { ...ast, blocks } }}
-      decisionId={decision.id}
-      placements={{
-        anchorsByPieceId: {},
-        drawnAnswerIds: new Set(),
-        provisionsByAnchorId: new Map(),
-        failures: [],
-      }}
-    />,
-  );
-  expect(markup).not.toContain("reader-apparatus");
-  const shown = markup.replaceAll(/<[^>]*>/gu, "");
-  expect(shown.split(caption)).toHaveLength(2);
-  expect(shown.indexOf(caption)).toBeGreaterThan(shown.indexOf("Odůvodnění"));
+  const blocks = [
+    publisherLine("Publication information", "apparatus"),
+    ...ast.blocks,
+    ...late,
+  ];
+  try {
+    act(() =>
+      root.render(
+        <DecisionReaderProvider adapters={fakeReaderAdapters}>
+          <DecisionText
+            decision={{ ...decision, documentAst: { ...ast, blocks } }}
+            decisionId={decision.id}
+            placements={{
+              anchorsByPieceId: {},
+              drawnAnswerIds: new Set(),
+              provisionsByAnchorId: new Map(),
+              failures: [],
+            }}
+          />
+        </DecisionReaderProvider>,
+      ),
+    );
+    const trigger = container.querySelector<HTMLButtonElement>(
+      ".reader-apparatus button",
+    );
+    for (const expanded of [false, true]) {
+      if (expanded) {
+        act(() => trigger?.click());
+      }
+      expect(trigger?.getAttribute("aria-expanded")).toBe(String(expanded));
+      const fold = container.querySelector(".reader-apparatus");
+      expect(fold?.textContent).toContain("Publication information");
+      const shown = container.textContent;
+      let position = shown.indexOf("Odůvodnění");
+      expect(position).toBeGreaterThanOrEqual(0);
+      for (const { plainText } of late) {
+        expect(fold?.textContent).not.toContain(plainText);
+        expect(shown.split(plainText)).toHaveLength(2);
+        expect(shown.indexOf(plainText)).toBeGreaterThan(position);
+        position = shown.indexOf(plainText);
+      }
+    }
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous);
+    await GlobalRegistrator.unregister();
+  }
 });
 
 test("publisher headings and caption information share one translated disclosure across analysis sections", async () => {

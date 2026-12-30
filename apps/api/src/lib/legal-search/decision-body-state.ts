@@ -11,7 +11,7 @@ import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
  */
 import { maxOf } from "@stll/collections";
 import { load } from "@stll/html";
-import { hasReadableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
@@ -114,13 +114,11 @@ const bodyPieceText = (piece: BodyPiece): string => {
 };
 
 /** A nonempty array alone says nothing about the body it carries. */
-export const decisionBodyState = ({
-  text,
-  sections,
-  ast,
-}: CorpusPayload): BodyState => {
+const bodyState = (
+  { text, sections }: CorpusPayload,
+  blocks: DocumentAst["blocks"],
+): BodyState => {
   let state: BodyState = { type: "absent", reason: "empty" };
-  const blocks = hasReadableAst(ast) ? ast.blocks : [];
   const channels: readonly (readonly BodyPiece[] | null)[] = [
     text === null ? [] : [text],
     sections,
@@ -149,6 +147,13 @@ export const decisionBodyState = ({
   }
   return state;
 };
+
+export const decisionBodyState = (payload: CorpusPayload): BodyState =>
+  bodyState(payload, hasUsableAst(payload.ast) ? payload.ast.blocks : []);
+
+export const storedPayloadCarriesDocument = (payload: CorpusPayload): boolean =>
+  bodyState(payload, hasReadableAst(payload.ast) ? payload.ast.blocks : [])
+    .type === "present";
 
 export const payloadCarriesDocument = (payload: CorpusPayload): boolean =>
   decisionBodyState(payload).type === "present";

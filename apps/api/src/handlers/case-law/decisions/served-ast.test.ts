@@ -13,13 +13,13 @@ import {
   readServedDecisionAst,
   transientDecisionAstProjection,
 } from "@/api/handlers/case-law/decisions/served-ast";
-import { czUohsDocumentAst } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
 import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { decisionOutline } from "@/api/mcp/case-law-decision-outline";
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
 
 const ast = (text: string): DecisionDocumentAst => ({
   version: 1,
@@ -52,25 +52,7 @@ const ast = (text: string): DecisionDocumentAst => ({
 const decisionId = createSafeId<"caseLawDecision">();
 
 test("the decision reader and index retain a stored ÚOHS caption after the address", async () => {
-  const paragraphs = [
-    "Úřad pro ochranu hospodářské soutěže třída Kpt. Jaroše 7, 604 55 Brno",
-    "UOHSX001MSSZ",
-    "Usnesení",
-    "Č. j. ÚOHS-S45/2010/VZ-3657/2010/510/MCh V Brně dne 17. března 2010",
-    "Úřad pro ochranu hospodářské soutěže příslušný podle § 112 zákona č. 137/2006 Sb., ... vydává toto usnesení:",
-    "Správní řízení se podle § 66 odst. 2 zákona č. 500/2004 Sb., správní řád, ve znění pozdějších předpisů, zastavuje.",
-    "Odůvodnění",
-  ];
-  const stored = czUohsDocumentAst({
-    paragraphs: paragraphs.map((text) => [{ text, bold: false }]),
-    notes: [],
-    court: "Úřad pro ochranu hospodářské soutěže",
-    caseNumber: "ÚOHS-S45/2010/VZ-3657/2010/510/MCh",
-    decisionDate: "2010-03-17",
-    decisionType: "Usnesení",
-    sourceUrl: "https://example.test/decision",
-    documentUrl: undefined,
-  });
+  const stored = uohsCaption();
   expect(stored.blocks.at(1)).toMatchObject({
     role: "apparatus",
     plainText: "UOHSX001MSSZ",

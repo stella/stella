@@ -1747,6 +1747,8 @@ export const parseUsableDocumentAst = (raw: unknown): DocumentAst | null => {
   return ast !== null && ast.blocks.length > 0 ? ast : null;
 };
 
+// parser-output-unchanged: the stored reader combines existing checks without changing the parser schema.
+// parser-output-unchanged: [case-law-citations] the new guard does not change citation extraction or its inputs.
 /** A stored tree must have content and satisfy every rule except block order. */
 export const hasReadableAst = (val: unknown): val is DocumentAst =>
   isDocumentAstInAnyBlockOrder(val) && val.blocks.length > 0;

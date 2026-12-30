@@ -30,7 +30,7 @@ import {
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
-import { hasReadableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
@@ -389,12 +389,15 @@ const storedRow = async (id: SafeId<"caseLawDecision">) => {
 
 type StoredRow = Awaited<ReturnType<typeof storedRow>>;
 
-const sideOf = ({ ast, sections, text }: StoredRow): ReplayDocumentSide => ({
+const sideOf = (
+  { ast, sections, text }: StoredRow,
+  accepts = hasReadableAst,
+): ReplayDocumentSide => ({
   text:
     (text ?? "") === ""
       ? { type: "none" }
       : { type: "read", length: (text ?? "").length },
-  tree: hasReadableAst(ast)
+  tree: accepts(ast)
     ? { type: "read", blocks: ast.blocks.length }
     : { type: "none" },
   sections: { type: "read", count: sections?.length ?? 0 },
@@ -552,7 +555,7 @@ const previewOfDifference = (
   const metadata = (row: StoredRow) => row.row.metadata ?? {};
   const textChanged = (before.text ?? "") !== (after.text ?? "");
   const beforeSide = sideOf(before);
-  const afterSide = sideOf(after);
+  const afterSide = sideOf(after, hasUsableAst);
   // The document as read back, whichever storage holds it.
   const payloadChanged = !Bun.deepEquals(
     { text: before.text ?? "", sections: before.sections, ast: before.ast },
@@ -620,6 +623,11 @@ const previewed = (report: ReplayRowReport) => {
   return preview;
 };
 
+const LATE_AST = astWithBlocks([
+  paragraph("b1", "Alpha."),
+  { ...paragraph("b2", "Beta."), role: "apparatus" },
+  paragraph("b3", "Gamma."),
+]);
 const SHORTER_AST = astWithBlocks([paragraph("b1", "Alpha.")]);
 const FEWER_BLOCKS_AST = astWithBlocks([paragraph("b1", HELD_TEXT)]);
 
@@ -674,18 +682,19 @@ const STATES: readonly {
     },
   },
   {
-    name: "a stored publisher line after body text retains its tree",
-    reparse: {
-      documentAst: astWithBlocks([
-        paragraph("b1", "Alpha."),
-        { ...paragraph("b2", "Beta."), role: "apparatus" },
-        paragraph("b3", "Gamma."),
-      ]),
-    },
+    name: "a reparsed late caption loses the tree",
+    reparse: { documentAst: LATE_AST },
+    shows: { document: { treeLost: true, after: { tree: { type: "none" } } } },
+  },
+  {
+    name: "a held late caption counts as a tree before a reparse",
+    settle: null,
+    row: { documentAst: LATE_AST },
+    reparse: { documentAst: EMPTY_AST },
     shows: {
       document: {
-        treeLost: false,
-        after: { tree: { type: "read", blocks: 3 } },
+        treeLost: true,
+        before: { tree: { type: "read", blocks: 3 } },
       },
     },
   },
