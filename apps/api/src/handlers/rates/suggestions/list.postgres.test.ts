@@ -197,7 +197,15 @@ if (!databaseUrl || !runPostgres) {
         const small = await rateSuggestionScalingScenario.measure(f);
         await db.insert(timeEntries).values(work.slice(10));
         const large = await rateSuggestionScalingScenario.measure(f);
-        expect(readScalingViolations({ small, large })).toEqual([]);
+        expect(
+          readScalingViolations({
+            small,
+            large,
+            budget: { maxStatements: 3, maxTransactionRoundTrips: 2 },
+          }),
+        ).toEqual([]);
+        expect(large.statements).toBe(small.statements);
+        expect(large.transactionRoundTrips).toBe(small.transactionRoundTrips);
         expect(await read(f)).toEqual({
           items: [
             {

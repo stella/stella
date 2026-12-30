@@ -149,7 +149,7 @@ const readRateSuggestions = createSafeHandler(
       consumesServices: false,
     },
     access: "read",
-    query: v.object({
+    query: v.strictObject({
       userId: withDescription(
         userIdSchema,
         "Person whose work is being logged",

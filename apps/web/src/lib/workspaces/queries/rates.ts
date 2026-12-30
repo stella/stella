@@ -33,13 +33,13 @@ const ratesKeys = {
     userId: string,
     date: string,
   ) => [...ratesKeys.entries(workspaceId, rateTableId), "period", userId, date],
-  suggestions: ({
-    workspaceId,
-    userId,
-    date,
-  }: Omit<ResolvedRateLookup, "activityCode">) => [
+  suggestions: (
+    viewerUserId: string,
+    { workspaceId, userId, date }: Omit<ResolvedRateLookup, "activityCode">,
+  ) => [
     ...ratesKeys.all(workspaceId),
     "suggestions",
+    viewerUserId,
     userId,
     date,
   ],
@@ -295,11 +295,12 @@ export type ResolvedRateOptions = ResolvedRateLookup & {
 
 export const rateSuggestionsOptions = (
   grant: RateCardReadGrant,
+  viewerUserId: string,
   lookup: Omit<ResolvedRateLookup, "activityCode">,
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: ratesKeys.suggestions(lookup),
+      queryKey: ratesKeys.suggestions(viewerUserId, lookup),
       queryFn: async ({ signal }) => {
         const response = await api
           .rates({ workspaceId: toSafeId<"workspace">(lookup.workspaceId) })

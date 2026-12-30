@@ -357,8 +357,9 @@ const RateSuggestions = ({
 }: RateSuggestionsProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
+  const viewer = useAuthenticatedUser();
   const suggestions = useQuery(
-    rateSuggestionsOptions(grant, { workspaceId, userId, date }),
+    rateSuggestionsOptions(grant, viewer.id, { workspaceId, userId, date }),
   );
   if (!suggestions.isSuccess || !suggestions.data.length) {
     return null;
