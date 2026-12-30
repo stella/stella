@@ -256,7 +256,8 @@ const Sidebar = ({
     return (
       <div
         className={cn(
-          "bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+          "text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+          surface === "soft" ? "soft-surface soft-band" : "bg-sidebar",
           className,
         )}
         data-slot="sidebar"
@@ -277,7 +278,11 @@ const Sidebar = ({
       <Sheet onOpenChange={setOpenMobile} open={openMobile}>
         <SheetPopup
           className={cn(
-            "bg-sidebar text-sidebar-foreground w-(--sidebar-width)",
+            "text-sidebar-foreground w-(--sidebar-width)",
+            // A sheet people read in stays solid, in the surface's own colour.
+            surface === "soft"
+              ? "bg-(--soft-surface-fill,var(--sidebar))"
+              : "bg-sidebar",
             // From either edge the page stays in sight to tap on.
             side === "right" &&
               "max-sm:w-(--sidebar-width) max-sm:border-s max-sm:ps-0",
@@ -296,10 +301,7 @@ const Sidebar = ({
             <SheetDescription>{mobileDescription}</SheetDescription>
           </SheetHeader>
           <div
-            className={cn(
-              "flex h-full w-full flex-col",
-              surface === "soft" && "soft-surface soft-band",
-            )}
+            className="flex h-full w-full flex-col"
             data-slot="sidebar-inner"
           >
             {children}

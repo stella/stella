@@ -510,6 +510,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
   ),
+  "soft-surface.css": notComponent("the classes of see-through surfaces"),
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",
   ),
