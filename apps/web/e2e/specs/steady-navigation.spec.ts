@@ -1,0 +1,376 @@
+// The records are read inside the browser.
+/// <reference lib="dom" />
+import type { APIRequestContext, Page, Route } from "@playwright/test";
+import { panic } from "better-result";
+import path from "node:path";
+import * as v from "valibot";
+
+import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
+import { LOADED_MAIN } from "../helpers/app-shell";
+import { gotoWithBusyRetry } from "../helpers/busy-navigation";
+import { createTestCorrespondence } from "../helpers/correspondence";
+import {
+  pushRouterPath,
+  waitForHydratedPage,
+} from "../helpers/decision-reader";
+import {
+  E2E_CLEANUP_TARGET_TYPE,
+  registerDeferredE2eCleanup,
+} from "../helpers/deferred-cleanup";
+import { createUploadedDocumentRoute } from "../helpers/document";
+import {
+  SMOKE_ROUTE_DEFS,
+  type SmokeRouteDef,
+  type SmokeWorld,
+} from "../helpers/smoke-route-defs";
+import { waitForStableGeometry } from "../helpers/stable-geometry";
+import { expect, test } from "../helpers/test";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace } from "../helpers/workspace";
+
+const STORAGE_STATE = path.resolve(
+  import.meta.dirname,
+  "../../../../.playwright/storage-state.json",
+);
+
+/**
+ * Every screen, reached from another page while the server's replies come in
+ * one at a time, as they do on a slow connection. `route-smoke` measures full
+ * loads against a fast server, where parts that arrive one after another still
+ * land in one frame. Two things are held here: nothing on the page moves once
+ * drawn, and every part the placeholder already shows stands where the page
+ * then puts it, which the browser's own shift score leaves out (it compares an
+ * element with itself, not a placeholder with what replaces it).
+ *
+ * The screens are `SMOKE_ROUTE_DEFS`, which a new route has to join, so a new
+ * screen is held to this from its first pull request.
+ */
+const MAX_SHIFT = 0.01;
+const MAX_PART_TRAVEL_PX = 4;
+/**
+ * Two seconds of frames: longer than a page waits for its later parts
+ * (`settlePageParts`). A page that is drawn without them has to stay in place
+ * too, and on a fast machine only this shows it.
+ */
+const HELD_FRAMES = 120;
+
+/** What stands for a screen's parts: its headings by their text, and these. */
+const PART_SLOTS = [
+  "composer-frame",
+  "grid-row",
+  "intelligence-library-toolbar",
+  "landing-columns",
+  "member-directory",
+  "templates-toolbar",
+];
+
+/** What stands in for something on its way: bars, rows, whole parts. */
+const PLACEHOLDER =
+  'main :is([data-slot$="skeleton"], [data-slot$="pending"]):visible';
+
+type SteadyRecord = {
+  /** The frames drawn since the previous page gave way. */
+  frames: number;
+  /** Every shift but those of the frame that swaps the pages. */
+  shifts: { moves: string[]; value: number }[];
+  /** Where each part has stood, in order. */
+  tops: Record<string, number[]>;
+};
+
+declare global {
+  var __steadyNavigation: SteadyRecord | undefined;
+}
+
+const record = async (page: Page) => {
+  await page.evaluate((slots) => {
+    const steady: SteadyRecord = {
+      frames: 0,
+      shifts: [],
+      tops: {},
+    };
+    const previousPage = document.querySelector("main")?.textContent;
+    globalThis.__steadyNavigation = steady;
+    let arrival: "awaited" | "underway" | "over" = "awaited";
+    const keep = (entries: PerformanceEntryList) => {
+      // Giving way to another page is no movement: a page with a pane beside
+      // it is narrower from its first frame on.
+      if (arrival === "underway") {
+        return;
+      }
+      for (const entry of entries) {
+        // SAFETY: `observe` below asks for layout-shift entries only.
+        const { sources, value } = entry as PerformanceEntry & {
+          sources: {
+            currentRect: DOMRectReadOnly;
+            node: Node | null;
+            previousRect: DOMRectReadOnly;
+          }[];
+          value: number;
+        };
+        const moves: string[] = [];
+        steady.shifts.push({ moves, value });
+        for (const { currentRect, node, previousRect } of sources) {
+          const name = node === null ? "removed" : node.nodeName.toLowerCase();
+          const text = node?.textContent?.slice(0, 40) ?? "";
+          moves.push(
+            `${value.toFixed(4)} ${name} "${text}" x ${previousRect.x} to ${currentRect.x}, y ${previousRect.y} to ${currentRect.y}`,
+          );
+        }
+      }
+    };
+    const observer = new PerformanceObserver((list) => {
+      keep(list.getEntries());
+    });
+    observer.observe({ type: "layout-shift" });
+    const stand = (part: string, element: Element) => {
+      const { height, top } = element.getBoundingClientRect();
+      const tops = steady.tops[part] ?? [];
+      steady.tops[part] = tops;
+      // React hides what it is about to replace: a hidden part has no box.
+      if (height > 0 && top !== tops.at(-1)) {
+        tops.push(top);
+      }
+    };
+    const look = () => {
+      // What the frame before this one moved, before this one is judged.
+      keep(observer.takeRecords());
+      if (arrival === "awaited") {
+        if (document.querySelector("main")?.textContent === previousPage) {
+          requestAnimationFrame(look);
+          return;
+        }
+        arrival = "underway";
+      } else if (arrival === "underway") {
+        arrival = "over";
+      }
+      steady.frames += 1;
+      const seen = new Set<string>();
+      for (const heading of document.querySelectorAll("main :is(h1, h2, h3)")) {
+        const text = heading.textContent.trim();
+        if (text !== "" && !seen.has(text)) {
+          seen.add(text);
+          stand(`"${text}"`, heading);
+        }
+      }
+      for (const slot of slots) {
+        const element = document.querySelector(`main [data-slot="${slot}"]`);
+        if (element !== null) {
+          stand(slot, element);
+        }
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, PART_SLOTS);
+};
+
+/** Two frames: what a reply changed is laid out, and the frame is recorded. */
+const nextPaint = async (page: Page) => {
+  await page.evaluate(
+    async () =>
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+};
+
+/**
+ * A matter's tabs name its layout, which its placeholder is drawn from. And
+ * the session's second factor is asked for again before a page is entered:
+ * until that is answered, the previous page rightly stays.
+ */
+const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
+
+const createSteadyWorld = async (
+  request: APIRequestContext,
+  outputDir: string,
+): Promise<SmokeWorld> => {
+  const workspace = await createTestWorkspace(request, "route-smoke");
+  await registerDeferredE2eCleanup(outputDir, {
+    type: E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
+    id: workspace.id,
+  });
+  // As many tasks and documents as the placeholder has rows: how many a matter
+  // has is not known before it loads, where its parts then stand is.
+  await Promise.all(
+    ["Draft", "Review", "File"].map(
+      async (name) =>
+        await apiPut(request, `/tasks/${workspace.id}`, {
+          name,
+          dueDate: "2099-01-01",
+        }),
+    ),
+  );
+  for (const fileName of ["first.docx", "second.docx"]) {
+    await createUploadedDocumentRoute({ fileName, request, workspace });
+  }
+  const [contact, documentRoute, session] = await Promise.all([
+    apiPut<{ id: string }>(request, "/contacts", {
+      type: "person",
+      displayName: "Steady Navigation",
+      firstName: "Steady",
+      lastName: "Navigation",
+    }),
+    createUploadedDocumentRoute({
+      fileName: "steady-navigation.docx",
+      request,
+      workspace,
+    }),
+    request.get(`${E2E_API_ORIGIN}/api/auth/get-session`),
+  ]);
+  const {
+    session: { activeOrganizationId },
+    user: { email },
+  } = v.parse(
+    v.object({
+      session: v.object({ activeOrganizationId: v.string() }),
+      user: v.object({ email: v.string() }),
+    }),
+    await session.json(),
+  );
+  await registerDeferredE2eCleanup(outputDir, {
+    type: E2E_CLEANUP_TARGET_TYPE.CONTACT,
+    id: contact.id,
+  });
+  return {
+    workspace,
+    contactId: contact.id,
+    documentRoute,
+    correspondenceId: await createTestCorrespondence(workspace.id, {
+      organizationId: activeOrganizationId,
+      email,
+    }),
+  };
+};
+
+const expectSteadyArrival = async (
+  page: Page,
+  { from, to }: { from: string; to: string },
+) => {
+  await gotoWithBusyRetry(page, from, 30_000);
+  const main = page.locator(LOADED_MAIN);
+  await expect(main).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await waitForHydratedPage(page);
+  // The first page's own reads, the session's among them, are not held.
+  await page.waitForLoadState("networkidle");
+  const held: Route[] = [];
+  let isHolding = true;
+  await page.route(`${E2E_API_ORIGIN}/**`, async (route) => {
+    if (!isHolding || NEVER_HELD.test(route.request().url())) {
+      await route.continue();
+      return;
+    }
+    held.push(route);
+  });
+  await record(page);
+  const previousPage = await main.textContent();
+  await pushRouterPath(page, to);
+  // The router keeps the previous page for a moment. Every reply is held
+  // back, so what takes its place is the placeholder.
+  await expect(page.locator("main")).not.toHaveText(previousPage ?? "");
+  await waitForStableGeometry(page, page.locator("main"));
+  await page.waitForFunction(
+    (frames) => (globalThis.__steadyNavigation?.frames ?? 0) >= frames,
+    HELD_FRAMES,
+  );
+  await waitForStableGeometry(page, page.locator("main"));
+  // Newest first: a part must not count on the page's own read being first.
+  // What a reply leads the page to ask for next is held and released too.
+  const releaseHeld = async () => {
+    for (let route = held.pop(); route !== undefined; route = held.pop()) {
+      await route.continue();
+      // Its answer, not its end: live updates stay open.
+      await route.request().response();
+      await nextPaint(page);
+    }
+  };
+  await expect
+    .poll(
+      async () => {
+        await releaseHeld();
+        await nextPaint(page);
+        return held.length + (await page.locator(PLACEHOLDER).count());
+      },
+      {
+        message: `${to} still shows a placeholder after every reply`,
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      },
+    )
+    .toBe(0);
+  // One held since that last look would otherwise never be answered.
+  isHolding = false;
+  await releaseHeld();
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(page.locator(LOADED_MAIN)).toBeVisible();
+  await waitForStableGeometry(page, page.locator("main"));
+
+  const { shifts, tops } =
+    (await page.evaluate(() => globalThis.__steadyNavigation)) ??
+    panic(`${to} reloaded the document instead of navigating`);
+  const shift = shifts.reduce((total, { value }) => total + value, 0);
+  const moves = shifts.flatMap((entry) => entry.moves);
+  const travelled = Object.entries(tops)
+    .filter(
+      ([, stood]) =>
+        Math.max(...stood) - Math.min(...stood) > MAX_PART_TRAVEL_PX,
+    )
+    .map(([part, stood]) => `${part} stood at ${stood.join(", ")}`);
+  expect(
+    {
+      moved: shift > MAX_SHIFT ? [`by ${shift.toFixed(4)}`, ...moves] : [],
+      travelled,
+    },
+    `${to} moved while it loaded. Its placeholder must keep the page's layout, and a part that pushes others must arrive with the page (settlePageParts).`,
+  ).toEqual({ moved: [], travelled: [] });
+};
+
+/** Where the reader comes from: the contacts, unless they are going there. */
+const PREVIOUS_PAGE = new Map([
+  ["/contacts", "/inbox"],
+  // From another public page, whose head already has the law's metadata.
+  ["/law", "/law/coverage"],
+]);
+
+type Screen = Pick<SmokeRouteDef, "path" | "template">;
+
+const SCREENS: readonly Screen[] = [
+  ...SMOKE_ROUTE_DEFS.filter((def) => def.expectation?.kind !== "redirectsTo"),
+  {
+    template: "/workspaces/$workspaceId",
+    path: ({ workspace }: SmokeWorld) => `/workspaces/${workspace.id}`,
+  },
+  { template: "/law", path: () => "/law" },
+];
+
+test.describe("arrives once on a slow connection", () => {
+  let world: SmokeWorld | null = null;
+  let api: APIRequestContext | null = null;
+
+  test.beforeAll(async ({ playwright }, testInfo) => {
+    api = await playwright.request.newContext({ storageState: STORAGE_STATE });
+    world = await createSteadyWorld(api, testInfo.project.outputDir);
+  });
+
+  test.afterAll(async () => {
+    await api?.dispose();
+  });
+
+  const declareScreen = ({ path: pathIn, template }: Screen) => {
+    test(template, async ({ page }) => {
+      await expectSteadyArrival(page, {
+        from: PREVIOUS_PAGE.get(template) ?? "/contacts",
+        to: pathIn(world ?? panic("The matter to visit was not created")),
+      });
+    });
+  };
+
+  for (const screen of SCREENS) {
+    declareScreen(screen);
+  }
+});
