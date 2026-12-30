@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
     "displayProtected": "Dokument je chránený heslom. Odstráňte heslo vo Worde a nahrajte súbor znova.",
+    "displayTextPartial": "stella dokázala prečítať len časť textu. Odpovede nemusia byť úplné.",
     "displayTextPending": "Načítava sa text…",
     "displayTooLarge": "Dokument je príliš veľký na zobrazenie.",
     "displayUnavailable": "Dokument sa tu nedá zobraziť. Súbor zostal nezmenený.",
