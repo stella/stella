@@ -45,6 +45,7 @@ import {
 } from "@/api/db/schema";
 import {
   getAdapter,
+  listAdapterKeys,
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import type {
@@ -85,6 +86,7 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   buildCaseLawReplayCompactionQuery,
@@ -100,8 +102,14 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  admitReplayWorkers,
+  outwaitedLockLimit,
+  seeReplayAdmissionWait,
+  settleReplayAdmissions,
+  startReplayAdmission,
+} from "@/api/tests/helpers/replay-admission";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import {
   explainRoot,
   scanOccurrences,
@@ -630,7 +638,10 @@ if (!databaseUrl || !enabled) {
       ).toHaveLength(1);
     });
 
-    test("concurrent reopened reservations return one persisted claim epoch", async () => {
+    /** The clock of every worker below. */
+    const workerNow = () => Date.UTC(2026, 9, 1);
+    /** A completed claim whose row the sweep reads again. */
+    const reopenedClaim = async () => {
       const { source, ids, store } = await fixture(1);
       for (const id of ids.slice(1)) {
         await db
@@ -650,24 +661,12 @@ if (!databaseUrl || !enabled) {
         .update(caseLawDecisions)
         .set({ parserVersion: 1 })
         .where(eq(caseLawDecisions.id, first.batch.decisionId));
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const workers = [openClient(), openClient()].map(({ db: workerDb }) =>
-          createBackgroundReplayStore({
-            db: workerDb,
-            now: () => Date.UTC(2026, 9, 1),
-          }),
-        );
-        const results = await Promise.all(
-          workers.map(
-            async (worker) =>
-              await worker.reserveBatch(source, "2026-10-01", verdict()),
-          ),
-        );
-        expect(results).toEqual([
-          { ...first, batch: { ...first.batch, claimReadmission: 1 } },
-          { ...first, batch: { ...first.batch, claimReadmission: 1 } },
-        ]);
-      });
+      return { source, first };
+    };
+    const expectOneReopenedClaim = async ({
+      source,
+      first,
+    }: Awaited<ReturnType<typeof reopenedClaim>>) => {
       expect(
         (
           await db
@@ -682,6 +681,90 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplayDailyRows)
           .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
       ).toHaveLength(1);
+    };
+
+    test("concurrent reopened reservations return one persisted claim epoch", async () => {
+      const claim = await reopenedClaim();
+      const { source, first } = claim;
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const worker = () => ({
+          source,
+          now: workerNow,
+          store: createBackgroundReplayStore({
+            db: openClient().db,
+            now: workerNow,
+          }),
+        });
+        const reopened = {
+          ...first,
+          batch: { ...first.batch, claimReadmission: 1 },
+        };
+        expect(await admitReplayWorkers(worker(), worker())).toEqual([
+          reopened,
+          reopened,
+        ]);
+      });
+      await expectOneReopenedClaim(claim);
+    });
+
+    test("a reservation that outwaits the lock limit holds the same claim epoch on its next tick", async () => {
+      const claim = await reopenedClaim();
+      const { source, first } = claim;
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const holder = openClient();
+        const waiter = openClient();
+        const reserved = Promise.withResolvers<undefined>();
+        const commit = Promise.withResolvers<undefined>();
+        const transaction: CaseLawRootHandle["transaction"] = async (work) =>
+          await holder.db.transaction(async (tx) => {
+            const result = await work(tx);
+            reserved.resolve(undefined);
+            await commit.promise;
+            return result;
+          });
+        const holding = startReplayAdmission({
+          source,
+          now: workerNow,
+          store: createBackgroundReplayStore({
+            db: {
+              transaction,
+              execute: () => panic("A reservation runs in its transaction"),
+            },
+            now: workerNow,
+          }),
+        });
+        try {
+          await Promise.race([
+            reserved.promise,
+            holding.outcome.then(() =>
+              panic("The first reservation ended before its commit"),
+            ),
+          ]);
+          const waiting = startReplayAdmission({
+            source,
+            now: workerNow,
+            store: createBackgroundReplayStore({
+              db: waiter.db,
+              now: workerNow,
+            }),
+          });
+          // Only the first reservation holds a lock the second one needs.
+          await outwaitedLockLimit(waiting);
+          commit.resolve(undefined);
+          const reopened = {
+            ...first,
+            batch: { ...first.batch, claimReadmission: 1 },
+          };
+          expect(await settleReplayAdmissions(holding, waiting)).toEqual([
+            reopened,
+            reopened,
+          ]);
+        } finally {
+          commit.resolve(undefined);
+          await holding.outcome;
+        }
+      });
+      await expectOneReopenedClaim(claim);
     });
 
     test("persisted round-robin serves dry-run and enrolled sources fairly with bounded probes", async () => {
@@ -2225,10 +2308,9 @@ if (!databaseUrl || !enabled) {
           db: openClient().db,
           now: () => Date.UTC(2026, 9, 1),
         });
-        const results = await Promise.all([
-          firstStore.reserveBatch(source, "2026-10-01", verdict()),
-          secondStore.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const firstWorker = { source, store: firstStore, now: workerNow };
+        const secondWorker = { source, store: secondStore, now: workerNow };
+        const results = await admitReplayWorkers(firstWorker, secondWorker);
         const first = results.at(0);
         expect(first?.type).toBe("reserved");
         expect(results.at(1)).toEqual(first);
@@ -2249,10 +2331,7 @@ if (!databaseUrl || !enabled) {
         ).toHaveLength(1);
         await persistParsedFixture(first.batch);
         await store.completeBatch(first.batch, applied(first.batch));
-        const denied = await Promise.all([
-          firstStore.reserveBatch(source, "2026-10-01", verdict()),
-          secondStore.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const denied = await admitReplayWorkers(firstWorker, secondWorker);
         expect(denied).toEqual([
           { type: "budget-exhausted" },
           { type: "budget-exhausted" },
@@ -2280,10 +2359,10 @@ if (!databaseUrl || !enabled) {
           now: () => Date.UTC(2026, 9, 1),
         });
         // The already-running decision worker can race the newly enrolled arm.
-        const [decision, retained] = await Promise.all([
-          store.reserveBatch(source, day, verdict()),
-          otherStore.reserveBatch(retainedSource, day, verdict()),
-        ]);
+        const [decision, retained] = await admitReplayWorkers(
+          { source, store, now: workerNow },
+          { source: retainedSource, store: otherStore, now: workerNow },
+        );
         if (decision.type === "reserved") {
           expect(retained).toMatchObject({
             type: "reserved",
@@ -2376,45 +2455,38 @@ if (!databaseUrl || !enabled) {
             sourceId: source.id,
             utcDay,
           });
-          const previewAdmission = preview.store.previewBatch(
-            previewSource,
-            null,
-          );
-          const evidenceAdmission = evidence.store.reserveBatch(
-            evidenceSource,
-            utcDay,
-            verdict(),
-          );
+          const previewAdmission = startReplayAdmission({
+            source: previewSource,
+            store: preview.store,
+            now: workerNow,
+          });
+          const evidenceAdmission = startReplayAdmission({
+            source: evidenceSource,
+            store: evidence.store,
+            now: workerNow,
+          });
           // Observe the server before committing the holder transaction. A
           // completed request here would have admitted work past the fence.
           await Promise.all([
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: preview.pid,
-                holdingPid,
-              }),
-              previewAdmission.then(() =>
-                panic("Preview did not wait for the budget"),
-              ),
-            ]),
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: evidence.pid,
-                holdingPid,
-              }),
-              evidenceAdmission.then(() =>
-                panic("Evidence did not wait for the budget"),
-              ),
-            ]),
+            seeReplayAdmissionWait(previewAdmission, {
+              observer,
+              waitingPid: preview.pid,
+              holdingPid,
+            }),
+            seeReplayAdmissionWait(evidenceAdmission, {
+              observer,
+              waitingPid: evidence.pid,
+              holdingPid,
+            }),
           ]);
           // Bun SQL awaits arrays returned by transaction callbacks before
           // committing. Keep these blocked admissions in an object.
           return { previewAdmission, evidenceAdmission };
         });
-        const admissions = await Promise.all([
+        const admissions = await settleReplayAdmissions(
           pendingAdmissions.previewAdmission,
           pendingAdmissions.evidenceAdmission,
-        ]);
+        );
         expect(admissions.map(({ type }) => type).toSorted()).toEqual(
           admissions[0].type === "reserved"
             ? ["budget-exhausted", "reserved"]
@@ -2659,11 +2731,21 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("every registered jurisdiction receipts all terminal outcomes and only reselects after a parser bump", async () => {
-      const outcomes = ["changed", "unchanged", "rejected"] as const;
-      for (const registered of listAdapters()) {
+    const registeredKeys = listAdapters().map(({ key }) => key);
+
+    test("every adapter key has a case below", () => {
+      expect(registeredKeys.length).toBeGreaterThan(0);
+      expect(registeredKeys.toSorted(compareCodeUnit)).toEqual(
+        listAdapterKeys().toSorted(compareCodeUnit),
+      );
+    });
+
+    test.each(registeredKeys)(
+      "%s receipts all terminal outcomes and only reselects after a parser bump",
+      async (adapterKey) => {
+        const outcomes = ["changed", "unchanged", "rejected"] as const;
         const { source: baseSource, ids, store } = await fixture(3);
-        const source = { ...baseSource, adapterKey: registered.key };
+        const source = { ...baseSource, adapterKey };
         for (const outcome of outcomes) {
           const reserved = await store.reserveBatch(
             source,
@@ -2787,8 +2869,8 @@ if (!databaseUrl || !enabled) {
         expect(
           (await store.reserveBatch(source, "2026-10-01", verdict())).type,
         ).toBe("empty");
-      }
-    });
+      },
+    );
 
     test("a row whose citations or reviews were derived again completes as applied, with a changed receipt", async () => {
       const { source, store } = await fixture(1);
@@ -3921,10 +4003,14 @@ if (!databaseUrl || !enabled) {
           db: openClient().db,
           now: () => Date.UTC(2026, 9, 1),
         });
-        const results = await Promise.all([
-          preview.previewBatch({ ...source, mode: "dry-run" }, null),
-          apply.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const results = await admitReplayWorkers(
+          {
+            source: { ...source, mode: "dry-run" },
+            store: preview,
+            now: workerNow,
+          },
+          { source, store: apply, now: workerNow },
+        );
         expect(results.filter((row) => row.type === "reserved")).toHaveLength(
           1,
         );
