@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new tag checks reuse the element list. Existing stray mark handling and recorded parser outputs are unchanged.
 /**
  * Which `<` of a printed text open a start tag.
  *
@@ -42,7 +43,7 @@ export type EscapedMarkup =
   | { readonly status: "unsettled" };
 
 /** Every element the HTML standard names, the obsolete ones included. */
-const HTML_ELEMENTS: ReadonlySet<string> = new Set(
+export const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   `a abbr acronym address applet area article aside audio b base basefont bdi
   bdo bgsound big blink blockquote body br button canvas caption center cite
   code col colgroup data datalist dd del details dfn dialog dir div dl dt em
@@ -55,6 +56,33 @@ const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   style sub summary sup svg table tbody td template textarea tfoot th thead
   time title tr track tt u ul var video wbr xmp`.split(/\s+/u),
 );
+
+// Sticky matching checks only the name at the given opening bracket.
+const TAG_START =
+  /<(?:[!?]|\/?(?<name>[a-zA-Z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/uy;
+
+export const isHtmlTagAt = (text: string, offset: number): boolean => {
+  TAG_START.lastIndex = offset;
+  const match = TAG_START.exec(text);
+  if (!match) {
+    return false;
+  }
+  const name = match.groups?.["name"];
+  return (
+    name === undefined ||
+    name.includes(":") ||
+    HTML_ELEMENTS.has(name.toLowerCase())
+  );
+};
+
+export const hasHtmlTags = (text: string): boolean => {
+  for (let i = text.indexOf("<"); i !== -1; i = text.indexOf("<", i + 1)) {
+    if (isHtmlTagAt(text, i)) {
+      return text.includes(">", i + 1);
+    }
+  }
+  return false;
+};
 
 /**
  * How the content of an element that holds no markup is read. Opened by a

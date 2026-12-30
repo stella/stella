@@ -16,6 +16,7 @@
 import { Result } from "better-result";
 
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { hasHtmlTags } from "@stll/html/stray-marks";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -28,9 +29,6 @@ import { isRecord } from "@/api/lib/type-guards";
 
 const LISTING_PARTS = ["listing-dump", "listing-search"] as const;
 const DETAIL_PART = "detail";
-
-/** Any element tag: what tells SAOS's HTML fragments from its plain text. */
-const HTML_TAG = /<[a-z][\s\S]*>/iu;
 
 type RecordRead =
   | { readonly type: "absent" }
@@ -89,7 +87,7 @@ const projectPlCourts = (sourceRaw: string): RetentionProjection => {
   if (text === undefined || text.trim().length === 0) {
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  if (HTML_TAG.test(text)) {
+  if (hasHtmlTags(text)) {
     return {
       type: "source",
       source: { type: "paragraphs", paragraphs: htmlParagraphs(text) },
