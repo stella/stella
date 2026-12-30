@@ -25,11 +25,11 @@ test("a PDF report stays a browser download and a retired visit cannot start one
   {
     using first = observeDocumentDownloads();
     late = prepareReportDownload("previous");
-    await prepareReportDownload("pdf")(report);
+    expect((await prepareReportDownload("pdf")(report)).isOk()).toBe(true);
     expect(first.clicks.map(({ href }) => href)).toEqual([downloadUrl]);
   }
   using second = observeDocumentDownloads();
-  await late(report);
+  expect((await late(report)).isOk()).toBe(true);
   expect(second.clicks).toEqual([]);
 });
 
@@ -83,12 +83,32 @@ test("a Word report that keeps arriving beyond one minute downloads intact", asy
       stream.enqueue(chunk);
     }
     (await read.promise).close();
-    await pending;
+    expect((await pending).isOk()).toBe(true);
     const saved = downloads.singleBlob("Report.docx");
     expect(new Uint8Array(await saved.arrayBuffer())).toEqual(bytes);
   } finally {
     deadlines.mockRestore();
     globalThis.fetch = original;
     restoreRealTimers();
+  }
+});
+
+test("a failed Word transfer returns the failure to the report action without downloading", async () => {
+  using downloads = observeDocumentDownloads();
+  const original = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async () => new Response(null, { status: 403 }),
+    { preconnect: original.preconnect },
+  );
+  try {
+    const result = await prepareReportDownload("refused")({
+      downloadUrl,
+      fileName: "Report.docx",
+      contentType: "application/octet-stream",
+    });
+    expect(result.isErr() && result.error).toMatchObject({ status: 403 });
+    expect(downloads.clicks).toEqual([]);
+  } finally {
+    globalThis.fetch = original;
   }
 });

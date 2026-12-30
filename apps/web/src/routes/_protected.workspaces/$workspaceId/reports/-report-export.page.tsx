@@ -170,10 +170,10 @@ const DownloadReportButton = ({
       const { data } = await refetch({ throwOnError: true });
       if (!data?.download) {
         notifyUserProblem("report-export", t("common.unexpectedError"));
-        return;
+        return Result.ok(undefined);
       }
-      await offer(data.download);
-    });
+      return await offer(data.download);
+    }).then(Result.flatten);
     setIsDownloading(false);
 
     if (Result.isError(result)) {

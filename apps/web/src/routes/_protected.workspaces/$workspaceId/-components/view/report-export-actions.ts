@@ -22,23 +22,26 @@ export const downloadReportExport = async ({
   queryClient,
   userId,
   workspaceId,
-}: DownloadReportExportOptions) => {
-  const offer = prepareReportDownload(exportId);
-  const detail = await queryClient.query(
-    reportExportDetailOptions({ exportId, userId, workspaceId }),
-  );
-  if (detail.status !== "completed" || detail.download === null) {
-    await queryClient.invalidateQueries({
-      queryKey: reportExportsKeys.all(workspaceId),
-    });
-    throw new APIError({
-      status: 409,
-      message: "Report export is not ready to download",
-    });
-  }
+}: DownloadReportExportOptions) =>
+  await Result.tryPromise(async () => {
+    const offer = prepareReportDownload(exportId);
+    const detail = await queryClient.query(
+      reportExportDetailOptions({ exportId, userId, workspaceId }),
+    );
+    if (detail.status !== "completed" || detail.download === null) {
+      await queryClient.invalidateQueries({
+        queryKey: reportExportsKeys.all(workspaceId),
+      });
+      return Result.err(
+        new APIError({
+          status: 409,
+          message: "Report export is not ready to download",
+        }),
+      );
+    }
 
-  await offer(detail.download);
-};
+    return await offer(detail.download);
+  }).then(Result.flatten);
 
 export const prepareReportDownload = (exportId: string) => {
   const { offer, isCurrent } = prepareDelivery({
@@ -51,7 +54,7 @@ export const prepareReportDownload = (exportId: string) => {
     contentType: string;
   }) => {
     if (!isCurrent()) {
-      return;
+      return Result.ok(undefined);
     }
     if (!isDocxFile({ name: download.fileName, type: download.contentType })) {
       const link = document.createElement("a");
@@ -60,15 +63,16 @@ export const prepareReportDownload = (exportId: string) => {
       document.body.append(link);
       link.click();
       link.remove();
-      return;
+      return Result.ok(undefined);
     }
     const file = await fetchDeliveredFile(download.downloadUrl);
     if (Result.isError(file)) {
-      throw file.error;
+      return Result.err(file.error);
     }
     await offer(
       file.value.slice(0, file.value.size, download.contentType),
       download.fileName,
     );
+    return Result.ok(undefined);
   };
 };
