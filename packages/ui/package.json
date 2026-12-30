@@ -302,6 +302,8 @@
     "./kanban-grouping": "./src/kanban/grouping.ts",
     "./shadows-theme.css": "./src/styles/shadows-theme.css",
     "./text-scale-theme.css": "./src/styles/text-scale-theme.css",
+    "./motion": "./src/lib/motion.ts",
+    "./motion-theme.css": "./src/styles/motion-theme.css",
     "./soft-surface.css": "./src/styles/soft-surface.css",
     "./theme.css": "./src/styles/theme.css",
     "./components/accordion": "./src/components/accordion.tsx",

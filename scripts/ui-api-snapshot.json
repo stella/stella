@@ -1922,6 +1922,8 @@
     ],
     "./menu-section": ["MenuSection"],
     "./middle-truncate": ["MiddleTruncate"],
+    "./motion": ["EASE_OUT_CURVE"],
+    "./motion-theme.css": [],
     "./native-context-menu": [
       "isEditableContextMenuTarget",
       "isLinkContextMenuTarget",

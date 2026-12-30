@@ -1230,7 +1230,7 @@ const CLI_STYLES = `
     border-radius: inherit;
     background: var(--background);
     opacity: .1;
-    transition: opacity 320ms var(--ease-out-quint);
+    transition: opacity 320ms var(--ease-out);
   }
   .cli-window::after { background: var(--terminal-background); }
   .mac-window[aria-pressed="true"]::after { opacity: 0; }
@@ -1238,8 +1238,8 @@ const CLI_STYLES = `
     opacity: 0;
     transform: translate3d(0, 5px, 0);
     transition:
-      opacity 360ms var(--ease-out-quint),
-      transform 360ms var(--ease-out-quint);
+      opacity 360ms var(--ease-out),
+      transform 360ms var(--ease-out);
   }
   .story-step-visible {
     opacity: 1;
@@ -1368,14 +1368,14 @@ const CLI_STYLES = `
     50% { opacity: 0; filter: blur(3px); }
     to { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0); }
   }
-  .cli-window { animation: cli-window-enter 800ms var(--ease-out-quint) 120ms backwards; }
-  .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out-quint) 280ms backwards; }
+  .cli-window { animation: cli-window-enter 800ms var(--ease-out) 120ms backwards; }
+  .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out) 280ms backwards; }
   .cli-command-character {
     opacity: 0;
     animation: cli-character-enter 1ms steps(1, start) forwards;
   }
-  .cli-result { animation: cli-result-enter 420ms var(--ease-out-quint) both; }
-  .cli-response { animation: cli-side-end-reveal 820ms var(--ease-out-quint) 460ms backwards; }
+  .cli-result { animation: cli-result-enter 420ms var(--ease-out) both; }
+  .cli-response { animation: cli-side-end-reveal 820ms var(--ease-out) 460ms backwards; }
   .cli-cursor { animation: cli-cursor 900ms steps(1, end) infinite; }
   @supports (animation-timeline: scroll()) {
     /* Attio-style staging: at page load the main window stands alone,

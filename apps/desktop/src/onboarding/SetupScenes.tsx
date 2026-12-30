@@ -8,6 +8,7 @@ import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
 import { CheckIcon, CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { EASE_OUT_CURVE } from "@stll/ui/motion";
 import {
   SetupDocument,
   SetupDone,
@@ -129,7 +130,7 @@ const dictatedState = (cleanup: boolean, stage: DictationFilmStage) => {
   return stage === "finishing" ? "dropping" : "clean";
 };
 
-const CLOSING_UP = { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+const CLOSING_UP = { duration: 420, easing: EASE_OUT_CURVE };
 
 /** Glides each kept word from where it stood to where it stands once the
  *  dropped ones are gone. */
