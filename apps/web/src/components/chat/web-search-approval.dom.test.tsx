@@ -20,6 +20,9 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
@@ -69,6 +72,15 @@ const fixture = (
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: USER.id },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: USER.id,
+      activeOrganizationId: USER.activeOrganizationId,
+    },
   });
   client.setQueryData(roleOptions.queryKey, "member");
   const router = createRouter({

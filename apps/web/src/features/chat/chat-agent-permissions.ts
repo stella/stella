@@ -6,11 +6,14 @@ import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permi
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import {
+  type IdempotentRequest,
+  useIdempotentSubmit,
+} from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type Owner = { activeOrganizationId: string; userId: string };
@@ -53,24 +56,32 @@ const CREATE = "chat.agent-permissions.create";
  * receipt might predate a removal, so confirm it before answering. */
 export const useStoreStandingPermission = () => {
   const client = useQueryClient();
-  const { activeOrganizationId, id } = useAuthenticatedUser();
   const submit = useIdempotentSubmit();
   return async (permission: ChatStandingPermission) => {
     const stored = await Result.tryPromise(async () => {
       const result = await submit.run({
         operation: CREATE,
         body: permission,
-        send: async (body, request) =>
-          await invokeAppOnlyWrite(CREATE, async () => {
-            const response = await api.chat["agent-permissions"].post(
-              body,
-              request,
-            );
-            return {
-              permission: unwrapApiResponse(response),
-              replayed: response.headers.get("Idempotency-Replayed") === "true",
-            };
-          }),
+        send: resourceMutation({
+          mutation: "changeStandingPermission",
+          scope: { type: "organization" },
+          queryClient: client,
+          mutationFn: async (
+            body: ChatStandingPermission,
+            request: IdempotentRequest,
+          ) =>
+            await invokeAppOnlyWrite(CREATE, async () => {
+              const response = await api.chat["agent-permissions"].post(
+                body,
+                request,
+              );
+              return {
+                permission: unwrapApiResponse(response),
+                replayed:
+                  response.headers.get("Idempotency-Replayed") === "true",
+              };
+            }),
+        }),
       });
       return (
         !result.replayed ||
@@ -79,13 +90,7 @@ export const useStoreStandingPermission = () => {
         )
       );
     });
-    if (stored.isErr() || !stored.value) {
-      return false;
-    }
-    await client.invalidateQueries({
-      queryKey: chatKeys.agentPermissions(activeOrganizationId, id),
-    });
-    return true;
+    return stored.isOk() && stored.value;
   };
 };
 

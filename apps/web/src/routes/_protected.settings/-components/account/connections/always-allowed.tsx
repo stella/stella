@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { getUiLocaleDirection } from "@stll/locales";
@@ -15,25 +15,23 @@ import {
   removeStandingPermission,
   type StandingPermission,
 } from "@/features/chat/chat-agent-permissions";
-import { chatKeys } from "@/features/chat/chat-query-contract";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
   const t = useTranslations();
-  const client = useQueryClient();
-  const { activeOrganizationId, id } = useAuthenticatedUser();
-  const remove = useMutation({
+  const remove = useResourceMutation({
+    resource: {
+      mutation: "changeStandingPermission",
+      scope: { type: "organization" },
+    },
     mutationFn: removeStandingPermission,
     retry: false,
-    onSuccess: async () =>
-      await client.invalidateQueries({
-        queryKey: chatKeys.agentPermissions(activeOrganizationId, id),
-      }),
   });
   const direction = getUiLocaleDirection(useMessageLocale());
   const program = CHAT_LOCAL_HARNESS_NAMES[permission.harness];

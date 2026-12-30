@@ -2492,10 +2492,9 @@ const webSearchCard = ({
           >
             <ApprovalScope
               scope={scope}
-              answers={answersSentTo({
-                ...offered,
-                conversation: forRun ? "run" : null,
-              })}
+              answers={answersSentTo(
+                forRun ? offered : { ...offered, conversation: null },
+              )}
             />
           </WebSearchApproval>
         </ApprovalCardFrame>

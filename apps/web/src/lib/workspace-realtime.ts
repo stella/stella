@@ -844,6 +844,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMcpConnection: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
+  changeStandingPermission: {
+    resources: [RESOURCE_TYPE.USER],
+  },
   disconnectOAuthConnection: {
     resources: [RESOURCE_TYPE.USER],
   },
