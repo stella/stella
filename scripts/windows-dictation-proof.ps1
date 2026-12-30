@@ -2727,7 +2727,7 @@ try {
           }
         }
       } catch {}
-      return ,$ids.ToArray()
+      return $ids.ToArray()
     }
 
     function Get-NotificationHostWindows([bool]$IncludeShellCenter) {
@@ -2760,7 +2760,7 @@ try {
           } catch {}
         }
       } catch {}
-      return ,$list.ToArray()
+      return $list.ToArray()
     }
 
     function Find-NotificationEntryByText([string]$TitleNeedle, [string]$BodyNeedle, [bool]$IncludeShellCenter) {
@@ -2831,25 +2831,37 @@ try {
       return $null
     }
 
+    function Find-OpenNotificationCenter {
+      try {
+        $hosts = @(Get-NotificationHostWindows $true)
+        foreach ($h in $hosts) {
+          if ($null -eq $h -or $null -eq $h.Element) { continue }
+          if ($h.IsShell -or ($h.Name -like '*Notification Center*') -or ($h.Name -like '*Notification*')) {
+            try {
+              $r = $h.Element.Current.BoundingRectangle
+              if (-not $r.IsEmpty -and $r.Width -gt 100 -and $r.Height -gt 100) {
+                return $h.Element
+              }
+            } catch {}
+          }
+        }
+      } catch {}
+      return $null
+    }
+
     function Open-NotificationCenter {
+      $existing = Find-OpenNotificationCenter
+      if ($null -ne $existing) {
+        return $existing
+      }
       [WinProofNative]::PressWinN()
       $script:notifCenterEl = $null
       Wait-Until 2500 'setup-open-notif-center' {
-        try {
-          $hosts = @(Get-NotificationHostWindows $true)
-          foreach ($h in $hosts) {
-            if ($null -eq $h -or $null -eq $h.Element) { continue }
-            if ($h.IsShell -or ($h.Name -like '*Notification Center*') -or ($h.Name -like '*Notification*')) {
-              try {
-                $r = $h.Element.Current.BoundingRectangle
-                if (-not $r.IsEmpty -and $r.Width -gt 100 -and $r.Height -gt 100) {
-                  $script:notifCenterEl = $h.Element
-                  return $true
-                }
-              } catch {}
-            }
-          }
-        } catch {}
+        $open = Find-OpenNotificationCenter
+        if ($null -ne $open) {
+          $script:notifCenterEl = $open
+          return $true
+        }
         return $false
       } | Out-Null
       return $script:notifCenterEl
@@ -2857,8 +2869,13 @@ try {
 
     function Close-NotificationCenter {
       try {
+        if ($null -eq (Find-OpenNotificationCenter)) {
+          return
+        }
         [WinProofNative]::PressEscape()
-        Start-Sleep -Milliseconds 350
+        Wait-Until 1500 'setup-close-notif-center' {
+          $null -eq (Find-OpenNotificationCenter)
+        } | Out-Null
       } catch {}
     }
 
@@ -3085,7 +3102,7 @@ try {
         }
       } catch {}
       $sorted = @($ids.ToArray() | Sort-Object -Unique)
-      return ,$sorted
+      return $sorted
     }
 
     $onbHwnd = Find-LargeStellaDesktopWindow $script:appProc.Id 8000 $true
