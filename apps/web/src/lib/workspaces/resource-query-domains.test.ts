@@ -570,6 +570,14 @@ test.each([RESOURCE_TYPE.USER, RESOURCE_TYPE.WORKSPACE])(
     applyWorkspaceRealtimeQueryActions(client, actions);
     expect(list.reads()).toBe(0);
     expect(client.getQueryState(list.queryKey)?.isInvalidated).toBe(true);
+    let preparations = 0;
+    getRealtimeRefreshScheduler(client).refresh(
+      list.queryKey,
+      () => {
+        preparations += 1;
+      },
+      { owner },
+    );
     list.changeCapacity();
     await getRealtimeRefreshScheduler(client).invalidateImmediately(
       list.queryKey,
@@ -579,6 +587,7 @@ test.each([RESOURCE_TYPE.USER, RESOURCE_TYPE.WORKSPACE])(
     await choose(ORGANIZATION);
     await list.settled;
     expect(list.reads()).toBe(1);
+    expect(preparations).toBe(1);
     expect(client.getQueryData(list.queryKey)?.creationCapacity).toEqual({
       canCreate: false,
       limit: 1000,

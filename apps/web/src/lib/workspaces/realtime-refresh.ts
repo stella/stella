@@ -447,6 +447,7 @@ export const createRealtimeRefreshScheduler = (
       // The document owner refreshes active queries when this firm reopens.
       // Leave no timer behind to send the same read a second time.
       drop(query);
+      prepare?.();
       query.invalidate();
       return;
     }

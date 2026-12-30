@@ -53,6 +53,7 @@ const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
   signedOut: false,
+  anotherPerson: false,
   navigationReads: 0,
   needsCompany: false,
   sessionId: MEMBER_SESSION.session.id,
@@ -121,8 +122,20 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
+        if (server.signedOut) {
+          return Response.json(null);
+        }
         return Response.json(
-          server.signedOut ? null : sessionIn(server.open, server.sessionId),
+          server.anotherPerson
+            ? {
+                user: { ...MEMBER_SESSION.user, id: "different" },
+                session: {
+                  ...MEMBER_SESSION.session,
+                  userId: "different",
+                  activeOrganizationId: null,
+                },
+              }
+            : sessionIn(server.open, server.sessionId),
         );
       case "/v1/workspaces/navigation":
         server.navigationReads += 1;
@@ -297,6 +310,7 @@ afterEach(async () => {
   opened = [];
   server.open = SHOWN.id;
   server.signedOut = false;
+  server.anotherPerson = false;
   server.navigationReads = 0;
   server.needsCompany = false;
   server.sessionId = MEMBER_SESSION.session.id;
@@ -1099,11 +1113,17 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expect(server.switches).toEqual([]);
 });
 
-test.each(["signal first", "refusal first", "then sign out", "clean page"])(
+test.each([
+  "signal first",
+  "refusal first",
+  "then sign out",
+  "clean page then sign out",
+  "clean page then another person",
+])(
   "another tab is choosing a firm when navigation is refused: %s",
   async (order) => {
     const { queryClient, readSession, save, expectStored } = openForm();
-    if (order === "clean page") {
+    if (order.startsWith("clean page")) {
       fireEvent.change(screen.getByLabelText("Name"), {
         target: { value: "" },
       });
@@ -1130,11 +1150,18 @@ test.each(["signal first", "refusal first", "then sign out", "clean page"])(
     await readNavigation();
     expect(server.navigationReads).toBe(1);
     expect(screen.queryByText(messages.session.expired)).toBeNull();
-    if (order === "clean page") {
+    if (order.startsWith("clean page")) {
       expect(
         screen.queryByText(messages.session.noOrganization.title),
       ).toBeNull();
       expect(isDocumentEnding()).toBe(true);
+      server.signedOut = order === "clean page then sign out";
+      server.anotherPerson = !server.signedOut;
+      await readNavigation();
+      await findPageNotice(screen, messages.session.expired);
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
       return;
     }
     await findPageNotice(screen, messages.session.noOrganization.title);
