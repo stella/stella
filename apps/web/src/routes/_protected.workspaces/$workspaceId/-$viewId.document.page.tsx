@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useMemo, useRef, useState } from "react";
 
 import { dropTargetForExternal } from "@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external";
 import { containsFiles } from "@atlaskit/pragmatic-drag-and-drop/utils/contains-files";
@@ -20,6 +20,7 @@ import {
 } from "@stll/ui/dialog";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 
+import { framePart } from "@/components/frame-part";
 import {
   OriginalDownload,
   pdfFileRecovery,
@@ -119,15 +120,23 @@ const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
 );
 
-const OfficeFileViewer = lazy(async () => {
-  const m = await import("@/components/office/office-file-viewer");
-  return { default: m.OfficeFileViewer };
-});
+const OfficeFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/office/office-file-viewer");
+    return { default: m.OfficeFileViewer };
+  },
+  "inline",
+  () => <DocxLoadingShell />,
+);
 
-const PDFPageOrganizer = lazy(async () => {
-  const m = await import("@/components/pdf/page-organizer");
-  return { default: m.PDFPageOrganizer };
-});
+const PDFPageOrganizer = framePart(
+  async () => {
+    const m = await import("@/components/pdf/page-organizer");
+    return { default: m.PDFPageOrganizer };
+  },
+  "inline",
+  () => <PDFSuspenseFallback />,
+);
 
 const AnonymizeScrollSync = () => {
   const pageNumber = routeApi.useSearch({ select: (s) => s.pdfPage ?? 1 });
@@ -974,26 +983,24 @@ function RouteComponentInner({
                   pending={<DocxLoadingShell />}
                   surface="document-office"
                 >
-                  <Suspense fallback={<DocxLoadingShell />}>
-                    <OfficeFileViewer
-                      desktopEditTarget={
-                        canUpdateEntity &&
-                        filePropertyId !== undefined &&
-                        activeFileField !== undefined
-                          ? {
-                              fileType: officeViewerFormat,
-                              propertyId: filePropertyId,
-                            }
-                          : null
-                      }
-                      entityId={entityId}
-                      fieldId={fieldId}
-                      fileName={activeFileLabel}
-                      format={officeViewerFormat}
-                      key={fieldId}
-                      workspaceId={workspaceId}
-                    />
-                  </Suspense>
+                  <OfficeFileViewer
+                    desktopEditTarget={
+                      canUpdateEntity &&
+                      filePropertyId !== undefined &&
+                      activeFileField !== undefined
+                        ? {
+                            fileType: officeViewerFormat,
+                            propertyId: filePropertyId,
+                          }
+                        : null
+                    }
+                    entityId={entityId}
+                    fieldId={fieldId}
+                    fileName={activeFileLabel}
+                    format={officeViewerFormat}
+                    key={fieldId}
+                    workspaceId={workspaceId}
+                  />
                 </RecoverableViewerBoundary>
               </VersionDropZone>
             );
@@ -1074,25 +1081,23 @@ function RouteComponentInner({
                 }}
               >
                 {isPDFPageOrganizerOpen ? (
-                  <Suspense fallback={<PDFSuspenseFallback />}>
-                    <PDFPageOrganizer
-                      canSaveVersion={canUpdateEntity}
-                      entityId={entityId}
-                      fieldId={fieldId}
-                      fileName={activeFileLabel}
-                      onClose={() => setIsPDFPageOrganizerOpen(false)}
-                      pdfSign={
-                        pdfSignTarget === null
-                          ? null
-                          : {
-                              flow: editorPdfSignFlow,
-                              openSavedField: openSavedPdfField,
-                              target: pdfSignTarget,
-                            }
-                      }
-                      workspaceId={workspaceId}
-                    />
-                  </Suspense>
+                  <PDFPageOrganizer
+                    canSaveVersion={canUpdateEntity}
+                    entityId={entityId}
+                    fieldId={fieldId}
+                    fileName={activeFileLabel}
+                    onClose={() => setIsPDFPageOrganizerOpen(false)}
+                    pdfSign={
+                      pdfSignTarget === null
+                        ? null
+                        : {
+                            flow: editorPdfSignFlow,
+                            openSavedField: openSavedPdfField,
+                            target: pdfSignTarget,
+                          }
+                    }
+                    workspaceId={workspaceId}
+                  />
                 ) : (
                   <>
                     <AnonymizeScrollSync />

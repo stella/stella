@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 // The matter vocabulary is editable. Organization entries are read-only
 // matches for the current document, never a copy of the firm catalog.
 import { useFormStatus } from "react-dom";
@@ -50,6 +50,7 @@ import { cn } from "@stll/ui/utils";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { confirmAnonymizationDetectionCurrent } from "@/components/docx/docx-anonymization-detection";
+import { framePart } from "@/components/frame-part";
 import { AnonymizationMatchStatus } from "@/components/inspector/anonymization-match-status";
 import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
 import { AnonymizedExportNotice } from "@/components/inspector/anonymized-export-notice";
@@ -91,11 +92,11 @@ import {
 import { toSafeId } from "@/lib/safe-id";
 import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
-const ManualRedactionSection = lazy(async () => {
+const ManualRedactionSection = framePart(async () => {
   const m =
     await import("@/components/pdf/manual-redaction/manual-redaction-section");
   return { default: m.ManualRedactionSection };
-});
+}, "inline");
 
 /** The areas marked over the reader's pages, behind the area-marking switch. */
 const readManualRedaction = async (fieldId: string) => {
@@ -985,9 +986,7 @@ export const AnonymizationFacet = ({
         </div>
       )}
       {env.VITE_FEATURE_PDF_AREA_REDACTION && activeFieldId !== null && (
-        <Suspense fallback={null}>
-          <ManualRedactionSection fieldId={activeFieldId} />
-        </Suspense>
+        <ManualRedactionSection fieldId={activeFieldId} />
       )}
       {pipelineStatus === "error" && activeFieldId !== null && (
         <Button
