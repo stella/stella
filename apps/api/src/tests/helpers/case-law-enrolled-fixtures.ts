@@ -2826,6 +2826,17 @@ export const ES_TC_BOE_HTML = `
  <p class="centro_cursiva">Voto particular</p><p>Discrepo de la fundamentación.</p></div>
  <div id="analisis"><ul><li>Fecha de publicación: 14/07/2025</li></ul></div>`;
 
+export const ES_TC_BOE_ROBOTS = [
+  "User-agent: *",
+  "Disallow: /diario_boe/xml.php?",
+  ...Array.from(
+    { length: 1500 },
+    (_, index) =>
+      `Disallow: /diario_boe/txt.php?id=BOE-A-2099-${10_000 + index}`,
+  ),
+  "",
+].join("\n");
+
 export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
   rawFieldValues: {
     analisis: ES_TC_BOE_HTML,
@@ -2837,14 +2848,24 @@ export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
     const { esTcBoeAdapter } =
       await import("@stll/case-law-adapters/es-tc-boe");
     const built = await withTestFetch(
-      asFetchMock(
-        async () =>
-          await Promise.resolve(
-            new Response(ES_TC_BOE_HTML, {
-              headers: { "Content-Type": "text/html; charset=utf-8" },
+      asFetchMock(async (input: string | URL | Request) => {
+        const address = input instanceof Request ? input.url : String(input);
+        if (address.endsWith("/robots.txt")) {
+          return await Promise.resolve(
+            new Response(ES_TC_BOE_ROBOTS, {
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+              },
             }),
-          ),
-      ),
+          );
+        }
+        return await Promise.resolve(
+          new Response(ES_TC_BOE_HTML, {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+        );
+      }),
       async () =>
         await esTcBoeAdapter.reconciliation.buildDecision(ES_TC_BOE_LISTING),
     );
