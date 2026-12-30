@@ -969,22 +969,58 @@ try {
     $beforeBarCap = Capture-VirtualScreenBitmap
     Record-Step 'pass1-setup' 'PASS' "Maximized foreground Notepad; seeded plain+HTML+RTF clipboard (seq=$pass1SeqBefore)"
 
-    # Start hands-free dictation via Ctrl+Alt+Space double-tap
-    Set-FocusStep 'pass1-start'
-    [WinProofNative]::PressCtrlAltSpace()
-    Start-Sleep -Milliseconds 120
-    [WinProofNative]::PressCtrlAltSpace()
-    $opened = Wait-Until 8000 'pass1-start' { (Get-LatestOpenStreamCount) -eq 1 }
-    $hasRegions = $false
-    if ($opened) {
-      $hasRegions = Wait-Until 8000 'pass1-bar' { $null -ne (Get-LatestPreviewRegionsSince $pass1LogStart) }
+    # Start hands-free dictation via Ctrl+Alt+Space double-tap (retry up to 3 times if first cold press misses DOUBLE_TAP)
+    $lockedAttempt = 0
+    $attemptLogStart = $pass1LogStart
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      $attemptLogStart = @(Get-ProofLogLines).Count
+      Set-FocusStep "pass1-start-try$attempt"
+      [WinProofNative]::PressCtrlAltSpace()
+      Start-Sleep -Milliseconds 120
+      [WinProofNative]::PressCtrlAltSpace()
+      $secondPressAt = [DateTime]::UtcNow
+      $sawOpenAndRegion = Wait-Until 1500 "pass1-start-try$attempt" {
+        ((Get-LatestOpenStreamCount) -eq 1) -and ($null -ne (Get-LatestPreviewRegionsSince $attemptLogStart))
+      }
+      if ($sawOpenAndRegion) {
+        $elapsedMs = ([DateTime]::UtcNow - $secondPressAt).TotalMilliseconds
+        if ($elapsedMs -lt 700) {
+          Start-Sleep -Milliseconds ([int][Math]::Ceiling(700 - $elapsedMs))
+        }
+        $stillOpen = ((Get-LatestOpenStreamCount) -eq 1) -and ($null -ne (Get-LatestPreviewRegionsSince $attemptLogStart))
+        if ($stillOpen) {
+          $lockedAttempt = $attempt
+          break
+        }
+      }
+      if ($attempt -lt 3) {
+        Start-Sleep -Milliseconds 1000
+      }
     }
+    $streamEvents = [System.Collections.Generic.List[string]]::new()
+    $allProofLines = @(Get-ProofLogLines)
+    for ($i = $pass1LogStart; $i -lt $allProofLines.Count; $i++) {
+      if ($allProofLines[$i] -match 'ts_ms=(\d+)\s+(stream_(?:open|drop)\s+open_streams=\d+)') {
+        $streamEvents.Add("$($Matches[1]):$($Matches[2])")
+      }
+    }
+    $timingSummary = ($streamEvents -join '; ')
+    if ($lockedAttempt -eq 1) {
+      Record-Step 'pass1-first-double-press' 'PASS' "Locked hands-free on try 1 ($timingSummary)"
+    } elseif ($lockedAttempt -gt 1) {
+      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: first double press did not lock hands-free; locked on try $lockedAttempt ($timingSummary)"
+    } else {
+      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: did not lock hands-free after 3 double-press tries ($timingSummary)"
+    }
+
+    $opened = ($lockedAttempt -gt 0)
+    $hasRegions = $opened -and ($null -ne (Get-LatestPreviewRegionsSince $attemptLogStart))
     $hoverResult = $null
     $pauseHit = $null
     $whileBarCap = $null
     if ($opened -and $hasRegions) {
       $whileBarCap = Capture-VirtualScreenBitmap
-      $hoverResult = Hover-BarToRevealControls $pass1LogStart 'pass1-hover'
+      $hoverResult = Hover-BarToRevealControls $attemptLogStart 'pass1-hover'
       $null = Wait-Until 5000 'pass1-bar-buttons' {
         $script:foundPause = Find-AppButtonByName $script:appProc.Id 'Pause dictation'
         $null -ne $script:foundPause
@@ -1155,53 +1191,59 @@ try {
       Record-Step 'pass1-resume' 'NOT DRIVEN' 'Resume button not located'
     }
 
-    # Finish dictation and verify exact Notepad text + clipboard sequence changed + desktop.log + rich restore
+    # Finish dictation only if a dictation is actually open; verify exact Notepad text + clipboard sequence changed + desktop.log + rich restore
     Start-Sleep -Milliseconds 600
-    $finishHit = Find-AppButtonByName $script:appProc.Id 'Finish dictation'
-    if ($null -ne $finishHit) {
-      $fx = [int]($finishHit.Rect.Left + $finishHit.Rect.Width / 2)
-      $fy = [int]($finishHit.Rect.Top + $finishHit.Rect.Height / 2)
-      Click-ScreenPoint $fx $fy 'pass1-finish'
+    $finishHit = if ($opened) { Find-AppButtonByName $script:appProc.Id 'Finish dictation' } else { $null }
+    $dictationActiveForFinish = $opened -and (((Get-LatestOpenStreamCount) -eq 1) -or ($null -ne $finishHit))
+    if (-not $dictationActiveForFinish) {
+      Record-Step 'pass1-paste-readback' 'NOT DRIVEN' "No active dictation open to finish (lockedAttempt=$lockedAttempt open_streams=$(Get-LatestOpenStreamCount))"
+      Record-Step 'pass1-clipboard-rich-restore' 'NOT DRIVEN' 'No dictation finished'
     } else {
-      Set-FocusStep 'pass1-finish'
-      [WinProofNative]::PressCtrlAltSpace()
-    }
-    $textArrived = Wait-Until 10000 'pass1-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
-    Start-Sleep -Milliseconds 300
-    $gotText = Read-NotepadText $hwnd
-    $expectedText = Get-TranscribedSince $pass1LogStart
-    $pass1SeqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-    $cmp = Compare-ExactDictatedText $gotText $expectedText
-    $pass1LogMatch = Wait-Until 6000 'pass1-desktop-log' {
-      $null -ne (Find-DesktopLogMatchSince $pass1DesktopStart @('method=pasted', 'clipboard=Restored'))
-    }
-    if (-not $textArrived -or -not $cmp.Ok) {
-      Record-Step 'pass1-paste-readback' 'FAIL' $cmp.Detail
-    } elseif ($pass1SeqAfter -eq $pass1SeqBefore) {
-      Record-Step 'pass1-paste-readback' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $pass1SeqBefore)"
-    } elseif (-not $pass1LogMatch) {
-      Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted clipboard=Restored'
-    } else {
-      Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
-    }
+      if ($null -ne $finishHit) {
+        $fx = [int]($finishHit.Rect.Left + $finishHit.Rect.Width / 2)
+        $fy = [int]($finishHit.Rect.Top + $finishHit.Rect.Height / 2)
+        Click-ScreenPoint $fx $fy 'pass1-finish'
+      } else {
+        Set-FocusStep 'pass1-finish'
+        [WinProofNative]::PressCtrlAltSpace()
+      }
+      $textArrived = Wait-Until 10000 'pass1-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
+      Start-Sleep -Milliseconds 300
+      $gotText = Read-NotepadText $hwnd
+      $expectedText = Get-TranscribedSince $attemptLogStart
+      $pass1SeqAfter = [WinProofNative]::GetClipboardSequenceNumber()
+      $cmp = Compare-ExactDictatedText $gotText $expectedText
+      $pass1LogMatch = Wait-Until 6000 'pass1-desktop-log' {
+        $null -ne (Find-DesktopLogMatchSince $pass1DesktopStart @('method=pasted', 'clipboard=Restored'))
+      }
+      if (-not $textArrived -or -not $cmp.Ok) {
+        Record-Step 'pass1-paste-readback' 'FAIL' $cmp.Detail
+      } elseif ($pass1SeqAfter -eq $pass1SeqBefore) {
+        Record-Step 'pass1-paste-readback' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $pass1SeqBefore)"
+      } elseif (-not $pass1LogMatch) {
+        Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted clipboard=Restored'
+      } else {
+        Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
+      }
 
-    # Wait for clipboard restore and compare plain, HTML, and RTF formats
-    $restoredRich = Wait-Until 6000 'pass1-clipboard-restore' {
-      $d = [System.Windows.Forms.Clipboard]::GetDataObject()
-      if ($null -eq $d) { return $false }
-      $p = $d.GetData([System.Windows.Forms.DataFormats]::UnicodeText)
-      $h = $d.GetData([System.Windows.Forms.DataFormats]::Html)
-      $r = $d.GetData([System.Windows.Forms.DataFormats]::Rtf)
-      ($p -ceq $priorPlain) -and ($h -ceq $priorHtml) -and ($r -ceq $priorRtf)
-    }
-    if ($restoredRich) {
-      Record-Step 'pass1-clipboard-rich-restore' 'PASS' 'Plain text, HTML, and RTF formats all restored identically'
-    } else {
-      $d = [System.Windows.Forms.Clipboard]::GetDataObject()
-      $pOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::UnicodeText) -ceq $priorPlain)
-      $hOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Html) -ceq $priorHtml)
-      $rOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Rtf) -ceq $priorRtf)
-      Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after restore: plain=$pOk html=$hOk rtf=$rOk"
+      # Wait for clipboard restore and compare plain, HTML, and RTF formats
+      $restoredRich = Wait-Until 6000 'pass1-clipboard-restore' {
+        $d = [System.Windows.Forms.Clipboard]::GetDataObject()
+        if ($null -eq $d) { return $false }
+        $p = $d.GetData([System.Windows.Forms.DataFormats]::UnicodeText)
+        $h = $d.GetData([System.Windows.Forms.DataFormats]::Html)
+        $r = $d.GetData([System.Windows.Forms.DataFormats]::Rtf)
+        ($p -ceq $priorPlain) -and ($h -ceq $priorHtml) -and ($r -ceq $priorRtf)
+      }
+      if ($restoredRich) {
+        Record-Step 'pass1-clipboard-rich-restore' 'PASS' 'Plain text, HTML, and RTF formats all restored identically'
+      } else {
+        $d = [System.Windows.Forms.Clipboard]::GetDataObject()
+        $pOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::UnicodeText) -ceq $priorPlain)
+        $hOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Html) -ceq $priorHtml)
+        $rOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Rtf) -ceq $priorRtf)
+        Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after restore: plain=$pOk html=$hOk rtf=$rOk"
+      }
     }
 
     $v1 = @(Stop-FocusWatch)
