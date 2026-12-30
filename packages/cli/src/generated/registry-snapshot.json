@@ -1254,6 +1254,24 @@
         "asOf": {
           "type": "string"
         },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "stored": {
+              "type": "object",
+              "properties": {
+                "decisions": {
+                  "type": "number"
+                },
+                "asOf": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["decisions", "asOf"]
+            }
+          },
+          "required": ["stored"]
+        },
         "freshness": {
           "type": "object",
           "properties": {
@@ -1317,6 +1335,10 @@
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
               },
+              "stored": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "decisions": {
                 "type": "number"
               },
@@ -1348,6 +1370,7 @@
               "latestSourceSyncAt",
               "sourcesBehind",
               "censusVerdict",
+              "stored",
               "decisions",
               "decisionYearFrom",
               "decisionYearTo",
