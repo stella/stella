@@ -27,6 +27,7 @@ import {
   recordSourceStoredTotalHold,
   refreshNextSourceStoredTotal,
   refreshSourceStoredTotal,
+  sourceStoredTotalRefreshClaim,
 } from "./source-totals";
 
 const NOW = new Date("2026-10-02T12:00:00Z");
@@ -350,6 +351,63 @@ test("a granted refresh clears the durable hold and a stale UNKNOWN result canno
     warn.mockRestore();
   }
 });
+
+test.each(["worker crash", "failed outcome write"])(
+  "a claim ends the hold before a %s",
+  async (interruption) => {
+    const sourceId = await seed();
+    const midnight = new Date("2026-10-03T00:00:00Z");
+    const now = new Date("2026-10-03T05:30:00Z");
+    await db
+      .update(caseLawSources)
+      .set({
+        createdAt: midnight,
+        storedTotalHeldSince: midnight,
+        storedTotalNextRefreshAt: now,
+      })
+      .where(eq(caseLawSources.id, sourceId));
+
+    if (interruption === "worker crash") {
+      await scopedDb(async (tx) =>
+        sourceStoredTotalRefreshClaim({ tx, sourceId, now }),
+      );
+    } else {
+      let countFailed = false;
+      let writeRefused = false;
+      expect(
+        await refreshSourceStoredTotal({
+          scopedDb: async (fn) => {
+            if (countFailed) {
+              writeRefused = true;
+              return panic("Outcome storage unavailable");
+            }
+            return await scopedDb(fn);
+          },
+          sourceId,
+          deadline: roomyDeadline(),
+          readDatabaseNow: async () => now,
+          acquireAdmission: async () => "granted",
+          countSource: async () => {
+            countFailed = true;
+            return -1;
+          },
+        }),
+      ).toBe("unavailable");
+      expect(writeRefused).toBe(true);
+    }
+
+    const { attemptedAt, due, heldSince } = await read(sourceId);
+    expect(attemptedAt).toEqual(now);
+    expect(due).toEqual(new Date("2026-10-03T13:30:00Z"));
+    expect(
+      sourceStoredTotalHoldHeartbeat({
+        heldSince,
+        now: Date.parse("2026-10-03T13:00:00Z"),
+      }).heldTooLong,
+    ).toBe(false);
+    expect(heldSince).toBeNull();
+  },
+);
 
 test("alternating pre-claim and post-claim refusals reach the six-hour alarm", async () => {
   const sourceId = await seed();
