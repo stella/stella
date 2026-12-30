@@ -530,6 +530,38 @@ test("browser without PDF display ignores text from a different version", async 
   ).toBeTruthy();
 });
 
+const checkPartialChat = async (code: PDFViewerCode) => {
+  const { view, client } = await withNotice(code, "older");
+  const line = messages.fileDetail.displayTextPartial;
+  expect(chatRoot(view.container)).toBeNull();
+  await act(async () => {
+    client.setQueryData(detailKey, {
+      fields: [],
+      fileText: {
+        fieldId: DOCUMENT.fieldId,
+        status: "partial",
+        unreadPages: [2],
+      },
+    });
+  });
+  expect(await view.findByText(line)).toBeTruthy();
+  const composer = await view.findByRole("textbox");
+  expect(
+    view.getByRole("button", { name: messages.common.download }),
+  ).toBeTruthy();
+  await act(async () => {
+    client.setQueryData(detailKey, detail(DOCUMENT.fieldId));
+  });
+  await waitFor(() => expect(view.queryByText(line) === null).toBe(true));
+  expect(view.getByRole("textbox")).toBe(composer);
+};
+test("load failure offers chat for partial text and keeps it when reading finishes", async () =>
+  await checkPartialChat("LOAD_FAILED"));
+test("unsupported browser keeps partial chat when reading finishes", async () =>
+  await checkPartialChat("BROWSER_UNSUPPORTED"));
+test("password prompt keeps partial chat when reading finishes", async () =>
+  await checkPartialChat("PASSWORD_REQUIRED"));
+
 test("PASSWORD_REQUIRED keeps the partly typed password when file chat appears and retains the same chat after unlock", async () => {
   const { view, client, store } = await withNotice(
     "PASSWORD_REQUIRED",

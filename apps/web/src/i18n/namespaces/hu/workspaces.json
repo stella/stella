@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
     "displayProtected": "A dokumentumot jelszó védi. Távolítsd el a jelszót a Wordben, majd töltsd fel újra a fájlt.",
+    "displayTextPartial": "A stella csak a szöveg egy részét tudta elolvasni. Erről a részről kérdezhetsz.",
     "displayTextPending": "Szöveg olvasása…",
     "displayTooLarge": "Ez a dokumentum túl nagy az itteni megjelenítéshez.",
     "displayUnavailable": "Ez a dokumentum itt nem jeleníthető meg. A fájl változatlan.",

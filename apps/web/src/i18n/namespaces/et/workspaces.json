@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
     "displayProtected": "Dokument on parooliga kaitstud. Eemalda parool Wordis ja laadi fail uuesti üles.",
+    "displayTextPartial": "stella sai lugeda ainult osa tekstist. Selle osa kohta saad küsimusi esitada.",
     "displayTextPending": "Teksti lugemine…",
     "displayTooLarge": "Dokument on siin kuvamiseks liiga suur.",
     "displayUnavailable": "Seda dokumenti ei saa siin kuvada. Fail on muutmata.",

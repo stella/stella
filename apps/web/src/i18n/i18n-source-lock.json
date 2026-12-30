@@ -4312,6 +4312,7 @@
   "fileDetail.descriptionPlaceholder": "Add a note about this version…",
   "fileDetail.displayFailed": "This file couldn't be displayed.",
   "fileDetail.displayProtected": "This document is protected by a password. Remove it in Word and upload the file again.",
+  "fileDetail.displayTextPartial": "stella could read only part of the text. You can ask about that part.",
   "fileDetail.displayTextPending": "Reading the text…",
   "fileDetail.displayTooLarge": "This document is too large to show here.",
   "fileDetail.displayUnavailable": "This document can’t be shown here. The file is unchanged.",

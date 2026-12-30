@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "أضف ملاحظة حول هذا الإصدار…",
     "displayFailed": "تعذّر عرض هذا الملف.",
     "displayProtected": "هذا المستند محمي بكلمة مرور. أزل كلمة المرور في Word ثم ارفع الملف من جديد.",
+    "displayTextPartial": "تمكّنت stella من قراءة جزء فقط من النص. يمكنك طرح أسئلة عن هذا الجزء.",
     "displayTextPending": "جارٍ قراءة النص…",
     "displayTooLarge": "حجم المستند أكبر من أن يُعرض هنا.",
     "displayUnavailable": "يتعذّر عرض هذا المستند هنا. لم يتغيّر الملف.",
