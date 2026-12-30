@@ -60,17 +60,20 @@ describe("what an approval calls its tool", () => {
   });
 
   test.each([
+    ["archive_matter_notes", "Archive matter notes"],
+    ["mcp__invalid", "Mcp invalid"],
+    ["opaqueID42", "OpaqueID42"],
     ["mcp__calendar__create_event", "Create event (Calendar)"],
     ["mcp____send", "Send"],
     ["mcp__project-files__share__read_only", "Share read only (Project files)"],
-  ])("names the action and connector for %s", (name, text) => {
+  ])("keeps the readable parts of %s", (name, text) => {
     expect(askedToolTitle({ name, input: {} }, en.chat.tool.unknown)).toEqual({
       type: "name",
       text,
     });
   });
 
-  test.each(["mcp____", "mcp__invalid", "opaqueID42", ""])(
+  test.each(["mcp____", "mcp__", "___", ""])(
     "uses the translated fallback when %s has no plain name",
     (name) => {
       expect(askedToolTitle({ name, input: {} }, en.chat.tool.unknown)).toEqual(
