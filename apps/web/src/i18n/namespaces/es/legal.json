@@ -372,6 +372,7 @@
       "oldestUnavailable": "Una búsqueda se ordena por relevancia o de la más reciente a la más antigua. Borre la búsqueda para ver primero las resoluciones más antiguas.",
       "relevance": "Más relevantes"
     },
+    "textTemporarilyUnavailable": "Texto de la resolución no disponible temporalmente",
     "viewer": {
       "abstract": "Resumen",
       "abstractAndTopics": "Resumen y temas",

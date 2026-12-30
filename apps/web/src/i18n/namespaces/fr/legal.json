@@ -372,6 +372,7 @@
       "oldestUnavailable": "Une recherche est triée par pertinence ou de la plus récente à la plus ancienne. Effacez la recherche pour afficher d'abord les décisions les plus anciennes.",
       "relevance": "Les plus pertinentes"
     },
+    "textTemporarilyUnavailable": "Texte de la décision temporairement indisponible",
     "viewer": {
       "abstract": "Résumé",
       "abstractAndTopics": "Résumé et thèmes",

@@ -372,6 +372,7 @@
       "oldestUnavailable": "A keresés találatai relevancia szerint vagy a legújabbtól kezdve rendeződnek. A legrégebbi határozatok elöl való megjelenítéséhez törölje a keresést.",
       "relevance": "Legrelevánsabb"
     },
+    "textTemporarilyUnavailable": "A határozat szövege átmenetileg nem érhető el",
     "viewer": {
       "abstract": "Kivonat",
       "abstractAndTopics": "Kivonat és témák",

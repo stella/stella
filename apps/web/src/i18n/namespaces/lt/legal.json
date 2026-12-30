@@ -372,6 +372,7 @@
       "oldestUnavailable": "Paieškos rezultatai rikiuojami pagal aktualumą arba nuo naujausių. Norėdami pirmiausia matyti seniausius sprendimus, išvalykite paiešką.",
       "relevance": "Tinkamiausi"
     },
+    "textTemporarilyUnavailable": "Sprendimo tekstas laikinai neprieinamas",
     "viewer": {
       "abstract": "Santrauka",
       "abstractAndTopics": "Santrauka ir temos",

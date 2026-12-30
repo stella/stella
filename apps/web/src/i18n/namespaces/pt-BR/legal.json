@@ -372,6 +372,7 @@
       "oldestUnavailable": "Uma busca é ordenada por relevância ou das mais recentes para as mais antigas. Limpe a busca para ver primeiro as decisões mais antigas.",
       "relevance": "Mais relevantes"
     },
+    "textTemporarilyUnavailable": "Texto da decisão temporariamente indisponível",
     "viewer": {
       "abstract": "Resumo",
       "abstractAndTopics": "Resumo e temas",

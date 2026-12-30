@@ -1642,6 +1642,7 @@
   "caseLaw.sort.oldest": "Oldest",
   "caseLaw.sort.oldestUnavailable": "A search is ordered by relevance or newest first. Clear the search to list the oldest decisions first.",
   "caseLaw.sort.relevance": "Most relevant",
+  "caseLaw.textTemporarilyUnavailable": "Decision text temporarily unavailable",
   "caseLaw.viewer.abstract": "Abstract",
   "caseLaw.viewer.abstractAndTopics": "Abstract and topics",
   "caseLaw.viewer.aiWordsDetail": "These are not the court’s words, and the court has not approved them. The text of the decision is what counts.",

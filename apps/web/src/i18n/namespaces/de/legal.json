@@ -372,6 +372,7 @@
       "oldestUnavailable": "Eine Suche wird nach Relevanz oder mit den neuesten zuerst sortiert. Leeren Sie die Suche, um die ältesten Entscheidungen zuerst anzuzeigen.",
       "relevance": "Beste Treffer"
     },
+    "textTemporarilyUnavailable": "Entscheidungstext vorübergehend nicht verfügbar",
     "viewer": {
       "abstract": "Zusammenfassung",
       "abstractAndTopics": "Zusammenfassung und Themen",

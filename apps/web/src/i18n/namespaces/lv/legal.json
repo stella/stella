@@ -372,6 +372,7 @@
       "oldestUnavailable": "Meklēšanas rezultāti tiek kārtoti pēc atbilstības vai no jaunākajiem. Lai vispirms redzētu vecākos nolēmumus, notīriet meklēšanu.",
       "relevance": "Atbilstošākie"
     },
+    "textTemporarilyUnavailable": "Nolēmuma teksts īslaicīgi nav pieejams",
     "viewer": {
       "abstract": "Kopsavilkums",
       "abstractAndTopics": "Kopsavilkums un tēmas",

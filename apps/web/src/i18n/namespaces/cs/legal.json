@@ -372,6 +372,7 @@
       "oldestUnavailable": "Vyhledávání řadí výsledky podle relevance nebo od nejnovějších. Chcete-li zobrazit nejdříve nejstarší rozhodnutí, vymažte vyhledávání.",
       "relevance": "Nejrelevantnější"
     },
+    "textTemporarilyUnavailable": "Text rozhodnutí je dočasně nedostupný",
     "viewer": {
       "abstract": "Abstrakt",
       "abstractAndTopics": "Abstrakt a témata",
