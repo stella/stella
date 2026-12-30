@@ -2925,6 +2925,8 @@ try {
       $citEffectOk = $false
       $restoredCitOn = $false
       if ($persistedCitOff) {
+        # stella writes the number after a no-break space.
+        $citOnWant = "section$([char]0xA0)2(1)"
         Set-Content -Path $proofTextFile -Value 'section two subsection one' -NoNewline -Encoding UTF8
         $hwndCitOff = Start-FreshNotepad
         if ($hwndCitOff -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndCitOff 'settings-cit-off-focus')) {
@@ -2946,13 +2948,13 @@ try {
           if ($hwndCitOn -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndCitOn 'settings-cit-on-focus')) {
             if (Start-HandsFreeLocked 'settings-cit-on-rec') {
               [WinProofNative]::PressCtrlAltSpace()
-              $citOnRead = Wait-ForExpectedText { Read-NotepadText $hwndCitOn } 'section 2(1)' 8000 'settings-cit-on-text'
+              $citOnRead = Wait-ForExpectedText { Read-NotepadText $hwndCitOn } $citOnWant 8000 'settings-cit-on-text'
               $citOnText = $citOnRead.Text.Trim()
             }
           }
         }
         Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
-        $citEffectOk = ($citOffText -ceq 'section two subsection one') -and ($citOnText -ceq 'section 2(1)')
+        $citEffectOk = ($citOffText -ceq 'section two subsection one') -and ($citOnText -ceq $citOnWant)
       } elseif ($null -ne $setWin2 -and $citAfterState -eq [System.Windows.Automation.ToggleState]::Off) {
         Set-SettingsSwitch $setWin2 'Format legal citations' $true 'settings-citation-restore' $false | Out-Null
       }
