@@ -2,7 +2,7 @@
   "id": "mobile-header-shown-owner",
   "rules": ["mobile-header-shown-owner/mobile-header-shown-owner"],
   "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00Z",
+  "expiresAt": "2027-01-05T00:00:00.000Z",
   "check": [
     "bun",
     "lint",

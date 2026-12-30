@@ -2,7 +2,7 @@
   "id": "mobile-sized-text-fixed",
   "rules": ["mobile-sized-text-fixed/mobile-sized-text-fixed"],
   "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00Z",
+  "expiresAt": "2027-01-05T00:00:00.000Z",
   "check": [
     "bun",
     "lint",

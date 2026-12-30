@@ -2,7 +2,7 @@
   "id": "mobile-file-name-owner",
   "rules": ["mobile-file-name-owner/mobile-file-name-owner"],
   "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00Z",
+  "expiresAt": "2027-01-05T00:00:00.000Z",
   "check": [
     "bun",
     "lint",
