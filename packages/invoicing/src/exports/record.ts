@@ -1,7 +1,9 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
 import { cents, type CentsAmount, toMajorUnitsText } from "@stll/money";
 
+import { invalidInput } from "../errors";
 import type {
   InvoiceAdvanceDeduction,
   InvoiceDocumentType,
@@ -72,6 +74,8 @@ export type InvoiceExportRecord = {
   issueDate: string;
   taxableSupplyDate: string | null;
   dueDate: string | null;
+  /** Absent or null keeps the document's usual seller payment details. */
+  paymentInstruction?: InvoicePaymentInstruction | null;
   /** `YYYY-MM-DD` of the payment, when the invoice is paid. */
   paidDate: string | null;
   currency: string;
@@ -91,6 +95,39 @@ export type InvoiceExportRecord = {
   advanceDeductions: InvoiceExportAdvanceDeduction[];
   /** The lines minus the advance deductions, per VAT bucket. */
   totals: InvoiceTotals;
+};
+
+/**
+ * Keep every affected document in selection order, including distinct
+ * invoices that happen to carry the same number. The caller can present
+ * them to the person exporting without putting their numbers in errors.
+ */
+export const invoiceXmlPaymentConflicts = <
+  T extends Pick<InvoiceExportRecord, "paymentInstruction">,
+>(
+  documents: readonly T[],
+) =>
+  documents.filter(
+    ({ paymentInstruction }) =>
+      paymentInstruction !== null && paymentInstruction !== undefined,
+  );
+
+/**
+ * Check the entire batch before writing any file. The XML writers either
+ * supply transfer details or cannot express an explicit cash/card request.
+ * POHODA also needs the first issuer for the enclosing data pack.
+ */
+export const checkXmlInvoices = (records: readonly InvoiceExportRecord[]) => {
+  const first = records.at(0);
+  if (!first) {
+    return invalidInput("There are no issued invoices to export");
+  }
+  if (invoiceXmlPaymentConflicts(records).length > 0) {
+    return invalidInput(
+      "XML cannot preserve cash or card payment instructions. Export the PDF or spreadsheet instead.",
+    );
+  }
+  return Result.ok(first);
 };
 
 /** Participating matters; the invoice's client scope never substitutes an anchor. */

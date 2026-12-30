@@ -87,6 +87,13 @@ const visualLoaders = {
       return { default: HandoffConfirmationPlayground };
     },
   },
+  "invoice-instructions": {
+    load: async () => {
+      const { InvoiceInstructionsPlayground } =
+        await import("./-components/invoice-instructions-playground");
+      return { default: InvoiceInstructionsPlayground };
+    },
+  },
   "invoice-removal": {
     load: async () => {
       const { InvoiceRemovalPlayground } =

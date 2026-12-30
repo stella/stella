@@ -24,6 +24,13 @@ const SUMMARY_NEEDS = "    # npm-release-summary-needs";
 const WORKFLOW_PATH = ".github/workflows/publish-npm.yml";
 const EVENT_POLICY_PATH = ".github/ci-event-policy.json";
 const RELEASE_EVENT_POLICY = "main";
+// Jobs a package's publish waits for beside its dependencies: a CLI version
+// goes to npm only after its standalone executables are public.
+const RELEASE_PREREQUISITES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["cli", ["cli-native-upload"]],
+]);
+export const prerequisitesOf = (directory: string) =>
+  RELEASE_PREREQUISITES.get(directory) ?? [];
 
 class NpmReleaseGraphError extends Error {
   override name = "NpmReleaseGraphError";
@@ -167,6 +174,7 @@ export const renderNpmReleaseJobs = (
       ...dependencies.map(
         (dependency) => `      - ${npmReleaseJobId(dependency)}`,
       ),
+      ...prerequisitesOf(directory).map((job) => `      - ${job}`),
       "    if: >-",
       "      always() && !cancelled()",
       "      && needs.pack.result == 'success'",
@@ -178,6 +186,9 @@ export const renderNpmReleaseJobs = (
       ...dependencies.map(
         (dependency) =>
           `      && (!${selected(dependency)} || needs.${npmReleaseJobId(dependency)}.result == 'success')`,
+      ),
+      ...prerequisitesOf(directory).map(
+        (job) => `      && needs.${job}.result == 'success'`,
       ),
       "    permissions:",
       "      actions: read",
@@ -233,6 +244,7 @@ export const renderNpmReleaseWorkflow = ({
     "release-trigger",
     "pack",
     ...graph.map(({ directory }) => npmReleaseJobId(directory)),
+    ...graph.flatMap(({ directory }) => prerequisitesOf(directory)),
   ];
   const summary = `${SUMMARY_NEEDS}\n    needs:\n${needs.map((job) => `      - ${job}`).join("\n")}`;
   const summaryStart = rendered.indexOf(SUMMARY_NEEDS);
@@ -341,6 +353,7 @@ export const npmReleaseGraphProblems = ({
       "release-trigger",
       "pack",
       ...dependencies.map(npmReleaseJobId),
+      ...prerequisitesOf(directory),
     ];
     if (
       !Array.isArray(needs) ||

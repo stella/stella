@@ -69,6 +69,7 @@ import {
   createEntityFromBufferOnce,
   SameBytesFiledError,
 } from "@/api/lib/entities/create-from-buffer";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import {
   entityListCursorCondition,
   entityListTimestampCursorExpr,
@@ -115,6 +116,11 @@ import {
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
 import { canExtractMimeType } from "@/api/lib/search/extractable-mime-types";
+import {
+  formatPages,
+  loadMissingTextPages,
+} from "@/api/lib/search/missing-text";
+import { unreadPagesMarkOf } from "@/api/lib/search/unread-pages";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_OUTPUT_CONTRACT,
@@ -651,6 +657,38 @@ type CurrentDocumentForState = {
   }[];
 };
 
+type DocumentProcessingRemediation =
+  | {
+      type: "action";
+      tool: typeof MCP_CAPABILITY_EXECUTORS.write;
+      arguments: {
+        capability: "entities.ocr.create";
+        input: {
+          params: {
+            matterId: SafeId<"workspace">;
+            entityId: SafeId<"entity">;
+          };
+          body: { fieldId: SafeId<"field"> };
+        };
+      };
+    }
+  | {
+      type: "escalation";
+      requiredScope: "stella:matters_write";
+      requiredPermission: "entity:update";
+      instruction: string;
+    };
+
+/** Where the recognition of a partial text's missing pages stands. */
+type PartialRecognition =
+  | { status: "pending" }
+  | {
+      status: "failed";
+      retryable: boolean;
+      remediation: DocumentProcessingRemediation;
+    }
+  | { status: "not_started"; remediation: DocumentProcessingRemediation };
+
 type DocumentContentState =
   | { status: "not_applicable" }
   | {
@@ -658,6 +696,17 @@ type DocumentContentState =
       source: "direct_docx" | "extracted_text";
       sourceVersionId: SafeId<"entityVersion">;
       updatedAt: string;
+      /** Pages recognition found no text on. */
+      pagesWithoutText?: string;
+    }
+  | {
+      status: "partial";
+      source: "extracted_text";
+      sourceVersionId: SafeId<"entityVersion">;
+      updatedAt: string;
+      /** Pages the text lacks. */
+      unreadPages: string;
+      recognition: PartialRecognition;
     }
   | {
       status: "pending";
@@ -668,27 +717,7 @@ type DocumentContentState =
   | {
       status: typeof DOCUMENT_PROCESSING_REQUIRED_STATUS;
       sourceVersionId: SafeId<"entityVersion">;
-      remediation:
-        | {
-            type: "action";
-            tool: typeof MCP_CAPABILITY_EXECUTORS.write;
-            arguments: {
-              capability: "entities.ocr.create";
-              input: {
-                params: {
-                  matterId: SafeId<"workspace">;
-                  entityId: SafeId<"entity">;
-                };
-                body: { fieldId: SafeId<"field"> };
-              };
-            };
-          }
-        | {
-            type: "escalation";
-            requiredScope: "stella:matters_write";
-            requiredPermission: "entity:update";
-            instruction: string;
-          };
+      remediation: DocumentProcessingRemediation;
     }
   | {
       status: "failed";
@@ -800,8 +829,12 @@ const loadDocumentProcessingStates = async ({
               workspaceId: { eq: workspaceId },
             },
             columns: {
+              unreadPages: true,
+              unreadPagesExtractedAt: true,
+              unreadPagesReaderVersion: true,
               charCount: true,
               extractedAt: true,
+              ocrRunId: true,
               sourceEntityVersionId: true,
               sourceFieldId: true,
               sourceFileId: true,
@@ -869,6 +902,17 @@ const loadDocumentProcessingStates = async ({
     currentVersionId: current.currentVersionId,
     fields: current.fields,
   });
+  const missingPages = currentExtracted
+    ? await context.scopedDb(
+        async (tx) =>
+          await loadMissingTextPages({
+            entityVersionId: current.currentVersionId,
+            extracted: currentExtracted,
+            tx,
+            workspaceId,
+          }),
+      )
+    : { unread: [], withoutResult: [] };
   // Keep this defensive check even though the database query applies the same
   // source identity fence; test doubles and future query refactors must not let
   // a superseded file influence current state.
@@ -929,6 +973,47 @@ const loadDocumentProcessingStates = async ({
     }) &&
     context.grantedScopes.includes("stella:matters_write");
 
+  const recognitionRemediation = (): DocumentProcessingRemediation =>
+    canQueueManualOcr
+      ? {
+          type: "action",
+          tool: MCP_CAPABILITY_EXECUTORS.write,
+          arguments: {
+            capability: "entities.ocr.create",
+            input: {
+              // The remediation is handed to an agent to call verbatim, so
+              // it speaks the public name the capability advertises.
+              params: { matterId: workspaceId, entityId },
+              body: {
+                fieldId:
+                  sourceFieldId ??
+                  panic("OCR remediation requires a source field"),
+              },
+            },
+          },
+        }
+      : {
+          type: "escalation",
+          requiredScope: "stella:matters_write",
+          requiredPermission: "entity:update",
+          instruction:
+            "Ask a matter editor to start document processing for this field.",
+        };
+
+  const resolvePartialRecognition = (): PartialRecognition => {
+    if (ocrRun?.status === "queued" || ocrRun?.status === "running") {
+      return { status: "pending" };
+    }
+    return ocrRun?.status === "failed" &&
+      ocrRun.errorCode !== "search_index_failed"
+      ? {
+          status: "failed",
+          retryable: isDocumentProcessingRetryScheduled(ocrRun),
+          remediation: recognitionRemediation(),
+        }
+      : { status: "not_started", remediation: recognitionRemediation() };
+  };
+
   const resolveContentState = (): DocumentContentState => {
     if (
       !sourceFile.encrypted &&
@@ -955,12 +1040,25 @@ const loadDocumentProcessingStates = async ({
       };
     }
     if (currentExtracted && currentExtracted.charCount > 0) {
-      return {
-        status: "ready",
+      const base = {
         source: "extracted_text",
         sourceVersionId: current.currentVersionId,
         updatedAt: currentExtracted.extractedAt.toISOString(),
-      };
+      } as const;
+      return missingPages.unread.length > 0
+        ? {
+            ...base,
+            status: "partial",
+            unreadPages: formatPages(missingPages.unread),
+            recognition: resolvePartialRecognition(),
+          }
+        : {
+            ...base,
+            status: "ready",
+            ...(missingPages.withoutResult.length > 0
+              ? { pagesWithoutText: formatPages(missingPages.withoutResult) }
+              : {}),
+          };
     }
     if (
       ocrRun?.status === "failed" &&
@@ -996,6 +1094,8 @@ const loadDocumentProcessingStates = async ({
     }
     if (
       currentExtracted?.charCount === 0 &&
+      // A file of empty pages has nothing to recognize.
+      unreadPagesMarkOf(currentExtracted)?.pages.length !== 0 &&
       (ocrRun === undefined || ocrTerminalCancellation) &&
       extractionMimeType === PDF_MIME_TYPE &&
       (settings?.documentProcessingMode ?? DEFAULT_DOCUMENT_PROCESSING_MODE) ===
@@ -1004,31 +1104,7 @@ const loadDocumentProcessingStates = async ({
       return {
         status: DOCUMENT_PROCESSING_REQUIRED_STATUS,
         sourceVersionId: current.currentVersionId,
-        remediation: canQueueManualOcr
-          ? {
-              type: "action",
-              tool: MCP_CAPABILITY_EXECUTORS.write,
-              arguments: {
-                capability: "entities.ocr.create",
-                input: {
-                  // The remediation is handed to an agent to call verbatim, so
-                  // it speaks the public name the capability advertises.
-                  params: { matterId: workspaceId, entityId },
-                  body: {
-                    fieldId:
-                      sourceFieldId ??
-                      panic("OCR remediation requires a source field"),
-                  },
-                },
-              },
-            }
-          : {
-              type: "escalation",
-              requiredScope: "stella:matters_write",
-              requiredPermission: "entity:update",
-              instruction:
-                "Ask a matter editor to start document processing for this field.",
-            },
+        remediation: recognitionRemediation(),
       };
     }
     if (currentExtracted) {
@@ -2491,6 +2567,7 @@ const deleteDocumentArgsSchema = nullAsAbsent(
         ),
       ),
     ),
+    confirmed_unsaved_text: confirmedUnsavedTextSchema,
   }),
 );
 
@@ -2516,6 +2593,8 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
   }
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
+  const { confirmed_unsaved_text: confirmedUnsavedText } = parsed.output;
+
   // Deleting a single version is an entity update; deleting the whole document
   // needs the stronger delete permission.
   if (parsed.output.version_id !== undefined) {
@@ -2530,6 +2609,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
         entityId,
         versionId,
         deletedByUserId: context.userId,
+        confirmedUnsavedText,
         recordAuditEvent,
       }),
     );
@@ -2553,7 +2633,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
       workspaceId,
       deletedByUserId: context.userId,
       recordAuditEvent,
-      body: { entityIds: [entityId] },
+      body: { entityIds: [entityId], confirmedUnsavedText },
     }),
   );
   if (Result.isError(deleted)) {
@@ -2932,8 +3012,8 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       "returns the current version's name, kind, and property values. " +
       "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. " +
       "The default response also reports contentState and searchIndexState, " +
-      "including an actionable remediation or escalation requirement when " +
-      "document text processing is required. " +
+      "including missing pages and an actionable remediation or escalation " +
+      "requirement when document text processing is required. " +
       "Pass version_id to inspect a specific version instead. Pass version_id " +
       "and compare_with_version_id to get a plain-text line diff between two " +
       "versions. Pass include_versions to also return the version history. To " +

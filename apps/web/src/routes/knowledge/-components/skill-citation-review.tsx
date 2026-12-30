@@ -5,13 +5,10 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  ExternalLinkIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { ExternalLinkIcon, XIcon } from "@stll/ui/icons";
+import { Quote } from "@stll/ui/prose";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
@@ -172,9 +169,9 @@ export const SkillCitationReview = ({
               <Heading level={3} variant="label">
                 {t("source")}
               </Heading>
-              <blockquote className="border-s-2 ps-4 leading-relaxed whitespace-pre-wrap">
+              <Quote variant="review">
                 <bdi>{active.wording}</bdi>
-              </blockquote>
+              </Quote>
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">{t("missing")}</p>
@@ -213,7 +210,7 @@ export const SkillCitationReview = ({
           onClick={() => showHistory(!history)}
         >
           {t("total", { count: format.number(review.checked + review.stella) })}
-          {history ? <ChevronUpIcon /> : <ChevronDownIcon />}
+          <DisclosureChevron open={history} />
         </Button>
         <p className="text-muted-foreground text-sm">
           {t("breakdown", {

@@ -32,6 +32,12 @@
 // policy and passes it here.
 //     [--attempts 10 --interval-seconds 30]
 //
+// A CLI version is published only after its standalone executables, so one
+// platform that fails keeps the version off npm. The cut then names the jobs
+// that failed. A version that will never be published, because its commit
+// cannot be built, is listed with a reason in WITHHELD_VERSIONS_PATH; only
+// --previous-release-of reads that list.
+//
 // Exit codes: 0 every package is on npm, 1 a package lags, 2 bad arguments or
 // manifests, 3 the guard itself failed.
 
@@ -606,6 +612,99 @@ export const assessPublishLag = async (
     ),
   );
 
+export const WITHHELD_VERSIONS_PATH = "scripts/withheld-npm-versions.json";
+
+const REASON_MIN_LENGTH = 20;
+
+/** The versions, as `name@version`, that a cut may leave off npm. */
+export const parseWithheldVersions = (text: string): ReadonlySet<string> => {
+  const entries: unknown = JSON.parse(text);
+  if (!isRecord(entries)) {
+    return fail(`${WITHHELD_VERSIONS_PATH} must map versions to reasons`);
+  }
+  for (const [version, reason] of Object.entries(entries)) {
+    if (!/^@stll\/[a-z0-9-]+@\d+\.\d+\.\d+$/u.test(version)) {
+      return fail(`${WITHHELD_VERSIONS_PATH}: invalid version ${version}`);
+    }
+    if (
+      typeof reason !== "string" ||
+      reason.trim().length < REASON_MIN_LENGTH
+    ) {
+      return fail(`${WITHHELD_VERSIONS_PATH}: ${version} needs a reason`);
+    }
+  }
+  return new Set(Object.keys(entries));
+};
+
+const STANDALONE_CLI_JOB = /standalone CLI/u;
+const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled"]);
+
+/** Reads one GitHub API path; undefined when it cannot be read. */
+export type GithubReader = (apiPath: string) => unknown;
+
+const recordsIn = (value: unknown, field: string) => {
+  const entries = isRecord(value) ? value[field] : undefined;
+  return Array.isArray(entries) ? entries.filter(isRecord) : undefined;
+};
+
+/**
+ * Why a release's CLI version is not on npm, in one sentence: the standalone
+ * CLI jobs that failed in its newest failed publication. It explains
+ * a lag that is already certain, so a failed read is part of the sentence.
+ */
+export const explainCliLag = (releaseRef: string, read: GithubReader) => {
+  const runs = recordsIn(
+    read("actions/workflows/publish-npm.yml/runs?per_page=50"),
+    "workflow_runs",
+  );
+  if (runs === undefined) {
+    return "The publication runs could not be read.";
+  }
+  const run = runs.find(
+    ({ display_title: title, conclusion }) =>
+      typeof title === "string" &&
+      title.split(" ").includes(releaseRef) &&
+      typeof conclusion === "string" &&
+      FAILED_CONCLUSIONS.has(conclusion),
+  );
+  if (run === undefined || typeof run["id"] !== "number") {
+    return `No failed publication run of ${releaseRef} was found.`;
+  }
+  const url = `https://github.com/stella/stella/actions/runs/${run["id"]}`;
+  const jobs = recordsIn(
+    read(`actions/runs/${run["id"]}/jobs?per_page=100`),
+    "jobs",
+  );
+  if (jobs === undefined) {
+    return `The jobs of ${url} could not be read.`;
+  }
+  const failed = jobs.flatMap(({ name, conclusion }) =>
+    typeof name === "string" &&
+    typeof conclusion === "string" &&
+    STANDALONE_CLI_JOB.test(name) &&
+    FAILED_CONCLUSIONS.has(conclusion)
+      ? [name]
+      : [],
+  );
+  return failed.length === 0
+    ? `No standalone CLI job failed in ${url}.`
+    : `Failed in ${url}: ${failed.join(", ")}.`;
+};
+
+const readGithub: GithubReader = (apiPath) => {
+  const repository = process.env["GITHUB_REPOSITORY"];
+  if (repository === undefined) {
+    return undefined;
+  }
+  const shown = run([
+    "bash",
+    "scripts/gh-retry.sh",
+    "api",
+    `repos/${repository}/${apiPath}`,
+  ]);
+  return shown.ok ? JSON.parse(shown.stdout) : undefined;
+};
+
 export const laggingPackages = (rows: readonly PackageLag[]): PackageLag[] =>
   rows.filter((row) => row.status !== "current");
 
@@ -930,19 +1029,32 @@ const main = async (argv: readonly string[]): Promise<number> => {
     },
   });
   const table = renderLagTable(rows);
-  const lagging = laggingPackages(rows);
+  const withheld =
+    args.previousReleaseOf === undefined
+      ? new Set<string>()
+      : parseWithheldVersions(
+          await Bun.file(path.join(REPO_ROOT, WITHHELD_VERSIONS_PATH)).text(),
+        );
+  const lagging = laggingPackages(rows).filter(
+    ({ name, version }) => !withheld.has(`${name}@${version}`),
+  );
   if (lagging.length === 0) {
     process.stdout.write(
       `npm-publish-lag: ok, ${rows.length} package(s) at ${ref} are on npm.\n${table}\n`,
     );
     return 0;
   }
+  const cliLag =
+    args.previousReleaseOf !== undefined &&
+    lagging.some(({ directory }) => directory === "cli")
+      ? `${explainCliLag(ref, readGithub)} `
+      : "";
   process.stderr.write(
     `::error::npm-publish-lag: ${lagging.length} package(s) at ${ref} are not on npm: ${lagging
       .map((row) => `${row.name}@${row.version} (${row.status})`)
       .join(
         ", ",
-      )}. Publish them with publish-npm.yml before releasing again.\n${table}\n`,
+      )}. ${cliLag}Publish them with publish-npm.yml before releasing again, or list a version that cannot be built in ${WITHHELD_VERSIONS_PATH} (docs/releases.md).\n${table}\n`,
   );
   return 1;
 };

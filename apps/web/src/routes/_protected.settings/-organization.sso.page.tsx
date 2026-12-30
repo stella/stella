@@ -3,7 +3,9 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { BidiText } from "@stll/ui/bidi-text";
 import { DottedDetail } from "@stll/ui/dotted-detail";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -11,7 +13,7 @@ import {
   SSO_SETTINGS_QUERY_KEY,
 } from "@/features/sso/sso-api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import {
   hasSsoProvider,
@@ -113,10 +115,17 @@ export const OrganizationSsoPage = () => {
             <SsoOrganizationLinePending />
           ) : (
             <DottedDetail
-              title={organizationName}
+              title={<BidiText>{organizationName}</BidiText>}
               detail={t("settings.organization.sso.intro")}
             >
-              <bdi>{organizationName}</bdi>
+              {/* The card's title is the whole name, so the cut needs no hint. */}
+              <TruncatedText
+                className="block"
+                hint={false}
+                render={<BidiText />}
+              >
+                {organizationName}
+              </TruncatedText>
             </DottedDetail>
           )}
           <span className="text-muted-foreground">{status}</span>

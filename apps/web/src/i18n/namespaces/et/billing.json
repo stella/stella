@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Ettemaksuarved",
       "changed": "Summad muutusid. Kontrollige enne allalaadimist uuendatud aruannet.",
+      "currentExcess": "Praegused enammaksed",
       "download": "Laadi ZIP alla",
       "fallback": "Tarnekuupäeva puudumisel kasutatakse arve kuupäeva.",
       "large": "Aruanne on liiga suur. Eksportige toimikud eraldi.",
@@ -15,7 +16,8 @@
       "refunded": "Tagastatud",
       "scope": "Kõik juurdepääsetavad toimikud. Maksete ja tagasimaksete puhul kasutatakse nende enda kuupäevi.",
       "title": "Kuu eksport raamatupidajale",
-      "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita."
+      "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita.",
+      "xmlRefusal": "Kui kas või ühel arvel küsitakse sularaha- või kaardimakset, ei saa kogu kuu ZIP-arhiivi koos XML-failidega alla laadida. ZIP-arhiivi allalaadimiseks ilma XML-failideta valige „{option}“."
     },
     "addEntry": "Lisa kanne",
     "amount": "Summa",
@@ -182,12 +184,16 @@
       "continueToIssue": "Jätka väljastamisega",
       "datesAndPayment": "Kuupäevad ja makse",
       "days": "{days, plural, one {# päev} other {# päeva}}",
+      "defaultInstruction": "Tavalised arveandmed",
       "draftSavedTitle": "Arve mustand salvestatud",
       "dueIn": "Tähtaeg",
       "dueOn": "tähtaeg {date}",
       "flatFee": "Selles toimikus kehtib kindeltasu: arve sisaldab kokkulepitud {amount} ja allolev aeg on sellega kaetud.",
       "flatFeeLine": "Kokkulepitud kindeltasu",
       "include": "Lisa sellele arvele",
+      "instructionNotice": "Salvestage mustand ja kontrollige enne väljastamist makseviisi. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
+      "instructionReview": "Kinnitage selles mustandis salvestatud makseviis. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
+      "instructionUnavailable": "Valige selle valuuta või ostja puhul tavalised arveandmed.",
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",
       "issuedTitle": "Arve {number} väljastatud",
@@ -238,7 +244,10 @@
         "reverseCharge": "Kliendi käibemaksukohustuslase number on registreeritud teises riigis",
         "sellerNotVatPayer": "Müüja ei ole käibemaksukohustuslane"
       },
-      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}"
+      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}",
+      "xmlBlocked": "XML-eksporti takistavad arved",
+      "xmlChoices": "Kui soovite tasumist sularahas või kaardiga, pole XML-eksport saadaval järgmiste valikute puhul: {formats}. PDF-faile ja arvutustabeleid saab endiselt eksportida.",
+      "xmlLimits": "Sularaha- või kaardimakset nõudvaid arveid ei saa eksportida e-arve ega raamatupidamise XML-ina. PDF ja arvutustabelid on endiselt saadaval."
     },
     "invoiceNarrative": "Arve selgitus",
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
@@ -266,7 +275,8 @@
         "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
         "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
-        "none": "Ei krediteerita"
+        "none": "Ei krediteerita",
+        "unreservedNet": "Reale pärast kreeditarveid ja nende mustandeid jäänud netosumma: {amount}"
       },
       "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
@@ -402,6 +412,7 @@
         "replacementNext": "Väljastage nüüd parandatud arve",
         "replacementNumber": "Parandatud arve {number}",
         "replacementReopened": "Parandatud arve oli juba väljastatud ja on taas mustand. Väljastage see uuesti ja seejärel tühistage.",
+        "replacementVatFinal": "Kreeditarvetel, mida ei saa enam tühistada, on teistsugune käibemaks kui algsel arvel. Kustutage parandatud arve ja arveldage töö uuel arvel.",
         "replacementVoided": "Parandatud arve tühistati. Töö uuesti arveldamiseks väljastage kreeditarve tervete ridade kohta ja seejärel uus arve.",
         "replacementVoidedCreditNote": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
         "replacementVoidedCreditNoteNumber": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve {number} ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
@@ -559,6 +570,7 @@
       "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
       "clearBillableOrAdd": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või eemaldage märge „{billable}”.",
       "clearBillableOrAsk": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või eemaldage märge „{billable}”.",
+      "competingRate": "Vahepeal määrati tunnihinnaks {current}. Aeg salvestatakse selle hinnaga, mitte teie sisestatud hinnaga {entered}.",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
@@ -580,6 +592,9 @@
       "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
+      "inThisMatter": "selles toimikus",
+      "inlineFrom": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from}.",
+      "inlineUntil": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from} kuni {to}.",
       "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",
       "noRateFound": "Määr seadistamata",
@@ -594,15 +609,20 @@
       "rateCards": "Hinnakirjad",
       "rateCount": "{count, plural, one {# määr} other {# määra}}",
       "rateResolved": "Määr leitud",
+      "rateSavedCheckEntry": "Määr on salvestatud. Kontrollige ajakirjet enne salvestamist.",
       "rateTables": "Määratabelid",
+      "rateUnavailable": "Praegu ei saa tunnihinda salvestada. Aega ei kantud sisse.",
       "rates": "Määrad",
+      "saveRateAndLogTime": "Salvesta määr ja aeg",
+      "saveRateAndUpdateTime": "Salvesta määr ja uuenda ajakirjet",
       "setAsDefault": "Määra vaikimisi",
       "source": {
         "client": "Kliendi hinnakirjast",
         "matter": "Toimiku määratabelist",
         "organization": "Meeskonna hinnakirjast"
       },
-      "tableNamePlaceholder": "nt Standard 2025"
+      "tableNamePlaceholder": "nt Standard 2025",
+      "usualRate": "tavapärane tunnitasu"
     },
     "refunds": {
       "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",

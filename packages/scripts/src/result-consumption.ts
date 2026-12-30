@@ -5,7 +5,11 @@ import path from "node:path";
 import * as ts from "tsrs/ast";
 import { type Checker, IndexKind, type Program, type Type } from "tsrs/async";
 
-import { isPathInside, repoRelativePath } from "@stll/portable-path";
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 
 import {
   CODE_CHECK_LEGS,
@@ -61,8 +65,13 @@ export const scanResultConsumption = async ({
   program,
   checker,
   repositoryRoot,
-  sourceFiles,
+  sourceFiles: requested,
 }: ScanProgramOptions): Promise<ResultConsumptionDiagnostic[]> => {
+  // The program names its files with forward slashes on every platform.
+  const sourceFiles =
+    requested === undefined
+      ? undefined
+      : new Set([...requested].map((file) => portablePath(file)));
   const diagnostics: ResultConsumptionDiagnostic[] = [];
   const reportedDiscardedExpressions = new Set<ts.Expression>();
 

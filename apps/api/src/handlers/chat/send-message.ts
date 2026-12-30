@@ -28,9 +28,9 @@ import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
-  CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
+  localRunWebSearch,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MESSAGE_REWRITE_KIND,
@@ -57,6 +57,7 @@ import {
   type ActiveChatSkillContext,
   resolveActiveChatSkillContext,
 } from "@/api/handlers/chat/active-skill-context";
+import { readAgentPermissionsOnTx } from "@/api/handlers/chat/agent-permissions/load";
 import {
   authorizeRequestedAnswerAgain,
   refuseAnswerAgainTurn,
@@ -2876,10 +2877,15 @@ const loadTurnPromptTarget = async ({
     promptTarget: {
       type: "local_run",
       ...tools,
-      webSearch:
-        CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
-          runTarget.approvals
-        ],
+      // By the permission level alone: the run's start replaces it once the
+      // picked computer takes the member's standing permission
+      // (`instructionsWithWebSearch`).
+      webSearch: localRunWebSearch({
+        approvals: runTarget.approvals,
+        granted: [],
+        harness: runTarget.harness,
+        network: "open",
+      }),
       stellaWrites:
         CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
           runTarget.approvals
@@ -3567,6 +3573,14 @@ export const createSendMessage = (
                     })
                   ).map((grants) => grants.map(({ origin }) => origin))
                 : Result.ok([]),
+            readAgentPermissions: async () =>
+              await safeDb(
+                async (tx) =>
+                  await readAgentPermissionsOnTx(tx, {
+                    organizationId: session.activeOrganizationId,
+                    userId: user.id,
+                  }),
+              ),
             auditNetworkRefusal: async ({ harness, network }) => {
               const recorded = await safeDb(
                 async (tx) =>
@@ -4489,6 +4503,7 @@ export const createSendMessage = (
                   latestMessageId: parsedMessage.message.id,
                   storedHistory: storedHistory.value,
                   threadToolCallIds: threadNames.toolCallIds,
+                  shownCallInputs: body.shownCallInputs,
                   ...(owningAssistantMessage === undefined
                     ? {}
                     : { owningAssistantMessageId: owningAssistantMessage.id }),
@@ -5121,6 +5136,15 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
       return Result.ok(hydratedMessages);
     }
 
+    // As for an attached file: the run reads a PDF from its copy, and text it
+    // could not extract without tools stays in the message.
+    if (
+      openFile?.copy.type === "in_folder" &&
+      activeFileBinding.source.type === "pdf"
+    ) {
+      return Result.ok(hydratedMessages);
+    }
+
     const activeFileFallback = yield* Result.await(
       readActiveFileFallbackForModel({
         organizationId,
@@ -5130,14 +5154,6 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
         zipNameCodePage,
       }),
     );
-    // As for an attached file: the run reads a PDF from its copy, and text it
-    // could not extract without tools stays in the message.
-    if (
-      openFile?.copy.type === "in_folder" &&
-      activeFileFallback.type === "pdf"
-    ) {
-      return Result.ok(hydratedMessages);
-    }
     // A withdrawal during storage access or parsing must fence the model delivery too.
     const delivered = yield* Result.await(
       safeDb(async (tx) => {
@@ -5255,6 +5271,10 @@ const resolveActiveFileModelBinding = async ({
                   with: {
                     extractedContent: {
                       columns: {
+                        extractedAt: true,
+                        unreadPages: true,
+                        unreadPagesExtractedAt: true,
+                        unreadPagesReaderVersion: true,
                         charCount: true,
                         sourceEntityVersionId: true,
                         sourceFieldId: true,

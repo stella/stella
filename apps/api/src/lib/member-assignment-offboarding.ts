@@ -23,6 +23,7 @@ import {
   agentSkillGrants,
   agentSkillLawMemberSettings,
   billingDraftUserSettings,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
@@ -585,6 +586,8 @@ type RecordMemberSessionTransitionsOptions = {
   status: "revoked" | "cancelled";
   tx: Transaction;
   actor: MemberRemovalActor;
+  /** Whose sessions they were: the person who leaves. */
+  userId: SafeId<"user">;
   resourceType:
     | typeof AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION
     | typeof AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION;
@@ -600,6 +603,7 @@ const recordMemberSessionTransitions = async ({
   status,
   tx,
   actor,
+  userId,
   resourceType,
   rows,
   recordAuditEvent,
@@ -620,11 +624,16 @@ const recordMemberSessionTransitions = async ({
           resourceId: row.id,
           workspaceId: row.workspaceId,
           changes: { status: { old: "open", new: status } },
-          metadata: { cause: "membership_removed" },
+          metadata: { cause: "membership_removed", userId },
         },
       ],
     })),
   });
+};
+
+type CloseMemberExchangesOptions = ClearMemberAssignmentsOptions & {
+  /** The person nested work runs as; the exchanges closed are `userId`'s. */
+  nestedUserId: SafeId<"user">;
 };
 
 const closeMemberExchanges = async ({
@@ -633,7 +642,8 @@ const closeMemberExchanges = async ({
   userId,
   actor,
   recordAuditEvent,
-}: ClearMemberAssignmentsOptions) => {
+  nestedUserId,
+}: CloseMemberExchangesOptions) => {
   // audit: skip - removeWorkspaceMemberHandler and removeOrganizationMemberInTransaction record lifecycle audit rows; verifyAndDeleteUser calls recordAccountDeletionRequest in the same transaction.
   const workspaceScope = memberWorkspaceScope(scope);
   const scopedWorkspaces = tx
@@ -709,7 +719,7 @@ const closeMemberExchanges = async ({
       const changed = await runScopedWorkInTransaction({
         tx,
         organizationId,
-        userId,
+        userId: nestedUserId,
         workspaceScope: {
           type: WORKSPACE_ACCESS_MODE.explicit,
           workspaceIds: [
@@ -741,6 +751,7 @@ const closeMemberExchanges = async ({
                 status: "cancelled",
                 tx: auditTx,
                 actor,
+                userId,
                 resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
                 rows: organizationSessions.filter(({ id }) => ids.has(id)),
                 recordAuditEvent,
@@ -758,6 +769,44 @@ const closeMemberExchanges = async ({
     // db-await-in-loop: bounded signing pages must lock, transition and audit in organization/session order before the next page.
     await closeNextOrganization(0);
   }
+};
+
+/**
+ * Signings are read only under the name of their matter. A removal from one
+ * matter names it, since a chat's transaction names none, and stays the
+ * remover's. The other removals run on the owner connection, which reads
+ * every matter.
+ */
+const closeMemberExchangesInMatters = async (
+  options: ClearMemberAssignmentsOptions,
+) => {
+  const { tx, scope, userId, actor } = options;
+  if (scope.type !== "workspace") {
+    await closeMemberExchanges({ ...options, nestedUserId: userId });
+    return;
+  }
+  const { workspaceId } = scope;
+  const matters = await tx
+    .select({ organizationId: workspaces.organizationId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  const { organizationId } =
+    matters.at(0) ?? panic("The matter of a removal is out of reach");
+  const nestedUserId =
+    memberRemovalActorUserId(actor) ??
+    panic("A person removes a member from a matter");
+  await runScopedWorkInTransaction({
+    tx,
+    organizationId,
+    userId: nestedUserId,
+    workspaceScope: {
+      type: WORKSPACE_ACCESS_MODE.explicit,
+      workspaceIds: [workspaceId],
+    },
+    fn: async (matterTx) => {
+      await closeMemberExchanges({ ...options, tx: matterTx, nestedUserId });
+    },
+  });
 };
 
 /**
@@ -1090,7 +1139,7 @@ export const clearMemberAssignments = async (
   await clearMemberObligationOwners(options);
   await clearMemberTaskAssignments(options);
   await clearMemberTimeEntryApprovals(options);
-  await closeMemberExchanges(options);
+  await closeMemberExchangesInMatters(options);
   await clearContactAssignmentsByOrganization(options);
   await clearMemberRequestReceipts(options);
 };
@@ -1860,6 +1909,7 @@ const cancelMemberDesktopSessions = async ({
           status: closure.status,
           tx: auditTx,
           actor,
+          userId,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
           rows: closed.map((row) => ({
             id: row.id,
@@ -2085,8 +2135,9 @@ const clearMemberConnectorAuthorization = async ({
   // them (queued messages, an unsettled turn) ends by the same routine as
   // leaving, before the shares that let them write go.
   await endMemberCoworkOnTx({ tx, organizationId, recordAuditEvent, userId });
-  // The member's own chat settings: tool grants, limit reminders, browser
-  // site approvals and the agent's notes about websites. Also every share of
+  // The member's own chat settings: tool grants, what their agents may do
+  // without asking, limit reminders, browser site approvals and the agent's
+  // notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization
   // restores none of it, with their own read markers and pins of such
   // threads; shares they made of their own threads stay with those threads.
@@ -2095,6 +2146,7 @@ const clearMemberConnectorAuthorization = async ({
   const clearedSettings = [];
   for (const table of [
     chatToolGrants,
+    chatAgentPermissions,
     chatLimitReminders,
     chatBrowserSiteNotes,
     chatThreadShares,
@@ -2114,19 +2166,20 @@ const clearMemberConnectorAuthorization = async ({
       ),
     );
   }
-  const [tools, reminders, notes, shares, readers] = clearedSettings;
+  const [tools, agents, reminders, notes, shares, readers] = clearedSettings;
   if (
     !tools ||
+    !agents ||
     !reminders ||
     !notes ||
     !shares ||
     !readers ||
-    clearedSettings.length !== 5
+    clearedSettings.length !== 6
   ) {
     panic("Every member setting must have a clearing CTE");
   }
   await tx
-    .with(tools, reminders, notes, shares, readers)
+    .with(tools, agents, reminders, notes, shares, readers)
     .delete(chatBrowserSiteGrants)
     .where(
       and(
@@ -2458,6 +2511,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [desktopEditHandoffs.createdBy, "cleared"],
   [pdfSigningSessions.createdBy, "cleared"],
   [chatToolGrants.userId, "cleared"],
+  [chatAgentPermissions.userId, "cleared"],
   [chatLimitReminders.userId, "cleared"],
   [chatBrowserSiteGrants.userId, "cleared"],
   [chatBrowserSiteNotes.userId, "cleared"],

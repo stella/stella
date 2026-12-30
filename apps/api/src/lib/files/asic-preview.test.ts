@@ -56,7 +56,7 @@ test("reads ASiC-E payloads for preview and search from a legacy generic upload"
     {
       fileName: "filing.pdf",
       text: expect.stringContaining(marker),
-      textFormat: "markdown",
+      textFormat: "plain",
       status: "readable",
     },
     {

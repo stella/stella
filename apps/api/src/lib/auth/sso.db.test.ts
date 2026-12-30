@@ -930,7 +930,7 @@ describe("organization SSO", () => {
         earlier?.user.id ?? "",
         browserSession(earlier?.session.id),
       ),
-    ).toBe("sign_in_required");
+    ).toBe("outside_scope");
     // The same subject at the replacement does not sign in as the identity
     // the earlier provider created.
     const refused = await signInWithSso(
@@ -1071,7 +1071,14 @@ describe("organization SSO", () => {
         foreignSession?.user.id ?? "",
         browserSession(foreignSession?.session.id),
       ),
-    ).toBe("sign_in_required");
+    ).toBe("outside_scope");
+    expect(
+      await ssoAccessFor(
+        open.id,
+        ssoSession?.user.id ?? "",
+        browserSession(ssoSession?.session.id),
+      ),
+    ).toBe("outside_scope");
     expect(
       await ssoAccessFor(
         required.id,

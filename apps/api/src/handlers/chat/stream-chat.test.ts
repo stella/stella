@@ -6306,6 +6306,7 @@ describe("chat attempt terminal classification", () => {
         hasNativeContinuation: false,
         primaryError: new ChatEmptyCompletionError({ message: "empty" }),
         runMode: CHAT_RUN_MODE.agent,
+        startedTools: new Set(),
       }),
     ).toBe(false);
   });
@@ -6317,9 +6318,31 @@ describe("chat attempt terminal classification", () => {
         hasNativeContinuation: false,
         primaryError: new ChatEmptyCompletionError({ message: "empty" }),
         runMode: undefined,
+        startedTools: new Set(),
       }),
     ).toBe(true);
   });
+
+  test.each([
+    { startedTools: ["list_templates", "read_document"], follows: true },
+    { startedTools: ["web_search"], follows: false },
+    { startedTools: ["save_site_notes"], follows: false },
+    { startedTools: ["mcp__external__read"], follows: false },
+    { startedTools: ["list_templates", "delete_document"], follows: false },
+  ])(
+    "a second model follows an attempt that started $startedTools: $follows",
+    ({ follows, startedTools }) => {
+      expect(
+        shouldAttemptChatFallback({
+          hasFallbackModel: true,
+          hasNativeContinuation: false,
+          primaryError: new ChatEmptyCompletionError({ message: "empty" }),
+          runMode: undefined,
+          startedTools: new Set(startedTools),
+        }),
+      ).toBe(follows);
+    },
+  );
 
   test("does not replay a native continuation through fallback", () => {
     expect(
@@ -6328,6 +6351,7 @@ describe("chat attempt terminal classification", () => {
         hasNativeContinuation: true,
         primaryError: new ChatEmptyCompletionError({ message: "empty" }),
         runMode: undefined,
+        startedTools: new Set(),
       }),
     ).toBe(false);
   });
@@ -6382,6 +6406,7 @@ describe("chat attempt terminal classification", () => {
         hasNativeContinuation: false,
         primaryError: moderated,
         runMode: undefined,
+        startedTools: new Set(),
       }),
     ).toBe(false);
   });
@@ -8006,8 +8031,11 @@ test("provider diagnostic matches the wire and persisted terminal outcome", asyn
   expect(terminal?.metadata?.["providerDiagnostic"]).toEqual(
     providerDiagnostic,
   );
+  // The refusal is the organization's setup, so the turn names it as one.
+  expect(terminal).toMatchObject(aiRunFailure("provider_credentials_rejected"));
   expect(result.finish?.outcome).toMatchObject({
     type: "failed",
+    error: "provider_credentials_rejected",
     providerDiagnostic,
   });
   const response = result.finish?.responseMessage;

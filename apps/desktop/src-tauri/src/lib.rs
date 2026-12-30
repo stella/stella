@@ -914,7 +914,7 @@ pub(crate) fn show_settings(handle: &tauri::AppHandle, view: SettingsView) {
           clipboard_shortcut::resume_after_window_closed(&resume_handle);
         }
         if matches!(event, tauri::WindowEvent::Focused(true)) {
-          feature_access::refresh_now();
+          feature_access::refresh_now(feature_access::RefreshCause::SettingsFocused);
         }
       });
     }

@@ -9,7 +9,7 @@ import {
   describeOutcome,
   type Gh,
   type GhResult,
-  writeCliVersionTag,
+  writeCliVersionTags,
 } from "./write-cli-version-tag";
 
 const REPO = "stella/stella";
@@ -19,6 +19,9 @@ const TAG_OBJECT = "c".repeat(40);
 const INNER_TAG_OBJECT = "d".repeat(40);
 const TAG = "@stll/cli@8.17.0";
 const TAG_REF_PATH = `repos/${REPO}/git/ref/tags/%40stll%2Fcli%408.17.0`;
+const FILES_TAG = "cli-v8.17.0";
+const FILES_TAG_REF_PATH = `repos/${REPO}/git/ref/tags/${FILES_TAG}`;
+const TAG_REF_PATHS = [TAG_REF_PATH, FILES_TAG_REF_PATH];
 
 type GitObject = { type: string; sha: string };
 
@@ -27,7 +30,7 @@ type World = {
   releases?: unknown;
   /** CLI manifests by the ref the contents API is asked for. */
   cli?: Record<string, unknown>;
-  /** The tag's ref object; "unreadable" answers a server error. */
+  /** The ref object of both tags; "unreadable" answers a server error. */
   tag?: GitObject | "unreadable";
   /** Annotated tag objects by SHA. */
   tagObjects?: Record<string, GitObject>;
@@ -53,7 +56,7 @@ const fakeGh = (world: World) => {
     const target = args.find((arg) => arg.startsWith("repos/")) ?? "";
     if (
       world.failing?.includes(target) ||
-      (target === TAG_REF_PATH && tag === "unreadable")
+      (TAG_REF_PATHS.includes(target) && tag === "unreadable")
     ) {
       return { ok: false, httpStatus: 502 };
     }
@@ -70,7 +73,7 @@ const fakeGh = (world: World) => {
         Array.isArray(world.releases) ? [world.releases] : world.releases,
       );
     }
-    if (target === TAG_REF_PATH) {
+    if (TAG_REF_PATHS.includes(target)) {
       return answer(tag === undefined ? undefined : { object: tag });
     }
     const tagObject = /^repos\/[^/]+\/[^/]+\/git\/tags\/([0-9a-f]{40})$/u.exec(
@@ -123,40 +126,44 @@ const world = (overrides: World = {}): World => ({
 
 const run = (setup: World, releaseRef = "v1.2.4") => {
   const { gh, calls } = fakeGh(setup);
-  const outcome = writeCliVersionTag({
+  const outcomes = writeCliVersionTags({
     repo: REPO,
     releaseRef,
     releaseSha: RELEASE_SHA,
     gh,
   });
   return {
-    outcome,
+    outcome: outcomes[0] ?? expect.unreachable("No tag outcome"),
+    outcomes,
     calls,
     created: calls.filter((call) => call.includes("POST")),
   };
 };
 
-test("a release that introduces the CLI version creates its tag on the release commit", () => {
-  const { outcome, calls, created } = run(world());
-  expect(outcome).toEqual({ kind: "created", tag: TAG, sha: RELEASE_SHA });
-  expect(created).toEqual([
-    [
+test("a release that introduces the CLI version creates its tags on the release commit", () => {
+  const { outcome, outcomes, calls, created } = run(world());
+  expect(outcomes).toEqual([
+    { kind: "created", tag: TAG, sha: RELEASE_SHA },
+    { kind: "created", tag: FILES_TAG, sha: RELEASE_SHA },
+  ]);
+  expect(created).toEqual(
+    [TAG, FILES_TAG].map((tag) => [
       "api",
       "--method",
       "POST",
       `repos/${REPO}/git/refs`,
       "-f",
-      `ref=refs/tags/${TAG}`,
+      `ref=refs/tags/${tag}`,
       "-f",
       `sha=${RELEASE_SHA}`,
-    ],
-  ]);
+    ]),
+  );
   const reads = calls.filter((call) => !call.includes("POST"));
   expect(reads.map((call) => call.at(-1))).toEqual([
     `repos/${REPO}/contents/packages/cli/package.json?ref=${RELEASE_SHA}`,
     `repos/${REPO}/releases?per_page=100`,
     `repos/${REPO}/contents/packages/cli/package.json?ref=refs%2Ftags%2Fv1.2.2`,
-    TAG_REF_PATH,
+    ...TAG_REF_PATHS,
   ]);
   expect(describeOutcome(outcome)).toEqual({
     line: `created ${TAG} at ${RELEASE_SHA}`,

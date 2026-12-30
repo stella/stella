@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Sei l’ultimo membro del team assegnato a una pratica visibile solo alle persone assegnate. Assegna un altro membro del team prima di andartene.",
     "leaveRefusedLockedMonth": "Hai un timer in corso in un mese bloccato. Chiedi a un amministratore di sbloccare quel mese prima di andartene.",
     "leaveRefusedOnlyOwner": "Sei l’unico proprietario. Nomina un altro membro proprietario prima di andartene.",
-    "leaveRefusedOrganizationChanged": "Ora in questo browser è aperta un’altra organizzazione. Ricarica la pagina, poi riprova.",
     "leavingOrganization": "Uscita dall’organizzazione…",
     "modelsAndProviders": "Modelli e provider",
     "organizationChangeCompleted": "Il tuo accesso all’organizzazione è già cambiato.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> ha eliminato il documento o la versione che stavi modificando. La tua bozza salvata resta disponibile fino al {keptUntil}.",
       "inboundEmailRefused": "Un’email di <bdi>{actorName}</bdi> non è stata archiviata",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> ti ha passato un elemento",
-      "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
+      "localRunLimitReset": "L’AI sul tuo computer può continuare la tua chat",
       "mention": "<bdi>{actorName}</bdi> ti ha menzionato in un commento",
       "reportExportFailed": "L’esportazione del report non è riuscita",
       "reportExportSucceeded": "Il tuo report è pronto",
@@ -162,8 +161,8 @@
           "title": "Elementi passati a te"
         },
         "localRunLimitReset": {
-          "description": "Quando l’agente di programmazione sul tuo computer può continuare una chat che hai chiesto di seguire.",
-          "title": "L’agente può continuare"
+          "description": "Quando l’AI sul tuo computer può continuare una chat che hai chiesto di seguire.",
+          "title": "L’AI può continuare"
         },
         "mention": {
           "description": "Quando qualcuno ti menziona in un commento.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Controlla i documenti di una pratica affermazione per affermazione rispetto ai fatti di un elenco",
       "betaInbox": "Posta e notifiche",
       "betaInboxDescription": "Mostra la Posta e la campanella delle notifiche",
-      "betaLocalAgents": "Agenti sul tuo computer",
+      "betaLocalAgents": "AI sul tuo computer",
       "betaLocalAgentsDescription": "Esegui chat con Codex o Claude Code sul tuo computer tramite stella desktop",
       "betaRequiresFeatures": "Attiva prima {features}",
       "betaTimeBillingDescription": "Mostra rilevazione tempi, fatture e spese",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Accesso completo alle tue pratiche e ai tuoi documenti.",
       "mcpLawLabel": "Endpoint del corpus giuridico",
       "mcpLawShortNote": "Solo giurisprudenza e normativa pubbliche, nessun dato delle pratiche.",
-      "mcpSetupHint": "Aggiungi un URL come connettore personalizzato in Claude, Cursor o un altro client MCP, poi accedi e approva l’accesso.",
+      "mcpSetupHint": "Aggiungi un URL come connettore personalizzato in Claude o in un’altra app di AI, poi accedi e autorizza l’accesso.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "URL del server",
+      "permissions": {
+        "description": "Cosa può fare l’AI sul tuo computer senza chiedertelo.",
+        "empty": "Nessuna autorizzazione salvata.",
+        "limited": "Queste autorizzazioni non sono attive.",
+        "loadFailed": "Impossibile caricare le autorizzazioni.",
+        "open": "Cercare sul web e aprire le pagine trovate",
+        "remove": "Revoca l’autorizzazione per {program}",
+        "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
+        "search": "Cercare sul web"
+      },
       "privateCredentialOnly": "Solo credenziale privata",
       "restricted": "Il tuo studio consente solo ad alcuni membri di collegare app. Chiedi a un amministratore.",
       "searchPlaceholder": "Cerca connessioni",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Emesso: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Applicato un blocco a fini legali",
       "auditLogsSentenceLegalHoldReleased": "Rimosso un blocco a fini legali",
-      "auditLogsSentenceNetworkPolicyRefused": "Rifiutata un’esecuzione dell’agente di programmazione per il limite di rete",
+      "auditLogsSentenceNetworkPolicyRefused": "Il limite di rete ha impedito di avviare l’AI sul computer di un membro",
       "auditLogsSentenceRedeemed": "Riscattato: {resource}",
       "auditLogsSentenceRefused": "Rifiutato: {resource}",
       "auditLogsSentenceReview": "Esaminato: {resource}",
@@ -922,6 +931,7 @@
         "case_law_matter_link": "collegamento tra giurisprudenza e pratica",
         "case_law_reader_answer": "risposta del lettore di giurisprudenza",
         "case_law_research_column": "colonna di ricerca nella giurisprudenza",
+        "chat_agent_permission": "autorizzazione AI",
         "chat_browser_site_grant": "approvazione di un sito web nella chat",
         "chat_browser_site_note": "nota di ricerca su un sito web nella chat",
         "chat_file": "file della chat",
@@ -1207,7 +1217,7 @@
       "leaveSummary": "Perderai l’accesso ai dati dello studio e le tue attività aperte resteranno senza assegnatario.",
       "legalPractice": "Attività legale",
       "localRuns": {
-        "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
+        "description": "Il massimo che la chat può fare senza chiedere: l’AI che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Cosa può fare la chat senza chiedere",
         "updated": "Permessi della chat aggiornati"
       },
@@ -1268,6 +1278,8 @@
           "providerDeleted": "Provider di identità rimosso",
           "providerDomains": "Domini",
           "providerRemoval": "I membri non potranno più accedere tramite {provider}.",
+          "providerRemovalAccess": "Chi ha effettuato l’accesso tramite {provider} perde subito l’accesso a questa organizzazione. Questo vale anche per te se hai usato questo metodo.",
+          "providerRemovalCode": "È possibile accedere di nuovo con un codice ricevuto via email.",
           "provisioningDescription": "Che cosa succede quando una persona che non è ancora membro accede per la prima volta tramite SSO.",
           "provisioningTitle": "Nuove persone del tuo dominio",
           "provisioningUpdated": "Impostazioni per le nuove persone aggiornate",

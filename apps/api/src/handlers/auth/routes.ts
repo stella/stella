@@ -1,6 +1,5 @@
 import { ANNOUNCED_REQUEST_FIELDS } from "@stll/api-contract/announced-request-fields";
 import { discoverSsoBodySchema } from "@stll/api-contract/sso";
-import type { AuthSocialProviderId } from "@stll/auth-model";
 
 import {
   discoverSsoByEmailDomain,
@@ -13,12 +12,12 @@ import metadataHandler from "@/api/handlers/auth/read-authorization-server-metad
 import { mount, routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { declaredOrganizationScope } from "@/api/lib/auth";
-import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
 import {
   OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH,
   OPENID_CONFIGURATION_DISCOVERY_PATH,
   ROOT_OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH,
 } from "@/api/lib/auth/auth-paths";
+import { getSocialAuthCapabilities } from "@/api/lib/auth/installation-sign-in";
 import { isReviewAccountConfigured } from "@/api/lib/auth/review-account";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -57,17 +56,6 @@ export const authMetadataRoute = routes({
     OPTIONS: metadataPreflight,
   },
 });
-
-const getSocialAuthCapabilities = () =>
-  ({
-    google: !!(env.GOOGLE_AUTH_CLIENT_ID && env.GOOGLE_AUTH_CLIENT_SECRET),
-    microsoft: !!(
-      env.MICROSOFT_AUTH_CLIENT_ID &&
-      env.MICROSOFT_AUTH_CLIENT_SECRET &&
-      env.MICROSOFT_AUTH_TENANT_ID
-    ),
-    apple: configuredAppleSignIn().type === "enabled",
-  }) satisfies Record<AuthSocialProviderId, boolean>;
 
 const authCapabilities = defineEndpoint.public(
   { effect: "unverified" },

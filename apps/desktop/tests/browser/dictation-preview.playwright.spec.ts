@@ -32,7 +32,7 @@ type Snapshot = {
   id?: number;
   paused?: boolean;
   menuOpen?: boolean;
-  microphoneFailed?: boolean;
+  switchFailure?: "lidClosed" | "microphone" | null;
   activeChoice?: string;
   icon?: string;
   noSoundDevice?: string;
@@ -55,7 +55,7 @@ const answered = (snapshot: Snapshot) => ({
   floating: false,
   paused: false,
   menuOpen: false,
-  microphoneFailed: false,
+  switchFailure: null,
   activeChoice: null,
   icon: null,
   id: null,
@@ -664,8 +664,13 @@ test("a held warning accepts microphone clicks and returns to click-through afte
   await expect
     .poll(async () => await microphoneActions(page))
     .toEqual([open, { id: silentHold.id, deviceId: null }]);
-  await answer(page, { ...silentHold, microphoneFailed: true });
+  await answer(page, { ...silentHold, switchFailure: "lidClosed" });
   await expect(menu).toHaveCount(0);
+  await expect(page.locator('[data-slot="dictation-speech"]')).toContainText(
+    /The built-in microphone hears nothing while the lid is closed\./u,
+  );
+  await expect(bar).not.toContainText(/Couldn’t switch/u);
+  await answer(page, { ...silentHold, switchFailure: "microphone" });
   await expect(bar).toContainText(/Couldn’t switch/u);
   await trigger.click();
   await answer(page, { ...silentHold, menuOpen: true });

@@ -1759,7 +1759,7 @@ test("a field a colleague clears keeps the draft and never saves it unasked", as
   });
   expect(
     await view.findByRole("alertdialog", {
-      name: messages.common.confirmAction,
+      name: messages.common.leaveUnsavedTitle,
     }),
   ).toBeDefined();
   view.unmount();

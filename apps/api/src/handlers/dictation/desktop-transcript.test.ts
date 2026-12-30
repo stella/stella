@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -12,7 +12,6 @@ import * as v from "valibot";
 
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { docxToMarkdown } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -22,80 +21,35 @@ import {
   fields,
   pendingUploads,
   properties,
-  workspaces,
 } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { createHttpApp } from "@/api/http/app";
-import { routes } from "@/api/http/route";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readDesktopTranscriptMatter } from "@/api/lib/dictation/desktop-transcript-access";
-import { createEntityFromBufferWithId } from "@/api/lib/entities/create-from-buffer";
-import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
-import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
-import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import {
-  authorizedMemberRole,
-  sessionMemberRole,
-} from "@/api/lib/permission-authorization";
-import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
-  claimFixtureDeviceProof,
-  createDesktopDeviceSigner,
-} from "@/api/tests/helpers/desktop-device-proof";
-import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import {
-  connectOwner,
-  disconnectOwner,
-} from "@/api/tests/helpers/owner-connection";
-import { serveForTest, type TestServer } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  createTestIds,
-  setupRlsTestData,
-} from "@/api/tests/security/rls-helpers";
-import type { TestIds } from "@/api/tests/security/rls-helpers";
+  AUDIO,
+  CLEANED,
+  FOLDER,
+  openTranscriptSaves,
+  PARAGRAPHS,
+  RECORDING,
+  TITLE,
+} from "@/api/tests/helpers/desktop-transcript-saves";
+import type {
+  Desktop,
+  TranscriptSaves,
+} from "@/api/tests/helpers/desktop-transcript-saves";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import { createDesktopDictationTranscriptEndpoint } from "./desktop-transcript";
-
-type Options = NonNullable<
-  Parameters<typeof createDesktopDictationTranscriptEndpoint>[0]
->;
-
-const TITLE = "Diktát – odpověď na mail";
-const PARAGRAPHS = [
-  { startMs: 0, text: "Memo to file in Novák versus Stavby Praha." },
-  { startMs: 102_000, text: "They propose a joint expert." },
-];
-const FOLDER = {
-  transcriptName: "Diktát – odpověď na mail – přepis",
-  cleanedName: "Diktát – odpověď na mail – upravený text",
-  instructionsLabel: "Pokyny k diktátu:",
-};
-const CLEANED = {
-  markdown: "## Odpověď\n\nDobrý den, **děkuji** za *zprávu*.",
-  instructions: ["Udělej z toho e-mail."],
-};
-const RECORDING = new TextEncoder().encode("recorded speech");
-const AUDIO = {
-  name: "Diktát – odpověď na mail.m4a",
-  mimeType: "audio/mp4",
-  size: RECORDING.byteLength,
-  sha256Hex: sha256Hex(RECORDING),
-};
-
 let database: TestDatabase;
-let ids: TestIds;
-let store: FakeS3;
-let servers: TestServer[] = [];
+let saves: TranscriptSaves;
+let ids: TranscriptSaves["ids"];
+let store: TranscriptSaves["store"];
+let save: TranscriptSaves["save"];
+let archiveMatter: TranscriptSaves["archiveMatter"];
 
 // timeout: migrates and seeds the shared test database on a first run.
 beforeAll(async () => {
@@ -103,113 +57,17 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
-  ids = createTestIds();
-  await setupRlsTestData(database, ids);
-  store = startFakeS3();
-  connectOwner(null);
+  saves = await openTranscriptSaves(database);
+  ({ archiveMatter, ids, save, store } = saves);
 });
 
 afterEach(async () => {
-  disconnectOwner();
-  store.stop();
-  await Promise.all(servers.map(async (server) => await server.stop()));
-  servers = [];
+  await saves.close();
 });
 
 afterAll(async () => {
   await releaseTestDb();
 });
-
-const dependencies: CreateEntityFromBufferDependencies = {
-  broadcastWorkspaceResourceUpdated: () => undefined,
-  enqueueEntitySearchRepairs,
-  enqueueImageThumbnailOrMarkFailed: async () => await Promise.resolve(),
-  enqueuePdfDerivativeOrMarkFailed: async () => await Promise.resolve(),
-  flushEntitySearchRepairs: async () =>
-    await Promise.resolve({ failed: 0, repaired: 0 }),
-  processExtraction: async () => await Promise.resolve(),
-  requestNativeExtractionRun,
-};
-
-type Desktop = {
-  emailVerified?: boolean;
-  matters?: SafeId<"workspace">[];
-  readMatter?: typeof readDesktopTranscriptMatter;
-  readOnly?: boolean;
-  userId?: SafeId<"user">;
-};
-
-/** Saves from a linked desktop: member A1's, which sees only matter A1,
- *  unless the test says otherwise. */
-const save = async (
-  body: Record<string, unknown>,
-  {
-    emailVerified = true,
-    matters = [ids.wsA1],
-    readMatter = readDesktopTranscriptMatter,
-    readOnly = false,
-    userId = ids.userA1,
-  }: Desktop = {},
-) => {
-  const credential = "desktop-transcript-fixture";
-  const device = await createDesktopDeviceSigner();
-  const endpoint = createDesktopDictationTranscriptEndpoint({
-    authorizeAccount: asTestRaw<NonNullable<Options["authorizeAccount"]>>(
-      async (request: Request) =>
-        Result.ok({
-          consumedProof: await claimFixtureDeviceProof({
-            credential,
-            deviceJkt: device.deviceJkt,
-            keyId: "linked-desktop",
-            request: await device.signRequest({ credential, request }),
-          }),
-          featureAccessSnapshot: buildFeatureAccessSnapshot({
-            enrolments: [],
-            identity: { email: "member@example.test", emailVerified },
-            organizationId: ids.orgA,
-            userId,
-          }),
-          keyId: "linked-desktop",
-          memberRole: readOnly
-            ? authorizedMemberRole({
-                credential: {
-                  permissions: { workspace: ["read"] },
-                  type: "attenuated",
-                },
-                role: "member",
-              })
-            : sessionMemberRole("member"),
-          organizationId: ids.orgA,
-          scopedDb: createScopedDb(database, matters, ids.orgA, userId),
-          userId,
-        }),
-    ),
-    createEntity: async (input) =>
-      await createEntityFromBufferWithId({ ...input, dependencies }),
-    readMatter,
-  });
-  const running = serveForTest(
-    createHttpApp({
-      middleware: [errorBoundary],
-      routes: routes({ "/transcripts": { POST: endpoint } }),
-    }),
-  );
-  servers.push(running);
-  const response = await running.fetch(
-    new Request("http://localhost/transcripts", {
-      body: JSON.stringify({
-        matterId: ids.wsA1,
-        paragraphs: PARAGRAPHS,
-        title: TITLE,
-        ...body,
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    }),
-  );
-  const answer: unknown = await response.json();
-  return { answer, status: response.status };
-};
 
 const folderNamed = async (name: string): Promise<SafeId<"entity">> =>
   (
@@ -265,13 +123,6 @@ const documentCount = async () =>
     entities,
     and(eq(entities.workspaceId, ids.wsA1), eq(entities.kind, "document")),
   );
-
-const archiveMatter = async () => {
-  await database
-    .update(workspaces)
-    .set({ status: WORKSPACE_STATUS.archived })
-    .where(eq(workspaces.id, ids.wsA1));
-};
 
 test("an older desktop's transcript is stored at the matter's root", async () => {
   const before = await documentCount();
@@ -670,97 +521,5 @@ test.each(OTHER_SAVES)(
     const { body, desktop } = second();
     expect((await save({ ...BOTH_TEXTS, ...body }, desktop)).status).toBe(200);
     expect(await matterEntries()).toHaveLength(before.length + 6);
-  },
-);
-
-test("a matter archived after the save was allowed receives nothing", async () => {
-  const { changes, result } = await changedRows(database, {
-    act: async () =>
-      await save(
-        { folder: FOLDER },
-        {
-          readMatter: async (...matter) => {
-            const allowed = await readDesktopTranscriptMatter(...matter);
-            await archiveMatter();
-            return allowed;
-          },
-        },
-      ),
-    neighbors: [ids.wsA2],
-  });
-
-  expect(result.status).toBe(409);
-  expect(Object.keys(changes)).toEqual(["workspaces"]);
-  expect(store.requests).toEqual([]);
-});
-
-type Refusal = {
-  because: string;
-  body?: () => Record<string, unknown>;
-  desktop?: Desktop;
-  status: number;
-};
-
-const REFUSALS: Refusal[] = [
-  {
-    because: "without the dictation decision",
-    desktop: { emailVerified: false },
-    status: 403,
-  },
-  {
-    because: "without the right to create documents",
-    desktop: { readOnly: true },
-    status: 403,
-  },
-  {
-    because: "for a matter the member does not see",
-    body: () => ({ matterId: ids.wsA2 }),
-    status: 404,
-  },
-  {
-    because: "without paragraphs",
-    body: () => ({ paragraphs: [] }),
-    status: 422,
-  },
-  { because: "without a title", body: () => ({ title: "   " }), status: 422 },
-  {
-    because: "past four hours",
-    body: () => ({
-      paragraphs: [{ startMs: 4 * 60 * 60 * 1000 + 1, text: "late" }],
-    }),
-    status: 422,
-  },
-  {
-    because: "with cleaned-up text and no folder",
-    body: () => ({ cleaned: CLEANED }),
-    status: 422,
-  },
-  {
-    because: "with a recording and no folder",
-    body: () => ({ audio: AUDIO }),
-    status: 422,
-  },
-  {
-    because: "with a folder that has no label",
-    body: () => ({ folder: { ...FOLDER, instructionsLabel: "" } }),
-    status: 422,
-  },
-  {
-    because: "with an unknown field",
-    body: () => ({ cleaned: { ...CLEANED, extra: true }, folder: FOLDER }),
-    status: 422,
-  },
-];
-
-test.each(REFUSALS)(
-  "a save $because is refused and stores nothing",
-  async ({ body = () => ({}), desktop, status }) => {
-    const { changes, result } = await changedRows(database, {
-      act: async () => await save(body(), desktop),
-    });
-
-    expect(result.status).toBe(status);
-    expect(changes).toEqual({});
-    expect(store.requests).toEqual([]);
   },
 );

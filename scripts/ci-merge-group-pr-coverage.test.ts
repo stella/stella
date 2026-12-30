@@ -212,6 +212,8 @@ const SCOPE_PLAN_FIXTURES = {
   web_build_pr_required: "apps/web/e2e/production/documents.spec.ts",
   web_image_smoke_required: "apps/web/Dockerfile",
   windows_scripts_required: "scripts/windows/setup.ps1",
+  windows_cli_required: "packages/cli/src/cli.ts",
+  windows_installer_required: "apps/landing/public/install.ps1",
 } as const;
 
 const PLAN_FIXTURES = [

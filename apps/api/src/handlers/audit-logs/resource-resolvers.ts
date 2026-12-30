@@ -239,6 +239,11 @@ const AUDIT_RESOURCE_RESOLVERS = {
     type: "unresolvable",
     reason: "No canonical user-facing name source",
   },
+  // What it allows, and which agent, travel in the entry's metadata.
+  [AUDIT_RESOURCE_TYPE.CHAT_AGENT_PERMISSION]: {
+    type: "unresolvable",
+    reason: "No canonical user-facing name source",
+  },
   // The website it allows travels in the entry's metadata (`browserOrigin`).
   [AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_GRANT]: {
     type: "unresolvable",

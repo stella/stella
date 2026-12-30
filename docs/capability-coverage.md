@@ -295,6 +295,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `invoices.lines.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-delete` | `DELETE /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.lines.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-update` | `PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_invoices` | `GET /v1/invoices/:workspaceId` |
+| `invoices.payment-instructions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payment-instructions-create` | `PUT /v1/invoices/:workspaceId/payment-instructions` |
 | `invoices.payments.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-create` | `POST /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-list` | `GET /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.void` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-void` | `POST /v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void` |
@@ -583,8 +584,10 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `rates.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-delete` | `DELETE /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-list` | `GET /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-update` | `PATCH /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.first.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates first-create` | `PUT /v1/rates/:workspaceId/first` |
 | `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` | `GET /v1/rates/:workspaceId` |
 | `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` | `GET /v1/rates/:workspaceId/resolve` |
+| `rates.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates suggestions-list` | `GET /v1/rates/:workspaceId/suggestions` |
 | `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` | `PATCH /v1/rates/:workspaceId` |
 
 ## recording-transcriptions
@@ -942,10 +945,10 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 31 |
 | auth_plumbing | 70 |
 | billing_ui | 2 |
-| chat_thread_ui | 65 |
+| chat_thread_ui | 69 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 37 |
+| document_processing | 38 |
 | health_infra | 2 |
 | hosted_billing | 9 |
 | human_confirmation | 8 |

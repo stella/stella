@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { ownEntry } from "@stll/api-contract/own-key";
 
 import { arrayOrEmpty } from "@/api/lib/array";
+import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 
 // A thread holds each tool call id once. Some providers number calls per
@@ -15,7 +16,8 @@ import { isRecord } from "@/api/lib/type-guards";
 // passes through here (`withProviderStreamContract`), which gives a reused id
 // a fresh one before anything else reads it. The provider reads the fresh id
 // back in later history, which is sound: an id is opaque as long as a call
-// and its result carry the same one.
+// and its result carry the same one. An id over `chatToolCallIdBytesMax`, which
+// no request path could carry, gets a fresh one the same way.
 //
 // The history a request carries is only a window of the thread: the send
 // window and compaction leave older turns out, and compaction inside a run
@@ -79,6 +81,14 @@ const callIdsOf = (messages: readonly ModelMessage[]): string[] =>
     ...(message.toolCallId === undefined ? [] : [message.toolCallId]),
   ]);
 
+/** What a fresh id starts with where the provider's own leaves no room. */
+const FRESH_ID_BASE = "call";
+/** Bytes a fresh id keeps for its suffix. */
+const FRESH_ID_SUFFIX_BYTES = 24;
+
+const idFits = (id: string, room = 0): boolean =>
+  Buffer.byteLength(id) + room <= LIMITS.chatToolCallIdBytesMax;
+
 /**
  * Every tool call id one thread holds, the ones its current run starts
  * included. One ledger serves every request of one run (fallback attempts
@@ -101,13 +111,15 @@ export class ToolCallIdLedger {
     this.#taken.add(id);
   }
 
-  /** Allocate and take `id` with the first numeric suffix not yet in this ledger. */
+  /** Allocate and take `id`, or a short base where it leaves no room, with the
+   *  first numeric suffix not yet in this ledger. */
   takeFresh(id: string): string {
-    for (let suffix = this.#nextSuffix.get(id) ?? 2; ; suffix += 1) {
-      const candidate = `${id}_${String(suffix)}`;
+    const base = idFits(id, FRESH_ID_SUFFIX_BYTES) ? id : FRESH_ID_BASE;
+    for (let suffix = this.#nextSuffix.get(base) ?? 2; ; suffix += 1) {
+      const candidate = `${base}_${String(suffix)}`;
       if (!this.#taken.has(candidate)) {
         this.#taken.add(candidate);
-        this.#nextSuffix.set(id, suffix + 1);
+        this.#nextSuffix.set(base, suffix + 1);
         return candidate;
       }
     }
@@ -144,7 +156,7 @@ export const withUniqueToolCallIds = async function* (
         if (chunk.type !== EventType.TOOL_CALL_START) {
           panic(`${chunk.type} does not start a tool call`);
         }
-        if (!taken.has(chunk.toolCallId)) {
+        if (!taken.has(chunk.toolCallId) && idFits(chunk.toolCallId)) {
           taken.take(chunk.toolCallId);
           yield chunk;
           break;

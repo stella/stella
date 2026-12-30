@@ -9,6 +9,31 @@ export const AUTH_SOCIAL_PROVIDER_IDS = [
   "apple",
 ] as const;
 export type AuthSocialProviderId = (typeof AUTH_SOCIAL_PROVIDER_IDS)[number];
+export type AccountSignInMethod =
+  "email-code" | "password" | AuthSocialProviderId;
+
+/** In display order, so a short instruction can name the first available method. */
+export const accountSignInMethods = ({
+  emailOtp,
+  password,
+  socialProviders,
+}: {
+  emailOtp: boolean;
+  password: boolean;
+  socialProviders: Readonly<Record<AuthSocialProviderId, boolean>>;
+}): AccountSignInMethod[] => {
+  const methods: AccountSignInMethod[] = [];
+  if (emailOtp) {
+    methods.push("email-code");
+  }
+  if (password) {
+    methods.push("password");
+  }
+  return [
+    ...methods,
+    ...AUTH_SOCIAL_PROVIDER_IDS.filter((id) => socialProviders[id]),
+  ];
+};
 /** The provider id of an account holding a password rather than an identity. */
 export const AUTH_CREDENTIAL_PROVIDER_ID = "credential";
 export const AUTH_ACCESS_RESET_ERROR_CODE = "confirm_access_reset";

@@ -854,12 +854,432 @@ const findokTitleField = (raw: string | undefined) => {
 
 const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
+  IDENTITY_MISMATCH: "detail-identity-mismatch",
+  IDENTITY_MISSING: "detail-identity-missing",
   PARTIAL: "detail-partial",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
   GONE: "detail-http-410",
   NO_PUBLISHER_ID: "publisher-id-unavailable",
 } as const;
+
+/** The received XML belongs to another decision than the manifest requested. */
+const FINDOK_DETAIL_IDENTITY_MISMATCH =
+  "case_law.ingestion.findok_detail_identity_mismatch";
+
+type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket";
+
+type FindokIdentityComparison = "agrees" | "missing" | "conflicts";
+
+type FindokDocketComparison = FindokIdentityComparison | "partial";
+
+type FindokFiscalIdentityCheck =
+  | { type: "matched" }
+  | { type: "mismatch"; fields: readonly FindokIdentityField[] }
+  | { type: "missing-identity"; fields: readonly FindokIdentityField[] }
+  | { type: "not-a-decision" };
+
+type FindokIdentityCheck =
+  | {
+      type: "matched";
+      parsed: Extract<
+        ReturnType<typeof readFindokDecisionEntry>,
+        { type: "full" }
+      >["value"];
+    }
+  | { type: "mismatch"; fields: readonly FindokIdentityField[] }
+  | { type: "missing-identity"; fields: readonly FindokIdentityField[] }
+  | {
+      type: "not-a-decision";
+      partial: Extract<
+        ReturnType<typeof readFindokDecisionEntry>,
+        { type: "partial" }
+      >["value"];
+    };
+
+const CONSECUTIVE_IDENTITY_MISMATCH_STOP = 3;
+
+type StoredFindokOccurrence = Extract<
+  ReturnType<typeof parseFindokFiscalEntry>["fiscalFields"],
+  { type: "present" }
+>["occurrences"][number];
+
+const decodedOccurrenceText = (occurrence: StoredFindokOccurrence): string =>
+  occurrence.text.runs
+    .map((run) => decodeURIComponent(run.value))
+    .join("")
+    .trim();
+
+type FindokSegmentScope = {
+  contributing: boolean;
+  grundkStammnrs: string[];
+  segkStammnrs: string[];
+  authorities: string[];
+  days: string[];
+  dockets: string[];
+};
+
+const emptySegmentScope = (): FindokSegmentScope => ({
+  contributing: false,
+  grundkStammnrs: [],
+  segkStammnrs: [],
+  authorities: [],
+  days: [],
+  dockets: [],
+});
+
+const ancestorContainer = (
+  occurrences: readonly StoredFindokOccurrence[],
+  start: number,
+  targetName: string,
+): number | null => {
+  let cursor: number | null = start;
+  while (cursor !== null) {
+    const node = occurrences.at(cursor);
+    if (node === undefined) {
+      return null;
+    }
+    if (node.localName === targetName) {
+      return cursor;
+    }
+    cursor = node.parent;
+  }
+  return null;
+};
+
+const collectFindokSegmentScopes = (
+  occurrences: readonly StoredFindokOccurrence[],
+): FindokSegmentScope[] => {
+  const scopes = new Map<number, FindokSegmentScope>();
+  const getScope = (key: number): FindokSegmentScope => {
+    const existing = scopes.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = emptySegmentScope();
+    scopes.set(key, created);
+    return created;
+  };
+
+  for (const [index, node] of occurrences.entries()) {
+    const grundk = ancestorContainer(occurrences, index, "Grundk");
+    const segk = ancestorContainer(occurrences, index, "Segk");
+    const containerIndex = segk ?? grundk;
+    if (containerIndex === null) {
+      continue;
+    }
+    const segmentIndex = ancestorContainer(
+      occurrences,
+      containerIndex,
+      "Segment",
+    );
+    const scope = getScope(segmentIndex ?? -1);
+    const text = decodedOccurrenceText(node);
+    if (text === "") {
+      continue;
+    }
+    scope.contributing = true;
+    if (segk !== null) {
+      if (node.localName === "stammnr") {
+        scope.segkStammnrs.push(text);
+      }
+      continue;
+    }
+    switch (node.localName) {
+      case "stammnr":
+        scope.grundkStammnrs.push(text);
+        break;
+      case "behoerde":
+        scope.authorities.push(text);
+        break;
+      case "appdat": {
+        const parsed = parseDate(text);
+        if (parsed !== undefined) {
+          scope.days.push(parsed);
+        }
+        break;
+      }
+      case "gz":
+        scope.dockets.push(text);
+        break;
+      default:
+        break;
+    }
+  }
+  return [...scopes.values()];
+};
+
+const looksLikeFindokDocketToken = (token: string): boolean => {
+  if (token.includes("/")) {
+    return /\d/u.test(token);
+  }
+  const dash = token.indexOf("-");
+  if (dash <= 0 || dash >= token.length - 1) {
+    return false;
+  }
+  return (
+    /\d/u.test(token.slice(0, dash)) &&
+    /\d/u.test(token.slice(dash + 1)) &&
+    token.replace(/\D/gu, "").length >= 4
+  );
+};
+
+const normalizeFindokDocketTokens = (
+  values: readonly string[],
+): Set<string> => {
+  const tokens = new Set<string>();
+  for (const value of values) {
+    for (const part of value.split(/[;,\r\n()]+/u)) {
+      const token = part.replace(/\s+/gu, "").toLocaleLowerCase("de-AT");
+      if (token !== "" && looksLikeFindokDocketToken(token)) {
+        tokens.add(token);
+      }
+    }
+  }
+  return tokens;
+};
+
+const isSubsetOf = (subset: Set<string>, superset: Set<string>): boolean => {
+  for (const token of subset) {
+    if (!superset.has(token)) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const compareFindokDocketSets = (
+  listedTokens: Set<string>,
+  xmlTokens: Set<string>,
+): FindokDocketComparison => {
+  if (listedTokens.size === 0 || xmlTokens.size === 0) {
+    return "missing";
+  }
+  if (
+    isSubsetOf(listedTokens, xmlTokens) ||
+    isSubsetOf(xmlTokens, listedTokens)
+  ) {
+    return "agrees";
+  }
+  for (const token of listedTokens) {
+    if (xmlTokens.has(token)) {
+      return "partial";
+    }
+  }
+  return "conflicts";
+};
+
+type EvaluateFindokSegmentOptions = {
+  scope: FindokSegmentScope;
+  stammnrText: string;
+  listedAuthority: string;
+  decisionDate: string;
+  listedTokens: Set<string>;
+};
+
+const evaluateFindokSegmentScope = ({
+  scope,
+  stammnrText,
+  listedAuthority,
+  decisionDate,
+  listedTokens,
+}: EvaluateFindokSegmentOptions): {
+  conflicts: FindokIdentityField[];
+  matched: boolean;
+} => {
+  const allStammnrs = [...scope.grundkStammnrs, ...scope.segkStammnrs];
+  let stammnr: FindokIdentityComparison = "missing";
+  if (allStammnrs.length > 0) {
+    stammnr = allStammnrs.every((value) => value === stammnrText)
+      ? "agrees"
+      : "conflicts";
+  }
+  let behoerde: FindokIdentityComparison = "missing";
+  if (listedAuthority !== "" && scope.authorities.length > 0) {
+    behoerde = scope.authorities.every(
+      (value) => value.toLocaleLowerCase("de-AT") === listedAuthority,
+    )
+      ? "agrees"
+      : "conflicts";
+  }
+  let day: FindokIdentityComparison = "missing";
+  if (scope.days.length > 0) {
+    day = scope.days.every((value) => value === decisionDate)
+      ? "agrees"
+      : "conflicts";
+  }
+  const rawDocket = compareFindokDocketSets(
+    listedTokens,
+    normalizeFindokDocketTokens(scope.dockets),
+  );
+  let docket: FindokIdentityComparison;
+  if (rawDocket === "partial") {
+    docket =
+      day === "agrees" && (stammnr === "agrees" || behoerde === "agrees")
+        ? "agrees"
+        : "conflicts";
+  } else {
+    docket = rawDocket;
+  }
+
+  const results = {
+    stammnr,
+    behoerde,
+    day,
+    docket,
+  } as const satisfies Record<FindokIdentityField, FindokIdentityComparison>;
+
+  const conflicts: FindokIdentityField[] = [];
+  for (const field of ["stammnr", "behoerde", "day", "docket"] as const) {
+    if (results[field] === "conflicts") {
+      conflicts.push(field);
+    }
+  }
+  const matched =
+    conflicts.length === 0 &&
+    (results.stammnr === "agrees" ||
+      (results.docket === "agrees" &&
+        (results.behoerde === "agrees" || results.day === "agrees")));
+  return { conflicts, matched };
+};
+
+const checkFindokFiscalIdentity = (
+  item: FindokDocumentItem,
+  decisionDate: string,
+  fiscalFields: ReturnType<typeof parseFindokFiscalEntry>["fiscalFields"],
+): FindokFiscalIdentityCheck => {
+  if (fiscalFields.type !== "present") {
+    return { type: "not-a-decision" };
+  }
+  const contributing = collectFindokSegmentScopes(
+    fiscalFields.occurrences,
+  ).filter((scope) => scope.contributing);
+  if (contributing.length === 0) {
+    return { type: "not-a-decision" };
+  }
+
+  const stammnrText = String(item.stammNr);
+  const listedAuthority = item.behoerde.trim().toLocaleLowerCase("de-AT");
+  const listedTokens = normalizeFindokDocketTokens([item.gz]);
+  const allConflicts = new Set<FindokIdentityField>();
+  let anyUnidentified = false;
+
+  for (const scope of contributing) {
+    const { conflicts, matched } = evaluateFindokSegmentScope({
+      scope,
+      stammnrText,
+      listedAuthority,
+      decisionDate,
+      listedTokens,
+    });
+    for (const field of conflicts) {
+      allConflicts.add(field);
+    }
+    if (conflicts.length === 0 && !matched) {
+      anyUnidentified = true;
+    }
+  }
+
+  if (allConflicts.size > 0) {
+    return { type: "mismatch", fields: [...allConflicts] };
+  }
+  if (anyUnidentified) {
+    return { type: "missing-identity", fields: ["stammnr", "docket"] };
+  }
+  return { type: "matched" };
+};
+
+const checkFindokDetailIdentity = (
+  item: FindokDocumentItem,
+  decisionDate: string,
+  parseResult: ReturnType<typeof readFindokDecisionEntry>,
+): FindokIdentityCheck => {
+  if (
+    parseResult.type === "partial" &&
+    parseResult.value.fiscalFields.type === "present" &&
+    parseResult.value.fiscalFields.groups.type !== "present" &&
+    parseResult.value.fiscalFields.segments.type !== "present"
+  ) {
+    return { type: "not-a-decision", partial: parseResult.value };
+  }
+  const fiscalCheck = checkFindokFiscalIdentity(
+    item,
+    decisionDate,
+    parseResult.value.fiscalFields,
+  );
+  if (fiscalCheck.type === "mismatch") {
+    return fiscalCheck;
+  }
+  if (fiscalCheck.type === "missing-identity") {
+    return fiscalCheck;
+  }
+  if (parseResult.type === "partial") {
+    return { type: "not-a-decision", partial: parseResult.value };
+  }
+  if (fiscalCheck.type === "not-a-decision") {
+    return { type: "missing-identity", fields: ["stammnr", "docket"] };
+  }
+  return { type: "matched", parsed: parseResult.value };
+};
+
+type VerifiedFindokHeadnotes = {
+  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined;
+  refused: boolean;
+  status:
+    | typeof DETAIL_STATUS.IDENTITY_MISMATCH
+    | typeof DETAIL_STATUS.IDENTITY_MISSING
+    | undefined;
+};
+
+const verifyFindokHeadnotes = (
+  item: FindokDocumentItem,
+  decisionDate: string,
+  headnoteXml: FiscalMember,
+): VerifiedFindokHeadnotes => {
+  if (typeof headnoteXml !== "string") {
+    return { headnotes: undefined, refused: false, status: undefined };
+  }
+  const parsed = parseFindokHeadnoteXml(headnoteXml);
+  const check = checkFindokFiscalIdentity(
+    item,
+    decisionDate,
+    parsed.fiscalFields,
+  );
+  switch (check.type) {
+    case "matched":
+    case "not-a-decision":
+      return { headnotes: parsed, refused: false, status: undefined };
+    case "mismatch":
+      getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        sourceDocumentId: item.dokumentId,
+        member: "headnote-xml",
+        mismatchedFields: check.fields.join(","),
+        outcome: "mismatch",
+      });
+      return {
+        headnotes: undefined,
+        refused: true,
+        status: DETAIL_STATUS.IDENTITY_MISMATCH,
+      };
+    case "missing-identity":
+      getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        sourceDocumentId: item.dokumentId,
+        member: "headnote-xml",
+        mismatchedFields: check.fields.join(","),
+        outcome: "missing-identity",
+      });
+      return {
+        headnotes: undefined,
+        refused: true,
+        status: DETAIL_STATUS.IDENTITY_MISSING,
+      };
+    default:
+      check satisfies never;
+      return panic(`Unhandled Findok headnote identity check`);
+  }
+};
 
 const memberAbsence = (member: FiscalMember) => {
   if (typeof member !== "object") {
@@ -896,24 +1316,61 @@ const fiscalMetadata = (
   headnoteStatutes: headnotes?.statutes,
 });
 
+type ListingOnlyEntries = AtFindokDecisionPayloads & {
+  projection?: ReturnType<typeof parseFindokFiscalEntry>;
+  verifiedHeadnotes?: VerifiedFindokHeadnotes;
+};
+
+const resolveListingOnlyFiscal = (
+  reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
+  entries: ListingOnlyEntries | undefined,
+) => {
+  const refusedDetail =
+    reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
+    reason === DETAIL_STATUS.IDENTITY_MISSING;
+  if (refusedDetail) {
+    return {
+      headnotes: undefined,
+      parsed: undefined,
+      fiscal: fiscalMetadata(undefined, undefined, {}),
+      trustedHeadnoteMember: undefined,
+      headnoteStatus: undefined,
+    };
+  }
+  const verified = entries?.verifiedHeadnotes;
+  const headnoteRefused = verified?.refused === true;
+  const trustedHeadnoteMember = headnoteRefused
+    ? undefined
+    : entries?.headnoteXml;
+  const headnotes =
+    !headnoteRefused && typeof entries?.headnoteXml === "string"
+      ? (verified?.headnotes ?? parseFindokHeadnoteXml(entries.headnoteXml))
+      : undefined;
+  const parsed =
+    typeof entries?.documentXml === "string"
+      ? (entries.projection ??
+        parseFindokFiscalEntry(entries.documentXml, "decision"))
+      : undefined;
+  return {
+    headnotes,
+    parsed,
+    fiscal: fiscalMetadata(parsed, headnotes, {
+      documentXml: entries?.documentXml,
+      headnoteXml: trustedHeadnoteMember,
+    }),
+    trustedHeadnoteMember,
+    headnoteStatus: verified?.status,
+  };
+};
+
 const buildListingOnly = (
   payload: FindokListingPayload,
   reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
-  entries?: AtFindokDecisionPayloads & {
-    projection?: ReturnType<typeof parseFindokFiscalEntry>;
-  },
+  entries?: ListingOnlyEntries,
 ): IngestionResult => {
   const { item, collection } = payload;
-  const headnotes =
-    typeof entries?.headnoteXml !== "string"
-      ? undefined
-      : parseFindokHeadnoteXml(entries.headnoteXml);
-  const parsed =
-    typeof entries?.documentXml !== "string"
-      ? undefined
-      : (entries.projection ??
-        parseFindokFiscalEntry(entries.documentXml, "decision"));
-  const fiscal = fiscalMetadata(parsed, headnotes, entries);
+  const { headnotes, parsed, fiscal, trustedHeadnoteMember, headnoteStatus } =
+    resolveListingOnlyFiscal(reason, entries);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
@@ -968,7 +1425,8 @@ const buildListingOnly = (
       item,
       decision: partial ? parsed : undefined,
       headnotes,
-      member: entries?.headnoteXml,
+      member: trustedHeadnoteMember,
+      headnoteRefused: entries?.verifiedHeadnotes?.refused === true,
     }),
     metadata: checkedDecisionMetadata({
       collection,
@@ -977,6 +1435,9 @@ const buildListingOnly = (
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       detailStatus: reason,
+      ...(headnoteStatus !== undefined
+        ? { headnoteDetailStatus: headnoteStatus }
+        : {}),
       ...fiscal,
       fiscalFields: {
         ...fiscal.fiscalFields,
@@ -995,6 +1456,7 @@ type DecisionFieldsOptions = {
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined;
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined;
   member: FiscalMember;
+  headnoteRefused?: boolean | undefined;
 };
 
 const decisionFields = ({
@@ -1002,22 +1464,38 @@ const decisionFields = ({
   decision,
   headnotes,
   member,
-}: DecisionFieldsOptions) => ({
-  // Keep the last complete envelope and its projections together on refresh.
-  ...(typeof member === "object" || headnotes?.fiscalFields.type === "invalid"
-    ? { observationDetail: OBSERVATION_DETAIL.SECONDARY_PENDING }
-    : {}),
-  ecli: decision?.ecli,
-  textFields: {
-    ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-    summary: findokTitleField(decision?.betreff ?? item.titel),
-    legalSentence:
-      (headnotes !== undefined && headnotes.legalSentence === undefined) ||
-      typeof member === "object"
-        ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
-        : sourceTextField(ADAPTER_KEYS.AT_FINDOK, headnotes?.legalSentence),
-  } satisfies DecisionTextFields,
-});
+  headnoteRefused = false,
+}: DecisionFieldsOptions) => {
+  let observationDetail:
+    | typeof OBSERVATION_DETAIL.SECONDARY_PENDING
+    | typeof OBSERVATION_DETAIL.SECONDARY_REFUSED
+    | undefined;
+  if (
+    typeof member === "object" ||
+    headnotes?.fiscalFields.type === "invalid"
+  ) {
+    observationDetail = OBSERVATION_DETAIL.SECONDARY_PENDING;
+  } else if (headnoteRefused) {
+    // Rank 1 (below complete=2, above listing-only=0): protects a held
+    // complete headnote while still allowing a listing-only row to receive
+    // valid decision text.
+    observationDetail = OBSERVATION_DETAIL.SECONDARY_REFUSED;
+  }
+  return {
+    ...(observationDetail !== undefined ? { observationDetail } : {}),
+    ecli: decision?.ecli,
+    textFields: {
+      ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      summary: findokTitleField(decision?.betreff ?? item.titel),
+      legalSentence:
+        headnoteRefused ||
+        (headnotes !== undefined && headnotes.legalSentence === undefined) ||
+        typeof member === "object"
+          ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
+          : sourceTextField(ADAPTER_KEYS.AT_FINDOK, headnotes?.legalSentence),
+    } satisfies DecisionTextFields,
+  };
+};
 
 type BuildDecisionOptions = {
   cursor: string | null;
@@ -1255,9 +1733,15 @@ export const assembleAtFindokDecision = (
     return listing;
   }
   if (typeof documentXml !== "string") {
+    const verifiedHeadnotes = verifyFindokHeadnotes(
+      item,
+      decisionDate,
+      headnoteXml,
+    );
     return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
       documentXml,
       headnoteXml,
+      verifiedHeadnotes,
     });
   }
   const decisionType = item.dokumenttyp.toLocaleLowerCase("de-AT");
@@ -1270,14 +1754,53 @@ export const assembleAtFindokDecision = (
     sourceUrl: artifactUrl(item.pathPdf),
     xml: documentXml,
   });
-  if (parseResult.type === "partial") {
-    return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
-      projection: parseResult.value,
-      documentXml,
-      headnoteXml,
-    });
+  const identityCheck = checkFindokDetailIdentity(
+    item,
+    decisionDate,
+    parseResult,
+  );
+  switch (identityCheck.type) {
+    case "not-a-decision": {
+      const verifiedHeadnotes = verifyFindokHeadnotes(
+        item,
+        decisionDate,
+        headnoteXml,
+      );
+      return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
+        projection: identityCheck.partial,
+        documentXml,
+        headnoteXml,
+        verifiedHeadnotes,
+      });
+    }
+    case "mismatch":
+      getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        sourceDocumentId: item.dokumentId,
+        member: "document-xml",
+        mismatchedFields: identityCheck.fields.join(","),
+        outcome: "mismatch",
+      });
+      return buildListingOnly(payload, DETAIL_STATUS.IDENTITY_MISMATCH, {
+        documentXml,
+        headnoteXml,
+      });
+    case "missing-identity":
+      getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        sourceDocumentId: item.dokumentId,
+        member: "document-xml",
+        mismatchedFields: identityCheck.fields.join(","),
+        outcome: "missing-identity",
+      });
+      return buildListingOnly(payload, DETAIL_STATUS.IDENTITY_MISSING, {
+        documentXml,
+        headnoteXml,
+      });
+    case "matched":
+      break;
   }
-  const parsed = parseResult.value;
+  const { parsed } = identityCheck;
   if (parsed.textFidelity !== undefined) {
     getIngestionDiagnosticsSink().error(AST_CONTENT_LOST, {
       parser: ADAPTER_KEYS.AT_FINDOK,
@@ -1291,10 +1814,15 @@ export const assembleAtFindokDecision = (
       firstDifferenceAt: parsed.textFidelity.firstDifferenceAt,
     });
   }
-  const headnotes =
-    typeof headnoteXml === "string"
-      ? parseFindokHeadnoteXml(headnoteXml)
-      : undefined;
+  const verifiedHeadnotes = verifyFindokHeadnotes(
+    item,
+    decisionDate,
+    headnoteXml,
+  );
+  const headnotes = verifiedHeadnotes.headnotes;
+  const trustedHeadnoteMember = verifiedHeadnotes.refused
+    ? undefined
+    : headnoteXml;
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
@@ -1311,7 +1839,8 @@ export const assembleAtFindokDecision = (
       item,
       decision: parsed,
       headnotes,
-      member: headnoteXml,
+      member: trustedHeadnoteMember,
+      headnoteRefused: verifiedHeadnotes.refused,
     }),
     metadata: checkedDecisionMetadata({
       collection,
@@ -1322,7 +1851,13 @@ export const assembleAtFindokDecision = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      ...fiscalMetadata(parsed, headnotes, { documentXml, headnoteXml }),
+      ...(verifiedHeadnotes.status === undefined
+        ? {}
+        : { headnoteDetailStatus: verifiedHeadnotes.status }),
+      ...fiscalMetadata(parsed, headnotes, {
+        documentXml,
+        headnoteXml: trustedHeadnoteMember,
+      }),
       ...(parsed.textFidelity === undefined
         ? {}
         : { textFidelity: parsed.textFidelity }),
@@ -1778,6 +2313,7 @@ const buildFindokPageItems = async ({
   signal,
 }: BuildFindokPageItemsOptions): Promise<FindokDocumentWalk> => {
   const out: FindokDocumentWalk = { decisions: [], failures: [] };
+  let consecutiveIdentityFailures = 0;
   for (const item of pageItems) {
     const payload = { collection, item };
     const listing = () => buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
@@ -1846,6 +2382,24 @@ const buildFindokPageItems = async ({
       return { ...out, hold };
     }
     const { decision, failed } = outcome.value.value;
+    const status = decision.metadata["detailStatus"];
+    if (
+      status === DETAIL_STATUS.IDENTITY_MISMATCH ||
+      status === DETAIL_STATUS.IDENTITY_MISSING
+    ) {
+      consecutiveIdentityFailures += 1;
+      if (consecutiveIdentityFailures >= CONSECUTIVE_IDENTITY_MISMATCH_STOP) {
+        return await Promise.reject(
+          new AdapterFetchError({
+            message: `Findok returned ${consecutiveIdentityFailures} consecutive detail identity failures`,
+            adapterKey: ADAPTER_KEYS.AT_FINDOK,
+            cursor,
+          }),
+        );
+      }
+    } else {
+      consecutiveIdentityFailures = 0;
+    }
     out.decisions.push(decision);
     if (failed) {
       out.failures.push({

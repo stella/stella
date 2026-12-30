@@ -35,7 +35,7 @@ export type StartDeskState = {
   /** The file whose start has no answer yet; the held one may be newer. */
   sending: ReadyFile | null;
   /** A live recording on its way, or the last one that did not start. */
-  live: "idle" | "starting" | "failed";
+  live: "idle" | "starting" | "failed" | "lidClosed";
   notice: StartNotice;
 };
 
@@ -49,7 +49,7 @@ export type StartDeskEvent =
       readiness: StartReadiness;
     }
   | { type: "liveAsked" }
-  | { type: "liveFailed" }
+  | { type: "liveFailed"; reason?: "lidClosed" }
   /** Native code let go of the file for a live recording. */
   | { type: "liveStarted" }
   /** The window asked native code to forget the file. */
@@ -73,7 +73,7 @@ type StartDeskStep = {
 const rest = (desk: StartDeskState): StartDeskStep => ({ desk, start: null });
 
 const settledLive = (live: StartDeskState["live"]): StartDeskState["live"] =>
-  live === "failed" ? "idle" : live;
+  live === "failed" || live === "lidClosed" ? "idle" : live;
 
 const begin = (
   before: StartDeskState,
@@ -174,7 +174,10 @@ const nextDesk = (
     case "liveAsked":
       return rest({ ...desk, live: "starting" });
     case "liveFailed":
-      return rest({ ...desk, live: "failed" });
+      return rest({
+        ...desk,
+        live: event.reason === "lidClosed" ? "lidClosed" : "failed",
+      });
     case "liveStarted":
       return rest({
         ...desk,

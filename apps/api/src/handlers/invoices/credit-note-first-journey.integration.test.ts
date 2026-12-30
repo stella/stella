@@ -445,7 +445,11 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     await issue(exempt);
     const final = await creditByHand(original, [], whole);
     await issue(final);
-    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    await expectCreditFirst(replacementInvoiceId, "void it with");
+    expect((await read(replacementInvoiceId)).replacementIssue).toEqual({
+      type: "correct_the_vat",
+      invoiceId: original,
+    });
     expect(await act(exempt, "void")).toEqual({ id: exempt });
     const right = await creditByHand(original, [
       { net: hourLine.netAmount, vat: "standard" },
@@ -466,7 +470,7 @@ describe("a corrected invoice is credited before its replacement is issued", () 
     // Without a replacement the lines may stand together.
     const mixed = await creditByHand(
       original,
-      [{ net: first.netAmount, vat: "exempt" }],
+      [{ net: first.netAmount, vat: "standard" }],
       [{ type: "full", lineId: second.id }],
     );
     await issue(mixed);
@@ -479,6 +483,104 @@ describe("a corrected invoice is credited before its replacement is issued", () 
       response: { code: "invoice_removal_blocked" },
     });
     expect((await read(mixed)).creditNoteReplacement).toBeNull();
+  });
+
+  // 200.00 and 300.00, the second credited whole.
+  test.each([
+    { net: 23_800, vat: "exempt", states: "exempt" },
+    { net: 20_000, vat: "exempt", states: "exempt" },
+    { net: 10_000, vat: "outside_scope", states: "outside_scope" },
+  ] as const)(
+    "$net $vat by hand beside a whole line is refused where the original states 19 %",
+    async ({ net, vat, states }) => {
+      const original = await sentLines([
+        { net: 20_000, vat: "standard" },
+        { net: 30_000, vat: "standard" },
+      ]);
+      const mixed = await creditByHand(
+        original,
+        [{ net, vat }],
+        [{ type: "full", lineId: lineAt(await linesOf(original), 1) }],
+      );
+      expect(await act(mixed, "finalize")).toMatchObject({
+        code: 409,
+        response: {
+          code: "credit_note_lines_mixed",
+          hint: expect.stringContaining(
+            `Line 2 states ${states}; the original's lines state domestic_vat at 19 %.`,
+          ),
+        },
+      });
+      expect(await stored(mixed)).toEqual({
+        status: "draft",
+        invoiceNumber: null,
+        finalizedAt: null,
+      });
+    },
+  );
+
+  test("another rate by hand beside a whole line is refused until it is the original's", async () => {
+    const original = await sentLines([
+      { net: 20_000, vat: "standard" },
+      { net: 30_000, vat: "standard" },
+    ]);
+    const note = await creditByHand(
+      original,
+      [{ net: 10_000, vat: "standard" }],
+      [{ type: "full", lineId: lineAt(await linesOf(original), 1) }],
+    );
+    const byHand = lineAt(await linesOf(note), 1);
+    await changeLine(note, byHand, { vatRateBps: 700 });
+    expect(await act(note, "finalize")).toMatchObject({
+      response: {
+        code: "credit_note_lines_mixed",
+        hint: expect.stringContaining("Line 2 states domestic_vat at 7 %"),
+      },
+    });
+    await changeLine(note, byHand, { vatRateBps: 1900 });
+    await issue(note);
+  });
+
+  test.each([
+    { name: "all of the rest", vats: ["standard", "standard"], net: 20_000 },
+    { name: "a part of the rest", vats: ["standard", "standard"], net: 10_000 },
+    { name: "a cent less", vats: ["standard", "standard"], net: 19_999 },
+    { name: "no VAT at all", vats: ["exempt", "exempt"], net: 20_000 },
+    { name: "two kinds of VAT", vats: ["standard", "exempt"], net: 20_000 },
+  ] as const)(
+    "a whole line and an amount by hand with the original's VAT are issued: $name",
+    async ({ vats: [first, second], net }) => {
+      const original = await sentLines([
+        { net: 20_000, vat: first },
+        { net: 30_000, vat: second },
+      ]);
+      await issue(
+        await creditByHand(
+          original,
+          [{ net, vat: first }],
+          [{ type: "full", lineId: lineAt(await linesOf(original), 1) }],
+        ),
+      );
+    },
+  );
+
+  test("a whole line is credited beside an earlier credit note with other VAT", async () => {
+    const original = await sentLines([
+      { net: 20_000, vat: "standard" },
+      { net: 30_000, vat: "standard" },
+    ]);
+    const exempt = await creditByHand(original, [
+      { net: 20_000, vat: "exempt" },
+    ]);
+    await issue(exempt);
+    await issue(
+      await creditByHand(
+        original,
+        [],
+        [{ type: "full", lineId: lineAt(await linesOf(original), 1) }],
+      ),
+    );
+    expect(await act(exempt, "void")).toEqual({ id: exempt });
   });
 
   test("a whole line beside an amount credits with the original's VAT, and not with another", async () => {
@@ -593,24 +695,47 @@ describe("a corrected invoice is credited before its replacement is issued", () 
   test("work of a stored credit note with a whole line and an amount without VAT is billed on a new invoice", async () => {
     const { hour, other, original, replacementInvoiceId, hourLine, otherLine } =
       await waitingReplacement();
-    // Such lines no longer stand together while a replacement waits, so the
-    // note is issued without one, as an earlier version stored it.
+    // Such lines are no longer issued together. As an earlier version stored
+    // them: no replacement waits, and the original seems to state their VAT.
     const replaces = async (correctsInvoiceId: SafeId<"invoice"> | null) =>
       await testDb
         .update(invoices)
         .set({ correctsInvoiceId })
         .where(eq(invoices.id, replacementInvoiceId));
+    const originalStates = async (
+      vat: Pick<
+        typeof invoiceLines.$inferInsert,
+        "vatRateBps" | "vatTreatment"
+      >,
+    ) =>
+      await testDb
+        .update(invoiceLines)
+        .set(vat)
+        .where(eq(invoiceLines.id, hourLine.id));
     await replaces(null);
+    await originalStates({ vatRateBps: 0, vatTreatment: "exempt" });
     const note = await creditByHand(
       original,
       [{ net: hourLine.netAmount * 1.19, vat: "exempt" }],
       [{ type: "full", lineId: otherLine.id }],
     );
     await issue(note);
+    await originalStates({ vatRateBps: 1900, vatTreatment: "domestic_vat" });
     await replaces(original);
     expect(await owed([original, note])).toBe(0);
 
-    await expectCreditFirst(replacementInvoiceId, "do not state its VAT");
+    await expectCreditFirst(
+      replacementInvoiceId,
+      "that can no longer be voided state other VAT than it does. Delete this invoice",
+    );
+    expect((await read(replacementInvoiceId)).replacementIssue).toEqual({
+      type: "vat_is_final",
+      invoiceId: original,
+    });
+    expect((await read(note)).creditNoteReplacement).toMatchObject({
+      type: "vat_is_final",
+      invoiceId: replacementInvoiceId,
+    });
     expect(await act(note, "void")).toMatchObject({
       code: 409,
       response: {

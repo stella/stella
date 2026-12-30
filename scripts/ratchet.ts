@@ -21,6 +21,7 @@
 import { panic, Result } from "better-result";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -51,7 +52,10 @@ import {
   readBlobs,
   readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import {
+  trackedPaths,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
 import {
   type CallExpression,
   type EcmaScriptModule,
@@ -99,6 +103,7 @@ import {
 } from "./parse-memo";
 import { isPublishedPackageFile } from "./published-packages";
 import { localRatchetInputs, measuredBase } from "./ratchet-base-cache";
+import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 import {
   isResultConventionExcludedFile,
   RESULT_CONVENTION_SOURCE_GLOBS,
@@ -5013,21 +5018,21 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     scope: "repo",
     id: "cross-app-lib-path-copies",
     description:
-      'files under apps/*/src/lib whose path below src/lib also exists under another app\'s src/lib, both sides counted (the same helper living in two apps; a convention name such as types.ts under two different domain directories is not a copy). The fix is a package — `bun run new-package <name> --description "…"` and import it from both — never a copy',
+      "files under apps/*/src/lib whose path below src/lib also exists under another app's src/lib, both sides counted (the same helper living in two apps; a convention name such as types.ts under two different domain directories is not a copy). The fix is a package created with the `new-package` script and import it from both — never a copy",
     count: countCrossAppLibPathCopies,
   },
   {
     scope: "repo",
     id: "cross-workspace-duplicate-export-names",
     description:
-      "top-level exported binding names defined in two or more workspaces under apps/*/src/lib and packages/*/src, charged once per extra workspace (names under 4 characters, default exports and generated/ directories excluded); one workspace should own the name and the others import it, via `bun run new-package` when neither owns it yet",
+      "top-level exported binding names defined in two or more workspaces under apps/*/src/lib and packages/*/src, charged once per extra workspace (names under 4 characters, default exports and generated/ directories excluded); one workspace should own the name and the others import it, via the `new-package` script when neither owns it yet",
     count: countCrossWorkspaceDuplicateExportNames,
   },
   {
     scope: "repo",
     id: "duplicate-token-blocks",
     description:
-      'blocks of 60+ consecutive tokens (comments and literal contents blanked) whose exact token sequence also appears in another file, or at a non-overlapping position in the same one, counted once per block per file with both copies charged. Hand-written TypeScript only (Rust under apps/desktop/src-tauri and Astro under apps/landing/src are outside this scan), excluding tests, generated/ and .gen. files and anything over 300 KB. The fix is to extract the block into whichever module already owns the concern, or into a package (`bun run new-package <name> --description "…"`) when neither side owns it — never to leave both copies in place',
+      "blocks of 60+ consecutive tokens (comments and literal contents blanked) whose exact token sequence also appears in another file, or at a non-overlapping position in the same one, counted once per block per file with both copies charged. Hand-written TypeScript only (Rust under apps/desktop/src-tauri and Astro under apps/landing/src are outside this scan), excluding tests, generated/ and .gen. files and anything over 300 KB. The fix is to extract the block into whichever module already owns the concern, or into a package created with the `new-package` script when neither side owns it — never to leave both copies in place",
     count: countDuplicateTokenBlocks,
   },
   {
@@ -6055,60 +6060,97 @@ const scanCheckedHead = (headRef: string | undefined): TreeScan => {
 const isFileMetric = (metric: RatchetMetric): metric is FileMetric =>
   metric.scope === "file";
 
-type ScanChangedFilesOptions = {
-  base: string;
-  metrics: readonly FileMetric[];
-};
-
-/**
- * The file metrics of the files that differ from `base`, on both sides. A file
- * metric counts each file alone, so the unchanged files add the same number to
- * both totals and the difference is the one a scan of the two trees gives.
- */
-const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
-  const renamedFrom = renamedFiles(base, undefined);
-  const changed = readGit(["diff", "--no-renames", "--name-only", "-z", base])
-    .split("\0")
-    .filter(Boolean);
-  const before = readRevisionFiles({
+const changedRevisionTree = (
+  revision: string,
+  files: string[],
+  role: "head" | "base",
+): SourceTree => {
+  const read = readRevisionFiles({
     repository: REPO_ROOT,
-    revision: base,
-    files: changed,
+    revision,
+    files,
     missingObjects: "fetch",
   });
-  if (before.type === "failed") {
-    return panic(`Cannot read the files of ${base}: ${before.detail}`);
+  if (read.type === "failed") {
+    return panic(`Cannot read the files of ${revision}: ${read.detail}`);
   }
   const decoder = new TextDecoder();
-  const baseTree: SourceTree = {
-    ...openSourceTree(REPO_ROOT, { role: "base" }),
-    onlyFiles: [...before.contents.keys()],
+  return {
+    ...openSourceTree(REPO_ROOT, { role }),
+    onlyFiles: [...read.contents.keys()],
     contents: new Map(
-      [...before.contents].map(([file, bytes]) => [
-        file,
-        decoder.decode(bytes),
-      ]),
+      [...read.contents].map(([file, bytes]) => [file, decoder.decode(bytes)]),
     ),
   };
+};
+
+const workingChanges = (tracked: string[]) => {
+  // A staged deletion can reappear as an untracked path in the same diff.
+  const untracked = untrackedPaths(REPO_ROOT);
+  const skipped = new Set<string>();
+  for (const file of untracked) {
+    if (
+      HIDDEN_PATH.test(file) ||
+      file.endsWith("/") ||
+      !lstatSync(path.join(REPO_ROOT, file), {
+        throwIfNoEntry: false,
+      })?.isFile()
+    ) {
+      skipped.add(file);
+      console.warn(
+        `ratchet --changed: skipped untracked path ${JSON.stringify(file)} (hidden, missing or not a regular file)`,
+      );
+    }
+  }
+  const changed = [
+    ...new Set([...tracked, ...untracked.filter((file) => !skipped.has(file))]),
+  ];
   const headTree: SourceTree = {
     ...openSourceTree(REPO_ROOT),
-    onlyFiles: changed.filter((file) => existsSync(path.join(REPO_ROOT, file))),
+    onlyFiles: changed.filter(
+      (file) => !skipped.has(file) && existsSync(path.join(REPO_ROOT, file)),
+    ),
   };
-  return {
-    changed,
-    renamedFrom,
-    current: scanTree({ tree: headTree, metrics }).snapshot,
-    baseline: scanTree({ tree: baseTree, metrics }).snapshot,
-  };
+  return { changed, headTree };
 };
 
 const runChangedCheck = (): number => {
-  const base = comparisonBase();
-  const metrics = RATCHET_METRICS.filter(isFileMetric);
-  const { changed, renamedFrom, current, baseline } = scanChangedFiles({
+  const pushed = process.argv.includes("--pushed");
+  const base = pushed
+    ? readGit(["merge-base", "origin/main", "HEAD"])
+    : comparisonBase();
+  const head = pushed ? "HEAD" : undefined;
+  const tracked = readGit([
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
     base,
+    ...(head ? [head] : []),
+    "--",
+  ])
+    .split("\0")
+    .filter(Boolean);
+  if (pushed && !tracked.some((file) => RATCHET_SOURCE_RE.test(file))) {
+    console.log("ratchet --changed: no changed sources in the pushed commit");
+    return 0;
+  }
+  if (pushed && !existsSync(path.join(REPO_ROOT, "node_modules"))) {
+    console.error(
+      "ratchet needs node_modules. Run bun install --frozen-lockfile before pushing.",
+    );
+    return 1;
+  }
+  const { changed, headTree } = head
+    ? { changed: tracked, headTree: changedRevisionTree(head, tracked, "head") }
+    : workingChanges(tracked);
+  const metrics = RATCHET_METRICS.filter(isFileMetric);
+  const renamedFrom = renamedFiles(base, head);
+  const current = scanTree({ tree: headTree, metrics }).snapshot;
+  const baseline = scanTree({
+    tree: changedRevisionTree(base, changed, "base"),
     metrics,
-  });
+  }).snapshot;
   const { diffs } = assessMeasurements({
     current,
     baseline,
@@ -9170,6 +9212,8 @@ Modes:
 Options:
   --changed       With --check: only the changed files, and only the metrics
                   that count each file alone. Seconds instead of minutes.
+  --pushed        With --check --changed, compare committed sources in HEAD
+                  with their merge base with origin/main.
   --base <commit> Compare against this revision instead of the merge base.
   --head <commit> Measure this revision instead of the working tree.
   --details       Include per-file counts in report mode.
@@ -9189,6 +9233,7 @@ const main = (): number => {
   const supportedFlags = new Set([
     "--check",
     "--changed",
+    "--pushed",
     "--self-test",
     "--base",
     "--head",
@@ -9207,6 +9252,13 @@ const main = (): number => {
   }
   if (process.argv.includes("--self-test")) {
     return runSelfTest();
+  }
+  if (
+    process.argv.includes("--pushed") &&
+    !process.argv.includes("--changed")
+  ) {
+    console.error("--pushed needs --check --changed");
+    return 1;
   }
   if (process.argv.includes("--changed")) {
     if (!process.argv.includes("--check") || process.argv.includes("--head")) {

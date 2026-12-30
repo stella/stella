@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Zálohové faktury",
       "changed": "Částky se změnily. Před stažením zkontrolujte aktualizovaný přehled.",
+      "currentExcess": "Aktuální přeplatky",
       "download": "Stáhnout ZIP",
       "fallback": "U dokladů bez data plnění se použije datum vystavení.",
       "large": "Přehled je příliš velký. Exportujte jednotlivé spisy zvlášť.",
@@ -15,7 +16,8 @@
       "refunded": "Vráceno",
       "scope": "Všechny dostupné spisy. Platby a vratky se řídí vlastním datem.",
       "title": "Měsíční podklady pro účetní",
-      "unsupported": "Některé doklady nelze v tomto formátu importovat. Stáhněte podklady bez importu do účetnictví."
+      "unsupported": "Některé doklady nelze v tomto formátu importovat. Stáhněte podklady bez importu do účetnictví.",
+      "xmlRefusal": "Jediná faktura s požadavkem na platbu v hotovosti nebo kartou znemožní stažení celého měsíčního archivu ZIP s XML. Pro stažení archivu bez XML vyberte „{option}“."
     },
     "addEntry": "Přidat záznam",
     "amount": "Částka",
@@ -182,12 +184,16 @@
       "continueToIssue": "Pokračovat k vystavení",
       "datesAndPayment": "Data a platba",
       "days": "{days, plural, one {# den} few {# dny} many {# dne} other {# dní}}",
+      "defaultInstruction": "Běžné údaje faktury",
       "draftSavedTitle": "Koncept faktury uložen",
       "dueIn": "Splatnost",
       "dueOn": "splatná {date}",
       "flatFee": "Tento spis má paušální odměnu: faktura účtuje sjednaných {amount} a níže uvedený čas je v ní zahrnut.",
       "flatFeeLine": "Sjednaná paušální odměna",
       "include": "Zahrnout do této faktury",
+      "instructionNotice": "Uložte koncept a před vystavením zkontrolujte způsob platby. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
+      "instructionReview": "Potvrďte způsob platby uložený v tomto konceptu. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
+      "instructionUnavailable": "Pro tuto měnu nebo odběratele vyberte běžné údaje faktury.",
       "issueFailed": "Koncept byl uložen, ale fakturu se nepodařilo vystavit.",
       "issueInvoice": "Vystavit fakturu",
       "issuedTitle": "Faktura {number} vystavena",
@@ -238,7 +244,10 @@
         "reverseCharge": "DIČ klienta je registrováno v jiné zemi",
         "sellerNotVatPayer": "Dodavatel není plátcem DPH"
       },
-      "vatSummary": "Bez DPH {net} · DPH {vat}"
+      "vatSummary": "Bez DPH {net} · DPH {vat}",
+      "xmlBlocked": "Faktury blokující export XML",
+      "xmlChoices": "Při volbě hotovosti nebo karty nelze fakturu uložit jako XML pro {formats}. PDF a tabulky zůstávají dostupné.",
+      "xmlLimits": "Při volbě hotovosti nebo karty nelze fakturu uložit jako elektronickou fakturu ani jako účetní XML. PDF a tabulky zůstávají dostupné."
     },
     "invoiceNarrative": "Popis faktury",
     "invoiceNarrativePlaceholder": "Popis pro klienta (volitelné)",
@@ -266,7 +275,8 @@
         "exceedsOriginalLastLine": "Poslední dobropisovaná položka může být nejvýše {amount} bez daně. Při vyšší částce by dobropisy přesáhly původní fakturu.",
         "exceedsOriginalNothingLeft": "Dobropisy už vyčerpaly celou částku původní faktury, nic dalšího proto dobropisovat nelze.",
         "full": "V plné výši",
-        "none": "Nedobropisovat"
+        "none": "Nedobropisovat",
+        "unreservedNet": "Zbývá na řádku po dobropisech včetně konceptů (bez DPH): {amount}"
       },
       "creditExcess": "Přeplatek {amount}",
       "creditFor": "Dobropis k faktuře {invoiceNumber}",
@@ -402,6 +412,7 @@
         "replacementNext": "Teď vystavte opravenou fakturu",
         "replacementNumber": "Opravená faktura {number}",
         "replacementReopened": "Opravená faktura už byla vystavená a je zpět v konceptu. Vystavte ji znovu a potom ji stornujte.",
+        "replacementVatFinal": "Dobropisy, které už nelze stornovat, mají jinou DPH než původní faktura. Smažte opravenou fakturu a práci vyfakturujte na nové.",
         "replacementVoided": "Opravená faktura byla stornována. Chcete-li práci znovu vyfakturovat, vystavte dobropis na celé položky a potom novou fakturu.",
         "replacementVoidedCreditNote": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
         "replacementVoidedCreditNoteNumber": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis {number} a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
@@ -559,6 +570,7 @@
       "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
       "clearBillableOrAdd": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu, nebo zrušte zaškrtnutí „{billable}“.",
       "clearBillableOrAsk": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zrušte zaškrtnutí „{billable}“.",
+      "competingRate": "Hodinová sazba je mezitím nastavená na {current}. Čas se uloží s touto sazbou, ne s vašimi {entered}.",
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
@@ -580,6 +592,9 @@
       "firstCardIsDefault": "První sazebník je výchozí.",
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
+      "inThisMatter": "v tomto spisu",
+      "inlineFrom": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from}.",
+      "inlineUntil": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from} do {to}.",
       "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",
       "noRateFound": "Není nastavena žádná sazba",
@@ -594,15 +609,20 @@
       "rateCards": "Sazebníky",
       "rateCount": "{count, plural, one {# sazba} few {# sazby} other {# sazeb} many {# sazby}}",
       "rateResolved": "Sazba určena",
+      "rateSavedCheckEntry": "Sazba je uložená. Před uložením zkontrolujte záznam času.",
       "rateTables": "Tabulky sazeb",
+      "rateUnavailable": "Sazbu teď nelze uložit. Čas se nezapsal.",
       "rates": "Sazby",
+      "saveRateAndLogTime": "Uložit sazbu a zaznamenat čas",
+      "saveRateAndUpdateTime": "Uložit sazbu a upravit záznam",
       "setAsDefault": "Nastavit jako výchozí",
       "source": {
         "client": "Ze sazebníku klienta",
         "matter": "Z tabulky sazeb spisu",
         "organization": "Ze sazebníku týmu"
       },
-      "tableNamePlaceholder": "např. Standard 2025"
+      "tableNamePlaceholder": "např. Standard 2025",
+      "usualRate": "obvyklá sazba"
     },
     "refunds": {
       "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",

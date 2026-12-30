@@ -92,8 +92,13 @@ describe("active-file model source", () => {
 
   test("uses durable extraction only for the exact current version", () => {
     const content = fileContent(XLSX_MIME_TYPE);
+    const extractedAt = new Date("2026-11-02T00:00:00Z");
     const extractedContent = {
       charCount: 10,
+      extractedAt,
+      unreadPages: [],
+      unreadPagesExtractedAt: extractedAt,
+      unreadPagesReaderVersion: 1,
       sourceEntityVersionId: "version-current",
       sourceFieldId: "field-current",
       sourceFileId: content.id,
@@ -131,6 +136,7 @@ describe("active-file model source", () => {
     });
 
     for (const mismatchedExtraction of [
+      { ...extractedContent, unreadPages: [2] },
       { ...extractedContent, sourceEntityVersionId: "version-previous" },
       { ...extractedContent, sourceFieldId: "field-other" },
       { ...extractedContent, sourceFileId: "file-other" },

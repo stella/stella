@@ -1,3 +1,6 @@
+// parser-output-unchanged: [case-law-citations] Only dated attachment queries request alternative years.
+// parser-output-unchanged: [case-law-reviews] Review extraction keeps the original docket family.
+// parser-output-unchanged: Attachment year alternatives are read only after parsing.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
@@ -555,3 +558,51 @@ export const decisionDocketTailSpellings = (family: string): string[] => [
     ),
   ),
 ];
+
+type AttachmentYearOptions = {
+  caseNumber: string;
+  jurisdiction: string;
+  decisionDate: string;
+};
+
+/** A case is filed no later than it is decided, so two digits name the latest
+ * such year: `/99` decided in 2001 was filed in 1999.
+ */
+const filingYearOf = (
+  digits: string,
+  decisionYear: string,
+): string | undefined =>
+  ["20", "19", "18"]
+    .map((century) => century + digits)
+    .find((year) => year <= decisionYear);
+
+/** Only for an attachment constrained to the same court and decision date.
+ * The Czech grammar ends the family in a filing year. Elsewhere a slash
+ * can introduce a document number or another part of the case identifier.
+ * The docket must be the whole reference: a sheet or part after it would be
+ * lost in the family key.
+ */
+export const attachmentYearAlternative = ({
+  caseNumber,
+  jurisdiction,
+  decisionDate,
+}: AttachmentYearOptions): string | null => {
+  const grammar = DECISION_DOCKET_GRAMMARS.CZE;
+  if (jurisdiction !== grammar.jurisdiction) {
+    return null;
+  }
+  const family = grammar.parse(caseNumber.trim());
+  if (family === null) {
+    return null;
+  }
+  const start = family.formatted.lastIndexOf("/") + 1;
+  const year = family.formatted.slice(start);
+  const digits = year.slice(-2);
+  const filingYear = filingYearOf(digits, decisionDate.slice(0, 4));
+  if (filingYear === undefined || (year.length !== 2 && year !== filingYear)) {
+    return null;
+  }
+  const alternate = year.length === 2 ? filingYear : digits;
+  const parsed = grammar.parse(family.formatted.slice(0, start) + alternate);
+  return parsed?.formatted ?? null;
+};

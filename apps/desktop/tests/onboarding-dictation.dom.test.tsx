@@ -136,6 +136,12 @@ test("setup names the silent input and opens the microphone choice", async () =>
       failure: "microphoneSilent",
       failureInputDevice: "AirPods Pro 3",
     },
+    dictationNotice: {
+      fix: "chooseMicrophone",
+      inputDevice: "AirPods Pro 3",
+      kind: "microphoneSilent",
+      missing: null,
+    },
     permissions: MICROPHONE_ALLOWED,
   });
   const view = await renderSetup(native);
@@ -147,11 +153,14 @@ test("setup names the silent input and opens the microphone choice", async () =>
   );
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { action: "chooseMicrophone" },
+      args: { action: "fix", kind: "microphoneSilent" },
       command: "dictation_notice_respond",
     });
   });
-  expect(sentCommands(native)).not.toContain("dictation_notice_get_state");
+  expect(native.calls).toContainEqual({
+    args: { kind: "microphoneSilent" },
+    command: "dictation_notice_get_state",
+  });
   expect(sentCommands(native)).not.toContain("permissions_open_settings");
 });
 
@@ -173,12 +182,20 @@ test("the first screen picks the microphone and tests it with its level", async 
   );
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { id: null },
+      args: { id: null, testId: expect.any(String) },
       command: "dictation_test_microphone_start",
     });
   });
+  const startCall = native.calls.find(
+    ({ command }) => command === "dictation_test_microphone_start",
+  );
+  const testId =
+    typeof startCall?.args === "object" && startCall.args !== null
+      ? Reflect.get(startCall.args, "testId")
+      : undefined;
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: false,
       levelDb: -20,
@@ -189,6 +206,7 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(dictation.microphone.hearing);
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: true,
       levelDb: -90,
@@ -199,6 +217,60 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(
     dictation.microphone.noSound.replace("{device}", "AirPods Pro 3"),
   );
+});
+
+test("a late ended from the previous test does not stop a new microphone test in onboarding", async () => {
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  const startButton = { name: dictation.microphone.test };
+  const stopButton = { name: dictation.microphone.stopTest };
+
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(1);
+  });
+  const firstId = ((): unknown => {
+    const args = native.calls.find(
+      ({ command }) => command === "dictation_test_microphone_start",
+    )?.args;
+    return typeof args === "object" && args !== null
+      ? Reflect.get(args, "testId")
+      : undefined;
+  })();
+
+  fireEvent.click(view.getByRole("button", stopButton));
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(2);
+  });
+
+  await act(async () => {
+    await emit("dictation-microphone-level", {
+      testId: firstId,
+      device: "AirPods Pro 3",
+      finished: false,
+      levelDb: -20,
+      peakDb: -14,
+      status: "hearing",
+    });
+    await emit("dictation-microphone-test-ended", firstId);
+    await emit("dictation-microphone-test-ended", undefined);
+  });
+
+  expect(view.getByRole("button", stopButton)).toBeTruthy();
+  expect(view.queryByText(dictation.microphone.hearing)).toBeNull();
+  expect(view.queryByText(dictation.microphone.interrupted)).toBeNull();
 });
 
 test("without dictation on this computer the step offers only to skip it", async () => {
@@ -658,3 +730,123 @@ test("the introduction ends in Done on the same screens, with Settings one click
   });
   expect(sentCommands(native)).not.toContain("onboarding_advance");
 });
+
+const INPUT_FIX_CASES = [
+  {
+    button: dictation.notice.chooseMicrophone,
+    failure: "lidClosed" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: /Open (?:System )?Settings/u,
+    failure: "microphone" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: dictation.notice.chooseMicrophone,
+    failure: "microphoneSilent" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: /Sound settings/iu,
+    failure: "nothingHeard" as const,
+    otherButton: dictation.notice.chooseMicrophone,
+    otherDevice: "Other Mic",
+    otherFailure: "lidClosed" as const,
+  },
+] as const;
+
+type InputFixKind = (typeof INPUT_FIX_CASES)[number]["failure"];
+
+const INPUT_FIX_BY_KIND = {
+  lidClosed: "chooseMicrophone",
+  microphone: "openSettings",
+  microphoneSilent: "chooseMicrophone",
+  nothingHeard: "openSound",
+} as const satisfies Record<InputFixKind, string>;
+
+const isInputFixKind = (value: unknown): value is InputFixKind =>
+  value === "lidClosed" ||
+  value === "microphone" ||
+  value === "microphoneSilent" ||
+  value === "nothingHeard";
+
+const requestedNoticeKind = (args: unknown): InputFixKind | null => {
+  if (typeof args !== "object" || args === null || !("kind" in args)) {
+    return null;
+  }
+  return isInputFixKind(args.kind) ? args.kind : null;
+};
+
+test.each(INPUT_FIX_CASES)(
+  "in onboarding, a repeated $failure failure after another notice within 30 s keeps its own button and action",
+  async ({ button, failure, otherButton, otherDevice, otherFailure }) => {
+    let lastNotice: {
+      inputDevice: string | null;
+      kind: InputFixKind;
+    } = {
+      inputDevice: null,
+      kind: failure,
+    };
+    const native = nativeSide({
+      dictation: { ...DICTATION_ON, failure },
+      dictationNotice: (args: unknown) => {
+        const kind = requestedNoticeKind(args) ?? lastNotice.kind;
+        return {
+          fix: INPUT_FIX_BY_KIND[kind],
+          inputDevice: lastNotice.kind === kind ? lastNotice.inputDevice : null,
+          kind,
+          missing: null,
+        };
+      },
+      permissions: MICROPHONE_ALLOWED,
+    });
+    const view = await renderSetup(native);
+
+    await view.findByRole("button", { name: button });
+
+    // Another notice arrives and updates the rate-limited notice panel.
+    native.dictation = { ...DICTATION_ON, failure: otherFailure };
+    lastNotice = {
+      inputDevice: otherDevice,
+      kind: otherFailure,
+    };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    await view.findByRole("button", { name: otherButton });
+
+    // The original failure repeats within 30 s: `lastNotice` stays on
+    // `otherFailure`, yet onboarding must show `failure`'s button and run
+    // its action.
+    native.dictation = { ...DICTATION_ON, failure };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    const fixButton = await view.findByRole("button", { name: button });
+    expect(view.queryByRole("button", { name: otherButton })).toBeNull();
+    expect(view.queryByText(new RegExp(otherDevice, "u"))).toBeNull();
+
+    fireEvent.click(fixButton);
+    await waitFor(() => {
+      expect(native.calls).toContainEqual({
+        args: { action: "fix", kind: failure },
+        command: "dictation_notice_respond",
+      });
+    });
+    expect(
+      native.calls.findLast(
+        ({ command }) => command === "dictation_notice_get_state",
+      ),
+    ).toEqual({
+      args: { kind: failure },
+      command: "dictation_notice_get_state",
+    });
+  },
+);

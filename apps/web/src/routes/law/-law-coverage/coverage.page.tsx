@@ -33,7 +33,10 @@ import {
   caseLawCoverageAnchor,
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import { caseLawSourceQualifiers } from "@/features/case-law/case-law-source-label.logic";
+import {
+  caseLawSourceQualifiers,
+  isRegularlyCheckedSource,
+} from "@/features/case-law/case-law-source-label.logic";
 import { CaseLawSourceHealthSignal } from "@/features/case-law/components/case-law-health-signal";
 import { caseLawCompletenessPercent } from "@/features/case-law/coverage-completeness";
 import { caseLawCoverageOptions } from "@/features/case-law/queries/decisions";
@@ -212,6 +215,10 @@ export const CaseLawCoveragePage = ({
     nameOf: ({ country }) => jurisdictionName(country),
   });
 
+  const tracked = countries
+    .flatMap((country) => country.sources)
+    .filter(isRegularlyCheckedSource);
+
   return (
     <CoverageLayout>
       <CoverageHeading title={t("caseLaw.coverage.title")}>
@@ -238,19 +245,17 @@ export const CaseLawCoveragePage = ({
             <HeaderFigure label={t("caseLaw.corpusStatus.newLast7Days")}>
               <Delta value={coverage.totals.addedLastWeek} />
             </HeaderFigure>
-            <HeaderFigure label={t("caseLaw.coverage.sourcesCurrent")}>
-              {t("common.stepProgress", {
-                current: format.number(
-                  countries
-                    .flatMap((country) => country.sources)
-                    .filter((source) => source.health.state === "current")
-                    .length,
-                ),
-                total: format.number(
-                  countries.flatMap((country) => country.sources).length,
-                ),
-              })}
-            </HeaderFigure>
+            {tracked.length > 0 && (
+              <HeaderFigure label={t("caseLaw.coverage.sourcesCurrent")}>
+                {t("common.stepProgress", {
+                  current: format.number(
+                    tracked.filter(({ health }) => health.state === "current")
+                      .length,
+                  ),
+                  total: format.number(tracked.length),
+                })}
+              </HeaderFigure>
+            )}
           </>
         }
         legend={<CoverageLegendValues countries={coverage.countries} />}

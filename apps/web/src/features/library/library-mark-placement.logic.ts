@@ -23,6 +23,7 @@ export const placeLibraryMarks = (
   const { orphaned, placed } = placeReaderAnnotations(
     marks.filter(({ placement }) => placement.status === "placed"),
     blocks === null ? null : blocks.flatMap(readerAnchorPiecesOf),
+    "trust-stored",
   );
   if (blocks === null) {
     return { orphaned, placed };

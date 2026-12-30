@@ -340,6 +340,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-payment-instruction-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-kept-edit-drafts",
     "lifecycle": "pending",
     "type": "constraints"
@@ -451,6 +456,11 @@
   },
   {
     "id": "constraints-notification-task-assigned-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-one-file-per-save",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -3741,6 +3751,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-invoice-payment-instruction-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-invoice-sent-at-backfill",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3897,6 +3912,11 @@
   },
   {
     "id": "repairs-oauth-granting-session-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-one-file-per-save",
     "lifecycle": "pending",
     "type": "repairs"
   },

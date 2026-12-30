@@ -30,6 +30,7 @@ import {
   type SendFailure,
   sendFailures,
 } from "@/__fixtures__/chat-send-refusal";
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import type {
   ChatEditorController,
   ChatSend,
@@ -38,6 +39,8 @@ import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
+import englishMessages from "@/i18n/langs/en.json" with { type: "json" };
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
@@ -55,6 +58,13 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { stellaToast } = await import("@stll/ui/toast");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
+const { claimPage, setPageHost } = await import("@/lib/account/page-document");
+const { installPageHeldNotice } =
+  await import("@/lib/errors/page-held-install");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { ChatClient } = await import("@tanstack/ai-client");
 const { findDraftSendFailure } =
   await import("@/features/chat/chat-request-error");
@@ -90,6 +100,7 @@ const { createRecordedState } = await import("@/testing/recorded-state");
 
 afterEach(async () => {
   mock.restore();
+  setPageHost(null);
   await act(async () => cleanup());
   routeRequest = undefined;
   __resetChatRequestStateForTests();
@@ -156,6 +167,7 @@ type Server = {
   receipts?: Set<string>;
   delayBody?: Promise<undefined>;
   refusal?: (header: string) => Response;
+  refuseNextSend?: boolean;
   /** Settles before a send is answered. */
   answers: Promise<undefined>;
   stored: StoredMessage[];
@@ -264,6 +276,11 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
       if (state.refusal) {
         // Refused before the route touches the thread, even its revision.
         return state.refusal(SESSION_REFUSED_FOR_PAGE);
+      }
+      // The tab loaded successfully before another tab switched firms.
+      if (state.refuseNextSend) {
+        delete state.refuseNextSend;
+        return pageRefusal(SESSION_REFUSED_FOR_PAGE);
       }
       state.revision += 1;
       await state.answers;
@@ -683,7 +700,7 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
       panic("The draft has not returned yet");
     }
   });
-  const notice = en.admin.leaveRefusedOrganizationChanged;
+  const notice = en.session.otherOrganization.title;
   expect(page.queryByText(notice)).toBeNull();
   delete server.refusal;
   server.allowed = true;
@@ -706,6 +723,91 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
   expect(editor.textContent).toBe("");
   expect(server.unexpected).toEqual([]);
 });
+test.each([
+  { turn: "first", first: true },
+  { turn: "later", first: false },
+])(
+  "a $turn send after another tab switches organizations keeps the message for the composer",
+  async ({ first }) => {
+    const server = serve(
+      first
+        ? []
+        : [
+            stored(FIRST_ID, "user", "First question"),
+            stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+          ],
+    );
+    server.refuseNextSend = true;
+    const composer = createRecordedState<ChatEditorController>("The composer");
+    const toast = spyOn(stellaToast, "add");
+    const userId = "author";
+    setPageHost(testPageHost());
+    claimPage({ userId, organizationId: ORGANIZATION_ID });
+    let stop: (() => void) | undefined;
+    try {
+      const page = await openChatThreadDomPage({
+        organizationId: ORGANIZATION_ID,
+        threadId: THREAD_ID,
+        seedQueries: (client) => {
+          client.setQueryData(organizationListOptions(userId).queryKey, [
+            {
+              id: ORGANIZATION_ID,
+              name: "Second",
+              slug: "second",
+              createdAt: new Date("2026-01-01T00:00:00Z"),
+            },
+          ]);
+          stop = installPageHeldNotice(client);
+        },
+        renderComposer: () => (
+          <>
+            <PageNoticeSlot />
+            <Composer onController={composer.record} />
+          </>
+        ),
+        routeHandoff: first
+          ? {
+              content: REFUSED_TEXT,
+              id: toSafeId<"chatMessage">(REFUSED_ID),
+            }
+          : undefined,
+      });
+      if (!first) {
+        let outcome: unknown;
+        await act(async () => {
+          outcome = await page.session().sendMessage(
+            {
+              content: REFUSED_TEXT,
+              id: toSafeId<"chatMessage">(REFUSED_ID),
+            },
+            page.session().sendDestinationOf("send"),
+          );
+        });
+        expect(outcome).toEqual(CHAT_SEND_KEPT);
+      } else {
+        await composer.read(({ editor }) => {
+          expect(editor?.getText()).toBe(REFUSED_TEXT);
+          return true;
+        });
+      }
+      await findPageNotice(
+        within(page.view.container),
+        englishMessages.session.otherOrganization.notSent,
+      );
+      expect(page.session().messages.map(({ id }) => id)).not.toContain(
+        REFUSED_ID,
+      );
+      expect(server.posted.map(messageIdOf)).toEqual([REFUSED_ID]);
+      expect(toast).not.toHaveBeenCalled();
+      expect(server.queued).toEqual([]);
+      expect(server.stored.map(({ id }) => id)).toEqual(
+        first ? [] : [FIRST_ID, FIRST_ANSWER_ID],
+      );
+    } finally {
+      stop?.();
+    }
+  },
+);
 
 test("a send refused before it is stored leaves the page for the composer, and is answered when sent again", async () => {
   const server = serve([

@@ -117,7 +117,7 @@ const scenario = async ({
   env = {},
 }: ScenarioOptions) => {
   const directory = await mkdtemp(path.join(tmpdir(), "gh-retry-test-"));
-  if (args[0] === "public-get") {
+  if (args[0] === "public-get" || args[0] === "resume-artifact") {
     await writeFile(path.join(directory, "curl"), FAKE_GH, { mode: 0o700 });
     await writeFile(path.join(directory, "calls"), "");
   }
@@ -999,6 +999,28 @@ test("public-get admits only one stable release tag path", async () => {
     const result = await scenario({
       args: ["public-get", ...tail],
       responses: [success],
+    });
+    expect(result.exit).toBe(2);
+    expect(result.calls.join("")).toBe("");
+  }
+});
+
+test("resume-artifact admits only one artifact archive, an existing file and a token", async () => {
+  const archive = "repos/a/b/actions/artifacts/7/zip";
+  for (const { tail, token } of [
+    { tail: [], token: "test-token" },
+    { tail: [archive], token: "test-token" },
+    { tail: [archive, "missing.zip"], token: "test-token" },
+    { tail: [archive, "gh", "--location-trusted"], token: "test-token" },
+    { tail: [`${archive}?x`, "gh"], token: "test-token" },
+    { tail: ["repos/a/../actions/artifacts/7/zip", "gh"], token: "test-token" },
+    { tail: ["repos/a/b/actions/artifacts/7", "gh"], token: "test-token" },
+    { tail: [archive, "gh"], token: "" },
+  ]) {
+    const result = await scenario({
+      args: ["resume-artifact", ...tail],
+      responses: [success],
+      env: { GH_TOKEN: token },
     });
     expect(result.exit).toBe(2);
     expect(result.calls.join("")).toBe("");

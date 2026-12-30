@@ -27,8 +27,11 @@ const { OpenWorkQuestionHost } =
   await import("@/routes/-open-work-question-host");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { SAVE_ANSWER_WAIT_MS } = await import("./open-work");
-const { leaveOpenWork, settleBeforeSessionChange: settle } =
-  await import("./settle-open-work");
+const {
+  leaveOpenWork,
+  prepareSignIn,
+  settleBeforeSessionChange: settle,
+} = await import("./settle-open-work");
 // Starting the change mounts the question host. Its answer comes from a later click.
 const settleBeforeSessionChange = async <T,>(
   ...args: Parameters<typeof settle<T>>
@@ -45,7 +48,8 @@ const { createUnconfirmedEdits } =
   await import("@/components/docx/unconfirmed-edits");
 
 const messages = await loadLocaleMessages("en");
-const { confirm: LEAVE, goBackToEditing: STAY } = messages.common;
+const LEAVE = messages.session.leaveAction;
+const { goBackToEditing: STAY } = messages.common;
 
 const histories: ReturnType<typeof createBrowserHistory>[] = [];
 afterEach(async () => {
@@ -316,7 +320,7 @@ for (const {
   name,
   options,
   isAsked,
-  question = messages.common.unsavedLeaveConfirm,
+  question = messages.common.leaveUnsavedDescription,
 } of [
   {
     name: "a parked editor with unsaved text",
@@ -572,6 +576,41 @@ test("an older reply cannot clear the latest refused text", async () => {
   expect(isTypedTextHeld()).toBe(false);
 });
 
+test("another sign-in waits for a successful retry of a failed timed save", async () => {
+  let stored = "";
+  const sent: string[] = [];
+  await renderPage(
+    <Note
+      store={async (text) => {
+        sent.push(text);
+        if (sent.length === 1) {
+          return false;
+        }
+        stored = text;
+        return true;
+      }}
+    />,
+  );
+  const open = mock(() => undefined);
+  fireEvent.change(screen.getByRole("textbox", { name: "note" }), {
+    target: { value: "initial" },
+  });
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("unsaved");
+  });
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("saved");
+  });
+  expect(sent).toEqual(["initial", "initial"]);
+  expect(stored).toBe("initial");
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await prepareSignIn(open)).toBe("opened");
+  });
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
 test("text typed a moment ago is stored before the session changes", async () => {
   const log: string[] = [];
   const answer = Promise.withResolvers<boolean>();
@@ -789,7 +828,7 @@ test.each([
       await upload;
     });
 
-    await screen.findByText(messages.common.unsavedLeaveConfirm);
+    await screen.findByText(messages.common.leaveUnsavedDescription);
     expect(change).not.toHaveBeenCalled();
     await press(STAY);
     expect(await outcome).toEqual({ type: "stayed" });

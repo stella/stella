@@ -100,7 +100,10 @@ import {
   composerStoredMarkdown,
   composerText,
 } from "@/components/chat-editor-source";
-import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
+import {
+  ChatApprovalContext,
+  WaitingForDocxDocument,
+} from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import {
   composerEditModeMenuFor,
@@ -211,6 +214,7 @@ import {
   runReservedChatCommand,
 } from "@/lib/reserved-chat-commands";
 
+import { OpenPdfTextNotice } from "./open-pdf-text-notice";
 import {
   SkillFileComposer,
   type SkillFileContext,
@@ -2236,6 +2240,7 @@ const OpenFileChatOverlay = ({
     () => ({ createDocumentMattersView }),
     [createDocumentMattersView],
   );
+  const waitingForDraft = use(WaitingForDocxDocument);
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
@@ -2259,10 +2264,13 @@ const OpenFileChatOverlay = ({
       resolveSecretTarget,
       secretAvailabilityKey,
       handleRetryAfterAuthorNameSet: resendLatestMessage,
-      // Active-file mode adds no approval blocks, so `blockedApprovalTools`
-      // stays absent until a real blocked tool exists.
+      // Blocking would deny the pending question automatically.
+      waitsForDocument: waitingForDraft
+        ? isFolioAgentCommentMutationToolName
+        : undefined,
     }),
     [
+      waitingForDraft,
       activeOrganizationId,
       threadRef,
       approvalIdsAwaitedAtOpen,
@@ -2393,6 +2401,13 @@ const OpenFileChatOverlay = ({
           workspaceId={workspaceId ?? threadRef.threadId}
         />
         <PromptBar
+          fileNotice={
+            <OpenPdfTextNotice
+              anonymized={anonymized}
+              file={savedFile}
+              workspaceId={workspaceId}
+            />
+          }
           draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled

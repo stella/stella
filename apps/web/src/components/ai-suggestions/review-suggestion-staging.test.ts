@@ -171,3 +171,113 @@ describe("native review suggestion staging", () => {
     expect(managedSuggestionIds).toEqual(new Set());
   });
 });
+
+test.each(["same paragraph", "linked move"])(
+  "a refused preview keeps a deletion and insertion together (%s)",
+  (kind) => {
+    const link = kind === "linked move" ? { moveId: "move" } : {};
+    const target = kind === "linked move" ? "destination" : "party";
+    const remove = {
+      ...suggestion("remove"),
+      type: "deleteBlock",
+      pendingOperation: {
+        type: "deleteBlock",
+        id: "remove",
+        blockId: "party",
+        ...link,
+      },
+    } as const;
+    const insert = {
+      ...suggestion("insert"),
+      type: "insertAfterBlock",
+      blockId: target,
+      pendingOperation: {
+        type: "insertAfterBlock",
+        id: "insert",
+        ...link,
+        blockId: target,
+        text: "Replacement",
+      },
+    } as const;
+    const other = {
+      ...suggestion("other"),
+      blockId: "term",
+      pendingOperation: {
+        type: "replaceBlock",
+        id: "other",
+        blockId: "term",
+        text: "Six months",
+      },
+    } as const;
+    const attempts: string[][] = [];
+    const updateSuggestion = mock(() => undefined);
+    stageReviewSuggestions({
+      canStage: true,
+      suggestions: [remove, insert, other],
+      managedSuggestionIds: new Set(),
+      updateSuggestion,
+      editor: {
+        getSuggestions: () => [],
+        rejectSuggestion: () => false,
+        applyDocumentOperations: ({ batch }) => {
+          const ids = batch.operations.map((op) => op.id);
+          attempts.push(ids);
+          if (ids.length === 2) {
+            expect(batch.atomic).toBe(true);
+          }
+          return {
+            applied: [],
+            skipped: ids.map((id) => ({
+              id,
+              reason: "unsupportedBlock" as const,
+              canonicalRefusal: { condition: "invalidRequest" as const },
+            })),
+            undoHandle: null,
+          };
+        },
+      },
+    });
+    expect(attempts).toEqual([
+      ["remove", "insert", "other"],
+      ["remove", "insert"],
+      ["other"],
+    ]);
+    expect(updateSuggestion).toHaveBeenCalledTimes(3);
+  },
+);
+
+test("a stale snapshot is not retried as independent previews", () => {
+  const applyDocumentOperations = mock(() => ({
+    applied: [],
+    skipped: ["first", "second"].map((id) => ({
+      id,
+      reason: "staleRange" as const,
+      canonicalRefusal: { condition: "stale" as const },
+    })),
+    undoHandle: null,
+  }));
+  const updateSuggestion = mock(() => undefined);
+  stageReviewSuggestions({
+    canStage: true,
+    suggestions: [
+      suggestion("first"),
+      {
+        ...suggestion("second"),
+        pendingOperation: {
+          type: "deleteBlock",
+          blockId: "other",
+          id: "second",
+        },
+      },
+    ],
+    managedSuggestionIds: new Set(),
+    updateSuggestion,
+    editor: {
+      getSuggestions: () => [],
+      rejectSuggestion: () => false,
+      applyDocumentOperations,
+    },
+  });
+  expect(applyDocumentOperations).toHaveBeenCalledTimes(1);
+  expect(updateSuggestion).not.toHaveBeenCalled();
+});

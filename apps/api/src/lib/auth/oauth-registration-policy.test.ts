@@ -10,6 +10,7 @@ import { getVerifiedOAuthOrigins } from "@/api/lib/auth/oauth-consent-info";
 import {
   grantableScopes,
   inferredApplicationType,
+  interactiveConsentPrompt,
   NATIVE_REDIRECT_URI_EXCEPTIONS,
   refusesFirstPartyRedirect,
   registrableScope,
@@ -134,6 +135,18 @@ describe("grantableScopes", () => {
     ] as const) {
       const client = documented(clientId, ALL_SCOPES);
       const expected = keeps ? ALL_SCOPES : OPEN_REGISTRATION_SCOPES;
+      const offered = grantableScopes(client, ALL_SCOPES, policy);
+      const needsChoice = offered.includes("stella:organization_create");
+      for (const prompt of [undefined, "none"] as const) {
+        const parameters = {
+          prompt,
+          redirect_uri: "https://client.example/callback",
+        };
+        expect(
+          interactiveConsentPrompt(null, parameters, needsChoice),
+          clientId,
+        ).toBe(keeps ? (prompt ?? "consent") : undefined);
+      }
       expect(grantableScopes(client, undefined, policy), clientId).toEqual(
         expected,
       );

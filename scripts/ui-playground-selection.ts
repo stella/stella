@@ -763,6 +763,10 @@ export const staticImportClosure = (
   return { files, globs, complete };
 };
 
+// Every spec the runner's testMatch takes, whatever it measures: a narrower
+// list here leaves a spec out of CI without failing anything.
+const isPlaygroundSpec = (file: string) => file.endsWith(".spec.ts");
+
 export const readPlaygroundInventory = (
   root = REPO_ROOT,
 ): PlaygroundInventory => {
@@ -773,7 +777,7 @@ export const readPlaygroundInventory = (
     readFileSync(path.join(root, REGISTRY), "utf-8"),
   );
   const specs = readdirSync(path.join(root, SPEC_DIRECTORY))
-    .filter((file) => file.endsWith(".geometry.spec.ts"))
+    .filter(isPlaygroundSpec)
     .map((file) => `${SPEC_DIRECTORY}/${file}`)
     .toSorted();
   const visualsBySpec = new Map<string, ReadonlySet<string>>();
@@ -845,9 +849,7 @@ export const isSharedPlaygroundHarness = (file: string): boolean => {
     return true;
   }
   return (
-    normalized.startsWith(`${SPEC_DIRECTORY}/`) &&
-    !normalized.endsWith(".visual.spec.ts") &&
-    !normalized.endsWith(".geometry.spec.ts")
+    normalized.startsWith(`${SPEC_DIRECTORY}/`) && !isPlaygroundSpec(normalized)
   );
 };
 
@@ -963,10 +965,7 @@ export const selectGeometrySpecs = (
       (file) =>
         isWebOrPackage(file) &&
         !isKnownSource(file) &&
-        !(
-          file.startsWith(`${SPEC_DIRECTORY}/`) &&
-          /\.(?:geometry|visual)\.spec\.ts$/u.test(file)
-        ),
+        !(file.startsWith(`${SPEC_DIRECTORY}/`) && isPlaygroundSpec(file)),
     ),
   );
   const closures = new Map<string, ReturnType<typeof staticImportClosure>>();

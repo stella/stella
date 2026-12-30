@@ -117,13 +117,23 @@ const updateReturningMock = mock(async () => [{ id: runId }]);
 const updateWhereMock = mock(() => ({ returning: updateReturningMock }));
 const updateSetMock = mock(() => ({ where: updateWhereMock }));
 const updateMock = mock(() => ({ set: updateSetMock }));
+/** The document has no text yet. */
+const selectNoTextMock = mock(() => ({
+  from: () => ({ where: () => ({ limit: async () => [] }) }),
+}));
 const transactionMock = mock(
   async (
     runTransaction: (tx: {
       execute: typeof executeMock;
+      select: typeof selectNoTextMock;
       insert: typeof insertMock;
     }) => Promise<unknown>,
-  ) => await runTransaction({ execute: executeMock, insert: insertMock }),
+  ) =>
+    await runTransaction({
+      execute: executeMock,
+      insert: insertMock,
+      select: selectNoTextMock,
+    }),
 );
 const extractFileTextResultMock = mock(
   async (
@@ -345,6 +355,7 @@ beforeEach(() => {
   existingRuns = [];
   extractedProjection = null;
   selectMock.mockClear();
+  selectNoTextMock.mockClear();
   selectFromMock.mockClear();
   selectWhereMock.mockClear();
   selectLimitMock.mockClear();
@@ -625,6 +636,7 @@ describe("processExtraction", () => {
     expect(objectReadKeys()).toEqual([key]);
     expect(extractFileTextResultMock).toHaveBeenCalledWith(expect.anything(), {
       onPdfCheck: expect.any(Function),
+      onUnreadPages: expect.any(Function),
       signal: lifecycleSignal,
       timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs, // timeout: asserted call argument, not a deadline
       zipNameCodePage: "ibm852",
@@ -967,6 +979,7 @@ describe("processExtraction", () => {
 
     const persisted = await persistNativeExtractionProjection({
       charCount: 14,
+      unreadPages: null,
       ciphertext: Buffer.from("ciphertext"),
       entityId: toSafeId<"entity">("entity_1"),
       entityVersionId: sourceVersionId,
@@ -1032,6 +1045,7 @@ describe("processExtraction", () => {
 
     const persisted = await persistNativeExtractionProjection({
       charCount: 14,
+      unreadPages: null,
       ciphertext: Buffer.from("stale ciphertext"),
       entityId: toSafeId<"entity">("entity_1"),
       entityVersionId: toSafeId<"entityVersion">(
@@ -1058,6 +1072,7 @@ describe("processExtraction", () => {
 
     const persisted = await persistNativeExtractionProjection({
       charCount: 14,
+      unreadPages: null,
       ciphertext: Buffer.from("native ciphertext"),
       entityId: toSafeId<"entity">("entity_1"),
       entityVersionId: toSafeId<"entityVersion">(

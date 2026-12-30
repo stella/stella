@@ -13,6 +13,7 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import {
@@ -43,6 +44,7 @@ import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usa
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
 
 export type FillByIdLogicProps = {
+  templateSkills: TemplateSkillAccess;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -66,6 +68,7 @@ export type FillByIdLogicProps = {
  * @yields safeDb/scopedDb errors and stored-template load failures (404, a
  * 422 scan rejection, a 503 scanner outage) out to the parent safe-handler. */
 export const fillByIdLogic = async function* ({
+  templateSkills,
   safeDb,
   scopedDb,
   organizationId,
@@ -90,6 +93,7 @@ export const fillByIdLogic = async function* ({
   );
 
   const { aiFill, ranOn } = buildTemplateFillAiWiring({
+    templateSkills,
     organizationId,
     userId,
     safeDb,

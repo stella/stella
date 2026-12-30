@@ -31,6 +31,8 @@ export * from "./components/destructive-action-confirmation";
 export * from "./components/destructive-confirm-dialog";
 export * from "./components/dialog";
 export * from "./components/directional-icon";
+export * from "./components/disclosure";
+export * from "./components/disclosure-chevron";
 export * from "./components/field";
 export * from "./components/file-input";
 export * from "./components/form";

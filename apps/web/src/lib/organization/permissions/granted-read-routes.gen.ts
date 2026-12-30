@@ -118,6 +118,15 @@ export type GrantedReadRoutes = {
             grant: PermissionGrant<{ billing: ["read"]; workspace: ["read"] }>;
           };
         };
+        suggestions: {
+          get: {
+            grant: PermissionGrant<{
+              billing: ["read"];
+              rate: ["read"];
+              workspace: ["read"];
+            }>;
+          };
+        };
         summary: {
           get: {
             grant: PermissionGrant<{ billing: ["read"]; workspace: ["read"] }>;

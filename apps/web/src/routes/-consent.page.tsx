@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import {
+  companyConsent,
   isVerifiedOAuthConsentClient,
   keptOAuthScopes,
   oauthScopeSwitches,
@@ -16,6 +17,7 @@ import {
 import type { OAuthScopeSwitchId } from "@stll/api-contract/oauth-consent-scopes";
 import { Button } from "@stll/ui/button";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import {
   ConsentClientOrigin,
   ConsentClientTitle,
@@ -42,6 +44,7 @@ import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   getOauthRedirectUrl,
@@ -49,7 +52,7 @@ import {
   oauthConsentInfoSchema,
 } from "@/lib/oauth-provider";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -211,6 +214,38 @@ export function ConsentPage() {
   return <ConsentRequest bridgedQuery={bridgedQuery} key={bridgedQuery} />;
 }
 
+const permissionsForSignIn = (
+  organizations:
+    readonly { name: string; signIn?: "company" | undefined }[] | undefined,
+  scope: string | undefined,
+) => {
+  const requested = scope ? scope.split(" ").filter(Boolean) : [];
+  const decision = companyConsent(requested);
+  const company = organizations?.find(
+    (organization) => organization.signIn === "company",
+  );
+  if (!company || decision.type === "unchanged") {
+    return { scopes: requested, notice: null, needsAnotherSignIn: false };
+  }
+  if (decision.type === "another-sign-in") {
+    return { scopes: requested, notice: null, needsAnotherSignIn: true };
+  }
+  return {
+    scopes: decision.allowed,
+    needsAnotherSignIn: false,
+    notice: (
+      <OrganizationSignInNotice
+        purpose={
+          requested.includes("stella:organization_create")
+            ? "connect"
+            : "limited"
+        }
+        organization={company.name}
+      />
+    ),
+  };
+};
+
 const ConsentRequest = ({
   bridgedQuery,
 }: {
@@ -274,7 +309,13 @@ const ConsentRequest = ({
   });
 
   const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
-  const scopes = scope ? scope.split(" ").filter(Boolean) : [];
+  const active = organizations?.find(
+    (organization) => organization.id === activeOrganizationId,
+  );
+  const { scopes, notice, needsAnotherSignIn } = permissionsForSignIn(
+    organizations,
+    scope,
+  );
   const { keptScopes, nothingOn, switches } = useConsentSwitches({
     info: clientQuery.data,
     organizationId: activeOrganizationId,
@@ -284,10 +325,7 @@ const ConsentRequest = ({
     clientQuery.data,
     t("consent.defaultClientName"),
   );
-  const organizationName =
-    organizations?.find(
-      (organization) => organization.id === activeOrganizationId,
-    )?.name ?? null;
+  const organizationName = active?.name ?? null;
 
   const switchOrganization = async (
     left: SettledWork,
@@ -409,12 +447,15 @@ const ConsentRequest = ({
         <ConsentDecision
           allowBlocked={consentAllowBlocked({
             organizationKnown:
-              activeOrganizationId === null || organizationName !== null,
+              activeOrganizationId === null
+                ? organizationsView.type === "items" ||
+                  organizationsView.type === "empty"
+                : organizationName !== null,
             clientInfoFailed: clientQuery.isError,
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,
             aiClientRefused,
-            nothingOn,
+            nothingOn: nothingOn || needsAnotherSignIn,
             session: sessionView,
           })}
           hasError={hasError}
@@ -469,6 +510,15 @@ const ConsentRequest = ({
         organizationName={organizationName}
         organizations={organizations}
       />
+      {needsAnotherSignIn ? (
+        <OrganizationSignInNotice
+          purpose="account"
+          app={identity.name}
+          signIn={() => openAnotherSignIn("/", bridgedQuery)}
+        />
+      ) : (
+        notice
+      )}
       <ConsentPermissions
         scopes={scopes}
         switches={switches && { ...switches, disabled: isPending }}

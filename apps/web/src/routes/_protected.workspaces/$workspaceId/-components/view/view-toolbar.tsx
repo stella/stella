@@ -50,7 +50,10 @@ import { ViewToolbarChip, ViewToolbarChips } from "@stll/ui/view-toolbar-shell";
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  QueryViewFeedback,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
@@ -1143,8 +1146,9 @@ const FilesystemOrganizerAction = ({
 
   return (
     <>
-      <QueryViewFeedback view={foldersDataView} />
-      <QueryViewFeedback view={filesDataView} />
+      {/* The disabled button explains loading. Keep the space beside the tabs stable. */}
+      <SettledQueryViewFeedback view={foldersDataView} />
+      <SettledQueryViewFeedback view={filesDataView} />
       <Button
         aria-label={
           selectedFiles.length > 0

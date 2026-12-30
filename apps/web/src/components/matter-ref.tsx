@@ -9,6 +9,9 @@ import { cn } from "@stll/ui/utils";
 export const MatterRef = ({
   matter,
   className,
+  nameClassName,
+  iconClassName,
+  onKeyDown,
   draggable,
   onClick,
 }: MatterRefProps) => (
@@ -19,11 +22,18 @@ export const MatterRef = ({
     )}
     draggable={draggable}
     onClick={onClick}
+    onKeyDown={onKeyDown}
     params={{ workspaceId: matter.id }}
     to="/workspaces/$workspaceId"
   >
-    <MatterIcon className="size-4 shrink-0" matter={matter} />
-    <TruncatedText className="min-w-0" render={<UserText />}>
+    <MatterIcon
+      className={cn("size-4 shrink-0", iconClassName)}
+      matter={matter}
+    />
+    <TruncatedText
+      className={cn("min-w-0", nameClassName)}
+      render={<UserText />}
+    >
       {matter.name}
     </TruncatedText>
   </Link>
@@ -32,6 +42,9 @@ export const MatterRef = ({
 type MatterRefProps = {
   matter: MatterIdentity;
   className?: string;
+  nameClassName?: string;
+  iconClassName?: string;
+  onKeyDown?: React.KeyboardEventHandler<HTMLAnchorElement>;
   draggable?: React.ComponentPropsWithoutRef<"a">["draggable"];
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   children?: never;

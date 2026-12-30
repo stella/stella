@@ -1,3 +1,4 @@
+import messages from "@/i18n/namespaces/en/core.json";
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
@@ -644,7 +645,7 @@ export const declareCaseSearchNavigationCases = (fixture: FixtureRuntime) => {
         expect(document.body.textContent).toContain("Filters");
         expect(
           [...document.querySelectorAll("button")].some((button) =>
-            button.textContent.includes("Retry"),
+            button.textContent.includes(messages.common.retry),
           ),
         ).toBe(false);
       });

@@ -60,23 +60,17 @@ export const notCreditable = (message: string, hint: string) =>
 
 const originalLine = alias(invoiceLines, "credit_target");
 
-/**
- * The caller locks the original before this statement. Count the draft's
- * actual rows alongside other live notes, so an edit replaces its previous
- * reservation and deleting a line or voiding a note returns capacity.
- */
-const exceedsOriginalLine = async (
+// Keep the signed difference until the write check: a negative balance
+// means even a one-unit overrun must be refused.
+const lineNetLeft = sql`abs(${originalLine.netAmount}) - sum(abs(${invoiceLines.netAmount}))`;
+
+/** One balance per linked original line, including draft reservations. */
+export const liveLineCreditBalances = (
   tx: Transaction,
-  {
-    invoiceId,
-    originalInvoiceId,
-  }: {
-    invoiceId: SafeId<"invoice">;
-    originalInvoiceId: SafeId<"invoice">;
-  },
-) => {
-  const overdrawn = await tx
-    .select({ id: originalLine.id })
+  originalInvoiceId: SafeId<"invoice">,
+) =>
+  tx
+    .select({ id: originalLine.id, left: lineNetLeft.mapWith(Number) })
     .from(invoices)
     .innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
     .innerJoin(
@@ -96,10 +90,27 @@ const exceedsOriginalLine = async (
         ne(invoices.status, INVOICE_STATUS.VOID),
       ),
     )
-    .groupBy(originalLine.id, originalLine.netAmount)
+    .groupBy(originalLine.id, originalLine.netAmount);
+
+/**
+ * The caller locks the original before this statement. Count the draft's
+ * actual rows alongside other live notes, so an edit replaces its previous
+ * reservation and deleting a line or voiding a note returns capacity.
+ */
+const exceedsOriginalLine = async (
+  tx: Transaction,
+  {
+    invoiceId,
+    originalInvoiceId,
+  }: {
+    invoiceId: SafeId<"invoice">;
+    originalInvoiceId: SafeId<"invoice">;
+  },
+) => {
+  const overdrawn = await liveLineCreditBalances(tx, originalInvoiceId)
     .having(
       sql`bool_or(${invoiceLines.invoiceId} = ${invoiceId})
-      AND sum(abs(${invoiceLines.netAmount})) > abs(${originalLine.netAmount})`,
+      AND ${lineNetLeft} < 0`,
     )
     .limit(1);
   return overdrawn.length > 0;

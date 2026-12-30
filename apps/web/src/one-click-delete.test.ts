@@ -323,6 +323,10 @@ const oneClickDeletes = (source: ParsedSource): Site[] => {
 /** Deletes that run at once because nothing is lost: each with its reason. */
 const IMMEDIATE = new Map([
   [
+    "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#remove",
+    "Withdraws a permission; AI asks again, and the same card gives it again.",
+  ],
+  [
     "apps/web/src/components/inspector/anonymization-facet.tsx#deleteAllowlistMutation",
     "An exception from masking; the same list adds it again.",
   ],

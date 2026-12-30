@@ -1,4 +1,4 @@
-import { use, useState, useTransition } from "react";
+import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
@@ -39,15 +39,14 @@ import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { USE_CONNECTOR_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
-import {
-  getCompleteConnectorInputRows,
-  getReadableInputRows,
-} from "@stll/api-contract/chat-tool-input-rows";
+import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
+import { getApprovalInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
+import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import {
@@ -60,6 +59,7 @@ import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
+import { useSession } from "@/connection/session-provider";
 import { SquareCheckIcon, SquareIcon } from "@/icons.gen";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
@@ -81,6 +81,7 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { cancelChatTurn } from "@/state/chat-stream";
+import { readWaitingCallInput } from "@/state/chat-waiting-call-input";
 import { useUiColors } from "@/theme";
 
 /**
@@ -273,6 +274,7 @@ const StepsCard = ({
   const t = useTranslations("chat");
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
+  const [shown, setShown] = useState<readonly string[]>([]);
   const [drafts, setDrafts] = useState<AskDrafts>(() =>
     Object.fromEntries(
       asks.map(({ interruptId, questions }) => [
@@ -311,6 +313,7 @@ const StepsCard = ({
       {
         type: "steps",
         allowed: decisions,
+        shown,
         asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
@@ -367,6 +370,9 @@ const StepsCard = ({
               return;
             }
             setAllowed(granted);
+          }}
+          onShown={() => {
+            setShown((current) => [...current, approval.interruptId]);
           }}
           source={source}
           threadId={threadId}
@@ -534,29 +540,41 @@ const AskUserField = ({
   );
 };
 
+type ApprovalRowProps = {
+  approval: PendingApproval;
+  busy: boolean;
+  decision: boolean | undefined;
+  onDecide: (approved: boolean) => void;
+  onGranted: () => void;
+  /** The row shows what the server keeps for the call to send. */
+  onShown: () => void;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
+/** What an allowed call sends, `none` being what the conversation shows. */
+type SentInput =
+  | ChatWaitingCallInput
+  | { type: "loading" }
+  | { type: "unread"; readAgain: () => void; reading: boolean };
+
 /**
  * One call to allow or deny: what it is, what it was given, and the
  * answers the web offers. A tool a stored grant may cover is also allowed
  * for the conversation or always; the grant is stored first, and the call
  * is allowed once the server has it. A browser command says where it runs.
  */
-const ApprovalRow = ({
+const ApprovalAnswers = ({
   approval,
   busy,
   decision,
   onDecide,
   onGranted,
+  onShown,
+  sends,
   source,
   threadId,
-}: {
-  approval: PendingApproval;
-  busy: boolean;
-  decision: boolean | undefined;
-  onDecide: (approved: boolean) => void;
-  onGranted: () => void;
-  source: AccessTokenSource;
-  threadId: string;
-}) => {
+}: ApprovalRowProps & { sends: SentInput }) => {
   const t = useTranslations("chat");
   const askedToolTitle = useAskedToolTitle();
   const localRunSubtitleText = useLocalRunSubtitleText();
@@ -567,8 +585,9 @@ const ApprovalRow = ({
   });
   const rowOptions = {
     emptyLabel: t("inputEmpty"),
-    input: approval.input,
+    input: sends.type === "kept" ? sends.input : approval.input,
     requestLabel: t("inputRequest"),
+    toolName: approval.toolName,
   };
   // A step a coding agent asks about on the person's computer reads as its
   // row does: its kind, and the command, file or search it is about.
@@ -593,14 +612,24 @@ const ApprovalRow = ({
   // step that names what it is about needs no rows; one that names nothing
   // (a subagent without a description) still shows what it was given.
   const rows = (() => {
-    if (local !== null && localAbout !== null && localAbout !== "") {
+    if (
+      sends.type === "loading" ||
+      (local !== null && localAbout !== null && localAbout !== "")
+    ) {
       return [];
     }
-    return approval.toolName === USE_CONNECTOR_SECRET_TOOL_NAME
-      ? getCompleteConnectorInputRows(rowOptions)
-      : getReadableInputRows(rowOptions);
+    return getApprovalInputRows(rowOptions);
   })();
+  const showsKept = sends.type === "kept";
+  const reportShown = useLatestCallback(onShown);
+  useExternalSyncEffect(() => {
+    if (showsKept) {
+      reportShown();
+    }
+  }, [reportShown, showsKept]);
   const held = busy || granting !== undefined;
+  // A call is allowed only once the card shows what it sends.
+  const allowHeld = held || sends.type === "loading" || sends.type === "unread";
 
   return (
     <View className="gap-2">
@@ -611,18 +640,38 @@ const ApprovalRow = ({
       {localAbout === null || localAbout === "" ? null : (
         <Text selectable>{localAbout}</Text>
       )}
-      {rows.map((row) => (
-        <View className="gap-0.5" key={row.key}>
-          <Text variant="caption">{row.label}</Text>
-          <Text selectable>{row.value}</Text>
+      {sends.type === "kept" && sends.placeholders === "some" ? (
+        <Text variant="caption">
+          {t("approvalPlaceholders", { placeholder: "[PERSON_1]" })}
+        </Text>
+      ) : null}
+      {sends.type === "loading" ? <Loader size="sm" /> : null}
+      {sends.type === "unread" ? (
+        <View className="flex-row items-center gap-2">
+          <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
+          <Button
+            loading={sends.reading}
+            onPress={sends.readAgain}
+            size="sm"
+            variant="ghost"
+          >
+            {t("retry")}
+          </Button>
         </View>
-      ))}
+      ) : (
+        rows.map((row) => (
+          <View className="gap-0.5" key={row.key}>
+            <Text variant="caption">{row.label}</Text>
+            <Text selectable>{row.value}</Text>
+          </View>
+        ))
+      )}
       {approval.toolName === BROWSER_CONTROL_TOOL_NAME ? (
         <Text variant="caption">{t("approvalBrowserNote")}</Text>
       ) : null}
       <View className="flex-row flex-wrap gap-2">
         <Button
-          disabled={held}
+          disabled={allowHeld}
           onPress={() => {
             onDecide(true);
           }}
@@ -635,7 +684,7 @@ const ApprovalRow = ({
         {grantableApproval(approval.toolName) ? (
           <>
             <Button
-              disabled={held}
+              disabled={allowHeld}
               loading={granting === "conversation"}
               onPress={() => {
                 void grant(approval.toolName, "conversation");
@@ -646,7 +695,7 @@ const ApprovalRow = ({
               {t("approvalAllowInConversation")}
             </Button>
             <Button
-              disabled={held}
+              disabled={allowHeld}
               loading={granting === "always"}
               onPress={() => {
                 void grant(approval.toolName, "always");
@@ -674,6 +723,68 @@ const ApprovalRow = ({
     </View>
   );
 };
+
+/**
+ * A call the turn asks to run. What one to a connected service sends is not
+ * always what the conversation shows, so it is read before it can be allowed.
+ */
+export const ApprovalRow = (props: ApprovalRowProps) =>
+  externalMcpConnectorSlugOf(props.approval.toolName) === null ? (
+    <ApprovalAnswers {...props} sends={{ type: "none" }} />
+  ) : (
+    <ConnectorApprovalRow {...props} />
+  );
+
+const ConnectorApprovalRow = (props: ApprovalRowProps) => {
+  const { approval, source, threadId } = props;
+  const { end } = useSession();
+  const read = async () => {
+    const sent = await readWaitingCallInput({
+      fetch,
+      source,
+      threadId,
+      toolCallId: approval.call.id,
+    });
+    if (Result.isError(sent) && sent.error._tag === "SignedOutError") {
+      end(source);
+    }
+    return sent.unwrapOr(null);
+  };
+  const [load, setLoad] = useState(read);
+  const [reading, startReading] = useTransition();
+  return (
+    <Suspense
+      fallback={<ApprovalAnswers {...props} sends={{ type: "loading" }} />}
+    >
+      <ReadConnectorApproval
+        {...props}
+        load={load}
+        readAgain={() => {
+          startReading(() => {
+            setLoad(read());
+          });
+        }}
+        reading={reading}
+      />
+    </Suspense>
+  );
+};
+
+const ReadConnectorApproval = ({
+  load,
+  readAgain,
+  reading,
+  ...props
+}: ApprovalRowProps & {
+  load: Promise<ChatWaitingCallInput | null>;
+  readAgain: () => void;
+  reading: boolean;
+}) => (
+  <ApprovalAnswers
+    {...props}
+    sends={use(load) ?? { type: "unread", readAgain, reading }}
+  />
+);
 
 /**
  * Keeps words typed into a card that closes without the turn taking them (it

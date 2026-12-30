@@ -70,11 +70,17 @@ type ApiKeyVerificationDb = {
   };
 };
 
+type ReadApiKeyRow = (lookup: {
+  configId: string;
+  keyHash: string;
+}) => Promise<ApiKeyConfirmationRow | null>;
+
 type VerifyApiKeyOutcomeOptions = {
   configId: string;
   key: string;
   verifyApiKey: () => VerifyApiKey;
-  db: ApiKeyVerificationDb;
+  /** Reads the stored key without counting a use of it. */
+  readKeyRow: ReadApiKeyRow;
   now: () => number;
 };
 
@@ -131,22 +137,21 @@ const buildThrownCause = (
   });
 };
 
-const readKeyRow = async (
-  db: ApiKeyVerificationDb,
-  { configId, keyHash }: { configId: string; keyHash: string },
-): Promise<ApiKeyConfirmationRow | null> => {
-  const [row] = await db
-    .select({ enabled: apikey.enabled, expiresAt: apikey.expiresAt })
-    .from(apikey)
-    .where(and(eq(apikey.key, keyHash), eq(apikey.configId, configId)))
-    .limit(1);
-  return row ?? null;
-};
+export const apiKeyRowReader =
+  (db: ApiKeyVerificationDb): ReadApiKeyRow =>
+  async ({ configId, keyHash }) => {
+    const [row] = await db
+      .select({ enabled: apikey.enabled, expiresAt: apikey.expiresAt })
+      .from(apikey)
+      .where(and(eq(apikey.key, keyHash), eq(apikey.configId, configId)))
+      .limit(1);
+    return row ?? null;
+  };
 
 const confirmInvalidApiKey = async ({
   configId,
   key,
-  db,
+  readKeyRow,
   now,
 }: Omit<
   VerifyApiKeyOutcomeOptions,
@@ -154,7 +159,7 @@ const confirmInvalidApiKey = async ({
 >): Promise<ApiKeyVerificationOutcome> => {
   const lookup = await Result.tryPromise({
     try: async () =>
-      await readKeyRow(db, {
+      await readKeyRow({
         configId,
         keyHash: await defaultKeyHasher(key),
       }),
@@ -196,7 +201,7 @@ export const verifyApiKeyOutcome = async ({
   configId,
   key,
   verifyApiKey,
-  db,
+  readKeyRow,
   now,
 }: VerifyApiKeyOutcomeOptions): Promise<ApiKeyVerificationOutcome> => {
   const verified = await Result.tryPromise({
@@ -232,7 +237,7 @@ export const verifyApiKeyOutcome = async ({
       return await confirmInvalidApiKey({
         configId,
         key,
-        db,
+        readKeyRow,
         now,
       });
     default: {

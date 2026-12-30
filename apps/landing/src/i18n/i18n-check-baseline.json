@@ -21,8 +21,7 @@
   ],
   "identicalToSource": {
     "footer.agent": [
-      "cs",
-      "sk"
+      "cs"
     ],
     "footer.documentation": [
       "fr"
@@ -67,8 +66,7 @@
       "cs"
     ],
     "nav.products.agent.eyebrow": [
-      "cs",
-      "sk"
+      "cs"
     ],
     "nav.products.editor.eyebrow": [
       "cs",
@@ -82,8 +80,7 @@
       "it"
     ],
     "story.agentEyebrow": [
-      "cs",
-      "sk"
+      "cs"
     ],
     "story.proofOpenSourceTitle": [
       "cs",

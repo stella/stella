@@ -26,6 +26,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, ChevronUpIcon } from "@stll/ui/icons";
+import { ReviewSeverityDot } from "@stll/ui/review-severity-dot";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -50,7 +51,6 @@ export type ReviewMarginNote = {
   label: string;
   /** The one caption sentence, when the finding has one. */
   caption: string | null;
-  /** Painted in the one accent the strip and the notes share. */
   accent: boolean;
 };
 
@@ -346,19 +346,15 @@ const MarginNoteBody = ({
     onClick={() => onOpen(note.id)}
     variant="plain"
   >
-    <span
-      className={cn(
-        "hover:bg-muted/70 flex min-h-11 w-full flex-col justify-center gap-0.5 border-s-2 px-2.5 py-1.5",
-        note.accent ? "border-destructive" : "border-border",
-      )}
-    >
+    <span className="hover:bg-muted/70 flex min-h-11 w-full flex-col justify-center gap-0.5 px-2.5 py-1.5">
       <BidiText
         as="span"
         className="text-foreground text-xs leading-5 font-medium"
       >
         {note.title}
       </BidiText>
-      <span className="text-muted-foreground text-2xs leading-4">
+      <span className="text-muted-foreground text-2xs flex items-center gap-1 leading-4">
+        {note.accent && <ReviewSeverityDot level="critical" />}
         {note.label}
       </span>
       {note.caption !== null && (

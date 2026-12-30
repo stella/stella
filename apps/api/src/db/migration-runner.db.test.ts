@@ -778,15 +778,51 @@ if (!runPostgresTests || databaseUrl === undefined) {
     });
 
     test.each([
-      { stoppedBy: "statement_timeout", sql: "SELECT pg_sleep(30)" },
       {
+        failing: "a statement over its time",
+        stoppedBy: "statement_timeout",
+        hint: null,
+        sql: "SELECT pg_sleep(30)",
+      },
+      {
+        failing: "a cancelled statement",
         stoppedBy: "user_request",
+        hint: null,
         sql: "SELECT pg_cancel_backend(pg_backend_pid()), pg_sleep(30)",
       },
-      { stoppedBy: null, sql: "SELECT 'private-value'::integer" },
+      {
+        failing: "a value the server refuses",
+        stoppedBy: null,
+        hint: null,
+        sql: "SELECT 'private-value'::integer",
+      },
+      {
+        failing: "a refusal with its own hint",
+        stoppedBy: null,
+        hint: "Install the server's release before this one first.",
+        sql: "DO $$ BEGIN RAISE EXCEPTION 'Not usable: %', 'private-value' USING HINT = 'Install the server''s release before this one first.'; END $$",
+      },
+      {
+        failing: "a refusal whose hint holds a value",
+        stoppedBy: null,
+        hint: null,
+        sql: "DO $$ DECLARE found text := 'private-value'; BEGIN RAISE EXCEPTION 'Not usable' USING HINT = 'Remove ' || found; END $$",
+      },
+      {
+        failing: "a refusal whose hint is a value",
+        stoppedBy: null,
+        hint: null,
+        sql: "DO $$ DECLARE found text := 'private-value'; BEGIN RAISE EXCEPTION 'Not usable' USING HINT = found; END $$",
+      },
+      {
+        failing: "a mistake the server explains with a hint",
+        stoppedBy: null,
+        hint: null,
+        sql: "SELECT 'private-value' || missing_function(1)",
+      },
     ])(
-      "a failed migration is reported by file and statement, stopped by $stoppedBy",
-      async ({ stoppedBy, sql }) => {
+      "a failed migration is reported by file and statement: $failing",
+      async ({ stoppedBy, hint, sql }) => {
         const SHORT = "SET statement_timeout = '200ms';";
         const joined = (...statements: string[]) =>
           statements.join("--> statement-breakpoint\n");
@@ -830,6 +866,7 @@ if (!runPostgresTests || databaseUrl === undefined) {
         ).toMatchObject({
           outcome: "failed",
           failure: {
+            hint,
             statement: { places: 1, first: inB, last: inB },
             stoppedBy,
           },

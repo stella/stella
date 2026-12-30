@@ -351,15 +351,9 @@ export const exposeSkillTools = (
   });
 };
 
-/**
- * The skill tools a session is served, exactly as `tools/list` lists them:
- * the surface and the credential allow skill tools, the session holds
- * `stella:skills`, and each tool's name is enabled for the caller. The prompt
- * of a run on the member's computer lists the same set
- * (`handlers/chat/local-run-skills.ts`), so its catalog and its MCP server
- * cannot disagree.
- */
-export const loadServedSkillTools = async ({
+/** Session eligibility before the invocation decision. Only an explicit link
+ * or a user-started prompt can select a manual method from this catalog. */
+export const loadSessionSkillCatalog = async ({
   context,
   mode,
   scopes,
@@ -378,13 +372,27 @@ export const loadServedSkillTools = async ({
   ) {
     return [];
   }
-  return (
-    await loadVisibleSkillTools({ context, mode, scopes: effectiveScopes })
-  ).filter((skill) =>
-    isMcpDescriptorFeatureEnabled({
-      context,
-      kind: "tools",
-      id: skill.exposedName,
-    }),
+  const available = await loadSkillTools({
+    context,
+    mode,
+    scopes: effectiveScopes,
+  });
+  return available.filter(
+    (skill) =>
+      isSkillToolAvailable(skill) &&
+      isMcpDescriptorFeatureEnabled({
+        context,
+        kind: "tools",
+        id: skill.exposedName,
+      }),
   );
 };
+
+/** The auto skills both tools/list and the local run prompt offer. */
+export const loadServedSkillTools = async (
+  options: Parameters<typeof loadSessionSkillCatalog>[0],
+) =>
+  offerSkillsToModel({
+    invokedSkillNames: new Set(),
+    skills: await loadSessionSkillCatalog(options),
+  });

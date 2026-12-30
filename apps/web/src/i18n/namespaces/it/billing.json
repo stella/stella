@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Fatture di acconto",
       "changed": "Gli importi sono cambiati. Controlla il riepilogo aggiornato prima di scaricarlo.",
+      "currentExcess": "Pagamenti in eccesso attuali",
       "download": "Scarica ZIP",
       "fallback": "Se manca la data della prestazione, si usa la data della fattura.",
       "large": "Il riepilogo è troppo grande. Esporta le pratiche singolarmente.",
@@ -15,7 +16,8 @@
       "refunded": "Rimborsato",
       "scope": "Tutte le pratiche accessibili. Pagamenti e rimborsi seguono le rispettive date.",
       "title": "Esportazione contabile mensile",
-      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile."
+      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile.",
+      "xmlRefusal": "Basta una fattura che richieda il pagamento in contanti o con carta per bloccare il download dell’intero archivio ZIP mensile con XML. Scegli «{option}» per scaricare lo ZIP senza XML."
     },
     "addEntry": "Aggiungi voce",
     "amount": "Importo",
@@ -182,12 +184,16 @@
       "continueToIssue": "Continua con l’emissione",
       "datesAndPayment": "Date e pagamento",
       "days": "{days, plural, one {# giorno} many {# giorni} other {# giorni}}",
+      "defaultInstruction": "Dati standard della fattura",
       "draftSavedTitle": "Bozza di fattura salvata",
       "dueIn": "Scadenza tra",
       "dueOn": "scadenza {date}",
       "flatFee": "Questa pratica ha un compenso forfettario: la fattura addebita l’importo concordato di {amount} e il tempo indicato sotto è coperto da tale importo.",
       "flatFeeLine": "Compenso forfettario concordato",
       "include": "Includi in questa fattura",
+      "instructionNotice": "Salva una bozza e verifica il metodo di pagamento prima dell’emissione. La fattura non conterrà dati bancari né codici QR per il pagamento. L’esportazione XML non è disponibile. Non viene registrato alcun pagamento.",
+      "instructionReview": "Conferma il metodo di pagamento salvato in questa bozza. La fattura non conterrà dati bancari né codici QR per il pagamento. L’esportazione XML non è disponibile. Non viene registrato alcun pagamento.",
+      "instructionUnavailable": "Per questa valuta o questo destinatario scegli i dati standard della fattura.",
       "issueFailed": "La bozza è stata salvata ma non è stato possibile emetterla.",
       "issueInvoice": "Emetti fattura",
       "issuedTitle": "Fattura {number} emessa",
@@ -238,7 +244,10 @@
         "reverseCharge": "La partita IVA del cliente è registrata in un altro paese",
         "sellerNotVatPayer": "L’emittente non è soggetto passivo IVA"
       },
-      "vatSummary": "Imponibile {net} · IVA {vat}"
+      "vatSummary": "Imponibile {net} · IVA {vat}",
+      "xmlBlocked": "Fatture che impediscono l’esportazione XML",
+      "xmlChoices": "Se richiedi il pagamento in contanti o con carta, l’esportazione XML non è disponibile per {formats}. Puoi comunque esportare PDF e fogli di calcolo.",
+      "xmlLimits": "Le fatture che richiedono il pagamento in contanti o con carta non possono essere esportate come fattura elettronica o XML contabile. PDF e fogli di calcolo restano disponibili."
     },
     "invoiceNarrative": "Descrizione in fattura",
     "invoiceNarrativePlaceholder": "Descrizione visibile al cliente (facoltativa)",
@@ -266,7 +275,8 @@
         "exceedsOriginalLastLine": "L’ultima riga stornata può essere al massimo di {amount} al netto delle imposte. Con un importo maggiore le note di credito supererebbero la fattura originale.",
         "exceedsOriginalNothingLeft": "Le note di credito esauriscono già l’importo della fattura originale: non si può stornare altro.",
         "full": "Per intero",
-        "none": "Non stornata"
+        "none": "Non stornata",
+        "unreservedNet": "Importo netto residuo su questa riga dopo le note di credito, incluse le bozze: {amount}"
       },
       "creditExcess": "Pagamento in eccesso di {amount}",
       "creditFor": "Nota di credito per {invoiceNumber}",
@@ -402,6 +412,7 @@
         "replacementNext": "Ora emetti la fattura corretta",
         "replacementNumber": "Fattura corretta {number}",
         "replacementReopened": "La fattura corretta era già stata emessa ed è di nuovo una bozza. Emettila di nuovo, poi annullala.",
+        "replacementVatFinal": "Alcune note di credito che non possono più essere annullate riportano un’IVA diversa da quella della fattura originale. Elimina la fattura corretta e fattura il lavoro in una nuova.",
         "replacementVoided": "La fattura corretta è stata annullata. Per fatturare di nuovo il lavoro, emetti una nota di credito per righe intere e poi una nuova fattura.",
         "replacementVoidedCreditNote": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",
         "replacementVoidedCreditNoteNumber": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito {number} ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",
@@ -559,6 +570,7 @@
       "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
       "clearBillableOrAdd": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o deseleziona «{billable}».",
       "clearBillableOrAsk": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o deseleziona «{billable}».",
+      "competingRate": "Nel frattempo la tariffa oraria è stata fissata a {current}. Il tempo verrà registrato a questa tariffa, non a {entered}.",
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",
@@ -580,6 +592,9 @@
       "firstCardIsDefault": "Il primo listino tariffe è quello predefinito.",
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
+      "inThisMatter": "in questa pratica",
+      "inlineFrom": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from}.",
+      "inlineUntil": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from} al {to}.",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",
       "noRateFound": "Nessuna tariffa configurata",
@@ -594,15 +609,20 @@
       "rateCards": "Listini tariffe",
       "rateCount": "{count, plural, one {# tariffa} many {# tariffe} other {# tariffe}}",
       "rateResolved": "Tariffa applicata",
+      "rateSavedCheckEntry": "Tariffa salvata. Controlla la voce di tempo prima di salvarla.",
       "rateTables": "Tabelle tariffe",
+      "rateUnavailable": "Al momento non è possibile salvare la tariffa. Il tempo non è stato registrato.",
       "rates": "Tariffe",
+      "saveRateAndLogTime": "Salva tariffa e registra tempo",
+      "saveRateAndUpdateTime": "Salva tariffa e aggiorna tempo",
       "setAsDefault": "Imposta come predefinita",
       "source": {
         "client": "Dal listino tariffe del cliente",
         "matter": "Dalla tabella tariffe della pratica",
         "organization": "Dal listino tariffe del team"
       },
-      "tableNamePlaceholder": "es. Standard 2025"
+      "tableNamePlaceholder": "es. Standard 2025",
+      "usualRate": "tariffa abituale"
     },
     "refunds": {
       "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",

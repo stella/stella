@@ -1,11 +1,24 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
-const { listAuthSessions } = await import("@/lib/auth-client");
+const { authClient, listAuthSessions, OAUTH_RESTART_SETTLE_MS } =
+  await import("@/lib/auth-client");
+const { browserStorage } = await import("@/lib/account/browser-storage");
+const { getOauthHashFragment } = await import("@/lib/oauth-provider");
 
 const originalFetch = globalThis.fetch;
 let originConsentId: string | null | undefined;
@@ -42,6 +55,9 @@ globalThis.fetch = Object.assign(
         throw new TypeError("Network unavailable");
       }
       return handoffResponse;
+    }
+    if (url.pathname.endsWith("/sign-in/social")) {
+      return Response.json({ error: "invalid_signature" }, { status: 400 });
     }
     return Response.json({ message: "Unexpected request" }, { status: 404 });
   },
@@ -132,5 +148,73 @@ describe("auth session listing", () => {
     expect(result.error).toBeNull();
     expect(result.data?.[0]?.originClientName).toBe("Connected app");
     expect(handoffRequests).toBe(1);
+  });
+});
+
+/** Lets every answer that is already on its way reach the caller. */
+const settleMicrotasks = async () => {
+  for (let turn = 0; turn < 50; turn += 1) {
+    await Promise.resolve();
+  }
+};
+
+describe("a refused signed OAuth request", () => {
+  const signIn = async () =>
+    await authClient.signIn.social({ provider: "google" });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    window.location.hash = getOauthHashFragment("client_id=client-1&sig=abc");
+  });
+
+  afterEach(() => {
+    restoreRealTimers();
+    browserStorage("session")?.clear();
+    window.location.hash = "";
+  });
+
+  test("reaches the caller when the browser keeps the page", async () => {
+    const replaced = Promise.withResolvers<undefined>();
+    const replace = spyOn(window.location, "replace").mockImplementation(() =>
+      replaced.resolve(undefined),
+    );
+    try {
+      let settled = false;
+      const call = signIn().finally(() => {
+        settled = true;
+      });
+      await replaced.promise;
+      jest.advanceTimersByTime(OAUTH_RESTART_SETTLE_MS - 1);
+      await settleMicrotasks();
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect((await call).error?.status).toBe(400);
+      expect(replace).toHaveBeenCalledTimes(1);
+    } finally {
+      replace.mockRestore();
+    }
+  });
+
+  test("restarts once and leaves the call pending", async () => {
+    const replaced = Promise.withResolvers<string>();
+    const replace = spyOn(window.location, "replace").mockImplementation(
+      (href) => replaced.resolve(String(href)),
+    );
+    try {
+      let settled = false;
+      const first = signIn().finally(() => {
+        settled = true;
+      });
+      const outcome = await Promise.race([replaced.promise, first]);
+      expect(outcome).toContain("/oauth2/authorize?client_id=client-1");
+
+      // A refusal right after the restart is the caller's to show.
+      const second = await signIn();
+      expect(second.error?.status).toBe(400);
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+    } finally {
+      replace.mockRestore();
+    }
   });
 });

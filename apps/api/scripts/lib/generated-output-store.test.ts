@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { API } from "tsrs/async";
 
+import { portablePath } from "@stll/portable-path";
+
 import {
   type CompilerInputStamp,
   createCompilerInputRecorder,
@@ -108,9 +110,9 @@ test("another checkout with the same inputs restores the stored output", async (
   expect(restored?.output.toString()).toBe("printed");
   // The restored stamp names this checkout's files, not the publisher's.
   expect(Object.keys(restored?.stamp.contents ?? {})).toContain(
-    path.join(other, "src/a.ts"),
+    portablePath(path.join(other, "src/a.ts")),
   );
-  expect(JSON.stringify(restored?.stamp)).not.toContain(checkout);
+  expect(JSON.stringify(restored?.stamp)).not.toContain(portablePath(checkout));
 });
 
 test("checkouts reached through a symbolic link restore each other's output", async () => {

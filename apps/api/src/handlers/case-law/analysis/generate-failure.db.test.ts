@@ -475,7 +475,10 @@ describe("a failed analysis run", () => {
     const decisionId = await insertDecision();
     await read({ decisionId, model: fakeGoogle(["refused"]).model });
     const held = await read({ decisionId, model: fakeGoogle([]).model });
-    expect(held.response).toMatchObject({ status: "error", code: "failed" });
+    expect(held.response).toMatchObject({
+      status: "error",
+      code: "provider_refused",
+    });
 
     const google = fakeGoogle(["valid"]);
     for (const retry of [false, true]) {
@@ -519,7 +522,7 @@ describe("a failed analysis run", () => {
       expect(held.starts).toBe(0);
       expect(held.response).toMatchObject({
         status: "error",
-        code: "failed",
+        code: "provider_refused",
         key: { source: "organization", provider: "google" },
         providerDiagnostic: expectedDiagnostic,
       });

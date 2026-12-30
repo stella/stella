@@ -9,6 +9,7 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { entities, workspaces } from "@/api/db/schema";
 import {
+  answerFailedCopy,
   collectFileCopySources,
   copyEntities,
   type CopyEntitiesDependencies,
@@ -1036,16 +1037,12 @@ const copyToWorkspaceHandler = async function* ({
     },
   );
   if (Result.isError(copied)) {
-    // Another request may have made the copy under this target id.
-    const replayed = await readReplay?.();
-    if (replayed?.isOk() && replayed.value !== null) {
-      return Result.ok(replayed.value);
-    }
-    return Result.err(
-      LegalHoldActiveError.is(copied.error)
+    return await answerFailedCopy({
+      error: LegalHoldActiveError.is(copied.error)
         ? legalHoldRefusal(copied.error)
         : copied.error,
-    );
+      readReplay,
+    });
   }
 
   const txResult = copied.value;

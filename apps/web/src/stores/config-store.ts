@@ -27,11 +27,11 @@ export type MattersConfig = {
 };
 
 const DEFAULT_MATTERS: MattersConfig = {
-  viewMode: "grid",
+  viewMode: "table",
   sortKey: "lastActivityAt",
   sortDesc: true,
-  groupBy: "client",
-  hiddenColumns: [],
+  groupBy: "none",
+  hiddenColumns: ["reference", "createdAt"],
   clientFilter: null,
   collapsedGroups: [],
   filters: {},
@@ -141,7 +141,7 @@ type ConfigState = {
   toggleGroupCollapsed: (groupId: string) => void;
 };
 
-export const CONFIG_STORE_VERSION = 2;
+export const CONFIG_STORE_VERSION = 3;
 
 const isMattersColumnId = (value: unknown): value is MattersColumnId =>
   typeof value === "string" &&
@@ -187,7 +187,7 @@ export const toPersistedConfigState = (state: ConfigState) => ({
   knowledgeLanding: readKnowledgeLanding(state.knowledgeLanding),
 });
 
-export const migratePersistedConfigState = (persisted: unknown) => ({
+const readConfigState = (persisted: unknown) => ({
   matters: readPersistedMatters(
     isRecord(persisted) ? persisted["matters"] : null,
   ),
@@ -196,6 +196,29 @@ export const migratePersistedConfigState = (persisted: unknown) => ({
     isRecord(persisted) ? persisted["knowledgeLanding"] : null,
   ),
 });
+
+// The previous default was stored even without an explicit choice. Change
+// only that pair on upgrade. Subsequent reads keep any new choice, including
+// a deliberate switch back to the grouped grid.
+export const migratePersistedConfigState = (
+  persisted: unknown,
+  version = 0,
+) => {
+  const state = readConfigState(persisted);
+  const { matters } = state;
+  if (
+    version < 3 &&
+    matters.viewMode === "grid" &&
+    matters.groupBy === "client"
+  ) {
+    matters.viewMode = "table";
+    matters.groupBy = "none";
+    if (matters.hiddenColumns.length === 0) {
+      matters.hiddenColumns = [...DEFAULT_MATTERS.hiddenColumns];
+    }
+  }
+  return state;
+};
 
 export const useConfigStore = create<ConfigState>()(
   persist(
@@ -274,8 +297,7 @@ export const useConfigStore = create<ConfigState>()(
       migrate: migratePersistedConfigState,
       partialize: toPersistedConfigState,
       merge: (persisted, current) => {
-        const { inbox, knowledgeLanding, matters } =
-          migratePersistedConfigState(persisted);
+        const { inbox, knowledgeLanding, matters } = readConfigState(persisted);
         return {
           ...current,
           inbox,

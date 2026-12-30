@@ -62,6 +62,7 @@ import {
   CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COUNTRY_HEALTHS,
   caseLawSourceHealthSchema,
+  sourceHealthQuery,
 } from "@/api/lib/case-law/coverage-verdict-contract";
 import { decisionHeadnotePreviewSchema } from "@/api/lib/case-law/decision-headnote-schema";
 import {
@@ -243,6 +244,7 @@ const ingestionRun = v.variant("state", [
   }),
 ]);
 export const corpusStatusResponseSchema = v.object({
+  sourceHealth: sourceHealthQuery,
   countsFreshness: v.optional(populationCountsReadFreshnessSchema),
   decisions: v.number(),
   updatedAt: date,

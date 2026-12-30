@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type { InvoiceDownloadFormat } from "@stll/api-contract/invoice-report";
 import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -18,9 +19,9 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import { FORMAT_GROUPS } from "@/features/billing/invoice-export-formats";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useMessageLocale } from "@/i18n/message-locale";
-import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -28,56 +29,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { downloadInvoiceFile } from "./invoice-download";
+import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 import { MonthlyReportDialog } from "./monthly-report-dialog";
-
-/** The formats the export endpoint accepts. */
-type InvoiceExportFormat = Parameters<
-  ReturnType<typeof api.invoices>["export"]["post"]
->[0]["format"];
-
-type FormatLabel = TranslationKey | { name: string };
-
-const FORMAT_GROUPS = [
-  {
-    labelKey: "billing.invoices.export.spreadsheets",
-    formats: [
-      ["xlsx", "billing.invoices.export.xlsx"],
-      ["xlsx_lines", "billing.invoices.export.xlsxLines"],
-      ["xlsx_payments", "billing.invoices.export.xlsxPayments"],
-      ["eso9", "billing.invoices.export.eso9"],
-    ],
-  },
-  {
-    labelKey: "billing.invoices.export.accounting",
-    formats: [
-      ["pohoda", { name: PRODUCT_NAMES.pohoda }],
-      ["money_s3", { name: PRODUCT_NAMES.money_s3 }],
-      ["flexibee", { name: PRODUCT_NAMES.flexibee }],
-      ["isdoc", "billing.invoices.export.isdoc"],
-    ],
-  },
-  {
-    labelKey: "billing.invoices.export.eBilling",
-    formats: [
-      ["ubl", { name: PRODUCT_NAMES.ubl }],
-      ["peppol_sk", "billing.invoices.export.peppolSk"],
-      ["ksef_fa3", "billing.invoices.export.ksefFa3"],
-      ["ledes_1998b", { name: PRODUCT_NAMES.ledes_1998b }],
-    ],
-  },
-] as const satisfies readonly {
-  labelKey: TranslationKey;
-  formats: readonly (readonly [InvoiceExportFormat, FormatLabel])[];
-}[];
-
-// Every format the endpoint accepts has an entry in the menu.
-true satisfies Exclude<
-  InvoiceExportFormat,
-  (typeof FORMAT_GROUPS)[number]["formats"][number][0]
-> extends never
-  ? true
-  : never;
 
 type InvoiceExportMenuProps = {
   grant: BillingReadGrant;
@@ -94,12 +48,19 @@ type InvoiceExportOptions = Pick<
 >;
 
 /** Downloads the chosen format; a failure says so in a toast. */
-const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
+export const useInvoiceExport = ({
+  invoiceId,
+  workspaceId,
+}: InvoiceExportOptions) => {
   const t = useTranslations();
   const messageLocale = useMessageLocale();
   const analytics = useAnalytics();
-  return useMutation({
-    mutationFn: async (format: InvoiceExportFormat) => {
+  const refusal = useInvoiceXmlRefusal({
+    selection: JSON.stringify([workspaceId, invoiceId]),
+    description: t("billing.invoiceComposer.xmlLimits"),
+  });
+  const mutation = useMutation({
+    mutationFn: async (format: InvoiceDownloadFormat) => {
       const response = await api
         .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .export.post(
@@ -111,7 +72,9 @@ const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
           },
           { headers: { "Accept-Language": messageLocale } },
         );
-      downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
+      if (!refusal.review(response.error)) {
+        downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
+      }
     },
     onError: (error, format) => {
       analytics.captureError(error, {
@@ -121,6 +84,11 @@ const useInvoiceExport = ({ invoiceId, workspaceId }: InvoiceExportOptions) => {
       notifyUserError(error, t("workspaces.views.exportFailed"));
     },
   });
+  return {
+    isPending: mutation.isPending,
+    mutate: mutation.mutate,
+    dialog: refusal.dialog,
+  };
 };
 
 const ExportFormatItems = ({
@@ -147,11 +115,12 @@ const ExportFormatItems = ({
 };
 
 /** The same formats as a branch of the invoice's own menu. */
-export const InvoiceExportSubmenu = (
-  invoice: Required<InvoiceExportOptions>,
-) => {
+export const InvoiceExportSubmenu = ({
+  exportFile,
+}: {
+  exportFile: ReturnType<typeof useInvoiceExport>;
+}) => {
   const t = useTranslations();
-  const exportFile = useInvoiceExport(invoice);
   return (
     <MenuSub>
       <MenuSubTrigger>{t("clauses.export")}</MenuSubTrigger>
@@ -178,6 +147,7 @@ export const InvoiceExportMenu = ({
 
   return (
     <>
+      {exportFile.dialog}
       <Menu>
         <MenuTrigger
           render={

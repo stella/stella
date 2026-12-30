@@ -17,6 +17,8 @@ import type {
   SessionChangeKind,
 } from "@/hooks/open-work";
 import { fillOpenWorkQuestionSlot } from "@/hooks/open-work-question-slot";
+import { getCoreTranslator } from "@/i18n/translator";
+import { currentPageHold } from "@/lib/account/page-document";
 import {
   isPageStoring,
   pageWorkFailures,
@@ -26,6 +28,7 @@ import {
 import type { PageWorkKind } from "@/lib/account/page-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { OpenWorkQuestion } from "@/routes/-open-work-question";
 
 // A sign-out or another organization replaces the whole page, whichever route
@@ -59,9 +62,11 @@ const isSaved = async (save: () => Promise<boolean>): Promise<boolean> => {
   return saved.value;
 };
 
+type LeaveDecision = LeaveAnswer | "unavailable";
+
 const askAboutTheRest = async (
   question: LeaveQuestion,
-): Promise<LeaveAnswer> => {
+): Promise<LeaveDecision> => {
   const answer = await Result.tryPromise({
     try: async () => {
       const { ask } = await withTimeout(openWorkQuestion, {
@@ -73,9 +78,8 @@ const askAboutTheRest = async (
     catch: (error) => error,
   });
   if (answer.isErr()) {
-    // A page that cannot ask must still let the person sign out.
     captureFailure(answer.error, "ask");
-    return "leave";
+    return "unavailable";
   }
   return answer.value;
 };
@@ -220,7 +224,10 @@ const waitForPageWork = async (
  * typed in meanwhile. Whatever is at risk then is one question, not one for
  * each kind.
  */
-const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
+const askOpenWork = async (
+  change: SessionChangeKind,
+  cancelled: () => boolean,
+): Promise<LeaveDecision> => {
   const left = await askEditors();
   if (left === "stay") {
     return "stay";
@@ -231,7 +238,7 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
     return "stay";
   }
   const pageWork = await waitForPageWork(change);
-  if (pageWork === "stay" || isOpenWorkLeft()) {
+  if (pageWork === "stay" || isOpenWorkLeft() || cancelled()) {
     return "stay";
   }
   const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
@@ -244,6 +251,42 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
         isAtRisk,
       })
     : "leave";
+};
+
+/** A voluntary sign-in can replace the cookie in every tab. Never offer to
+ * discard work here. Only a fresh click with nothing pending can open a tab. */
+export const prepareSignIn = async (open: () => void) => {
+  if (leavePhase() !== "idle") {
+    return "stay";
+  }
+  const unsaved = () => openWorkNow().some((work) => work.isUnsaved());
+  const before = pageWorkFailures();
+  if (!isPageStoring() && !unsaved()) {
+    open();
+    return "opened";
+  }
+  setLeavePhase("asking");
+  fillOpenWorkQuestionSlot(OpenWorkQuestion);
+  try {
+    const saved = await saveOpenWork("organization");
+    if (saved === "stay" || isOpenWorkLeft()) {
+      return "stay";
+    }
+    const pageWork = await waitForPageWork("organization");
+    if (pageWork === "stay" || isOpenWorkLeft()) {
+      return "stay";
+    }
+    return saved.isAllSaved &&
+      !pageWork.isUnfinished() &&
+      !unsaved() &&
+      before === pageWorkFailures()
+      ? "saved"
+      : "unsaved";
+  } finally {
+    if (!isOpenWorkLeft()) {
+      setLeavePhase("idle");
+    }
+  }
 };
 
 const SETTLED: unique symbol = Symbol("settled-work");
@@ -292,23 +335,37 @@ export type SessionChangeOutcome<T> =
  */
 export const settleBeforeSessionChange = async <T>(
   change: SessionChange<T>,
-  kind: SessionChangeKind = "organization",
+  kind: SessionChangeKind | "held-page" = "organization",
 ): Promise<SessionChangeOutcome<T>> => {
-  if (leavePhase() === "asking" || leavePhase() === "changing") {
+  const hold = kind === "held-page" ? currentPageHold() : undefined;
+  if (
+    hold === null ||
+    leavePhase() === "asking" ||
+    leavePhase() === "changing"
+  ) {
     return { type: "stayed" };
   }
   setLeavePhase("asking");
   fillOpenWorkQuestionSlot(OpenWorkQuestion);
-  let answer: LeaveAnswer;
+  const cancelled = () => hold !== undefined && hold !== currentPageHold();
+  let answer: LeaveDecision;
   try {
-    answer = await askOpenWork(kind);
+    answer = await askOpenWork(
+      kind === "held-page" ? "organization" : kind,
+      cancelled,
+    );
   } finally {
     // `leaveOpenWork` can have ended the session while the question was open.
     if (!isOpenWorkLeft()) {
       setLeavePhase("idle");
     }
   }
-  return answer === "stay" || isOpenWorkLeft()
+  // A missing question must not prevent ordinary sign-out.
+  if (hold && answer === "unavailable") {
+    notifyUserProblem("reported", getCoreTranslator()("errors.api.unknown"));
+    return { type: "stayed" };
+  }
+  return answer === "stay" || isOpenWorkLeft() || cancelled()
     ? { type: "stayed" }
     : { type: "ran", result: await runChange(change) };
 };

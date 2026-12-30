@@ -16,6 +16,7 @@ import type { PageMember } from "@stll/api-contract/page-member";
 import {
   checkpointNeverStored,
   mayHaveReachedServer,
+  STORAGE_FULL_CODE,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
@@ -52,7 +53,6 @@ import { unsavedCopiesKeys } from "@/lib/workspaces/queries/unsaved-copies";
 import {
   closeDocxDraft,
   type DocxDraft,
-  type DraftSuggestion,
   dropDraftCopy,
   finishDocxDraft,
   hasUnstoredOwnEdits,
@@ -71,6 +71,7 @@ import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
   documentSaveAccess,
+  isSameUpload,
   notifyReturningOwner,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -79,6 +80,7 @@ import {
 import type {
   CheckpointOutcome,
   EditSessionState,
+  Upload,
 } from "./use-edit-session.logic";
 
 type FinalizeEditSessionResult =
@@ -100,6 +102,8 @@ type UseEditSessionOptions = {
   initialBuffer?: ArrayBuffer | undefined;
   /** Called after finalize succeeds (new version created). */
   onFinalized?: (result: FinalizeEditSessionResult) => void;
+  /** The text is stored, and the plan has no room for a version of it. */
+  onStorageFull: () => void;
 };
 
 /** Text that only the open editor has. */
@@ -109,13 +113,6 @@ class UnkeptTextError extends TaggedError("UnkeptTextError")<{
 }> {}
 
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
-/** One save: the document, and the AI suggestions its bytes contain. */
-type Upload = {
-  file: File;
-  suggestions: readonly DraftSuggestion[];
-  /** The kept text these bytes contain. A resend names the same state of it. */
-  held: HeldUnsavedCopy | null;
-};
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
 type OpenSession = SessionCredentials & {
@@ -279,6 +276,7 @@ export const useEditSession = ({
   propertyId,
   initialBuffer,
   onFinalized,
+  onStorageFull,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
   const format = useFormatter();
@@ -704,16 +702,16 @@ export const useEditSession = ({
     const response = sent.value;
     if (response.error) {
       const { status } = response.error;
+      const error = toAPIError(response.error);
       const resent = unanswered.current === upload;
       unanswered.current = (
-        resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
+        resent ? !checkpointNeverStored(error) : mayHaveReachedServer(status)
       )
         ? upload
         : null;
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      const error = toAPIError(response.error);
       const failure = resolveCheckpointFailure(error, response.headers);
       if (failure.type === "refused" && status === 401) {
         notifySessionExpired(error);
@@ -744,7 +742,7 @@ export const useEditSession = ({
 
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
-    { suggestions, held }: Omit<Upload, "file">,
+    { suggestions, held }: Pick<Upload, "suggestions" | "held">,
   ): Promise<CheckpointOutcome> => {
     const session = sessionRef.current;
     if (!session) {
@@ -758,6 +756,13 @@ export const useEditSession = ({
     if (localOnly.current) {
       return keepLocalDraft(file);
     }
+    const noteSaved = () => {
+      setConfirmedCopy(null);
+      latestDraft.current = docxBuffer;
+      return { type: "saved" } as const;
+    };
+    const { sessionId } = session;
+    const upload = { sessionId, file, suggestions, held };
     const earlier = unanswered.current;
     if (earlier) {
       const settled = await sendCheckpoint(earlier, session);
@@ -767,9 +772,12 @@ export const useEditSession = ({
       if (settled.type !== "stored" && unanswered.current === earlier) {
         return settled;
       }
+      // A retry without another edit has just stored this very document.
+      if (settled.type === "stored" && (await isSameUpload(earlier, upload))) {
+        return noteSaved();
+      }
     }
     const current = sessionRef.current ?? session;
-    const upload = { file, suggestions, held };
     const first = await sendCheckpoint(upload, current);
     // Asked again at once: the lease ends while an answer is outstanding,
     // because only the token it carries can renew it.
@@ -783,9 +791,7 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
-    setConfirmedCopy(null);
-    latestDraft.current = docxBuffer;
-    return { type: "saved" };
+    return noteSaved();
   };
 
   const saveCheckpoint = async (
@@ -975,7 +981,15 @@ export const useEditSession = ({
         showKeptCopies();
         setState(released);
       } else {
-        notifyUserError(error, getTranslator()("folio.editSaveFailedTitle"));
+        const t = getTranslator();
+        if (error.code === STORAGE_FULL_CODE) {
+          onStorageFull();
+          notifyUserError(error, t("folio.notSavedStorageFull"), {
+            description: t("folio.storageFullVersionDescription"),
+          });
+        } else {
+          notifyUserError(error, t("folio.editSaveFailedTitle"));
+        }
         restore();
       }
       return false;

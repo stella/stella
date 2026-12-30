@@ -39,7 +39,7 @@ export const HIDDEN_TEXT_FOUND = {
       box: { left: 72, top: 72, width: 120, height: 12 },
     },
   ],
-  shown: { pages: ["First", "Second"], hidingPages: [2], scannedPages: [] },
+  shown: { pages: ["First", "Second"], hidingPages: [2], unreadPages: [] },
 } satisfies ModelPdfCheck;
 
 type Matter = {

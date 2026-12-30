@@ -388,11 +388,36 @@ export const chatKeys = {
     threadId: string;
     callId: string;
   }) => [...chatKeys.localRunStepOutputs(thread), callId],
+  /** What a waiting call to a connected service will send. */
+  waitingCallInput: ({
+    activeOrganizationId,
+    userId,
+    threadId,
+    toolCallId,
+  }: {
+    activeOrganizationId: string;
+    userId: string;
+    threadId: string;
+    toolCallId: string;
+  }) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "waiting-call-input",
+    threadId,
+    toolCallId,
+  ],
   browserSiteGrants: (activeOrganizationId: string, userId: string) => [
     ...chatKeys.all,
     activeOrganizationId,
     userId,
     "browser-site-grants",
+  ],
+  agentPermissions: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "agent-permissions",
   ],
   browserSiteNotes: (activeOrganizationId: string, userId: string) => [
     ...chatKeys.all,
@@ -601,6 +626,7 @@ export const CHAT_KEY_SCOPE = {
   queues: "collection",
   commentLists: "collection",
   browserSiteGrants: "collection",
+  agentPermissions: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
   localRunners: "collection",
@@ -623,6 +649,7 @@ export const CHAT_KEY_SCOPE = {
   commentPeople: "thread",
   localRunStepOutputs: "thread",
   localRunStepOutput: "thread",
+  waitingCallInput: "thread",
   answerSnapshot: "thread",
   answerHistory: "thread",
 } as const satisfies Record<keyof typeof chatKeys, "collection" | "thread">;
@@ -636,6 +663,7 @@ const PER_USER_THREAD_QUERY_SEGMENTS: ReadonlySet<unknown> = new Set([
   "local-run-step-output",
   "queue",
   "tool-grants",
+  "waiting-call-input",
 ]);
 
 /**

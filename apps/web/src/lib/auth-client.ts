@@ -15,6 +15,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { mcpHandoffSessionsSchema } from "@stll/api-contract/mcp-web-handoff";
 import { PAGE_MOVE_ENDPOINTS } from "@stll/api-contract/page-member";
 import { BILLING_ACCESS_MEMBER_FIELDS } from "@stll/auth-model";
+import { sleep } from "@stll/concurrency/sleep";
 import { fetchWithTimeout } from "@stll/fetch";
 import { ac, roles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
@@ -92,6 +93,8 @@ const withOauthQueryFromHash = (ctx: {
 };
 
 const OAUTH_RESTART_STORAGE_KEY = "stella:oauth-restart-at";
+/** How long a call waits for the restart to replace its page. */
+export const OAUTH_RESTART_SETTLE_MS = 15_000;
 
 /**
  * Starts the page's OAuth request again when the provider refused the signed
@@ -238,11 +241,15 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
       ...(redirectMode === "automatic"
         ? { onRequest: withOauthQueryFromHash }
         : {}),
-      onError: (context) => {
-        if (
-          notifyStepUp(context.error) ||
-          restartRefusedOauthRequest(context.error)
-        ) {
+      onError: async (context) => {
+        if (notifyStepUp(context.error)) {
+          return;
+        }
+        if (restartRefusedOauthRequest(context.error)) {
+          // The page is being replaced, so its caller has no outcome to show.
+          // The browser may keep the page, as when the address opens an
+          // installed app: the refusal then reaches the caller after all.
+          await sleep(OAUTH_RESTART_SETTLE_MS);
           return;
         }
         if (context.response.status === HTTP_TOO_MANY_REQUESTS) {

@@ -5,6 +5,7 @@ import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { TurnPlacement } from "@/api/lib/chat/run-target";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { SseStreamBinding } from "@/api/lib/sse";
@@ -51,6 +52,7 @@ export type AuditRecorderFactory = (opts?: {
  * this type, so both transports hand them the same thing.
  */
 export type MemberCaller = {
+  readonly templateSkills: TemplateSkillAccess;
   /** Lazily resolves organization AI settings once per caller when an AI path needs them. */
   readonly getOrgAISettings: () => Promise<Readonly<OrgSettingsForAuth>>;
   readonly user: {

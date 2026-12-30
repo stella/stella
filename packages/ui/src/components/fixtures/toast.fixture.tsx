@@ -96,9 +96,8 @@ const timeoutUpdateCases = {
   }
 >;
 
-const requestedPosition = new URLSearchParams(window.location.search).get(
-  "position",
-);
+const params = new URLSearchParams(window.location.search);
+const requestedPosition = params.get("position");
 const position =
   requestedPosition === "top-left" ||
   requestedPosition === "top-center" ||
@@ -111,6 +110,20 @@ const position =
 const ToastFixture = () => (
   <ToastProvider closeLabel="Close notification" position={position}>
     <main>
+      <button
+        type="button"
+        onClick={() => {
+          stellaToast.add({
+            title: params.get("title"),
+            description: params.get("description"),
+            action: { label: params.get("label") },
+            type: "info",
+            timeout: 0,
+          });
+        }}
+      >
+        Show action
+      </button>
       {Object.entries(createErrorToasts).map(([entry, create]) => (
         <button
           type="button"

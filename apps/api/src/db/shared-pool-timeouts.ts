@@ -67,13 +67,23 @@ export const setSharedStatementTimeout = async (
   );
 };
 
+/** Compose with other transaction-local settings. A captured value can be
+ * disabled or exceed today's pool cap and must be restored verbatim. */
+export const sharedLockTimeoutSql = (
+  setting: { requestedMs: number } | { restore: string },
+) => {
+  const value =
+    "restore" in setting
+      ? setting.restore
+      : `${effectiveTimeout(setting.requestedMs)}ms`;
+  return sql`set_config('lock_timeout', ${value}, true)`;
+};
+
 export const setSharedLockTimeout = async (
   tx: TimeoutTransaction,
   requestedMs: number,
 ): Promise<void> => {
-  await tx.execute(
-    sql`SELECT set_config('lock_timeout', ${`${effectiveTimeout(requestedMs)}ms`}, true)`,
-  );
+  await tx.execute(sql`SELECT ${sharedLockTimeoutSql({ requestedMs })}`);
 };
 
 /**

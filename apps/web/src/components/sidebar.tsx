@@ -1,9 +1,10 @@
 import type * as React from "react";
+import { useRef } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useTranslations } from "use-intl";
 
-import { useHasMounted } from "@stll/ui/effects";
+import { useHasMounted, useLayoutSyncEffect } from "@stll/ui/effects";
 import {
   PanelTrigger,
   Sidebar as SidebarShell,
@@ -31,6 +32,7 @@ import {
 import { usePersistedSidebarOpen } from "@/hooks/use-persisted-sidebar-open";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
+import { captureDialogReturnFocus } from "@/lib/workspaces/dialog-return-focus";
 
 /**
  * App glue around `@stll/ui/sidebar`'s generic shell: wires the app's
@@ -84,8 +86,19 @@ const SidebarToggleHotkey = () => {
   return null;
 };
 
-const Sidebar = (props: React.ComponentProps<typeof SidebarShell>) => {
+const Sidebar = ({
+  dialogOpen = false,
+  ...props
+}: React.ComponentProps<typeof SidebarShell> & { dialogOpen?: boolean }) => {
   const t = useTranslations();
+  const { setOpenMobile } = useSidebar();
+  // A dialog lives beside the responsive sheet so closing the menu or
+  // crossing the breakpoint cannot unmount its form.
+  useLayoutSyncEffect(() => {
+    if (dialogOpen) {
+      setOpenMobile(false);
+    }
+  }, [dialogOpen, setOpenMobile]);
 
   return (
     <SidebarShell
@@ -94,6 +107,90 @@ const Sidebar = (props: React.ComponentProps<typeof SidebarShell>) => {
       {...props}
     />
   );
+};
+
+type DialogState = { state: "open" | "idle" | "closed" };
+
+/** The drawer item and the phone's menu button can both be replaced during
+ * rotation. Resolve them at close, but keep a shortcut's original focus. */
+export const useSidebarDialogFocus = (
+  subscribe?: (
+    listener: (next: DialogState, prior: DialogState) => void,
+  ) => () => void,
+) => {
+  const item = useRef<HTMLButtonElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+  const trigger = (button: HTMLButtonElement | null) => {
+    item.current = button;
+  };
+  const rememberItem = () => {
+    previous.current = item.current;
+  };
+  const rememberShortcut = (event: KeyboardEvent) => {
+    previous.current =
+      event.target instanceof HTMLElement ? event.target : null;
+  };
+  const popup = useRef<HTMLElement | null>(null);
+  const popupRef = (node: HTMLDivElement | null) => {
+    if (node) {
+      popup.current = node;
+    }
+  };
+  // Search autofocuses its input before the popup ref attaches. Remember
+  // an outside opener when the store opens, before React mounts the form.
+  useLayoutSyncEffect(
+    () =>
+      subscribe?.((next, prior) => {
+        if (
+          next.state !== "open" ||
+          prior.state === "open" ||
+          previous.current
+        ) {
+          return;
+        }
+        const active = captureDialogReturnFocus().current;
+        if (active && active !== active.ownerDocument.body) {
+          previous.current = active;
+        }
+      }),
+    [subscribe],
+  );
+  const finalFocus = (): false => {
+    const original = previous.current;
+    previous.current = null;
+    const closing = popup.current;
+    popup.current = null;
+    const owner = (closing ?? original)?.ownerDocument;
+    if (!owner || !original) {
+      return false;
+    }
+    const movedOutside = () => {
+      const active = owner.activeElement;
+      return (
+        active?.isConnected &&
+        active !== owner.body &&
+        !closing?.contains(active)
+      );
+    };
+    if (movedOutside()) {
+      return false;
+    }
+    // Base UI resolves a callback during cleanup but focuses in a microtask.
+    // A destination can claim focus between the two in the same commit.
+    queueMicrotask(() => {
+      if (movedOutside()) {
+        return;
+      }
+      const target =
+        original.isConnected && original !== owner.body
+          ? original
+          : (item.current ??
+            owner.querySelector<HTMLElement>('[data-sidebar="trigger"]'));
+      target?.focus({ preventScroll: true });
+    });
+    return false;
+  };
+  return { trigger, rememberItem, rememberShortcut, finalFocus, popupRef };
 };
 
 const SidebarTrigger = (

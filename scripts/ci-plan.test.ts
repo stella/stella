@@ -2980,10 +2980,120 @@ test("every file the Windows script job runs selects it", () => {
   for (const file of [
     ...files,
     ...files.map((name) => name.replace(".test.ts", ".ts")),
+    "scripts/desktop-starts/assets.py",
+    "scripts/retry.sh",
   ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",
     ]);
+  }
+});
+
+test("the files of the Windows CLI compile select it and its job", () => {
+  for (const file of [
+    "packages/cli/src/commands/update.ts",
+    "packages/agent-input/src/numeric-token.ts",
+    "packages/mcp-apps/scripts/lib/plugin-filters.ts",
+    "packages/scripts/src/generated-output-cache.ts",
+    "scripts/prepare-mcp-apps.ts",
+    ".github/workflows/publish-npm.yml",
+  ]) {
+    expect(
+      runSelector([file], ["windows_scripts_required", "windows_cli_required"]),
+      file,
+    ).toEqual(["true", "true"]);
+  }
+  expect(
+    runSelector(
+      ["scripts/ci-install.ts"],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["true", "false"]);
+  expect(
+    runSelector(
+      [
+        "packages/cli/README.md",
+        "packages/cli/src/cli.test.ts",
+        "packages/mcp-apps/scripts/style-sources.test.ts",
+      ],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["false", "false"]);
+});
+
+test("the Windows installer steps run only for the installers and their tests", () => {
+  const outputs = [
+    "windows_scripts_required",
+    "windows_cli_required",
+    "windows_installer_required",
+  ];
+  for (const [file, expected] of Object.entries({
+    "apps/landing/public/install.ps1": ["true", "false", "true"],
+    "scripts/ci/test-windows-installer.ps1": ["true", "false", "true"],
+    "packages/cli/src/commands/update.ts": ["true", "true", "true"],
+    "packages/cli/src/commands/update.test.ts": ["true", "true", "true"],
+    "packages/cli/src/cli.ts": ["true", "true", "false"],
+    "apps/landing/public/install.sh": ["false", "false", "false"],
+  })) {
+    expect(runSelector([file], outputs), file).toEqual(expected);
+  }
+});
+
+test("the Windows CLI steps run the release's commands with its values", () => {
+  const release = v.parse(
+    v.looseObject({
+      jobs: v.looseObject({
+        "cli-native-build": v.looseObject({
+          strategy: v.looseObject({
+            matrix: v.looseObject({
+              include: v.array(
+                v.object({
+                  platform: v.string(),
+                  runner: v.string(),
+                  target: v.string(),
+                  aot: v.boolean(),
+                  extension: v.string(),
+                }),
+              ),
+            }),
+          }),
+          steps: v.array(v.looseObject({})),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(readFileSync(".github/workflows/publish-npm.yml", "utf-8")),
+  ).jobs["cli-native-build"];
+  const leg =
+    release.strategy.matrix.include.find(
+      ({ platform }) => platform === "windows-x64",
+    ) ?? panic("The release compiles no Windows CLI");
+  const stepNamed = (steps: readonly Record<string, unknown>[], name: string) =>
+    steps.find((step) => step["name"] === name);
+  const job = v.parse(
+    v.looseObject({ steps: v.array(v.looseObject({})) }),
+    ciJobs["windows-scripts"],
+  );
+  expect(job).toMatchObject({ "runs-on": leg.runner });
+  const asset = `stella-${leg.platform}${leg.extension}`;
+  const environments = {
+    "Compile standalone CLI": {
+      CLI_TARGET: leg.target,
+      CLI_AOT: String(leg.aot),
+      CLI_ASSET: asset,
+    },
+    "Smoke test standalone CLI": { CLI_ASSET: asset },
+  };
+  for (const [name, env] of Object.entries(environments)) {
+    const released = stepNamed(release.steps, name);
+    expect(released?.["run"], name).toBeString();
+    expect(
+      stepNamed(flattenWorkflowSteps(job.steps), name),
+      name,
+    ).toMatchObject({
+      env,
+      run: released?.["run"],
+      shell: released?.["shell"],
+    });
   }
 });
 
@@ -8244,6 +8354,111 @@ ${planner?.run ?? panic("Missing Postgres planner")}`,
         failedCommand === ""
           ? "postgres_test_selection_encoded=selected-fixture"
           : "postgres_test_selection_encoded=\n",
+      );
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("a merge group generates runtime sources unless the changed paths keep the full suite", () => {
+  const generator = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Select affected Postgres test files",
+  );
+  for (const [name, expression] of Object.entries({
+    EVENT_NAME: `\${{ github.event_name }}`,
+    API_SCOPE_UNKNOWN: `\${{ steps.changed-files.outputs.api_scope_unknown }}`,
+  })) {
+    expect(generator?.env?.[name], name).toBe(expression);
+    expect(planner?.env?.[name], name).toBe(expression);
+  }
+  const question = "scripts/ci-postgres-test-plan.ts --changed-paths-only";
+  const generation = [
+    "--cwd=packages/cli run codegen:runtime",
+    "--cwd=apps/api run generate:capability-runtime",
+  ];
+  const plan = "scripts/ci-postgres-test-plan.ts";
+  const notice = "API runtime sources not generated";
+  const directory = mkdtempSync(nodePath.join(tmpdir(), "runtime-sources-"));
+  try {
+    for (const { event, answer, exit, invoked, ready } of [
+      {
+        event: EVENT.mergeGroup,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [question, plan],
+        ready: "not-needed",
+      },
+      // A rule that does not decide, no answer, an unknown one, and a failure
+      // after an answer all generate.
+      ...(
+        [
+          ["graph", 0],
+          ["", 0],
+          ["full", 0],
+          ["", 1],
+          ["full-suite", 1],
+        ] as const
+      ).map(([text, code]) => ({
+        event: EVENT.mergeGroup,
+        answer: text,
+        exit: code,
+        invoked: [question, ...generation, plan],
+        ready: "true",
+      })),
+      // A pull request selects API tests by the same graph.
+      {
+        event: EVENT.pullRequest,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [...generation, plan],
+        ready: "true",
+      },
+    ]) {
+      const label = `${event}/${answer}/${exit}`;
+      const output = nodePath.join(directory, "output");
+      const trace = nodePath.join(directory, "trace");
+      writeFileSync(output, "");
+      writeFileSync(trace, "");
+      const result = Bun.spawnSync({
+        cmd: [
+          "bash",
+          "-e",
+          "-c",
+          `timeout() { shift 2; "$@"; }
+bun() {
+  printf '%s\\n' "$*" >> "$TRACE"
+  if [[ "$*" == "$QUESTION" ]]; then
+    printf '%s\\n' "$ANSWER"
+    return "$ANSWER_EXIT"
+  fi
+}
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
+${planner?.run ?? panic("Missing Postgres planner")}`,
+        ],
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          ANSWER: answer,
+          ANSWER_EXIT: String(exit),
+          EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+          QUESTION: question,
+          TRACE: trace,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode, label).toBe(0);
+      expect(readFileSync(trace, "utf-8").trim().split("\n"), label).toEqual(
+        invoked,
+      );
+      expect(readFileSync(output, "utf-8"), label).toBe(`ready=${ready}\n`);
+      expect(result.stdout.toString().split(notice).length - 1, label).toBe(
+        ready === "not-needed" ? 1 : 0,
       );
     }
   } finally {

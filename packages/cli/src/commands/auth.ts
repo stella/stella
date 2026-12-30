@@ -107,6 +107,9 @@ const loginCommand = buildCommand<LoginFlags, [], Context>({
 
     const lines = [
       `Signed in to ${result.value.serverUrl} (org ${result.value.orgId}).`,
+      ...(result.value.organizationNotice
+        ? [result.value.organizationNotice]
+        : []),
       `Granted scopes: ${result.value.grantedScopes}`,
       `Access token expires: ${formatDate(result.value.expiresAt)}`,
     ];

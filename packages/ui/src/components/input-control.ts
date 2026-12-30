@@ -18,8 +18,11 @@ import type { ControlSize } from "../lib/control-size";
 export const INPUT_CONTROL_CLASS_NAME =
   "border-input bg-background text-foreground ring-ring/24 has-autofill:bg-foreground/4 has-focus-visible:border-ring has-aria-invalid:border-destructive/36 has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 dark:bg-input/32 dark:has-autofill:bg-foreground/8 dark:has-aria-invalid:ring-destructive/24 relative inline-flex w-full rounded-lg border text-base shadow-xs/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] not-has-disabled:not-has-focus-visible:not-has-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] has-focus-visible:ring-[3px] has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none sm:text-sm dark:not-has-disabled:not-has-focus-visible:not-has-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)] pointer-coarse:min-h-11";
 
-export const INPUT_ELEMENT_CLASS_NAME =
-  "placeholder:text-foreground-placeholder min-h-8.5 w-full min-w-0 self-stretch rounded-[inherit] px-[calc(--spacing(3)-1px)] leading-8.5 outline-none [transition:background-color_5000000s_ease-in-out_0s] sm:min-h-7.5 sm:leading-7.5";
+/** The placeholder's colour in every field text is typed into. */
+export const FIELD_PLACEHOLDER_CLASS_NAME =
+  "placeholder:text-foreground-placeholder";
+
+export const INPUT_ELEMENT_CLASS_NAME = `${FIELD_PLACEHOLDER_CLASS_NAME} min-h-8.5 w-full min-w-0 self-stretch rounded-[inherit] px-[calc(--spacing(3)-1px)] leading-8.5 outline-none [transition:background-color_5000000s_ease-in-out_0s] sm:min-h-7.5 sm:leading-7.5`;
 
 export const INPUT_SIZE_CLASS_NAMES = {
   [CONTROL_SIZE.sm]:
@@ -36,5 +39,4 @@ export const INPUT_SIZE_CLASS_NAMES = {
  * the caret room, and a matching negative margin keeps the text in line with
  * its neighbours.
  */
-export const INLINE_FIELD_CLASS_NAME =
-  "placeholder:text-foreground-placeholder focus-visible:ring-ring/30 -mx-1 min-h-0 w-full min-w-0 rounded-sm bg-transparent px-1 py-0 font-[inherit] text-[length:inherit] leading-[inherit] text-inherit outline-none focus-visible:ring-2";
+export const INLINE_FIELD_CLASS_NAME = `${FIELD_PLACEHOLDER_CLASS_NAME} focus-visible:ring-ring/30 -mx-1 min-h-0 w-full min-w-0 rounded-sm bg-transparent px-1 py-0 font-[inherit] text-[length:inherit] leading-[inherit] text-inherit outline-none focus-visible:ring-2`;

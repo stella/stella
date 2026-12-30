@@ -2,6 +2,10 @@ import * as v from "valibot";
 
 import { boundedString } from "@/api/lib/search/response-text-bounds";
 
+/** Older web clients panic on an unfamiliar source state. The query also
+ * separates the two representations in public HTTP caches. */
+export const sourceHealthQuery = v.optional(v.literal("schedule"));
+
 /** Why a ratio is shown but not stated as complete or incomplete. */
 export const CASE_LAW_COMPLETENESS_REASON = {
   /** The total is the length of the source's own listing, counted by us. */
@@ -68,6 +72,7 @@ export const CASE_LAW_COVERAGE_HEALTH = {
    * run on request never reads so.
    */
   NOT_RUN: "not-run",
+  ON_REQUEST: "on-request",
 } as const;
 
 type CaseLawCoverageHealth =
@@ -80,6 +85,7 @@ type CaseLawCoverageHealth =
 export type CaseLawCountryHealth = Exclude<
   CaseLawCoverageHealth,
   | typeof CASE_LAW_COVERAGE_HEALTH.FAILING
+  | typeof CASE_LAW_COVERAGE_HEALTH.ON_REQUEST
   | typeof CASE_LAW_COVERAGE_HEALTH.NOT_RUN
 >;
 
@@ -88,6 +94,7 @@ export const CASE_LAW_COUNTRY_HEALTHS: readonly CaseLawCountryHealth[] =
   Object.values(CASE_LAW_COVERAGE_HEALTH).filter(
     (health): health is CaseLawCountryHealth =>
       health !== CASE_LAW_COVERAGE_HEALTH.FAILING &&
+      health !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST &&
       health !== CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
   );
 
@@ -99,6 +106,14 @@ export const createCaseLawSourceHealthSchema = <
 ) => {
   const storedCountHealth = v.optional(v.literal("stale"));
   return v.variant("state", [
+    v.object({
+      storedCount: storedCountHealth,
+      state: v.literal(CASE_LAW_COVERAGE_HEALTH.ON_REQUEST),
+      lastSyncAt: v.nullable(instant),
+      failure: v.nullable(
+        v.strictObject({ since: instant, failedAttempts: v.number() }),
+      ),
+    }),
     v.object({
       storedCount: storedCountHealth,
       state: v.picklist([

@@ -6,6 +6,22 @@ import {
 } from "./billing";
 import { moneySchema } from "./billing-money";
 
+export const INVOICE_EXPORT_FORMATS = [
+  "xlsx",
+  "xlsx_lines",
+  "xlsx_payments",
+  "pohoda",
+  "money_s3",
+  "flexibee",
+  "isdoc",
+  "ubl",
+  "peppol_sk",
+  "ksef_fa3",
+  "eso9",
+  "ledes_1998b",
+] as const;
+export type InvoiceDownloadFormat = (typeof INVOICE_EXPORT_FORMATS)[number];
+
 export const INVOICE_REPORT_FORMATS = [
   "none",
   "pohoda",
@@ -13,6 +29,26 @@ export const INVOICE_REPORT_FORMATS = [
   "flexibee",
 ] as const;
 export type InvoiceReportFormat = (typeof INVOICE_REPORT_FORMATS)[number];
+
+/** Invoice selections requesting cash or card cannot be exported to XML. */
+export const INVOICE_XML_FORMAT = {
+  none: false,
+  xlsx: false,
+  xlsx_lines: false,
+  xlsx_payments: false,
+  eso9: false,
+  ledes_1998b: false,
+  pohoda: true,
+  money_s3: true,
+  flexibee: true,
+  isdoc: true,
+  ubl: true,
+  peppol_sk: true,
+  ksef_fa3: true,
+} as const satisfies Record<
+  InvoiceDownloadFormat | InvoiceReportFormat,
+  boolean
+>;
 
 export const INVOICE_REPORT_QUERY = v.strictObject({
   month: v.pipe(
@@ -41,6 +77,7 @@ const reportGroup = v.object({
   received: moneySchema,
   refunded: moneySchema,
   outstanding: moneySchema,
+  currentExcess: moneySchema,
   documents: v.array(
     v.object({
       id: v.string(),
@@ -51,6 +88,7 @@ const reportGroup = v.object({
       gross: moneySchema,
       vat: moneySchema,
       outstanding: moneySchema,
+      currentExcess: moneySchema,
     }),
   ),
   legacySettlements: v.array(

@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { panic } from "better-result";
+import { expect, expectTypeOf, test } from "bun:test";
 
 import {
   TEXT_ABSENCE_REASON,
@@ -7,9 +8,17 @@ import {
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
 import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
 import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type {
+  DocumentAst,
+  HeadingRole,
+  ParagraphBlock,
+  ParagraphRole,
+  TableRole,
+} from "@stll/legal-ast/document-ast";
+import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 
 import {
+  decisionBlockTextPieces,
   decisionBodyContent,
   decisionBodyWithFulltext,
   decisionDrawnBlocks,
@@ -17,6 +26,7 @@ import {
   decisionSupplementDiagnostic,
   renderedDecisionIdentities,
 } from "./reader-text-pieces.logic";
+import type { SECTION_BY_BLOCK_ROLE } from "./reader-text-pieces.logic";
 
 const absent = {
   type: TEXT_FIELD_TYPE.ABSENT,
@@ -93,6 +103,7 @@ test("publisher summaries remain top matter without claiming a judgment body", (
       textFields,
     });
     expect(pieces.at(-1)).toEqual({
+      kind: "body",
       anchorId: "fulltext:0",
       text: "Judgment body.",
     });
@@ -170,7 +181,13 @@ test("reserved host identities withhold plaintext without changing any publisher
         fulltext: "Judgment.",
       }),
     ).toEqual(
-      ast.blocks.map(({ anchorId, plainText }) => ({
+      ast.blocks.map(({ anchorId, plainText }, index) => ({
+        kind: {
+          fields:
+            index === 0
+              ? ["supplement-legal-sentence", "supplement-summary"]
+              : ["supplement-abstract"],
+        },
         anchorId,
         text: plainText,
       })),
@@ -218,11 +235,11 @@ test("plaintext that starts with the printed case number shows it once", () => {
   const shown = (fulltext: string) =>
     decisionReaderTextPieces({ documentAst: ast, fulltext, textFields });
   expect(shown(`1 As  1/2026\n\nReasons.\n\n${number}\n\nCosts.`)).toEqual([
-    { anchorId: "number", text: number },
-    { anchorId: "fulltext:1", text: "Reasons." },
+    { kind: "body", anchorId: "number", text: number },
+    { kind: "body", anchorId: "fulltext:1", text: "Reasons." },
     // Printed again inside the text, it is the text's own.
-    { anchorId: "fulltext:2", text: number },
-    { anchorId: "fulltext:3", text: "Costs." },
+    { kind: "body", anchorId: "fulltext:2", text: number },
+    { kind: "body", anchorId: "fulltext:3", text: "Costs." },
   ]);
   // Another number at the start is the text's own too.
   expect(shown("2 As 2/2026\n\nReasons.").map(({ text }) => text)).toEqual([
@@ -353,4 +370,152 @@ test("a printed case number is shown, and never stands for the judgment", () => 
       ({ anchorId }) => anchorId,
     ),
   ).toEqual(drawn);
+});
+
+test("a short publisher mark can follow its field into the matching section only", () => {
+  for (const field of ["legalSentence", "summary", "abstract"] as const) {
+    const source =
+      decisionReaderTextPieces({
+        documentAst: null,
+        fulltext: null,
+        textFields: {
+          ...textFields,
+          [field]: { type: "present", text: "Publisher summary." },
+        },
+      }).at(0) ?? panic("Missing publisher piece");
+    for (const role of PUBLISHER_SUMMARY_ROLES) {
+      const pieces = decisionReaderTextPieces({
+        documentAst: summaryAst([role]),
+        fulltext: null,
+        textFields,
+      });
+      const mark = {
+        blockAnchorId: source.anchorId,
+        quote: source.text,
+        startOffset: 0,
+        endOffset: source.text.length,
+        quotePrefix: "",
+        quoteSuffix: "",
+      };
+      const matches =
+        role === "headnotes" ? field !== "abstract" : field === "abstract";
+      expect(createReaderTextQuoteLocator(pieces)(mark).status).toBe(
+        matches ? "placed" : "orphaned",
+      );
+    }
+  }
+});
+
+test("headnotes in a further edition stay in the body for publisher marks", () => {
+  const pieces = decisionReaderTextPieces({
+    documentAst: {
+      ...summaryAst(["summary"]),
+      furtherEditions: [
+        {
+          sourceRowId: "2",
+          blocks: summaryAst(["headnotes"]).blocks.map((block) => ({
+            ...block,
+            plainText: "Dismissed",
+            inlines: [{ type: "text", text: "Dismissed" }],
+          })),
+        },
+      ],
+    },
+    fulltext: null,
+    textFields,
+  });
+  expect(pieces).toContainEqual({
+    anchorId: "headnotes",
+    text: "Dismissed",
+    kind: "body",
+  });
+  expect(
+    createReaderTextQuoteLocator(pieces)({
+      blockAnchorId: "supplement-legal-sentence:0",
+      quote: "Dismissed",
+      startOffset: 0,
+      endOffset: 9,
+      quotePrefix: "",
+      quoteSuffix: "",
+    }).status,
+  ).toBe("orphaned");
+});
+
+test("every block role has an explicit placement decision", () => {
+  expectTypeOf<keyof typeof SECTION_BY_BLOCK_ROLE>().toEqualTypeOf<
+    HeadingRole | ParagraphRole | TableRole
+  >();
+});
+
+test("renumbered CourtListener paragraphs and native summaries remain document text", () => {
+  for (const [role, quote] of [
+    ["unknown", "I concur."],
+    ["unknown", "Certiorari denied."],
+    ["headnotes", "Dismissed"],
+    ["summary", "Dismissed"],
+    ["syllabus", "Dismissed"],
+  ] as const) {
+    const paragraph = {
+      type: "paragraph",
+      id: "p-2",
+      anchorId: "p-2",
+      role,
+      plainText: quote,
+      inlines: [{ type: "text", text: quote }],
+    } satisfies ParagraphBlock;
+    const mark = {
+      blockAnchorId: "p-1",
+      quote,
+      startOffset: 0,
+      endOffset: quote.length,
+      quotePrefix: "",
+      quoteSuffix: "",
+    };
+    for (const block of [
+      paragraph,
+      { ...paragraph, role: undefined, anchorId: "p-9" },
+    ]) {
+      expect(
+        createReaderTextQuoteLocator(decisionBlockTextPieces(block))(mark),
+      ).toEqual({
+        status: "placed",
+        blockAnchorId: block.anchorId,
+        startOffset: 0,
+        endOffset: quote.length,
+      });
+    }
+    const note = decisionBlockTextPieces({
+      ...paragraph,
+      note: { type: "footnote", label: "1" },
+    });
+    expect(
+      createReaderTextQuoteLocator(note)({
+        ...mark,
+        blockAnchorId: "supplement-legal-sentence:0",
+      }).status,
+    ).toBe("orphaned");
+  }
+});
+
+test("an unknown paragraph can supply the stored prefix of the following line", () => {
+  const pieces = ["Appeal", "dismissed"].flatMap((text, index) =>
+    decisionBlockTextPieces({
+      type: "paragraph",
+      id: String(index),
+      anchorId: String(index),
+      role: index === 0 ? "unknown" : "holding",
+      plainText: text,
+      inlines: [{ type: "text", text }],
+    }),
+  );
+  expect(
+    createReaderTextQuoteLocator(pieces)({
+      blockAnchorId: "old",
+      quote: "dismissed",
+      quotePrefix: "Appeal ",
+      quoteSuffix: "",
+      startOffset: 7,
+      endOffset: 16,
+    }),
+  ).toMatchObject({ status: "placed", blockAnchorId: "1" });
 });

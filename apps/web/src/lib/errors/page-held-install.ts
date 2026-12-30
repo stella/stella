@@ -11,6 +11,7 @@ import {
   showPageHeldNotice,
 } from "@/lib/errors/page-held";
 import type { HeldBesideOther } from "@/lib/errors/page-held-ways-on";
+import { organizationListOptions } from "@/lib/organization/list-options";
 
 const captureHeldFailure = (error: unknown, step: "continue" | "offer") => {
   getAnalytics().captureError(error, {
@@ -43,6 +44,9 @@ const goOn = () => {
 const loadPageHeldWaysOn = async () =>
   await import("@/lib/errors/page-held-ways-on");
 
+/** Without its ways on the notice has no button: one more try by itself. */
+const LOAD_RETRY = { times: 1, delayMs: 1000, backoff: "constant" } as const;
+
 type InstallPageHeldNoticeOptions = {
   loadWaysOn?: typeof loadPageHeldWaysOn;
 };
@@ -56,13 +60,14 @@ export const installPageHeldNotice = (
   { loadWaysOn = loadPageHeldWaysOn }: InstallPageHeldNoticeOptions = {},
 ) => {
   let shown: PageHoldChange | null = null;
+  let originalName: string | null = null;
   const installed = new AbortController();
   const offerWaysOn = async (held: HeldBesideOther) => {
     const isStillShown = () => shown === held;
-    const loaded = await Result.tryPromise({
-      try: loadWaysOn,
-      catch: (error) => error,
-    });
+    const loaded = await Result.tryPromise(
+      { try: async () => await loadWaysOn(), catch: (error) => error },
+      { retry: LOAD_RETRY },
+    );
     if (!isStillShown()) {
       return;
     }
@@ -83,6 +88,7 @@ export const installPageHeldNotice = (
     await loaded.value.offerPageHeldWaysOn({
       queryClient,
       held,
+      originalName,
       goOn,
       isStillShown,
     });
@@ -90,8 +96,17 @@ export const installPageHeldNotice = (
   const stopListening = subscribeToPageHold((change) => {
     if (change.type !== "held") {
       shown = null;
+      originalName = null;
       endPageHeldNotice();
       return;
+    }
+    // A refresh in the new session can replace the list with just the other
+    // organization. Keep the name the original page was allowed to show.
+    if (shown?.type !== "held" || shown.member !== change.member) {
+      originalName =
+        queryClient
+          .getQueryData(organizationListOptions(change.member.userId).queryKey)
+          ?.find(({ id }) => id === change.member.organizationId)?.name ?? null;
     }
     shown = change;
     if (change.reason === "no-organization") {

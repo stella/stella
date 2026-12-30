@@ -27,21 +27,16 @@
  * it wins over any editor default before the editor can act.
  */
 
-import { useRef } from "react";
+import { use } from "react";
 import type { RefObject } from "react";
 
-import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import {
-  useExternalSyncEffect,
-  useLatestCallback,
-  useMountEffect,
-} from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { ChevronDownIcon, ChevronUpIcon } from "@stll/ui/icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
@@ -72,13 +67,16 @@ import { showReviewInspector } from "@/components/ai-suggestions/review-inspecto
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import type { SuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import {
+  findLiveSuggestion,
   getReviewFocusedId,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import { useFolioDocumentBlocks } from "@/components/ai-suggestions/use-folio-document-blocks";
 import { useReviewActions } from "@/components/ai-suggestions/use-review-actions";
+import { useReviewBarCommands } from "@/components/ai-suggestions/use-review-bar-commands";
 import { useReviewChangeSummary } from "@/components/ai-suggestions/use-review-change-summary";
+import { WaitingForDocxDocument } from "@/components/chat/chat-approval-context";
 import {
   DockedChatSurface,
   useDockedChatSlot,
@@ -88,7 +86,6 @@ import type {
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
-import { detached } from "@/lib/detached";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 
 const EMPTY_SUGGESTIONS: readonly ReviewSuggestion[] = [];
@@ -113,6 +110,24 @@ type ReviewBarProps = {
   requestDocxEditMode?: (() => Promise<DocxEditModeResult>) | undefined;
 };
 
+// Only a missing bar or an unavailable read-only editor may let keys through.
+const reviewCommandAvailability = ({
+  total,
+  disabled,
+  editable,
+  applying,
+}: {
+  total: number;
+  disabled: boolean;
+  editable: boolean;
+  applying: boolean;
+}): "inactive" | "busy" | "ready" => {
+  if (total === 0 || (disabled && !editable)) {
+    return "inactive";
+  }
+  return disabled || applying ? "busy" : "ready";
+};
+
 export const ReviewBar = ({
   entityId,
   persistence,
@@ -122,6 +137,9 @@ export const ReviewBar = ({
   requestDocxEditMode,
 }: ReviewBarProps) => {
   const t = useTranslations();
+  // An enabled decision can itself start opening the stored draft. Keep
+  // its owner alive through that transition and gate only new decisions.
+  const waiting = use(WaitingForDocxDocument);
   const reviewSlot = useDockedChatSlot("review");
   const formatHotkey = useFormatHotkey();
   // Effective (user-rebindable) bindings for the four review shortcuts. The
@@ -145,8 +163,11 @@ export const ReviewBar = ({
       : entityId;
   const documentBlocks = useFolioDocumentBlocks(
     docxEditorRef,
-    storeSuggestions.length > 0 ? sourceKey : null,
+    !waiting && storeSuggestions.length > 0 ? sourceKey : null,
   );
+  // The replacement can have a different paragraph order. Keep the row
+  // in place, but do not act on it until the new snapshot is ready.
+  const disabled = waiting || documentBlocks.length === 0;
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(storeSuggestions, documentBlocks),
     documentBlocks,
@@ -187,34 +208,24 @@ export const ReviewBar = ({
   // exact struck-through/replacement pair the reviewer is about to resolve.
   const focusTargetId = getReviewBarFocusTarget(changes, focusedId);
   useExternalSyncEffect(() => {
-    if (focusTargetId !== null) {
+    // A Next press on the first enabled commit may already have moved focus.
+    if (
+      !disabled &&
+      focusTargetId !== null &&
+      getReviewFocusedId(useReviewStore.getState(), entityId) === focusedId
+    ) {
       setFocusedId(entityId, focusTargetId);
     }
-  }, [entityId, focusTargetId, setFocusedId]);
+  }, [disabled, entityId, focusedId, focusTargetId, setFocusedId]);
 
-  const focusAt = useLatestCallback((index: number) => {
+  const focusAt = (index: number) => {
     const change = changes.at(index);
     if (change) {
       navigateTo(change);
     }
-  });
+  };
 
-  const goPrev = useLatestCallback(() => {
-    focusAt(activeIndex <= 0 ? 0 : activeIndex - 1);
-  });
-
-  const goNext = useLatestCallback(() => {
-    focusAt(Math.min(total - 1, activeIndex + 1));
-  });
-
-  // Guards against a second acceptance starting while the current one is
-  // still applying (rapid Alt+Enter / double-click), which would otherwise
-  // apply the same stale change twice before the store settles.
-  const acceptBusyRef = useRef(false);
-  const acceptAndAdvance = useLatestCallback(async () => {
-    if (acceptBusyRef.current) {
-      return;
-    }
+  const acceptAndAdvance = async () => {
     const target = changes.at(activeIndex);
     if (target === undefined || !isPending(target)) {
       return;
@@ -223,18 +234,23 @@ export const ReviewBar = ({
     // leaves the pending queue, so the "next" to park on is the change that
     // followed it (or the one before, at the end of the list).
     const next = changes.at(activeIndex + 1);
-    acceptBusyRef.current = true;
-    // `.finally` (not try/finally): a try-without-catch trips the React
-    // Compiler's HIR lowering and bails the component out of optimization.
-    await acceptChange(target).finally(() => {
-      acceptBusyRef.current = false;
-    });
-    if (next && next.id !== target.id) {
+
+    await acceptChange(target);
+    // A failed unlock releases the claim. Keep the same change selected
+    // for the next press instead of advancing past it.
+    const live = useReviewStore.getState().sessions[entityId];
+    if (
+      next &&
+      next.id !== target.id &&
+      target.members.some(
+        (item) => findLiveSuggestion(live, item.id)?.status === "accepted",
+      )
+    ) {
       navigateTo(next);
     }
-  });
+  };
 
-  const rejectAndAdvance = useLatestCallback(() => {
+  const rejectAndAdvance = () => {
     const target = changes.at(activeIndex);
     if (target === undefined || !isPending(target)) {
       return;
@@ -244,7 +260,7 @@ export const ReviewBar = ({
     if (next && next.id !== target.id) {
       navigateTo(next);
     }
-  });
+  };
 
   // The reasoning behind a proposal lives on its card in the review panel.
   // Bring that panel forward and park it on this change rather than
@@ -266,55 +282,30 @@ export const ReviewBar = ({
     revertChange(target);
   });
 
-  const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
-    if (total === 0 || !shouldHandleReviewShortcut()) {
-      return;
-    }
-    // Match against the effective bindings. `matchesKeyboardEvent` compares
-    // modifiers exactly, so accept (default Alt+Enter) and reject (default
-    // Alt+Shift+Enter) stay distinct even though they share the Enter key, and
-    // a stray Shift can never turn one into the other.
-    if (matchesKeyboardEvent(event, rejectHotkey)) {
-      if (activeAction !== "resolve") {
-        return;
-      }
-      claimShortcut(event);
-      rejectAndAdvance();
-      return;
-    }
-    if (matchesKeyboardEvent(event, acceptHotkey)) {
-      if (activeAction !== "resolve") {
-        return;
-      }
-      claimShortcut(event);
-      detached(acceptAndAdvance(), "review-bar.accept-and-advance");
-      return;
-    }
-    if (matchesKeyboardEvent(event, prevHotkey)) {
-      claimShortcut(event);
-      goPrev();
-      return;
-    }
-    if (matchesKeyboardEvent(event, nextHotkey)) {
-      claimShortcut(event);
-      goNext();
-    }
+  const commands = useReviewBarCommands({
+    availability: reviewCommandAvailability({
+      total,
+      disabled,
+      editable: docxEditable,
+      applying: activeAction === "busy",
+    }),
+    canDecide: activeAction === "resolve",
+    bindings: {
+      reject: rejectHotkey,
+      accept: acceptHotkey,
+      previous: prevHotkey,
+      next: nextHotkey,
+    },
+    accept: acceptAndAdvance,
+    reject: rejectAndAdvance,
+    previous: () => focusAt(Math.max(0, activeIndex - 1)),
+    next: () => focusAt(Math.min(total - 1, activeIndex + 1)),
   });
 
-  // Capture-phase document listener so the shortcuts win over any editor
-  // default before the editor can act. Registered once; `handleKeyDown`
-  // reads the latest state on each call.
-  useMountEffect(() => {
-    document.addEventListener("keydown", handleKeyDown, { capture: true });
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown, { capture: true });
-    };
-  });
+  const acceptPending = async (rows: readonly ReviewChange[]) =>
+    await commands.runAcceptance(async () => await acceptAll(rows));
 
-  // Nothing to step through, or nothing to step through it in: until the
-  // editor has painted the document there are no blocks to walk, and a bar
-  // floating over an empty pane promises actions that cannot land yet.
-  if (total === 0 || documentBlocks.length === 0) {
+  if (total === 0) {
     return null;
   }
 
@@ -322,6 +313,8 @@ export const ReviewBar = ({
     <div
       aria-label={t("docxReview.barLabel")}
       data-docx-review-bar=""
+      inert={disabled}
+      aria-disabled={disabled}
       className={cn(
         // The bar is its own container: it is docked over a document on one
         // surface and inside a 320px inspector pane on another, and what it
@@ -337,6 +330,7 @@ export const ReviewBar = ({
           : "relative w-full",
         "bg-(--doc-float-surface) [--doc-float-surface:var(--color-white)] dark:[--doc-float-surface:var(--popover)]",
         "shadow-floating-ring",
+        disabled && "opacity-50",
         "animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
       )}
       role="toolbar"
@@ -357,7 +351,7 @@ export const ReviewBar = ({
         aria-label={t("common.previous")}
         disabled={activeIndex <= 0}
         disabledReason={t("docxReview.firstChangeReached")}
-        onClick={goPrev}
+        onClick={commands.previous}
         size="icon-sm"
         tooltip={`${t("common.previous")} · ${formatHotkey(prevHotkey)}`}
         variant="ghost"
@@ -368,7 +362,7 @@ export const ReviewBar = ({
         aria-label={t("common.next")}
         disabled={activeIndex >= changes.length - 1}
         disabledReason={t("docxReview.lastChangeReached")}
-        onClick={goNext}
+        onClick={commands.next}
         size="icon-sm"
         tooltip={`${t("common.next")} · ${formatHotkey(nextHotkey)}`}
         variant="ghost"
@@ -418,10 +412,8 @@ export const ReviewBar = ({
               </span>
             }
             acceptTooltip={`${t("common.accept")} · ${formatHotkey(acceptHotkey)}`}
-            onAccept={() => {
-              detached(acceptAndAdvance(), "review-bar.accept-and-advance");
-            }}
-            onReject={rejectAndAdvance}
+            onAccept={commands.accept}
+            onReject={commands.reject}
             rejectLabel={
               <span className="@max-[30rem]/review-bar:hidden">
                 {t("docxReview.reject")}
@@ -436,7 +428,7 @@ export const ReviewBar = ({
       {applyBlockReason !== "unsafe" && pendingChanges.length > 0 && (
         <AcceptAllButton
           className="h-7 px-2.5 text-xs"
-          onAcceptAll={acceptAll}
+          onAcceptAll={acceptPending}
           pendingChanges={pendingChanges}
           size="sm"
           variant="ghost"
@@ -570,35 +562,5 @@ const SuggestionChangeLine = ({
     >
       {text}
     </TruncatedText>
-  );
-};
-
-const claimShortcut = (event: KeyboardEvent) => {
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation();
-};
-
-/**
- * Whether a review keyboard shortcut should act on the current focus.
- * Fires while the document editor has focus (the Word model) or focus
- * is on the bar itself; never while typing in the chat composer or any
- * other text input / rich editor.
- */
-const shouldHandleReviewShortcut = (): boolean => {
-  const el = document.activeElement;
-  // No focused element (or focus on the body): the bar is the only relevant
-  // surface, so claim the shortcut.
-  if (!(el instanceof HTMLElement) || el === document.body) {
-    return true;
-  }
-  // Positive scoping (per review): only fire when focus is inside the DOCX
-  // editor — the Word model, where shortcuts must work while typing in the
-  // document — or on the review bar's own controls. Focus anywhere else
-  // (chat composer, sidebar, dialogs, nav, unrelated buttons/links) is left
-  // to that surface.
-  return (
-    el.closest(".folio-docx-preview") !== null ||
-    el.closest("[data-docx-review-bar]") !== null
   );
 };

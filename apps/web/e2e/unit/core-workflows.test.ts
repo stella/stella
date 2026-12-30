@@ -36,6 +36,7 @@ import {
   readDownload,
   SCREEN_ANNOTATION,
   startWorkflow,
+  UNREAD_ANSWER_ANNOTATION,
 } from "../core/evidence";
 import { screenOf, webScreens } from "../core/screens";
 import {
@@ -1523,6 +1524,46 @@ test("a folder's file is no single upload when its reservation is read late or n
       store("m", "a");
     }),
   ).toEqual([]);
+});
+
+test("a write whose answer the browser dropped is named beside the missing step", async () => {
+  const dropped = async () =>
+    await Promise.reject(new TypeError("navigated away"));
+  const write = (method: string, path: string, body?: unknown) => ({
+    request: () => ({
+      method: () => method,
+      url: () => `http://localhost/v1/${path}`,
+      postDataJSON: () => body,
+    }),
+    json: dropped,
+    ok: () => true,
+    serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+  });
+  const annotations: TestInfo["annotations"] = [];
+  const tags = [CORE_WORKFLOW.organizeFiles];
+  const workflow =
+    startWorkflow({ tags, annotations }) ?? panic("Missing observer");
+  try {
+    workflow.response(write("POST", "uploads/m/entity-create/tree"));
+    workflow.response(write("POST", "uploads/m/a/finalize"));
+    workflow.response(
+      write("POST", "entities/m/desktop-edit-sessions/open", {
+        entityId: "one",
+      }),
+    );
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations).toEqual(
+    ["upload-folder", "upload", "open"].map((description) => ({
+      type: UNREAD_ANSWER_ANNOTATION,
+      description,
+    })),
+  );
+  const missing = REQUIRED_EVIDENCE[CORE_WORKFLOW.organizeFiles].join(", ");
+  expect(missingEvidence({ tags, annotations }).at(0)).toBe(
+    `${CORE_WORKFLOW.organizeFiles} missing ordered evidence: ${missing}; the browser's answer could not be read: upload-folder, upload, open`,
+  );
 });
 
 test("a stored version and its name must belong to one document", async () => {

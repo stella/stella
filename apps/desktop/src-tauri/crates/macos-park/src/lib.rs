@@ -80,6 +80,10 @@ pub use windows_hold_key::{
 mod idle_sleep;
 #[cfg(target_os = "macos")]
 pub use idle_sleep::{IdleSleepAssertion, on_battery_power, prevent_idle_sleep};
+#[cfg(target_os = "macos")]
+mod lid;
+#[cfg(target_os = "macos")]
+pub use lid::lid_closed;
 
 #[cfg(any(test, target_os = "windows"))]
 mod vulkan_devices;

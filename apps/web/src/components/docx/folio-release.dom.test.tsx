@@ -757,3 +757,198 @@ test("DOCX approval stays with the initiating review across mode changes, switch
     store.resetSession(entityId);
   }
 });
+
+test("a refused deletion leaves the independent insertion in the document and identifies the deletion in the list", async () => {
+  const { stageReviewSuggestions } =
+    await import("@/components/ai-suggestions/review-suggestion-staging");
+  const { ReviewRedlines } =
+    await import("@/components/ai-suggestions/review-redline-preview");
+  const source = await Bun.file(
+    new URL(
+      "../../../../api/src/handlers/chat/tools/fixtures/nested-links.docx",
+      import.meta.url,
+    ),
+  ).arrayBuffer();
+  const ref = React.createRef<DocxEditorRef>();
+  const document = await parseDocx(source);
+  render(
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <DocxEditor
+        accessibleName="Proposals"
+        document={document}
+        ref={ref}
+        reviewDisplayMode="all-markup"
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>,
+  );
+  const editor = () => ref.current ?? panic("Missing editor");
+  await waitFor(() => expect(ref.current).not.toBeNull());
+  await act(async () => {
+    editor().ensureEditorView({ focus: false });
+  });
+  await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
+  const snapshot = editor().createAIEditSnapshot() ?? panic("Missing snapshot");
+  const nested = snapshot.blocks.at(1) ?? panic("Missing links");
+  const third = snapshot.blocks.at(2) ?? panic("Missing paragraph");
+  const shared = {
+    origin: "chat",
+    status: "pending",
+    severity: "low",
+    area: "Spelling",
+    snapshot,
+    proposalBatchId: "batch",
+    applyMode: null,
+    revisionIds: null,
+    undoHandle: null,
+  } as const;
+  const deletion = {
+    id: "remove",
+    type: "deleteBlock",
+    blockId: nested.id,
+  } as const;
+  const insertion = {
+    id: "add",
+    type: "insertAfterBlock",
+    blockId: third.id,
+    text: "New",
+  } as const;
+  const suggestions: ReviewSuggestion[] = [
+    {
+      ...shared,
+      ...deletion,
+      summary: "Remove paragraph",
+      preview: { type: deletion.type, before: nested.text },
+      pendingOperation: deletion,
+    },
+    {
+      ...shared,
+      ...insertion,
+      summary: "Add paragraph",
+      preview: {
+        type: insertion.type,
+        anchor: third.text,
+        after: insertion.text,
+      },
+      pendingOperation: insertion,
+    },
+  ];
+  const { QueryClient, QueryClientProvider } =
+    await import("@tanstack/react-query");
+  const { AuthenticatedUserProvider } =
+    await import("@/lib/authenticated-user-context");
+  const { useReviewActions } =
+    await import("@/components/ai-suggestions/use-review-actions");
+  const { useReviewStore } =
+    await import("@/components/ai-suggestions/review-store");
+  const { reviewChangeOf } =
+    await import("@/components/ai-suggestions/review-bar.logic");
+  const { stellaToast } = await import("@stll/ui/toast");
+  const entityId = "preview-group";
+  const store = useReviewStore.getState();
+  const client = new QueryClient();
+  const warning = jest.spyOn(stellaToast, "add").mockReturnValue("warning");
+  try {
+    store.appendSuggestions(entityId, suggestions);
+    const rows = () =>
+      useReviewStore.getState().sessions[entityId] ?? panic("Missing review");
+    await act(async () => {
+      stageReviewSuggestions({
+        canStage: true,
+        editor: editor(),
+        managedSuggestionIds: new Set(),
+        suggestions: rows(),
+        updateSuggestion: (id, patch) =>
+          store.updateSuggestion(entityId, id, patch),
+      });
+    });
+    const list = render(
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <ul>
+          {rows().map((item) => (
+            <li key={item.id}>
+              <ReviewRedlines suggestion={item} rejected={false} />
+            </li>
+          ))}
+        </ul>
+      </IntlProvider>,
+    );
+    const [removed, added] = list.getAllByRole("listitem");
+    expect(removed?.textContent).toContain(nested.text);
+    const notice =
+      "This change can't be shown in the document. You can read it here.";
+    expect(removed?.textContent).toContain(notice);
+    expect(added?.textContent).not.toContain(notice);
+    expect(
+      editor()
+        .getSuggestions()
+        .map((item) => item.suggestionId),
+    ).toEqual(["add"]);
+    expect(
+      editor().getEditorRef()?.getActiveView()?.state.doc.textContent,
+    ).toContain("Third;NewEnd;");
+
+    const user = {
+      activeOrganizationId: "org",
+      id: "reader",
+      email: "reader@example.test",
+      name: "Reader",
+      preferredName: null,
+      wordEditShortcut: null,
+      image: null,
+      timezoneId: "UTC",
+    };
+    const { result } = renderHook(
+      () =>
+        useReviewActions({
+          entityId,
+          docxEditorRef: ref,
+          docxEditable: true,
+          persistence: { type: "local" },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+              <AuthenticatedUserProvider user={user}>
+                {children}
+              </AuthenticatedUserProvider>
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const accept = async (id: string) => {
+      const row =
+        rows().find((item) => item.id === id) ?? panic("Missing change");
+      await act(async () => result.current.acceptChange(reviewChangeOf(row)));
+    };
+    const savedParagraphs = async () => {
+      const bytes = await act(async () => editor().save());
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        bytes ?? panic("Missing saved document"),
+      );
+      return reviewer.getContent().map((block) => block.text);
+    };
+    const original = await savedParagraphs();
+    await accept(deletion.id);
+    expect(warning).toHaveBeenCalledWith({
+      type: "warning",
+      title: "Change not applied",
+    });
+    expect(rows().map((item) => item.status)).toEqual(["pending", "pending"]);
+    expect(await savedParagraphs()).toEqual(original);
+    await accept(insertion.id);
+    expect(rows().map((item) => item.status)).toEqual(["pending", "accepted"]);
+    expect(await savedParagraphs()).toEqual([
+      ...original.slice(0, 3),
+      "New",
+      ...original.slice(3),
+    ]);
+  } finally {
+    warning.mockRestore();
+    client.clear();
+    store.resetSession(entityId);
+  }
+});

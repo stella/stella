@@ -42,7 +42,7 @@ test(
     expect(threadId).toMatch(/^[0-9a-f-]{36}$/u);
     const transcript = page.getByRole("log");
     await expect(
-      transcript.getByRole("button", { name: messages.common.retry }),
+      transcript.getByRole("button", { name: messages.common.regenerate }),
     ).toBeVisible(ready);
 
     // Before sharing, the colleague has no access to the thread.

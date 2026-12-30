@@ -13,7 +13,7 @@ test("a native reading retains the difference between empty and absent text", ()
         { ...context, reading: { ...reading, text } },
         native,
       ),
-    ).toEqual({ ...reading, text });
+    ).toEqual({ ...reading, text, unreadPages: null });
   }
 });
 

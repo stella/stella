@@ -12,6 +12,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
@@ -38,9 +39,16 @@ import { cn } from "@stll/ui/utils";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
+import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
+import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
+import {
+  EndingTextQuestion,
+  useEndingText,
+} from "@/components/workspaces/ending-text-question";
+import { ConfirmDeletion } from "@/components/workspaces/row-delete-dialog";
 import { useTextSubmission } from "@/hooks/use-text-submission";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -53,6 +61,7 @@ import { filesKeys } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
+import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic";
 import {
   type EntityVersion as Version,
   entityVersionsKeys,
@@ -105,6 +114,9 @@ type VersionsSidebarProps = {
   /** Two or more versions exist, but not two DOCX files to compare. */
   compareNeedsDocx?: boolean | undefined;
 };
+
+/** `asks-again`: nothing was deleted, somebody saved text since the question. */
+type VersionDeletionOutcome = "settled" | "asks-again";
 
 type LabelPreset = {
   key: "draft" | "counterpartyReview" | "final" | "signed";
@@ -196,7 +208,10 @@ export const VersionsSidebar = ({
     ]);
   };
 
-  const handleDeleteVersion = async (versionId: string) => {
+  const handleDeleteVersion = async (
+    versionId: string,
+    confirmedUnsavedText: string | undefined,
+  ): Promise<VersionDeletionOutcome> => {
     const deletedVersion = versions.find((v) => v.id === versionId);
     const remaining = versions.filter((v) => v.id !== versionId);
     const switchTarget =
@@ -208,17 +223,22 @@ export const VersionsSidebar = ({
           .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
           .entity({ entityId: toSafeId<"entity">(entityId) })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
-          .delete({}),
+          .delete(
+            confirmedUnsavedText === undefined ? {} : { confirmedUnsavedText },
+          ),
       ),
     );
     if (Result.isError(requested)) {
+      if (isUnsavedTextRefusal(requested.error.cause)) {
+        return "asks-again";
+      }
       getAnalytics().captureError(
         requested.error,
         ERROR_CAPTURE.handleDeleteVersion,
       );
       notifyUserError(requested.error, t("errors.actionFailed"));
       await invalidateVersions();
-      return;
+      return "settled";
     }
 
     await invalidateVersions();
@@ -229,6 +249,7 @@ export const VersionsSidebar = ({
     ) {
       await onSwitchVersion(switchTarget.file.fieldId, switchTarget.id);
     }
+    return "settled";
   };
 
   /** Whether the label was saved; a refusal has already been reported. */
@@ -340,6 +361,7 @@ export const VersionsSidebar = ({
                 }
                 summarize={isDocx ? buildSummarize(version.id) : null}
                 version={version}
+                workspaceId={workspaceId}
                 onDelete={handleDeleteVersion}
                 onDownload={(fid) => {
                   detached(handleDownload(fid), "versions-sidebar.download");
@@ -478,7 +500,11 @@ type VersionItemProps = {
   loadDiff: (() => Promise<VersionDiffSegment[]>) | null;
   summarize: (() => Promise<string | null>) | null;
   onSwitchVersion: (fieldId: string, versionId: string) => Promise<void> | void;
-  onDelete: (versionId: string) => Promise<void>;
+  onDelete: (
+    versionId: string,
+    confirmedUnsavedText: string | undefined,
+  ) => Promise<VersionDeletionOutcome>;
+  workspaceId: string;
   onSetLabel: (versionId: string, label: string | null) => Promise<boolean>;
   onRestore: (versionId: string) => void;
   onDownload: (fieldId: string) => void;
@@ -497,12 +523,24 @@ const VersionItem = ({
   onSetLabel,
   onRestore,
   onDownload,
+  workspaceId,
 }: VersionItemProps) => {
   const t = useTranslations();
   const isSelected = version.file?.fieldId === currentFieldId;
   const isCurrent = version.id === currentVersionId;
   const uploadedFileName = version.file?.uploadedFileName ?? null;
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletion, setDeletion] = useState<VersionDeletion>({
+    status: "closed",
+  });
+  const deleteVersion = async (confirmedUnsavedText: string | undefined) => {
+    const outcome = await onDelete(version.id, confirmedUnsavedText);
+    if (outcome === "asks-again") {
+      setDeletion((asked) => ({
+        status: "open",
+        question: asked.status === "closed" ? 2 : asked.question + 1,
+      }));
+    }
+  };
   const [contextAnchor, setContextAnchor] = useState<{
     getBoundingClientRect: () => DOMRect;
   } | null>(null);
@@ -543,7 +581,9 @@ const VersionItem = ({
         meta={
           (version.stamp !== null ||
             version.label !== null ||
-            uploadedFileName !== null) && (
+            uploadedFileName !== null ||
+            countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) >
+              0) && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
               {version.stamp !== null && (
                 <Tooltip
@@ -575,6 +615,10 @@ const VersionItem = ({
                   {t("fileDetail.uploadedAs", { name: uploadedFileName })}
                 </span>
               )}
+              <UnresolvedTrackedChanges
+                className="text-warning-foreground w-full text-xs text-pretty"
+                counts={version.unresolvedTrackedChanges}
+              />
             </div>
           )
         }
@@ -659,7 +703,7 @@ const VersionItem = ({
             <>
               <MenuSeparator />
               <MenuItem
-                onClick={() => setDeleteOpen(true)}
+                onClick={() => setDeletion({ status: "open", question: 1 })}
                 variant="destructive"
               >
                 <Trash2Icon />
@@ -670,36 +714,108 @@ const VersionItem = ({
         </MenuPopup>
       </Menu>
       {/* Outside the menu so the menu can close under the confirmation. */}
-      <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("fileDetail.deleteVersion")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("fileDetail.confirmDeleteVersion", {
-                version: `v${version.versionNumber}`,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={() => {
-                    detached(onDelete(version.id), "versions-sidebar.delete");
-                  }}
-                  variant="destructive"
-                />
-              }
-            >
-              {t("common.delete")}
-            </AlertDialogClose>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      {deletion.status !== "closed" && (
+        <VersionDeleteDialog
+          onClose={() =>
+            setDeletion({ status: "closing", question: deletion.question })
+          }
+          onClosed={() =>
+            setDeletion((asked) =>
+              asked.status === "closing" ? { status: "closed" } : asked,
+            )
+          }
+          onConfirm={(confirmedUnsavedText) =>
+            detached(
+              deleteVersion(confirmedUnsavedText),
+              "versions-sidebar.delete",
+            )
+          }
+          open={deletion.status === "open"}
+          question={deletion.question}
+          versionId={version.id}
+          versionNumber={version.versionNumber}
+          workspaceId={workspaceId}
+        />
+      )}
     </div>
+  );
+};
+
+type VersionDeletion =
+  | { status: "closed" }
+  /** `question` counts how often it was asked; a refusal asks once more. */
+  | { status: "open" | "closing"; question: number };
+
+type VersionDeleteDialogProps = {
+  onClose: () => void;
+  /** After the closing motion. */
+  onClosed: () => void;
+  onConfirm: (confirmedUnsavedText: string | undefined) => void;
+  open: boolean;
+  question: number;
+  versionId: string;
+  versionNumber: number;
+  workspaceId: string;
+};
+
+const VersionDeleteDialog = ({
+  onClose,
+  onClosed,
+  onConfirm,
+  open: isOpen,
+  question,
+  versionId,
+  versionNumber,
+  workspaceId,
+}: VersionDeleteDialogProps) => {
+  const t = useTranslations();
+  const endingText = useEndingText({
+    workspaceId,
+    target: { type: "version", versionId },
+    question,
+  });
+  return (
+    <AlertDialog
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          onClosed();
+        }
+      }}
+      open={isOpen}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("fileDetail.deleteVersion")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {question > 1 && (
+              <>
+                {t("workspaces.endingText.nothingDeletedYet")}
+                <br />
+              </>
+            )}
+            {t("fileDetail.confirmDeleteVersion", {
+              version: `v${versionNumber}`,
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {endingText.type !== "empty" && (
+          <AlertDialogPanel>
+            <EndingTextQuestion view={endingText} />
+          </AlertDialogPanel>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="ghost" />}>
+            {t("common.cancel")}
+          </AlertDialogClose>
+          <ConfirmDeletion endingText={endingText} onConfirm={onConfirm} />
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 };
 

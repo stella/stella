@@ -1,11 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isPanic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+import type { InvitationRefusalCode } from "./-invitation-view.logic";
 
 GlobalRegistrator.register({
   url: "https://app.example.test/auth/accept-invitation/invitation-1",
@@ -57,11 +58,7 @@ const answerInvitationWith = (status: number, body: unknown) => {
   );
 };
 
-const renderRefusal = async (
-  code:
-    | "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"
-    | "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION",
-) => {
+const renderRefusal = async (code: InvitationRefusalCode) => {
   const root = createRootRoute();
   const invitation = createRoute({
     getParentRoute: () => root,
@@ -91,6 +88,7 @@ const renderRefusal = async (
 };
 
 test.each([
+  ["organization_sign_in_required"],
   ["YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION"],
   ["EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"],
 ] as const)("a 403 %s is a refusal, not a missing page", async (code) => {
@@ -100,6 +98,23 @@ test.each([
     type: "refused",
     code,
   });
+});
+
+test("a company sign-in leaves the invitation open and returns to it in another tab", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    await renderRefusal("organization_sign_in_required");
+    fireEvent.click(
+      await screen.findByText(messages.auth.sso.signInAnotherWay),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      `/auth?reauth=1&redirectTo=${encodeURIComponent("/auth/accept-invitation/invitation-1")}`,
+      "_blank",
+    ]);
+    expect(screen.queryByText(messages.common.signOut)).toBeNull();
+  } finally {
+    open.mockRestore();
+  }
 });
 
 test("an invitation that does not exist stays not found", async () => {

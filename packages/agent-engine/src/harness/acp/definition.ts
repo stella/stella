@@ -3,7 +3,7 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import type { Temporal } from "@stll/time";
 
 import type { HarnessFailure } from "../events";
-import type { AcpToolCallState } from "./tool-calls";
+import type { AcpToolCallState, AcpWebSearchTool } from "./tool-calls";
 
 /**
  * The approval modes an ACP agent can run in. Full auto is not one: without
@@ -115,6 +115,18 @@ export type AcpAgentDefinition = {
    * Antigravity). While any such tool is in progress, the turn stays open.
    */
   readonly toolOutlivesPrompt?: (call: AcpToolCallState) => boolean;
+  /**
+   * How the agent's own web search looks in its calls; `null` for an agent
+   * whose calls do not tell it from another tool, so each one asks.
+   */
+  readonly webSearchTool: AcpWebSearchTool | null;
+  /**
+   * What every link to a web source starts with when the agent links its
+   * sources through a redirect of its provider: the answer then carries the
+   * addresses the redirect leads to (`source-links.ts`). `null` for an agent
+   * that links its sources directly.
+   */
+  readonly sourceLinkRedirect: string | null;
   /**
    * Classifies failures from the agent's captured stderr or error text
    * (e.g. quota exhaustion with reset time, invalid thinking signature,

@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import type { ChatLocalRunWebSearchOf } from "@stll/api-contract/chat-run-target";
 import type { DetachedRejectionSink } from "@stll/errors";
 
 import type { HarnessLiveSession } from "../adapter";
@@ -168,13 +169,14 @@ const IGNORED: AppServerHandlers = {
 
 /**
  * What a turn of the process ran at. The model and a set effort carry over
- * to later turns through `turn/start`; the approval mode is fixed with the
- * thread.
+ * to later turns through `turn/start`; the approval mode and the web search
+ * are fixed with the thread.
  */
 export type CodexProcessSettings = {
   model: string;
   effort: string | null;
   approvals: string;
+  webSearch: ChatLocalRunWebSearchOf<"codex">;
   fileScope: string;
 };
 

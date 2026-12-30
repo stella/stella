@@ -12,6 +12,7 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
@@ -70,6 +71,7 @@ const fillQuerySchema = v.object({
 });
 
 type FillProps = {
+  templateSkills: TemplateSkillAccess;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -109,6 +111,7 @@ const handlerRejectionResponse = (error: HandlerError): Response =>
   );
 
 export const fillHandler = async ({
+  templateSkills,
   safeDb,
   scopedDb,
   organizationId,
@@ -174,6 +177,7 @@ export const fillHandler = async ({
   const sourceName = sanitizeFilenamePreservingExtension(file.name);
 
   const { aiFill, ranOn } = buildTemplateFillAiWiring({
+    templateSkills,
     organizationId,
     userId,
     safeDb,
@@ -366,7 +370,16 @@ function assertFillRefusal(
 
 const fillTemplateHandler = createSafeRootHandler(
   config,
-  async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
+  async function* ({
+    templateSkills,
+    safeDb,
+    scopedDb,
+    session,
+    user,
+    body,
+    query,
+    request,
+  }) {
     const budget = createRequestBudget({
       workMs: REQUEST_WORK_LIMIT_MS,
       signal: request.signal,
@@ -375,6 +388,7 @@ const fillTemplateHandler = createSafeRootHandler(
       Result.tryPromise({
         try: async () =>
           await fillHandler({
+            templateSkills,
             safeDb,
             scopedDb,
             organizationId: session.activeOrganizationId,
