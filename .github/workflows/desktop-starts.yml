@@ -21,7 +21,7 @@ permissions:
 # never reaches its first step gets one replacement. An app failure gets none.
 jobs:
   first:
-    if: ${{ github.repository == 'stella/stella' && github.ref == 'refs/heads/main' && (inputs.platform == 'macos-15' || inputs.platform == 'windows-latest') }}
+    if: ${{ github.repository == 'stella/stella' && github.ref == 'refs/heads/proof/desktop-starts-run' && (inputs.platform == 'macos-15' || inputs.platform == 'windows-latest') }}
     strategy: &selected_platform
       matrix:
         platform: [macos-15, windows-latest]

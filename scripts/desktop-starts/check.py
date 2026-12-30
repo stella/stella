@@ -24,7 +24,7 @@ if not (
     os.getenv("GITHUB_ACTIONS") == "true"
     and os.getenv("DESKTOP_RUNNER") == "github-hosted"
     and os.getenv("GITHUB_REPOSITORY") == "stella/stella"
-    and os.getenv("GITHUB_REF") == "refs/heads/main"
+    and os.getenv("GITHUB_REF") == "refs/heads/proof/desktop-starts-run"
     and sys.platform in ("darwin", "win32")
 ):
     sys.exit("Requires the disposable sample runner")
