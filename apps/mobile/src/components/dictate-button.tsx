@@ -7,6 +7,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
+import { CancelDictation } from "@/components/cancel-dictation";
 import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
 import type {
   DictationNotice,
@@ -89,13 +90,10 @@ export const DictateButton = ({
           <DictationLevel level={dictation.level} />
         ) : null}
         {dictation.phase === "idle" ? null : (
-          <Button
-            accessibilityLabel={t("dictationCancel")}
+          <CancelDictation
+            standalone={recordLabel !== undefined}
             disabled={dictation.phase !== "recording"}
-            icon={<XIcon color={ui.foreground} size={18} />}
-            onPress={dictation.cancel}
-            size="icon-sm"
-            variant="ghost"
+            onCancel={dictation.cancel}
           />
         )}
         {/* One button, the microphone and then done, so a press held on
