@@ -34,6 +34,7 @@ import type {
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
 import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
   SUPPLEMENT_PIECE_IDS,
   type SupplementField,
@@ -330,6 +331,14 @@ const textSource = (
       };
 };
 
+const publisherSection = (block: ParagraphBlock) =>
+  block.role && isHeadMatterBlock(block)
+    ? SECTION_BY_BLOCK_ROLE[block.role]
+    : null;
+
+const hasReadableWords = (block: ParagraphBlock) =>
+  plainTextOf(block.inlines).replaceAll(OBJECT_SIGN, "").trim().length > 0;
+
 /**
  * What the reader shows above the decision: the headnote it is cited by, and
  * the publisher's abstract of it.
@@ -356,15 +365,11 @@ export const decisionTopMatter = ({
   let bodyStarted = false;
   for (const block of primary) {
     bodyStarted ||= startsDecisionBody(block);
-    if (
-      block.type !== "paragraph" ||
-      !block.role ||
-      !isHeadMatterBlock(block)
-    ) {
+    if (block.type !== "paragraph") {
       continue;
     }
-    const section = SECTION_BY_BLOCK_ROLE[block.role];
-    if (section === null || !plainTextOf(block.inlines).trim()) {
+    const section = publisherSection(block);
+    if (section === null || !hasReadableWords(block)) {
       continue;
     }
     sectionByBlock.set(block, section);
@@ -467,8 +472,16 @@ export const decisionBodyWithFulltext = (
     ? fulltextBlocksBelow(projection.visibleBlocks, fulltext)
     : [];
   const baselineContent = (() => {
-    // A case number alone is no judgment text: the plaintext still joins it.
-    if (!projection.bodyBlocks.every(isCaseNumberLine)) {
+    // Keep pictures in the drawing order even when the judgment needs plaintext.
+    if (
+      projection.bodyBlocks.some(
+        (block) =>
+          !isCaseNumberLine(block) &&
+          (block.type !== "paragraph" ||
+            publisherSection(block) === null ||
+            hasReadableWords(block)),
+      )
+    ) {
       return { type: "ast" as const };
     }
     if (!additionalRead && projection.visibleBlocks.length === 0 && fulltext) {

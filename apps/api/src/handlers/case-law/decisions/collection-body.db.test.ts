@@ -660,6 +660,62 @@ test("retained Polish publication parts compose through public readers and yield
   expect(store.requests.length).toBe(requestsBeforeHost);
 });
 
+const attachPlaintext = async ({
+  id,
+  text,
+  legalSentence,
+}: {
+  id: typeof decisionId;
+  text: string;
+  legalSentence: string | null;
+}) => {
+  const encoded = encodeCollectionDocumentBody({
+    text,
+    sections: [],
+    ast: null,
+  });
+  if (Result.isError(encoded)) {
+    panic("Expected bounded related fixture");
+  }
+  const hash = sha256Hex(encoded.value);
+  const bodyKey = rawDocumentPayloadKey(
+    {
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId: collectionSourceId,
+      documentId: id,
+    },
+    hash,
+  );
+  store.put(
+    envBase.S3_BUCKET,
+    bodyKey,
+    encoded.value,
+    COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+  );
+  await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+    sourceId: collectionSourceId,
+    sourceDocumentId: `related-${id}`,
+    hostDecisionId: id,
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    matchEvidence: {
+      status: "matched",
+      basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      ecliDiscrepancy: null,
+    },
+    documentPart: {
+      extent: "unclassified",
+      legalSentence,
+      keywords: [],
+    },
+    documentBodyS3Key: bodyKey,
+    documentBodySha256: hash,
+    sourceHash: hash,
+    sourceUrl: `https://example.test/collection/related-${id}`,
+    observedAt: new Date(observedAt),
+    observationOrder: 1n,
+  });
+};
+
 test("legacy collection-owned rows retain their observed time or explicit unknown extent and time", async () => {
   for (const observation of [new Date(observedAt), null]) {
     const id = createSafeId<"caseLawDecision">();
@@ -676,50 +732,10 @@ test("legacy collection-owned rows retain their observed time or explicit unknow
       updatedAt: new Date("2026-10-20T12:00:00.000Z"),
       fulltext: "Retained legacy publication text",
     });
-    const encoded = encodeCollectionDocumentBody({
+    await attachPlaintext({
+      id,
       text: "Unclassified related publication text",
-      sections: [],
-      ast: null,
-    });
-    if (Result.isError(encoded)) {
-      panic("Expected bounded related fixture");
-    }
-    const hash = sha256Hex(encoded.value);
-    const bodyKey = rawDocumentPayloadKey(
-      {
-        family: RAW_SOURCE_FAMILY.CASE_LAW,
-        sourceId: collectionSourceId,
-        documentId: id,
-      },
-      hash,
-    );
-    store.put(
-      envBase.S3_BUCKET,
-      bodyKey,
-      encoded.value,
-      COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
-    );
-    await fixture.db.insert(caseLawHeldDecisionAttachments).values({
-      sourceId: collectionSourceId,
-      sourceDocumentId: `related-${id}`,
-      hostDecisionId: id,
-      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
-      matchEvidence: {
-        status: "matched",
-        basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
-        ecliDiscrepancy: null,
-      },
-      documentPart: {
-        extent: "unclassified",
-        legalSentence: "Actual related headnote",
-        keywords: [],
-      },
-      documentBodyS3Key: bodyKey,
-      documentBodySha256: hash,
-      sourceHash: hash,
-      sourceUrl: `https://example.test/collection/related-${id}`,
-      observedAt: new Date(observedAt),
-      observationOrder: 1n,
+      legalSentence: "Actual related headnote",
     });
     const beforeRead = store.requests.length;
     const result = await readApi(id);
@@ -1103,4 +1119,53 @@ test("already preferred collection keeps every paragraph, anchor and citation of
       actualSpans[bodyBlock.id]?.[0] ?? panic("Missing citation occurrence");
     expect(bodyText.slice(span.start, span.end)).toBe(citationText);
   }
+});
+
+test("a collection repeating only the host headnote leaves the baseline response intact", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const note = "The notice was timely.";
+  const caseNumber = "2 Cdo 2/2026";
+  const court = "Nejvyšší soud";
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber,
+    court,
+    country: "CZE",
+    language: "cs",
+    fulltext: "",
+    documentAst: {
+      version: 1,
+      source: { system: "fixture", documentId: id, webUrl: "", printUrl: "" },
+      metadata: {
+        caseNumber,
+        court,
+        ecli: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+      blocks: [
+        {
+          type: "paragraph",
+          role: "headnotes",
+          id: "note",
+          anchorId: "note",
+          plainText: note,
+          inlines: [{ type: "text", text: note }],
+        },
+      ],
+    },
+  });
+  const baseline = await readApi(id);
+  await attachPlaintext({ id, text: note, legalSentence: null });
+  const result = await readApi(id);
+  expect(result.bodySource).toEqual({ textSource: "host" });
+  expect(result.fulltext).toEqual(baseline.fulltext);
+  expect(result.hasDocument).toEqual(baseline.hasDocument);
+  expect(baseline.bodyUnavailableReason).toBe("absent");
+  expect(result.bodyUnavailableReason).toBe(baseline.bodyUnavailableReason);
+  expect(result.documentUnavailable).toEqual(baseline.documentUnavailable);
+  expect(result.documentAst).toEqual(baseline.documentAst);
 });

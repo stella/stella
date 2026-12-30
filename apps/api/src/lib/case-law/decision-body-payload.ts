@@ -128,6 +128,8 @@ const repeatsCaseNumberLine = (line: Block, block: Block): boolean =>
   printedCaseNumber(line) !== null &&
   printedCaseNumber(line) === printedCaseNumber(block);
 
+const comparableWords = (text: string) => text.replace(/\s+/gu, " ").trim();
+
 /**
  * The host's document with the collection's judgment below it. The host keeps
  * every identity; a collection block that shares one gets its own, so a shared
@@ -138,28 +140,63 @@ export const preserveHostTopMatter = (
   fallback: ResolvedBody,
   textFields: ReadDecisionTextFields,
 ): ResolvedBody => {
-  const { legalSentence, abstract } = host.projection.topMatter;
   const hostBlocks = host.ast?.blocks ?? host.projection.visibleBlocks;
-  const chosen = {
-    legalSentence: legalSentence ?? fallback.projection.topMatter.legalSentence,
-    abstract: abstract ?? fallback.projection.topMatter.abstract,
+  const hostMatter = host.projection.topMatter;
+  const collectionMatter = fallback.projection.topMatter;
+  const hostWords = {
+    legalSentence: new Set<string>(),
+    abstract: new Set<string>(),
   };
+  for (const section of ["legalSentence", "abstract"] as const) {
+    const source = hostMatter[section];
+    if (source?.type === "text") {
+      hostWords[section].add(comparableWords(source.text));
+      for (const block of source.blocks) {
+        hostWords[section].add(comparableWords(block.text));
+      }
+    }
+  }
+  for (const [block, section] of hostMatter.sectionByBlock) {
+    hostWords[section].add(comparableWords(block.plainText));
+  }
   // The collection's copy of a case number line the host already prints goes;
   // a line with other words or another anchor is the publisher's own text.
   // Further editions stay separate on the wire and never supply primary fields.
   const { editions } = documentParts(fallback.ast ?? { blocks: [] });
   const editionBlocks = new Set(editions.flatMap((edition) => edition.blocks));
   const added = {
-    topMatter: topMatterBlocks(chosen).filter(
-      (block) => !hostBlocks.includes(block),
-    ),
-    body: fallback.projection.bodyBlocks.filter(
-      (block) =>
-        !editionBlocks.has(block) &&
-        !host.projection.visibleBlocks.some((line) =>
+    topMatter: topMatterBlocks({
+      legalSentence:
+        hostWords.legalSentence.size === 0
+          ? collectionMatter.legalSentence
+          : null,
+      abstract:
+        hostWords.abstract.size === 0 ? collectionMatter.abstract : null,
+    }),
+    body: fallback.projection.bodyBlocks.flatMap((block): Block[] => {
+      if (
+        editionBlocks.has(block) ||
+        host.projection.visibleBlocks.some((line) =>
           repeatsCaseNumberLine(line, block),
-        ),
-    ),
+        )
+      ) {
+        return [];
+      }
+      const section = collectionMatter.sectionByBlock.get(block);
+      if (
+        section === undefined ||
+        hostWords[section].size === 0 ||
+        block.type !== "paragraph"
+      ) {
+        return [block];
+      }
+      if (hostWords[section].has(comparableWords(block.plainText))) {
+        return [];
+      }
+      // A late comment stays where it was printed, without claiming the host field.
+      const { role: _role, ...paragraph } = block;
+      return [paragraph];
+    }),
   };
   const addedBlocks = [...added.topMatter, ...added.body, ...editionBlocks];
   // The host comes first, so it is never the one to give up an identity.
@@ -176,9 +213,14 @@ export const preserveHostTopMatter = (
     ...block,
     ...identityOf.get(block),
   });
+  // Moving a leading table or contents list can make it visible on the next read.
+  const visibleIds = new Set(host.projection.visibleBlocks.map(({ id }) => id));
+  const insertAt =
+    hostBlocks.findLastIndex(({ id }) => !visibleIds.has(id)) + 1;
   const blocks = [
+    ...hostBlocks.slice(0, insertAt),
     ...added.topMatter.map(keyed),
-    ...hostBlocks,
+    ...hostBlocks.slice(insertAt),
     ...added.body.map(keyed),
   ];
   const template = fallback.ast ?? host.ast;

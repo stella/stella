@@ -723,64 +723,72 @@ test("each additional edition is folded intact without supplying primary headnot
       ["Further text of this decision from the source", undefined],
       ["نص إضافي لهذا القرار من المصدر", "opinion-72-dissent"],
     ] as const) {
-      const markup = renderToStaticMarkup(
-        <DecisionReaderProvider
-          adapters={{
-            ...fakeReaderAdapters,
-            messages: {
-              ...fakeReaderAdapters.messages,
-              "caseLaw.reader.otherEdition": label,
-            },
-          }}
-        >
-          <DecisionText
-            decision={{
-              ...decision,
-              documentAst,
-              textFields: {
-                ...decision.textFields,
-                legalSentence: {
-                  type: TEXT_FIELD_TYPE.PRESENT,
-                  text: "Primary note.",
-                },
+      for (const legalSentence of [
+        absent,
+        { type: TEXT_FIELD_TYPE.PRESENT, text: "Primary note." },
+      ] as const) {
+        const markup = renderToStaticMarkup(
+          <DecisionReaderProvider
+            adapters={{
+              ...fakeReaderAdapters,
+              messages: {
+                ...fakeReaderAdapters.messages,
+                "caseLaw.reader.otherEdition": label,
               },
             }}
-            decisionId={decision.id}
-            landingAnchorId={landingAnchorId}
-            placements={{
-              anchorsByPieceId: {},
-              drawnAnswerIds: new Set(),
-              provisionsByAnchorId: new Map(),
-              failures: [],
-            }}
-          />
-        </DecisionReaderProvider>,
-      );
-      const document = new DOMParser().parseFromString(markup, "text/html");
-      const folds = document.querySelectorAll(".reader-apparatus");
-      expect(folds).toHaveLength(editions.length);
-      expect(
-        document.querySelector('[data-slot="decision-top-matter"]')
-          ?.textContent,
-      ).toContain("Primary note.");
-      for (const [index, { blocks }] of editions.entries()) {
-        const fold = folds[index];
-        const trigger = fold?.querySelector(
-          '[data-slot="collapsible-trigger"]',
+          >
+            <DecisionText
+              decision={{
+                ...decision,
+                documentAst,
+                textFields: {
+                  ...decision.textFields,
+                  legalSentence,
+                },
+              }}
+              decisionId={decision.id}
+              landingAnchorId={landingAnchorId}
+              placements={{
+                anchorsByPieceId: {},
+                drawnAnswerIds: new Set(),
+                provisionsByAnchorId: new Map(),
+                failures: [],
+              }}
+            />
+          </DecisionReaderProvider>,
         );
-        expect(trigger?.textContent).toBe(label);
-        const landsHere = blocks.some(
-          ({ anchorId }) => anchorId === landingAnchorId,
+        const document = new DOMParser().parseFromString(markup, "text/html");
+        const folds = document.querySelectorAll(".reader-apparatus");
+        expect(folds).toHaveLength(editions.length);
+        const topMatter = document.querySelector(
+          '[data-slot="decision-top-matter"]',
         );
-        expect(trigger?.getAttribute("aria-expanded")).toBe(String(landsHere));
-        const panel = fold?.querySelector('[data-slot="collapsible-panel"]');
-        expect(panel?.hasAttribute("hidden")).toBe(!landsHere);
-        expect(panel?.textContent).not.toContain(text);
-        for (const block of blocks) {
-          expect(panel?.textContent).toContain(block.plainText);
-          expect(document.body.textContent.split(block.plainText)).toHaveLength(
-            2,
+        if (legalSentence.type === TEXT_FIELD_TYPE.ABSENT) {
+          expect(topMatter).toBeNull();
+        } else {
+          expect(topMatter?.textContent).toContain(legalSentence.text);
+        }
+        for (const [index, { blocks }] of editions.entries()) {
+          const fold = folds[index];
+          const trigger = fold?.querySelector(
+            '[data-slot="collapsible-trigger"]',
           );
+          expect(trigger?.textContent).toBe(label);
+          const landsHere = blocks.some(
+            ({ anchorId }) => anchorId === landingAnchorId,
+          );
+          expect(trigger?.getAttribute("aria-expanded")).toBe(
+            String(landsHere),
+          );
+          const panel = fold?.querySelector('[data-slot="collapsible-panel"]');
+          expect(panel?.hasAttribute("hidden")).toBe(!landsHere);
+          expect(panel?.textContent).not.toContain(text);
+          for (const block of blocks) {
+            expect(panel?.textContent).toContain(block.plainText);
+            expect(
+              document.body.textContent.split(block.plainText),
+            ).toHaveLength(2);
+          }
         }
       }
     }

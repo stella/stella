@@ -78,8 +78,9 @@ const piecesOf = async (
 
 describe("decisionAnnotationTextPieces", () => {
   test("saved headnote marks follow the printed quote when a supplement disappears", async () => {
-    const printed = { anchorId: "late", text: SUMMARY };
-    for (const legalSentence of [SUMMARY, "The order stands."]) {
+    const shortNote = "Written notice is required.";
+    const printed = { anchorId: "late", text: shortNote };
+    for (const legalSentence of [shortNote, "The order stands."]) {
       const pieces = await piecesOf({
         ast: astOf([
           paragraph("body", BODY),
@@ -88,8 +89,8 @@ describe("decisionAnnotationTextPieces", () => {
             id: "note",
             anchorId: printed.anchorId,
             role: "headnotes",
-            plainText: SUMMARY,
-            inlines: [{ type: "text", text: SUMMARY }],
+            plainText: shortNote,
+            inlines: [{ type: "text", text: shortNote }],
           },
         ]),
         fulltext: null,
@@ -97,13 +98,13 @@ describe("decisionAnnotationTextPieces", () => {
       });
       const locate = createReaderTextQuoteLocator(pieces);
       const placed = { status: "placed", blockAnchorId: printed.anchorId };
-      expect(locate(markOn(printed, SUMMARY))).toMatchObject(placed);
+      expect(locate(markOn(printed, shortNote))).toMatchObject(placed);
       const old = {
         anchorId: "supplement-legal-sentence:0",
         text: legalSentence,
       };
       expect(locate(markOn(old, legalSentence))).toMatchObject(
-        legalSentence === SUMMARY
+        legalSentence === shortNote
           ? placed
           : { status: "orphaned", reason: "quote_not_found" },
       );

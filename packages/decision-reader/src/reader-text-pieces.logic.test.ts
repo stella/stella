@@ -15,6 +15,7 @@ import type {
   ParagraphRole,
   TableRole,
 } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 
 import {
@@ -524,3 +525,46 @@ test("an unknown paragraph can supply the stored prefix of the following line", 
     }),
   ).toMatchObject({ status: "placed", blockAnchorId: "1" });
 });
+
+for (const inline of [
+  { type: "text", text: "  " },
+  IMAGE_PLACEHOLDER,
+] as const) {
+  test(`wordless publisher paragraphs keep the field and the judgment: ${JSON.stringify(inline)}`, () => {
+    for (const role of PUBLISHER_SUMMARY_ROLES) {
+      const block = {
+        type: "paragraph",
+        id: role,
+        anchorId: role,
+        role,
+        inlines: [inline],
+        plainText: inline.text,
+      } satisfies ParagraphBlock;
+      const field = {
+        type: TEXT_FIELD_TYPE.PRESENT,
+        text: "Notice required.",
+      } as const;
+      const options = {
+        ast: { ...summaryAst([]), blocks: [block] },
+        textFields: { ...textFields, legalSentence: field, abstract: field },
+        fulltext: "Judgment.",
+      };
+      const body = decisionBodyContent(options);
+      expect(body.topMatter.sectionByBlock.size).toBe(0);
+      expect(body.topMatter.legalSentence?.type).toBe("text");
+      expect(body.topMatter.abstract?.type).toBe("text");
+      expect(body.content.type).toBe("fulltext");
+      expect(
+        decisionDrawnBlocks(body).map(({ plainText }) => plainText),
+      ).toEqual([inline.text, "Judgment."]);
+      const court = decisionBodyContent({
+        ...options,
+        ast: { ...options.ast, blocks: [{ ...block, role: "argumentation" }] },
+      });
+      expect(court.content.type).toBe("ast");
+      expect(
+        decisionDrawnBlocks(court).map(({ plainText }) => plainText),
+      ).toEqual([inline.text]);
+    }
+  });
+}

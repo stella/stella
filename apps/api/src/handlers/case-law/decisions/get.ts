@@ -859,6 +859,9 @@ const supplementCollectionBody = async (
   if (bodyPayload.projection.supplementDiagnostic !== null) {
     return { ...baseline, bodyPayload };
   }
+  if (bodyPayload.projection.content.type === "absent") {
+    return baseline;
+  }
   const { ast } = bodyPayload;
   return {
     ...baseline,
