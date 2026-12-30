@@ -57,6 +57,8 @@ const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
 const { PDFViewerError } = await import("@/lib/pdf/pdf-errors");
 const { pdfFileRecovery } =
   await import("@/components/viewer/document-unavailable");
+const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
+const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { entitiesKeys } = await import("@/lib/workspaces/queries/entities");
 
 afterEach(async () => {
@@ -207,7 +209,7 @@ const openViewer = async ({
           }
           if (pathname.endsWith("/file-thread")) {
             return Response.json({
-              threadId: "0199a3c4-5b6d-7e8f-9a0b-000000001009",
+              threadId: fileThread.threadId,
               activeTurnId: null,
               activeTurnApprovals: null,
               attachedFiles: { fileCount: 0, files: [] },
@@ -488,6 +490,11 @@ test("a file without a finding has no line above it", async () => {
 });
 
 const recovery = pdfFileRecovery({ ...DOCUMENT, fileName: "Contract.pdf" });
+const fileThread = {
+  scope: "workspace",
+  workspaceId: DOCUMENT.workspaceId,
+  threadId: toSafeId<"chatThread">("0199a3c4-5b6d-7e8f-9a0b-000000001009"),
+} as const;
 const detailKey = entitiesKeys.detail(DOCUMENT.workspaceId, DOCUMENT.entityId);
 const detail = (fieldId?: string) => ({
   fields: [],
@@ -530,19 +537,65 @@ test("browser without PDF display ignores text from a different version", async 
   ).toBeTruthy();
 });
 
+const partialDetail = {
+  fields: [],
+  fileText: { fieldId: DOCUMENT.fieldId, status: "partial", unreadPages: [2] },
+};
+
+test("an open PDF announces partial text once only for this anonymized chat and this file", async () => {
+  spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    listed: [],
+    pairs: [],
+    redactedText: "",
+    entityCount: 0,
+    redactionMap: new Map(),
+  });
+  const { view, client, store } = await withNotice("PASSWORD_REQUIRED");
+  const line = messages.fileDetail.displayTextPartial;
+  await view.findByText(messages.chat.sourcePlaceholderAction);
+  const input = view.getByLabelText(messages.workspaces.pdf.passwordLabel);
+  fireEvent.change(input, { target: { value: "correct" } });
+  fireEvent.click(
+    view.getByRole("button", { name: messages.workspaces.pdf.unlock }),
+  );
+  await waitFor(() => expect(store.current?.getState().document).toBeTruthy());
+  await act(async () => setChatAnonymized(fileThread, false));
+  try {
+    await act(async () => {
+      client.setQueryData(detailKey, partialDetail);
+    });
+    expect(view.queryByText(line)).toBeNull();
+    await act(async () => setChatAnonymized(fileThread, true));
+    const status = await view.findByText(line);
+    expect(status.getAttribute("role")).toBe("status");
+    expect(view.getAllByText(line)).toHaveLength(1);
+    await act(async () => setChatAnonymized(fileThread, false));
+    expect(view.queryByText(line)).toBeNull();
+    await act(async () => {
+      client.setQueryData(detailKey, detail(DOCUMENT.fieldId));
+    });
+    await act(async () => setChatAnonymized(fileThread, true));
+    expect(view.queryByText(line)).toBeNull();
+    await act(async () => {
+      client.setQueryData(detailKey, partialDetail);
+    });
+    await view.findByText(line);
+    const other = await openDocument("another-file");
+    await act(async () => {
+      store.current?.getState().setDocument(other);
+    });
+    expect(view.queryByText(line)).toBeNull();
+  } finally {
+    await act(async () => setChatAnonymized(fileThread, false));
+  }
+});
+
 const checkPartialChat = async (code: PDFViewerCode) => {
   const { view, client } = await withNotice(code, "older");
   const line = messages.fileDetail.displayTextPartial;
   expect(chatRoot(view.container)).toBeNull();
   await act(async () => {
-    client.setQueryData(detailKey, {
-      fields: [],
-      fileText: {
-        fieldId: DOCUMENT.fieldId,
-        status: "partial",
-        unreadPages: [2],
-      },
-    });
+    client.setQueryData(detailKey, partialDetail);
   });
   expect(await view.findByText(line)).toBeTruthy();
   const composer = await view.findByRole("textbox");

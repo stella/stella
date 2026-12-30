@@ -240,7 +240,7 @@
     "descriptionPlaceholder": "Adicione uma observação sobre esta versão…",
     "displayFailed": "Não foi possível exibir este arquivo.",
     "displayProtected": "Este documento está protegido por senha. Remova a senha no Word e envie o arquivo novamente.",
-    "displayTextPartial": "A stella só conseguiu ler parte do texto. Você pode fazer perguntas sobre essa parte.",
+    "displayTextPartial": "A stella só conseguiu ler parte do texto. As respostas podem estar incompletas.",
     "displayTextPending": "Lendo o texto…",
     "displayTooLarge": "Este documento é grande demais para ser exibido aqui.",
     "displayUnavailable": "Não é possível exibir este documento aqui. O arquivo não foi alterado.",
