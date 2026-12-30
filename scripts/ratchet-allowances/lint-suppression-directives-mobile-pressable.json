@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The mobile page tests stand in for React Native's Pressable, which the app's own Button is built on, so the stand-in has to be a plain button."
+}

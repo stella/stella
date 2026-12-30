@@ -10,6 +10,8 @@ import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
 import { TaskEditor } from "@/components/task-editor";
+import { createTaskReads } from "@/components/task-reads";
+import type { TaskReads } from "@/components/task-reads";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
@@ -59,6 +61,10 @@ export const EntityDetailSheet = ({
     }
     return result;
   });
+  // Held here, above the boundary below, whose content can start over.
+  const [reads] = useState(() =>
+    createTaskReads({ end, matterId: workspaceId, source, taskId: entityId }),
+  );
 
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const content = useRef<React.ComponentRef<typeof View>>(null);
@@ -104,6 +110,7 @@ export const EntityDetailSheet = ({
           inline={inline}
           transition={transition}
           onDeleted={onDeleted}
+          reads={reads}
           source={source}
           workspaceId={workspaceId}
         />
@@ -120,6 +127,7 @@ const LoadedEntity = ({
   inline = false,
   transition,
   onDeleted,
+  reads,
   source,
   workspaceId,
 }: {
@@ -130,6 +138,7 @@ const LoadedEntity = ({
   inline?: boolean;
   transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
+  reads: TaskReads;
   source: AccessTokenSource;
   workspaceId: string;
 }) => {
@@ -162,6 +171,7 @@ const LoadedEntity = ({
         inline={inline}
         transition={transition}
         onClose={onDeleted}
+        reads={reads}
         source={source}
         taskId={entity.entityId}
       />

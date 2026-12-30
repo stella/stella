@@ -239,7 +239,10 @@ const Screens = () => {
                 ) : null}
               </Stack.Toolbar>
             </Stack.Screen>
-            <Stack.Screen name="thread/[threadId]" />
+            <Stack.Screen
+              name="thread/[threadId]"
+              options={{ headerShown: true }}
+            />
             <Stack.Screen
               name="search"
               options={{
@@ -297,7 +300,10 @@ const Screens = () => {
                 title: tabs("law"),
               }}
             />
-            <Stack.Screen name="law/[decisionId]" />
+            <Stack.Screen
+              name="law/[decisionId]"
+              options={{ headerShown: true }}
+            />
             <Stack.Screen
               name="matter/[workspaceId]/index"
               options={pushedScreen}
@@ -322,7 +328,9 @@ const Screens = () => {
             <Stack.Screen
               name="matter/[workspaceId]/[entityId]"
               options={{
+                ...pushedScreen,
                 contentStyle: { backgroundColor: colors.card },
+                headerStyle: { backgroundColor: colors.card },
                 presentation: "formSheet",
                 // Keep the iOS viewport fixed while the detail content scrolls.
                 sheetAllowedDetents: Platform.OS === "ios" ? [1] : [0.5, 1],

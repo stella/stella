@@ -36,7 +36,7 @@ export const LinkedScreenHeader = ({
 
 type LinkedScreenOptions = {
   fallback: Href;
-  presentation: "push" | "modal" | "detail";
+  presentation: "push" | "modal";
   beforeClose?: (() => void) | undefined;
   busy?: boolean;
 };
@@ -108,7 +108,6 @@ export const useLinkedScreen = ({
       leave("completed");
     },
     options: {
-      headerShown: presentation !== "detail" || showClose,
       headerBackVisible: !showClose,
       headerLeft: () =>
         showClose ? (

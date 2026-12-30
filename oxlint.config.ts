@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-header-shown-owner.ts",
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
@@ -3657,6 +3658,16 @@ const config = {
           "error",
           { allowedColumnExpressions: ["table.metadata"] },
         ],
+      },
+    },
+    {
+      // Exercise mobile-header-shown-owner against its regression fixture;
+      // the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-shown-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
       },
     },
     {
@@ -6452,6 +6463,13 @@ const config = {
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       rules: {
         "mobile-window-overlay-owner/mobile-window-overlay-owner": "error",
+      },
+    },
+    {
+      // The navigator alone says which screens have a header.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
       },
     },
     {

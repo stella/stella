@@ -41,7 +41,6 @@ const ThreadScreen = () => {
         options={{
           headerBackButtonDisplayMode: "minimal",
           headerShadowVisible: false,
-          headerShown: true,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },
