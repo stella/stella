@@ -2088,6 +2088,7 @@ try {
     throw 'missing installer'
   }
   $installProc = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+  $script:installCompletedUtc = [DateTime]::UtcNow
   $exe = Join-Path $env:LOCALAPPDATA 'stella desktop\stella-desktop.exe'
   $script:appExe = $exe
   if ($installProc.ExitCode -ne 0 -or -not (Test-Path $exe)) {
@@ -2720,19 +2721,88 @@ try {
     function Get-ShellExperienceHostPids {
       $ids = [System.Collections.Generic.List[int]]::new()
       try {
-        $procs = @(Get-Process -Name 'ShellExperienceHost' -ErrorAction SilentlyContinue)
-        foreach ($p in $procs) {
-          if ($null -ne $p) {
-            $ids.Add([int]$p.Id)
+        foreach ($procName in @('ShellExperienceHost', 'ShellHost')) {
+          $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue)
+          foreach ($p in $procs) {
+            if ($null -ne $p) {
+              $ids.Add([int]$p.Id)
+            }
           }
         }
       } catch {}
       return $ids.ToArray()
     }
 
+    function Resolve-TopLevelAutomationWindow([System.Windows.Automation.AutomationElement]$StartEl) {
+      if ($null -eq $StartEl) { return $null }
+      try {
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        $cur = $StartEl
+        for ($hop = 0; $hop -lt 64; $hop++) {
+          $parent = $walker.GetParent($cur)
+          if ($null -eq $parent) { return $cur }
+          if ([System.Windows.Automation.Automation]::Compare($parent, $root)) {
+            return $cur
+          }
+          $cur = $parent
+        }
+        return $cur
+      } catch {
+        return $null
+      }
+    }
+
+    function Find-OpenNotificationCenter {
+      $shellPids = @(Get-ShellExperienceHostPids)
+      if ($shellPids.Count -eq 0) { return $null }
+      $candidates = [System.Collections.Generic.List[object]]::new()
+      try {
+        $fg = [WinProofNative]::GetForegroundWindow()
+        if ($fg -ne [IntPtr]::Zero) {
+          $fgEl = [System.Windows.Automation.AutomationElement]::FromHandle($fg)
+          if ($null -ne $fgEl) { $candidates.Add($fgEl) }
+        }
+      } catch {}
+      try {
+        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $px = [double]($wa.Right - 180)
+        $py = [double]($wa.Bottom - 300)
+        $ptEl = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($px, $py))
+        if ($null -ne $ptEl) { $candidates.Add($ptEl) }
+      } catch {}
+      foreach ($cand in $candidates) {
+        $top = Resolve-TopLevelAutomationWindow $cand
+        if ($null -eq $top) { continue }
+        try {
+          $topPid = [int]$top.Current.ProcessId
+          if (-not ($shellPids -contains $topPid)) { continue }
+          if (Test-WindowContainsText $top 'Notifications') {
+            return $top
+          }
+        } catch {}
+      }
+      return $null
+    }
+
     function Get-NotificationHostWindows([bool]$IncludeShellCenter) {
       $shellPids = @(Get-ShellExperienceHostPids)
       $list = [System.Collections.Generic.List[object]]::new()
+      if ($IncludeShellCenter) {
+        $panel = Find-OpenNotificationCenter
+        if ($null -ne $panel) {
+          try {
+            $list.Add([PSCustomObject]@{
+              Element = $panel
+              Name = [string]$panel.Current.Name
+              ClassName = [string]$panel.Current.ClassName
+              ProcessId = [int]$panel.Current.ProcessId
+              IsShell = $true
+              IsCenter = $true
+            })
+          } catch {}
+        }
+      }
       try {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $children = $root.FindAll(
@@ -2740,6 +2810,14 @@ try {
           [System.Windows.Automation.Condition]::TrueCondition)
         foreach ($win in $children) {
           try {
+            $dup = $false
+            foreach ($existing in $list) {
+              if ([System.Windows.Automation.Automation]::Compare($existing.Element, $win)) {
+                $dup = $true
+                break
+              }
+            }
+            if ($dup) { continue }
             $cls = [string]$win.Current.ClassName
             $wname = [string]$win.Current.Name
             $wpid = [int]$win.Current.ProcessId
@@ -2831,22 +2909,96 @@ try {
       return $null
     }
 
-    function Find-OpenNotificationCenter {
+    function Dump-PanelTree([System.Windows.Automation.AutomationElement]$PanelEl, [string]$OutPath) {
+      $lines = [System.Collections.Generic.List[string]]::new()
       try {
-        $hosts = @(Get-NotificationHostWindows $true)
-        foreach ($h in $hosts) {
-          if ($null -eq $h -or $null -eq $h.Element) { continue }
-          if ($h.IsShell -or ($h.Name -like '*Notification Center*') -or ($h.Name -like '*Notification*')) {
+        $lines.Add("=== Notification Panel Tree $(Get-Date -Format o) ===")
+        if ($null -eq $PanelEl) {
+          $lines.Add('(panel not found)')
+        } else {
+          $lines.Add("Root Name='$($PanelEl.Current.Name)' Class='$($PanelEl.Current.ClassName)' PID=$($PanelEl.Current.ProcessId)")
+          $desc = $PanelEl.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+          $lines.Add("Descendants: $($desc.Count)")
+          $limit = [Math]::Min($desc.Count, 400)
+          for ($i = 0; $i -lt $limit; $i++) {
+            $el = $desc[$i]
             try {
-              $r = $h.Element.Current.BoundingRectangle
-              if (-not $r.IsEmpty -and $r.Width -gt 100 -and $r.Height -gt 100) {
-                return $h.Element
+              $ct = $el.Current.ControlType.ProgrammaticName
+              $aid = [string]$el.Current.AutomationId
+              $cls = [string]$el.Current.ClassName
+              $nm = [string]$el.Current.Name
+              $rc = $el.Current.BoundingRectangle
+              $rStr = if ($rc.IsEmpty) { 'empty' } else { "$([int]$rc.Left),$([int]$rc.Top),$([int]$rc.Width)x$([int]$rc.Height)" }
+              $ts = ''
+              $tp = $null
+              if ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) {
+                $ts = " Toggle=$($tp.Current.ToggleState)"
               }
+              $lines.Add("[$i] $ct aid='$aid' cls='$cls' rect=$rStr$ts name='$nm'")
             } catch {}
           }
         }
+      } catch {
+        $lines.Add("Dump error: $($_.Exception.Message)")
+      }
+      try {
+        Set-Content -Path $OutPath -Value ($lines.ToArray() -join "`r`n") -Encoding UTF8
       } catch {}
-      return $null
+    }
+
+    function Save-SignInPreStartInfo([string]$ExePath, [string]$OutPath) {
+      $lines = [System.Collections.Generic.List[string]]::new()
+      try {
+        $nowUtc = [DateTime]::UtcNow
+        $lines.Add("=== Sign-in Notice Pre-Start Info $($nowUtc.ToString('o')) ===")
+        if ($null -ne $script:installCompletedUtc) {
+          $sinceInstall = [Math]::Round(($nowUtc - $script:installCompletedUtc).TotalSeconds, 1)
+          $lines.Add("Seconds since install: $sinceInstall")
+        }
+        if (Test-Path $ExePath) {
+          $exeItem = Get-Item -Path $ExePath -ErrorAction SilentlyContinue
+          if ($null -ne $exeItem) {
+            $exeAge = [Math]::Round(($nowUtc - $exeItem.LastWriteTimeUtc).TotalSeconds, 1)
+            $lines.Add("Exe LastWriteTimeUtc: $($exeItem.LastWriteTimeUtc.ToString('o')) (age=${exeAge}s)")
+          }
+        }
+        $lines.Add('--- Get-StartApps matching stella ---')
+        try {
+          $apps = @(Get-StartApps | Where-Object { ($_.Name -like '*stella*') -or ($_.AppID -like '*stella*') })
+          if ($apps.Count -eq 0) {
+            $lines.Add('  (none)')
+          } else {
+            foreach ($a in $apps) {
+              $lines.Add("  Name='$($a.Name)' AppID='$($a.AppID)'")
+            }
+          }
+        } catch {
+          $lines.Add("  Get-StartApps error: $($_.Exception.Message)")
+        }
+        $lines.Add('--- Start Menu shortcuts matching *stella*.lnk ---')
+        $foundLinks = 0
+        foreach ($smRoot in @(
+          (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
+          (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs')
+        )) {
+          if (-not (Test-Path $smRoot)) { continue }
+          foreach ($lnk in @(Get-ChildItem -Path $smRoot -Filter '*stella*.lnk' -Recurse -ErrorAction SilentlyContinue)) {
+            $foundLinks++
+            $ageSec = [Math]::Round(($nowUtc - $lnk.LastWriteTimeUtc).TotalSeconds, 1)
+            $lines.Add("  Path='$($lnk.FullName)' CreatedUtc=$($lnk.CreationTimeUtc.ToString('o')) ModifiedUtc=$($lnk.LastWriteTimeUtc.ToString('o')) AgeSec=$ageSec")
+          }
+        }
+        if ($foundLinks -eq 0) {
+          $lines.Add('  (none found)')
+        }
+      } catch {
+        $lines.Add("Pre-start info error: $($_.Exception.Message)")
+      }
+      try {
+        Set-Content -Path $OutPath -Value ($lines.ToArray() -join "`r`n") -Encoding UTF8
+      } catch {}
     }
 
     function Open-NotificationCenter {
@@ -3293,15 +3445,15 @@ try {
     # Proof-only seed STELLA_SETUP_PROOF_SIGNIN_EXPIRED=1 enables LocalAgents and invokes
     # ai_sign_in_notice::observe_proof_not_signed_in(ChatGpt) so the seeded ai-sign-in-notice-v1.json
     # drives the real NoticeStore, Windows toast, and click handler.
+    $panelOnce = Open-NotificationCenter
+    Dump-PanelTree $panelOnce (Join-Path $OutDir 'notification-panel-tree.txt')
+    Close-NotificationCenter
     $dndResult = Disable-DoNotDisturbIfPossible
     $noticeFile = Join-Path $appData 'ai-sign-in-notice-v1.json'
     $signinShownRecorded = $false
     $signinClickRecorded = $false
-    try {
-      Clear-NotificationCenterEntries
-      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
-      Start-Sleep -Milliseconds 600
-      $seedJson = @'
+    $firstSignInFound = $false
+    $seedJson = @'
 {
   "tools": {
     "chat_gpt": {
@@ -3311,7 +3463,12 @@ try {
   }
 }
 '@
+    try {
+      Clear-NotificationCenterEntries
+      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 600
       Set-Content -Path $noticeFile -Value $seedJson -Encoding UTF8
+      Save-SignInPreStartInfo $exe (Join-Path $OutDir 'signin-prestart-env.txt')
       $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
       $signinLogStart = @(Get-DesktopLogLines).Count
       $script:appProc = Start-Process -FilePath $exe -PassThru
@@ -3324,7 +3481,11 @@ try {
         $signinHit = Wait-NotificationBannerOrCenter $signinTitle $signinBody $bannerWait 8000
       }
       Save-Screenshot 'setup-signin-notice-shown'
+      if (Test-Path $noticeFile) {
+        Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-first.json') -Force -ErrorAction SilentlyContinue
+      }
       if ($null -ne $signinHit) {
+        $firstSignInFound = $true
         Record-Step 'signin-notice-shown' 'PASS' "Found in $($signinHit.Source) (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
         $signinShownRecorded = $true
         $beforeProcs = @(Get-BrowserOrLoginProcessIds)
@@ -3374,6 +3535,9 @@ try {
     } catch {
       $errMsg = $_.Exception.Message
       $errLine = $_.InvocationInfo.ScriptLineNumber
+      if (Test-Path $noticeFile) {
+        Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-first.json') -Force -ErrorAction SilentlyContinue
+      }
       $diag = Dump-NotificationDiagnostics 'signin-notice-exception'
       Close-NotificationCenter
       if (-not $signinShownRecorded) {
@@ -3385,6 +3549,51 @@ try {
     } finally {
       Remove-Item Env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED -ErrorAction SilentlyContinue
       Remove-Item $noticeFile -Force -ErrorAction SilentlyContinue
+    }
+
+    # Diagnostic second-start case when the first sign-in notice was not found (never turns the first into PASS).
+    if (-not $firstSignInFound) {
+      $secondRecorded = $false
+      try {
+        Clear-NotificationCenterEntries
+        Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 600
+        Set-Content -Path $noticeFile -Value $seedJson -Encoding UTF8
+        Save-SignInPreStartInfo $exe (Join-Path $OutDir 'signin-prestart-env-second.txt')
+        $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
+        $signinLogStart2 = @(Get-DesktopLogLines).Count
+        $script:appProc = Start-Process -FilePath $exe -PassThru
+        $signinBoot2 = Wait-AppStartedAndMinimized $signinLogStart2
+        $signinHit2 = $null
+        if ($signinBoot2.Ok) {
+          $bannerWait2 = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
+          $signinHit2 = Wait-NotificationBannerOrCenter 'Sign in to ChatGPT again' 'stella can use it again once you sign in.' $bannerWait2 8000
+        }
+        Save-Screenshot 'setup-signin-notice-second-start'
+        if (Test-Path $noticeFile) {
+          Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-second.json') -Force -ErrorAction SilentlyContinue
+        }
+        if ($null -ne $signinHit2) {
+          Record-Step 'signin-notice-second-start' 'PASS' "Appeared on second start in $($signinHit2.Source) (first start remained FAIL)"
+          Close-NotificationCenter
+        } else {
+          $diag2 = Dump-NotificationDiagnostics 'signin-notice-second-start-fail'
+          Close-NotificationCenter
+          Record-Step 'signin-notice-second-start' 'FAIL' "Still not found on second start (boot_ok=$($signinBoot2.Ok) diag=$diag2)"
+        }
+        $secondRecorded = $true
+      } catch {
+        $errMsg2 = $_.Exception.Message
+        $errLine2 = $_.InvocationInfo.ScriptLineNumber
+        $diag2 = Dump-NotificationDiagnostics 'signin-notice-second-start-exception'
+        Close-NotificationCenter
+        if (-not $secondRecorded) {
+          Record-Step 'signin-notice-second-start' 'FAIL' "Exception at line ${errLine2}: $errMsg2 (diag=$diag2)"
+        }
+      } finally {
+        Remove-Item Env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED -ErrorAction SilentlyContinue
+        Remove-Item $noticeFile -Force -ErrorAction SilentlyContinue
+      }
     }
 
     # Case 7: Dictation notice click still opens Settings > Dictation
