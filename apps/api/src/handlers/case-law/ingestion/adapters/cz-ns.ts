@@ -471,10 +471,11 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  * `kyně` is included because decisions signed by a `předsedkyně
  * senátu` otherwise lose their judge entirely.
  *
- * Only a label that opens its own line is a signature. The same words
- * run inside sentences too ("námitku podjatosti soudce JUDr. X,
- * předsedy senátu 23 Cdo"), and the name before such a label is
- * whoever the sentence is about, not the judge who signed.
+ * Only a label that opens its own line, or shares it with nothing but
+ * the signer's name ("Mgr. X, Ph.D.\tpředseda senátu"), is a signature.
+ * The same words run inside sentences too ("námitku podjatosti soudce
+ * JUDr. X, předsedy senátu 23 Cdo"), and the name before such a label
+ * is whoever the sentence is about, not the judge who signed.
  */
 const PRESIDING_LABEL_RE = /předsed(?:a|y|kyně)\s+senátu/giu;
 const JUDGE_TITLE_RE = /(?:JUDr|Mgr|doc|prof)\./giu;
@@ -485,9 +486,14 @@ const JUDGE_LOOKBACK_CHARS = 200;
 /** Guards the window against picking up unrelated preceding text. */
 const JUDGE_NAME_RE = /^(?:JUDr|Mgr|doc|prof)\.[\p{L}\s,.-]{1,80}$/u;
 
-/** Only layout whitespace stands between the line break and `index`. */
-const opensLine = (text: string, index: number): boolean =>
-  text.slice(text.lastIndexOf("\n", index - 1) + 1, index).trim() === "";
+/** What the label's own line holds before and after the label. */
+const labelLine = (text: string, start: number, end: number) => {
+  const lineEnd = text.indexOf("\n", end);
+  return {
+    before: text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim(),
+    after: text.slice(end, lineEnd === -1 ? text.length : lineEnd).trim(),
+  };
+};
 
 const extractJudge = (text: string): string | undefined => {
   // Every label, not just the first. NS decisions routinely open with
@@ -495,7 +501,15 @@ const extractJudge = (text: string): string | undefined => {
   // signature block far below; stopping at the first occurrence loses
   // the judge whenever the opening window does not parse as a name.
   for (const label of text.matchAll(PRESIDING_LABEL_RE)) {
-    if (!opensLine(text, label.index)) {
+    const { before, after } = labelLine(
+      text,
+      label.index,
+      label.index + label[0].length,
+    );
+    if (before !== "") {
+      if (after === "" && JUDGE_NAME_RE.test(before)) {
+        return normalizeCzechJudgeName(before);
+      }
       continue;
     }
     // Trim before windowing: the label is often separated from the

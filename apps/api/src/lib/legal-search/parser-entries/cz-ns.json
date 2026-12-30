@@ -6,6 +6,6 @@
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read the presiding judge only from a signature label on its own line, not from a sentence that names another judge as presiding a senate."
+    "reason": "Read the presiding judge only from a signature line, not from a sentence that names another judge as presiding a senate."
   }
 }

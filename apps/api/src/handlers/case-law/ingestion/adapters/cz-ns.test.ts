@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
@@ -510,17 +511,29 @@ describe("the source hash fingerprints every stored part", () => {
 describe("the judge a decision is signed by", () => {
   afterEach(() => testFetchState.restore());
 
-  test("is the name, without the layout spaces and the signature mark the print prints", async () => {
-    const print = new TextDecoder().decode(
+  const recordedPrint = async (name: string) =>
+    new TextDecoder().decode(
       Bun.gunzipSync(
         await Bun.file(
           new URL(
-            "../parsers/__fixtures__/cz-ns-29-odo-231-2002.print.html.gz",
+            `../parsers/__fixtures__/${name}.print.html.gz`,
             import.meta.url,
           ),
         ).bytes(),
       ),
     );
+
+  /** The recorded print's layout around other body paragraphs. */
+  const printOf = async (paragraphs: readonly string[]) => {
+    const recorded = await recordedPrint("cz-ns-29-odo-231-2002");
+    const bodyStart = "<br><p><br>";
+    const body = paragraphs
+      .map((text) => `<font face="Times New Roman">${text}</font><br>\n<br>\n`)
+      .join("");
+    return `${recorded.slice(0, recorded.indexOf(bodyStart) + bodyStart.length)}\n${body}</p></body>\n</html>`;
+  };
+
+  const metadataOf = async (print: string) => {
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
         const url = input instanceof Request ? input.url : input.toString();
@@ -533,76 +546,53 @@ describe("the judge a decision is signed by", () => {
         );
       }),
     );
-
     const built = await buildCzNsDecision({
       unid: "0123456789abcdef0123456789abcdef",
       caseNumber: "29 Odo 231/2002",
     });
-
-    expect(built.type).toBe("built");
     if (built.type !== "built") {
-      return;
+      return panic(`Expected a built decision, got ${built.type}`);
     }
-    expect(built.decision.metadata).toMatchObject({
-      judge: "JUDr. Zdeněk Krčmář",
-    });
+    return built.decision.metadata;
+  };
+
+  // A recusal decision: its reasons name the challenged judge as
+  // "předsedy senátu 23 Cdo" long before the judge who decided it signs.
+  const RECUSAL_BODY = [
+    "24 Nd 229/2024-225",
+    "U S N E S E N Í",
+    "Nejvyšší soud rozhodl v senátě složeném z předsedy JUDr. Romana Fialy a soudců JUDr. Lubomíra Ptáčka, Ph.D., a JUDr. Davida Vláčila v právní věci oprávněné, o námitce podjatosti soudce Nejvyššího soudu JUDr. Ing. Pavla Horáka, Ph.D., takto:",
+    "2. Podáním doručeným Nejvyššímu soudu dne 28. 3. 2024 uplatnila povinná námitku podjatosti soudce JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+    "V Brně dne 30. 4. 2024",
+  ];
+
+  test("is the name, without the layout spaces and the signature mark the print prints", async () => {
+    expect(
+      await metadataOf(await recordedPrint("cz-ns-29-odo-231-2002")),
+    ).toMatchObject({ judge: "JUDr. Zdeněk Krčmář" });
   });
 
-  test("is the signer, not a judge a sentence names as presiding another senate", async () => {
-    const fixture = new TextDecoder().decode(
-      Bun.gunzipSync(
-        await Bun.file(
-          new URL(
-            "../parsers/__fixtures__/cz-ns-29-odo-231-2002.print.html.gz",
-            import.meta.url,
-          ),
-        ).bytes(),
-      ),
-    );
-    // The print's header table, then a recusal decision: its reasons
-    // name the challenged judge as "předsedy senátu 23 Cdo" long before
-    // the signature block of the judge who decided it.
-    const bodyStart = "<br><p><br>";
-    const paragraph = (text: string) =>
-      `<font face="Times New Roman">${text}</font><br>\n<br>\n`;
-    const body = [
-      "24 Nd 229/2024-225",
-      "U S N E S E N Í",
-      "Nejvyšší soud rozhodl v senátě složeném z předsedy JUDr. Romana Fialy a soudců JUDr. Lubomíra Ptáčka, Ph.D., a JUDr. Davida Vláčila v právní věci oprávněné, o námitce podjatosti soudce Nejvyššího soudu JUDr. Ing. Pavla Horáka, Ph.D., takto:",
-      "2. Podáním doručeným Nejvyššímu soudu dne 28. 3. 2024 uplatnila povinná námitku podjatosti soudce JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
-      "V Brně dne 30. 4. 2024",
-      "\tJUDr. Roman Fiala",
-      "\tpředseda senátu",
-    ]
-      .map(paragraph)
-      .join("");
-    const print = `${fixture.slice(0, fixture.indexOf(bodyStart) + bodyStart.length)}\n${body}</p></body>\n</html>`;
-    testFetchState.set(
-      asFetchMock(async (input: string | URL | Request) => {
-        const url = input instanceof Request ? input.url : input.toString();
-        return await Promise.resolve(
-          new Response(
-            url.includes("/WebPrint/")
-              ? print
-              : '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>',
-          ),
-        );
-      }),
-    );
-
-    const built = await buildCzNsDecision({
-      unid: "0123456789abcdef0123456789abcdef",
-      caseNumber: "24 Nd 229/2024",
-    });
-
-    expect(built.type).toBe("built");
-    if (built.type !== "built") {
-      return;
-    }
-    expect(built.decision.metadata).toMatchObject({
-      judge: "JUDr. Roman Fiala",
-    });
+  test("is read where the print puts the name and the office on one line", async () => {
+    expect(
+      await metadataOf(await recordedPrint("cz-ns-22-cdo-4223-2018")),
+    ).toMatchObject({ judge: "Mgr. Michal Králík, Ph.D." });
   });
+
+  test.each([
+    ["on two lines", ["\tJUDr. Roman Fiala", "\tpředseda senátu"]],
+    ["on one line", ["\tJUDr. Roman Fiala\tpředseda senátu"]],
+    [
+      "on one line with the signature mark",
+      ["JUDr. Roman Fiala, v. r. předseda senátu"],
+    ],
+  ])(
+    "is the signer %s, not a judge a sentence names as presiding another senate",
+    async (_layout, signature) => {
+      expect(
+        await metadataOf(await printOf([...RECUSAL_BODY, ...signature])),
+      ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+    },
+  );
 });
 
 describe("a row the court lists without its stored identity is recaptured by docket", () => {
