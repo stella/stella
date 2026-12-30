@@ -1,7 +1,9 @@
 "use client";
 
-import type { HTMLAttributes } from "react";
+import type { HTMLAttributes, ReactElement } from "react";
 
+import { loadOnce } from "@stll/concurrency/load-once";
+import { useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { messageFallbackSegments } from "@/components/ai-elements/message-fallback.logic";
@@ -39,9 +41,27 @@ export const MessageContent = ({
 // bundle. Splitting the renderer keeps that weight out of the
 // entry chunk — the chunk only loads when an actual chat / AI-response
 // surface mounts.
-const loadMessageResponse = async () => {
+const loadMessageResponse = loadOnce(async () => {
   const m = await import("@/components/ai-elements/message-response");
   return { default: m.MessageResponseImpl };
+});
+
+const RetryMessage = ({
+  retry,
+  children,
+}: {
+  retry: () => void;
+  children: ReactElement;
+}) => {
+  useMountEffect(() => {
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+    };
+  });
+  return children;
 };
 
 // The lazy chunk's stand-in shows what the renderer will: the parsed text,
@@ -96,7 +116,7 @@ export const MessageResponse = ({
       load={loadMessageResponse}
       props={{ ...props, children }}
       pending={text}
-      failure={() => text}
+      failure={(retry) => <RetryMessage retry={retry}>{text}</RetryMessage>}
     />
   );
 };

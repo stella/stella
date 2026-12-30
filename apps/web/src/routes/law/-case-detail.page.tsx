@@ -79,12 +79,15 @@ import {
   WIDE_HEADER_ACTION_CLASS,
 } from "./-case-detail.pending";
 
-const AuthenticatedDecisionTools = framePart(async () => {
-  const module = await import("@/components/authenticated-decision-tools");
-  return {
-    default: module.AuthenticatedDecisionTools,
-  };
-}, "inline");
+const AuthenticatedDecisionTools = framePart(
+  async () => {
+    const module = await import("@/components/authenticated-decision-tools");
+    return {
+      default: module.AuthenticatedDecisionTools,
+    };
+  },
+  { partLabel: "caseLaw.notesFilter.ai" },
+);
 
 const decisionRouteApi = getRouteApi("/law/$country/cases/$court/$slug");
 const languageDecisionRouteApi = getRouteApi(
@@ -445,14 +448,14 @@ const DecisionReader = ({
       user={audience.type === "member" ? audience.user : null}
     >
       <DecisionReaderColumn>
+        {audience.type === "member" && (
+          <AuthenticatedDecisionTools
+            decisionId={reader.decisionId}
+            ref={setAIGate}
+          />
+        )}
         <DecisionWorkspace {...reader} {...aiMode} />
       </DecisionReaderColumn>
-      {audience.type === "member" && (
-        <AuthenticatedDecisionTools
-          decisionId={reader.decisionId}
-          ref={setAIGate}
-        />
-      )}
     </AuthenticatedUserProvider>
   );
 };

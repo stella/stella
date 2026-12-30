@@ -91,6 +91,7 @@ export const StyleSetPickerDialog = ({
               </DialogPopup>
             }
             place={{
+              surface: "dialog",
               wrap: (notice) => (
                 <DialogPopup>
                   <DialogHeader>

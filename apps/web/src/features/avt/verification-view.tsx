@@ -1,10 +1,11 @@
-import * as React from "react";
 /**
  * AVT verification screen: the document's text in the shared legal reader
  * with its claims underlined by verdict, the filter and triage toolbar, and
  * the claim detail panel. Sentence granularity and one two-column layout
  * (stacked below `md`).
  */
+
+import * as React from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
