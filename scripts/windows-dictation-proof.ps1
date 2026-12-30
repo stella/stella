@@ -1,11 +1,37 @@
 param(
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'dictation-proof'),
-  [string]$InsertModePreferenceFile = 'dictation-insert-text'
+  [string]$InsertModePreferenceFile = 'dictation-insert-text',
+  [string]$ReusedInstallerRunId = '',
+  [string]$ProofOnly = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $env:NO_COLOR = '1'
+
+$script:reusedInstallerBanner = ''
+if (-not [string]::IsNullOrWhiteSpace($ReusedInstallerRunId)) {
+  $script:reusedInstallerBanner = "REUSED INSTALLER from run $ReusedInstallerRunId, not a full run"
+  Write-Host $script:reusedInstallerBanner
+}
+
+$script:proofOnlySet = @{}
+if (-not [string]::IsNullOrWhiteSpace($ProofOnly)) {
+  foreach ($tok in ($ProofOnly -split ',')) {
+    $k = $tok.Trim().ToLowerInvariant()
+    if (-not [string]::IsNullOrEmpty($k)) { $script:proofOnlySet[$k] = $true }
+  }
+}
+
+function Test-PassEnabled([string]$PassKey) {
+  if ($script:proofOnlySet.Count -eq 0) { return $true }
+  $k = $PassKey.ToLowerInvariant()
+  if ($script:proofOnlySet.ContainsKey($k)) { return $true }
+  if ($k -eq 'setup' -and ($script:proofOnlySet.ContainsKey('settings') -or $script:proofOnlySet.ContainsKey('pass3'))) {
+    return $true
+  }
+  return $false
+}
 
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $shotsDir = Join-Path $OutDir 'screenshots'
@@ -104,6 +130,7 @@ public static class WinProofNative {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
   [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -198,6 +225,13 @@ public static class WinProofNative {
     if (hWnd == IntPtr.Zero) return "";
     var sb = new StringBuilder(512);
     GetWindowText(hWnd, sb, sb.Capacity);
+    return sb.ToString();
+  }
+
+  public static string GetClassNameStr(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) return "";
+    var sb = new StringBuilder(256);
+    GetClassName(hWnd, sb, sb.Capacity);
     return sb.ToString();
   }
 
@@ -958,30 +992,80 @@ function Wait-PasteHoldRestoreLog([int]$DesktopStart, [int]$TimeoutMs = 8000) {
   }
 }
 
+function Log-CandidateWindows([int]$AppPid, [string]$Tag) {
+  $outFile = Join-Path $script:proofLogDir 'settings-controls.txt'
+  Add-Content -Path $outFile -Value "=== $Tag windows for pid=$AppPid ($(Get-Date -Format o)) ===" -Encoding UTF8
+  $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$AppPid))
+  if ($wins.Count -eq 0) {
+    Add-Content -Path $outFile -Value '  (no visible windows)' -Encoding UTF8
+    return
+  }
+  foreach ($w in $wins) {
+    $title = [WinProofNative]::GetTitle($w)
+    $cls = [WinProofNative]::GetClassNameStr($w)
+    $iconic = [WinProofNative]::IsIconic($w)
+    $r = [WinProofNative+RECT]::new()
+    $sz = '0x0'
+    if ([WinProofNative]::GetWindowRect($w, [ref]$r)) {
+      $sz = "$($r.Right - $r.Left)x$($r.Bottom - $r.Top)"
+    }
+    Add-Content -Path $outFile -Value "  hwnd=$w title='$title' class='$cls' size=$sz iconic=$iconic" -Encoding UTF8
+  }
+}
+
+function Find-LargeStellaDesktopWindow([int]$AppPid, [int]$TimeoutMs = 8000, [bool]$LogOnFail = $true, [IntPtr]$ExcludeHwnd = [IntPtr]::Zero) {
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMs)
+  while ([DateTime]::UtcNow -lt $deadline) {
+    $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$AppPid))
+    foreach ($w in $wins) {
+      if ($ExcludeHwnd -ne [IntPtr]::Zero -and $w -eq $ExcludeHwnd) { continue }
+      $title = [WinProofNative]::GetTitle($w)
+      if ($title -ne 'stella desktop') { continue }
+      $iconic = [WinProofNative]::IsIconic($w)
+      $r = [WinProofNative+RECT]::new()
+      $wW = 0
+      $wH = 0
+      if ([WinProofNative]::GetWindowRect($w, [ref]$r)) {
+        $wW = $r.Right - $r.Left
+        $wH = $r.Bottom - $r.Top
+      }
+      if ($iconic) {
+        [void][WinProofNative]::ShowWindow($w, 9)
+        $restored = Wait-Until 3000 'restore-candidate-window' {
+          if ([WinProofNative]::IsIconic($w)) { return $false }
+          $rr = [WinProofNative+RECT]::new()
+          if (-not [WinProofNative]::GetWindowRect($w, [ref]$rr)) { return $false }
+          (($rr.Right - $rr.Left) -ge 500) -and (($rr.Bottom - $rr.Top) -ge 400)
+        }
+        if ($restored) { return $w }
+      } elseif ($wW -ge 500 -and $wH -ge 400) {
+        return $w
+      }
+    }
+    Start-Sleep -Milliseconds 150
+  }
+  if ($LogOnFail) {
+    Log-CandidateWindows $AppPid 'no-large-stella-desktop-window'
+  }
+  return [IntPtr]::Zero
+}
+
 function Open-StellaDictationSettings([int]$AppPid) {
   $script:foundSettingsWin = $null
   $script:foundSettingsHwnd = [IntPtr]::Zero
-  $foundHwnd = Wait-Until 8000 'find-settings-hwnd' {
-    $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$AppPid))
-    foreach ($w in $wins) {
-      $title = [WinProofNative]::GetTitle($w)
-      if ($title -eq 'stella desktop') {
-        $script:foundSettingsHwnd = $w
-        return $true
-      }
-    }
-    return $false
+  $hwnd = Find-LargeStellaDesktopWindow $AppPid 2500 $false
+  if ($hwnd -eq [IntPtr]::Zero -and -not [string]::IsNullOrWhiteSpace($script:appExe)) {
+    # After first-run setup completes, launching stella opens the Clipboard window.
+    # Open Settings via the supported deep link (single-instance forwards to on_open_url -> show_settings).
+    Start-Process -FilePath $script:appExe -ArgumentList 'stella://settings/agents' | Out-Null
+    $hwnd = Find-LargeStellaDesktopWindow $AppPid 12000 $true
   }
-  if (-not $foundHwnd -or $script:foundSettingsHwnd -eq [IntPtr]::Zero) { return $null }
-  $hwnd = $script:foundSettingsHwnd
+  if ($hwnd -eq [IntPtr]::Zero) {
+    Log-CandidateWindows $AppPid 'open-settings-failed'
+    return $null
+  }
+  $script:foundSettingsHwnd = $hwnd
   [void][WinProofNative]::ShowWindow($hwnd, 9)
-  $restored = Wait-Until 6000 'restore-settings-window' {
-    if ([WinProofNative]::IsIconic($hwnd)) { return $false }
-    $r = [WinProofNative+RECT]::new()
-    if (-not [WinProofNative]::GetWindowRect($hwnd, [ref]$r)) { return $false }
-    (($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)
-  }
-  if (-not $restored) { return $null }
   [void][WinProofNative]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 300
   $mainWin = $null
@@ -1262,17 +1346,18 @@ $f.Add_Shown({ $f.Activate(); $tb.Focus() })
     '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
     '-Mode', $Mode, '-DelayMs', $DelayMs, '-FlagPath', $FlagPath, '-OutPath', $OutPath
   ) -PassThru
-  $hwnd = [IntPtr]::Zero
-  Wait-Until 6000 "target-win-$Mode" {
+  $ready = Wait-Until 25000 "target-win-$Mode" {
     $proc.Refresh()
+    if ($proc.HasExited) { return $false }
     if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+      [WinProofNative]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
       [WinProofNative]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
       return ([WinProofNative]::GetForegroundWindow() -eq $proc.MainWindowHandle)
     }
     return $false
-  } | Out-Null
+  }
   $proc.Refresh()
-  return @{ Proc = $proc; Hwnd = $proc.MainWindowHandle }
+  return @{ Proc = $proc; Hwnd = $proc.MainWindowHandle; Ready = $ready; Exited = $proc.HasExited }
 }
 
 function Start-EarlyClipboardReader([uint32]$InitialSeq, [string]$OutPath, [string]$ReadyPath) {
@@ -1282,7 +1367,7 @@ param([uint32]$InitialSeq, [string]$OutPath, [string]$ReadyPath)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class SeqProbe { [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber(); }'
 Set-Content -Path $ReadyPath -Value 'ready' -Encoding UTF8
-$deadline = [DateTime]::UtcNow.AddSeconds(15)
+$deadline = [DateTime]::UtcNow.AddSeconds(60)
 while ([DateTime]::UtcNow -lt $deadline) {
   $s = [SeqProbe]::GetClipboardSequenceNumber()
   if ($s -ne $InitialSeq) {
@@ -1316,6 +1401,7 @@ try {
   }
   $installProc = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
   $exe = Join-Path $env:LOCALAPPDATA 'stella desktop\stella-desktop.exe'
+  $script:appExe = $exe
   if ($installProc.ExitCode -ne 0 -or -not (Test-Path $exe)) {
     Record-Step 'install' 'FAIL' "Silent install exit=$($installProc.ExitCode), exe_exists=$(Test-Path $exe)"
     throw 'install failed'
@@ -1350,6 +1436,17 @@ try {
   Start-Sleep -Seconds 3
 
   # Pass 1: Full bar lifecycle + paste with plain text + HTML + RTF clipboard
+  if (-not (Test-PassEnabled 'pass1')) {
+    foreach ($s in @(
+      'pass1-setup', 'pass1-first-double-press', 'pass1-start-and-bar',
+      'pass1-pause-stream-closed', 'pass1-click-beside-bar',
+      'pass1-click-in-rounded-corner', 'pass1-click-on-bar-nonbutton',
+      'pass1-resume', 'pass1-paste-readback', 'pass1-clipboard-rich-restore',
+      'pass1-focus-invariant'
+    )) {
+      Record-Step $s 'NOT RUN' 'left out on purpose'
+    }
+  } else {
   $hwnd = Start-FreshNotepad
   if ($hwnd -eq [IntPtr]::Zero) {
     Record-Step 'pass1-setup' 'NOT DRIVEN' 'Notepad did not become foreground window'
@@ -1698,8 +1795,14 @@ try {
       Record-Step 'pass1-focus-invariant' 'FAIL' "$($v1.Count) non-Notepad poll(s); first: $($v1[0])"
     }
   }
+  }
 
   # Pass 2a: CF_DIB placed first on clipboard -> must be PASTED and bytes restored identically
+  if (-not (Test-PassEnabled 'pass2')) {
+    foreach ($s in @('pass2a-clipboard-dib-paste', 'pass2b-clipboard-bitmap-fallback', 'pass2c-clipboard-files-restore')) {
+      Record-Step $s 'NOT RUN' 'left out on purpose'
+    }
+  } else {
   $hwnd = Start-FreshNotepad
   if ($hwnd -eq [IntPtr]::Zero) {
     Record-Step 'pass2a-clipboard-dib-paste' 'NOT DRIVEN' 'Notepad did not become foreground window'
@@ -1869,9 +1972,92 @@ try {
       }
     }
   }
+  }
+
+  # First-run setup: complete onboarding as a person without an account (Skip -> Continue -> Open settings)
+  # so onboarding-v1.json persists Completed across restarts and Settings -> Dictation opens cleanly.
+  if (-not (Test-PassEnabled 'setup')) {
+    Record-Step 'setup-finished' 'NOT RUN' 'left out on purpose'
+  } else {
+    $onbHwnd = Find-LargeStellaDesktopWindow $script:appProc.Id 8000 $true
+    if ($onbHwnd -eq [IntPtr]::Zero) {
+      Save-Screenshot 'setup-finished-no-window'
+      Record-Step 'setup-finished' 'FAIL' 'Onboarding window did not open or restore from minimized state'
+    } else {
+      [void][WinProofNative]::ShowWindow($onbHwnd, 9)
+      [void][WinProofNative]::SetForegroundWindow($onbHwnd)
+      Start-Sleep -Milliseconds 300
+      $onbWin = [System.Windows.Automation.AutomationElement]::FromHandle($onbHwnd)
+      # BrandOpening on Welcome auto-advances to Connect; wait for Skip (ConnectStep.tsx:148, en.json:1549).
+      $skipBtn = Wait-SettingsControl $onbWin 'Skip' 12000 'setup-wait-skip'
+      $clickedSkip = $false
+      if ($null -ne $skipBtn) {
+        Click-AutomationControl $skipBtn 'setup-click-skip'
+        $clickedSkip = $true
+        Start-Sleep -Milliseconds 350
+      }
+      # TryIt step: click Continue (TryItStep.tsx:109, en.json:1456).
+      $contBtn = if ($clickedSkip) { Wait-SettingsControl $onbWin 'Continue' 8000 'setup-wait-continue' } else { $null }
+      $clickedCont = $false
+      if ($null -ne $contBtn) {
+        Click-AutomationControl $contBtn 'setup-click-continue'
+        $clickedCont = $true
+        Start-Sleep -Milliseconds 350
+      }
+      # Done step: click Open settings (DoneStep.tsx:159, en.json:1519) -> onboarding_open_settings + onboarding_complete.
+      $openSetBtn = if ($clickedCont) { Wait-SettingsControl $onbWin 'Open settings' 8000 'setup-wait-open-settings' } else { $null }
+      $clickedOpenSet = $false
+      if ($null -ne $openSetBtn) {
+        Click-AutomationControl $openSetBtn 'setup-click-open-settings'
+        $clickedOpenSet = $true
+      }
+      $onbFile = Join-Path $appData 'onboarding-v1.json'
+      $onbSaved = Wait-Until 8000 'setup-onboarding-file' {
+        (Test-Path $onbFile) -and ((Get-Content -Path $onbFile -Raw -ErrorAction SilentlyContinue) -match '"completed"')
+      }
+      $script:setupSettingsHwnd = [IntPtr]::Zero
+      $settingsOpened = Wait-Until 10000 'setup-settings-window' {
+        $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+        foreach ($w in $wins) {
+          if ($w -eq $onbHwnd) { continue }
+          if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+          $r = [WinProofNative+RECT]::new()
+          if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+          if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+            try {
+              $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+              if ($null -ne (Find-SettingsControlByName $el 'Dictation')) {
+                $script:setupSettingsHwnd = $w
+                return $true
+              }
+            } catch {}
+          }
+        }
+        return $false
+      }
+      if ($clickedSkip -and $clickedCont -and $clickedOpenSet -and $onbSaved -and $settingsOpened) {
+        Record-Step 'setup-finished' 'PASS' "Completed first-run setup (Skip -> Continue -> Open settings); onboarding-v1.json completed; Settings window hwnd=$($script:setupSettingsHwnd) opened with Dictation page"
+      } else {
+        Save-Screenshot 'setup-finished-fail'
+        Dump-WindowControls $onbWin 'setup-finished-fail'
+        Log-CandidateWindows $script:appProc.Id 'setup-finished-fail'
+        Record-Step 'setup-finished' 'FAIL' "skip=$clickedSkip continue=$clickedCont open_settings=$clickedOpenSet saved_completed=$onbSaved settings_opened=$settingsOpened"
+      }
+    }
+  }
 
   # Batched settings proof (9 dictation settings + Activity browser question):
   # Counter-check Press twice locks first, then all UI changes -> ONE restart -> read all back -> observable effects -> restore defaults.
+  if (-not (Test-PassEnabled 'settings')) {
+    foreach ($s in @(
+      'settings-keyboard-settings', 'settings-key-mode', 'settings-stop-phrases',
+      'settings-citation-form', 'settings-cleanup-place', 'settings-cleanup-instructions',
+      'settings-instruction-phrases', 'settings-cleanup-models', 'settings-cleanup-model',
+      'settings-activity-browser-question'
+    )) {
+      Record-Step $s 'NOT RUN' 'left out on purpose'
+    }
+  } else {
   $proofTextFile = Join-Path $script:proofLogDir 'proof-override-text.txt'
   Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
   $env:STELLA_DICTATION_PROOF_TEXT_FILE = $proofTextFile
@@ -1907,7 +2093,7 @@ try {
     }
 
     # Edit stop phrases while Hands-free is still "Press twice" (row hides when Hands-free is Off)
-    $changedStopPhrase = Set-TextareaAndBlur $setWin 'Phrases that finish dictation' 'stop proof' 'settings-stop-phrase-set'
+    $changedStopPhrase = Set-TextareaAndBlur $setWin 'Phrases that finish a dictation' 'stop proof' 'settings-stop-phrase-set'
     $changedKeyMode = Select-SettingsOption $setWin 'Hands-free' 'Off' 'settings-key-mode-off'
 
     # 2. Transcription tab: dictation_set_citation_form
@@ -1924,6 +2110,13 @@ try {
     # 3. Clean up tab (two words in en.json): cleanup_place, cleanup_instructions, instruction_phrases
     $cleanTab = Wait-SettingsControl $setWin 'Clean up' 6000 'settings-tab-cleanup'
     if ($null -ne $cleanTab) { Click-AutomationControl $cleanTab 'settings-tab-cleanup'; Start-Sleep -Milliseconds 350 }
+
+    # Your instructions is rendered only while Clean up with AI is ON (DictationSetting.tsx:1433-1455).
+    $cleanupSwitchPre = Wait-SettingsControl $setWin 'Clean up with AI' 5000 'settings-cleanup-switch-pre'
+    if ($null -ne $cleanupSwitchPre -and (-not (Test-AutomationControlSelected $cleanupSwitchPre))) {
+      Click-AutomationControl $cleanupSwitchPre 'settings-cleanup-enable-for-instr'
+      Start-Sleep -Milliseconds 400
+    }
 
     $changedCleanupPlace = $false
     if ($null -ne (Find-SettingsControlByName $setWin 'Runs on')) {
@@ -1977,7 +2170,7 @@ try {
       }
 
       # Read back stop phrases (now visible again under Press twice) + effect
-      $stopVal = Get-TextareaValue $setWin2 'Phrases that finish dictation'
+      $stopVal = Get-TextareaValue $setWin2 'Phrases that finish a dictation'
       $persistedStop = $changedStopPhrase -and ($stopVal -match 'stop proof')
       $stopEffectOk = $false
       $stopGot = ''
@@ -2010,7 +2203,7 @@ try {
       $basicsTabR = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-stop-restore'
       if ($null -ne $basicsTabR) { Click-AutomationControl $basicsTabR 'settings-tab-basics-stop-restore'; Start-Sleep -Milliseconds 250 }
       if ($persistedStop) {
-        Set-TextareaAndBlur $setWin2 'Phrases that finish dictation' '' 'settings-stop-phrase-restore' | Out-Null
+        Set-TextareaAndBlur $setWin2 'Phrases that finish a dictation' '' 'settings-stop-phrase-restore' | Out-Null
       }
       if ($persistedStop -and $stopEffectOk) {
         Record-Step 'settings-stop-phrases' 'PASS' "Custom stop phrase saved across restart; dictation ended by itself and typed '$stopGot' without phrase; restored default"
@@ -2116,18 +2309,11 @@ try {
           }
         }
         Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
-        # Restore Clean up with AI and instruction phrases default
+        # Restore instruction phrases default and leave Clean up with AI OFF as install configured it
         $setWinRestoreCl = Open-StellaDictationSettings $script:appProc.Id
         $cleanTabR = Wait-SettingsControl $setWinRestoreCl 'Clean up' 6000 'settings-tab-clean-restore'
         if ($null -ne $cleanTabR) { Click-AutomationControl $cleanTabR 'settings-tab-clean-restore'; Start-Sleep -Milliseconds 300 }
         Set-TextareaAndBlur $setWinRestoreCl 'Phrases that start an instruction' '' 'settings-instr-phrase-restore' | Out-Null
-        if ($toggledCleanupOff) {
-          $cleanupSwitchR = Wait-SettingsControl $setWinRestoreCl 'Clean up with AI' 5000 'settings-cleanup-restore'
-          if ($null -ne $cleanupSwitchR -and (-not (Test-AutomationControlSelected $cleanupSwitchR))) {
-            Click-AutomationControl $cleanupSwitchR 'settings-cleanup-restore-on'
-            Start-Sleep -Milliseconds 300
-          }
-        }
       }
       if ($persistedInstrPhrase -and $instrPhraseEffectOk) {
         Record-Step 'settings-instruction-phrases' 'PASS' "Instruction phrase saved across restart; with cleanup off typed '$instrPhraseGot' (instruction stripped); restored defaults"
@@ -2145,8 +2331,12 @@ try {
 
   # Activity window browser question (activity_set_app_detail_capture)
   Record-Step 'settings-activity-browser-question' 'NOT RUN' 'Activity recording and its browser question require a signed-in account with Activity enabled'
+  }
 
   # Pass 3: Choose "Type it" in the real settings window ("Insert text" Select), restart, read back, verify typing mode, then restore "Paste it"
+  if (-not (Test-PassEnabled 'pass3')) {
+    Record-Step 'pass3-type-mode' 'NOT RUN' 'left out on purpose'
+  } else {
   $setWinType = Open-StellaDictationSettings $script:appProc.Id
   $pickedType = $false
   if ($null -ne $setWinType) {
@@ -2224,8 +2414,12 @@ try {
       Select-SettingsOption $setWinRestore 'Insert text' 'Paste it' 'pass3-restore-paste-it' | Out-Null
     }
   }
+  }
 
   # Pass 4: 3-run formatted dictation into own test window ignoring Ctrl+V -> clipboard holds whole text, manual paste inserts once, prior clipboard returns
+  if (-not (Test-PassEnabled 'pass4')) {
+    Record-Step 'pass4-unread-three-runs' 'NOT RUN' 'left out on purpose'
+  } else {
   Close-TrackedNotepad
   Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
@@ -2243,7 +2437,9 @@ try {
     try {
       [System.Windows.Forms.Clipboard]::SetText('Prior pass4 clipboard')
       Start-Sleep -Milliseconds 200
-      if (-not (Ensure-ForegroundWindow $target4.Hwnd 'pass4-target-focus')) {
+      if ($target4.Hwnd -eq [IntPtr]::Zero) {
+        Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not open within 25s (exited=$($target4.Exited))"
+      } elseif (-not (Ensure-ForegroundWindow $target4.Hwnd 'pass4-target-focus')) {
         Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not hold foreground focus (fg=$([WinProofNative]::GetForegroundWindow()) want=$($target4.Hwnd))"
       } else {
         $deskStart = @(Get-DesktopLogLines).Count
@@ -2293,8 +2489,12 @@ try {
     }
   }
   Remove-Item Env:STELLA_DICTATION_PROOF_FORMATTED -ErrorAction SilentlyContinue
+  }
 
   # Pass 5: Early clipboard reader takes text before shortcut, test window reads 2s after shortcut -> exact text, then old clipboard returns after 3s hold
+  if (-not (Test-PassEnabled 'pass5')) {
+    Record-Step 'pass5-early-reader-hold' 'NOT RUN' 'left out on purpose'
+  } else {
   Close-TrackedNotepad
   Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
@@ -2320,6 +2520,8 @@ try {
       $target5 = Start-ProofTargetWindow 'delayed-read' 2000 '' $out5
       if (-not $readerReadyOk) {
         Record-Step 'pass5-early-reader-hold' 'FAIL' 'Early clipboard reader did not become ready'
+      } elseif ($target5.Hwnd -eq [IntPtr]::Zero) {
+        Record-Step 'pass5-early-reader-hold' 'FAIL' "Target window did not open within 25s (exited=$($target5.Exited))"
       } elseif (-not (Ensure-ForegroundWindow $target5.Hwnd 'pass5-target-focus')) {
         Record-Step 'pass5-early-reader-hold' 'FAIL' "Target window did not hold foreground focus (fg=$([WinProofNative]::GetForegroundWindow()) want=$($target5.Hwnd))"
       } else {
@@ -2363,6 +2565,7 @@ try {
       }
     }
   }
+  }
 
   $updaters = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'stella desktop-*installer*' })
   if ((Get-FileHash $exe).Hash -eq $builtHash -and $updaters.Count -eq 0) {
@@ -2386,6 +2589,9 @@ try {
 
 Write-Host ''
 Write-Host '=== Summary ==='
+if (-not [string]::IsNullOrEmpty($script:reusedInstallerBanner)) {
+  Write-Host $script:reusedInstallerBanner
+}
 $bad = 0
 foreach ($r in $script:stepResults) {
   Write-Host ("{0,-10} {1} -- {2}" -f $r.Status, $r.Name, $r.Reason)

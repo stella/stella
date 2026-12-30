@@ -47,13 +47,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          commit_msg="$(git log -1 --pretty=%B)"
+          reuse_run="$(printf '%s\n' "$commit_msg" | sed -nE 's/^proof-reuse-installer:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' | head -n 1)"
+          proof_only="$(printf '%s\n' "$commit_msg" | sed -nE 's/^proof-only:[[:space:]]*([a-zA-Z0-9_,-]+)[[:space:]]*$/\1/p' | head -n 1)"
+          echo "proof_only=$proof_only" >> "$GITHUB_OUTPUT"
+
           sources="$(git rev-parse HEAD:apps/desktop HEAD:packages HEAD:bun.lock | git hash-object --stdin)"
           name="proof-installer-$sources"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+
+          if [ -n "$reuse_run" ]; then
+            reuse_sha="$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$reuse_run" --jq '.head_sha')"
+            if [ -z "$reuse_sha" ]; then
+              echo "::error::proof-reuse-installer: could not resolve commit for run $reuse_run"
+              exit 1
+            fi
+            bash scripts/retry.sh git fetch --no-tags --depth=1 origin "$reuse_sha"
+            if [ "$(git rev-parse HEAD:apps)" != "$(git rev-parse "${reuse_sha}:apps")" ] || \
+               [ "$(git rev-parse HEAD:packages)" != "$(git rev-parse "${reuse_sha}:packages")" ]; then
+              echo "::error::proof-reuse-installer ($reuse_run / $reuse_sha) refused: apps/ or packages/ differs from HEAD"
+              exit 1
+            fi
+            reuse_artifact="$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$reuse_run/artifacts" \
+              --jq '[.artifacts[] | select(.expired | not) | select(.name | startswith("proof-installer-"))][0].name // empty')"
+            if [ -z "$reuse_artifact" ]; then
+              echo "::error::proof-reuse-installer: no non-expired proof-installer artifact found on run $reuse_run"
+              exit 1
+            fi
+            bash scripts/gh-retry.sh run download "$reuse_run" --repo "$GITHUB_REPOSITORY" --name "$reuse_artifact" \
+              --dir "apps/desktop/src-tauri/target/$TARGET/release/bundle/nsis"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "reused_run=$reuse_run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          run="$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
             --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')"
           if [ -n "$run" ]; then
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" \
+            bash scripts/gh-retry.sh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" \
               --dir "apps/desktop/src-tauri/target/$TARGET/release/bundle/nsis"
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
@@ -136,7 +167,11 @@ jobs:
       - name: Run Windows dictation proof
         timeout-minutes: 10
         shell: pwsh
-        run: ./scripts/windows-dictation-proof.ps1 -OutDir "$env:RUNNER_TEMP\dictation-proof"
+        run: |
+          ./scripts/windows-dictation-proof.ps1 `
+            -OutDir "$env:RUNNER_TEMP\dictation-proof" `
+            -ReusedInstallerRunId "${{ steps.installer.outputs.reused_run }}" `
+            -ProofOnly "${{ steps.installer.outputs.proof_only }}"
 
       - name: Collect application logs
         if: ${{ !cancelled() }}
