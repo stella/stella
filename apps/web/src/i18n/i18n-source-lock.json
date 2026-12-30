@@ -2062,7 +2062,7 @@
   "chat.dictationFailed": "The recording could not be transcribed. Try again.",
   "chat.dictationFinish": "Done dictating",
   "chat.dictationKeep": "Keep recording",
-  "chat.dictationKept": "Couldn’t transcribe recording.",
+  "chat.dictationKept": "Couldn't transcribe the recording.",
   "chat.dictationMeterUnavailable": "Level unavailable",
   "chat.dictationMicrophoneEnded": "The microphone stopped. What was recorded so far is being transcribed.",
   "chat.dictationMicrophoneMuted": "The microphone is muted. Unmute it to keep dictating.",

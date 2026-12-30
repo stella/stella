@@ -782,7 +782,9 @@ test.each(["no regional default", "no permission"])(
       fixture(client, null, () => undefined)("first", "firm"),
     );
     await waitFor(() => expect(dictationUnavailable(client)).toBe(true));
-    await Promise.all(Array.from({ length: 10 }, () => warmDictation(client)));
+    await Promise.all(
+      Array.from({ length: 10 }, async () => warmDictation(client)),
+    );
     expect(read).toHaveBeenCalledTimes(1);
     await act(async () => {
       fireEvent.click(view.getByRole("button", { name: en.chat.dictate }));

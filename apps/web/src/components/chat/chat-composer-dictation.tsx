@@ -33,6 +33,8 @@ export const dictationOwnerKey = (
 
 const loadSession = async () => await import("./dictation-session");
 
+const loadAvailability = async () => await import("./dictation-availability");
+
 export const ChatComposerDictation = ({
   blank,
   children,
@@ -51,7 +53,7 @@ export const ChatComposerDictation = ({
   useMountEffect(() =>
     scheduleIdle(() => {
       detached(
-        import("./dictation-availability").then(({ warmDictation }) =>
+        loadAvailability().then(async ({ warmDictation }) =>
           warmDictation(client),
         ),
         "chat-composer-dictation.warm",

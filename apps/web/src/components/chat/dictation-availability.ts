@@ -1,4 +1,5 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { api } from "@/lib/api";
@@ -26,12 +27,12 @@ const availability = (owner: { organizationId: string; userId: string }) =>
 export const warmDictation = async (client: QueryClient) => {
   const owner = captureSessionQueryOwner(client);
   if (owner?.organizationId) {
-    await client.prefetchQuery(
-      availability({
-        organizationId: owner.organizationId,
-        userId: owner.userId,
-      }),
-    );
+    const options = availability({
+      organizationId: owner.organizationId,
+      userId: owner.userId,
+    });
+    // A failed check must leave recording available.
+    await Result.tryPromise(async () => client.query(options));
   }
 };
 
