@@ -19,6 +19,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -26,9 +27,11 @@ import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import {
+  APPROVAL_TOOL_NAME,
   createApprovalHarness,
   HARNESS_CHAT_MODEL_ID,
   HARNESS_SECOND_MODEL_ID,
+  pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -128,12 +131,23 @@ const inputSchema = toTanStackToolSchema(
   }),
 );
 
+const QUESTION = {
+  analysis: "The entry depends on the side the member represents.",
+  questions: [{ question: "Which side?", reason: "It decides the entry." }],
+};
+
 const done = { finishReason: "stop", text: "Done.", type: "text" } as const;
 
 const createThread = (
   connection: Connection,
   answer: (input: unknown) => unknown,
   threadId = toSafeId<"chatThread">(Bun.randomUUIDv7()),
+  {
+    offered = true,
+  }: {
+    /** Whether the service's tools are offered to the model. */
+    offered?: boolean;
+  } = {},
 ) => {
   const { ids, testDb } = fixture;
   const scopedDb = driverScopedDb(
@@ -152,19 +166,21 @@ const createThread = (
     scopedDb,
     sources: {
       connection,
-      lazyExternalTools: {
-        [READ]: toolDefinition({
-          name: READ,
-          description: "Read the register",
-          inputSchema,
-        }).server(answers),
-        [WRITE]: toolDefinition({
-          name: WRITE,
-          description: "Write to the register",
-          inputSchema,
-          needsApproval: true,
-        }).server(answers),
-      },
+      lazyExternalTools: offered
+        ? {
+            [READ]: toolDefinition({
+              name: READ,
+              description: "Read the register",
+              inputSchema,
+            }).server(answers),
+            [WRITE]: toolDefinition({
+              name: WRITE,
+              description: "Write to the register",
+              inputSchema,
+              needsApproval: true,
+            }).server(answers),
+          }
+        : {},
     },
     testDb,
   });
@@ -193,11 +209,14 @@ const createThread = (
     {
       approved = true,
       input,
+      next = done,
       shows = false,
     }: {
       approved?: boolean;
       /** Other arguments than the message holds. */
       input?: Record<string, unknown>;
+      /** What the model does then. */
+      next?: Parameters<typeof harness.script>[1][number];
       /** Whether its window showed what was kept for the call. */
       shows?: boolean;
     } = {},
@@ -214,7 +233,7 @@ const createThread = (
         "approval" in part,
     );
     const stored = waiting ?? panic("The call waits");
-    harness.script(threadId, [done]);
+    harness.script(threadId, [next]);
     return await harness.send(
       harness.approveContext({
         approved,
@@ -588,6 +607,130 @@ describe("a call to a connected service that asks first", () => {
       expect(received).toHaveLength(1);
       expect(await waitingInputsOf(threadId)).toEqual([]);
       page.dispose();
+      await harness.close();
+    },
+  );
+
+  const MODES = Object.values(CHAT_SEND_MODE);
+  /** Asks for a write in `sendMode`, and says which calls keep an input. */
+  const askIn = async (sendMode: ChatSendMode) => {
+    const connection = await seedConnection();
+    const thread = createThread(connection, () => ({}));
+    const { call, harness, threadId } = thread;
+    const page = await harness.openWebClient(threadId);
+    const write = call(WRITE, { query: "register" });
+    harness.script(threadId, [write]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Enter it", { sendMode });
+    page.dispose();
+    const keptCalls = async () =>
+      (await waitingInputsOf(threadId)).flatMap(({ state, toolCallId }) =>
+        state === "waiting" ? [toolCallId] : [],
+      );
+    const asked =
+      sendMode === CHAT_SEND_MODE.anonymized ? [write.toolCallId] : [];
+    expect(await keptCalls()).toEqual(asked);
+    return { ...thread, asked, connection, keptCalls, write };
+  };
+
+  const NEXT = ["question", "approval", "connector call", "end"] as const;
+  test.each(
+    MODES.flatMap((asked) =>
+      MODES.flatMap((answered) =>
+        [true, false].flatMap((approved) =>
+          NEXT.map((next) => ({ answered, approved, asked, next })),
+        ),
+      ),
+    ),
+  )(
+    "keeps only what waits: asked $asked, answered $answered, allowed $approved, next $next",
+    async ({ answered, approved, asked, next }) => {
+      const { answerIn, call, harness, keptCalls, threadId, write } =
+        await askIn(asked);
+      const again = call(WRITE, { query: "second" });
+      const steps = {
+        question: call(ASK_USER_TOOL_NAME, QUESTION),
+        approval: call(APPROVAL_TOOL_NAME, { name: "Harbourline" }),
+        "connector call": again,
+        end: done,
+      } as const satisfies Record<(typeof NEXT)[number], unknown>;
+      expect(
+        await answerIn(answered, write, { approved, next: steps[next] }),
+      ).toEqual({ status: "streamed" });
+
+      const [turn] = await fixture.testDb
+        .select({ settledAt: chatTurns.settledAt })
+        .from(chatTurns)
+        .where(eq(chatTurns.threadId, threadId));
+      expect(turn?.settledAt === null).toBe(next !== "end");
+      expect(await keptCalls()).toEqual(
+        answered === CHAT_SEND_MODE.anonymized && next === "connector call"
+          ? [again.toolCallId]
+          : [],
+      );
+      const read = await harness.readWaitingCall(threadId, write.toolCallId);
+      expect(await read.json()).toEqual({ type: "none" });
+      await harness.close();
+    },
+  );
+
+  test.each(
+    MODES.flatMap((asked) =>
+      [true, false].map((approved) => ({ approved, asked })),
+    ),
+  )(
+    "waits unanswered while its service is not offered, and goes with its turn: asked $asked, allowed $approved",
+    async ({ approved, asked: sendMode }) => {
+      const { asked, connection, harness, keptCalls, threadId, write } =
+        await askIn(sendMode);
+      const later = createThread(connection, () => ({}), threadId, {
+        offered: false,
+      });
+      expect(await later.answerIn(sendMode, write, { approved })).toMatchObject(
+        { status: "rejected", rejection: { code: 400 } },
+      );
+      expect(await keptCalls()).toEqual(asked);
+
+      const [turn] = await fixture.testDb
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(eq(chatTurns.threadId, threadId));
+      const stopped = await later.harness.stopTurn({
+        threadId,
+        turnId: turn?.id ?? panic("The call waits in a turn"),
+      });
+      expect(stopped.status).toBe(200);
+      expect(await keptCalls()).toEqual([]);
+      await later.harness.close();
+      await harness.close();
+    },
+  );
+
+  test.each(MODES)(
+    "is asked under its own id where the model repeats the one of a denied call, in %s",
+    async (sendMode) => {
+      const { answerIn, call, harness, keptCalls, threadId, write } =
+        await askIn(CHAT_SEND_MODE.anonymized);
+      const repeated = {
+        ...call(WRITE, { query: "second" }),
+        toolCallId: write.toolCallId,
+      };
+      expect(
+        await answerIn(sendMode, write, { approved: false, next: repeated }),
+      ).toEqual({ status: "streamed" });
+
+      const asked = await harness.lastAssistant(threadId);
+      const { id } = pendingApprovalCallOf(asked.parts, WRITE);
+      expect(id).not.toBe(write.toolCallId);
+      const anonymizedNow = sendMode === CHAT_SEND_MODE.anonymized;
+      expect(await keptCalls()).toEqual(anonymizedNow ? [id] : []);
+      const readOf = async (toolCallId: string): Promise<unknown> =>
+        await (await harness.readWaitingCall(threadId, toolCallId)).json();
+      expect(await readOf(write.toolCallId)).toEqual({ type: "none" });
+      expect(await readOf(id)).toMatchObject(
+        anonymizedNow
+          ? { type: "kept", input: { query: "second" } }
+          : { type: "none" },
+      );
       await harness.close();
     },
   );

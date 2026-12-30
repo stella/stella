@@ -2405,6 +2405,7 @@ export const createApprovalHarness = ({
       recordings.set(threadId, recording);
       return recording;
     },
+    readWaitingCall,
     reloadView,
     /** From now on, `threadId`'s responses reach the page as the server
      *  writes them, so the page can stop one or lose its connection. */

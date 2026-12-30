@@ -2191,7 +2191,8 @@ const prepareConnectorToolSource = async ({
 
 type RunFinishedChunk = Extract<StreamChunk, { type: "RUN_FINISHED" }>;
 
-/** Keeps what the calls `chunk` leaves waiting will send. */
+/** Keeps what the calls `chunk` leaves waiting will send, and nothing of the
+ *  calls it asks no more. */
 const keepInputsOf = async ({
   calls,
   chunk,
@@ -2208,7 +2209,7 @@ const keepInputsOf = async ({
 > => {
   const interrupts =
     chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
-  const asked = interrupts.flatMap(({ metadata, toolCallId }) => {
+  const prepared = interrupts.flatMap(({ metadata, toolCallId }) => {
     const input: unknown = metadata?.["input"];
     const toolName: unknown = metadata?.["toolName"];
     const call =
@@ -2221,7 +2222,7 @@ const keepInputsOf = async ({
   });
   const waiting: WaitingCallInput[] = [];
   const sent = await Promise.all(
-    asked.map(async ({ call, input, toolCallId }) =>
+    prepared.map(async ({ call, input, toolCallId }) =>
       (await call.sentInput(input)).map((sentInput) => ({
         input: sentInput,
         sourceKey: call.account.sourceKey,
@@ -2235,13 +2236,19 @@ const keepInputsOf = async ({
     }
     waiting.push(read.value);
   }
-  return await waitingInputs.replace(waiting);
+  const keptAnew = new Set(waiting.map(({ toolCallId }) => toolCallId));
+  const asBefore = interrupts.flatMap(({ toolCallId }) =>
+    toolCallId === undefined || keptAnew.has(toolCallId)
+      ? []
+      : [{ toolCallId }],
+  );
+  return await waitingInputs.replace([...waiting, ...asBefore]);
 };
 
 /**
  * Keeps what each waiting call to a connected service will send before the
  * member is asked: the approval window reads it, and the allowed call sends
- * it. Reads the run before its restoration, where the arguments are the
+ * it. Whatever the turn asks next replaces what waited. Reads the run before its restoration, where the arguments are the
  * model's own. A turn that ended meanwhile keeps nothing, and its run then
  * settles as that end. An allowed call that was not made says so in its
  * result (`EndedApprovedCallOutput`).
@@ -2257,7 +2264,6 @@ const keepWaitingCallInputs = async function* ({
 }): AsyncIterable<StreamChunk> {
   for await (const chunk of source) {
     if (
-      calls.size > 0 &&
       chunk.type === EventType.RUN_FINISHED &&
       chunk.outcome?.type === "interrupt"
     ) {

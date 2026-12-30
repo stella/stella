@@ -67,7 +67,7 @@ export const chatPlaceholderOrigins = p.pgTable(
 
 /** `taken` once the call was answered: made or refused, it never waits again
  *  in its turn. `withdrawn` where its turn asked anew or ended while it
- *  waited; the same call may be asked again. */
+ *  waited; it then counts as one with nothing kept. */
 export const CHAT_WAITING_CALL_STATES = [
   "waiting",
   "taken",

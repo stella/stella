@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, notInArray } from "drizzle-orm";
 
 import type { EndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 
@@ -24,6 +24,9 @@ export type WaitingCallInput = {
   toolCallId: string;
 };
 
+/** A call the turn asks about: with what it will send, or as it stood. */
+type AskedCall = WaitingCallInput | Pick<WaitingCallInput, "toolCallId">;
+
 /** What was kept for an answered call. */
 type TakenCallInput =
   | { type: "kept"; input: unknown }
@@ -41,10 +44,11 @@ type TurnExecution = { executionId: string; id: SafeId<"chatTurn"> };
 
 /** The calls of one turn that wait for their member's answer. */
 export type WaitingCallInputs = {
-  /** Keeps `waiting` as all of the turn's waiting calls, without those taken
-   *  before; nothing once the turn has ended. */
+  /** Keeps `asked` as all of the turn's waiting calls, without those taken
+   *  before; nothing once the turn has ended. A call without an input stays
+   *  as it is kept. */
   replace: (
-    waiting: readonly WaitingCallInput[],
+    asked: readonly AskedCall[],
   ) => Promise<Result<"ended" | "kept", ChatToolError | SafeDbError>>;
   /** Gives an answered call what it was shown to send, once. */
   take: (
@@ -147,16 +151,25 @@ export const createWaitingCallInputs = ({
   };
 
   return {
-    replace: async (waiting) => {
-      const rows = waiting.map(({ input, sourceKey, toolCallId }) => ({
-        id: createSafeId<"chatWaitingCallInput">(),
-        inputJson: JSON.stringify(input),
-        sourceKey,
-        state: "waiting" as const,
-        threadId,
-        toolCallId,
-        turnId: execution.id,
-      }));
+    replace: async (asked) => {
+      const rows = asked.flatMap((call) =>
+        "input" in call
+          ? [
+              {
+                id: createSafeId<"chatWaitingCallInput">(),
+                inputJson: JSON.stringify(call.input),
+                sourceKey: call.sourceKey,
+                state: "waiting" as const,
+                threadId,
+                toolCallId: call.toolCallId,
+                turnId: execution.id,
+              },
+            ]
+          : [],
+      );
+      const asBefore = new Set(
+        asked.flatMap((call) => ("input" in call ? [] : [call.toolCallId])),
+      );
       if (
         rows.some(
           ({ inputJson }) =>
@@ -172,6 +185,24 @@ export const createWaitingCallInputs = ({
         );
       }
       return await safeDb(async (tx) => {
+        if (rows.length === 0) {
+          // Only this execution keeps calls of its turn, so what is not there
+          // needs no lock.
+          const [left] = await tx
+            .select({ id: chatWaitingCallInputs.id })
+            .from(chatWaitingCallInputs)
+            .where(
+              and(
+                ofTurn,
+                eq(chatWaitingCallInputs.state, "waiting"),
+                notInArray(chatWaitingCallInputs.toolCallId, [...asBefore]),
+              ),
+            )
+            .limit(1);
+          if (left === undefined) {
+            return "kept" as const;
+          }
+        }
         const turn = await holdTurnOnTx(tx);
         if (turn.type === "ended") {
           return "ended" as const;
@@ -182,14 +213,19 @@ export const createWaitingCallInputs = ({
           .where(ofTurn)
           .returning();
         const taken = former.filter(({ state }) => state === "taken");
+        const waiting = former.filter(
+          ({ state, toolCallId }) =>
+            state === "waiting" && asBefore.has(toolCallId),
+        );
         const withdrawn = turn.retained
           ? former
-              .filter(({ state }) => state !== "taken")
+              .filter((row) => row.state !== "taken" && !waiting.includes(row))
               .map((row) => ({ ...row, state: "withdrawn" as const }))
           : [];
         const takenIds = new Set(taken.map(({ toolCallId }) => toolCallId));
         const next = [
           ...taken,
+          ...waiting,
           ...withdrawn,
           ...rows.filter(({ toolCallId }) => !takenIds.has(toolCallId)),
         ];
@@ -231,17 +267,16 @@ export const createWaitingCallInputs = ({
           });
           return { type: shown.has(toolCallId) ? "refused" : "none" };
         }
-        if (row.state === "taken") {
-          // audit: skip — internal turn coordination; the call's execution is audited when it runs
-          await tx.insert(chatWaitingCallInputs).values(row);
-          return { type: "given-before" };
-        }
+        const waits = row.state === "waiting";
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
         await tx.insert(chatWaitingCallInputs).values({
           ...row,
-          inputJson: turn.retained ? row.inputJson : null,
+          inputJson: turn.retained || !waits ? row.inputJson : null,
           state: "taken",
         });
+        if (!waits) {
+          return { type: "given-before" };
+        }
         const { inputJson } = row;
         if (inputJson === null || row.sourceKey !== sourceKey) {
           return { type: "refused" };
