@@ -92,48 +92,27 @@ const MANIFEST_COMMANDS: &[&str] = with_stella_commands!(manifest_command_names)
 const COMMANDS_FOR_NO_WINDOW: &[(&str, &str)] = &[
   (
     "open_session_file",
-    "called natively from tray/session_manager; no page invokes it",
+    "no page calls it; the app does the same natively",
   ),
   (
     "reveal_session",
-    "called natively from tray/session_manager; no page invokes it",
+    "no page calls it; the app does the same natively",
   ),
   (
     "finish_session",
-    "called natively from tray/session_manager; no page invokes it",
+    "no page calls it; the app does the same natively",
   ),
   (
     "retry_session",
-    "called natively from tray/session_manager; no page invokes it",
+    "no page calls it; the app does the same natively",
   ),
-  (
-    "respond_to_takeover",
-    "called natively from session_manager; no page invokes it",
-  ),
-  (
-    "open_edit_root",
-    "called natively from session_manager; no page invokes it",
-  ),
-  (
-    "clipboard_update_item",
-    "no page invokes it; unused manifest entry",
-  ),
-  (
-    "harness_remove",
-    "no page invokes it; unused manifest entry",
-  ),
-  (
-    "local_linked_folders_get",
-    "pre-existing gap: invoked by LocalLinkedFoldersSection.tsx without a capability grant",
-  ),
-  (
-    "local_linked_folders_pick",
-    "pre-existing gap: invoked by LocalLinkedFoldersSection.tsx without a capability grant",
-  ),
-  (
-    "local_linked_folders_remove",
-    "pre-existing gap: invoked by LocalLinkedFoldersSection.tsx without a capability grant",
-  ),
+  ("respond_to_takeover", "no page calls it"),
+  ("open_edit_root", "no page calls it"),
+  ("clipboard_update_item", "no page calls it"),
+  ("harness_remove", "no page calls it"),
+  ("local_linked_folders_get", "not offered yet"),
+  ("local_linked_folders_pick", "not offered yet"),
+  ("local_linked_folders_remove", "not offered yet"),
 ];
 
 fn access_on(window: &tauri::WebviewWindow<MockRuntime>, command: &str) -> Access {
