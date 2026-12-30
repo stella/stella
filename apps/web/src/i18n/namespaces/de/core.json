@@ -1116,12 +1116,6 @@
     "signIn": "Anmelden",
     "sso": {
       "accessLost": "Mit dieser Anmeldung können Sie Ihre Organisation nicht mehr öffnen. Melden Sie sich auf anderem Weg an, um fortzufahren.",
-      "accountApp": "Um {app} mit Ihrem Konto zu verwenden, melden Sie sich {method} an.",
-      "accountRequired": "Für diese App müssen Sie sich ohne eine Organisation anmelden.",
-      "appAccess": "Diese App kann auf {organization} zugreifen. Um eine neue Organisation zu erstellen, melden Sie sich {method} an und verbinden Sie die App erneut.",
-      "appOnly": "Diese App kann nur auf {organization} zugreifen.",
-      "chooseCode": "Mit einem Code per E-Mail können Sie eine andere Organisation öffnen.",
-      "chooseProvider": "Wenn Sie sich über {organization} anmelden, öffnen Sie nur diese Organisation.",
       "continueWithSso": "Mit SSO fortfahren",
       "created": "Sie haben {organization} erstellt.",
       "different": "Mit dieser Anmeldung können Sie diese Organisation nicht öffnen.",

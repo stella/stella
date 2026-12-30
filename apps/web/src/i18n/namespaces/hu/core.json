@@ -1116,12 +1116,6 @@
     "signIn": "Bejelentkezés",
     "sso": {
       "accessLost": "Ezzel a bejelentkezéssel már nem nyithatja meg a szervezetét. A folytatáshoz jelentkezzen be más módon.",
-      "accountApp": "Ha a fiókjával szeretné használni a(z) {app} alkalmazást, jelentkezzen be {method}.",
-      "accountRequired": "Ehhez az alkalmazáshoz szervezet közreműködése nélkül kell bejelentkeznie.",
-      "appAccess": "Az alkalmazás hozzáfér a(z) {organization} szervezethez. Új szervezet létrehozásához jelentkezzen be {method}, majd csatlakoztassa újra az alkalmazást.",
-      "appOnly": "Az alkalmazás csak a(z) {organization} szervezethez fér hozzá.",
-      "chooseCode": "Másik szervezet megnyitásához használja az e-mailben kapott kódot.",
-      "chooseProvider": "Ha a(z) {organization} szervezeten keresztül jelentkezik be, csak az a szervezet nyílik meg.",
       "continueWithSso": "Folytatás SSO-val",
       "created": "Létrejött a(z) {organization} szervezet.",
       "different": "Ezzel a bejelentkezéssel nem nyithatja meg ezt a szervezetet.",

@@ -343,7 +343,7 @@ test("identity-only consent with no other method explains why there is no way to
   const { ui } = await openConsent(consentAddress("openid"), {
     organizations: "asked",
   });
-  await ui.findByText(messages.session.sso.accountRequired);
+  await ui.findByText(messages.auth.sso.accountRequired);
   expect(
     ui.queryByRole("button", { name: messages.auth.sso.signInAnotherWay }),
   ).toBeNull();

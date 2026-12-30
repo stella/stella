@@ -1116,12 +1116,6 @@
     "signIn": "Accedi",
     "sso": {
       "accessLost": "Questo accesso non ti consente più di aprire la tua organizzazione. Accedi in un altro modo per continuare.",
-      "accountApp": "Per usare {app} con il tuo account, accedi {method}.",
-      "accountRequired": "Questa app richiede un accesso che non passi attraverso un’organizzazione.",
-      "appAccess": "Questa app può accedere a {organization}. Per creare una nuova organizzazione, accedi {method} e collega di nuovo l’app.",
-      "appOnly": "Questa app può accedere solo a {organization}.",
-      "chooseCode": "Per aprire un’altra organizzazione, usa un codice ricevuto via email.",
-      "chooseProvider": "Se accedi tramite {organization}, si apre solo questa organizzazione.",
       "continueWithSso": "Continua con SSO",
       "created": "Hai creato {organization}.",
       "different": "Questo accesso non consente di aprire questa organizzazione.",
