@@ -1,6 +1,6 @@
 import { Fragment, useId, useState } from "react";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -27,7 +27,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
-import { BidiText } from "@stll/ui/bidi-text";
+import { BidiText, isolateText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   DestructiveConfirm,
@@ -70,7 +70,9 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
@@ -173,6 +175,16 @@ const SsoConnections = ({
     useState<OrganizationSsoProviderSummary | null>(null);
   const pendingDeleteLabel =
     pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
+  const capabilities = useQuery({
+    ...authCapabilitiesOptions,
+    enabled: pendingDelete !== null,
+  });
+  const view = queryView(capabilities);
+  const canSignInByCode =
+    capabilities.fetchStatus === "idle" &&
+    view.type === "items" &&
+    view.refetchError === undefined &&
+    view.items.emailOtp;
 
   const deleteProviderMutationFn = resourceMutation({
     mutation: "removeOrganizationSsoProvider",
@@ -301,8 +313,18 @@ const SsoConnections = ({
         description={
           <>
             {t("settings.organization.sso.active.providerRemoval", {
-              provider: pendingDeleteLabel,
+              provider: isolateText(pendingDeleteLabel),
             })}
+            <span className="mt-1 block">
+              {t("settings.organization.sso.active.providerRemovalAccess", {
+                provider: isolateText(pendingDeleteLabel),
+              })}
+            </span>
+            {canSignInByCode && (
+              <span className="mt-1 block">
+                {t("settings.organization.sso.active.providerRemovalCode")}
+              </span>
+            )}
             {pendingDelete !== null && pendingDelete.domains.length > 0 && (
               <span className="mt-1 block">
                 {t("settings.organization.sso.active.providerDomains")}:{" "}

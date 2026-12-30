@@ -1269,6 +1269,8 @@
           "providerDeleted": "Identitätsanbieter entfernt",
           "providerDomains": "Domains",
           "providerRemoval": "Mitglieder können sich nicht mehr über {provider} anmelden.",
+          "providerRemovalAccess": "Wer sich über {provider} angemeldet hat, verliert sofort den Zugriff auf diese Organisation. Das gilt auch für Sie, wenn Sie sich so angemeldet haben.",
+          "providerRemovalCode": "Eine erneute Anmeldung ist mit einem Code per E-Mail möglich.",
           "provisioningDescription": "Was geschieht, wenn sich jemand, der noch kein Mitglied ist, zum ersten Mal über SSO anmeldet.",
           "provisioningTitle": "Neue Personen aus Ihrer Domain",
           "provisioningUpdated": "Einstellungen für neue Personen aktualisiert",

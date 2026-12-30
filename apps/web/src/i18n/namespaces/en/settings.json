@@ -1269,6 +1269,8 @@
           "providerDeleted": "Identity provider removed",
           "providerDomains": "Domains",
           "providerRemoval": "Members will no longer be able to sign in through {provider}.",
+          "providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+          "providerRemovalCode": "They can sign in again with a code sent by email.",
           "provisioningDescription": "What happens when someone who is not yet a member signs in through SSO for the first time.",
           "provisioningTitle": "New people from your domain",
           "provisioningUpdated": "Settings for new people updated",

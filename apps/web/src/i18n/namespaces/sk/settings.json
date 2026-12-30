@@ -1269,6 +1269,8 @@
           "providerDeleted": "Poskytovateľ identity bol odstránený",
           "providerDomains": "Domény",
           "providerRemoval": "Členovia sa už nebudú môcť prihlásiť cez {provider}.",
+          "providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+          "providerRemovalCode": "They can sign in again with a code sent by email.",
           "provisioningDescription": "Čo sa stane, keď sa cez SSO prvýkrát prihlási niekto, kto ešte nie je členom.",
           "provisioningTitle": "Noví ľudia z vašej domény",
           "provisioningUpdated": "Nastavenia pre nových ľudí boli aktualizované",

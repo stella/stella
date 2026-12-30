@@ -17,6 +17,7 @@ const router = await import("@tanstack/react-router");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { createTranslator, IntlProvider } = await import("use-intl");
+const { isolateText } = await import("@stll/ui/bidi-text");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -74,7 +75,11 @@ const SETTINGS: OrganizationSsoSettingsResponse = {
 type PolicyRequest = { method: string; path: string; body: unknown };
 
 /** Answers a policy save or the provider's removal with `respond`; records every request sent. */
-const serve = (respond: () => Response) => {
+const serve = (
+  respond: () => Response,
+  capabilities: () => Response | Promise<Response> = () =>
+    Response.json({ emailOtp: false }),
+) => {
   const requests: PolicyRequest[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -83,6 +88,9 @@ const serve = (respond: () => Response) => {
         init,
       );
       const path = new URL(request.url).pathname;
+      if (request.method === "GET" && path.endsWith("/auth/capabilities")) {
+        return await capabilities();
+      }
       const text = await request.text();
       requests.push({
         method: request.method,
@@ -151,7 +159,7 @@ const mount = async (settings = SETTINGS) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { changed };
+  return { changed, client };
 };
 
 const chooseMode = async (label: string) => {
@@ -371,6 +379,67 @@ describe("a settings list with more entries than the page shows", () => {
   });
 });
 
+test.each([
+  {
+    offer: "enabled",
+    answer: () => Response.json({ emailOtp: true }),
+    status: "success",
+    visible: true,
+  },
+  {
+    offer: "disabled",
+    answer: () => Response.json({ emailOtp: false }),
+    status: "success",
+    visible: false,
+  },
+  {
+    offer: "unavailable",
+    answer: () => Response.json({}, { status: 500 }),
+    status: "error",
+    visible: false,
+  },
+])(
+  "provider removal explains access while email sign-in is $offer",
+  async ({ answer, status, visible }) => {
+    const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+    const pending = Promise.withResolvers<Response>();
+    const requests = serve(
+      () => panic("unexpected write"),
+      () => pending.promise,
+    );
+    const { client } = await mount();
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.delete }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const warning = t(
+      "settings.organization.sso.active.providerRemovalAccess",
+      {
+        provider: isolateText("sso_saml_example"),
+      },
+    );
+    expect(dialog.textContent).toContain(warning);
+    expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
+    await act(async () => {
+      pending.resolve(answer());
+      await pending.promise;
+    });
+    await waitFor(() =>
+      expect(
+        client.getQueryState(authCapabilitiesOptions.queryKey)?.status,
+      ).toBe(status),
+    );
+    await waitFor(() =>
+      expect(dialog.textContent?.includes(copy.providerRemovalCode)).toBe(
+        visible,
+      ),
+    );
+    expect(dialog.textContent).toContain(warning);
+    expect(dialog.textContent).toContain("example.test");
+    expect(requests).toEqual([]);
+  },
+);
+
 test("removing a provider members still need says to make SSO an option first", async () => {
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
   serve(() =>
@@ -389,7 +458,7 @@ test("removing a provider members still need says to make SSO an option first", 
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog.textContent).toContain(
     t("settings.organization.sso.active.providerRemoval", {
-      provider: provider.providerId,
+      provider: isolateText(provider.providerId),
     }),
   );
   expect(dialog.textContent).toContain("example.test");

@@ -1269,6 +1269,8 @@
           "providerDeleted": "Identitásszolgáltató eltávolítva",
           "providerDomains": "Domainek",
           "providerRemoval": "A tagok többé nem jelentkezhetnek be ezen a szolgáltatón keresztül: {provider}.",
+          "providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+          "providerRemovalCode": "They can sign in again with a code sent by email.",
           "provisioningDescription": "Mi történik, ha valaki, aki még nem tag, először jelentkezik be SSO-val.",
           "provisioningTitle": "Új személyek az Ön domainjéből",
           "provisioningUpdated": "Az új személyekre vonatkozó beállítások frissítve",
