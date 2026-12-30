@@ -476,7 +476,7 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  * předsedy senátu 23 Cdo"), and the name before such a label is
  * whoever the sentence is about, not the judge who signed.
  */
-const PRESIDING_LABEL_RE = /^[^\S\n]*předsed(?:a|y|kyně)\s+senátu/gimu;
+const PRESIDING_LABEL_RE = /předsed(?:a|y|kyně)\s+senátu/giu;
 const JUDGE_TITLE_RE = /(?:JUDr|Mgr|doc|prof)\./giu;
 
 /** A signature block sits directly above the label. */
@@ -485,12 +485,19 @@ const JUDGE_LOOKBACK_CHARS = 200;
 /** Guards the window against picking up unrelated preceding text. */
 const JUDGE_NAME_RE = /^(?:JUDr|Mgr|doc|prof)\.[\p{L}\s,.-]{1,80}$/u;
 
+/** Only layout whitespace stands between the line break and `index`. */
+const opensLine = (text: string, index: number): boolean =>
+  text.slice(text.lastIndexOf("\n", index - 1) + 1, index).trim() === "";
+
 const extractJudge = (text: string): string | undefined => {
   // Every label, not just the first. NS decisions routinely open with
   // "složeném z předsedy senátu JUDr. …" and sign off with the real
   // signature block far below; stopping at the first occurrence loses
   // the judge whenever the opening window does not parse as a name.
   for (const label of text.matchAll(PRESIDING_LABEL_RE)) {
+    if (!opensLine(text, label.index)) {
+      continue;
+    }
     // Trim before windowing: the label is often separated from the
     // signature by a long run of layout whitespace, which would
     // otherwise fill the window and push the name out of it.
