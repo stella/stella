@@ -15,6 +15,9 @@ import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
 import type { MatterEndingText } from "@/state/matter-detail";
 
+/** Two buttons share a line; with large text each word keeps whole on its own. */
+const HALF_OR_OWN_LINE = "min-w-[48%] grow";
+
 type EndingTextRead = Promise<Result<MatterEndingText | null, ApiError>>;
 
 type MatterDeleteProps = {
@@ -80,9 +83,9 @@ export const MatterDelete = ({
         placeholder={matterName}
         value={typed}
       />
-      <View className="flex-row gap-2">
+      <View className="flex-row flex-wrap gap-2">
         <Button
-          className="flex-1"
+          className={HALF_OR_OWN_LINE}
           disabled={saving}
           onPress={onCancel}
           variant="outline"
@@ -91,7 +94,12 @@ export const MatterDelete = ({
         </Button>
         <Suspense
           fallback={
-            <Button className="flex-1" disabled loading variant="destructive">
+            <Button
+              className={HALF_OR_OWN_LINE}
+              disabled
+              loading
+              variant="destructive"
+            >
               {t("delete")}
             </Button>
           }
@@ -191,7 +199,7 @@ const DeleteButton = ({
   return (
     <Button
       accessibilityHint={checkFailed ? t("deleteCheckFailed") : undefined}
-      className="flex-1"
+      className={HALF_OR_OWN_LINE}
       disabled={saving || checkFailed || !named}
       loading={saving}
       onPress={() => {
