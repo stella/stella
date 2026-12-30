@@ -21,6 +21,7 @@ mod activity_setup;
 mod activity_store;
 mod activity_titles;
 mod activity_window;
+mod ai_sign_in_notice;
 mod app_data;
 mod app_exit;
 mod app_lifecycle;
@@ -417,6 +418,7 @@ pub fn run() {
       dictation_notice::listen_for_clicks(&handle);
       chatgpt_auth_commands::manage(&handle);
       claude_code_auth_commands::manage(&handle);
+      ai_sign_in_notice::start(&handle);
       activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
@@ -789,20 +791,23 @@ impl PreferencesTab {
 pub(crate) enum AgentSettingsFocus {
   All,
   Harness(harness_release::ManagedHarness),
+  Antigravity,
 }
 
 impl AgentSettingsFocus {
   #[cfg(test)]
-  const ALL: [Self; 3] = [
+  const ALL: [Self; 4] = [
     Self::All,
     Self::Harness(harness_release::ManagedHarness::Codex),
     Self::Harness(harness_release::ManagedHarness::ClaudeCode),
+    Self::Antigravity,
   ];
 
   const fn id(self) -> &'static str {
     match self {
       Self::All => "agents",
       Self::Harness(harness) => harness.id(),
+      Self::Antigravity => "antigravity",
     }
   }
 }

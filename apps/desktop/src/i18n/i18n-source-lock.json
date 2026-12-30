@@ -448,6 +448,8 @@
   "agentSubscriptions.claudeCode.unknown": "Couldn't check the Claude Code sign-in. Check again in a moment.",
   "agentSubscriptions.continueAs": "Continue as {email}",
   "agentSubscriptions.enterCallbackAddress": "Paste the full address from the sign-in browser tab.",
+  "agentSubscriptions.expiredNotice.body": "Sign in again to keep using it in stella.",
+  "agentSubscriptions.expiredNotice.title": "{tool} sign-in expired",
   "agentSubscriptions.failure.browserUnavailable": "Your browser could not be opened. Try again.",
   "agentSubscriptions.failure.callbackUnavailable": "The sign-in could not be prepared on this computer. Try again.",
   "agentSubscriptions.failure.clientRejected": "ChatGPT no longer accepts this connection. Connect it again with a different account.",

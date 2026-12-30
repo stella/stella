@@ -479,6 +479,10 @@
     },
     "continueAs": "Continue as {email}",
     "enterCallbackAddress": "Paste the full address from the sign-in browser tab.",
+    "expiredNotice": {
+      "body": "Sign in again to keep using it in stella.",
+      "title": "{tool} sign-in expired"
+    },
     "failure": {
       "browserUnavailable": "Your browser could not be opened. Try again.",
       "callbackUnavailable": "The sign-in could not be prepared on this computer. Try again.",

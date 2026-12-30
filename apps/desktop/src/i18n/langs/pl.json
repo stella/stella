@@ -479,6 +479,10 @@
     },
     "continueAs": "Kontynuuj jako {email}",
     "enterCallbackAddress": "Wklej pełny adres z karty logowania w przeglądarce.",
+    "expiredNotice": {
+      "body": "Zaloguj się ponownie, aby dalej korzystać z tego narzędzia w aplikacji stella.",
+      "title": "Logowanie do {tool} wygasło"
+    },
     "failure": {
       "browserUnavailable": "Nie udało się otworzyć przeglądarki. Spróbuj ponownie.",
       "callbackUnavailable": "Nie udało się przygotować logowania na tym komputerze. Spróbuj ponownie.",

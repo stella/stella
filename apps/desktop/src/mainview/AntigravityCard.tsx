@@ -36,6 +36,7 @@ export const AntigravityCard = ({
   const checking = check === "checking";
   return (
     <SubscriptionRow
+      target="antigravity"
       description={
         // Read out when a check ends, whatever it found.
         <span

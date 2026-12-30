@@ -479,6 +479,10 @@
     },
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Pegue la dirección completa de la pestaña del navegador donde inició sesión.",
+    "expiredNotice": {
+      "body": "Vuelve a iniciar sesión para seguir usándolo en stella.",
+      "title": "La sesión de {tool} ha caducado"
+    },
     "failure": {
       "browserUnavailable": "No se pudo abrir el navegador. Inténtalo de nuevo.",
       "callbackUnavailable": "No se pudo preparar el inicio de sesión en este ordenador. Inténtalo de nuevo.",

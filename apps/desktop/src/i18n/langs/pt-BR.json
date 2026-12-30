@@ -479,6 +479,10 @@
     },
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Cole o endereço completo da aba de login do navegador.",
+    "expiredNotice": {
+      "body": "Entre novamente para continuar usando na stella.",
+      "title": "O login do {tool} expirou"
+    },
     "failure": {
       "browserUnavailable": "Não foi possível abrir o navegador. Tente de novo.",
       "callbackUnavailable": "Não foi possível preparar o login neste computador. Tente de novo.",

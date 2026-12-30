@@ -45,7 +45,7 @@ import { useNativeStatusMemory } from "./native-status-memory";
 import { SubscriptionRow } from "./SubscriptionRow";
 
 /** The coding agents' group, or one agent's card. */
-export type AgentSettingsFocus = "agents" | ManagedHarness;
+export type AgentSettingsFocus = "agents" | "antigravity" | ManagedHarness;
 
 /** How long a card brought into view stays marked, and the mark. */
 const FOCUS_HIGHLIGHT_MS = 2000;
@@ -245,6 +245,8 @@ export const AgentSubscriptionsSection = ({
           signInClaudeCode();
         }
         return;
+      case "antigravity":
+        return;
       default:
         shownFocus satisfies never;
         panic("Unknown agent settings focus");
@@ -265,6 +267,7 @@ export const AgentSubscriptionsSection = ({
         (claudeCodeFresh && claudeCode !== null),
       codex: chatGptFresh && chatGpt !== null,
       "claude-code": claudeCodeFresh && claudeCode !== null,
+      antigravity: !antigravityUnread && antigravity !== null,
     },
   });
 

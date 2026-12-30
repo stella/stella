@@ -436,6 +436,36 @@ impl ChatGptAuth {
     }))
   }
 
+  /// Cheaply checks whether a stored ChatGPT connection is still usable.
+  /// When the access token is not yet near expiry, does nothing (no network
+  /// call, no token rotation, no plan usage). Only when the access token has
+  /// already expired and refresh is allowed does it attempt a renewal so a
+  /// revoked or expired refresh token transitions to `NeedsReconnect`.
+  pub(crate) async fn check_session_health(&self) -> ChatGptStatus {
+    let current = self.status().await;
+    if !matches!(current.state, ChatGptState::Connected { .. }) {
+      return current;
+    }
+    let needs_refresh = match self.with_vault(|vault| vault.load()).await {
+      Ok(record) => record
+        .active()
+        .and_then(|registration| registration.session.as_ref())
+        .is_some_and(|session| {
+          let now = now_ms();
+          session.expires_at - now <= RENEW_BEFORE_EXPIRY_MS
+            && session
+              .earliest_refresh_at
+              .is_none_or(|earliest| earliest <= now)
+        }),
+      Err(VaultUnavailable) => false,
+    };
+    if needs_refresh {
+      let _ = self.access(None).await;
+      return self.status().await;
+    }
+    current
+  }
+
   pub(crate) async fn status(&self) -> ChatGptStatus {
     let cached = self.0.stored.lock().ok().and_then(|stored| stored.clone());
     let stored = match cached {

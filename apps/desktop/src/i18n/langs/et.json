@@ -479,6 +479,10 @@
     },
     "continueAs": "Jätka kontoga {email}",
     "enterCallbackAddress": "Kleepige täielik aadress brauseri sisselogimiskaardilt.",
+    "expiredNotice": {
+      "body": "Logige uuesti sisse, et seda rakenduses stella edasi kasutada.",
+      "title": "{tool} sisselogimine aegus"
+    },
     "failure": {
       "browserUnavailable": "Brauserit ei õnnestunud avada. Proovige uuesti.",
       "callbackUnavailable": "Sisselogimist ei õnnestunud selles arvutis ette valmistada. Proovige uuesti.",

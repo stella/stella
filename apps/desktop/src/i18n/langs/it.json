@@ -479,6 +479,10 @@
     },
     "continueAs": "Continua come {email}",
     "enterCallbackAddress": "Incolla l’indirizzo completo dalla scheda del browser usata per l’accesso.",
+    "expiredNotice": {
+      "body": "Accedi di nuovo per continuare a usarlo in stella.",
+      "title": "Accesso a {tool} scaduto"
+    },
     "failure": {
       "browserUnavailable": "Non è stato possibile aprire il browser. Riprova.",
       "callbackUnavailable": "Non è stato possibile preparare l’accesso su questo computer. Riprova.",

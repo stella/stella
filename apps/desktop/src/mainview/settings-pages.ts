@@ -81,6 +81,7 @@ const AGENT_SETTINGS_FOCUS = [
   "agents",
   "codex",
   "claude-code",
+  "antigravity",
 ] as const satisfies readonly AgentSettingsFocus[];
 
 const isSettingsPage = (value: unknown): value is SettingsPage =>

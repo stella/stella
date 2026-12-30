@@ -93,6 +93,10 @@ pub async fn claude_code_auth_sign_out(
   gates: State<'_, FeatureGates>,
 ) -> Result<(), ClaudeCodeCommandError> {
   let auth = auth(&app, &gates)?;
+  crate::ai_sign_in_notice::record_signed_out(
+    &app,
+    crate::ai_sign_in_notice::AiTool::ClaudeCode,
+  );
   crate::dictation_local_cleanup::cool(&app);
   auth.sign_out().await.map_err(|error| match error {
     SignOutError::SigningIn => ClaudeCodeCommandError::SigningIn,
@@ -153,6 +157,7 @@ pub fn manage(app: &AppHandle) {
         // have signed in, or this one signed out.
         crate::dictation_local_cleanup::cool(&changed);
         crate::desktop_runner::harness_sign_in_changed();
+        crate::ai_sign_in_notice::on_claude_code_changed(&changed);
       }),
     },
   );

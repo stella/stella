@@ -479,6 +479,10 @@
     },
     "continueAs": "Folytatás ezzel: {email}",
     "enterCallbackAddress": "Illessze be a teljes címet a bejelentkezéshez megnyitott böngészőlapról.",
+    "expiredNotice": {
+      "body": "Jelentkezzen be újra, hogy tovább használhassa a stella alkalmazásban.",
+      "title": "A(z) {tool} bejelentkezés lejárt"
+    },
     "failure": {
       "browserUnavailable": "A böngészőt nem sikerült megnyitni. Próbálja újra.",
       "callbackUnavailable": "A bejelentkezést nem sikerült előkészíteni ezen a számítógépen. Próbálja újra.",
