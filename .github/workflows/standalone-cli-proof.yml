@@ -1,0 +1,168 @@
+name: Standalone CLI proof
+
+on:
+  push:
+    branches: [proof/standalone-cli-starts]
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+jobs:
+  cli-native-build:
+    name: Build standalone CLI (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy: &cli-native-strategy
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+            target: bun-darwin-arm64
+            aot: true
+            extension: ""
+          - platform: darwin-x64
+            runner: macos-15
+            target: bun-darwin-x64
+            aot: false
+            extension: ""
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: bun-linux-x64-baseline
+            aot: false
+            extension: ""
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: bun-linux-arm64
+            aot: true
+            extension: ""
+          - platform: windows-x64
+            runner: windows-latest
+            target: bun-windows-x64-baseline
+            aot: false
+            extension: .exe
+    steps:
+      - name: Checkout validated CLI release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      - name: Install locked build dependencies
+        shell: bash
+        timeout-minutes: 20
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+
+      - name: Compile standalone CLI
+        shell: bash
+        timeout-minutes: 10
+        env:
+          CLI_TARGET: ${{ matrix.target }}
+          CLI_AOT: ${{ matrix.aot }}
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          bun run --cwd packages/cli codegen:runtime
+          mkdir -p native-cli
+          cd packages/cli
+          # AOT requires a native target. Keep the x64 baseline CPU targets and
+          # the macOS x64 build for Rosetta on the ARM64 runner.
+          compile_flags=(--compile --trim)
+          if [[ "$CLI_AOT" == true ]]; then
+            compile_flags+=(--aot)
+          fi
+          bash ../../scripts/retry.sh bun build src/cli.ts "${compile_flags[@]}" \
+            --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
+            --asset src/generated/registry-snapshot.json \
+            --no-compile-autoload-dotenv --no-compile-autoload-bunfig
+
+      - name: Smoke test standalone CLI
+        shell: bash
+        # macOS x64 runs under Rosetta on the signing runner.
+        env:
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          "./native-cli/$CLI_ASSET" --version
+          "./native-cli/$CLI_ASSET" --help
+          "./native-cli/$CLI_ASSET" auth --help
+          cd packages/cli
+          for command in "matter save" "contact delete"; do
+            read -r resource action <<< "$command"
+            bun src/cli.ts "$resource" "$action" --schema > source-schema.json
+            "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
+            diff -u source-schema.json standalone-schema.json
+          done
+
+      - name: Upload unsigned standalone CLI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-native-build-${{ matrix.platform }}
+          path: native-cli/stella-${{ matrix.platform }}${{ matrix.extension }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # The build job starts the binary next to the sources and package store it was
+  # compiled from, so a file read from there by mistake is still found. This job
+  # has neither: only the signed binary, an empty home and an empty folder.
+  cli-native-smoke:
+    name: Start standalone CLI on a clean runner (${{ matrix.platform }})
+    needs: cli-native-build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    strategy: *cli-native-strategy
+    steps:
+      - name: Download signed standalone CLI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-native-build-${{ matrix.platform }}
+          path: native-cli
+
+      - name: Start the CLI with an empty home
+        shell: bash
+        env:
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          cli="$PWD/native-cli/$CLI_ASSET"
+          chmod 755 "$cli"
+          mkdir -p clean/home clean/work
+          home="$PWD/clean/home"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            home="$(cygpath -w "$home")"
+          fi
+          export HOME="$home" USERPROFILE="$home" APPDATA="$home" LOCALAPPDATA="$home"
+          cd clean/work
+          "$cli" --version
+          # Schema checks load the pattern engine, whose WebAssembly is embedded.
+          "$cli" matter save --schema > schema.json
+          jq -e 'type == "object"' schema.json
+
+  npm-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p clean/home clean/work
+          cd clean/work
+          npm init -y > init.log
+          npm install --ignore-scripts --no-audit --no-fund @stll/cli@11.2.0
+          home="$(cygpath -w "$PWD/../home")"
+          export HOME="$home" USERPROFILE="$home" APPDATA="$home" LOCALAPPDATA="$home"
+          node --version
+          ./node_modules/.bin/stella --version
+          ./node_modules/.bin/stella matter save --schema > schema.json
+          jq -e 'type == "object"' schema.json
