@@ -105,6 +105,10 @@ export const TemplateRowsPending = ({
             <Skeleton className="h-4 w-40 max-w-full" />
           )}
         </div>
+        {/* The row's controls, which set how tall a compact row is. */}
+        <span className="flex h-6 shrink-0 items-center">
+          <Skeleton className="size-5 rounded-full" />
+        </span>
       </li>
     ))}
   </ul>
