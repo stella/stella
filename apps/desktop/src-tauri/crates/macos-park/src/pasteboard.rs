@@ -226,20 +226,10 @@ fn privacy_mark(kind: &str) -> bool {
     .any(|mark| kind.eq_ignore_ascii_case(mark))
 }
 
-// AppKit exposes no getter for the previous writer's contents options.
-// Allow Universal Clipboard again unless any item carries a privacy mark.
-fn restore_options(snapshot: &Snapshot) -> NSPasteboardContentsOptions {
-  if snapshot
-    .0
-    .iter()
-    .flatten()
-    .any(|(kind, _)| privacy_mark(kind))
-  {
-    NSPasteboardContentsOptions::CurrentHostOnly
-  } else {
-    NSPasteboardContentsOptions::empty()
-  }
-}
+// Every restore stays on this device so prior clipboard contents are never
+// re-broadcast over Universal Clipboard.
+const RESTORE_OPTIONS: NSPasteboardContentsOptions =
+  NSPasteboardContentsOptions::CurrentHostOnly;
 
 fn writer<'a>(
   formats: impl Iterator<Item = &'a Representation>,
@@ -281,7 +271,7 @@ fn restore_to(
     .iter()
     .map(|formats| writer(formats.iter()))
     .collect::<Result<Vec<_>, _>>()?;
-  let result = replace(board, expected, &items, restore_options(snapshot));
+  let result = replace(board, expected, &items, RESTORE_OPTIONS);
   if let Err(WriteError::Cleared(ours)) = result
     && !snapshot.0.is_empty()
     && board.pasteboardItems().is_none_or(|items| items.is_empty())
@@ -304,8 +294,9 @@ fn replace(
   options: NSPasteboardContentsOptions,
 ) -> Result<isize, WriteError> {
   let objects = NSArray::from_retained_slice(items);
-  // AppKit has no atomic compare-and-clear. Prepare everything first, then
-  // compare immediately before taking ownership. Never adopt a later count.
+  // AppKit has no atomic compare-and-clear, so checking changeCount and
+  // clearing are two calls and a copy arriving between them is lost. Prepare
+  // everything first, compare immediately before clearing, and never adopt a later count.
   if board.changeCount() != expected {
     return Err(WriteError::Replaced);
   }
@@ -328,20 +319,11 @@ pub mod tests {
   use super::*;
 
   #[test]
-  fn only_privacy_marks_keep_restored_items_on_this_host() {
-    let mut snapshot = Snapshot(vec![vec![("public.png".into(), vec![1])]]);
+  fn every_restore_stays_on_this_host() {
     assert_eq!(
-      restore_options(&snapshot),
-      NSPasteboardContentsOptions::empty()
+      RESTORE_OPTIONS,
+      NSPasteboardContentsOptions::CurrentHostOnly
     );
-    for mark in [CONCEALED, TRANSIENT, GENERATED] {
-      snapshot.0.push(vec![(mark.to_lowercase(), vec![])]);
-      assert_eq!(
-        restore_options(&snapshot),
-        NSPasteboardContentsOptions::CurrentHostOnly
-      );
-      snapshot.0.pop();
-    }
   }
 
   #[test]

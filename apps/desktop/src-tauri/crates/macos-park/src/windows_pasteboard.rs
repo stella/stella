@@ -18,6 +18,25 @@ enum Format {
   Unsupported,
 }
 
+const ZERO_DWORD: [u8; 4] = 0u32.to_le_bytes();
+
+// Restored user copies always carry device-only history and cloud exclusions
+// (replacing any prior value of those control formats) when non-empty.
+fn device_only_restore_entries<'a>(
+  original: &'a [(u32, Vec<u8>)],
+  exclusions: &[u32],
+) -> Vec<(u32, &'a [u8])> {
+  if original.is_empty() {
+    return Vec::new();
+  }
+  original
+    .iter()
+    .filter(|(id, _)| !exclusions.contains(id))
+    .map(|(id, bytes)| (*id, bytes.as_slice()))
+    .chain(exclusions.iter().map(|&id| (id, ZERO_DWORD.as_slice())))
+    .collect()
+}
+
 // EnumClipboardFormats lists the source before its automatic conversions.
 // A DIB can reproduce a following bitmap or palette. Never assume that
 // for a standalone handle, or dereference a GDI or private handle.
@@ -506,6 +525,20 @@ mod native {
     publish_inner(expected, text, read, Some(previous_read), original)
   }
 
+  fn register_formats(names: &[&str]) -> Result<Vec<u32>, WriteError> {
+    let mut ids = Vec::with_capacity(names.len());
+    for name in names {
+      let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+      // SAFETY: The format name is NUL-terminated for this call.
+      let id = unsafe { RegisterClipboardFormatW(wide.as_ptr()) };
+      if id == 0 {
+        return Err(WriteError::Preparation);
+      }
+      ids.push(id);
+    }
+    Ok(ids)
+  }
+
   fn publish_inner(
     expected: isize,
     text: &str,
@@ -523,39 +556,36 @@ mod native {
       .chain([0])
       .flat_map(u16::to_le_bytes)
       .collect();
-    let mut formats = Vec::new();
-    for name in [MONITOR_EXCLUSION, HISTORY_CONTROL, CLOUD_CONTROL] {
-      let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
-      // SAFETY: The format name is NUL-terminated for this call.
-      let id = unsafe { RegisterClipboardFormatW(wide.as_ptr()) };
-      if id == 0 {
-        return Err(WriteError::Preparation);
-      }
-      formats.push((
-        id,
-        Block::new(&0u32.to_le_bytes()).ok_or(WriteError::Preparation)?,
-      ));
-    }
+    let formats =
+      register_formats(&[MONITOR_EXCLUSION, HISTORY_CONTROL, CLOUD_CONTROL])?
+        .into_iter()
+        .map(|id| Ok((id, Block::new(&ZERO_DWORD).ok_or(WriteError::Preparation)?)))
+        .collect::<Result<Vec<_>, WriteError>>()?;
     replace(
       expected,
       formats,
       Some((text, read)),
       previous_read,
       original,
+      &[],
     )
   }
 
   pub fn restore(expected: isize, snapshot: &Snapshot) -> Result<isize, WriteError> {
-    let formats = snapshot
-      .0
-      .iter()
+    let exclusions = if snapshot.0.is_empty() {
+      Vec::new()
+    } else {
+      register_formats(&[HISTORY_CONTROL, CLOUD_CONTROL])?
+    };
+    let formats = device_only_restore_entries(&snapshot.0, &exclusions)
+      .into_iter()
       .map(|(id, bytes)| {
         Block::new(bytes)
-          .map(|block| (*id, block))
+          .map(|block| (id, block))
           .ok_or(WriteError::Preparation)
       })
-      .collect::<Result<_, _>>()?;
-    replace(expected, formats, None, None, snapshot)
+      .collect::<Result<Vec<_>, _>>()?;
+    replace(expected, formats, None, None, snapshot, &exclusions)
   }
 
   type Delayed = (Vec<u8>, Arc<OnceLock<Instant>>);
@@ -566,6 +596,7 @@ mod native {
     delayed: Option<Delayed>,
     previous_read: Option<&OnceLock<Instant>>,
     original: &Snapshot,
+    restore_exclusions: &[u32],
   ) -> Result<isize, WriteError> {
     let hwnd = window().ok_or(WriteError::Preparation)?;
     let opened = Opened::new(hwnd).ok_or(WriteError::Busy)?;
@@ -581,12 +612,23 @@ mod native {
       return Err(WriteError::Preparation);
     }
     let mut complete = true;
-    for (index, (id, block)) in formats.into_iter().enumerate() {
+    for (id, block) in formats {
       // Retain successful formats on partial restore, retrying only the
       // failed transfer. A temporary item's formats are unrelated.
       if !block.set(id) {
+        let retry_bytes = if restore_exclusions.contains(&id) {
+          Some(ZERO_DWORD.as_slice())
+        } else {
+          original
+            .0
+            .iter()
+            .find(|(orig_id, _)| *orig_id == id)
+            .map(|(_, bytes)| bytes.as_slice())
+        };
         complete &= delayed.is_none()
-          && Block::new(&original.0[index].1).is_some_and(|retry| retry.set(id));
+          && retry_bytes
+            .and_then(Block::new)
+            .is_some_and(|retry| retry.set(id));
       }
     }
     if complete && delayed.is_some() {
@@ -602,9 +644,11 @@ mod native {
       // can open the clipboard. The caller still retries the full snapshot.
       // SAFETY: This thread retains exclusive access to its failed write.
       unsafe { EmptyClipboard() };
-      for (id, bytes) in &original.0 {
+      let exclusions =
+        register_formats(&[HISTORY_CONTROL, CLOUD_CONTROL]).unwrap_or_default();
+      for (id, bytes) in device_only_restore_entries(&original.0, &exclusions) {
         if let Some(block) = Block::new(bytes) {
-          block.set(*id);
+          block.set(id);
         }
       }
     }
@@ -738,5 +782,26 @@ mod tests {
     ));
     assert!(!close_owner(|_| true, || false));
     assert!(!close_owner(|_| false, || panic!("timed out")));
+  }
+
+  #[test]
+  fn windows_pasteboard_restore_marks_non_empty_copies_device_only() {
+    let history = 0xc101;
+    let cloud = 0xc102;
+    assert!(device_only_restore_entries(&[], &[history, cloud]).is_empty());
+
+    let snapshot = vec![
+      (UNICODE, vec![b'a', 0, 0, 0]),
+      (history, 1u32.to_le_bytes().to_vec()),
+    ];
+    let entries = device_only_restore_entries(&snapshot, &[history, cloud]);
+    assert_eq!(
+      entries,
+      vec![
+        (UNICODE, [b'a', 0, 0, 0].as_slice()),
+        (history, ZERO_DWORD.as_slice()),
+        (cloud, ZERO_DWORD.as_slice()),
+      ]
+    );
   }
 }
