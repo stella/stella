@@ -7,6 +7,7 @@ import { normalizeIban } from "../iban";
 import { parseNip } from "../nip";
 import type { InvoiceParty } from "../types";
 import {
+  checkXmlInvoices,
   clip,
   countryCodeOf,
   exportFileNamer,
@@ -704,8 +705,9 @@ export const buildKsefFa3Files = (
   records: readonly InvoiceExportRecord[],
   generatedAt: Date,
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   const timestamp = generatedAt.toISOString().replace(/\.\d{3}Z$/u, "Z");
   const fileName = exportFileNamer("xml");

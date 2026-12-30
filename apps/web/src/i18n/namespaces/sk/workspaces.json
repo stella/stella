@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
     "displayProtected": "Dokument je chránený heslom. Odstráňte heslo vo Worde a nahrajte súbor znova.",
+    "displayTextPartial": "stella dokázala prečítať len časť textu. Odpovede nemusia byť úplné.",
     "displayTextPending": "Načítava sa text…",
     "displayTooLarge": "Dokument je príliš veľký na zobrazenie.",
     "displayUnavailable": "Dokument sa tu nedá zobraziť. Súbor zostal nezmenený.",
@@ -249,6 +250,7 @@
     "dropToUploadVersion": "Pustite súbor pre nahranie ako novej verzie",
     "editLatestVersionDescription": "Táto verzia nie je aktuálna. Ak ju chcete upravovať v prehliadači, najprv z nej vytvorte najnovšiu verziu a potom ju odomknite pre úpravy.",
     "editLatestVersionTitle": "Pre úpravy je potrebná najnovšia verzia",
+    "fileUnchanged": "Súbor zostal nezmenený.",
     "generatingRedline": "Generuje sa porovnanie zmien…",
     "hideVersionList": "Skryť históriu verzií",
     "inspectMode": "Inšpekcia",
@@ -288,6 +290,7 @@
     "versionHistory": "História verzií",
     "viewVersionHistory": "Zobraziť detail a históriu",
     "viewing": "Zobrazuje sa",
+    "wordOpenFailed": "Tento dokument sa tu nepodarilo otvoriť.",
     "wordsAdded": "slov pridaných",
     "wordsRemoved": "slov odobratých"
   },
@@ -807,6 +810,18 @@
       "description": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
       "title": "Vytvorte prvý spis"
     },
+    "endingText": {
+      "deleteAnyway": "Napriek tomu vymazať",
+      "documents": "{count, plural, one {Týka sa to # dokumentu.} few {Týka sa to # dokumentov.} many {Týka sa to # dokumentu.} other {Týka sa to # dokumentov.}}",
+      "failed": "Nepodarilo sa overiť, či tu sú nezverejnené zmeny.",
+      "kept": "Sú tu uložené nezverejnené zmeny ({count, plural, one {autor: {names}} few {autori: {names}} many {autori: {names}} other {autori: {names}}}). Ak budete pokračovať, {count, plural, one {autor si ich môže} few {autori si ich môžu} many {autori si ich môžu} other {autori si ich môžu}} ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "keptOwn": "Máte tu uložené nezverejnené zmeny. Ak budete pokračovať, môžete si ich ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "lost": "{count, plural, one {Neuložená kópia (autor: {names}) sa natrvalo vymaže. Nezachová sa.} few {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} many {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} other {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.}}",
+      "lostOwn": "Vaša neuložená kópia sa natrvalo vymaže. Nezachová sa.",
+      "more": "{count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}",
+      "nothingDeletedYet": "Zatiaľ sa nič nevymazalo.",
+      "unnamed": "{count, plural, one {niekto iný} few {# iní ľudia} many {# iného človeka} other {# iných ľudí}}"
+    },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
       "calculating": "Počíta sa…",
@@ -1274,8 +1289,8 @@
         "provenance": {
           "connected": "Pomocou pripojeného prístupu",
           "connectedBy": "Pripojil {user}",
-          "delegated": "Delegované iným agentom",
-          "delegatedBy": "Delegované agentom pre používateľa {user}",
+          "delegated": "Spustila iná úloha AI",
+          "delegatedBy": "Spustila úloha AI pre používateľa {user}",
           "dispatched": "Zadal používateľ",
           "dispatchedBy": "Zadal {user}",
           "dispatchedInChatBy": "Zadal {user} v Chate",
@@ -1388,8 +1403,8 @@
           "unreadable": "Skrytý text v tomto súbore nemožno skontrolovať, pretože sa nepodarilo prečítať jeho obsah. Nahrajte súbor znova alebo si vyžiadajte inú kópiu."
         },
         "notYetChecked": "Kontrola skrytého textu ešte neprebehla.",
-        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
-        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
+        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
         "reasons": {
           "clipped": "Orezaný okrajom rámika",
           "covered": "Prekrytý iným prvkom",

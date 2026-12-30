@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Jste poslední člen týmu přiřazený ke spisu, který vidí jen přiřazení lidé. Než odejdete, přiřaďte k němu jiného člena týmu.",
     "leaveRefusedLockedMonth": "V uzamčeném měsíci vám běží časovač. Než organizaci opustíte, požádejte správce o odemčení tohoto měsíce.",
     "leaveRefusedOnlyOwner": "Jste jediný vlastník. Než organizaci opustíte, udělejte vlastníkem jiného člena.",
-    "leaveRefusedOrganizationChanged": "V tomto prohlížeči je teď otevřená jiná organizace. Načtěte stránku znovu a zkuste to ještě jednou.",
     "leavingOrganization": "Probíhá opouštění organizace…",
     "modelsAndProviders": "Modely a poskytovatelé",
     "organizationChangeCompleted": "Váš přístup k organizaci se již změnil.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi>: smazání dokumentu nebo verze, kterou jste upravovali. Váš uložený koncept zůstane k dispozici do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebyl uložen do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
-      "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
+      "localRunLimitReset": "AI ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
       "reportExportFailed": "Export vaší zprávy se nezdařil",
       "reportExportSucceeded": "Vaše zpráva je připravena",
@@ -162,8 +161,8 @@
           "title": "Položky předané vám"
         },
         "localRunLimitReset": {
-          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
-          "title": "Agent může pokračovat"
+          "description": "Když AI ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "AI může pokračovat"
         },
         "mention": {
           "description": "Když vás někdo zmíní v komentáři.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Kontrolujte dokumenty spisu tvrzení po tvrzení proti faktům ze seznamu",
       "betaInbox": "Agenda a oznámení",
       "betaInboxDescription": "Zobrazit agendu a zvonek oznámení",
-      "betaLocalAgents": "Agenti na vašem počítači",
+      "betaLocalAgents": "AI ve vašem počítači",
       "betaLocalAgentsDescription": "Spouštět chaty s Codexem nebo Claude Code na vašem počítači přes aplikaci stella desktop",
       "betaRequiresFeatures": "Nejprve zapněte {features}",
       "betaTimeBillingDescription": "Zobrazit sledování času, faktury a výdaje",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Plný přístup k vašim spisům a dokumentům.",
       "mcpLawLabel": "Koncový bod právního korpusu",
       "mcpLawShortNote": "Jen veřejná judikatura a legislativa, bez dat ze spisů.",
-      "mcpSetupHint": "Přidejte adresu jako vlastní konektor v Claude, Cursoru nebo jiném MCP klientovi, pak se přihlaste a schvalte přístup.",
+      "mcpSetupHint": "Přidejte adresu URL jako vlastní konektor v Claude nebo jiné AI aplikaci, pak se přihlaste a schvalte přístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
+      "permissions": {
+        "description": "Co smí AI na vašem počítači dělat bez ptaní.",
+        "empty": "Nemáte žádná uložená povolení.",
+        "limited": "Tato povolení teď neplatí.",
+        "loadFailed": "Povolení se nepodařilo načíst.",
+        "open": "Hledat na webu a otevírat nalezené stránky",
+        "remove": "Odebrat povolení pro {program}",
+        "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
+        "search": "Hledat na webu"
+      },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "restricted": "Vaše kancelář umožňuje připojit aplikace jen vybraným členům. Požádejte správce.",
       "searchPlaceholder": "Hledat připojení",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Vydáno: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nastaveno právní pozastavení",
       "auditLogsSentenceLegalHoldReleased": "Uvolněno právní pozastavení",
-      "auditLogsSentenceNetworkPolicyRefused": "Odmítnut běh programovacího agenta kvůli omezení sítě",
+      "auditLogsSentenceNetworkPolicyRefused": "Odmítnuto spuštění AI v počítači člena kvůli omezení sítě",
       "auditLogsSentenceRedeemed": "Uplatněno: {resource}",
       "auditLogsSentenceRefused": "Odmítnuto: {resource}",
       "auditLogsSentenceReview": "Zkontrolováno: {resource}",
@@ -1208,7 +1217,7 @@
       "leaveSummary": "Ztratíte přístup k datům kanceláře a vaše otevřené úkoly zůstanou bez řešitele.",
       "legalPractice": "Právní praxe",
       "localRuns": {
-        "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
+        "description": "Nejvíc, co smí chat udělat bez ptaní: práce AI, když chat běží v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Co smí chat bez ptaní",
         "updated": "Oprávnění chatu byla aktualizována"
       },
@@ -1269,6 +1278,8 @@
           "providerDeleted": "Poskytovatel identity byl odebrán",
           "providerDomains": "Domény",
           "providerRemoval": "Členové se už nebudou moct přihlásit přes {provider}.",
+          "providerRemovalAccess": "Kdo se přihlásil přes {provider}, okamžitě ztratí přístup k této organizaci. Platí to i pro vás, pokud jste se tak přihlásili.",
+          "providerRemovalCode": "Znovu se lze přihlásit kódem z e-mailu.",
           "provisioningDescription": "Co se stane, když se přes SSO poprvé přihlásí někdo, kdo ještě není členem.",
           "provisioningTitle": "Noví lidé z vaší domény",
           "provisioningUpdated": "Nastavení pro nové lidi bylo uloženo",

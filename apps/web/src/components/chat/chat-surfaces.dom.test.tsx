@@ -833,9 +833,7 @@ test.each(
       ).toBeNull();
     } else if (refusal === "changed page") {
       expect(
-        testing.screen.queryByText(
-          messages.admin.leaveRefusedOrganizationChanged,
-        ),
+        testing.screen.queryByText(messages.session.otherOrganization.title),
       ).toBeNull();
       expect(
         testing.screen.queryByText(messages.chat.sendDraftRefused),

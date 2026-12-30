@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import {
   apiDownloadFileField,
@@ -511,7 +512,10 @@ test.describe("global create actions", () => {
       )
       .click();
     const dialog = page.getByRole("dialog", { name: "Upload document" });
-    const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+    const retry = dialog.getByRole("button", {
+      name: messages.common.retry,
+      exact: true,
+    });
     await expect(retry).toBeVisible();
     await expect(
       dialog.getByRole("button", { name: "Upload files", exact: true }),

@@ -39,6 +39,7 @@ import type {
 import {
   CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
+  sourceHealthQuery,
 } from "@/api/lib/case-law/coverage-verdict-contract";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import {
@@ -68,6 +69,7 @@ import {
  * search box that points there.
  */
 export type CaseLawCorpusStatus = {
+  sourceHealth?: v.InferOutput<typeof sourceHealthQuery>;
   countsFreshness?: LegalBrowseFacets["countsFreshness"];
   /**
    * Decisions of the requested country the corpus index serves, so the number
@@ -122,6 +124,7 @@ type CorpusUpdatedAtRead = {
 
 export const readCaseLawCorpusStatusQuerySchema = v.object({
   country: tPublicLawCountry,
+  sourceHealth: sourceHealthQuery,
 });
 
 type ReadCaseLawCorpusStatusQuery = v.InferOutput<
@@ -256,9 +259,14 @@ type CorpusStatusLoad = CorpusUpdatedAtRead & {
  */
 export type CaseLawCorpusSnapshot = Omit<
   CaseLawCorpusStatus,
-  "health" | "ingestionRun" | "latestSourceSyncAt" | "sources" | "sourcesBehind"
+  | "health"
+  | "ingestionRun"
+  | "latestSourceSyncAt"
+  | "sourceHealth"
+  | "sources"
+  | "sourcesBehind"
 > & {
-  /** When any shown source last recorded a cycle. */
+  /** When a standing source last recorded a cycle. */
   lastEventAt: Date | null;
   sources: readonly (Pick<
     CaseLawSourceHealthRow,
@@ -403,6 +411,7 @@ export const caseLawCorpusStatusAt = (
     lastEventAt,
   }: CaseLawCorpusSnapshot,
   now: Date,
+  { sourceHealth }: Pick<ReadCaseLawCorpusStatusQuery, "sourceHealth">,
 ): CaseLawCorpusStatus => {
   const judged = sources.map(
     ({ adapterKey, name, publicHomeUrl, publishedDecisions, ...source }) => ({
@@ -416,19 +425,25 @@ export const caseLawCorpusStatusAt = (
   );
   return {
     ...(countsFreshness ? { countsFreshness } : {}),
+    ...(sourceHealth && { sourceHealth }),
     decisions,
     updatedAt,
     ingestionRun: caseLawIngestionRun({ lastEventAt, now }),
     ...caseLawCountryFreshness(judged, now),
-    sources: judged.map(
-      ({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
+    // Older popovers count every unfamiliar source as behind.
+    sources: judged
+      .filter(
+        ({ health }) =>
+          sourceHealth !== undefined ||
+          health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+      )
+      .map(({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
         adapterKey,
         name,
         publicHomeUrl,
         health,
         lastSyncAt,
-      }),
-    ),
+      })),
   };
 };
 
@@ -482,7 +497,7 @@ const unavailableCorpusStatus = (error: unknown): CaseLawCorpusStatus => {
 };
 
 export const readCaseLawCorpusStatusHandler = async (
-  { country }: ReadCaseLawCorpusStatusQuery,
+  { country, sourceHealth }: ReadCaseLawCorpusStatusQuery,
   caseLawDb: CaseLawPublicReadDb,
 ) => {
   const countryRead = readPublicLawCountry(country, {
@@ -538,5 +553,5 @@ export const readCaseLawCorpusStatusHandler = async (
     return unavailableCorpusStatus(result.error);
   }
 
-  return caseLawCorpusStatusAt(result.value, new Date());
+  return caseLawCorpusStatusAt(result.value, new Date(), { sourceHealth });
 };

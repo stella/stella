@@ -376,6 +376,9 @@
     "lastPageReached": "Você está na última página.",
     "lastUpdated": "Última atualização",
     "layoutResetAfterProblem": "O layout foi redefinido após um problema.",
+    "leaveUnsavedAction": "Sair sem salvar",
+    "leaveUnsavedDescription": "Você perderá as alterações que não salvou.",
+    "leaveUnsavedTitle": "Sair sem salvar?",
     "legalDatabase": "Base de dados jurídica",
     "legislation": "Legislação",
     "letterhead": {
@@ -631,7 +634,7 @@
       "accountDeletionSoleOwner": "Transfira a propriedade ou exclua as organizações das quais você é o único proprietário antes de excluir sua conta.",
       "accountDeletionTaskReassignmentInvalid": "Revise cada reatribuição de tarefa ativa. Cada destinatário deve ser outra pessoa que possa abrir o caso da tarefa e que ainda não esteja atribuída a ela.",
       "accountDeletionTaskReassignmentLimitExceeded": "Há tarefas ativas demais que precisam ser reatribuídas. Conclua ou reatribua algumas tarefas antes de excluir sua conta.",
-      "agentRunAnonymizedRefusal": "O agente lê seus documentos como estão, então uma mensagem para ele não pode ser anonimizada. Envie-a sem anonimização.",
+      "agentRunAnonymizedRefusal": "Nesse tipo de tarefa, a IA lê seus documentos como estão, então uma mensagem para ela não pode ser anonimizada. Envie-a sem anonimização.",
       "aiConfigDecisionInvalid": "A configuração do modelo de decisão é inválida. Verifique o provedor e o modelo.",
       "aiConfigDecisionValidationFailed": "O modelo de decisão rejeitou a configuração. Verifique a chave de API e o modelo.",
       "aiConfigModelInvalid": "A configuração do modelo de IA é inválida. Verifique os modelos selecionados.",
@@ -721,7 +724,7 @@
       "legalSourceFilePropertyMissing": "Este assunto não tem uma propriedade de arquivo, portanto não foi possível criar o documento.",
       "letterheadNotApplied": "Não foi possível adicionar o papel timbrado. Verifique os cabeçalhos e rodapés ou desative o papel timbrado e tente de novo.",
       "libraryTitlePageUnreadable": "As primeiras páginas deste arquivo não têm texto legível. Insira as pessoas manualmente.",
-      "localRunAnonymizedRefusal": "O agente de programação do seu computador lê seus documentos como estão, então uma mensagem para ele não pode ser anonimizada. Envie-a sem anonimização.",
+      "localRunAnonymizedRefusal": "A IA do seu computador lê seus documentos como estão, então uma mensagem para ela não pode ser anonimizada. Envie-a sem anonimização.",
       "matterContactCapacityExceeded": "Este caso tem mais contatos do que é possível exibir. Remova vínculos visíveis com contatos para exibir os contatos restantes.",
       "matterContactCapacityReached": "Este caso atingiu o limite de contatos. Remova um vínculo com um contato antes de adicionar outro.",
       "matterStewardHandoverRequired": "Quando só as pessoas atribuídas veem um caso, pelo menos um membro da equipe precisa continuar atribuído a ele. Atribua alguém primeiro.",
@@ -1096,6 +1099,8 @@
     "endedDescription": "Depois de entrar, você volta para esta página.",
     "expired": "Sua sessão expirou",
     "expiredDescription": "Sua sessão foi encerrada. Seu texto fica aqui.",
+    "leaveAction": "Sair mesmo assim",
+    "leaveTitle": "Sair mesmo assim?",
     "noOrganization": {
       "description": "Seu texto ainda está aqui. Se precisar dele, copie-o antes de continuar.",
       "title": "Você não pode mais salvar nesta página"

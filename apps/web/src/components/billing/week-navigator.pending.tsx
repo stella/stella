@@ -18,11 +18,15 @@ export const WeekNavigatorFrame = ({
   next: ReactNode;
   range: ReactNode;
 }) => (
-  <div className="flex items-center gap-1">
+  <div className="flex flex-wrap items-center gap-1">
     {today}
-    {previous}
-    <div className="flex min-w-36 justify-center tabular-nums">{range}</div>
-    {next}
+    {/* The arrows stay with the period they move, on a line of their own
+        where a narrow screen has no room beside Today. */}
+    <div className="flex items-center gap-1">
+      {previous}
+      <div className="flex min-w-36 justify-center tabular-nums">{range}</div>
+      {next}
+    </div>
   </div>
 );
 

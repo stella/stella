@@ -42,6 +42,10 @@ import {
   matterInvoiceLimitRefusal,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
+import {
+  paymentInstructionPaused,
+  paymentInstructionWritesEnabled,
+} from "@/api/lib/billing/invoice-payment-instruction";
 import { hasActiveInvoicePayments } from "@/api/lib/billing/invoice-payments";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { invoiceSendMayHaveReachedRecipient } from "@/api/lib/billing/invoice-send-delivery";
@@ -893,6 +897,7 @@ const createReplacement = async (
       clientId: true,
       billingMode: true,
       flatFeeAmount: true,
+      paymentInstruction: true,
       reference: true,
       notes: true,
       buyerName: true,
@@ -908,6 +913,12 @@ const createReplacement = async (
   });
   if (!original) {
     return panic("The locked invoice disappeared before its correction");
+  }
+  if (
+    original.paymentInstruction !== null &&
+    !paymentInstructionWritesEnabled()
+  ) {
+    return Result.err(paymentInstructionPaused());
   }
   const [replacement] = await tx
     .insert(invoices)

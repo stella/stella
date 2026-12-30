@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Você é o último membro da equipe atribuído a um caso que só as pessoas atribuídas veem. Atribua outro membro da equipe antes de sair.",
     "leaveRefusedLockedMonth": "Você tem um cronômetro em andamento em um mês bloqueado. Peça a um administrador para desbloquear esse mês antes de sair.",
     "leaveRefusedOnlyOwner": "Você é o único proprietário. Torne outro membro proprietário antes de sair.",
-    "leaveRefusedOrganizationChanged": "Outra organização está aberta agora neste navegador. Recarregue a página e tente novamente.",
     "leavingOrganization": "Saindo da organização…",
     "modelsAndProviders": "Modelos e provedores",
     "organizationChangeCompleted": "Seu acesso à organização já foi alterado.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> excluiu o documento ou a versão que você estava editando. Seu rascunho salvo será mantido até {keptUntil}.",
       "inboundEmailRefused": "Um e-mail de <bdi>{actorName}</bdi> não foi arquivado",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
-      "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
+      "localRunLimitReset": "A IA do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
       "reportExportFailed": "Falha ao exportar seu relatório",
       "reportExportSucceeded": "Seu relatório está pronto",
@@ -162,8 +161,8 @@
           "title": "Itens repassados a você"
         },
         "localRunLimitReset": {
-          "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
-          "title": "O agente pode continuar"
+          "description": "Quando a IA no seu computador pode continuar um chat sobre o qual você perguntou.",
+          "title": "A IA pode continuar"
         },
         "mention": {
           "description": "Quando alguém menciona você em um comentário.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Conferir os documentos de um caso, afirmação por afirmação, com os fatos de uma lista",
       "betaInbox": "Caixa de entrada e notificações",
       "betaInboxDescription": "Mostrar a caixa de entrada e o sino de notificações",
-      "betaLocalAgents": "Agentes no seu computador",
+      "betaLocalAgents": "IA no seu computador",
       "betaLocalAgentsDescription": "Executar chats com Codex ou Claude Code no seu computador pelo stella desktop",
       "betaRequiresFeatures": "Ative primeiro {features}",
       "betaTimeBillingDescription": "Mostrar o controle de tempo, as faturas e as despesas",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Acesso completo aos seus casos e documentos.",
       "mcpLawLabel": "Endpoint do corpus jurídico",
       "mcpLawShortNote": "Somente jurisprudência e legislação públicas, sem dados de casos.",
-      "mcpSetupHint": "Adicione uma URL como conector personalizado no Claude, no Cursor ou em outro cliente MCP, depois faça login e aprove o acesso.",
+      "mcpSetupHint": "Adicione um URL como conector personalizado no Claude ou em outro aplicativo de IA. Depois, entre e autorize o acesso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL do servidor",
+      "permissions": {
+        "description": "O que a IA pode fazer no seu computador sem perguntar.",
+        "empty": "Nenhuma permissão salva.",
+        "limited": "Estas permissões estão inativas.",
+        "loadFailed": "Não foi possível carregar as permissões.",
+        "open": "Pesquisar na web e abrir as páginas encontradas",
+        "remove": "Remover a permissão de {program}",
+        "removeFailed": "Não foi possível remover a permissão. Tente novamente.",
+        "search": "Pesquisar na web"
+      },
       "privateCredentialOnly": "Somente credencial privada",
       "restricted": "Seu escritório só permite que determinados membros conectem aplicativos. Fale com um administrador.",
       "searchPlaceholder": "Buscar conexões",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Emissão: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Retenção legal aplicada",
       "auditLogsSentenceLegalHoldReleased": "Retenção legal liberada",
-      "auditLogsSentenceNetworkPolicyRefused": "Execução do agente de programação recusada pelo limite de rede",
+      "auditLogsSentenceNetworkPolicyRefused": "A restrição de rede impediu a execução da IA no computador de um membro",
       "auditLogsSentenceRedeemed": "Resgate: {resource}",
       "auditLogsSentenceRefused": "Recusa: {resource}",
       "auditLogsSentenceReview": "Revisão: {resource}",
@@ -1208,7 +1217,7 @@
       "leaveSummary": "Você perderá o acesso aos dados do escritório e suas tarefas em aberto ficarão sem responsável.",
       "legalPractice": "Prática jurídica",
       "localRuns": {
-        "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
+        "description": "O máximo que o chat pode fazer sem perguntar: a IA que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "O que o chat pode fazer sem perguntar",
         "updated": "Permissões do chat atualizadas"
       },
@@ -1269,6 +1278,8 @@
           "providerDeleted": "Provedor de identidade removido",
           "providerDomains": "Domínios",
           "providerRemoval": "Os membros não poderão mais entrar pelo provedor {provider}.",
+          "providerRemovalAccess": "Quem entrou pelo provedor {provider} perde imediatamente o acesso a esta organização. Isso também vale para você se entrou dessa forma.",
+          "providerRemovalCode": "É possível entrar de novo com um código enviado por e-mail.",
           "provisioningDescription": "O que acontece quando alguém que ainda não é membro entra por SSO pela primeira vez.",
           "provisioningTitle": "Novas pessoas do domínio",
           "provisioningUpdated": "Configurações para novas pessoas atualizadas",

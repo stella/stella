@@ -580,6 +580,7 @@ export const ENUM_COLUMN_ROLES = {
     billing_mode: ATTRIBUTE,
     document_type: ATTRIBUTE,
     language: ATTRIBUTE,
+    payment_instruction: ATTRIBUTE,
   },
   justifications: {
     entity_feature_gate: ATTRIBUTE,

@@ -5,6 +5,9 @@
  * same way.
  */
 
+import { USE_CONNECTOR_SECRET_TOOL_NAME } from "./chat-secret";
+import { externalMcpConnectorSlugOf } from "./chat-tool-grants";
+
 export type ReadableInputRow = {
   key: string;
   label: string;
@@ -66,7 +69,7 @@ export const formatReadableInputValue = ({
   return truncateReadableValue(parts.join("; "));
 };
 
-export const getReadableInputRows = ({
+const getReadableInputRows = ({
   emptyLabel,
   input,
   requestLabel,
@@ -161,3 +164,24 @@ export const getCompleteConnectorInputRows = ({
     };
   });
 };
+
+/** Whether an approval of `toolName` sends the call's arguments as they are to
+ *  a connected service. */
+const sendsArgumentsWhole = (toolName: string): boolean =>
+  externalMcpConnectorSlugOf(toolName) !== null ||
+  toolName === USE_CONNECTOR_SECRET_TOOL_NAME;
+
+/**
+ * The rows an approval of `toolName` shows. The one choice between the short
+ * form and the whole: a call whose arguments go out as they are shows each of
+ * them whole.
+ */
+export const getApprovalInputRows = ({
+  toolName,
+  ...options
+}: Parameters<typeof getReadableInputRows>[0] & {
+  toolName: string;
+}): ReadableInputRow[] =>
+  sendsArgumentsWhole(toolName)
+    ? getCompleteConnectorInputRows(options)
+    : getReadableInputRows(options);

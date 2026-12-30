@@ -387,6 +387,7 @@ const readInvoiceById = createSafeHandler(
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
       numberDuplicate: _numberDuplicate,
+      paymentInstruction,
       ...detail
     } = invoice;
     const lineBalances = new Map(
@@ -427,6 +428,7 @@ const readInvoiceById = createSafeHandler(
         : 0;
     return Result.ok({
       ...detail,
+      ...(paymentInstruction === null ? {} : { paymentInstruction }),
       netAmount: totals.netAmountMinor,
       vatAmount: totals.vatAmountMinor,
       lines: invoice.lines.map((line) => ({

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import {
   cents,
   currencyMinorUnitDigits,
@@ -19,10 +20,14 @@ import {
 } from "./exports.fixtures";
 import { buildFlexibeeXml } from "./flexibee";
 import { buildIsdocFiles } from "./isdoc";
+import { buildKsefFa3Files } from "./ksef-fa3";
 import { buildLedes1998b } from "./ledes";
 import { buildMoneyS3Xml } from "./money-s3";
+import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
+  type InvoiceExportRecord,
+  invoiceXmlPaymentConflicts,
   quantityText,
   splitCzechAccountNumber,
   variableSymbolOf,
@@ -42,6 +47,82 @@ const between = (xml: string, tag: string): string[] =>
   [
     ...xml.matchAll(new RegExp(`<${tag}(?: [^>]*)?>([^<]*)</${tag}>`, "gu")),
   ].map((match) => match[1] ?? "");
+
+describe("issued payment instructions", () => {
+  test("the selection keeps every affected invoice, even with repeated numbers", () => {
+    const documents: Pick<
+      InvoiceExportRecord,
+      "number" | "paymentInstruction"
+    >[] = [
+      { number: "01", paymentInstruction: "card" },
+      { number: "02", paymentInstruction: null },
+      { number: "01", paymentInstruction: "cash" },
+      { number: "03" },
+      { number: "04", paymentInstruction: "cash" },
+    ];
+    expect(invoiceXmlPaymentConflicts(documents)).toEqual([
+      { number: "01", paymentInstruction: "card" },
+      { number: "01", paymentInstruction: "cash" },
+      { number: "04", paymentInstruction: "cash" },
+    ]);
+  });
+
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "XML exports refuse the whole batch when a document requests %s",
+    (paymentInstruction) => {
+      const explicit = {
+        ...DOMESTIC_INVOICE,
+        number: "20260017",
+        paymentInstruction,
+      };
+      for (const records of [
+        [DOMESTIC_INVOICE, explicit],
+        [explicit, DOMESTIC_INVOICE],
+        [explicit, DOMESTIC_INVOICE, { ...explicit, number: "20260018" }],
+      ]) {
+        const results = [
+          buildIsdocFiles(records),
+          buildUblFiles(records),
+          buildPeppolSkFiles(records),
+          buildKsefFa3Files(records, new Date("2026-10-01T10:00:00Z")),
+          buildPohodaXml(records, "export-1"),
+          buildMoneyS3Xml(records),
+          buildFlexibeeXml(records),
+        ];
+        for (const result of results) {
+          expect(result.isErr()).toBe(true);
+          if (result.isErr()) {
+            expect(result.error.message).toContain(
+              "XML cannot preserve cash or card payment instructions",
+            );
+            expect(result.error.message).not.toContain(explicit.number);
+            expect(result.error.message).not.toContain("20260018");
+          }
+        }
+      }
+    },
+  );
+
+  test("an unset instruction preserves existing XML and seller details", () => {
+    const standard = [{ ...DOMESTIC_INVOICE, paymentInstruction: null }];
+    const original = [DOMESTIC_INVOICE];
+    expect(buildIsdocFiles(standard).unwrap()).toEqual(
+      buildIsdocFiles(original).unwrap(),
+    );
+    expect(buildUblFiles(standard).unwrap()).toEqual(
+      buildUblFiles(original).unwrap(),
+    );
+    expect(buildMoneyS3Xml(standard).unwrap()).toEqual(
+      buildMoneyS3Xml(original).unwrap(),
+    );
+    expect(buildPohodaXml(standard, "export-1").unwrap()).toEqual(
+      buildPohodaXml(original, "export-1").unwrap(),
+    );
+    expect(buildFlexibeeXml(standard).unwrap()).toEqual(
+      buildFlexibeeXml(original).unwrap(),
+    );
+  });
+});
 
 describe("export record helpers", () => {
   test("variable symbol prefers a numeric reference, else the number's digits", () => {

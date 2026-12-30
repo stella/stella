@@ -182,7 +182,7 @@ test("a failed run says why and transcribes again on retry", async () => {
   await transcribe();
   await screen.findByText(messages.inspector.transcribe.failed.noSpeech);
   current = run({});
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
   await screen.findByText("Transcribing… 25%");
   expect(starts).toHaveLength(2);
 });
@@ -199,7 +199,9 @@ test("a refused start offers a retry", async () => {
   show();
   await transcribe();
   expect(await screen.findByRole("alert")).toBeDefined();
-  expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+  expect(
+    screen.getByRole("button", { name: messages.common.retry }),
+  ).toBeDefined();
 });
 
 test("a failed run read retries the read, not the start", async () => {
@@ -208,7 +210,7 @@ test("a failed run read retries the read, not the start", async () => {
   await transcribe();
   await screen.findByRole("alert");
   runAnswer = () => Response.json({ run: current });
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
   await screen.findByText("Transcribing… 25%");
   expect(starts).toHaveLength(1);
 });

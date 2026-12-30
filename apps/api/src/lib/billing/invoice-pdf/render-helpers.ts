@@ -6,6 +6,7 @@ import type {
   InvoiceLayout,
   InvoiceStatus,
 } from "@stll/api-contract";
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import {
   buildCzechQrPaymentPayload,
@@ -65,6 +66,7 @@ export type RenderInvoicePdfOptions = {
     invoiceNumber: string | null;
     invoiceDate: string;
     dueDate: string | null;
+    paymentInstruction?: InvoicePaymentInstruction | null;
     taxableSupplyDate: string | null;
     currency: string;
     language: InvoiceLanguage;
@@ -155,13 +157,15 @@ export const requestsPayment = ({
 export const invoiceVariableSymbol = (
   invoice: Pick<
     RenderInvoicePdfOptions["invoice"],
-    "status" | "invoiceNumber" | "reference"
+    "status" | "invoiceNumber" | "reference" | "paymentInstruction"
   >,
 ) =>
-  variableSymbolOf({
-    number: invoice.status === "draft" ? "" : (invoice.invoiceNumber ?? ""),
-    reference: invoice.reference,
-  });
+  invoice.paymentInstruction
+    ? null
+    : variableSymbolOf({
+        number: invoice.status === "draft" ? "" : (invoice.invoiceNumber ?? ""),
+        reference: invoice.reference,
+      });
 
 export const buildInvoicePaymentPayload = ({
   invoice,
@@ -188,6 +192,7 @@ export const buildInvoicePaymentPayload = ({
     invoice.documentType === "credit_note" ||
     totals.grossAmountMinor <= 0 ||
     invoice.status === "void" ||
+    invoice.paymentInstruction ||
     !seller?.iban
   ) {
     return null;

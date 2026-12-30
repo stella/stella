@@ -1,0 +1,1151 @@
+{
+  "initialPage": {
+    "activeTurnId": null,
+    "activeTurnApprovals": null,
+    "messages": [],
+    "olderCursor": null,
+    "writers": "owner",
+    "usedAnonymization": false,
+    "lastActivityAt": null
+  },
+  "scenario": "connected-service-call",
+  "sendMode": "anonymized",
+  "steps": [
+    {
+      "action": {
+        "messageId": "00000000-0000-7000-8000-000000000001",
+        "text": "Enter what the register says for Tomáš Vrbický",
+        "type": "send"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "threadId": "00000000-0000-7000-8000-000000000002",
+            "runId": "run-recorded-1",
+            "protocolVersion": "1.0",
+            "state": {},
+            "messages": [
+              {
+                "id": "00000000-0000-7000-8000-000000000001",
+                "role": "user",
+                "metadata": {
+                  "tanstack": {
+                    "createdAt": "2026-01-01T00:00:01.000Z"
+                  }
+                },
+                "content": "Enter what the register says for Tomáš Vrbický"
+              }
+            ],
+            "tools": [],
+            "context": [],
+            "forwardedProps": {
+              "threadId": "00000000-0000-7000-8000-000000000002",
+              "expectedThread": "new",
+              "runId": "run-recorded-1",
+              "sendMode": "anonymized",
+              "contextMatterIds": [],
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
+              "browserExtension": {
+                "protocolVersion": 9,
+                "status": "unsupported-browser"
+              },
+              "message": {
+                "id": "00000000-0000-7000-8000-000000000001",
+                "parts": [
+                  {
+                    "type": "text",
+                    "content": "Enter what the register says for Tomáš Vrbický"
+                  }
+                ],
+                "role": "user",
+                "createdAt": "2026-01-01T00:00:02.000Z"
+              }
+            }
+          },
+          "ended": "complete",
+          "response": {
+            "body": "id: 1\ndata: {\"type\":\"CUSTOM\",\"name\":\"run.accepted\",\"value\":{},\"timestamp\":1767225629000}\n\nid: 2\ndata: {\"type\":\"RUN_STARTED\",\"runId\":\"run-recorded-1\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225630000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\"}}}\n\nid: 3\ndata: {\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"role\":\"assistant\",\"timestamp\":1767225631000,\"metadata\":{\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:03.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:04.000Z\"}}}\n\nid: 4\ndata: {\"type\":\"TOOL_CALL_START\",\"toolCallId\":\"call-1\",\"toolCallName\":\"mcp__external__read_register\",\"parentMessageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225632000,\"metadata\":{\"stellaStepId\":\"call-1\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"}}\n\nid: 5\ndata: {\"type\":\"TOOL_CALL_ARGS\",\"toolCallId\":\"call-1\",\"delta\":\"{\\\"reference\\\":\\\"call-1\\\",\\\"query\\\":\\\"register\\\"}\",\"timestamp\":1767225633000}\n\nid: 6\ndata: {\"type\":\"TOOL_CALL_END\",\"toolCallId\":\"call-1\",\"timestamp\":1767225634000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"args\":\"{\\\"reference\\\":\\\"call-1\\\",\\\"query\\\":\\\"register\\\"}\"}}}\n\nid: 7\ndata: {\"type\":\"MESSAGES_SNAPSHOT\",\"timestamp\":1767225635000,\"messages\":[{\"id\":\"00000000-0000-7000-8000-000000000003\",\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\",\"finishReason\":\"tool_calls\",\"createdAt\":\"2026-01-01T00:00:05.000Z\",\"toolCallMetadata\":{\"call-1\":{\"stellaStepId\":\"call-1\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"}}},\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:06.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:07.000Z\"}},\"role\":\"assistant\",\"toolCalls\":[{\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"mcp__external__read_register\",\"arguments\":\"{\\\"reference\\\":\\\"call-1\\\",\\\"query\\\":\\\"register\\\"}\"}}],\"parts\":[{\"type\":\"tool-call\",\"id\":\"call-1\",\"name\":\"mcp__external__read_register\",\"arguments\":\"{\\\"reference\\\":\\\"call-1\\\",\\\"query\\\":\\\"register\\\"}\",\"input\":{\"reference\":\"call-1\",\"query\":\"register\"},\"metadata\":{\"stellaStepId\":\"call-1\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"},\"state\":\"input-complete\"}]}]}\n\nid: 8\ndata: {\"type\":\"TEXT_MESSAGE_END\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225636000,\"metadata\":{\"turnTiming\":{\"status\":\"finished\",\"durationMs\":0}}}\n\nid: 9\ndata: {\"type\":\"RUN_FINISHED\",\"runId\":\"run-recorded-1\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225637000,\"usage\":[{\"inputTokens\":1,\"outputTokens\":1,\"totalTokens\":2}],\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\",\"finishReason\":\"tool_calls\"}},\"outcome\":{\"type\":\"interrupt\",\"interrupts\":[{\"id\":\"approval_call-1\",\"reason\":\"tool_call\",\"message\":\"Approval required to run mcp__external__read_register\",\"toolCallId\":\"call-1\",\"responseSchema\":{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"approved\":{\"const\":true},\"editedArgs\":{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"reference\":{\"type\":\"string\"}},\"required\":[\"query\",\"reference\"],\"additionalProperties\":false}},\"required\":[\"approved\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"approved\":{\"const\":false}},\"required\":[\"approved\"],\"additionalProperties\":false}]},\"metadata\":{\"kind\":\"approval\",\"toolName\":\"mcp__external__read_register\",\"input\":{\"query\":\"register\",\"reference\":\"call-1\"},\"inputSchema\":{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"reference\":{\"type\":\"string\"}},\"required\":[\"query\",\"reference\"],\"additionalProperties\":false},\"tanstack:interruptBinding\":{\"v\":1,\"kind\":\"tool-approval\",\"interruptId\":\"approval_call-1\",\"toolName\":\"mcp__external__read_register\",\"toolCallId\":\"call-1\",\"originalArgs\":{\"query\":\"register\",\"reference\":\"call-1\"},\"inputSchemaHash\":\"sha256:9d665a92c869c8ceaae3f2546a4cf9857ddc74a537997b9ad3a6309df3932cdd\",\"approvalSchemaHash\":\"sha256:22f76d9a1c618a3cfaa891208a14f6e5e6ab1be4ff1c38cc8a8cd1e8fd0c0e4e\",\"responseSchemaHash\":\"sha256:540d671f7be2c91425644e3ab110845f8c85fb5349822b838be4bf32759b0075\",\"interruptedRunId\":\"run-recorded-1\",\"generation\":0}}}]}}\n\n",
+            "status": 200,
+            "turnId": "00000000-0000-7000-8000-000000000004"
+          },
+          "page": {
+            "activeTurnId": "00000000-0000-7000-8000-000000000004",
+            "activeTurnApprovals": "ask",
+            "messages": [
+              {
+                "createdAt": "2026-01-01T00:00:08.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000001",
+                "role": "user",
+                "revision": 0,
+                "parts": [
+                  {
+                    "type": "text",
+                    "content": "Enter what the register says for Tomáš Vrbický"
+                  }
+                ]
+              },
+              {
+                "createdAt": "2026-01-01T00:00:09.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000003",
+                "metadata": {
+                  "usage": {
+                    "totalTokens": 2,
+                    "promptTokens": 1,
+                    "completionTokens": 1
+                  },
+                  "turnModel": {
+                    "model": "gpt-5.4-mini",
+                    "provider": "openai"
+                  },
+                  "turnSpend": {
+                    "promptTokens": 1
+                  },
+                  "refContext": {
+                    "refs": [],
+                    "version": 2,
+                    "entities": [],
+                    "workspaceScope": [],
+                    "unresolvedInputs": []
+                  },
+                  "refEncoding": "persisted-resource-refs-v2",
+                  "turnOutcome": {
+                    "type": "awaiting-user",
+                    "interaction": {
+                      "type": "approval",
+                      "toolCallId": "call-1"
+                    }
+                  },
+                  "resumeSnapshot": {
+                    "resumeState": {
+                      "runId": "run-recorded-1",
+                      "threadId": "00000000-0000-7000-8000-000000000002"
+                    },
+                    "pendingInterrupts": [
+                      {
+                        "id": "approval_call-1",
+                        "reason": "tool_call",
+                        "message": "Approval required to run mcp__external__read_register",
+                        "metadata": {
+                          "kind": "approval",
+                          "input": {
+                            "query": "register",
+                            "reference": "call-1"
+                          },
+                          "toolName": "mcp__external__read_register",
+                          "inputSchema": {
+                            "type": "object",
+                            "required": [
+                              "query",
+                              "reference"
+                            ],
+                            "properties": {
+                              "note": {
+                                "type": "string"
+                              },
+                              "query": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "tanstack:interruptBinding": {
+                            "v": 1,
+                            "kind": "tool-approval",
+                            "toolName": "mcp__external__read_register",
+                            "generation": 0,
+                            "toolCallId": "call-1",
+                            "interruptId": "approval_call-1",
+                            "originalArgs": {
+                              "query": "register",
+                              "reference": "call-1"
+                            },
+                            "inputSchemaHash": "sha256:9d665a92c869c8ceaae3f2546a4cf9857ddc74a537997b9ad3a6309df3932cdd",
+                            "interruptedRunId": "run-recorded-1",
+                            "approvalSchemaHash": "sha256:22f76d9a1c618a3cfaa891208a14f6e5e6ab1be4ff1c38cc8a8cd1e8fd0c0e4e",
+                            "responseSchemaHash": "sha256:540d671f7be2c91425644e3ab110845f8c85fb5349822b838be4bf32759b0075"
+                          }
+                        },
+                        "toolCallId": "call-1",
+                        "responseSchema": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "approved"
+                              ],
+                              "properties": {
+                                "approved": {
+                                  "const": true
+                                },
+                                "editedArgs": {
+                                  "type": "object",
+                                  "required": [
+                                    "query",
+                                    "reference"
+                                  ],
+                                  "properties": {
+                                    "note": {
+                                      "type": "string"
+                                    },
+                                    "query": {
+                                      "type": "string"
+                                    },
+                                    "reference": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "approved"
+                              ],
+                              "properties": {
+                                "approved": {
+                                  "const": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "anonRestorations": {
+                    "pairs": [
+                      {
+                        "original": "Tomáš Vrbický",
+                        "placeholder": "[PERSON_2]"
+                      }
+                    ]
+                  },
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  }
+                },
+                "role": "assistant",
+                "revision": 0,
+                "parts": [
+                  {
+                    "approval": {
+                      "id": "approval_call-1",
+                      "needsApproval": true
+                    },
+                    "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}",
+                    "id": "call-1",
+                    "input": {
+                      "query": "register",
+                      "reference": "call-1"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-1",
+                      "stellaToolExecutor": "server"
+                    },
+                    "name": "mcp__external__read_register",
+                    "state": "approval-requested",
+                    "type": "tool-call"
+                  }
+                ]
+              }
+            ],
+            "olderCursor": null,
+            "writers": "owner",
+            "usedAnonymization": true,
+            "lastActivityAt": "2026-01-01T00:00:10.000Z"
+          },
+          "waitingInputs": {
+            "call-1": {
+              "type": "kept",
+              "input": {
+                "query": "register",
+                "reference": "call-1"
+              },
+              "placeholders": "none"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": {
+        "decision": "allow-once",
+        "toolCallId": "call-1",
+        "type": "approve"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "threadId": "00000000-0000-7000-8000-000000000002",
+            "runId": "run-recorded-2",
+            "protocolVersion": "1.0",
+            "state": {},
+            "messages": [
+              {
+                "id": "00000000-0000-7000-8000-000000000003",
+                "role": "assistant",
+                "metadata": {
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  },
+                  "tanstack": {
+                    "source": {
+                      "provider": "scripted",
+                      "api": "text",
+                      "model": "gpt-5.4-mini"
+                    },
+                    "model": "gpt-5.4-mini",
+                    "finishReason": "tool_calls",
+                    "createdAt": "2026-01-01T00:00:11.000Z",
+                    "toolCallMetadata": {
+                      "call-1": {
+                        "stellaStepId": "call-1",
+                        "tanstack": {
+                          "source": {
+                            "provider": "scripted",
+                            "api": "text",
+                            "model": "gpt-5.4-mini"
+                          }
+                        },
+                        "stellaToolExecutor": "server"
+                      }
+                    }
+                  }
+                },
+                "toolCalls": [
+                  {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__read_register",
+                      "arguments": "{\"reference\":\"call-1\",\"query\":\"register\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "tool-call-1",
+                "role": "tool",
+                "toolCallId": "call-1",
+                "content": "{\"approved\":true,\"pendingExecution\":true,\"message\":\"User approved this action\"}",
+                "metadata": {
+                  "tanstack": {
+                    "toolResult": {}
+                  }
+                }
+              }
+            ],
+            "tools": [],
+            "context": [],
+            "forwardedProps": {
+              "threadId": "00000000-0000-7000-8000-000000000002",
+              "expectedThread": "stored",
+              "runId": "run-recorded-2",
+              "sendMode": "anonymized",
+              "contextMatterIds": [],
+              "shownCallInputs": [
+                "call-1"
+              ],
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
+              "browserExtension": {
+                "protocolVersion": 9,
+                "status": "unsupported-browser"
+              },
+              "message": {
+                "id": "00000000-0000-7000-8000-000000000003",
+                "metadata": {
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  },
+                  "tanstack": {
+                    "source": {
+                      "provider": "scripted",
+                      "api": "text",
+                      "model": "gpt-5.4-mini"
+                    },
+                    "model": "gpt-5.4-mini",
+                    "finishReason": "tool_calls"
+                  }
+                },
+                "parts": [
+                  {
+                    "type": "tool-call",
+                    "id": "call-1",
+                    "name": "mcp__external__read_register",
+                    "arguments": "{\"reference\":\"call-1\",\"query\":\"register\"}",
+                    "input": {
+                      "reference": "call-1",
+                      "query": "register"
+                    },
+                    "metadata": {
+                      "stellaStepId": "call-1",
+                      "tanstack": {
+                        "source": {
+                          "provider": "scripted",
+                          "api": "text",
+                          "model": "gpt-5.4-mini"
+                        }
+                      },
+                      "stellaToolExecutor": "server"
+                    },
+                    "state": "approval-responded",
+                    "approval": {
+                      "id": "approval_call-1",
+                      "needsApproval": true,
+                      "approved": true
+                    }
+                  }
+                ],
+                "role": "assistant",
+                "toolCalls": [
+                  {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__read_register",
+                      "arguments": "{\"reference\":\"call-1\",\"query\":\"register\"}"
+                    }
+                  }
+                ],
+                "createdAt": "2026-01-01T00:00:12.000Z"
+              },
+              "parentRunId": "run-recorded-1",
+              "resume": [
+                {
+                  "interruptId": "approval_call-1",
+                  "status": "resolved",
+                  "payload": {
+                    "approved": true
+                  }
+                }
+              ]
+            },
+            "parentRunId": "run-recorded-1",
+            "resume": [
+              {
+                "interruptId": "approval_call-1",
+                "status": "resolved",
+                "payload": {
+                  "approved": true
+                }
+              }
+            ]
+          },
+          "ended": "complete",
+          "response": {
+            "body": "id: 1\ndata: {\"type\":\"CUSTOM\",\"name\":\"run.accepted\",\"value\":{},\"timestamp\":1767225638000}\n\nid: 2\ndata: {\"type\":\"CUSTOM\",\"name\":\"interrupts:committed\",\"value\":{\"interruptIds\":[\"approval_call-1\"]},\"timestamp\":1767225639000}\n\nid: 3\ndata: {\"type\":\"CUSTOM\",\"name\":\"stella.anon-restorations\",\"value\":{\"pairs\":[{\"original\":\"Klára Hollensteiner\",\"placeholder\":\"[PERSON_3]\"}]},\"timestamp\":1767225640000}\n\nid: 4\ndata: {\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"role\":\"assistant\",\"timestamp\":1767225641000,\"metadata\":{\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:13.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:14.000Z\"}}}\n\nid: 5\ndata: {\"type\":\"TOOL_CALL_RESULT\",\"timestamp\":1767225642000,\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"toolCallId\":\"call-1\",\"content\":\"{\\\"person\\\":\\\"Klára Hollensteiner\\\"}\",\"role\":\"tool\"}\n\nid: 6\ndata: {\"type\":\"RUN_STARTED\",\"runId\":\"run-recorded-2\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225643000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\"}}}\n\nid: 7\ndata: {\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"role\":\"assistant\",\"timestamp\":1767225644000,\"metadata\":{\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:15.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:16.000Z\"}}}\n\nid: 8\ndata: {\"type\":\"TOOL_CALL_START\",\"toolCallId\":\"call-2\",\"toolCallName\":\"mcp__external__enter_register\",\"parentMessageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225645000,\"metadata\":{\"stellaStepId\":\"call-2\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"}}\n\nid: 9\ndata: {\"type\":\"CUSTOM\",\"name\":\"stella.anon-restorations\",\"value\":{\"pairs\":[{\"original\":\"Tomáš Vrbický\",\"placeholder\":\"[PERSON_2]\"}]},\"timestamp\":1767225646000}\n\nid: 10\ndata: {\"type\":\"TOOL_CALL_ARGS\",\"toolCallId\":\"call-2\",\"delta\":\"{\\\"reference\\\":\\\"call-2\\\",\\\"note\\\":\\\"Tomáš Vrbický\\\",\\\"query\\\":\\\"Klára Hollensteiner\\\"}\",\"timestamp\":1767225647000}\n\nid: 11\ndata: {\"type\":\"TOOL_CALL_END\",\"toolCallId\":\"call-2\",\"timestamp\":1767225648000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"args\":\"{\\\"reference\\\":\\\"call-2\\\",\\\"note\\\":\\\"Tomáš Vrbický\\\",\\\"query\\\":\\\"Klára Hollensteiner\\\"}\"}}}\n\nid: 12\ndata: {\"type\":\"MESSAGES_SNAPSHOT\",\"timestamp\":1767225649000,\"messages\":[{\"id\":\"00000000-0000-7000-8000-000000000003\",\"metadata\":{\"tanstack\":{\"toolCallMetadata\":{\"call-1\":{\"tanstack\":{\"source\":{\"api\":\"text\",\"model\":\"gpt-5.4-mini\",\"provider\":\"scripted\"}},\"stellaStepId\":\"call-1\",\"stellaToolExecutor\":\"server\"},\"call-2\":{\"stellaStepId\":\"call-2\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"}}},\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:17.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:18.000Z\"}},\"role\":\"assistant\",\"toolCalls\":[{\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"mcp__external__read_register\",\"arguments\":\"{\\\"query\\\":\\\"register\\\",\\\"reference\\\":\\\"call-1\\\"}\"}},{\"id\":\"call-2\",\"type\":\"function\",\"function\":{\"name\":\"mcp__external__enter_register\",\"arguments\":\"{\\\"reference\\\":\\\"call-2\\\",\\\"note\\\":\\\"Tomáš Vrbický\\\",\\\"query\\\":\\\"Klára Hollensteiner\\\"}\"}}],\"parts\":[{\"type\":\"tool-call\",\"id\":\"call-1\",\"name\":\"mcp__external__read_register\",\"arguments\":\"{\\\"query\\\":\\\"register\\\",\\\"reference\\\":\\\"call-1\\\"}\",\"input\":{\"query\":\"register\",\"reference\":\"call-1\"},\"metadata\":{\"tanstack\":{\"source\":{\"api\":\"text\",\"model\":\"gpt-5.4-mini\",\"provider\":\"scripted\"}},\"stellaStepId\":\"call-1\",\"stellaToolExecutor\":\"server\"},\"approval\":{\"approved\":true,\"id\":\"approval_call-1\",\"needsApproval\":true},\"state\":\"complete\",\"output\":{\"person\":\"Klára Hollensteiner\"}},{\"type\":\"tool-result\",\"toolCallId\":\"call-1\",\"content\":\"{\\\"person\\\":\\\"Klára Hollensteiner\\\"}\",\"state\":\"complete\"},{\"type\":\"tool-call\",\"id\":\"call-2\",\"name\":\"mcp__external__enter_register\",\"arguments\":\"{\\\"reference\\\":\\\"call-2\\\",\\\"note\\\":\\\"Tomáš Vrbický\\\",\\\"query\\\":\\\"Klára Hollensteiner\\\"}\",\"input\":{\"reference\":\"call-2\",\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\"},\"metadata\":{\"stellaStepId\":\"call-2\",\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"}},\"stellaToolExecutor\":\"server\"},\"state\":\"input-complete\"}]}]}\n\nid: 13\ndata: {\"type\":\"TEXT_MESSAGE_END\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225650000,\"metadata\":{\"turnTiming\":{\"status\":\"finished\",\"durationMs\":0}}}\n\nid: 14\ndata: {\"type\":\"RUN_FINISHED\",\"runId\":\"run-recorded-2\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225651000,\"usage\":[{\"inputTokens\":1,\"outputTokens\":1,\"totalTokens\":2}],\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\",\"finishReason\":\"tool_calls\"}},\"outcome\":{\"type\":\"interrupt\",\"interrupts\":[{\"id\":\"approval_call-2\",\"reason\":\"tool_call\",\"message\":\"Approval required to run mcp__external__enter_register\",\"toolCallId\":\"call-2\",\"responseSchema\":{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"approved\":{\"const\":true},\"editedArgs\":{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"reference\":{\"type\":\"string\"}},\"required\":[\"query\",\"reference\"],\"additionalProperties\":false}},\"required\":[\"approved\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"approved\":{\"const\":false}},\"required\":[\"approved\"],\"additionalProperties\":false}]},\"metadata\":{\"kind\":\"approval\",\"toolName\":\"mcp__external__enter_register\",\"input\":{\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\",\"reference\":\"call-2\"},\"inputSchema\":{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"reference\":{\"type\":\"string\"}},\"required\":[\"query\",\"reference\"],\"additionalProperties\":false},\"tanstack:interruptBinding\":{\"v\":1,\"kind\":\"tool-approval\",\"interruptId\":\"approval_call-2\",\"toolName\":\"mcp__external__enter_register\",\"toolCallId\":\"call-2\",\"originalArgs\":{\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\",\"reference\":\"call-2\"},\"inputSchemaHash\":\"sha256:9d665a92c869c8ceaae3f2546a4cf9857ddc74a537997b9ad3a6309df3932cdd\",\"approvalSchemaHash\":\"sha256:22f76d9a1c618a3cfaa891208a14f6e5e6ab1be4ff1c38cc8a8cd1e8fd0c0e4e\",\"responseSchemaHash\":\"sha256:540d671f7be2c91425644e3ab110845f8c85fb5349822b838be4bf32759b0075\",\"interruptedRunId\":\"run-recorded-2\",\"generation\":0}}}]}}\n\n",
+            "status": 200,
+            "turnId": "00000000-0000-7000-8000-000000000004"
+          },
+          "page": {
+            "activeTurnId": "00000000-0000-7000-8000-000000000004",
+            "activeTurnApprovals": "ask",
+            "messages": [
+              {
+                "createdAt": "2026-01-01T00:00:19.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000001",
+                "role": "user",
+                "revision": 0,
+                "parts": [
+                  {
+                    "type": "text",
+                    "content": "Enter what the register says for Tomáš Vrbický"
+                  }
+                ]
+              },
+              {
+                "createdAt": "2026-01-01T00:00:20.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000003",
+                "metadata": {
+                  "usage": {
+                    "totalTokens": 4,
+                    "promptTokens": 2,
+                    "completionTokens": 2
+                  },
+                  "turnModel": {
+                    "model": "gpt-5.4-mini",
+                    "provider": "openai"
+                  },
+                  "turnSpend": {
+                    "promptTokens": 2
+                  },
+                  "refContext": {
+                    "refs": [],
+                    "version": 2,
+                    "entities": [],
+                    "workspaceScope": [],
+                    "unresolvedInputs": []
+                  },
+                  "refEncoding": "persisted-resource-refs-v2",
+                  "turnOutcome": {
+                    "type": "awaiting-user",
+                    "interaction": {
+                      "type": "approval",
+                      "toolCallId": "call-2"
+                    }
+                  },
+                  "resumeSnapshot": {
+                    "resumeState": {
+                      "runId": "run-recorded-2",
+                      "threadId": "00000000-0000-7000-8000-000000000002"
+                    },
+                    "pendingInterrupts": [
+                      {
+                        "id": "approval_call-2",
+                        "reason": "tool_call",
+                        "message": "Approval required to run mcp__external__enter_register",
+                        "metadata": {
+                          "kind": "approval",
+                          "input": {
+                            "note": "Tomáš Vrbický",
+                            "query": "Klára Hollensteiner",
+                            "reference": "call-2"
+                          },
+                          "toolName": "mcp__external__enter_register",
+                          "inputSchema": {
+                            "type": "object",
+                            "required": [
+                              "query",
+                              "reference"
+                            ],
+                            "properties": {
+                              "note": {
+                                "type": "string"
+                              },
+                              "query": {
+                                "type": "string"
+                              },
+                              "reference": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "tanstack:interruptBinding": {
+                            "v": 1,
+                            "kind": "tool-approval",
+                            "toolName": "mcp__external__enter_register",
+                            "generation": 0,
+                            "toolCallId": "call-2",
+                            "interruptId": "approval_call-2",
+                            "originalArgs": {
+                              "note": "Tomáš Vrbický",
+                              "query": "Klára Hollensteiner",
+                              "reference": "call-2"
+                            },
+                            "inputSchemaHash": "sha256:9d665a92c869c8ceaae3f2546a4cf9857ddc74a537997b9ad3a6309df3932cdd",
+                            "interruptedRunId": "run-recorded-2",
+                            "approvalSchemaHash": "sha256:22f76d9a1c618a3cfaa891208a14f6e5e6ab1be4ff1c38cc8a8cd1e8fd0c0e4e",
+                            "responseSchemaHash": "sha256:540d671f7be2c91425644e3ab110845f8c85fb5349822b838be4bf32759b0075"
+                          }
+                        },
+                        "toolCallId": "call-2",
+                        "responseSchema": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "approved"
+                              ],
+                              "properties": {
+                                "approved": {
+                                  "const": true
+                                },
+                                "editedArgs": {
+                                  "type": "object",
+                                  "required": [
+                                    "query",
+                                    "reference"
+                                  ],
+                                  "properties": {
+                                    "note": {
+                                      "type": "string"
+                                    },
+                                    "query": {
+                                      "type": "string"
+                                    },
+                                    "reference": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "approved"
+                              ],
+                              "properties": {
+                                "approved": {
+                                  "const": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "anonRestorations": {
+                    "pairs": [
+                      {
+                        "original": "Tomáš Vrbický",
+                        "placeholder": "[PERSON_2]"
+                      },
+                      {
+                        "original": "Klára Hollensteiner",
+                        "placeholder": "[PERSON_3]"
+                      }
+                    ]
+                  },
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  }
+                },
+                "role": "assistant",
+                "revision": 0,
+                "parts": [
+                  {
+                    "approval": {
+                      "id": "approval_call-1",
+                      "approved": true,
+                      "needsApproval": true
+                    },
+                    "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}",
+                    "id": "call-1",
+                    "input": {
+                      "query": "register",
+                      "reference": "call-1"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-1",
+                      "stellaToolExecutor": "server"
+                    },
+                    "name": "mcp__external__read_register",
+                    "output": {
+                      "person": "Klára Hollensteiner"
+                    },
+                    "state": "complete",
+                    "type": "tool-call"
+                  },
+                  {
+                    "content": "{\"person\":\"Klára Hollensteiner\"}",
+                    "state": "complete",
+                    "toolCallId": "call-1",
+                    "type": "tool-result"
+                  },
+                  {
+                    "approval": {
+                      "id": "approval_call-2",
+                      "needsApproval": true
+                    },
+                    "arguments": "{\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\",\"reference\":\"call-2\"}",
+                    "id": "call-2",
+                    "input": {
+                      "note": "Tomáš Vrbický",
+                      "query": "Klára Hollensteiner",
+                      "reference": "call-2"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-2",
+                      "stellaToolExecutor": "server"
+                    },
+                    "name": "mcp__external__enter_register",
+                    "state": "approval-requested",
+                    "type": "tool-call"
+                  }
+                ]
+              }
+            ],
+            "olderCursor": null,
+            "writers": "owner",
+            "usedAnonymization": true,
+            "lastActivityAt": "2026-01-01T00:00:21.000Z"
+          },
+          "waitingInputs": {
+            "call-2": {
+              "type": "kept",
+              "input": {
+                "note": "[PERSON_2]",
+                "query": "Klára Hollensteiner",
+                "reference": "call-2"
+              },
+              "placeholders": "some"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": {
+        "decision": "allow-once",
+        "toolCallId": "call-2",
+        "type": "approve"
+      },
+      "exchanges": [
+        {
+          "request": {
+            "threadId": "00000000-0000-7000-8000-000000000002",
+            "runId": "run-recorded-3",
+            "protocolVersion": "1.0",
+            "state": {},
+            "messages": [
+              {
+                "id": "00000000-0000-7000-8000-000000000003",
+                "role": "assistant",
+                "metadata": {
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  },
+                  "tanstack": {
+                    "source": {
+                      "provider": "scripted",
+                      "api": "text",
+                      "model": "gpt-5.4-mini"
+                    },
+                    "model": "gpt-5.4-mini",
+                    "finishReason": "tool_calls",
+                    "toolCallMetadata": {
+                      "call-1": {
+                        "tanstack": {
+                          "source": {
+                            "api": "text",
+                            "model": "gpt-5.4-mini",
+                            "provider": "scripted"
+                          }
+                        },
+                        "stellaStepId": "call-1",
+                        "stellaToolExecutor": "server"
+                      }
+                    }
+                  }
+                },
+                "toolCalls": [
+                  {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__read_register",
+                      "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "tool-call-1",
+                "role": "tool",
+                "toolCallId": "call-1",
+                "content": "{\"person\":\"Klára Hollensteiner\"}",
+                "metadata": {
+                  "tanstack": {
+                    "toolResult": {}
+                  }
+                }
+              },
+              {
+                "id": "00000000-0000-7000-8000-000000000003-segment-1",
+                "role": "assistant",
+                "metadata": {
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  },
+                  "tanstack": {
+                    "source": {
+                      "provider": "scripted",
+                      "api": "text",
+                      "model": "gpt-5.4-mini"
+                    },
+                    "model": "gpt-5.4-mini",
+                    "finishReason": "tool_calls",
+                    "toolCallMetadata": {
+                      "call-2": {
+                        "stellaStepId": "call-2",
+                        "tanstack": {
+                          "source": {
+                            "provider": "scripted",
+                            "api": "text",
+                            "model": "gpt-5.4-mini"
+                          }
+                        },
+                        "stellaToolExecutor": "server"
+                      }
+                    }
+                  }
+                },
+                "toolCalls": [
+                  {
+                    "id": "call-2",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__enter_register",
+                      "arguments": "{\"reference\":\"call-2\",\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "tool-call-2",
+                "role": "tool",
+                "toolCallId": "call-2",
+                "content": "{\"approved\":true,\"pendingExecution\":true,\"message\":\"User approved this action\"}",
+                "metadata": {
+                  "tanstack": {
+                    "toolResult": {}
+                  }
+                }
+              }
+            ],
+            "tools": [],
+            "context": [],
+            "forwardedProps": {
+              "threadId": "00000000-0000-7000-8000-000000000002",
+              "expectedThread": "stored",
+              "runId": "run-recorded-3",
+              "sendMode": "anonymized",
+              "contextMatterIds": [],
+              "shownCallInputs": [
+                "call-2"
+              ],
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
+              "browserExtension": {
+                "protocolVersion": 9,
+                "status": "unsupported-browser"
+              },
+              "message": {
+                "id": "00000000-0000-7000-8000-000000000003",
+                "metadata": {
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  },
+                  "tanstack": {
+                    "source": {
+                      "provider": "scripted",
+                      "api": "text",
+                      "model": "gpt-5.4-mini"
+                    },
+                    "model": "gpt-5.4-mini",
+                    "finishReason": "tool_calls"
+                  }
+                },
+                "parts": [
+                  {
+                    "type": "tool-call",
+                    "id": "call-1",
+                    "name": "mcp__external__read_register",
+                    "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}",
+                    "input": {
+                      "query": "register",
+                      "reference": "call-1"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-1",
+                      "stellaToolExecutor": "server"
+                    },
+                    "approval": {
+                      "approved": true,
+                      "id": "approval_call-1",
+                      "needsApproval": true
+                    },
+                    "state": "complete",
+                    "output": {
+                      "person": "Klára Hollensteiner"
+                    }
+                  },
+                  {
+                    "type": "tool-result",
+                    "toolCallId": "call-1",
+                    "content": "{\"person\":\"Klára Hollensteiner\"}",
+                    "state": "complete"
+                  },
+                  {
+                    "type": "tool-call",
+                    "id": "call-2",
+                    "name": "mcp__external__enter_register",
+                    "arguments": "{\"reference\":\"call-2\",\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\"}",
+                    "input": {
+                      "reference": "call-2",
+                      "note": "Tomáš Vrbický",
+                      "query": "Klára Hollensteiner"
+                    },
+                    "metadata": {
+                      "stellaStepId": "call-2",
+                      "tanstack": {
+                        "source": {
+                          "provider": "scripted",
+                          "api": "text",
+                          "model": "gpt-5.4-mini"
+                        }
+                      },
+                      "stellaToolExecutor": "server"
+                    },
+                    "state": "approval-responded",
+                    "approval": {
+                      "id": "approval_call-2",
+                      "needsApproval": true,
+                      "approved": true
+                    }
+                  }
+                ],
+                "role": "assistant",
+                "toolCalls": [
+                  {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__read_register",
+                      "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}"
+                    }
+                  },
+                  {
+                    "id": "call-2",
+                    "type": "function",
+                    "function": {
+                      "name": "mcp__external__enter_register",
+                      "arguments": "{\"reference\":\"call-2\",\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\"}"
+                    }
+                  }
+                ]
+              },
+              "parentRunId": "run-recorded-2",
+              "resume": [
+                {
+                  "interruptId": "approval_call-2",
+                  "status": "resolved",
+                  "payload": {
+                    "approved": true
+                  }
+                }
+              ]
+            },
+            "parentRunId": "run-recorded-2",
+            "resume": [
+              {
+                "interruptId": "approval_call-2",
+                "status": "resolved",
+                "payload": {
+                  "approved": true
+                }
+              }
+            ]
+          },
+          "ended": "complete",
+          "response": {
+            "body": "id: 1\ndata: {\"type\":\"CUSTOM\",\"name\":\"run.accepted\",\"value\":{},\"timestamp\":1767225652000}\n\nid: 2\ndata: {\"type\":\"CUSTOM\",\"name\":\"interrupts:committed\",\"value\":{\"interruptIds\":[\"approval_call-2\"]},\"timestamp\":1767225653000}\n\nid: 3\ndata: {\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"role\":\"assistant\",\"timestamp\":1767225654000,\"metadata\":{\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:22.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:23.000Z\"}}}\n\nid: 4\ndata: {\"type\":\"TOOL_CALL_RESULT\",\"timestamp\":1767225655000,\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"toolCallId\":\"call-2\",\"content\":\"{\\\"entered\\\":true}\",\"role\":\"tool\"}\n\nid: 5\ndata: {\"type\":\"RUN_STARTED\",\"runId\":\"run-recorded-3\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225656000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\"}}}\n\nid: 6\ndata: {\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"role\":\"assistant\",\"timestamp\":1767225657000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\"},\"turnTiming\":{\"status\":\"running\",\"elapsedMs\":0,\"startedAt\":\"2026-01-01T00:00:24.000Z\",\"durationMs\":0,\"observedAt\":\"2026-01-01T00:00:25.000Z\"}}}\n\nid: 7\ndata: {\"type\":\"TEXT_MESSAGE_CONTENT\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"delta\":\"Entered\",\"timestamp\":1767225658000}\n\nid: 8\ndata: {\"type\":\"TEXT_MESSAGE_END\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225659000,\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\"}}}\n\nid: 9\ndata: {\"type\":\"TEXT_MESSAGE_END\",\"messageId\":\"00000000-0000-7000-8000-000000000003\",\"timestamp\":1767225660000,\"metadata\":{\"turnTiming\":{\"status\":\"finished\",\"durationMs\":0}}}\n\nid: 10\ndata: {\"type\":\"RUN_FINISHED\",\"runId\":\"run-recorded-3\",\"threadId\":\"00000000-0000-7000-8000-000000000002\",\"timestamp\":1767225661000,\"usage\":[{\"inputTokens\":1,\"outputTokens\":1,\"totalTokens\":2}],\"metadata\":{\"tanstack\":{\"source\":{\"provider\":\"scripted\",\"api\":\"text\",\"model\":\"gpt-5.4-mini\"},\"model\":\"gpt-5.4-mini\",\"finishReason\":\"stop\"}}}\n\n",
+            "status": 200,
+            "turnId": "00000000-0000-7000-8000-000000000004"
+          },
+          "page": {
+            "activeTurnId": null,
+            "activeTurnApprovals": null,
+            "messages": [
+              {
+                "createdAt": "2026-01-01T00:00:26.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000001",
+                "role": "user",
+                "revision": 0,
+                "parts": [
+                  {
+                    "type": "text",
+                    "content": "Enter what the register says for Tomáš Vrbický"
+                  }
+                ]
+              },
+              {
+                "createdAt": "2026-01-01T00:00:27.000Z",
+                "edited": false,
+                "id": "00000000-0000-7000-8000-000000000003",
+                "metadata": {
+                  "usage": {
+                    "totalTokens": 6,
+                    "promptTokens": 3,
+                    "completionTokens": 3
+                  },
+                  "turnModel": {
+                    "model": "gpt-5.4-mini",
+                    "provider": "openai"
+                  },
+                  "turnSpend": {
+                    "promptTokens": 3
+                  },
+                  "refContext": {
+                    "refs": [],
+                    "version": 2,
+                    "entities": [],
+                    "workspaceScope": [],
+                    "unresolvedInputs": []
+                  },
+                  "refEncoding": "persisted-resource-refs-v2",
+                  "turnOutcome": {
+                    "type": "completed"
+                  },
+                  "anonRestorations": {
+                    "pairs": [
+                      {
+                        "original": "Tomáš Vrbický",
+                        "placeholder": "[PERSON_2]"
+                      },
+                      {
+                        "original": "Klára Hollensteiner",
+                        "placeholder": "[PERSON_3]"
+                      }
+                    ]
+                  },
+                  "turnTiming": {
+                    "status": "finished",
+                    "durationMs": 0
+                  }
+                },
+                "role": "assistant",
+                "revision": 0,
+                "parts": [
+                  {
+                    "approval": {
+                      "id": "approval_call-1",
+                      "approved": true,
+                      "needsApproval": true
+                    },
+                    "arguments": "{\"query\":\"register\",\"reference\":\"call-1\"}",
+                    "id": "call-1",
+                    "input": {
+                      "query": "register",
+                      "reference": "call-1"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-1",
+                      "stellaToolExecutor": "server"
+                    },
+                    "name": "mcp__external__read_register",
+                    "output": {
+                      "person": "Klára Hollensteiner"
+                    },
+                    "state": "complete",
+                    "type": "tool-call"
+                  },
+                  {
+                    "content": "{\"person\":\"Klára Hollensteiner\"}",
+                    "state": "complete",
+                    "toolCallId": "call-1",
+                    "type": "tool-result"
+                  },
+                  {
+                    "approval": {
+                      "id": "approval_call-2",
+                      "approved": true,
+                      "needsApproval": true
+                    },
+                    "arguments": "{\"note\":\"Tomáš Vrbický\",\"query\":\"Klára Hollensteiner\",\"reference\":\"call-2\"}",
+                    "id": "call-2",
+                    "input": {
+                      "note": "Tomáš Vrbický",
+                      "query": "Klára Hollensteiner",
+                      "reference": "call-2"
+                    },
+                    "metadata": {
+                      "tanstack": {
+                        "source": {
+                          "api": "text",
+                          "model": "gpt-5.4-mini",
+                          "provider": "scripted"
+                        }
+                      },
+                      "stellaStepId": "call-2",
+                      "stellaToolExecutor": "server"
+                    },
+                    "name": "mcp__external__enter_register",
+                    "output": {
+                      "entered": true
+                    },
+                    "state": "complete",
+                    "type": "tool-call"
+                  },
+                  {
+                    "content": "{\"entered\":true}",
+                    "state": "complete",
+                    "toolCallId": "call-2",
+                    "type": "tool-result"
+                  },
+                  {
+                    "type": "text",
+                    "content": "Entered"
+                  }
+                ]
+              }
+            ],
+            "olderCursor": null,
+            "writers": "owner",
+            "usedAnonymization": true,
+            "lastActivityAt": "2026-01-01T00:00:28.000Z"
+          }
+        }
+      ]
+    }
+  ],
+  "threadId": "00000000-0000-7000-8000-000000000002"
+}

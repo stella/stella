@@ -1065,7 +1065,10 @@ const OpenChatThreadPage = ({
                       />
                     )}
                   </Conversation>
-                  <ChatTurnNavigator messages={messages} />
+                  <ChatTurnNavigator
+                    messages={messages}
+                    hasOlder={olderCursor !== null}
+                  />
                 </div>
               }
               overlays={

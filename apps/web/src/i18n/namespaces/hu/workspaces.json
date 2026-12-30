@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
     "displayProtected": "A dokumentumot jelszó védi. Távolítsd el a jelszót a Wordben, majd töltsd fel újra a fájlt.",
+    "displayTextPartial": "A stella csak a szöveg egy részét tudta elolvasni. A válaszok hiányosak lehetnek.",
     "displayTextPending": "Szöveg olvasása…",
     "displayTooLarge": "Ez a dokumentum túl nagy az itteni megjelenítéshez.",
     "displayUnavailable": "Ez a dokumentum itt nem jeleníthető meg. A fájl változatlan.",
@@ -249,6 +250,7 @@
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
     "editLatestVersionDescription": "Ez nem az aktuális verzió. A böngészőben való szerkesztéshez először tegye a legújabb verzióvá, majd oldja fel a szerkesztéshez.",
     "editLatestVersionTitle": "Tegye a legújabb verzióvá a szerkesztéshez",
+    "fileUnchanged": "A fájl változatlan maradt.",
     "generatingRedline": "Követett módosítások összehasonlításának előállítása…",
     "hideVersionList": "Verzióelőzmények elrejtése",
     "inspectMode": "Vizsgálat",
@@ -288,6 +290,7 @@
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
     "viewing": "Megtekintés",
+    "wordOpenFailed": "Ezt a dokumentumot itt nem sikerült megnyitni.",
     "wordsAdded": "szó hozzáadva",
     "wordsRemoved": "szó eltávolítva"
   },
@@ -807,6 +810,18 @@
       "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
     },
+    "endingText": {
+      "deleteAnyway": "Törlés mégis",
+      "documents": "{count, plural, one {Ez # dokumentumot érint.} other {Ez # dokumentumot érint.}}",
+      "failed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások.",
+      "kept": "Itt közzé nem tett módosítások vannak mentve ({count, plural, one {szerző: {names}} other {szerzők: {names}}}). Ha folytatja, {count, plural, one {a szerző még {days, plural, one {# napig} other {# napig}} letöltheti a saját módosításait} other {a szerzők még {days, plural, one {# napig} other {# napig}} letölthetik a saját módosításaikat}} ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "keptOwn": "Itt az Ön közzé nem tett módosításai vannak mentve. Ha folytatja, még {days, plural, one {# napig} other {# napig}} letöltheti őket ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "lost": "{count, plural, one {Egy nem mentett másolat (szerző: {names}) véglegesen törlődik. Nem őrizzük meg.} other {A nem mentett másolatok (szerzők: {names}) véglegesen törlődnek. Nem őrizzük meg őket.}}",
+      "lostOwn": "Az Ön nem mentett másolata véglegesen törlődik. Nem őrizzük meg.",
+      "more": "{count, plural, one {még # személy} other {még # személy}}",
+      "nothingDeletedYet": "Még semmi sem törlődött.",
+      "unnamed": "{count, plural, one {valaki más} other {# másik személy}}"
+    },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
       "calculating": "Számítás…",
@@ -1274,8 +1289,8 @@
         "provenance": {
           "connected": "Csatlakoztatott hozzáféréssel",
           "connectedBy": "Csatlakoztatta: {user}",
-          "delegated": "Másik ügynök delegálta",
-          "delegatedBy": "Egy ügynök delegálta {user} számára",
+          "delegated": "Egy másik AI-feladat indította",
+          "delegatedBy": "Egy AI-feladat indította {user} számára",
           "dispatched": "Felhasználó indította",
           "dispatchedBy": "{user} indította",
           "dispatchedInChatBy": "{user} indította a csevegésben",
@@ -1388,8 +1403,8 @@
           "unreadable": "A fájlban nem lehetett rejtett szöveget keresni, mert a tartalma nem olvasható. Töltse fel újra a fájlt, vagy kérjen másik példányt."
         },
         "notYetChecked": "A rejtett szöveg ellenőrzése még nem történt meg.",
-        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
-        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
+        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
+        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
         "reasons": {
           "clipped": "Egy keret széle levágja",
           "covered": "Más elem takarja",

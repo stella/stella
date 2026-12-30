@@ -376,6 +376,9 @@
     "lastPageReached": "Sei all’ultima pagina.",
     "lastUpdated": "Ultimo aggiornamento",
     "layoutResetAfterProblem": "Il layout è stato reimpostato dopo un problema.",
+    "leaveUnsavedAction": "Esci senza salvare",
+    "leaveUnsavedDescription": "Perderai le modifiche non salvate.",
+    "leaveUnsavedTitle": "Uscire senza salvare?",
     "legalDatabase": "Banca dati giuridica",
     "legislation": "Normativa",
     "letterhead": {
@@ -631,7 +634,7 @@
       "accountDeletionSoleOwner": "Trasferisci la titolarità o elimina le organizzazioni di cui sei unico titolare prima di eliminare il tuo account.",
       "accountDeletionTaskReassignmentInvalid": "Controlla ogni riassegnazione di attività attiva. Ogni destinatario deve essere un’altra persona che può aprire la pratica dell’attività e non deve essere già assegnatario.",
       "accountDeletionTaskReassignmentLimitExceeded": "Ci sono troppe attività attive da riassegnare. Completane o riassegnane alcune prima di eliminare il tuo account.",
-      "agentRunAnonymizedRefusal": "L’agente legge i documenti così come sono, quindi un messaggio destinato all’agente non può essere anonimizzato. Invialo senza anonimizzazione.",
+      "agentRunAnonymizedRefusal": "Per questo tipo di attività, l’AI legge i documenti così come sono, quindi un messaggio destinato all’AI non può essere anonimizzato. Invialo senza anonimizzazione.",
       "aiConfigDecisionInvalid": "La configurazione del modello decisionale non è valida. Controlla il provider e il modello.",
       "aiConfigDecisionValidationFailed": "Il modello decisionale ha rifiutato la configurazione. Controlla la chiave API e il modello.",
       "aiConfigModelInvalid": "La configurazione del modello AI non è valida. Controlla i modelli selezionati.",
@@ -721,7 +724,7 @@
       "legalSourceFilePropertyMissing": "In questa pratica manca una proprietà file, quindi non è stato possibile creare il documento.",
       "letterheadNotApplied": "Impossibile aggiungere la carta intestata. Controlla le intestazioni e i piè di pagina o disattiva la carta intestata e riprova.",
       "libraryTitlePageUnreadable": "Le prime pagine di questo file non contengono testo leggibile. Inserisci le persone a mano.",
-      "localRunAnonymizedRefusal": "L’agente di programmazione sul tuo computer legge i documenti così come sono, quindi un messaggio destinato all’agente non può essere anonimizzato. Invialo senza anonimizzazione.",
+      "localRunAnonymizedRefusal": "L’AI sul tuo computer legge i documenti così come sono, quindi un messaggio destinato all’AI non può essere anonimizzato. Invialo senza anonimizzazione.",
       "matterContactCapacityExceeded": "Questa pratica ha più contatti di quanti se ne possano mostrare. Rimuovi i collegamenti ai contatti visibili per vedere quelli rimanenti.",
       "matterContactCapacityReached": "Questa pratica ha raggiunto il limite di contatti. Rimuovi il collegamento a un contatto prima di aggiungerne un altro.",
       "matterStewardHandoverRequired": "Quando una pratica è visibile solo alle persone assegnate, almeno un membro del team deve restare assegnato. Assegna prima qualcuno.",
@@ -1096,6 +1099,8 @@
     "endedDescription": "Dopo l’accesso tornerai a questa pagina.",
     "expired": "Sessione scaduta",
     "expiredDescription": "La sessione è terminata. Il testo resta qui.",
+    "leaveAction": "Uscire comunque",
+    "leaveTitle": "Uscire comunque?",
     "noOrganization": {
       "description": "Il tuo testo è ancora qui. Se ti serve, copialo prima di continuare.",
       "title": "Non puoi più salvare in questa pagina"

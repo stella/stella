@@ -20,6 +20,7 @@ import {
 } from "@stll/api-contract/sso-entry";
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { findPageNotice } from "@/__fixtures__/page-notice";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -51,6 +52,9 @@ let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
+  signedOut: false,
+  anotherPerson: false,
+  navigationReads: 0,
   needsCompany: false,
   sessionId: MEMBER_SESSION.session.id,
   contacts: new Map<string | null, unknown>(),
@@ -118,7 +122,30 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(sessionIn(server.open, server.sessionId));
+        if (server.signedOut) {
+          return Response.json(null);
+        }
+        return Response.json(
+          server.anotherPerson
+            ? {
+                user: { ...MEMBER_SESSION.user, id: "different" },
+                session: {
+                  ...MEMBER_SESSION.session,
+                  userId: "different",
+                  activeOrganizationId: null,
+                },
+              }
+            : sessionIn(server.open, server.sessionId),
+        );
+      case "/v1/workspaces/navigation":
+        server.navigationReads += 1;
+        return Response.json(
+          { code: "permission_denied", message: "Sign in to continue." },
+          {
+            status: 401,
+            headers: { [SESSION_REFUSED_HEADER]: SESSION_REFUSED },
+          },
+        );
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
       case "/api/auth/organization/list":
@@ -170,6 +197,8 @@ const { QueryClientProvider, useSuspenseQuery } =
   await import("@tanstack/react-query");
 const { CLOUD_CHAT_SURFACE } =
   await import("@/__fixtures__/chat-surface-context");
+const { UnconfirmedDocumentNotice } =
+  await import("@/components/docx/kept-document-notice");
 const { useChatThreadRuntime } =
   await import("@/features/chat/hooks/use-chat-thread-runtime");
 const { __resetChatRequestStateForTests } =
@@ -191,8 +220,6 @@ const {
 const { Sheet, SheetPopup, SheetTitle, SheetFooter, SheetClose } =
   await import("@stll/ui/sheet");
 const { within } = await import("@testing-library/react");
-const { WorkspaceNoticeSlot } =
-  await import("@/features/session/page-notice-row");
 const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
@@ -204,7 +231,7 @@ const { OpenWorkQuestionHost } =
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { leaveOpenWork, settleBeforeSessionChange } =
   await import("@/hooks/settle-open-work");
-const { leaveHeldPage, settlePageRefusal } =
+const { isDocumentEnding, leaveHeldPage, settlePageRefusal } =
   await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
@@ -217,6 +244,8 @@ const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
 const { organizationListOptions } =
   await import("@/lib/organization/list-options");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 
@@ -280,6 +309,9 @@ afterEach(async () => {
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
+  server.signedOut = false;
+  server.anotherPerson = false;
+  server.navigationReads = 0;
   server.needsCompany = false;
   server.sessionId = MEMBER_SESSION.session.id;
   server.contacts.clear();
@@ -300,7 +332,6 @@ afterAll(async () => {
 
 type OpenFormOptions = {
   question?: boolean;
-  visitor?: boolean;
   modal?: "dialog" | "sheet" | "alertdialog";
   organizations?: (typeof SHOWN)[];
   notice?: Parameters<typeof installPageHeldNotice>[1];
@@ -353,7 +384,6 @@ const FirstDialog = ({
 /** The form of the shown organization, with a name typed into it. */
 const openForm = ({
   question = true,
-  visitor = false,
   organizations = [SHOWN, OTHER],
   notice,
   modal,
@@ -400,7 +430,7 @@ const openForm = ({
           </FirstDialog>
         )}
         {!modal && <ContactForm />}
-        {visitor ? <PageNoticeSlot /> : <WorkspaceNoticeSlot />}
+        <PageNoticeSlot />
         {question && <OpenWorkQuestionHost />}
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
@@ -470,9 +500,6 @@ test("a refused save shows one notice that names the way back", async () => {
   expect(screen.getAllByText(texts.title)).toHaveLength(1);
   expect(screen.getAllByText(WAY_BACK)).toHaveLength(1);
   expect(screen.queryByText(messages.errors.actionFailed)).toBeNull();
-  expect(
-    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
-  ).toBeNull();
   expectTypedText();
   expect(server.saved).toEqual([]);
 });
@@ -586,7 +613,7 @@ test("the other company's session cannot switch back, so the page names its orig
     server.switchAnswer = "company";
     await readSession();
     await save();
-    await screen.findByText(CONTINUE);
+    await screen.findByRole("button", { name: CONTINUE });
     await switchBack();
     await screen.findByText(
       texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
@@ -776,21 +803,44 @@ test("a page that does not know its organization's name still offers the way bac
   expect(server.saved).toEqual([SHOWN.id]);
 });
 
-test("ways on that could not be loaded come when the person is back on the page", async () => {
+/** Ways on whose first loads fail, and how often they were asked for. */
+const failingLoads = (failures: number) => {
   let loads = 0;
-  const { save } = openForm({
+  return {
+    count: () => loads,
     notice: {
       loadWaysOn: async () => {
         loads += 1;
-        return loads === 1
+        return loads <= failures
           ? await Promise.reject(new TypeError("The connection was lost"))
           : await import("@/lib/errors/page-held-ways-on");
       },
     },
-  });
+  };
+};
+
+test("ways on that could not be loaded are asked for once more by themselves", async () => {
+  const ways = failingLoads(1);
+  const { save } = openForm({ notice: ways.notice });
+  server.open = OTHER.id;
+  await save();
+  const notice = await findPageNotice(screen, texts.unsaved);
+  expect(notice.textContent).toContain(texts.title);
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+
+  await screen.findByText(texts.switchBack);
+  await findPageNotice(screen, WAY_BACK);
+  expect(ways.count()).toBe(2);
+  expectTypedText();
+});
+
+test("ways on that could not be loaded twice come when the person is back on the page", async () => {
+  const ways = failingLoads(2);
+  const { save } = openForm({ notice: ways.notice });
   server.open = OTHER.id;
   await save();
   await findPageNotice(screen, texts.unsaved);
+  await waitFor(() => expect(ways.count()).toBe(2));
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   act(() => {
@@ -830,7 +880,7 @@ test("a page nothing was saved on says whose it still is", async () => {
 });
 
 const continueFrom = async (label: string) => {
-  const button = await screen.findByText(label);
+  const button = await screen.findByRole("button", { name: label });
   await act(async () => fireEvent.click(button));
 };
 
@@ -845,10 +895,11 @@ test("continuing after a refused switch asks before leaving the typed contact", 
   expect(screen.queryByText(texts.switchBack)).toBeNull();
 
   await continueFrom(CONTINUE);
-  await screen.findByRole("alertdialog");
+  const asked = await screen.findByRole("alertdialog");
+  expect(asked.textContent).not.toContain(texts.title);
   expect(opened).toEqual([]);
   await continueFrom(messages.common.goBackToEditing);
-  await screen.findByText(CONTINUE);
+  await screen.findByRole("button", { name: CONTINUE });
   expect(opened).toEqual([]);
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
   expect(server.saved).toEqual([]);
@@ -862,7 +913,7 @@ const destinations = [
 test.each(
   destinations.flatMap((destination) => [
     { ...destination, answer: messages.common.goBackToEditing },
-    { ...destination, answer: messages.common.confirm },
+    { ...destination, answer: messages.common.leaveUnsavedAction },
   ]),
 )(
   "continuing to $goal asks once about the open dialog before $answer",
@@ -874,7 +925,8 @@ test.each(
       const proceed = await screen.findByRole("button", { name: CONTINUE });
       const primary = screen.getByRole("button", { name: texts.switchBack });
       const buttons = screen.getAllByRole("button");
-      expect(buttons.indexOf(proceed)).toBeLessThan(buttons.indexOf(primary));
+      // The keyboard reaches the way back before the way out.
+      expect(buttons.indexOf(primary)).toBeLessThan(buttons.indexOf(proceed));
     }
     await continueFrom(button);
     await waitFor(() =>
@@ -886,7 +938,7 @@ test.each(
     expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
     await continueFrom(answer);
     if (answer === messages.common.goBackToEditing) {
-      await screen.findByText(button);
+      await screen.findByRole("button", { name: button });
       if (target !== null) {
         await findPageNotice(screen, STILL_SHOWN);
       }
@@ -940,12 +992,12 @@ test("an answer for a previous hold cannot leave a later one", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await screen.findByText(messages.common.confirm);
+  await screen.findByText(messages.common.leaveUnsavedAction);
   server.open = SHOWN.id;
   await readSession();
   server.open = OTHER.id;
   await readSession();
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(leavePhase()).toBe("idle"));
   expect(opened).toEqual([]);
   expectTypedText();
@@ -989,7 +1041,7 @@ test.each(["failure", "timeout"])(
       </IntlProvider>,
     );
     await continueFrom(CONTINUE);
-    await continueFrom(messages.common.confirm);
+    await continueFrom(messages.common.leaveUnsavedAction);
     await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   },
 );
@@ -1000,7 +1052,7 @@ test("one answer covers the dialog and other open work together", async () => {
   server.open = OTHER.id;
   await readSession();
   await continueFrom(CONTINUE);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
 });
 
@@ -1076,20 +1128,116 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expect(opened).toEqual([]);
 
   await continueFrom(messages.onboarding.continue);
-  await continueFrom(messages.common.confirm);
+  await continueFrom(messages.common.leaveUnsavedAction);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });
 
+test.each([
+  "signal first",
+  "refusal first",
+  "then sign out",
+  "clean page then sign out",
+  "clean page then another person",
+])(
+  "another tab is choosing a firm when navigation is refused: %s",
+  async (order) => {
+    const { queryClient, readSession, save, expectStored } = openForm();
+    if (order.startsWith("clean page")) {
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "" },
+      });
+    }
+    server.sessionId = "new-session";
+    server.open = null;
+    if (order === "signal first") {
+      await readSession();
+    }
+    const navigation = workspacesNavigationOptions({
+      userId: MEMBER_SESSION.user.id,
+      organizationId: SHOWN.id,
+    });
+    const readNavigation = async () => {
+      await act(async () => {
+        expect(
+          await rejectionOf(queryClient.query({ ...navigation, retry: false })),
+        ).toMatchObject({
+          status: 401,
+          code: "permission_denied",
+        });
+      });
+    };
+    await readNavigation();
+    expect(server.navigationReads).toBe(1);
+    expect(screen.queryByText(messages.session.expired)).toBeNull();
+    if (order.startsWith("clean page")) {
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
+      expect(isDocumentEnding()).toBe(true);
+      server.signedOut = order === "clean page then sign out";
+      server.anotherPerson = !server.signedOut;
+      await readNavigation();
+      await findPageNotice(screen, messages.session.expired);
+      expect(
+        screen.queryByText(messages.session.noOrganization.title),
+      ).toBeNull();
+      return;
+    }
+    await findPageNotice(screen, messages.session.noOrganization.title);
+    expect(
+      screen.getAllByText(messages.session.noOrganization.title),
+    ).toHaveLength(1);
+    expectTypedText();
+    if (order === "then sign out") {
+      server.signedOut = true;
+      await readNavigation();
+      await findPageNotice(screen, messages.session.expired);
+      expectTypedText();
+      return;
+    }
+    server.open = SHOWN.id;
+    await readSession();
+    await save();
+    expectStored();
+  },
+);
+
+test("a held page offers a copy of its document until another person signs in", async () => {
+  const { readSession } = openForm();
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <UnconfirmedDocumentNotice
+        copy={{ isDownloading: false, onDownload: async () => undefined }}
+        retry={async () => undefined}
+      />
+    </IntlProvider>,
+  );
+  const copy = () =>
+    screen.queryByRole("button", { name: messages.common.downloadCopy });
+  expect(copy()).toBeNull();
+  server.open = OTHER.id;
+  await readSession();
+  await findPageNotice(screen, STILL_SHOWN);
+  expect(copy()).not.toBeNull();
+
+  server.anotherPerson = true;
+  await readSession();
+
+  expect(isDocumentEnding()).toBe(true);
+  await expectNoNotice();
+  expect(copy()).toBeNull();
+});
+
 for (const width of [390, 1280]) {
-  test(`visitor notice wraps without clipping at ${width}px`, async () => {
+  test(`a session notice wraps without clipping at ${width}px`, async () => {
     const original = Object.getOwnPropertyDescriptor(window, "innerWidth");
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: width,
     });
     try {
-      const { save } = openForm({ visitor: true });
+      const { save } = openForm();
       server.expired = true;
       await save();
       const alert = await screen.findByRole("alert");
@@ -1110,8 +1258,8 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("outside the workspace a refused save keeps the recovery action inside the open form", async () => {
-  const { save } = openForm({ modal: "dialog", visitor: true });
+test("a refused save keeps the recovery action inside the open form", async () => {
+  const { save } = openForm({ modal: "dialog" });
   const popup = await screen.findByRole("dialog");
   server.expired = true;
   await save();

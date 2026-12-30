@@ -14,6 +14,7 @@ import type { FetchTimeout, FetchWithTimeoutInit } from "@stll/fetch";
 
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
 import {
+  followRefusedSession,
   readPageMember,
   sendPageMove,
   settlePageRefusal,
@@ -285,7 +286,9 @@ const sendAsMember = async ({
     if (settled.status === "rejected") {
       await close(response);
     }
-    if (!isSameMember(await read, sender)) {
+    const found = await read;
+    if (!isSameMember(found, sender)) {
+      followRefusedSession(found);
       return response;
     }
   }

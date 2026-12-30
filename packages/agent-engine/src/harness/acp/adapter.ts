@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { isChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
+import type { Fetcher } from "@stll/fetch";
 import { Temporal } from "@stll/time";
 
 import type { ProtocolLog } from "../../protocol-log";
@@ -63,6 +64,7 @@ import {
   type AcpSystemPrompt,
   isAcpAuthState,
 } from "./protocol";
+import { withSourceLinks } from "./source-links";
 import {
   isSessionBroken,
   makeProcessTempDir,
@@ -127,6 +129,8 @@ export type AcpHarnessAdapterOptions = {
    * used when an ACP agent does not advertise `mcpCapabilities.http`.
    */
   stdioMcpBridge?: readonly string[] | null;
+  /** Asks where a source link leads; the global fetch by default. */
+  sourceLinkFetch?: Fetcher;
   platform: NodeJS.Platform;
 };
 
@@ -1333,11 +1337,21 @@ const startTurn = async (
       prompt: promptBlocks(agent, input, prompt.value),
     }),
   );
+  const turn = redactingSkillPaths(session.turn(), {
+    folders: input.skillFolders,
+    plugin: null,
+  });
+  const redirect = options.definition.sourceLinkRedirect;
   return Result.ok(
-    redactingSkillPaths(session.turn(), {
-      folders: input.skillFolders,
-      plugin: null,
-    }),
+    redirect === null
+      ? turn
+      : withSourceLinks(turn, {
+          redirect,
+          onBackgroundError: options.onBackgroundError,
+          ...(options.sourceLinkFetch === undefined
+            ? {}
+            : { fetch: options.sourceLinkFetch }),
+        }),
   );
 };
 
