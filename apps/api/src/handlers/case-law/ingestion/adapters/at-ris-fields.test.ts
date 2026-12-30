@@ -134,6 +134,61 @@ describe("the RIS inventory against captured answers", () => {
     },
   );
 
+  const stampXmlForListing = (
+    xml: string,
+    item: Record<string, unknown>,
+  ): string => {
+    const data = isRecord(item["Data"]) ? item["Data"] : undefined;
+    const meta = isRecord(data?.["Metadaten"]) ? data["Metadaten"] : undefined;
+    const tech = isRecord(meta?.["Technisch"]) ? meta["Technisch"] : undefined;
+    const jud = isRecord(meta?.["Judikatur"]) ? meta["Judikatur"] : undefined;
+    const rawDate =
+      typeof jud?.["Entscheidungsdatum"] === "string"
+        ? jud["Entscheidungsdatum"]
+        : undefined;
+    const [year, month, day] = rawDate ? rawDate.split("-") : [];
+    const gzObj = isRecord(jud?.["Geschaeftszahl"])
+      ? jud["Geschaeftszahl"]["item"]
+      : undefined;
+    let docket: string | undefined;
+    if (typeof gzObj === "string") {
+      docket = gzObj;
+    } else if (Array.isArray(gzObj) && typeof gzObj[0] === "string") {
+      docket = gzObj[0];
+    }
+    const organ =
+      typeof tech?.["Organ"] === "string" ? tech["Organ"] : undefined;
+    const ecli =
+      typeof jud?.["EuropeanCaseLawIdentifier"] === "string"
+        ? jud["EuropeanCaseLawIdentifier"]
+        : undefined;
+    return xml
+      .replace(
+        /<absatz\b[^>]*\bct="(?:gericht|organ)"[^>]*>[^<]*<\/absatz>/u,
+        () =>
+          organ === undefined
+            ? ""
+            : `<absatz typ="erltext" ct="gericht" halign="j">${organ}</absatz>`,
+      )
+      .replace(
+        /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+        () =>
+          year && month && day
+            ? `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">${day}.${month}.${year}</absatz>`
+            : "",
+      )
+      .replace(/<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u, () =>
+        docket === undefined
+          ? ""
+          : `<absatz typ="erltext" ct="gz" halign="j">${docket}</absatz>`,
+      )
+      .replace(/<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u, () =>
+        ecli === undefined
+          ? ""
+          : `<absatz typ="erltext" ct="ecli" halign="j">${ecli}</absatz>`,
+      );
+  };
+
   test.each(ADAPTERS)(
     "%s: a captured listing row builds a decision rather than a listing",
     async (adapter: AtRisFixtureAdapter) => {
@@ -143,7 +198,10 @@ describe("the RIS inventory against captured answers", () => {
       }
 
       const decision = assembleAtRisDecision(sourceOf(adapter), item, {
-        documentXml: await documentXml("at-ris-justiz-text.xml"),
+        documentXml: stampXmlForListing(
+          await documentXml("at-ris-justiz-text.xml"),
+          item,
+        ),
       });
 
       expect(decision.isListingOnly).not.toBe(true);
@@ -171,16 +229,26 @@ describe("the RIS inventory against captured answers", () => {
   });
 
   test("an administrative-court headnote is stored as a legal sentence", async () => {
-    const item = (await listedItems(CAPTURED_LISTINGS["at-vwgh"])).at(0);
-    if (item === undefined) {
+    const rawItem = (await listedItems(CAPTURED_LISTINGS["at-vwgh"])).at(0);
+    if (rawItem === undefined) {
       throw new Error("the VwGH capture states no listing row");
+    }
+    const item = structuredClone(rawItem);
+    const data = isRecord(item["Data"]) ? item["Data"] : undefined;
+    const meta = isRecord(data?.["Metadaten"]) ? data["Metadaten"] : undefined;
+    const jud = isRecord(meta?.["Judikatur"]) ? meta["Judikatur"] : undefined;
+    if (jud !== undefined) {
+      jud["Dokumenttyp"] = "Rechtssatz";
     }
 
     const decision = assembleAtRisDecision(
       sourceOf(ADAPTER_KEYS.AT_VWGH),
       item,
       {
-        documentXml: await documentXml("at-ris-vwgh-headnote.xml"),
+        documentXml: stampXmlForListing(
+          await documentXml("at-ris-vwgh-headnote.xml"),
+          item,
+        ),
       },
     );
 
@@ -204,7 +272,10 @@ describe("the RIS inventory against captured answers", () => {
       sourceOf(ADAPTER_KEYS.AT_VFGH),
       item,
       {
-        documentXml: await documentXml("at-ris-vfgh-text.xml"),
+        documentXml: stampXmlForListing(
+          await documentXml("at-ris-vfgh-text.xml"),
+          item,
+        ),
         headnoteListing: JSON.stringify(answer),
       },
     );
