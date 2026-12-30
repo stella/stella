@@ -425,7 +425,13 @@ describe("a CLI version held back by its executables", () => {
     (apiPath: string) =>
       apiPath.includes("/jobs")
         ? jobs
-        : { workflow_runs: [{ id: RUN, display_title: title }] };
+        : {
+            workflow_runs: [
+              // A later run of the same release that had nothing to publish.
+              { id: RUN + 1, display_title: title, conclusion: "success" },
+              { id: RUN, display_title: title, conclusion: "failure" },
+            ],
+          };
 
   test("the platforms that failed are named", () => {
     const sentence = explainCliLag(
@@ -450,7 +456,7 @@ describe("a CLI version held back by its executables", () => {
 
   test("another release's run and a failed read are never a platform", () => {
     expect(explainCliLag("v1.2", reader({ jobs: [] }))).toContain(
-      "No recent publication run names v1.2.",
+      "No failed publication run of v1.2 was found.",
     );
     expect(explainCliLag("v1.2.3", reader(undefined))).toContain(
       "could not be read",

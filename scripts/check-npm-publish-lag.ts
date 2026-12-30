@@ -649,7 +649,7 @@ const recordsIn = (value: unknown, field: string) => {
 
 /**
  * Why a release's CLI version is not on npm, in one sentence: the standalone
- * CLI jobs that failed in the newest publication of that release. It explains
+ * CLI jobs that failed in its newest failed publication. It explains
  * a lag that is already certain, so a failed read is part of the sentence.
  */
 export const explainCliLag = (releaseRef: string, read: GithubReader) => {
@@ -661,11 +661,14 @@ export const explainCliLag = (releaseRef: string, read: GithubReader) => {
     return "The publication runs could not be read.";
   }
   const run = runs.find(
-    ({ display_title: title }) =>
-      typeof title === "string" && title.split(" ").includes(releaseRef),
+    ({ display_title: title, conclusion }) =>
+      typeof title === "string" &&
+      title.split(" ").includes(releaseRef) &&
+      typeof conclusion === "string" &&
+      FAILED_CONCLUSIONS.has(conclusion),
   );
   if (run === undefined || typeof run["id"] !== "number") {
-    return `No recent publication run names ${releaseRef}.`;
+    return `No failed publication run of ${releaseRef} was found.`;
   }
   const url = `https://github.com/stella/stella/actions/runs/${run["id"]}`;
   const jobs = recordsIn(
