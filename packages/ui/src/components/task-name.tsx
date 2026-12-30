@@ -43,7 +43,8 @@ export const TaskName = ({
   }
   return <BidiText className={classes || undefined}>{content}</BidiText>;
 };
-/** Read by the box that cuts it (./truncated-value.ts). */
-TaskName.rendersLoneBdi = true;
+// Read by the box that cuts it (./truncated-value.ts). Defined rather than
+// assigned: an assignment would join the component's published type.
+Object.defineProperty(TaskName, "rendersLoneBdi", { value: true });
 
 export { useTaskDisplayName } from "./task-name.shared";
