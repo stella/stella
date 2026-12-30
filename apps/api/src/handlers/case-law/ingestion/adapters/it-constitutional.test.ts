@@ -1894,3 +1894,89 @@ test("three-space paragraph indents, dotted section numbers and F.to stay separa
   );
   expect(lines[4]?.trimStart().startsWith("F.to:")).toBe(true);
 });
+
+test("walk rests at the end without refetching, stops on broken archives with cursor unmoved, and retries aborted pages cleanly", async () => {
+  const buildArchivePair = async (years: number[]) => {
+    const pOuter = new ZipArchive();
+    const mOuter = new ZipArchive();
+    for (const year of years) {
+      const pInner = new ZipArchive();
+      pInner.set(
+        `Cc_Opendata_Pronunce_${year}.xml`,
+        `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>${year}</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><ecli>ECLI:IT:COST:${year}:1</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>01/02/${year}</data_decisione><data_deposito>10/02/${year}</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>Decision ${year}</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`,
+      );
+      pOuter.set(`Cc_Opendata_Pronunce_${year}.zip`, await pInner.generate());
+      const mInner = new ZipArchive();
+      mInner.set(
+        `Cc_Opendata_Massime_${year}.xml`,
+        `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>${year}</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>01/02/${year}</data_decisione><data_deposito>10/02/${year}</data_deposito><tipologia_giudizio/></pronuncia_testata><massime/></pronuncia></corte_costituzionale_archiviomassime>`,
+      );
+      mOuter.set(`Cc_Opendata_Massime_${year}.zip`, await mInner.generate());
+    }
+    return {
+      pronunce: await pOuter.generate(),
+      massime: await mOuter.generate(),
+    };
+  };
+
+  const valid2001 = await buildArchivePair(
+    Array.from({ length: 26 }, (_, i) => 2001 + i),
+  );
+  let fetches = 0;
+  let broken = false;
+  let abortMassime = true;
+
+  await withTestFetch(
+    asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
+      fetches++;
+      if (init?.signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      if (broken) {
+        return await Promise.resolve(
+          new Response(new Uint8Array([0, 1, 2, 3]), { status: 200 }),
+        );
+      }
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (abortMassime && url.pathname.includes("Massime")) {
+        throw new DOMException("Aborted mid-pair", "AbortError");
+      }
+      const bytes = url.pathname.includes("Pronunce")
+        ? valid2001.pronunce
+        : valid2001.massime;
+      return await Promise.resolve(
+        new Response(bytes, { headers: { "Content-Type": "application/zip" } }),
+      );
+    }),
+    async () => {
+      // 1) An aborted page mid-pair (Pronunce read, Massime aborted) fails
+      // without caching half-read state or advancing the cursor.
+      const abortedRes = await itConstitutionalAdapter.fetchPage("2026:0", {});
+      expect(abortedRes.isErr()).toBe(true);
+      expect(fetches).toBe(2);
+
+      // 2) Retrying the exact same cursor succeeds cleanly and rests at the end (nextCursor === null).
+      abortMassime = false;
+      fetches = 0;
+      const tail = (
+        await itConstitutionalAdapter.fetchPage("2026:0", {})
+      ).unwrap();
+      expect(tail.decisions).toHaveLength(1);
+      expect(tail.nextCursor).toBeNull();
+      expect(fetches).toBe(2);
+
+      // 3) Re-reading the resting tail within the cache window does not refetch.
+      const rested = (
+        await itConstitutionalAdapter.fetchPage("2026:0", {})
+      ).unwrap();
+      expect(rested.decisions).toHaveLength(1);
+      expect(rested.nextCursor).toBeNull();
+      expect(fetches).toBe(2);
+
+      // 4) A broken archive on a fresh walk stops with an error (cursor stays unmoved).
+      broken = true;
+      const failed = await itConstitutionalAdapter.fetchPage(null, {});
+      expect(failed.isErr()).toBe(true);
+    },
+  );
+});

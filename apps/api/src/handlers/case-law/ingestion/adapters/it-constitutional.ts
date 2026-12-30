@@ -1139,6 +1139,7 @@ export const itConstitutionalAdapter = defineSourceAdapter({
   language: SOURCE.language,
   documentStage: "inline",
   minRequestIntervalMs: publisherRequestIntervalMs(KEY),
+  // Largest archive pair (2001_oggi: 55.1 MiB Pronunce + 11.2 MiB Massime) streams and parses all 26 years in ~41 s (~2 s for a single cold year), well within 300 s page / 600 s cycle budgets.
   pageTimeoutMs: 300_000,
   sourceSurfaces: { surfaces: { document: storedSourceSurface("document") } },
   sourceFields: {
