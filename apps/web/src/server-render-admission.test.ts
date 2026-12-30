@@ -3,12 +3,13 @@ import { createElement } from "react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
 } from "@tanstack/react-router";
 import type { defaultStreamHandler } from "@tanstack/react-router/ssr/server";
 import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
-import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,11 +22,17 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createStartRuntime } from "@stll/start-runtime";
 import { waitFor } from "@stll/test-kit";
 
+import { APIError } from "@/lib/errors/api";
 import { createAppQueryClient } from "@/lib/react-query";
 import {
   ANONYMOUS_DOCUMENT_CACHE_CONTROL,
   SSR_CACHE_CLASS_HEADER,
 } from "@/route-response-policy";
+import { resultsOrOutage } from "@/routes/law/cases/-case-law-route-helpers";
+import {
+  RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS,
+  ssrStatusHeaders,
+} from "@/ssr-response-status";
 
 import {
   createSsrAdmission,
@@ -311,6 +318,88 @@ const isAnswered = async (response: Promise<Response>) => {
 afterEach(() => {
   restoreRealTimers();
 });
+
+test.each([
+  { outcome: "drawn", retryAfter: null },
+  { outcome: "drawn", retryAfter: "37" },
+  { outcome: "thrown", retryAfter: null },
+])(
+  "a $outcome search after a 429 with Retry-After $retryAfter",
+  async ({ outcome, retryAfter }) => {
+    const { serverFetch } = setup();
+    const casesPath = "/law/cases";
+    renderThroughCallback = async (render, request) => {
+      const root = createRootRoute();
+      const cases = createRoute({
+        getParentRoute: () => root,
+        path: casesPath,
+        loader: async () => {
+          const read = Promise.reject(
+            new APIError({ status: 429, message: "Busy" }),
+          );
+          return outcome === "drawn" ? await resultsOrOutage(read) : await read;
+        },
+        headers: ({ loaderData }) =>
+          loaderData === null ? ssrStatusHeaders(503) : {},
+      });
+      const router = createRouter({
+        routeTree: root.addChildren([cases]),
+        context: { queryClient: createAppQueryClient() },
+        history: createMemoryHistory({ initialEntries: [casesPath] }),
+        isServer: true,
+      });
+      const { attachRouterServerSsrUtils, bindSsrResponseToRequest } =
+        await import("@tanstack/react-router/ssr/server");
+      attachRouterServerSsrUtils({ router, manifest: undefined });
+      await router.load();
+      await router.serverSsr?.dehydrate({ signal: request.signal });
+      const responseHeaders = new Headers(router.state.matches.at(-1)?.headers);
+      responseHeaders.set("Content-Type", "text/html");
+      if (retryAfter !== null) {
+        responseHeaders.set("Retry-After", retryAfter);
+      }
+      const response = await render({ request, router, responseHeaders });
+      return bindSsrResponseToRequest(router, response, request.signal)
+        .response;
+    };
+    const lines: string[] = [];
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      const response = await serverFetch(document(casesPath));
+      expect(await response.text()).toContain("<div");
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe(
+        retryAfter ?? String(RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS),
+      );
+      expect(
+        lines
+          .filter((line) => line.includes("ssr.route_"))
+          .map((line): unknown => JSON.parse(line)),
+      ).toEqual([
+        outcome === "drawn"
+          ? {
+              severity: "WARNING",
+              message: "ssr.route_degraded",
+              route: casesPath,
+              status: 503,
+            }
+          : {
+              severity: "ERROR",
+              message: "ssr.route_failed",
+              route: casesPath,
+              status: 503,
+              error: "ApiError",
+              upstreamStatus: 429,
+            },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
 
 describe("render admission in the server entry", () => {
   test("a non-cacheable law page delivers its shell before the last rows arrive", async () => {

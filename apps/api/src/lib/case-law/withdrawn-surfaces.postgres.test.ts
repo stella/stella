@@ -86,7 +86,10 @@ import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
-import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import {
+  listReaderAnnotationsHandler,
+  listReaderMarksHandler,
+} from "@/api/lib/legal-search/reader-annotations/list";
 import { PUBLIC_LAW_ANNOTATION_PLACEMENT } from "@/api/lib/legal-search/reader-annotations/target";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
@@ -3923,7 +3926,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       (
         await request(async () =>
           Result.gen(() =>
-            listReaderAnnotationsHandler({
+            listReaderMarksHandler({
               ...scope,
               query,
               readCopies: async (options) =>
@@ -3955,11 +3958,11 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       errors.mockRestore();
     }
     const unavailable = withdrawnLabels.textUnavailable.cs;
-    expect(listed.items).toMatchObject([
+    expect(listed.items).toEqual([]);
+    expect(JSON.stringify(listed)).not.toContain(secret);
+    expect(JSON.stringify(listed)).not.toContain(unavailable);
+    expect(listed.unavailableItems).toMatchObject([
       {
-        quote: unavailable,
-        quotePrefix: unavailable,
-        quoteSuffix: unavailable,
         body: own,
         blockAnchorId: "p1",
         startOffset: 0,
@@ -3967,7 +3970,6 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       },
     ]);
 
-    const mark = listed.items.at(0) ?? panic("Expected the listed mark");
     const storedMarks = async () =>
       await db
         .select()
@@ -3976,9 +3978,9 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
     const before = await storedMarks();
     const words = { quote: own, quotePrefix: "", quoteSuffix: "" };
     for (const sentBack of [
-      { quote: mark.quote },
-      { quotePrefix: mark.quotePrefix },
-      { quoteSuffix: mark.quoteSuffix },
+      { quote: unavailable },
+      { quotePrefix: unavailable },
+      { quoteSuffix: unavailable },
     ]) {
       const undone = await Result.gen(() =>
         createReaderAnnotationHandler({

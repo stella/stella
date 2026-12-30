@@ -875,6 +875,12 @@
     "webOrigin": "Sitio web"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Flotante",
+      "statusIconMac": "Bajo el icono de la barra de menús",
+      "statusIconPc": "Junto al icono de la barra de tareas",
+      "title": "Barra de dictado"
+    },
     "citations": {
       "description": "Las citas dictadas se escriben como en los textos legales: «artículo seis apartado dos letra a» pasa a ser «artículo 6.2.a)».",
       "title": "Dar formato a las citas legales"
@@ -1174,6 +1180,7 @@
       "openSettingsPc": "Abrir Configuración",
       "openSoundMac": "Abrir ajustes de Sonido",
       "openSoundPc": "Abrir configuración de sonido",
+      "silentBody": "Elige otro micrófono y vuelve a intentarlo.",
       "title": "stella no oye tu micrófono"
     },
     "perApp": {
@@ -1208,11 +1215,20 @@
     "preview": {
       "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
       "cleaningUpHint": "Pulse Esc para escribir el texto tal como se ha reconocido.",
+      "discard": "Descartar",
+      "discardAgain": "Pulse de nuevo para descartar",
+      "finish": "Finalizar el dictado",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
+      "listFailed": "No se pudieron cargar los micrófonos",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
       "lockedHint": "Pulse {key} para terminar o Esc para cancelar.",
+      "noSound": "No llega sonido de <device></device>",
+      "pause": "Pausar el dictado",
+      "paused": "Dictado en pausa",
+      "resume": "Reanudar el dictado",
+      "switchFailed": "No se pudo cambiar · <device></device>",
       "tapHint": "Pulse {key} dos veces para dictar con manos libres"
     },
     "removeFailed": "No se pudo eliminar el modelo de voz. Inténtalo de nuevo.",

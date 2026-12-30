@@ -11,7 +11,7 @@ import requestFixture from "../fixtures/billing-draft-request.json";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
-const { BillingDraftConsent } =
+const { BillingDraftConsent, requestDraft } =
   await import("../src/activity/billing-draft-transport");
 const request =
   requestFixture.requests.at(0) ?? panic("Missing drafting request fixture");
@@ -226,7 +226,8 @@ test("billing-draft.current-consent-gates-every-random-transport-action", async 
             case "refine": {
               const count = invokes;
               const status = consent.getSnapshot();
-              const result = await consent.request(
+              const result = await requestDraft(
+                consent,
                 event === "steer" || event === "refine"
                   ? { ...request, steer: "Adjust" }
                   : request,

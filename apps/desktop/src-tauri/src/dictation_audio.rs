@@ -8,7 +8,10 @@
 
 pub const MODEL_SAMPLE_RATE: u32 = 16_000;
 /// Shorter holds are accidental presses.
-const MIN_SPEECH_SAMPLES: usize = MODEL_SAMPLE_RATE as usize * 3 / 10;
+/// Shortest clip a speech model is asked to transcribe (300 ms).
+pub(crate) const MIN_SPEECH_MILLIS: usize = 300;
+/// Shortest clip a speech model is asked to transcribe at 16 kHz.
+const MIN_SPEECH_SAMPLES: usize = samples_in(MIN_SPEECH_MILLIS, MODEL_SAMPLE_RATE);
 /// A window at least this loud is speech on any microphone, unless all of the
 /// audio is steady noise. Quieter audio is silence, on which speech models
 /// invent closing phrases, unless it stands clearly above the noise of a quiet

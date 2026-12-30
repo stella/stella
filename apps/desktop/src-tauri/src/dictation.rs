@@ -32,6 +32,7 @@ use tauri_plugin_global_shortcut::{
   Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
 
+pub(crate) use crate::dictation_hold_key::Control;
 use crate::{
   clipboard_shortcut::ShortcutKeys,
   device_preference::DevicePreference,
@@ -110,6 +111,7 @@ const SHARE_TEXT_BEFORE_CURSOR_PREFERENCE_FILE_NAME: &str =
 /// On unless the user turned it off: a short sound when dictation starts
 /// and stops listening.
 const SOUNDS_PREFERENCE_FILE_NAME: &str = "dictation-sounds";
+const BAR_PLACEMENT_FILE_NAME: &str = "dictation-bar-placement";
 /// On unless the user turned it off: a shortcut types the last dictation
 /// again.
 const RETYPE_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-retype-shortcut";
@@ -158,6 +160,7 @@ pub(crate) fn shortcut() -> Shortcut {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+  SwitchMicrophone(DictationId, Option<String>),
   /// What the key did to dictation `id`.
   Key(DictationId, Action, Option<crate::dictation_ai::Binding>),
   /// Stop any recording and discard it: the key's listener was replaced.
@@ -189,6 +192,8 @@ pub enum Phase {
 pub enum Failure {
   Accessibility,
   Microphone,
+  /// An open microphone with access delivered only zeros.
+  MicrophoneSilent,
   ModelMissing,
   Transcription,
   /// Another app had focus by the time the text was ready; nothing was typed.
@@ -228,6 +233,11 @@ impl From<Failure> for Failed {
       kept_in_history: false,
     }
   }
+}
+
+struct ReportedFailure {
+  failed: Failed,
+  input_device: Option<String>,
 }
 
 /// Whether dictation, or stella AI transcription within it, can be used
@@ -297,6 +307,7 @@ pub struct DictationSnapshot {
   cleanup_fallback: Option<LocalMiss>,
   /// Whether a short sound marks the start and the end of listening.
   sounds: bool,
+  bar_placement: BarPlacement,
   /// What happens to other sound while recording, what this computer
   /// offers, and whether only while it plays through speakers.
   while_dictating: WhileDictating,
@@ -344,6 +355,7 @@ pub struct DictationSnapshot {
   speech_backend: Option<crate::dictation_gpu::Backend>,
   phase: Phase,
   failure: Option<Failure>,
+  failure_input_device: Option<String>,
   /// Whether the failed dictation's text is in clipboard history.
   failure_kept_in_history: bool,
   /// The combination of Control, Option (Alt) and Space, one of the choices.
@@ -411,6 +423,7 @@ struct Inner {
   /// Only in memory.
   recent_apps: Vec<RecentApp>,
   sounds: bool,
+  bar_placement: BarPlacement,
   while_dictating: WhileDictating,
   speakers_only: bool,
   share_window_title: bool,
@@ -427,7 +440,7 @@ struct Inner {
   cloud_model_class: Option<StoredClass>,
   model: ModelState,
   phase: Phase,
-  failure: Option<Failed>,
+  failure: Option<ReportedFailure>,
   shortcut_taken: bool,
   hold_key: HoldChoice,
   hold_key_waiting: bool,
@@ -435,6 +448,7 @@ struct Inner {
   stop_phrases: Phrases,
   instruction_phrases: Phrases,
   listening: Listening,
+  started: bool,
   /// Where the key's listener and the engine report to the gesture.
   gesture: Option<GestureDriver>,
   retype_shortcut: bool,
@@ -598,6 +612,9 @@ impl DictationState {
       app_settings,
       recent_apps: Vec::new(),
       sounds,
+      bar_placement: BarPlacement::load(&DevicePreference::in_app_data(
+        BAR_PLACEMENT_FILE_NAME,
+      )),
       while_dictating,
       speakers_only,
       share_window_title,
@@ -623,6 +640,7 @@ impl DictationState {
       stop_phrases,
       instruction_phrases,
       listening: Listening::None,
+      started: false,
       gesture: None,
       retype_shortcut,
       retype_listening: ShortcutListening::None,
@@ -661,6 +679,7 @@ impl DictationState {
       cleanup_fallback: inner.cleanup_fallback,
       citation_form: inner.citation_form,
       sounds: inner.sounds,
+      bar_placement: inner.bar_placement,
       while_dictating: inner.while_dictating,
       while_dictating_offered: WhileDictating::OFFERED,
       speakers_only: inner.speakers_only,
@@ -684,10 +703,15 @@ impl DictationState {
       model_bytes: MODEL_BYTES,
       speech_backend: crate::dictation_gpu::shown_backend(),
       phase: inner.phase,
-      failure: inner.failure.map(|failed| failed.failure),
+      failure: inner.failure.as_ref().map(|report| report.failed.failure),
+      failure_input_device: inner
+        .failure
+        .as_ref()
+        .and_then(|report| report.input_device.clone()),
       failure_kept_in_history: inner
         .failure
-        .is_some_and(|failed| failed.kept_in_history),
+        .as_ref()
+        .is_some_and(|report| report.failed.kept_in_history),
       keys: ShortcutKeys::of(&shortcut()),
       shortcut_taken: inner.shortcut_taken,
       hold_key: inner.hold_key,
@@ -733,11 +757,33 @@ pub(crate) fn publish(app: &AppHandle) {
   }
 }
 
+/// Whether the hidden preview window should be created ahead of the first press.
+const fn should_warm_preview(
+  started: bool,
+  listening: bool,
+  hold_key_waiting: bool,
+  access: DictationAccess,
+  enabled: bool,
+  floating: bool,
+) -> bool {
+  started
+    && listening
+    && !hold_key_waiting
+    && matches!(access, DictationAccess::Available)
+    && enabled
+    && floating
+}
+
 /// What a change came to, and whether it moved a setting that a Claude Code
 /// waiting for the next dictation depends on.
 struct Changed<T> {
   value: T,
   local_cleanup: bool,
+  started: bool,
+  listening: bool,
+  hold_key_waiting: bool,
+  enabled: bool,
+  floating: bool,
 }
 
 impl<T> Changed<T> {
@@ -747,6 +793,11 @@ impl<T> Changed<T> {
     Self {
       value,
       local_cleanup: inner.local_cleanup() != before,
+      started: inner.started,
+      listening: !matches!(inner.listening, Listening::None),
+      hold_key_waiting: inner.hold_key_waiting,
+      enabled: inner.enabled,
+      floating: inner.bar_placement == BarPlacement::Floating,
     }
   }
 
@@ -755,6 +806,16 @@ impl<T> Changed<T> {
   fn announce(self, app: &AppHandle) -> T {
     if self.local_cleanup {
       dictation_local_cleanup::cool(app);
+    }
+    if should_warm_preview(
+      self.started,
+      self.listening,
+      self.hold_key_waiting,
+      access(app),
+      self.enabled,
+      self.floating,
+    ) {
+      crate::dictation_preview::warm_window(app);
     }
     publish(app);
     self.value
@@ -1212,6 +1273,35 @@ fn stored_cleanup_preferences(
   }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarPlacement {
+  Floating,
+  UnderIcon,
+}
+
+impl BarPlacement {
+  fn load(preference: &DevicePreference) -> Self {
+    match preference.read_stored().and_then(|value| {
+      value
+        .map(|raw| serde_json::from_str(&raw).map_err(|error| error.to_string()))
+        .transpose()
+    }) {
+      Ok(placement) => placement.unwrap_or(Self::Floating),
+      Err(error) => {
+        tracing::warn!(%error, "could not read dictation bar placement");
+        Self::Floating
+      }
+    }
+  }
+}
+
+pub(crate) fn floating(app: &AppHandle) -> bool {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.bar_placement == BarPlacement::Floating)
+}
+
 /// Whether a short sound marks the start and the end of listening.
 pub fn sounds_enabled(app: &AppHandle) -> bool {
   app.state::<DictationState>().update(|inner| inner.sounds)
@@ -1416,7 +1506,12 @@ pub fn report_input_failure(
   input_device: Option<String>,
 ) {
   let failed = failed.into();
-  change(app, |inner| inner.failure = Some(failed));
+  change(app, |inner| {
+    inner.failure = Some(ReportedFailure {
+      failed,
+      input_device: input_device.clone(),
+    });
+  });
   crate::dictation_notice::on_failure(app, failed.failure, input_device);
 }
 
@@ -1438,7 +1533,7 @@ fn show_phase_in_tray(app: &AppHandle, phase: Phase, flipped: bool) {
   }
 }
 
-fn send_command(app: &AppHandle, command: Command) {
+pub(crate) fn send_command(app: &AppHandle, command: Command) {
   let sender = app
     .state::<DictationState>()
     .update(|inner| inner.commands.clone());
@@ -1486,6 +1581,12 @@ fn gesture_inputs(app: &AppHandle) -> Option<GestureInputs> {
   app
     .state::<DictationState>()
     .update(|inner| inner.gesture.as_ref().map(GestureDriver::inputs))
+}
+
+pub(crate) fn control(app: &AppHandle, id: DictationId, action: Control) {
+  if let Some(inputs) = gesture_inputs(app) {
+    inputs.control(id, action);
+  }
 }
 
 /// The engine ended dictation `id` without the key: its gesture forgets it,
@@ -1843,6 +1944,12 @@ fn stop(app: &AppHandle) {
   }
 }
 
+/// Called once the desktop app has finished starting up so preview warm-up
+/// never runs during startup.
+pub fn started(app: &AppHandle) {
+  change(app, |inner| inner.started = true);
+}
+
 /// The server's decision, applied whenever it arrives or changes. Nothing
 /// listens for the shortcut until it says this account may dictate.
 pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
@@ -2096,6 +2203,24 @@ pub fn dictation_set_citation_form(
     CITATIONS_PREFERENCE_FILE_NAME,
     chosen.stored(),
     |inner| inner.citation_form = chosen,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+#[tauri::command]
+pub fn dictation_set_bar_placement(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  placement: BarPlacement,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  change_preference(
+    &app,
+    BAR_PLACEMENT_FILE_NAME,
+    &serde_json::to_string(&placement).map_err(|error| error.to_string())?,
+    |inner| inner.bar_placement = placement,
   )?;
   Ok(read_snapshot(&app, &state))
 }
@@ -2825,6 +2950,7 @@ mod tests {
       (Failure::AiNotPermitted, "aiNotPermitted"),
       (Failure::CloudTranscription, "cloudTranscription"),
       (Failure::NothingHeard, "nothingHeard"),
+      (Failure::MicrophoneSilent, "microphoneSilent"),
       (Failure::LidClosed, "lidClosed"),
     ] {
       assert_eq!(
@@ -2944,6 +3070,7 @@ mod tests {
       app_settings: Vec::new(),
       recent_apps: Vec::new(),
       sounds: true,
+      bar_placement: BarPlacement::Floating,
       while_dictating: WhileDictating::Nothing,
       speakers_only: true,
       share_window_title: false,
@@ -2965,6 +3092,7 @@ mod tests {
       stop_phrases: Phrases::BuiltIn,
       instruction_phrases: Phrases::BuiltIn,
       listening: Listening::None,
+      started: false,
       gesture: None,
       retype_shortcut: true,
       retype_listening: ShortcutListening::None,
@@ -3134,13 +3262,31 @@ mod tests {
       "Use British spelling.\nNever use emoji."
     );
     assert_eq!(set["cleanupModel"], "anthropic::claude-sonnet-4-5");
-    // What a restart reads is what was set.
+    // What a restart reads is what was set, and reaches the cleanup request body.
+    let reloaded = stored_cleanup_preferences(&instructions, &model);
     assert_eq!(
-      stored_cleanup_preferences(&instructions, &model),
+      reloaded,
       state.update(|inner| inner.cleanup_preferences.clone())
     );
+    let context = crate::dictation_context::CleanupContext {
+      app_kind: crate::dictation_context::AppKind::Email,
+      window_title: None,
+      text_before_cursor: None,
+    };
+    let body_for = |prefs: &CleanupPreferences| {
+      let asked = dictation_cleanup::Asked::from_preferences(
+        None,
+        &[],
+        &[],
+        &context,
+        CleanupForm::default(),
+        prefs,
+      );
+      dictation_cleanup::request_json("send the draft", &asked).unwrap()
+    };
+    assert_eq!(body_for(&reloaded)["model"], "anthropic::claude-sonnet-4-5");
 
-    // Cleared, both files read as nothing: automatic, no instructions.
+    // Cleared, both files read as nothing: automatic, no instructions, no model field.
     state
       .store(&instructions, "", |inner| {
         inner.cleanup_preferences.custom_instructions = None;
@@ -3149,10 +3295,9 @@ mod tests {
     state
       .store(&model, "", |inner| inner.cleanup_preferences.model = None)
       .unwrap();
-    assert_eq!(
-      stored_cleanup_preferences(&instructions, &model),
-      CleanupPreferences::default()
-    );
+    let cleared = stored_cleanup_preferences(&instructions, &model);
+    assert_eq!(cleared, CleanupPreferences::default());
+    assert!(body_for(&cleared).get("model").is_none());
 
     // A file beyond the contract's bound reads as none, never cut.
     let too_long = "x".repeat(5000);
@@ -3162,6 +3307,38 @@ mod tests {
       stored_cleanup_preferences(&instructions, &model).custom_instructions,
       None
     );
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn stored_cleanup_place_and_model_reach_local_cleanup_choice() {
+    let dir =
+      std::env::temp_dir().join(format!("stella-dictation-{}", uuid::Uuid::new_v4()));
+    let place_pref = DevicePreference::at(dir.join(CLEANUP_PLACE_PREFERENCE_FILE_NAME));
+    let state = state(true);
+    for (stored, chosen_model, expected) in [
+      ("cloud", None, Err(LocalSkip::NotChosen)),
+      ("computer", None, Ok(())),
+      ("automatic", None, Ok(())),
+      (
+        "automatic",
+        Some("anthropic::claude-sonnet-4-5"),
+        Err(LocalSkip::NotChosen),
+      ),
+    ] {
+      place_pref.write(stored).unwrap();
+      let parsed = CleanupPlace::parse(place_pref.read().as_deref().unwrap()).unwrap();
+      let settings = state.update(|inner| {
+        inner.cleanup_place = parsed;
+        inner.cleanup_preferences.model = chosen_model.map(str::to_owned);
+        inner.local_cleanup()
+      });
+      assert_eq!(
+        dictation_local_cleanup::choose(&settings, Ok(())),
+        expected,
+        "place={stored} model={chosen_model:?}"
+      );
+    }
     std::fs::remove_dir_all(dir).unwrap();
   }
 
@@ -3237,6 +3414,20 @@ mod tests {
     let dir =
       std::env::temp_dir().join(format!("stella-dictation-{}", uuid::Uuid::new_v4()));
     (DevicePreference::at(dir.join("dictation-cleanup")), dir)
+  }
+
+  #[test]
+  fn dictation_bar_floats_until_a_different_placement_is_saved() {
+    let (_, dir) = temp_preference();
+    let preference = DevicePreference::at(dir.join(BAR_PLACEMENT_FILE_NAME));
+    assert_eq!(BarPlacement::load(&preference), BarPlacement::Floating);
+    for placement in [BarPlacement::UnderIcon, BarPlacement::Floating] {
+      preference
+        .write(&serde_json::to_string(&placement).unwrap())
+        .unwrap();
+      assert_eq!(BarPlacement::load(&preference), placement);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
   }
 
   #[test]
@@ -3330,19 +3521,32 @@ mod tests {
     };
     assert_eq!(snapshot(&state)["failureKeptInHistory"], false);
     state.update(|inner| {
-      inner.failure = Some(Failed {
-        failure: Failure::FocusChanged,
-        kept_in_history: true,
+      inner.failure = Some(ReportedFailure {
+        failed: Failed {
+          failure: Failure::FocusChanged,
+          kept_in_history: true,
+        },
+        input_device: None,
       });
     });
     let kept = snapshot(&state);
     assert_eq!(kept["failure"], "focusChanged");
     assert_eq!(kept["failureKeptInHistory"], true);
-    // A failure before any text, such as a missing microphone, keeps nothing.
-    state.update(|inner| inner.failure = Some(Failure::Microphone.into()));
+    state.update(|inner| {
+      inner.failure = Some(ReportedFailure {
+        failed: Failure::MicrophoneSilent.into(),
+        input_device: Some("AirPods Pro 3".to_string()),
+      });
+    });
     let lost = snapshot(&state);
-    assert_eq!(lost["failure"], "microphone");
+    assert_eq!(lost["failure"], "microphoneSilent");
+    assert_eq!(lost["failureInputDevice"], "AirPods Pro 3");
     assert_eq!(lost["failureKeptInHistory"], false);
+    state.update(|inner| inner.failure = None);
+    assert_eq!(
+      snapshot(&state)["failureInputDevice"],
+      serde_json::Value::Null
+    );
   }
 
   #[test]
@@ -3377,5 +3581,52 @@ mod tests {
       serde_json::to_value(model).unwrap(),
       serde_json::json!({ "status": "downloading", "received": 1, "total": 2 })
     );
+  }
+
+  #[test]
+  fn preview_warm_up_requires_started_listening_available_enabled_and_floating() {
+    let accesses = [
+      DictationAccess::Available,
+      DictationAccess::Managed,
+      DictationAccess::Unavailable,
+    ];
+    for started in [false, true] {
+      for listening in [false, true] {
+        for hold_key_waiting in [false, true] {
+          for access in accesses {
+            for enabled in [false, true] {
+              for floating in [false, true] {
+                let want = started
+                  && listening
+                  && !hold_key_waiting
+                  && access == DictationAccess::Available
+                  && enabled
+                  && floating;
+                assert_eq!(
+                  should_warm_preview(
+                    started,
+                    listening,
+                    hold_key_waiting,
+                    access,
+                    enabled,
+                    floating,
+                  ),
+                  want,
+                  "started={started} listening={listening} hold_key_waiting={hold_key_waiting} access={access:?} enabled={enabled} floating={floating}"
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    assert!(!should_warm_preview(
+      true,
+      true,
+      false,
+      DictationAccess::Available,
+      true,
+      BarPlacement::UnderIcon == BarPlacement::Floating,
+    ));
   }
 }

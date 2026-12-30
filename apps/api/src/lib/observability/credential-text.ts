@@ -34,6 +34,10 @@ const ISSUED_TOKENS = [
     pattern: String.raw`sk-(?:(?:admin|ant|lf|or|proj|svcacct)-[A-Za-z0-9_-]{16,}|(?:[a-z0-9]{1,12}-)?[A-Za-z0-9]{20,}[A-Za-z0-9_-]*|[A-Za-z0-9_-]{2,40}(?:\*{3,}|\u2026)[A-Za-z0-9_-]{2,})`,
   },
   { prefixes: ["AIza"], pattern: "AIza[A-Za-z0-9_-]{30,}" },
+  {
+    prefixes: ["ya29."],
+    pattern: String.raw`ya29\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-]`,
+  },
   { prefixes: ["hf_"], pattern: "hf_[A-Za-z0-9]{30,}" },
   { prefixes: ["stl_syn_"], pattern: "stl_syn_[A-Za-z0-9_-]{43,}" },
   {
@@ -164,15 +168,18 @@ const properPrefixes = (text: string) =>
     text.slice(0, index + 1),
   );
 
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
 const ISSUED_PREFIXES = ISSUED_TOKENS.flatMap(({ prefixes }) => [...prefixes]);
 /** What a credential may have come to where a text ends inside it. */
 const OPEN_CREDENTIAL_REGEXES = [
   new RegExp(
-    `${TOKEN_START}(?:${ISSUED_PREFIXES.join("|")})[A-Za-z0-9_.*\\u2026-]*$`,
+    `${TOKEN_START}(?:${ISSUED_PREFIXES.map(escapeRegExp).join("|")})[A-Za-z0-9_.*\\u2026-]*$`,
     "u",
   ),
   new RegExp(
-    `${TOKEN_START}(?:${[...new Set(ISSUED_PREFIXES.flatMap(properPrefixes))].join("|")})$`,
+    `${TOKEN_START}(?:${[...new Set(ISSUED_PREFIXES.flatMap(properPrefixes))].map(escapeRegExp).join("|")})$`,
     "u",
   ),
   new RegExp(

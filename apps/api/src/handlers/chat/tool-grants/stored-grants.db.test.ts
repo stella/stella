@@ -20,6 +20,7 @@ import type {
   McpConnectionWritePolicy,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import { saveOAuthConnection } from "@/api/handlers/mcp-connectors/oauth-callback";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -513,6 +514,24 @@ test("a connector's tool cannot be allowed while the connector is held for revie
   expect(changes).toEqual({});
 });
 
+test("the card of a connector held for review is told that nothing can be allowed", async () => {
+  const connectorId = await connect({ tools: TOOLS });
+  const threadId = await newThread();
+  expect(await coversOnCard(threadId, SEARCH)).toEqual({
+    type: "none",
+    grantCovers: "everything",
+  });
+  await testDb.insert(mcpConnectorAuthorizationReviews).values({
+    organizationId: ids.orgA,
+    connectorId,
+    observedIssuer: "https://auth.example.test",
+  });
+  expect(await coversOnCard(threadId, SEARCH)).toEqual({
+    type: "none",
+    grantCovers: "nothing",
+  });
+});
+
 const connectionOf = async (connectorId: SafeId<"mcpConnector">) => {
   const rows = await testDb
     .select({ id: mcpUserConnections.id })
@@ -684,4 +703,74 @@ test("signing in again to a connection that expired keeps what the person allowe
   expect(Result.isOk(saved)).toBe(true);
   expect(await connectionOf(connectorId)).toBe(connectionId);
   expect(await isCovered(threadId, SEARCH)).toEqual(YES);
+});
+
+/** What the card of a call to `toolName` is told a standing answer covers. */
+const coversOnCard = async (
+  threadId: SafeId<"chatThread">,
+  toolName: string | undefined,
+  userId: SafeId<"user"> = ids.userA1,
+) => {
+  const answer = await getWaitingCallInput.handler(
+    createTestHandlerContext<Parameters<typeof getWaitingCallInput.handler>[0]>(
+      {
+        audit: NO_AUDIT,
+        params: { threadId, toolCallId: "call-1" },
+        query: { toolName },
+        safeDb: memberDb(userId),
+        scopedDb: NO_DB,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: userId },
+      },
+    ),
+  );
+  return answer;
+};
+
+const TOOLS = [
+  { exposedName: SEARCH, rawName: "search", readOnlyHint: true },
+  { exposedName: CREATE, rawName: "create" },
+];
+
+test.each([
+  [MCP_CONNECTION_WRITE_POLICY.allowWrites, SEARCH, "everything"],
+  [MCP_CONNECTION_WRITE_POLICY.allowWrites, CREATE, "everything"],
+  [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, SEARCH, "reading"],
+  [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, CREATE, "nothing"],
+  [MCP_CONNECTION_WRITE_POLICY.readOnly, SEARCH, "reading"],
+  [MCP_CONNECTION_WRITE_POLICY.readOnly, CREATE, "nothing"],
+] as const)(
+  "with %s, the card of %s is told %s, and a grant is stored exactly where it covers something",
+  async (writePolicy, toolName, grantCovers) => {
+    await connect({ writePolicy, tools: TOOLS });
+    const threadId = await newThread();
+    expect(await coversOnCard(threadId, toolName)).toEqual({
+      type: "none",
+      grantCovers,
+    });
+    await createGrant({ threadId, toolName });
+    const stored = await testDb
+      .select({ id: chatToolGrants.id })
+      .from(chatToolGrants)
+      .where(eq(chatToolGrants.userId, ids.userA1));
+    expect(stored).toHaveLength(grantCovers === "nothing" ? 0 : 1);
+  },
+);
+
+test("the card is told only of the reader's own, enabled connection", async () => {
+  const threadId = await newThread();
+  await connect({ userId: ids.userA2, tools: TOOLS });
+  await connect({ slug: "paused", enabled: false });
+  for (const toolName of [SEARCH, "mcp__paused__search", "web_search"]) {
+    expect(await coversOnCard(threadId, toolName)).toEqual({
+      type: "none",
+      grantCovers: "nothing",
+    });
+  }
+  expect(await coversOnCard(threadId, SEARCH, ids.userA2)).toEqual({
+    type: "none",
+    grantCovers: "everything",
+  });
+  // A request that names no tool is answered as before.
+  expect(await coversOnCard(threadId, undefined)).toEqual({ type: "none" });
 });

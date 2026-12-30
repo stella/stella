@@ -1,6 +1,7 @@
 {
   "plain-button": {
     "apps/desktop/src/clipboard/ClipboardApp.tsx": 5,
+    "apps/desktop/src/dictation/FloatingDictationBar.tsx": 3,
     "apps/desktop/src/registry/RegistrySearch.tsx": 1,
     "apps/desktop/src/transcribe/TranscribeApp.tsx": 1,
     "apps/desktop/src/transcribe/TranscribeSidebar.tsx": 2,

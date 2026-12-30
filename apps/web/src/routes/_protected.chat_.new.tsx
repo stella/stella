@@ -8,8 +8,13 @@ import { useMountEffect } from "@stll/ui/effects";
 import { startChatThread } from "@/features/chat/chat-started-here";
 import { newChatSearch } from "@/features/chat/lib/chat-skill-link";
 import { loadLinkedChat } from "@/features/chat/lib/load-linked-chat";
+import {
+  holdNewChatDraft,
+  openNewChatDraft,
+} from "@/features/chat/new-chat-draft";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
-import { chatThreadRoute } from "@/lib/chat-thread-ref";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { chatThreadRoute, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
@@ -56,7 +61,18 @@ function NewChatNavigator() {
     }
 
     didRedirectRef.current = true;
-    const threadId = startChatThread();
+    // A link asks for a chat of its own; New chat opens the unsent one.
+    const threadId =
+      selection === undefined
+        ? openNewChatDraft(user.activeOrganizationId).threadId
+        : startChatThread();
+    if (selection === undefined) {
+      holdNewChatDraft(user.activeOrganizationId, threadId);
+      // From here on the matters picked on its page are kept with its draft.
+      useChatDraftStore
+        .getState()
+        .holdDraftMatters(getChatThreadKey({ scope: "global", threadId }), []);
+    }
     const workspaceId =
       selection?.type === "selected" ? selection.workspaceId : null;
     if (selection?.type === "selected") {

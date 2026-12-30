@@ -2118,6 +2118,7 @@
       "SetupScene",
       "SetupSurface"
     ],
+    "./shadows-theme.css": [],
     "./sheet": [
       "Sheet",
       "SheetBackdrop",

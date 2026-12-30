@@ -36,15 +36,14 @@ import {
   MICROPHONE_TEST_ENDED_EVENT,
   microphoneChoice,
   selectedMicrophone,
-  SYSTEM_DEFAULT,
   testMessage,
 } from "./dictation-microphone";
 import type {
   MicrophoneLevel,
-  MicrophonesSnapshot,
   MicrophoneTestOutcome,
 } from "./dictation-microphone";
 import { DictationDetail } from "./DictationDetail";
+import { useMicrophones } from "./use-microphones";
 
 /** With reduced motion the level is read out twice a second, not 25 times. */
 const REDUCED_MOTION_INTERVAL_MS = 500;
@@ -137,50 +136,8 @@ type MicrophoneChoiceParts = {
   test: ReactNode;
 };
 
-const useMicrophones = (
-  telemetryWindow: DesktopTelemetryWindow,
-  active: boolean,
-  pendingChoice?: RefObject<Promise<void>>,
-) => {
-  const [snapshot, setSnapshot] = useState<MicrophonesSnapshot | null>(null);
-  // The list follows devices plugged in or out while the window was away.
-  useExternalSyncEffect(() => {
-    if (!active) {
-      return undefined;
-    }
-    let disposed = false;
-    const read = async () => {
-      if (pendingChoice) {
-        await pendingChoice.current;
-        if (disposed) {
-          return;
-        }
-      }
-      const result = await Result.tryPromise(async () =>
-        invoke<unknown>("dictation_get_microphones"),
-      );
-      if (disposed) {
-        return;
-      }
-      if (Result.isError(result) || !isMicrophonesSnapshot(result.value)) {
-        reportChoiceFailure(telemetryWindow);
-        return;
-      }
-      setSnapshot(result.value);
-    };
-    const onFocus = () => {
-      void read();
-    };
-    void read();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      disposed = true;
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [active, pendingChoice, telemetryWindow]);
-
-  return { snapshot, setSnapshot };
-};
+const readMicrophones = async () =>
+  invoke<unknown>("dictation_get_microphones");
 
 /**
  * The microphone dictation records from, and a test of it: a live level
@@ -211,11 +168,13 @@ export const DictationMicrophoneChoice = ({
 }: ChoiceProps & { active?: boolean }) => {
   // Retain the last successful read when re-enumerating fails. Only the
   // test and its listeners need to unmount when leaving Basics.
-  const devices = useMicrophones(
-    props.telemetryWindow,
+  const devices = useMicrophones({
+    read: readMicrophones,
     active,
-    props.pendingChoice,
-  );
+    pendingChoice: props.pendingChoice,
+    telemetryWindow: props.telemetryWindow,
+    refresh: "focus",
+  });
   return active ? (
     <ActiveMicrophoneChoice {...props} devices={devices} />
   ) : null;
@@ -379,7 +338,7 @@ const ActiveMicrophoneChoice = ({
   const command = async (name: string, args?: Record<string, unknown>) =>
     runCommand(name, telemetryWindow, args);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { snapshot, setSnapshot } = devices;
+  const { snapshot, setSnapshot, options, defaultLabel } = devices;
   const { reading, setReading, setTest, testing } = useMicrophoneTest({
     pendingStop,
     telemetryWindow,
@@ -397,19 +356,10 @@ const ActiveMicrophoneChoice = ({
     return fallback;
   }
   const value = selectedMicrophone(snapshot);
-  const defaultLabel =
-    snapshot.defaultName === null
-      ? t("systemDefault")
-      : t("systemDefaultNamed", { name: snapshot.defaultName });
   const label = (option: unknown) => {
-    if (option === SYSTEM_DEFAULT) {
-      return defaultLabel;
-    }
-    const device = snapshot.devices.find(({ id }) => id === option);
+    const device = options.find(({ id }) => id === option);
     if (device) {
-      return device.bluetooth
-        ? t("bluetoothDevice", { name: device.name })
-        : device.name;
+      return device.label;
     }
     return snapshot.chosenMissing === null
       ? null
@@ -492,12 +442,12 @@ const ActiveMicrophoneChoice = ({
               }
             >
               {statusText}
-              {level?.status === "zeros" ? (
+              {level?.status === "accessNeeded" ? (
                 <>
                   {" "}
                   <Button
                     onClick={() => {
-                      void command("permissions_open_settings", {
+                      void command("permissions_request", {
                         permission: "microphone",
                       });
                     }}
@@ -537,10 +487,9 @@ const ActiveMicrophoneChoice = ({
               <SelectValue>{label}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value={SYSTEM_DEFAULT}>{defaultLabel}</SelectItem>
-              {snapshot.devices.map((input) => (
+              {options.map((input) => (
                 <SelectItem key={input.id} value={input.id}>
-                  {label(input.id)}
+                  {input.label}
                 </SelectItem>
               ))}
               {snapshot.chosenMissing === null ||

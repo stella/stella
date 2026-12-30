@@ -1187,6 +1187,7 @@
       "Install CLI build dependencies",
       "Install scripts workspace dependencies",
       "Install the CLI with its Windows script",
+      "Install the pinned Codex",
       "Read the served desktop version as a release does",
       "Retry checkout",
       "Retry checkout of workflow actions",

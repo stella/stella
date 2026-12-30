@@ -36,9 +36,7 @@ const NOTICE_CHANGED_EVENT = "dictation-notice-changed";
  */
 const DictationNoticeApp = () => {
   const t = useTranslations("dictation.notice");
-  const systemDefault = useTranslations("dictation.microphone")(
-    "systemDefault",
-  );
+  const microphoneT = useTranslations("dictation.microphone");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(
     null,
   );
@@ -83,7 +81,7 @@ const DictationNoticeApp = () => {
     return <main className="dictation-notice-window" />;
   }
   const copy = dictationNoticeCopy(snapshot, DESKTOP_PLATFORM);
-  const usingDevice = snapshot.inputDevice ?? systemDefault;
+  const usingDevice = snapshot.inputDevice ?? microphoneT("systemDefault");
 
   return (
     <main
@@ -96,12 +94,16 @@ const DictationNoticeApp = () => {
       />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         <p className="text-sm font-medium">
-          {t(copy.title, { missing: snapshot.missing ?? "" })}
+          {copy.title === "noSound"
+            ? microphoneT("noSound", { device: usingDevice })
+            : t(copy.title, { missing: snapshot.missing ?? "" })}
         </p>
         <p className="text-muted-foreground text-xs leading-snug">
           {t(copy.body, { device: usingDevice })}
         </p>
-        {snapshot.inputDevice === null || copy.body === "missingBody" ? null : (
+        {snapshot.inputDevice === null ||
+        copy.body === "missingBody" ||
+        copy.title === "noSound" ? null : (
           <p className="text-muted-foreground text-xs">
             {t("inputDevice", { device: snapshot.inputDevice })}
           </p>
@@ -110,7 +112,11 @@ const DictationNoticeApp = () => {
           {copy.action === null ? null : (
             <Button
               onClick={() => {
-                respond("fix");
+                respond(
+                  copy.action === "chooseMicrophone"
+                    ? "chooseMicrophone"
+                    : "fix",
+                );
               }}
               size="sm"
             >

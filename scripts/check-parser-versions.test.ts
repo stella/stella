@@ -16,7 +16,6 @@ import {
   derivedOutputOwners,
   IDENTIFIER_RETYPES_PATH,
   NO_STORED_ROW_EFFECT_REASONS,
-  PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
   patchEditsOnlyDeclarations,
   readGitTree,
@@ -39,6 +38,17 @@ const ENV_BASE = "apps/api/src/env-base.ts";
 const TAGGED_ERRORS = "apps/api/src/lib/errors/tagged-errors.ts";
 const LOGGER = "apps/api/src/lib/observability/logger.ts";
 const VERSION = "apps/api/src/lib/version.ts";
+
+const replayDirectory = `${INGESTION}replay-declarations`;
+const replayA = `${replayDirectory}/test-a.json`;
+const legacyReplay = `${replayDirectory}.json`;
+const pendingReplay = (parserVersion: number) =>
+  ({
+    source: "test-a",
+    parserVersion,
+    type: "pending-enrolment-wave",
+    wave: "fixture",
+  }) satisfies ParserReplayDeclaration;
 
 type FixtureOptions = {
   versions?: Partial<Record<"A" | "B" | "C", number>>;
@@ -75,17 +85,6 @@ const fixture = ({
     .join(",\n  ");
   const files = new Map<string, string>([
     [
-      PARSER_REPLAY_DECLARATIONS_PATH,
-      JSON.stringify(
-        adapters.map((key) => ({
-          source: `test-${key.toLowerCase()}`,
-          parserVersion: versions[key] ?? 1,
-          type: "pending-enrolment-wave",
-          wave: `fixture-${key}`,
-        })),
-      ),
-    ],
-    [
       `${ADAPTERS}adapter-registry.ts`,
       [
         'import { ADAPTER_KEYS } from "../ingestion-constants";',
@@ -114,6 +113,19 @@ const fixture = ({
 
   for (const key of adapters) {
     const keyLower = key.toLowerCase();
+    const source = `test-${keyLower}`;
+    const version = versions[key] ?? 1;
+    if (version > 1) {
+      files.set(
+        `${replayDirectory}/${source}.json`,
+        JSON.stringify(
+          Array.from({ length: version - 1 }, (_, index) => ({
+            ...pendingReplay(index + 2),
+            source,
+          })),
+        ),
+      );
+    }
     const versionImport =
       bareVersion && key === "A"
         ? 'import { A_PARSER_VERSION } from "../ingestion-constants";'
@@ -345,6 +357,7 @@ test("registered versions cannot decrease, including unchanged and exempted outp
       parserSources: { A: parserSource },
     });
     expect(changed(base, head)).toEqual([
+      `${replayA}: Removed replay declaration for test-a:2`,
       "test-a: parser version 1 must not be lower than base 2",
     ]);
   }
@@ -1066,6 +1079,7 @@ test("independent parser entries enforce the current version floor", () => {
   const lowered = fixture({ entryLayout: true, versions: { A: 2 } });
 
   expect(changed(base, lowered)).toEqual([
+    `${replayA}: Removed replay declaration for test-a:3`,
     expect.stringContaining(
       "test-a: parser version 2 must not be lower than base 3",
     ),
@@ -1946,18 +1960,53 @@ test("trees without decoded source retain empty and non-code identities", () => 
   }
 });
 
+test.each([
+  [`${replayDirectory}/unknown.json`, [], "unregistered source"],
+  [replayA, [{ ...pendingReplay(2), source: "test-b" }], "test-b"],
+  [replayA, [pendingReplay(10), pendingReplay(2)], "ascending"],
+  [replayA, [pendingReplay(2), pendingReplay(2)], "Duplicate"],
+  [legacyReplay, [], "Remove"],
+] as const)("replay files reject %s %j (%s)", (file, rows, reason) => {
+  const base = fixture();
+  const head = fixture();
+  head.set(file, JSON.stringify(rows));
+  const errors = checkParserVersions({ base, head });
+  expect(errors).toEqual([expect.stringContaining(file)]);
+  expect(errors.at(0)).toContain(reason);
+});
+
+test.each([legacyReplay, replayA])(
+  "replay history survives a base using %s",
+  (file) => {
+    const base = fixture();
+    const head = fixture();
+    const rows = JSON.stringify([pendingReplay(2), pendingReplay(10)]);
+    base.set(file, rows);
+    head.set(replayA, rows);
+    expect(checkParserVersions({ base, head })).toEqual([]);
+    head.set(replayA, JSON.stringify([pendingReplay(10)]));
+    expect(checkParserVersions({ base, head })).toEqual([
+      expect.stringContaining(
+        `${replayA}: Removed replay declaration for test-a:2`,
+      ),
+    ]);
+    head.delete(replayA);
+    expect(checkParserVersions({ base, head })).toHaveLength(2);
+  },
+);
+
 test("every parser bump requires a declaration for its exact source and target version", () => {
   const base = fixture();
   const head = fixture({ versions: { A: 2 } });
   expect(checkParserVersions({ base, head })).toEqual([]);
-  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[]");
+  head.set(replayA, "[]");
   expect(checkParserVersions({ base, head })).toEqual([
     expect.stringContaining(
       "test-a: parser version 2 requires a replay declaration",
     ),
   ]);
   head.set(
-    PARSER_REPLAY_DECLARATIONS_PATH,
+    `${replayDirectory}/test-b.json`,
     JSON.stringify([
       {
         source: "test-b",
@@ -1973,7 +2022,7 @@ test("every parser bump requires a declaration for its exact source and target v
     ),
   ]);
   head.set(
-    PARSER_REPLAY_DECLARATIONS_PATH,
+    replayA,
     JSON.stringify([
       {
         source: "test-a",
@@ -1995,7 +2044,7 @@ test("typed no-stored-row-effect reasons cover deliberate bumps without a stored
   const head = fixture({ versions: { A: 2 } });
   for (const reason of NO_STORED_ROW_EFFECT_REASONS) {
     head.set(
-      PARSER_REPLAY_DECLARATIONS_PATH,
+      replayA,
       JSON.stringify([
         {
           source: "test-a",
@@ -2030,7 +2079,7 @@ test("typed no-stored-row-effect reasons cover deliberate bumps without a stored
       explanation: " ",
     },
   ]) {
-    head.set(PARSER_REPLAY_DECLARATIONS_PATH, JSON.stringify([declaration]));
+    head.set(replayA, JSON.stringify([declaration]));
     expect(checkParserVersions({ base, head })).toEqual([
       expect.stringContaining("Every replay declaration requires"),
       expect.stringContaining(
@@ -2044,16 +2093,16 @@ test("replay declaration self-test rejects deletion, duplicates and malformed re
   const base = fixture();
   const head = fixture({ versions: { A: 2 } });
   expect(checkParserVersions({ base, head })).toEqual([]);
-  head.delete(PARSER_REPLAY_DECLARATIONS_PATH);
+  head.delete(replayA);
   expect(checkParserVersions({ base, head })).toEqual([
     expect.stringContaining("requires a replay declaration"),
   ]);
-  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "{}");
+  head.set(replayA, "{}");
   expect(checkParserVersions({ base, head })).toEqual([
     expect.stringContaining("must be an array"),
     expect.stringContaining("requires a replay declaration"),
   ]);
-  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[");
+  head.set(replayA, "[");
   expect(checkParserVersions({ base, head })).toEqual([
     expect.stringContaining("must be valid JSON"),
     expect.stringContaining("requires a replay declaration"),
@@ -2064,12 +2113,9 @@ test("replay declaration self-test rejects deletion, duplicates and malformed re
     type: "pending-enrolment-wave",
     wave: "fixture",
   } satisfies ParserReplayDeclaration;
-  head.set(
-    PARSER_REPLAY_DECLARATIONS_PATH,
-    JSON.stringify([declaration, declaration]),
-  );
+  head.set(replayA, JSON.stringify([declaration, declaration]));
   expect(checkParserVersions({ base, head })).toEqual([
-    "Duplicate replay declaration for test-a:2",
+    `${replayA}: Duplicate replay declaration for test-a:2`,
   ]);
 });
 
@@ -2948,14 +2994,12 @@ test("a base from before a derivation version declares nothing to compare", () =
   expect(checkParserVersions({ base, head })).toEqual([]);
 });
 
-test("parser version bump without declaration names replay-declarations.json and JSON shape", () => {
+test("parser version bump without declaration names its source file and JSON shape", () => {
   const base = fixture();
   const head = fixture({ versions: { A: 2 } });
-  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[]");
+  head.set(replayA, "[]");
   const errors = checkParserVersions({ base, head });
-  expect(errors).toEqual([
-    expect.stringContaining(PARSER_REPLAY_DECLARATIONS_PATH),
-  ]);
+  expect(errors).toEqual([expect.stringContaining(replayA)]);
   expect(errors[0]).toContain('"parserVersion":2');
 });
 
@@ -2973,13 +3017,13 @@ test("parser version bump missing both declaration and fingerprint reports both 
   const fpPath = `${ADAPTERS}replay-parser-fingerprints/test-a.json`;
   const base = fixture();
   const head = fixture({ versions: { A: 2 } });
-  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[]");
+  head.set(replayA, "[]");
   head.delete(fpPath);
   const errors = checkParserVersions({ base, head });
   expect(errors).toHaveLength(2);
   expect(errors).toEqual(
     expect.arrayContaining([
-      expect.stringContaining(PARSER_REPLAY_DECLARATIONS_PATH),
+      expect.stringContaining(replayA),
       expect.stringContaining(fpPath),
     ]),
   );

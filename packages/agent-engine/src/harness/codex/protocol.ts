@@ -71,6 +71,7 @@ export const ThreadResponseSchema = v.object({
   activePermissionProfile: ActivePermissionProfileSchema,
   approvalPolicy: v.optional(v.unknown()),
   approvalsReviewer: v.optional(v.unknown()),
+  cwd: v.optional(v.unknown()),
   sandbox: v.optional(v.unknown()),
   thread: v.object({ id: v.string() }),
 });
@@ -78,7 +79,11 @@ export const ThreadResponseSchema = v.object({
 /** The permissions Codex says a thread runs at. */
 export type CodexReportedPermissions = Pick<
   v.InferOutput<typeof ThreadResponseSchema>,
-  "activePermissionProfile" | "approvalPolicy" | "approvalsReviewer" | "sandbox"
+  | "activePermissionProfile"
+  | "approvalPolicy"
+  | "approvalsReviewer"
+  | "cwd"
+  | "sandbox"
 >;
 
 /** The skills the app server found per working directory. */
@@ -468,6 +473,7 @@ export const CODEX_NOTIFICATIONS = {
       activePermissionProfile: ActivePermissionProfileSchema,
       approvalPolicy: v.optional(v.unknown()),
       approvalsReviewer: v.optional(v.unknown()),
+      cwd: v.optional(v.unknown()),
       sandboxPolicy: v.optional(v.unknown()),
     }),
   }),

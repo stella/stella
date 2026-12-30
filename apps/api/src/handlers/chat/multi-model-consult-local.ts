@@ -155,6 +155,8 @@ export type LocalConsultDeps = {
   owner: RunOwner;
   /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
   attachments?: readonly MessageFileAttachment[] | undefined;
+  /** Matters whose content or attachments the local consult draws on. */
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -202,12 +204,14 @@ export const createDefaultLocalConsultDeps = ({
   metering,
   owner,
   attachments,
+  workspaceIds,
   toolRun,
   recordAudit,
 }: {
   metering: AIUsageMetering;
   owner: RunOwner;
   attachments?: readonly MessageFileAttachment[] | undefined;
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
@@ -218,6 +222,7 @@ export const createDefaultLocalConsultDeps = ({
     metering,
     owner,
     ...(attachments === undefined ? {} : { attachments }),
+    ...(workspaceIds === undefined ? {} : { workspaceIds }),
     ...(toolRun === undefined ? {} : { toolRun }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
@@ -572,18 +577,22 @@ const awaitLocalCompletionRun = async ({
       }
 
       if (run.state === "lost" || run.state === "rejected") {
-        const code =
-          run.state === "lost"
-            ? CHAT_CONSULT_ERROR_CODE.desktopUnavailable
-            : CHAT_CONSULT_ERROR_CODE.providerError;
+        let code: ChatConsultErrorCode = CHAT_CONSULT_ERROR_CODE.providerError;
+        let message = "The local harness rejected the completion request.";
+        if (run.state === "lost" && run.lostReason === "access_removed") {
+          code = CHAT_CONSULT_ERROR_CODE.entitlementDenied;
+          message =
+            "Access to a matter used by this run ended before it finished.";
+        } else if (run.state === "lost") {
+          code = CHAT_CONSULT_ERROR_CODE.desktopUnavailable;
+          message =
+            "The connected computer disconnected before finishing the response.";
+        }
         await emitAudit(code, desktopId, runId);
         return {
           outcome: "failed",
           errorCode: code,
-          message:
-            run.state === "lost"
-              ? "The connected computer disconnected before finishing the response."
-              : "The local harness rejected the completion request.",
+          message,
           desktopId,
           runId,
         };
@@ -769,6 +778,9 @@ const executeLocalConsultCompletionOnce = async ({
     messages: toCompletionMessages(evidence),
     ...(hasAttachments && deps.attachments !== undefined
       ? { attachments: deps.attachments }
+      : {}),
+    ...(deps.workspaceIds !== undefined && deps.workspaceIds.length > 0
+      ? { workspaceIds: deps.workspaceIds }
       : {}),
     maxOpenCompletions: MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   });

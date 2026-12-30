@@ -57,6 +57,7 @@ export const DICTATION_READY = {
   destinationChosen: false,
   enabled: true,
   failure: null,
+  failureInputDevice: null,
   holdKey: "combination",
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],
@@ -105,6 +106,7 @@ export const SETTINGS_DICTATION = {
   destination: "cloud",
   enabled: true,
   failure: null,
+  failureInputDevice: null,
   failureKeptInHistory: false,
   fixKeys: { code: "KeyT", modifiers: ["alt", "shift"] },
   fixShortcut: true,
@@ -139,6 +141,7 @@ export const SETTINGS_DICTATION = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  barPlacement: "floating",
   sounds: true,
   speakersOnly: true,
   stopPhrases: {

@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Ondulado",
       "styleStrikethrough": "Tachado",
       "visibilityShared": "Compartilhado com a organização",
-      "visibilitySharedWithMatter": "Compartilhado com o caso"
+      "visibilitySharedWithMatter": "Compartilhado com o caso",
+      "wordsUnavailable": "Não é possível mostrar destaques e comentários no texto agora. Eles estão salvos e voltarão a aparecer."
     },
     "contents": {
       "aiSection": "{section} (seção gerada por IA)",

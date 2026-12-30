@@ -1915,7 +1915,8 @@
       "styleSquiggly": "خط متموج",
       "styleStrikethrough": "يتوسطه خط",
       "visibilityShared": "مشارك مع المؤسسة",
-      "visibilitySharedWithMatter": "مشارك مع الملف القانوني"
+      "visibilitySharedWithMatter": "مشارك مع الملف القانوني",
+      "wordsUnavailable": "لا يمكن عرض التمييزات والتعليقات في النص حاليًا. إنها محفوظة وستظهر مرة أخرى."
     },
     "contents": {
       "aiSection": "{section} (قسم مُنشأ بالذكاء الاصطناعي)",

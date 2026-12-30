@@ -20,7 +20,8 @@ import {
 } from "./dictation-notice";
 import type { DictationNoticeSnapshot } from "./dictation-notice";
 
-type DictationInputFailure = "lidClosed" | "microphone" | "nothingHeard";
+type DictationInputFailure =
+  "lidClosed" | "microphone" | "microphoneSilent" | "nothingHeard";
 
 /**
  * The action under a Settings → Dictation or setup failure line when a
@@ -61,14 +62,17 @@ export const DictationInputFix = ({
   if (snapshot === null) {
     return null;
   }
-  const { action } = dictationNoticeCopy(
+  const { action, title } = dictationNoticeCopy(
     { fix: snapshot.fix, kind: failure },
     DESKTOP_PLATFORM,
   );
   if (action === null) {
     return null;
   }
-  const inputDevice = snapshot.kind === failure ? snapshot.inputDevice : null;
+  const inputDevice =
+    snapshot.kind === failure && title !== "noSound"
+      ? snapshot.inputDevice
+      : null;
   return (
     <div className="flex flex-wrap items-center gap-3">
       {inputDevice === null ? null : (

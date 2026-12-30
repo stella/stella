@@ -80,7 +80,7 @@ describe("handler retention declarations", () => {
       expect(declaration.ttlColumn.trim()).not.toBe("");
       expect(declaration.sweeper.trim()).not.toBe("");
     }
-    const sources = new Map<string, string>();
+    const names = new Set<string>();
     for (const name of new Bun.Glob("src/**/*.{ts,tsx}").scanSync({
       cwd: apiRoot,
     })) {
@@ -91,15 +91,19 @@ describe("handler retention declarations", () => {
       ) {
         continue;
       }
-      sources.set(name, readFileSync(path.join(apiRoot, name), "utf-8"));
+      names.add(name);
     }
     const routes = exemptRouteFiles();
     expect(routes.length).toBeGreaterThan(0);
     const result = collectRetentionWrites({
-      sources,
-      roots: [...sources.keys()].filter((name) =>
-        name.startsWith("src/handlers/"),
-      ),
+      sources: {
+        has: (name) => names.has(name),
+        get: (name) =>
+          names.has(name)
+            ? readFileSync(path.join(apiRoot, name), "utf-8")
+            : undefined,
+      },
+      roots: [...names].filter((name) => name.startsWith("src/handlers/")),
       routeFiles: routes,
       declarations: new Set(Object.keys(TABLE_RETENTION)),
     });
@@ -140,6 +144,55 @@ describe("handler retention declarations", () => {
       declarations: new Set(),
     });
     expect(result.tables).toEqual(["records"]);
+    expect(result.issues).toEqual([
+      "src/handlers/fixture.ts: missing retention declaration for records",
+    ]);
+  });
+
+  test("finds a factory that arrives through a default import", () => {
+    const result = collectRetentionWrites({
+      sources: new Map([
+        [
+          "src/handlers/fixture.ts",
+          'import publicHandler from "./factory"; const records = pgTable("records", {}); publicHandler({}, () => db.insert(records).values({}));',
+        ],
+        [
+          "src/handlers/factory.ts",
+          "const alias = createSafePublicHandler; export default alias;",
+        ],
+      ]),
+      roots: ["src/handlers/fixture.ts"],
+      routeFiles: [],
+      declarations: new Set(),
+    });
+    expect(result.issues).toEqual([
+      "src/handlers/fixture.ts: missing retention declaration for records",
+    ]);
+  });
+
+  test.each([
+    {
+      where: "in a call",
+      source:
+        "createSafePublic\\u0048andler({}, () => db.insert(records).values({}));",
+    },
+    {
+      where: "in an import",
+      source:
+        'import { "createSafePublic\\x48andler" as handler } from "api"; handler({}, () => db.insert(records).values({}));',
+    },
+  ])("finds a factory whose name holds an escape $where", ({ source }) => {
+    const result = collectRetentionWrites({
+      sources: new Map([
+        [
+          "src/handlers/fixture.ts",
+          `const records = pgTable("records", {}); ${source}`,
+        ],
+      ]),
+      roots: ["src/handlers/fixture.ts"],
+      routeFiles: [],
+      declarations: new Set(),
+    });
     expect(result.issues).toEqual([
       "src/handlers/fixture.ts: missing retention declaration for records",
     ]);
