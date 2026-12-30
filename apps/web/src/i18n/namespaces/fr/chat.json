@@ -1273,6 +1273,7 @@
       "sourceCode": "Code source",
       "statusWaiting": "En attente",
       "subagent": "Sous-tâche en cours",
+      "subagentExplore": "Parcourt les fichiers",
       "toggleDetails": "Afficher les détails",
       "unrestoredFields": "En mode anonymisé, {count, plural, one {# champ n’a pas pu être rempli} other {# champs n’ont pas pu être remplis} many {# champs n’ont pas pu être remplis}} avec des valeurs réelles. À vérifier : {fields}",
       "updatePlan": "Mise à jour du plan",

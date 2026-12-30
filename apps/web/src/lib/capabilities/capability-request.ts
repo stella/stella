@@ -122,6 +122,7 @@ export type AppOnlyWriteId =
   | "sharepoint.access-policy.update"
   | "sharepoint.capabilities.update"
   | "entities.comment-mentions.create"
+  | "entities.ending-text.read"
   | "sharepoint.connect"
   | "sharepoint.connection.delete"
   | "sharepoint.enablement.update"

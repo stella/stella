@@ -25,7 +25,9 @@ test("transcript fade appears only while content remains below the viewport", as
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   const transcript = page.getByRole("log");
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   const viewport = transcript.locator('[data-slot="scroll-area-viewport"]');

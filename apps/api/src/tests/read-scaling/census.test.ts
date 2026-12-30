@@ -181,6 +181,7 @@ import {
 import { timeEntryReportScalingScenario } from "./time-entry-report";
 import { suggestionRangeScalingScenario } from "./time-suggestion-range";
 import {
+  endingTextScalingScenario,
   unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,
@@ -280,6 +281,7 @@ const measuredApiScenarios = [
   recoveryDraftDownloadScalingScenario,
   matterRecoveryDraftListScalingScenario,
   matterRecoveryDraftDownloadScalingScenario,
+  endingTextScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,

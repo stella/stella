@@ -213,7 +213,7 @@ test("history read failures expose retry and recover", async () => {
   const view = mount({ refresh: async () => undefined });
   await waitFor(() => expect(view.getByRole("alert")).toBeTruthy());
   readStatus = 200;
-  fireEvent.click(view.getByRole("button", { name: "Retry" }));
+  fireEvent.click(view.getByRole("button", { name: messages.common.retry }));
   await waitFor(() =>
     expect(view.getByRole("button", { name: "Change 3" })).toBeTruthy(),
   );

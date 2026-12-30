@@ -1273,6 +1273,7 @@
       "sourceCode": "Pirmkods",
       "statusWaiting": "Gaida",
       "subagent": "Tiek veikts apakšuzdevums",
+      "subagentExplore": "Pārskata failus",
       "toggleDetails": "Pārslēgt detaļas",
       "unrestoredFields": "Anonimizētajā režīmā ar īstajām vērtībām neizdevās aizpildīt {count, plural, zero {# laukus} one {# lauku} other {# laukus}}. Pārbaudiet: {fields}",
       "updatePlan": "Plāna atjaunināšana",

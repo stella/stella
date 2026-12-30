@@ -808,6 +808,18 @@
       "description": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
       "title": "Cree su primer asunto"
     },
+    "endingText": {
+      "deleteAnyway": "Eliminar de todos modos",
+      "documents": "{count, plural, one {Afecta a # documento.} many {Afecta a # de documentos.} other {Afecta a # documentos.}}",
+      "failed": "No se pudo comprobar si hay cambios sin publicar.",
+      "kept": "Aquí hay cambios sin publicar de {names}. Si continúas, {count, plural, one {esa persona podrá} many {esas personas podrán} other {esas personas podrán}} descargar sus cambios desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "keptOwn": "Aquí hay cambios tuyos sin publicar. Si continúas, podrás descargarlos desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "lost": "{count, plural, one {Una copia sin guardar de {names} se eliminará definitivamente. No se conserva.} many {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.} other {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.}}",
+      "lostOwn": "Tu copia sin guardar se eliminará definitivamente. No se conserva.",
+      "more": "{count, plural, one {# persona más} many {# de personas más} other {# personas más}}",
+      "nothingDeletedYet": "Todavía no se ha eliminado nada.",
+      "unnamed": "{count, plural, one {otra persona} many {otras # de personas} other {otras # personas}}"
+    },
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
     "fields": {
       "calculating": "Calculando…",

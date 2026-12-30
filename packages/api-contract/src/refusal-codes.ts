@@ -755,6 +755,7 @@ export type StructuralApiRefusalCode =
   | "unsaved_copy_invalid"
   | "unsaved_copy_limit_reached"
   | "unsaved_copy_not_found"
+  | "unsaved_text_would_end"
   | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"

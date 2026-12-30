@@ -60,6 +60,7 @@ afterAll(unregisterDomEnvironment);
 const mount = (
   reply: (request: Request) => Response | Promise<Response>,
   shown: Version = version,
+  older: Version[] = [],
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -96,7 +97,7 @@ const mount = (
               currentVersionId={version.id}
               entityId={entityId}
               onSwitchVersion={() => undefined}
-              versions={[shown]}
+              versions={[shown, ...older]}
               workspaceId={workspaceId}
             />
           </QueryClientProvider>
@@ -195,6 +196,68 @@ test("a saved comparison says which tracked changes stayed, and only where some 
     ),
   ).not.toBeNull();
   expect(queryByText(/in the target version/u)).toBeNull();
+});
+
+test("deleting a version names the text it would end, and asks again when the server does", async () => {
+  const shown = spyOn(stellaToast, "add");
+  const questions: unknown[] = [];
+  const deletions: unknown[] = [];
+  const view = mount(
+    async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === `/v1/entities/${workspaceId}/ending-text`) {
+        questions.push(await request.json());
+        return Response.json({
+          endingText: {
+            confirmation: `answer-${questions.length}`,
+            documents: 1,
+            kept: { own: false, names: ["Eva Malá"], others: 0 },
+            keptDays: 30,
+            lost: { own: false, names: [], others: 0 },
+          },
+        });
+      }
+      if (request.method === "DELETE") {
+        deletions.push(await request.json());
+        return deletions.length === 1
+          ? Response.json(
+              { message: "Asked again", code: "unsaved_text_would_end" },
+              { status: 409 },
+            )
+          : Response.json({});
+      }
+      return Response.json({ drafts: [], nextCursor: null });
+    },
+    version,
+    [{ ...version, id: "019a0000-0000-7000-8000-000000000206" }],
+  );
+  const words = messages.workspaces.endingText;
+  const row = view.getAllByText("v1").at(0) ?? panic("Expected the version");
+  fireEvent.contextMenu(row);
+  fireEvent.click(await view.findByText(messages.fileDetail.deleteVersion));
+
+  fireEvent.click(
+    await view.findByRole("button", { name: words.deleteAnyway }),
+  );
+  await view.findByText(words.nothingDeletedYet, { exact: false });
+  expect(view.getByRole("alertdialog").textContent).toContain(
+    "Unpublished changes by \u2068Eva Malá\u2069 are saved here.",
+  );
+  expect(shown).not.toHaveBeenCalled();
+  await waitFor(() => expect(questions).toHaveLength(2));
+  fireEvent.click(
+    await view.findByRole("button", { name: words.deleteAnyway }),
+  );
+
+  await waitFor(() => expect(deletions).toHaveLength(2));
+  expect(questions.at(0)).toEqual({ type: "version", versionId: version.id });
+  expect(deletions).toEqual([
+    { confirmedUnsavedText: "answer-1" },
+    { confirmedUnsavedText: "answer-2" },
+  ]);
+  await waitFor(() =>
+    expect(view.queryAllByRole("alertdialog").length).toBe(0),
+  );
 });
 
 test("a version says what its file was called on upload", () => {

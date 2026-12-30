@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-connect-characters",
+  "delta": 129,
+  "reason": "delete_document takes confirmed_unsaved_text, the answer to a refusal that names whose unpublished text a deletion ends. The input says only where the value comes from and that the person has to agree; everything else is in the refusal."
+}
