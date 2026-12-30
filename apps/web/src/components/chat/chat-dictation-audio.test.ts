@@ -1,10 +1,11 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   classifyMicrophoneAccessError,
   encodeWav,
   mixChannelsToMono,
+  transcribeDictationAudio,
 } from "@/components/chat/chat-dictation-audio";
 
 describe("encodeWav", () => {
@@ -88,5 +89,60 @@ describe("classifyMicrophoneAccessError", () => {
     cyclic.cause = cyclic;
     expect(classifyMicrophoneAccessError(cyclic)).toBe("no-microphone");
     expect(classifyMicrophoneAccessError("unknown")).toBe("error");
+  });
+});
+
+describe("transcribeDictationAudio", () => {
+  const originalAudioContext = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "OfflineAudioContext",
+  );
+
+  const refuseDecoding = (name: string) => {
+    Object.defineProperty(globalThis, "OfflineAudioContext", {
+      configurable: true,
+      value: class {
+        async decodeAudioData() {
+          return await Promise.reject(new DOMException("Refused", name));
+        }
+      },
+    });
+  };
+
+  const transcribe = async (bytes: number) =>
+    await transcribeDictationAudio({
+      audio: new Blob([new Uint8Array(bytes)], { type: "audio/webm" }),
+      context: undefined,
+    });
+
+  afterEach(() => {
+    if (originalAudioContext === undefined) {
+      Reflect.deleteProperty(globalThis, "OfflineAudioContext");
+      return;
+    }
+    Object.defineProperty(
+      globalThis,
+      "OfflineAudioContext",
+      originalAudioContext,
+    );
+  });
+
+  test("a recording of headers alone, or of nothing, is silent", async () => {
+    refuseDecoding("EncodingError");
+
+    expect(await transcribe(0)).toEqual({ type: "silent" });
+    expect(await transcribe(110)).toEqual({ type: "silent" });
+  });
+
+  test("a longer recording that cannot be decoded is an error", async () => {
+    refuseDecoding("EncodingError");
+
+    expect((await transcribe(64 * 1024)).type).toBe("error");
+  });
+
+  test("any other failure is an error whatever the size", async () => {
+    refuseDecoding("NotSupportedError");
+
+    expect((await transcribe(110)).type).toBe("error");
   });
 });
