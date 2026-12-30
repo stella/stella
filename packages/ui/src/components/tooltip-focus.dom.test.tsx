@@ -6,15 +6,17 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register();
-const { act, cleanup, render } = await import("@testing-library/react");
-const { Tooltip, TooltipPopup, TooltipTrigger } = await import("./tooltip");
+const { act, cleanup, render, fireEvent } =
+  await import("@testing-library/react");
+const { Tooltip, TooltipProvider, TooltipPopup, TooltipTrigger } =
+  await import("./tooltip");
 
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
 
 const show = (trigger: ReactElement, onOpenChange?: (open: boolean) => void) =>
   render(
-    <>
+    <TooltipProvider>
       <button type="button">Before</button>
       <div id="popup">
         <button type="button">In the popup</button>
@@ -23,7 +25,7 @@ const show = (trigger: ReactElement, onOpenChange?: (open: boolean) => void) =>
         <TooltipTrigger render={trigger}>Trigger</TooltipTrigger>
         <TooltipPopup>Name</TooltipPopup>
       </Tooltip>
-    </>,
+    </TooltipProvider>,
   );
 
 /** Moves the focus to the trigger from the element named, or from none. */
@@ -68,4 +70,43 @@ test.each([
   await focusFrom(view, from);
   expect(isOpen()).toBe(open);
   expect(reported).toEqual(open ? [true] : []);
+});
+
+test.each(["mouse", "touch"])(
+  "focus moved after a %s press does not announce a popup",
+  async (pointerType) => {
+    const view = show(<button type="button" aria-label="Record" />);
+    const before = view.getByText("Before");
+    fireEvent.pointerDown(before, { pointerType });
+    fireEvent.keyDown(before, { key: "Shift", shiftKey: true });
+    fireEvent.click(before);
+    await focusFrom(view, "Before");
+    expect(isOpen()).toBe(false);
+    fireEvent.keyDown(view.getByText("Trigger"), { key: "Tab" });
+    await focusFrom(view, "Before");
+    expect(isOpen()).toBe(true);
+  },
+);
+
+test("closing a nested provider after a pointer press keeps the outer focus quiet", async () => {
+  const surface = (nested: boolean) => (
+    <TooltipProvider>
+      {nested && (
+        <TooltipProvider>
+          <button type="button">Picker</button>
+        </TooltipProvider>
+      )}
+      <Tooltip>
+        <TooltipTrigger>Next</TooltipTrigger>
+        <TooltipPopup>Next action</TooltipPopup>
+      </Tooltip>
+    </TooltipProvider>
+  );
+  const view = render(surface(true));
+  fireEvent.pointerDown(view.getByText("Picker"), { pointerType: "mouse" });
+  view.rerender(surface(false));
+  await act(async () => {
+    view.getByText("Next").focus();
+  });
+  expect(isOpen()).toBe(false);
 });

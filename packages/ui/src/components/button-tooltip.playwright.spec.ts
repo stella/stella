@@ -86,3 +86,27 @@ test("an icon-only button still names itself in a tooltip", async ({
     });
   }
 });
+
+test("a mouse-opened picker leaves the icon named without a tooltip until Tab", async ({
+  page,
+}) => {
+  await page.goto(fixturePath);
+  const size = "icon-round";
+  const opener = page.getByRole("button", { name: `Open the ${size} outline` });
+  await opener.click();
+  const name = `Add a ${size} section`;
+  const icon = page.getByRole("button", { name });
+  await expect(icon).toBeFocused();
+  await expect(tooltips(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Second row" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(icon).toBeFocused();
+  await expect(tooltips(page)).toHaveText(name);
+  await page.keyboard.press("Escape");
+  await expect(tooltips(page)).toHaveCount(0);
+  await expect(icon).toBeVisible();
+  await page.keyboard.press("Tab");
+  await icon.hover();
+  await expect(tooltips(page)).toHaveText(name);
+});
