@@ -642,6 +642,12 @@ export const desktopEditSessions = p.pgTable(
       string[] | null
     >(),
     checkpointUpdatedAt: timestamptz("checkpoint_updated_at"),
+    /**
+     * Until when a link given out for the file in `checkpointFileId` is good.
+     * Null while none was given out for it, as after each save, which stores a
+     * new file.
+     */
+    checkpointLinkExpiresAt: timestamptz("checkpoint_link_expires_at"),
     /** People named in comments of this draft, told once a version holds them. */
     commentMentionIntents: jsonb("comment_mention_intents").$type<
       CommentMentionIntent[]
@@ -1473,6 +1479,12 @@ export const pendingUploads = p.pgTable(
 export const BUFFER_OBJECT_CLEANUP_INTENT_STATUS = {
   ORPHANED: "orphaned",
   RECOVERING: "recovering",
+  /**
+   * The automatic save of an open edit that a newer save replaced. Like
+   * `orphaned`, except that a legal hold does not keep its object
+   * (`retainedObjects`), so nothing else may be recorded as one.
+   */
+  REPLACED_DRAFT: "replaced_draft",
   WRITING: "writing",
 } as const;
 
@@ -1517,6 +1529,7 @@ export const bufferObjectCleanupIntents = p.pgTable(
         enum: [
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING,
+          BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT,
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING,
         ],
       })
@@ -1641,7 +1654,7 @@ export const bufferObjectCleanupIntents = p.pgTable(
       ),
       p.check(
         "buffer_object_cleanup_status_check",
-        sql`${table.status} IN (${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING})`,
+        sql`${table.status} IN (${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING})`,
       ),
       // Lifecycle deletion may transfer the intent through its scoped
       // transaction. The original scoped writer may remove it only after its

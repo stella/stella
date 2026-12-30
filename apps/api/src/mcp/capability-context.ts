@@ -20,6 +20,7 @@ import { capabilityRoute } from "@/api/lib/capability-route";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { mcpMemberAuthority } from "@/api/mcp/effective-authority";
 import { bindWorkspaceRecorder } from "@/api/mcp/tool-utils";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
 /**
  * What a capability's handler is given through MCP: the context a route
@@ -67,7 +68,7 @@ const recorderFactory =
  * (`mcpMemberAuthority`), and only AI consumers load organization settings.
  */
 const mcpMemberCaller = (
-  context: McpRequestResources,
+  context: AuthorizedMcpRequestContext,
   request: Request,
 ): MemberCaller => {
   // Executable gateway contexts must provide an operation-local scope. The
@@ -95,6 +96,7 @@ const mcpMemberCaller = (
   );
 
   return {
+    templateSkills: context.templateSkills,
     user: { id: context.userId, email: context.userEmail },
     session: {
       id: null,
@@ -151,7 +153,7 @@ export const capabilityHandlerContext = ({
 }: {
   capabilityId: string;
   idempotency?: { type: "replay" };
-  context: McpRequestResources;
+  context: AuthorizedMcpRequestContext;
   input: { body: unknown; params: unknown; query: unknown };
   request: Request;
   workspaceId: SafeId<"workspace"> | undefined;

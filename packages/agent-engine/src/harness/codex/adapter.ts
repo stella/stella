@@ -28,6 +28,7 @@ import {
   type HarnessUsageLimit,
   limitsNetwork,
   networkPolicyRefusal,
+  webSearchOf,
 } from "../adapter";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
@@ -633,8 +634,8 @@ const continueTurn = async (
     });
   }
   const client = appServer.client;
-  // The approval mode is fixed with the thread, and an effort left unset
-  // would keep the last turn's: either needs a new process.
+  // The approval mode and the web search are fixed with the thread, and an
+  // effort left unset would keep the last turn's: each needs a new process.
   const ran = appServer.settings;
   if (ran && ran.fileScope !== fileScope(input)) {
     await settlesWithin(appServer.stop(client), options.gracePeriodMs);
@@ -650,6 +651,7 @@ const continueTurn = async (
   if (
     ran === null ||
     ran.approvals !== input.policy.approvals ||
+    ran.webSearch !== webSearchOf("codex", input.policy) ||
     (input.reasoningEffort === null && ran.effort !== null)
   ) {
     await settlesWithin(appServer.stop(client), options.gracePeriodMs);
@@ -708,6 +710,7 @@ const settingsOf = (input: HarnessTurnInput): CodexProcessSettings => ({
   model: input.model,
   effort: input.reasoningEffort,
   approvals: input.policy.approvals,
+  webSearch: webSearchOf("codex", input.policy),
 });
 
 const startTurn = async (

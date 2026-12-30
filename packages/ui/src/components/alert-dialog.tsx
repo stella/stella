@@ -4,8 +4,8 @@ import type * as React from "react";
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
+import { dialogViewportRef } from "../lib/dialog-viewport";
 import {
-  dialogViewportRef,
   NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
   NOTICE_ROOM_CENTERED_CLASS_NAME,
 } from "../lib/notice-room";

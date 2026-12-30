@@ -41,6 +41,7 @@ import {
   BATCH_MEMORY,
   batchMemoryVerdict,
   maxRssBytesToMb,
+  soloPeakAnnotation,
 } from "./resource-usage";
 import {
   measuredTestRssTable,
@@ -124,10 +125,11 @@ if (shard !== null) {
     `API test shard ${shard.index}/${shard.count}: ${testPaths.length}/${allTestPaths.length} files`,
   );
 }
+const rssTable = measuredTestRssTable();
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    testRssTableMeasuredAt(measuredTestRssTable()),
+    testRssTableMeasuredAt(rssTable),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -370,6 +372,7 @@ const planBatches = ({
     .filter(({ testFiles }) => testFiles.length > 0);
 
 const composedBatches = await planApiTestBatches({
+  rssTable,
   executionMode: rssMode.mode,
   apiRoot,
   propertyOnly,
@@ -585,6 +588,11 @@ const runTests = async ({
         return 1;
       }
       measurements.push({ file, peakMb, exitCode });
+    } else {
+      const warning = soloPeakAnnotation(testFiles, peakMb, rssTable.files);
+      if (warning !== undefined) {
+        log.out(warning);
+      }
     }
     log.out(
       apiBatchPeakLine({

@@ -614,6 +614,8 @@ const UploadDocumentDialog = lazy(async () => {
 });
 
 type SearchDialogProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialWorkspaceId?: string | undefined;
@@ -872,6 +874,8 @@ const searchWindowClass = (
   );
 
 export const SearchDialog = ({
+  finalFocus,
+  popupRef,
   open,
   onOpenChange,
   initialWorkspaceId,
@@ -2033,6 +2037,8 @@ export const SearchDialog = ({
             edge left the page (and an open sidebar) showing above it while
             its last rows ran under the browser toolbar. */}
         <CommandDialogPopup
+          finalFocus={finalFocus}
+          ref={popupRef}
           aria-label={t("common.search")}
           mobileLayout={DIALOG_MOBILE_LAYOUT.fullscreen}
           className={cn(

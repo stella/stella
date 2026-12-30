@@ -10,6 +10,7 @@ import { Result } from "better-result";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import {
   assembleDocumentOcrResult,
+  composeDocumentPages,
   DocumentOcrError,
   type DocumentOcrResult,
   validateOcrResult,
@@ -22,12 +23,14 @@ import {
   readTenantS3ArrayBuffer,
   S3ObjectTooLargeError,
 } from "@/api/lib/s3-presign";
+import { readShownPdfPageTextsResult } from "@/api/lib/search/extract-content";
 import type { spawnWorker } from "@/api/lib/subprocess";
 
 import { recognizeIndexedLocalPages } from "./local-pages";
 
 export const recognizePdfTextLocally = async ({
   resolveModelDir = () => envDocumentProcessingWorker.DOCUMENT_OCR_MODEL_DIR,
+  readPages = readShownPdfPageTextsResult,
   runWorker,
   scope,
   signal,
@@ -39,6 +42,7 @@ export const recognizePdfTextLocally = async ({
   /** A file key: the source was scanned when it was stored. */
   sourceKey: FileKey;
   resolveModelDir?: () => string | undefined;
+  readPages?: typeof readShownPdfPageTextsResult;
   runWorker?: typeof spawnWorker;
 }): Promise<Result<DocumentOcrResult, DocumentOcrError>> =>
   Result.flatten(
@@ -65,8 +69,30 @@ export const recognizePdfTextLocally = async ({
             }),
         );
         signal.throwIfAborted();
+        // As long as native extraction has, so that both find the same.
+        const own = await readPages(source, {
+          signal,
+          timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
+        });
+        signal.throwIfAborted();
+        if (own.isErr()) {
+          return Result.err(
+            new DocumentOcrError({
+              code: "request_failed",
+              message: "The file's own text could not be read",
+              cause: own.error,
+            }),
+          );
+        }
+        // Without an unread page the request is for the whole file, as it is
+        // for a file whose own text is not known to be what its pages show.
+        const partly =
+          own.value !== null && own.value.unreadPages.length > 0
+            ? own.value
+            : null;
         const pages = await recognizeIndexedLocalPages({
           source: new Blob([source]),
+          ...(partly ? { pageNumbers: partly.unreadPages } : {}),
           signal,
           modelDir,
           runWorker,
@@ -76,7 +102,11 @@ export const recognizePdfTextLocally = async ({
         }
         return Result.ok(
           validateOcrResult(
-            assembleDocumentOcrResult(pages.value.map((page) => page.content)),
+            assembleDocumentOcrResult(
+              partly
+                ? composeDocumentPages(partly.texts, pages.value)
+                : pages.value.map((page) => page.content),
+            ),
           ),
         );
       },

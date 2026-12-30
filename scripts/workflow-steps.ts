@@ -45,17 +45,18 @@ export const workflowCiInstallFlags = (
 const isStepRecord = (step: unknown): step is Record<string, unknown> =>
   typeof step === "object" && step !== null && !Array.isArray(step);
 
-let budgets: CheckBudgets | undefined;
+let cachedBudgets: CheckBudgets | undefined;
+const workingBudgets = () => (cachedBudgets ??= readCheckBudgets());
 /**
  * The pool bounds every check by its budget, so an expanded check without a
  * declared `timeout-minutes` carries that bound for guards that require one.
- * Budgets come from the working tree, the file the pool itself enforces.
+ * The budgets and checks must come from the same tree.
  */
 const withBudget = (
   pool: NonNullable<ReturnType<typeof checkPoolJob>>,
   step: Readonly<Record<string, unknown>>,
+  budgets: CheckBudgets,
 ) => {
-  budgets ??= readCheckBudgets();
   const name = String(step["name"]);
   const budget = Object.hasOwn(budgets[pool], name)
     ? budgets[pool][name]
@@ -73,6 +74,7 @@ const withBudget = (
 export const withPooledChecks = (
   steps: readonly unknown[],
   readPool: ReadCheckPool = readWorkingTreeCheckPool,
+  getBudgets: () => CheckBudgets = workingBudgets,
 ): unknown[] =>
   steps.flatMap((step, index) => {
     if (!isStepRecord(step)) {
@@ -89,7 +91,10 @@ export const withPooledChecks = (
     });
     return expanded
       ? [step]
-      : [step, ...checks.map((check) => withBudget(pool, check.step))];
+      : [
+          step,
+          ...checks.map((check) => withBudget(pool, check.step, getBudgets())),
+        ];
   });
 
 /**
@@ -99,12 +104,13 @@ export const withPooledChecks = (
 export const flattenWorkflowSteps = (
   steps: unknown,
   readPool: ReadCheckPool = readWorkingTreeCheckPool,
+  getBudgets: () => CheckBudgets = workingBudgets,
 ): Record<string, unknown>[] => {
   if (!Array.isArray(steps)) {
     throw new WorkflowStepsInvariantError("Workflow steps must be an array");
   }
   const leaves: Record<string, unknown>[] = [];
-  for (const step of withPooledChecks(steps, readPool)) {
+  for (const step of withPooledChecks(steps, readPool, getBudgets)) {
     if (!isStepRecord(step)) {
       throw new WorkflowStepsInvariantError("Workflow step must be an object");
     }
@@ -114,7 +120,11 @@ export const flattenWorkflowSteps = (
           "Parallel groups cannot declare leaf step fields",
         );
       }
-      for (const item of flattenWorkflowSteps(step["parallel"], readPool)) {
+      for (const item of flattenWorkflowSteps(
+        step["parallel"],
+        readPool,
+        getBudgets,
+      )) {
         leaves.push(item);
       }
       continue;

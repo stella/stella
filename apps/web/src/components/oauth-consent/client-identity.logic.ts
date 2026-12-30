@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { VerifiedOAuthClientBrand } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
@@ -40,7 +41,7 @@ export type ConsentClientIdentity =
 /** A name the app gave itself: it cannot reorder the words around it. */
 const claimedName = (name: string | null, fallbackName: string) => {
   const plain = name === null ? "" : stripDirectionalControls(name).trim();
-  return plain === "" ? fallbackName : `\u2068${plain}\u2069`;
+  return plain === "" ? fallbackName : isolatedText(plain);
 };
 
 /**

@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
@@ -26,6 +26,22 @@ const ratesKeys = {
     ...ratesKeys.all(workspaceId),
     "entries",
     rateTableId,
+  ],
+  period: (
+    workspaceId: string,
+    rateTableId: string,
+    userId: string,
+    date: string,
+  ) => [...ratesKeys.entries(workspaceId, rateTableId), "period", userId, date],
+  suggestions: (
+    viewerUserId: string,
+    { workspaceId, userId, date }: Omit<ResolvedRateLookup, "activityCode">,
+  ) => [
+    ...ratesKeys.all(workspaceId),
+    "suggestions",
+    viewerUserId,
+    userId,
+    date,
   ],
   resolve: ({
     workspaceId,
@@ -140,7 +156,11 @@ export const rateTablesOptions = (
     },
   );
 
+// Bound look-ahead on unusually small tenant pages. The write still
+// checks for overlapping periods when the list is incomplete.
+const MAX_PERIOD_PAGES = 10;
 type RateEntriesOptions = {
+  period?: { userId: string; date: string };
   owner: RateOwner;
   rateTableId: string;
 };
@@ -154,18 +174,56 @@ const readRateEntries = async ({
   grant,
   owner,
   rateTableId,
+  period,
   signal,
 }: ReadRateEntriesOptions) => {
   const tableId = toSafeId<"rateTable">(rateTableId);
   switch (owner.scope) {
-    case RATE_OWNER_SCOPE.MATTER:
-      return unwrapApiResponse(
-        await api
-          .rates({ workspaceId: toSafeId<"workspace">(owner.workspaceId) })({
-            rateTableId: tableId,
-          })
-          .entries.get({ grant, fetch: { signal } }),
-      ).items;
+    case RATE_OWNER_SCOPE.MATTER: {
+      const entries = api.rates({
+        workspaceId: toSafeId<"workspace">(owner.workspaceId),
+      })({ rateTableId: tableId }).entries;
+      const read = async (cursor?: string) =>
+        unwrapApiResponse(
+          await entries.get({
+            grant,
+            fetch: { signal },
+            query: cursor ? { cursor } : {},
+          }),
+        );
+      if (!period) {
+        return (await read()).items;
+      }
+      const lines: Awaited<ReturnType<typeof read>>["items"][number][] = [];
+      let cursor: string | undefined;
+      for (let index = 0; index < MAX_PERIOD_PAGES; index++) {
+        const currentCursor = cursor;
+        const next = await Result.tryPromise(
+          async () => await read(currentCursor),
+        );
+        if (next.isErr()) {
+          signal.throwIfAborted();
+          break;
+        }
+        const page = next.value;
+        for (const line of page.items) {
+          lines.push(line);
+        }
+        if (
+          !page.nextCursor ||
+          page.items.some(
+            (line) =>
+              line.userId === period.userId &&
+              line.activityCodeId === null &&
+              line.effectiveFrom > period.date,
+          )
+        ) {
+          break;
+        }
+        cursor = page.nextCursor;
+      }
+      return lines;
+    }
     case RATE_OWNER_SCOPE.ORGANIZATION:
     case RATE_OWNER_SCOPE.CLIENT:
       return unwrapApiResponse(
@@ -199,7 +257,15 @@ export const rateEntriesOptions = (
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: rateEntriesKey(options),
+      queryKey:
+        options.period && options.owner.scope === RATE_OWNER_SCOPE.MATTER
+          ? ratesKeys.period(
+              options.owner.workspaceId,
+              options.rateTableId,
+              options.period.userId,
+              options.period.date,
+            )
+          : rateEntriesKey(options),
       queryFn: async ({ signal }) =>
         await readRateEntries({ ...options, grant, signal }),
       enabled: options.rateTableId.length > 0,
@@ -226,6 +292,37 @@ type ResolvedRateLookup = {
 export type ResolvedRateOptions = ResolvedRateLookup & {
   grant: BillingReadGrant;
 };
+
+export const rateSuggestionsOptions = (
+  grant: RateCardReadGrant,
+  viewerUserId: string,
+  lookup: Omit<ResolvedRateLookup, "activityCode">,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ratesKeys.suggestions(viewerUserId, lookup),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .rates({ workspaceId: toSafeId<"workspace">(lookup.workspaceId) })
+          .suggestions.get({
+            grant,
+            query: {
+              userId: toSafeId<"user">(lookup.userId),
+              date: lookup.date,
+            },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response).items;
+      },
+      retry: false,
+      gcTime: 0,
+      staleTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      scope: { type: "workspace", workspaceId: lookup.workspaceId },
+    },
+  );
 
 export const resolvedRateOptions = (
   grant: BillingReadGrant,

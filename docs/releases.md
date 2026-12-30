@@ -249,6 +249,17 @@ by the RC run.
    those from this release's tarballs, and they publish before the CLI, in
    dependency order. Dependencies npm already serves come from the registry,
    so a rerun after a partial publish resumes with what is left.
+   The CLI's standalone executables come first: all five platforms are built,
+   signed and started on a clean runner, then published together with their
+   checksums as the GitHub release `cli-v<version>`, and only then does the CLI
+   go to npm. One platform that fails holds that CLI version back on npm, and
+   the next cut's npm-publish-lag gate names the failed job. Rerun the failed
+   jobs when the cause was the runner or a service. A cause in the source needs
+   a new CLI version, because the publication builds the release commit: list
+   the version that stays unpublished, with the reason, in
+   `scripts/withheld-npm-versions.json`, which takes a maintainer's explicit
+   approval, and fix the source under the next version. The files of a public
+   `cli-v` release are never replaced.
    Stable CLI publication accepts the release commit only once the release
    pull request has merged into `main` from its release branch, with a head
    that is that commit or descends from it. While that pull request is
@@ -316,7 +327,34 @@ running, keeps the unit held. With the rollout stopped, it reruns the full migra
 entrypoint to prove a fixed point with
 every online repair checked, and checks schema parity. Its summary records the
 base release and timings. `scripts/rehearse-migration-upgrade.sh` runs the rehearsal locally
-against an empty database.
+against an empty database, from the release named in `REHEARSAL_BASE_REF`.
+
+The job asks production which release it serves
+(`scripts/migration-rehearsal-base.ts`): two reads in a row must name the
+commit of one stable tag, or the job fails before the rehearsal starts. It
+reads again at the end. A promotion in between is a warning on a pull request
+and in the merge queue, and fails the rehearsal of a release candidate. While
+production gives no usable answer, the repository variable
+`MIGRATION_REHEARSAL_BASE` can name the base as `vX.Y.Z until
+YYYY-MM-DDTHH:MM:SSZ`, at most 24 hours ahead; an expired value, a later one or
+an unknown tag fails the job, and the summary says when the variable was used.
+Only whoever runs the promotion sets it. In any other repository the committed
+release record names the base, and production is not asked.
+
+- The 24 hours are judged when the job runs: a value set further ahead fails
+  now and becomes valid once its end is within a day.
+- During a rollout production gives two different answers: the variable does not
+  apply, the job fails and must run again.
+- When the variable named the base and production still gives no usable answer
+  at the end, the job only warns. Whoever promotes must then compare the base
+  with the served release by hand.
+
+That record, `apps/landing/src/data/changelog-release-dates.json`, runs one
+release behind: a release enters it with the next release pull request.
+`scripts/check-online-migration-lifecycle.ts` reads it on purpose. Do not make
+that check punctual without also checking that the pending online drain has
+finished: it looks only at the release, and an entry must not be finalized
+while its work is still being built.
 
 The CLI coupling gate refuses a pending changeset naming `@stll/cli`, a CLI
 version behind npm's `latest`, or a version equal to `latest` whose generated

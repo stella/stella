@@ -55,6 +55,7 @@ import {
   billingDraftUserSettings,
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
@@ -2305,6 +2306,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   dictationLearnedFixes,
   chatBrowserSiteNotes,
   chatToolGrants,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatLimitReminders,
 ] as const satisfies readonly PgTable[];
@@ -2388,6 +2390,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(chatToolGrants)
     .where(eq(chatToolGrants.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatAgentPermissions)
+    .where(eq(chatAgentPermissions.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(chatBrowserSiteGrants)

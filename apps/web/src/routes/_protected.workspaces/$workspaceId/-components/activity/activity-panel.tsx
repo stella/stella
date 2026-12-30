@@ -15,6 +15,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -144,11 +145,6 @@ const groupActivityDays = (groups: ActivityGroup[]): ActivityDay[] => {
   }
   return [...result.values()];
 };
-
-const FIRST_STRONG_ISOLATE = String.fromCodePoint(8296);
-const POP_DIRECTIONAL_ISOLATE = String.fromCodePoint(8297);
-const isolateBidi = (value: string): string =>
-  `${FIRST_STRONG_ISOLATE}${value}${POP_DIRECTIONAL_ISOLATE}`;
 
 const categoryLabelKeys = {
   all: "workspaces.overview.activity.filters.all",
@@ -1407,7 +1403,7 @@ const ActivityDetailAction = ({
           ? t("workspaces.overview.activity.assignees.addedUnnamed")
           : t("workspaces.overview.activity.assignees.removedUnnamed");
       }
-      const name = isolateBidi(detail.personName);
+      const name = isolatedText(detail.personName);
       return detail.change === "added"
         ? t("workspaces.overview.activity.assignees.added", { name })
         : t("workspaces.overview.activity.assignees.removed", { name });
@@ -1418,7 +1414,7 @@ const ActivityDetailAction = ({
           ? t("workspaces.overview.activity.taskLinks.addedUnnamed")
           : t("workspaces.overview.activity.taskLinks.removedUnnamed");
       }
-      const name = isolateBidi(detail.linkedName);
+      const name = isolatedText(detail.linkedName);
       return detail.change === "added"
         ? t("workspaces.overview.activity.taskLinks.added", { name })
         : t("workspaces.overview.activity.taskLinks.removed", { name });
@@ -1468,7 +1464,7 @@ const TriggerLabelWithSource = ({
 const TriggerDetail = ({ item }: { item: MatterActivityItem }) => {
   const t = useTranslations();
   const rawUser = item.trigger.user?.name;
-  const user = rawUser ? isolateBidi(rawUser) : null;
+  const user = rawUser ? isolatedText(rawUser) : null;
   const triggerType = resolveVisibleActivityTriggerType(item.trigger.type);
   if (!triggerType) {
     return null;

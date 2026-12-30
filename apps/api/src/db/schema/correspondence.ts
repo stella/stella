@@ -388,6 +388,63 @@ export const correspondenceSources = p.pgTable.withRLS(
   ],
 );
 
+/**
+ * What a forwarder sent with an original, filed as a record of its own and
+ * listed under that original. Removing either record removes only the link.
+ */
+export const correspondenceCoverings = p.pgTable.withRLS(
+  "correspondence_coverings",
+  {
+    ...entityFeatureGateColumns(),
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    // The forwarder's own message, always a direct delivery, so an original,
+    // which is always an extracted one, is never a covering itself.
+    coveringId: safeUuid<"correspondence">("covering_id").primaryKey(),
+    // The extracted original the message was sent with.
+    originalId: safeUuid<"correspondence">("original_id").notNull(),
+  },
+  (table) => [
+    ...reviewResetOwnerPolicies("correspondence_coverings"),
+    ...entityFeatureGateChecks(table),
+    p
+      .foreignKey({
+        name: "correspondence_coverings_workspace_organization_fk",
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "correspondence_coverings_covering_workspace_fk",
+        columns: [table.coveringId, table.workspaceId],
+        foreignColumns: [correspondence.id, correspondence.workspaceId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "correspondence_coverings_original_workspace_fk",
+        columns: [table.originalId, table.workspaceId],
+        foreignColumns: [correspondence.id, correspondence.workspaceId],
+      })
+      .onDelete("cascade"),
+    p
+      .index("correspondence_coverings_ws_original_idx")
+      .on(table.workspaceId, table.originalId, table.coveringId),
+    p.check(
+      "correspondence_coverings_distinct_check",
+      sql`${table.coveringId} <> ${table.originalId}`,
+    ),
+    ...wsOrganizationPolicies("correspondence_coverings", {
+      columns: table,
+      references: new Map([
+        [table.coveringId, { kind: "owned-by-parent", parent: correspondence }],
+        [table.originalId, { kind: "owned-by-parent", parent: correspondence }],
+      ]),
+    }),
+  ],
+);
+
 export const correspondenceFilers = p.pgTable.withRLS(
   "correspondence_filers",
   {

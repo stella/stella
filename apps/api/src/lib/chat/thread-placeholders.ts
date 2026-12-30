@@ -6,6 +6,8 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreadPlaceholders } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { storePlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
+import type { ReturnedValues } from "@/api/lib/chat/placeholder-origins";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
@@ -87,13 +89,21 @@ type StoreThreadPlaceholdersOptions = {
    *  any label. Only such a value is held to the limit. */
   addsValues: boolean;
   placeholders: readonly ThreadPlaceholder[];
+  /** What a service returned under these placeholders or stored ones. */
+  returned?: ReturnedValues | undefined;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 };
 
+type StoredPlaceholders = {
+  type: "stored";
+  /** What is stored of `returned`: nothing where its connection was removed. */
+  returned: ReturnedValues | undefined;
+};
+
 type StoreThreadPlaceholdersResult = Result<
   | { type: "limit" }
-  | { type: "stored" }
+  | StoredPlaceholders
   | { type: "taken"; thread: BoundedReadResult<ThreadPlaceholder> },
   HandlerError | PlaceholderThreadGoneError | SafeDbError
 >;
@@ -109,6 +119,7 @@ type StoreThreadPlaceholdersResult = Result<
 export const storeThreadPlaceholders = async ({
   addsValues,
   placeholders,
+  returned,
   safeDb,
   threadId,
 }: StoreThreadPlaceholdersOptions): Promise<StoreThreadPlaceholdersResult> => {
@@ -147,8 +158,15 @@ export const storeThreadPlaceholders = async ({
           new PlaceholderTakenError({ message: "A number was taken" }),
         );
       }
+      const result: StoredPlaceholders = {
+        returned:
+          returned === undefined
+            ? undefined
+            : await storePlaceholderOriginsOnTx({ ...returned, threadId, tx }),
+        type: "stored",
+      };
       if (!addsValues) {
-        return Result.ok({ type: "stored" } as const);
+        return Result.ok(result);
       }
       const count = await tx.$count(
         chatThreadPlaceholders,
@@ -160,7 +178,7 @@ export const storeThreadPlaceholders = async ({
               message: "The thread is at its limit",
             }),
           )
-        : Result.ok({ type: "stored" } as const);
+        : Result.ok(result);
     },
     defaultDatabaseRetry,
   );

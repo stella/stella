@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDelete, apiGet } from "../../helpers/api";
 import type { DriveScriptContext } from "../drive-context";
 import { legalClause } from "./legal-fixtures";
@@ -37,9 +38,10 @@ const runChatCensus = async ({ page, measureAction }: DriveScriptContext) => {
         .getByRole("button", { name: "Send message", exact: true })
         .click();
       await expect(
-        page
-          .getByRole("log")
-          .getByRole("button", { name: "Retry", exact: true }),
+        page.getByRole("log").getByRole("button", {
+          name: messages.common.regenerate,
+          exact: true,
+        }),
       ).toHaveCount(1, { timeout: 60_000 });
     });
     threadPath = new URL(page.url()).pathname;
@@ -86,9 +88,10 @@ const runChatCensus = async ({ page, measureAction }: DriveScriptContext) => {
               page.getByRole("button", { name: "Stop", exact: true }),
             ).toHaveCount(0, { timeout: 60_000 });
             await expect(
-              page
-                .getByRole("log")
-                .getByRole("button", { name: "Retry", exact: true }),
+              page.getByRole("log").getByRole("button", {
+                name: messages.common.regenerate,
+                exact: true,
+              }),
             ).toHaveCount(exchanges + 1);
             return { textDeltas };
           },
@@ -102,9 +105,10 @@ const runChatCensus = async ({ page, measureAction }: DriveScriptContext) => {
         .getByRole("button", { name: "Send message", exact: true })
         .click();
       await expect(
-        page
-          .getByRole("log")
-          .getByRole("button", { name: "Retry", exact: true }),
+        page.getByRole("log").getByRole("button", {
+          name: messages.common.regenerate,
+          exact: true,
+        }),
       ).toHaveCount(exchanges + 1, { timeout: 60_000 });
     }
   } finally {

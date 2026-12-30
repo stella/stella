@@ -57,6 +57,7 @@ const executionOf = async (clientId: string) =>
   resolveAgentAuditExecution({
     credential: Result.unwrap(
       await admitOAuthCredential({
+        scopes: [],
         credential: {
           clientId,
           issuedAt: 1_700_000_000,

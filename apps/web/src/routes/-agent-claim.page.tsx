@@ -21,7 +21,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { toOAuthScopeDisplayEntries } from "@/lib/oauth-scopes";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 

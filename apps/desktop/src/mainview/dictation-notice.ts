@@ -17,6 +17,7 @@ import type { DesktopPlatform } from "../shared/shortcut-keys";
 type DictationNoticeKind =
   | "instructionNotApplied"
   | "lengthLimit"
+  | "lidClosed"
   | "microphone"
   | "microphoneMissing"
   | "microphoneSilent"
@@ -44,6 +45,7 @@ export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
 const KINDS: readonly unknown[] = [
   "instructionNotApplied",
   "lengthLimit",
+  "lidClosed",
   "microphone",
   "microphoneMissing",
   "microphoneSilent",
@@ -84,6 +86,7 @@ export const isDictationNoticeSnapshot = (
 type DictationNoticeCopy = {
   title:
     | "instructionTitle"
+    | "lidClosedTitle"
     | "limitTitle"
     | "missingTitle"
     | "modelTitle"
@@ -95,6 +98,7 @@ type DictationNoticeCopy = {
     | "checkBodyMac"
     | "checkBodyPc"
     | "instructionBody"
+    | "lidClosedBody"
     | "limitBody"
     | "missingBody"
     | "modelBody"
@@ -132,6 +136,13 @@ export const dictationNoticeCopy = (
       action: "chooseMicrophone",
       body: "silentBody",
       title: "noSound",
+    };
+  }
+  if (kind === "lidClosed") {
+    return {
+      action: "chooseMicrophone",
+      body: "lidClosedBody",
+      title: "lidClosedTitle",
     };
   }
   if (kind === "microphoneMissing") {

@@ -11,10 +11,7 @@ import {
 import type { TimeEntryDateRefusal } from "@stll/api-contract/time-entry-date";
 import { memberHasPermissions } from "@stll/permissions";
 
-import {
-  MEDIUM_DATE,
-  plainDateEpoch,
-} from "@/components/billing/format-plain-date";
+import { inlinePlainDate } from "@/components/billing/format-plain-date";
 import { useFormatter } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -99,8 +96,7 @@ export const useTimeEntryDates = ({
   const { today } = day;
   const floor = timeEntryDateFloor({ today, limits });
 
-  const formatDate = (date: string) =>
-    format.dateTime(plainDateEpoch(date), MEDIUM_DATE);
+  const formatDate = (date: string) => inlinePlainDate(format, date, "medium");
   const explain = (refusal: TimeEntryDateRefusal) => {
     switch (refusal.type) {
       case "period_locked":

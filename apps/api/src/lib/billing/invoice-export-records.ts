@@ -491,10 +491,10 @@ const exportSellerOf = (
  * not an issued one in this matter, or an invoice has no seller profile:
  * accounting files name the issuing company.
  */
-export const toExportRecords = (
+export const validateInvoiceSelection = (
   loaded: LoadedExport,
   selected: readonly string[] | undefined,
-): Result<InvoiceExportRecord[], HandlerError> => {
+): Result<LoadedExport, HandlerError> => {
   const { matter } = loaded;
   if (!matter) {
     return Result.err(
@@ -534,7 +534,17 @@ export const toExportRecords = (
       }),
     );
   }
-  return invoiceAccountingRecords(loaded);
+  return Result.ok(loaded);
+};
+
+export const toExportRecords = (
+  loaded: LoadedExport,
+  selected: readonly string[] | undefined,
+): Result<InvoiceExportRecord[], HandlerError> => {
+  const validated = validateInvoiceSelection(loaded, selected);
+  return validated.isErr()
+    ? Result.err(validated.error)
+    : invoiceAccountingRecords(validated.value);
 };
 
 export const invoiceAccountingRecords = (
@@ -598,6 +608,7 @@ export const invoiceAccountingRecords = (
       issueDate: invoice.invoiceDate,
       taxableSupplyDate: invoice.taxableSupplyDate,
       dueDate: invoice.dueDate,
+      paymentInstruction: invoice.paymentInstruction,
       paidDate: invoice.paidDate,
       currency: invoice.currency,
       reference: invoice.reference,

@@ -38,6 +38,7 @@ test("every catalogue fixture reaches guidance and supported runtime adapters ke
       provider: fixture.provider,
       code,
     });
+    expect({ code, kind: error.kind }).not.toEqual({ code, kind: "unknown" });
     const mapped = aiHandlerError(error, { status: 502, message: "Fallback" });
     expect(mapped).toBeInstanceOf(ProviderCallError);
     if (mapped instanceof ProviderCallError) {
@@ -52,6 +53,43 @@ test("every catalogue fixture reaches guidance and supported runtime adapters ke
       JSON.stringify(Object.fromEntries(Object.entries(error))),
     ).not.toContain(fixture.error.message);
   }
+});
+
+test("a setup refusal under a general status names what the organization must change", () => {
+  const { error, provider } =
+    PROVIDER_SETUP_ERROR_FIXTURES[
+      PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired
+    ];
+  const kindFor = (
+    keySource: "byok" | "instance",
+    body: object,
+    status = 400,
+  ) =>
+    createProviderCallError({
+      model: { provider, keySource },
+      status: 502,
+      evidence: { status, error: body },
+    }).kind;
+
+  expect(kindFor("byok", error)).toBe("model_unavailable");
+  expect(
+    kindFor(
+      "byok",
+      PROVIDER_SETUP_ERROR_FIXTURES[
+        PROVIDER_SETUP_ERROR_CODE.anthropicOrganizationRestricted
+      ].error,
+      403,
+    ),
+  ).toBe("provider_credentials_rejected");
+  // Whoever runs the instance owns this key, and a request the provider finds
+  // malformed is nobody's setup: both stay for the instance to look into.
+  expect(kindFor("instance", error)).toBe("unknown");
+  expect(
+    kindFor("byok", {
+      type: "invalid_request_error",
+      message: "messages: at least one message is required",
+    }),
+  ).toBe("unknown");
 });
 
 test("projects only the actual provider message, preserving unknown reasons in full", () => {

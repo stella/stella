@@ -640,11 +640,9 @@ describe("the technical details setting", () => {
       });
       await openStep();
 
-      // The mark names the failure; the step body draws no red and no
+      // The label names the failure; the step body draws no red and no
       // per-step failure line.
-      expect(
-        screen.getByRole("img", { name: enMessages.chat.toolCall.failed }),
-      ).toBeDefined();
+      expect(screen.getByText(enMessages.common.failed)).toBeDefined();
       expect(
         view.container.textContent.includes(enMessages.chat.toolCall.failed),
       ).toBe(false);
@@ -844,9 +842,17 @@ describe("a found matter document", () => {
     await renderMatterStep();
     await openStep();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Supplier_Agreement/u }),
+    const link = await screen.findByRole("link", {
+      name: /Supplier_Agreement/u,
+    });
+    const address = new URL(
+      link.getAttribute("href") ?? "",
+      window.location.origin,
     );
+    expect(address.pathname).toContain(`/workspaces/${MATTER_ID}/`);
+    expect(address.searchParams.get("entity")).toBe(READABLE_DOCUMENT_ID);
+    expect(address.searchParams.get("field")).toBe("field-file");
+    fireEvent.click(link);
     await waitFor(() => {
       expect(
         useInspectorTabsStore.getState().tabs.flatMap((tab) =>
@@ -862,7 +868,7 @@ describe("a found matter document", () => {
     globalThis.fetch = entityReads(requests);
     await renderMatterStep();
     await openStep();
-    await screen.findByRole("button", { name: /Supplier_Agreement/u });
+    await screen.findByRole("link", { name: /Supplier_Agreement/u });
     await waitFor(() => {
       expect(requests).toContain(
         `/v1/entities/${MATTER_ID}/entity/${UNREADABLE_DOCUMENT_ID}`,

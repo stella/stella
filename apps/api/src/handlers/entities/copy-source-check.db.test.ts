@@ -633,6 +633,19 @@ const cleanUpWhenDue = async (f: Fixture) => {
     .update(bufferObjectCleanupIntents)
     .set({ nextAttemptAt: HOUR_AGO })
     .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+  // A kept draft is due on the day its period ends, not before.
+  await db
+    .update(desktopEditSessions)
+    .set({ closedAt: dbClock.ago(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS) })
+    .where(
+      and(
+        eq(desktopEditSessions.status, "revoked"),
+        inArray(desktopEditSessions.workspaceId, [
+          f.sourceWorkspaceId,
+          f.targetWorkspaceId,
+        ]),
+      ),
+    );
   await reconcileBufferObjectCleanupIntents({
     // The scheduler runs it as the owner of the table, not as a member.
     safeDb: asTestRaw<SafeDb>(async (run: (tx: unknown) => Promise<unknown>) =>
@@ -1139,6 +1152,76 @@ const keepRecoveryDraft = async (
   });
   return { ...draft, closedAt, objectKey };
 };
+
+test.each([
+  {
+    meanwhile: "an edit is saved and ended",
+    before: async () => undefined,
+    during: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+  },
+  {
+    meanwhile: "a kept draft gets another file",
+    before: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+    during: async (f: Fixture) => {
+      const checkpointFileId = createSafeId<"userFile">();
+      const objectKey = createFileKey({
+        fileId: checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.sourceWorkspaceId,
+      });
+      f.fake.put(envBase.S3_BUCKET, objectKey, KEPT_TEXT, DOCX_MIME_TYPE);
+      await db
+        .update(desktopEditSessions)
+        .set({ checkpointFileId })
+        .where(eq(desktopEditSessions.workspaceId, f.sourceWorkspaceId));
+    },
+  },
+])(
+  "a move starts over when $meanwhile while the files are copied, and then takes that text along",
+  async ({ before, during }) => {
+    const f = await seed(false);
+    await before(f);
+    const hold = f.fake.holdNext({
+      method: "COPY",
+      keyIncludes: f.targetWorkspaceId,
+    });
+    const moving = f.run(true);
+    try {
+      await Promise.race([
+        hold.reached,
+        moving.then(() => panic("The move ended before its files were copied")),
+      ]);
+      await during(f);
+      hold.release();
+      expect(await moving).toMatchObject({
+        code: 409,
+        response: { code: "entity_transfer_source_changed", retryable: true },
+      });
+
+      expect(await f.run(true)).toHaveProperty("entityId");
+      const [carried] = await db
+        .select({ fileId: desktopEditSessions.checkpointFileId })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.workspaceId, f.targetWorkspaceId));
+      const key = createFileKey({
+        fileId: carried?.fileId ?? panic("The kept draft did not travel"),
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.targetWorkspaceId,
+      });
+      expect(f.fake.objects.has(`${envBase.S3_BUCKET}/${key}`)).toBe(true);
+    } finally {
+      hold.release();
+      await moving;
+      f.fake.stop();
+    }
+  },
+);
 
 test.each([false, true])(
   "a draft kept for recovery travels with its document and ends on the same day (folder: %p)",
@@ -1961,6 +2044,27 @@ test.each([
     }
   },
 );
+
+test("a copy under an id another item has is refused and leaves nothing", async () => {
+  const f = await seed(false);
+  try {
+    const objectsBefore = [...f.fake.objects.keys()].toSorted();
+    expect(await f.run(false, { targetEntityId: f.documentId })).toMatchObject({
+      code: 409,
+      response: {
+        code: "copy_target_id_in_use",
+        message: "targetEntityId is already in use.",
+        hint: "Send a new targetEntityId, or omit it.",
+      },
+    });
+    expect(
+      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId)),
+    ).toBe(0);
+    expect([...f.fake.objects.keys()].toSorted()).toEqual(objectsBefore);
+  } finally {
+    f.fake.stop();
+  }
+});
 
 test("a move refuses a chosen target id", async () => {
   const f = await seed(false);

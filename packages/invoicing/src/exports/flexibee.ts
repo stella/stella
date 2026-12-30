@@ -1,13 +1,10 @@
 import { Result } from "better-result";
 
-import {
-  invalidInput,
-  type InvoiceExportResult,
-  refuseAdvanceDeductions,
-} from "../errors";
+import { type InvoiceExportResult, refuseAdvanceDeductions } from "../errors";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   countryCodeOf,
   czechVatBandOf,
   effectiveVatRateBps,
@@ -134,8 +131,9 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildFlexibeeXml = (
   records: readonly InvoiceExportRecord[],
 ): InvoiceExportResult<string> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   const deducting = refuseAdvanceDeductions({
     records,

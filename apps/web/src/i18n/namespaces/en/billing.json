@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Advance invoices",
       "changed": "The figures changed. Check the refreshed report before downloading.",
+      "currentExcess": "Current excess payments",
       "download": "Download ZIP",
       "fallback": "Documents without a supply date use the invoice date.",
       "large": "This report is too large. Export individual matters instead.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Continue to issue",
       "datesAndPayment": "Dates and payment",
       "days": "{days, plural, one {# day} other {# days}}",
+      "defaultInstruction": "Standard invoice details",
       "draftSavedTitle": "Draft invoice saved",
       "dueIn": "Due in",
       "dueOn": "due {date}",
       "flatFee": "This matter has a flat fee: the invoice bills the agreed {amount}, and the time below is covered by it.",
       "flatFeeLine": "Agreed flat fee",
       "include": "Include on this invoice",
+      "instructionNotice": "Save a draft and review the method before issuing. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
+      "instructionUnavailable": "Choose standard invoice details for this currency or buyer.",
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
       "issuedTitle": "Invoice {number} issued",
@@ -238,7 +242,9 @@
         "reverseCharge": "The client's VAT ID is registered in another country",
         "sellerNotVatPayer": "The seller is not a VAT payer"
       },
-      "vatSummary": "Excl. VAT {net} · VAT {vat}"
+      "vatSummary": "Excl. VAT {net} · VAT {vat}",
+      "xmlBlocked": "Invoices blocking XML export",
+      "xmlLimits": "Invoices requesting cash or card cannot be exported as e-invoice or accounting XML. PDF and spreadsheet exports remain available."
     },
     "invoiceNarrative": "Invoice narrative",
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "The last credited line can be at most {amount} before tax. With more, the credit notes would exceed the original invoice.",
         "exceedsOriginalNothingLeft": "The credit notes already use up the total of the original invoice, so nothing more can be credited.",
         "full": "In full",
-        "none": "Not credited"
+        "none": "Not credited",
+        "unreservedNet": "Net left on this line after credits, including drafts: {amount}"
       },
       "creditExcess": "Excess payment {amount}",
       "creditFor": "Credit note for {invoiceNumber}",
@@ -402,6 +409,7 @@
         "replacementNext": "Now issue the corrected invoice",
         "replacementNumber": "Corrected invoice {number}",
         "replacementReopened": "The corrected invoice was already issued and is back in draft. Issue it again, then void it.",
+        "replacementVatFinal": "Credit notes that can no longer be voided state other VAT than the original invoice. Delete the corrected invoice and bill the work on a new one.",
         "replacementVoided": "The corrected invoice was voided. To bill the work again, issue a credit note for whole lines, then a new invoice.",
         "replacementVoidedCreditNote": "The corrected invoice was voided, but the work is still billed here. To bill it again, void the credit note and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",
         "replacementVoidedCreditNoteNumber": "The corrected invoice was voided, but the work is still billed here. To bill it again, void credit note {number} and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",
@@ -559,6 +567,7 @@
       "askForRate": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
       "clearBillableOrAdd": "No effective rate is set for this matter, person and date. Add a rate or clear “{billable}”.",
       "clearBillableOrAsk": "No rate is set for this matter, person and date. Ask an administrator to set one, or clear “{billable}”.",
+      "competingRate": "The hourly rate has since been set to {current}. Your time will be saved at this rate, not at {entered}.",
       "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
@@ -580,6 +589,9 @@
       "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
+      "inThisMatter": "in this matter",
+      "inlineFrom": "{name} has no rate in this matter yet. The new one applies from {from}.",
+      "inlineUntil": "{name} has no rate in this matter yet. The new one applies from {from} to {to}.",
       "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",
       "noRateFound": "No rate configured",
@@ -594,15 +606,20 @@
       "rateCards": "Rate cards",
       "rateCount": "{count, plural, one {# rate} other {# rates}}",
       "rateResolved": "Rate resolved",
+      "rateSavedCheckEntry": "Rate saved. Check the time entry before saving it.",
       "rateTables": "Rate tables",
+      "rateUnavailable": "The rate can’t be saved right now. No time was logged.",
       "rates": "Rates",
+      "saveRateAndLogTime": "Save rate and log time",
+      "saveRateAndUpdateTime": "Save rate and update time",
       "setAsDefault": "Set as default",
       "source": {
         "client": "From the client's rate card",
         "matter": "From the matter's rate table",
         "organization": "From the team's rate card"
       },
-      "tableNamePlaceholder": "e.g. Standard 2025"
+      "tableNamePlaceholder": "e.g. Standard 2025",
+      "usualRate": "usual rate"
     },
     "refunds": {
       "confirmVoid": "This refund will stay on record as voided. No money will move.",

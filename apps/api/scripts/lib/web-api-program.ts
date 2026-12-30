@@ -15,7 +15,7 @@ import {
   type Symbol as CompilerSymbol,
 } from "tsrs/async";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { portablePath, repoRelativePath } from "@stll/portable-path";
 
 import {
   type CompilerInputRecorder,
@@ -62,15 +62,21 @@ const fileNameResolver = (fileNames: readonly string[]) => {
     panic(`web-api-program: ${declarationPath} is not a program file`);
 };
 
+// The compiler names every file with forward slashes, on Windows too.
 export const openContractProgram = async ({
-  contractPath,
   baseConfigPath,
   compilerOptions,
-  virtualFiles,
   recorder,
+  ...options
 }: OpenContractProgramOptions): Promise<ContractProgram> => {
+  const contractPath = portablePath(options.contractPath);
+  const virtualFiles = new Map(
+    [...options.virtualFiles].map(
+      ([file, text]) => [portablePath(file), text] as const,
+    ),
+  );
   const directory = path.dirname(contractPath);
-  const configPath = path.join(directory, PROGRAM_CONFIG_NAME);
+  const configPath = portablePath(path.join(directory, PROGRAM_CONFIG_NAME));
   // Served live: the config is written once the base config's files are known.
   const served = new Map(virtualFiles);
   served.set(configPath, "{}");
@@ -156,10 +162,13 @@ export const openContractProgram = async ({
       modules.set(packageName, resolving);
       return await resolving;
     },
-    diagnosticsOf: async (fileNames) => [
-      ...(await program.getSyntacticDiagnostics(fileNames)),
-      ...(await program.getSemanticDiagnostics(fileNames)),
-    ],
+    diagnosticsOf: async (requested) => {
+      const fileNames = requested.map((file) => portablePath(file));
+      return [
+        ...(await program.getSyntacticDiagnostics(fileNames)),
+        ...(await program.getSemanticDiagnostics(fileNames)),
+      ];
+    },
     close: async () => {
       await api.close();
     },

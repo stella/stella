@@ -37,7 +37,7 @@ export const NO_COMPUTER_REFUSAL = {
     code: AI_FAILURE_CODES.local_runner_no_computer,
     message:
       "None of your computers is connected. Open stella desktop on your " +
-      "computer, check that Agents on your computer is on in Settings, then " +
+      "computer, check that AI on your computer is on in Settings, then " +
       "try again.",
   },
 };
@@ -70,7 +70,7 @@ export const withComputerAction = async (
 ) =>
   await withTestConfig(env, async (testState) => {
     const member = { organizationId: ids.orgA, userId: ids.userA1 };
-    // Agents on your computer is on, which only a verified member can turn on.
+    // AI on your computer is on, which only a verified member can turn on.
     await testDb
       .update(authUser)
       .set({ emailVerified: true })

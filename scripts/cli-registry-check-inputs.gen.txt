@@ -64,6 +64,7 @@ apps/api/src/lib/docx-authoring/letterhead-storage.ts
 apps/api/src/lib/docx-authoring/organization-letterhead.ts
 apps/api/src/lib/docx-authoring/starter.ts
 apps/api/src/lib/docx-authoring/style-roles.ts
+apps/api/src/lib/email/correspondence/coverings.ts
 apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
@@ -140,6 +141,7 @@ apps/api/src/lib/skill-blind-tests/eligibility.ts
 apps/api/src/lib/skill-blind-tests/store.ts
 apps/api/src/lib/skill-blind-tests/transitions.ts
 apps/api/src/lib/skill-builds/store.ts
+apps/api/src/lib/skills/capacity.ts
 apps/api/src/lib/skills/install.ts
 apps/api/src/lib/skills/skill-package.ts
 apps/api/src/lib/skills/skipped-skill-file.ts

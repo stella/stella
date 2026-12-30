@@ -39,6 +39,7 @@ const invoiceRow = {
   originalInvoiceId: null,
   status: INVOICE_STATUS.PAID,
   documentType: "invoice",
+  paymentInstruction: null,
   invoiceNumber: "2025-001",
   invoiceDate,
   dueDate: null,

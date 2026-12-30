@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import {
   PAGE_MEMBER_CHANGED_CODE,
   PAGE_ORGANIZATION_HEADER,
@@ -31,7 +32,11 @@ import {
 import type { PageHoldChange } from "@/lib/account/page-document";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { isSameMember } from "@/lib/account/page-member";
-import { pageMoveFetch, sessionFetch } from "@/lib/account/session-fetch";
+import {
+  chatCommandFetch,
+  pageMoveFetch,
+  sessionFetch,
+} from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";
 const TIMEOUT = { type: "total", ms: 30_000 } as const;
@@ -290,6 +295,33 @@ test.each([
   expect((await read()).status).toBe(REFUSED);
   expect(page.shownMember()).toEqual(FIRST);
   expect(page.changes).toMatchObject([{ type: "held", reason: "elsewhere" }]);
+});
+
+test("a refused message is distinct from a refused save and survives background reads", async () => {
+  const page = openPage();
+  page.browser.member = SECOND;
+  await page.readSession();
+  expect(
+    (
+      await chatCommandFetch(`${ORIGIN}/chat`, {
+        method: "POST",
+        body: "Question",
+        headers: { [CHAT_COMMAND_ID_HEADER]: "command" },
+        timeout: TIMEOUT,
+      })
+    ).status,
+  ).toBe(REFUSED);
+  await load();
+  expect(page.changes.at(-1)).toMatchObject({
+    type: "held",
+    reason: "send-refused",
+  });
+  await save();
+  expect(page.changes.at(-1)).toMatchObject({
+    type: "held",
+    reason: "save-refused",
+  });
+  expect(page.ranFor.size).toBe(0);
 });
 
 test("a save refused on a held page is said once", async () => {

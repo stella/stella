@@ -699,7 +699,9 @@ test("leaving AI provider settings with a dirty key prompts before navigation", 
     void appRouter.navigate({ to: "/settings" });
   });
   expect(await screen.findByRole("alertdialog")).toBeDefined();
-  expect(screen.getByText(messages.common.unsavedLeaveConfirm)).toBeDefined();
+  expect(
+    screen.getByText(messages.common.leaveUnsavedDescription),
+  ).toBeDefined();
   expect(appRouter.state.location.pathname).toBe("/settings/organization");
 });
 

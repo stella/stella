@@ -11,7 +11,7 @@ import {
 } from "tsrs/async";
 import { serverFS } from "tsrs/fs";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { portablePath, repoRelativePath } from "@stll/portable-path";
 
 import {
   isDatabaseHandleName,
@@ -613,10 +613,12 @@ const openIntrospectionCompiler = async (repoRoot: string) => {
       if (sources.has(file)) {
         return sources.get(file);
       }
-      const absolute = path.join(repoRoot, file);
-      const configPath = path.join(
-        repoRoot,
-        `tsconfig.__schema-introspection-${sources.size}__.json`,
+      const absolute = portablePath(path.join(repoRoot, file));
+      const configPath = portablePath(
+        path.join(
+          repoRoot,
+          `tsconfig.__schema-introspection-${sources.size}__.json`,
+        ),
       );
       configs.set(
         configPath,

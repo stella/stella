@@ -145,6 +145,9 @@ test("using a toast's action runs it once and closes that toast only", async () 
   );
 
   const undo = actionButton("Undo");
+  expect(undo.nextElementSibling?.matches('[data-slot="toast-close"]')).toBe(
+    true,
+  );
   await act(async () => {
     undo.click();
     undo.click();
@@ -317,68 +320,4 @@ test("notices stand at the top while a dialog is open, and at the bottom again a
   await show("closed");
   expect(position()).toBe("bottom-right");
   expect(room()).toBe("");
-});
-
-const alternativeButton = () =>
-  document.querySelector<HTMLButtonElement>('[data-slot="toast-alternative"]');
-
-test("either of a toast's two answers uses up both", async () => {
-  await mount();
-  const used: string[] = [];
-  await act(async () => {
-    stellaToast.add({
-      id: "two-answers",
-      title: "Choose",
-      timeout: 0,
-      action: {
-        label: "First",
-        onClick: () => {
-          used.push("first");
-        },
-        alternative: {
-          label: "Second",
-          onClick: () => {
-            used.push("second");
-          },
-        },
-        resultReportedInToast: true,
-      },
-    });
-  });
-  await settle();
-  const second = alternativeButton();
-  expect(second?.textContent).toBe("Second");
-  await act(async () => {
-    second?.click();
-    actionButton("First").click();
-    second?.click();
-  });
-  expect(used).toEqual(["second"]);
-});
-
-test("a toast raised again without a second answer drops it", async () => {
-  await mount();
-  const raise = (alternative: boolean) =>
-    stellaToast.add({
-      id: "two-answers",
-      title: "Choose",
-      timeout: 0,
-      action: {
-        label: "First",
-        ...(alternative
-          ? { alternative: { label: "Second", onClick: () => undefined } }
-          : {}),
-      },
-    });
-  await act(async () => {
-    raise(true);
-  });
-  await settle();
-  expect(alternativeButton()).not.toBeNull();
-  await act(async () => {
-    raise(false);
-  });
-  await settle();
-  expect(alternativeButton()).toBeNull();
-  expect(actionButton("First")).toBeDefined();
 });

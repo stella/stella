@@ -15,6 +15,11 @@
  */
 export const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
 
+/** The organization list tells the picker when the sign-in limits its choices. */
+export const ORGANIZATION_SIGN_IN_HEADER = "X-Stella-Organization-Sign-In";
+export const ORGANIZATION_SIGN_IN_REQUIRED_CODE =
+  "organization_sign_in_required";
+
 /**
  * Disconnecting the only sign-in an organization that requires SSO admits
  * this member through.

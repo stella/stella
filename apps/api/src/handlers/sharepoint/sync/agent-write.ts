@@ -24,6 +24,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import { entities, sharepointFileLinks, workspaces } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
 import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
@@ -118,6 +119,12 @@ const refuseDocument = (
     message,
   });
 };
+
+/** The writer on the matter of the document it edits. */
+const onWriterMatter = (writer: AgentWriter): AgentWriter => ({
+  ...writer,
+  safeDb: onMatter(writer.safeDb, writer.workspaceId),
+});
 
 type Grant =
   | { type: typeof LINKED_WRITE_CLEARANCE.unlinked }
@@ -460,7 +467,7 @@ const unconfirmedWriteError = (cause: unknown): HandlerError<502> =>
  * write whose commit answer was lost fails unconfirmed and pulls nothing.
  */
 export const clearLinkedAgentWrite = async ({
-  writer,
+  writer: caller,
   entityId,
   expectedCurrentVersionId,
   filePropertyId,
@@ -472,6 +479,7 @@ export const clearLinkedAgentWrite = async ({
     LinkedWriteRefusedError | HandlerError | SafeDbError
   >
 > => {
+  const writer = onWriterMatter(caller);
   const { workspaceId } = writer;
   const target = { workspaceId, entityId, expectedCurrentVersionId };
   const state = await writer.safeDb(
@@ -642,7 +650,7 @@ export const clearLinkedAgentWrite = async ({
  * upload still refuses it.
  */
 export const refreshLinkedDocumentBeforeAgentEdit = async ({
-  writer,
+  writer: caller,
   entityId,
   now,
 }: RefreshBeforeAgentEditOptions): Promise<
@@ -651,6 +659,7 @@ export const refreshLinkedDocumentBeforeAgentEdit = async ({
   if (Result.isError(requireSharepointSync())) {
     return Result.ok(AGENT_EDIT_REFRESH.unchecked);
   }
+  const writer = onWriterMatter(caller);
   const { workspaceId } = writer;
   const found = await writer.safeDb(
     async (tx) => await readPushableLink(tx, { workspaceId, entityId }),

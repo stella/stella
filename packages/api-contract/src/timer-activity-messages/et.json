@@ -2,7 +2,7 @@
   "timer": "Taimer",
   "running": "Käib",
   "paused": "Peatatud",
-  "noMatter": "Asjata",
+  "noMatter": "Toimikut pole",
   "noDescription": "Kirjelduseta",
   "more": "{count, plural, one {veel # taimer} other {veel # taimerit}}",
   "startedElsewhere": "Teises seadmes käivitati taimer",

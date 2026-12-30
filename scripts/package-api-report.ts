@@ -1465,6 +1465,15 @@ const committedReportValue = (file: string): unknown => {
   return Result.isOk(parsed) ? parsed.value : undefined;
 };
 
+export const reportIsCurrent = (
+  packageDir: string,
+  report: ApiReport,
+): boolean =>
+  isDeepStrictEqual(
+    committedReportValue(path.join(packageDir, REPORT_FILE)),
+    report,
+  );
+
 const namesEntrypoint = (
   summary: string,
   name: string,
@@ -1569,9 +1578,7 @@ export const checkPackageApi = async ({
       const packageDir = path.join(root, relative);
       const file = `${relative}/${REPORT_FILE}`;
       const report = await generateApiReport(packageDir, api);
-      if (
-        !isDeepStrictEqual(committedReportValue(path.join(root, file)), report)
-      ) {
+      if (!reportIsCurrent(packageDir, report)) {
         errors.push(
           `${report.package}: stale ${file}; regenerate and commit with ${REGENERATE}`,
         );
@@ -1671,6 +1678,17 @@ if (import.meta.main) {
   assertOfflineCheckPreload();
 
   const [mode, option, baseDir, ...extra] = process.argv.slice(2);
+  // Fast preflight checks freshness only. CI still compares every package to its base.
+  if (mode === "--check" && option === "--ui" && baseDir === undefined) {
+    const dir = path.join(ROOT, "packages/ui");
+    if (!reportIsCurrent(dir, await generateApiReport(dir))) {
+      console.error(
+        "packages/ui/api-report.json is out of date. Run bun run update:package-api packages/ui and review it.",
+      );
+      process.exit(1);
+    }
+    process.exit(0);
+  }
   if (
     mode !== "--check" ||
     option !== "--base-dir" ||

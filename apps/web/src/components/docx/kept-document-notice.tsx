@@ -3,29 +3,65 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 
+import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 
 import type { KeptDocumentReason } from "./folio-collaboration-lifecycle";
 import type { DocxSessionLeave } from "./use-docx-session-leave";
 
-/** The latest text has no confirmed copy yet. */
-export const UnconfirmedDocumentNotice = ({
-  retry,
-}: {
-  retry: () => Promise<void>;
-}) => {
+const DownloadCopyButton = ({
+  isDownloading,
+  onDownload,
+}: DocxSessionLeave["screenCopy"]) => {
   const t = useTranslations();
   return (
+    <Button
+      loading={isDownloading}
+      onClick={() => {
+        detached(onDownload(), "kept-document.download");
+      }}
+      size="xs"
+      variant="outline"
+    >
+      {t("common.downloadCopy")}
+    </Button>
+  );
+};
+
+type UnconfirmedDocumentNoticeProps = {
+  copy: DocxSessionLeave["screenCopy"];
+  retry: () => Promise<void>;
+};
+
+/** The latest text has no confirmed copy yet. */
+export const UnconfirmedDocumentNotice = ({
+  copy,
+  retry,
+}: UnconfirmedDocumentNoticeProps) => {
+  const t = useTranslations();
+  const isPageHeld = useIsPageHeld();
+  return (
     <div className="@container/notice shrink-0 px-3 pt-3">
-      <ReviewOutOfDateNotice
-        tone="muted"
-        reasons={[
-          { id: "onScreen", label: t("folio.unsavedCopyNotKeptDescription") },
-        ]}
-        actionLabel={t("common.tryAgain")}
-        onAction={() => detached(retry(), "docx.retry-checkpoint")}
-      />
+      {isPageHeld ? (
+        // Going back can be refused, and then only a copy keeps the text.
+        <ReviewOutOfDateNotice
+          tone="muted"
+          reasons={[
+            { id: "onScreen", label: t("folio.unsavedCopyOnlyInWindow") },
+          ]}
+          secondaryAction={<DownloadCopyButton {...copy} />}
+        />
+      ) : (
+        <ReviewOutOfDateNotice
+          tone="muted"
+          reasons={[
+            { id: "onScreen", label: t("folio.unsavedCopyNotKeptDescription") },
+          ]}
+          actionLabel={t("common.tryAgain")}
+          onAction={() => detached(retry(), "docx.retry-checkpoint")}
+        />
+      )}
     </div>
   );
 };
@@ -62,16 +98,10 @@ export const KeptDocumentNotice = ({
           { id: "keepCopy", label: t("folio.unsentKeepCopy") },
         ]}
         secondaryAction={
-          <Button
-            loading={isDownloading}
-            onClick={() => {
-              detached(onDownload(), "kept-document.download");
-            }}
-            size="xs"
-            variant="outline"
-          >
-            {t("common.downloadCopy")}
-          </Button>
+          <DownloadCopyButton
+            isDownloading={isDownloading}
+            onDownload={onDownload}
+          />
         }
       />
     </div>

@@ -28,6 +28,11 @@ import {
   chatToolExecutor,
 } from "@stll/api-contract/chat";
 import {
+  NO_RUN_AGENT_PERMISSIONS,
+  type RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
+import { runAgentPermissionsOf } from "@stll/api-contract/chat-agent-permissions";
+import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
   type ChatBackgroundTasks,
 } from "@stll/api-contract/chat-background-tasks";
@@ -135,6 +140,7 @@ import {
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
+import answerTurnRequest from "@/api/handlers/chat/turns/answer-request";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createResponseSet, type HttpServer } from "@/api/http/context";
 import { status as httpStatus } from "@/api/http/status";
@@ -760,6 +766,7 @@ const startInput = (
   approvals,
   network: OPEN_NETWORK,
   browserSiteGrants: [],
+  agentPermissions: NO_RUN_AGENT_PERMISSIONS,
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
   messages: [{ role: "user" as const, content: "Summarize the matter." }],
@@ -1733,6 +1740,54 @@ describe("routing and delivery across API tasks", () => {
             silentDesktopId,
           ]),
         );
+    }
+  });
+
+  test("a computer is sent standing permissions only once it says it understands them", async () => {
+    const understanding: readonly {
+      listed: readonly string[];
+      sent: RunAgentPermissions | undefined;
+    }[] = [
+      { listed: [], sent: undefined },
+      {
+        listed: ["web_search_permission"],
+        sent: { granted: [{ type: "web_search" }], offered: ["web_search"] },
+      },
+    ];
+    for (const { listed, sent } of understanding) {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await openDesktop(first, desktopId);
+      try {
+        await desktop.hello([], undefined, undefined, listed);
+        const picked = (
+          await control.pickDesktop({ owner, harness: "codex", desktopId })
+        ).unwrap();
+        if (picked.type !== "available") {
+          panic(`the computer was not picked: ${picked.type}`);
+        }
+        const outcome = (
+          await control.startRun({
+            ...startInput(desktopId),
+            agentPermissions: runAgentPermissionsOf({
+              harness: "codex",
+              limit: "none",
+              permissions: [
+                { harness: "codex", subject: { type: "web_search" } },
+              ],
+              understood: picked.agentPermissionTypes,
+            }),
+          })
+        ).unwrap();
+        if (outcome.type !== "assigned") {
+          panic(`the run was not assigned: ${outcome.type}`);
+        }
+        const start = chatStartOf(
+          await desktop.receive("run.start", ofRun(outcome.runId)),
+        );
+        expect(start.policy.agentPermissions).toEqual(sent);
+      } finally {
+        await desktop.close();
+      }
     }
   });
 
@@ -3950,6 +4005,7 @@ describe("chat turns on a computer", () => {
   const START_PLAN: LocalRunPlan = {
     type: "start",
     browserSiteGrants: [],
+    agentPermissions: { limit: "none", stored: [] },
     target: {
       kind: "local",
       harness: "codex",
@@ -5890,7 +5946,7 @@ describe("chat turns on a computer", () => {
     await read.turn.done;
   };
 
-  test("an approval waits beside the running turn, and its answer reaches the same run, which the same read streams on", async () => {
+  test("a running approval waits through another member's 404 and takes only its sender's answer on the same stream", async () => {
     const chatThreadId = await newThread();
     const chatTurnId = turnOf(chatThreadId);
     const { desktop } = shared();
@@ -5958,6 +6014,46 @@ describe("chat turns on a computer", () => {
       },
     ]);
     expect(turn.chunks.some(isAsk)).toBe(false);
+
+    // A second member names the exact request. Both the turn read and the
+    // runner lookup independently require its sender.
+    const other = { ...owner, userId: ids.userA2 };
+    const params = { threadId: chatThreadId, turnId: chatTurnId, requestId };
+    const refused = await answerTurnRequest.handler(
+      asTestRaw<never>({
+        params,
+        body: { answer: APPROVE },
+        safeDb: createMembershipSafeDb(db, {
+          ...other,
+          serverValidatedWorkspaceIds: [],
+        }),
+        session: { activeOrganizationId: other.organizationId },
+        user: { id: other.userId },
+        memberRole: sessionMemberRole("member"),
+        request: new Request("https://example.test/chat", { method: "POST" }),
+        route:
+          "/v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
+        set: createResponseSet(),
+        status: httpStatus,
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: 404,
+      response: expect.objectContaining({ message: "Chat turn not found" }),
+    });
+    expect(
+      (
+        await control.readChatRunForRequest({
+          owner: other,
+          chat: { threadId: chatThreadId, turnId: chatTurnId },
+          requestId,
+        })
+      ).unwrap(),
+    ).toBeNull();
+    expect(await commandsOf(runId, "run.approval")).toEqual([]);
+    expect(requestsOf(turn.chunks)).toMatchObject([
+      { requestId, status: "pending" },
+    ]);
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),

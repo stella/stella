@@ -1,4 +1,6 @@
 import { panic, Result } from "better-result";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import {
@@ -7,6 +9,7 @@ import {
   parseSource,
   walk,
 } from "@stll/scripts/src/syntax-tree";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { LIVE_RELOAD_PARITY_TEST_PATHS } from "../src/tests/helpers/live-reload-parity-shards";
 import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../src/tests/helpers/provider-request-schema-shards";
@@ -45,6 +48,11 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // Alone it ranged from 1496 to 1705 MB across the 1536 MB solo threshold.
   // With tool-freshness it peaked at 2590 MB against the 2560 MB cap.
   "src/scripts/link-republished-decisions-plan.db.test.ts",
+  // Above 1536 MB alone in at least three of four measurements. Keep these
+  // separate until their rolling peaks take over.
+  "src/lib/legal-search/corpus-index-group-enrollment-store.db.test.ts",
+  "src/handlers/case-law/ingestion/decision-identifier-reconciliation.db.test.ts",
+  "src/lib/legal-search/corpus-index-projection-legacy-retire.db.test.ts",
   // The full-size refresh corpus retains PGlite and screening-index memory;
   // sharing with monitoring-drain peaked at 2633 MB against the 2560 MB cap.
   "src/lib/lists/sanctions/refresh-event-loop.db.test.ts",
@@ -152,6 +160,8 @@ export type TestRssRun = {
   measuredAt: string;
 };
 export type TestRssFile = {
+  /** File digest followed by up to two older peak/baseline pairs, newest first. */
+  window?: string;
   peakMb: number;
   baselineMb: number;
   source: TestRssSource;
@@ -215,6 +225,53 @@ export const readTestRssEnvironment = (value: unknown): TestRssEnvironment => {
   };
 };
 
+export const testRssHash = (root: string, file: string) =>
+  sha256Hex(readFileSync(path.join(root, file))).slice(0, 12);
+
+export const readTestRssHash = (value: unknown) => {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "string" || !/^[0-9a-f]{12}$/u.test(value)) {
+    return panic("Invalid RSS file hash");
+  }
+  return { window: value };
+};
+
+// Store pairs on one line per file to keep the formatted table under 2 MiB.
+const readWindow = (value: unknown, file: string) => {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "string") {
+    return panic(`Invalid RSS history for ${file}`);
+  }
+  const [hash, ...pairs] = value.split(":");
+  readTestRssHash(hash);
+  if (
+    pairs.length > 2 ||
+    pairs.some((pair) => !/^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/u.test(pair))
+  ) {
+    return panic(`Invalid RSS history for ${file}`);
+  }
+  return { window: value };
+};
+
+// A high baseline and a high increment can come from different shards.
+export const rssWindow = (row: TestRssFile) => {
+  let { peakMb, baselineMb } = row;
+  let incrementalMb = Math.max(0, peakMb - baselineMb);
+  for (const pair of row.window?.split(":").slice(1) ?? []) {
+    const [peak, baseline] = pair.split("/");
+    const olderPeak = rssPositive(Number(peak), "prior RSS peak");
+    const olderBaseline = rssPositive(Number(baseline), "prior RSS baseline");
+    peakMb = Math.max(peakMb, olderPeak);
+    baselineMb = Math.max(baselineMb, olderBaseline);
+    incrementalMb = Math.max(incrementalMb, olderPeak - olderBaseline);
+  }
+  return { peakMb, baselineMb, incrementalMb };
+};
+
 export const readTestRssTable = (value: unknown): TestRssTable => {
   const raw = rssRecord(value, "RSS table");
   const files = rssRecord(raw["files"], "RSS files");
@@ -243,21 +300,20 @@ export const readTestRssTable = (value: unknown): TestRssTable => {
         row["baselineMb"],
         `RSS baseline for ${file}`,
       );
-      if (fileBaseline > baselineMb) {
+      const measuredRow = {
+        peakMb: rssPositive(row["peakMb"], `peak RSS for ${file}`),
+        baselineMb: fileBaseline,
+        source: readTestRssSource(row["source"]),
+        ...readWindow(row["window"], file),
+      };
+      if (rssWindow(measuredRow).baselineMb > baselineMb) {
         panic(`Table baseline is below the measured baseline for ${file}`);
       }
-      const source = readTestRssSource(row["source"]);
+      const { source } = measuredRow;
       if (runs[source.runId] === undefined) {
         panic(`The table does not name run ${source.runId} behind ${file}`);
       }
-      return [
-        file,
-        {
-          peakMb: rssPositive(row["peakMb"], `peak RSS for ${file}`),
-          baselineMb: fileBaseline,
-          source,
-        },
-      ];
+      return [file, measuredRow];
     }),
   );
   return {
@@ -340,7 +396,7 @@ const classPeakRss = (
   const db: number[] = [];
   const ordinary: number[] = [];
   for (const [file, observation] of Object.entries(rssTable.files)) {
-    const increment = Math.max(0, observation.peakMb - observation.baselineMb);
+    const increment = rssWindow(observation).incrementalMb;
     (dbTestPaths.has(file) ? db : ordinary).push(increment);
   }
   const computed: ClassPeakRss = {
@@ -389,8 +445,7 @@ const rssFileWeight = ({
   }
   return {
     type: "measured",
-    peakMb: observation.peakMb,
-    incrementalMb: Math.max(0, observation.peakMb - observation.baselineMb),
+    ...rssWindow(observation),
   } as const;
 };
 
@@ -572,7 +627,7 @@ export const testRssArtifact = ({
   shard,
   plannedFiles,
 }: TestRssArtifactOptions) =>
-  `${JSON.stringify({ version: TEST_RSS_RECEIPT_VERSION, environment, source, commit, measuredAt, shard, plannedFiles, baselineMb, measurements }, null, 2)}\n`;
+  `${JSON.stringify({ version: TEST_RSS_RECEIPT_VERSION, environment, source, commit, measuredAt, shard, plannedFiles, baselineMb, measurements: measurements.map((row) => ({ ...row, hash: testRssHash(path.resolve(import.meta.dirname, ".."), row.file) })) }, null, 2)}\n`;
 
 export const parseRssMeasurementArguments = (arguments_: readonly string[]) => {
   const index = arguments_.indexOf("--measure-rss");

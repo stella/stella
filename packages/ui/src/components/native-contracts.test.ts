@@ -19,6 +19,9 @@ import type { ComposerFrameContract } from "./composer-frame.shared";
 import type { DocumentMark } from "./document-mark";
 import type { DocumentMark as NativeDocumentMark } from "./document-mark.native";
 import type { DocumentMarkContract } from "./document-mark.shared";
+import type { DottedDetail } from "./dotted-detail";
+import type { DottedDetail as NativeDottedDetail } from "./dotted-detail.native";
+import type { DottedDetailContract } from "./dotted-detail.shared";
 import type { Input } from "./input";
 import type { Input as NativeInput } from "./input.native";
 import type { InputContract } from "./input.shared";
@@ -95,6 +98,10 @@ const CONTRACTS: Record<string, readonly [true, true]> = {
     Accepts<typeof DocumentMark, DocumentMarkContract>,
     Accepts<typeof NativeDocumentMark, DocumentMarkContract>,
   ],
+  "dotted-detail": [true, true] satisfies [
+    Accepts<typeof DottedDetail, DottedDetailContract>,
+    Accepts<typeof NativeDottedDetail, DottedDetailContract>,
+  ],
   input: [true, true] satisfies [
     Accepts<typeof Input, InputContract>,
     Accepts<typeof NativeInput, InputContract>,
@@ -150,7 +157,7 @@ const CONTRACTS: Record<string, readonly [true, true]> = {
 };
 
 test("each web and React Native renderer accepts its shared contract", () => {
-  expect(Object.keys(CONTRACTS)).toHaveLength(16);
+  expect(Object.keys(CONTRACTS)).toHaveLength(17);
 });
 
 test("the web button sizes exactly the shared sizes", () => {

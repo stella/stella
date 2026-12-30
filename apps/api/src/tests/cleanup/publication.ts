@@ -153,8 +153,11 @@ export const openPublication = async (
           await tx.select({ status: intents.status }).from(intents).where(own),
       )
     ).unwrap();
-    const owner: Ownership =
-      rows.at(0)?.status ?? (published ? "published" : "retired");
+    const status = rows.at(0)?.status;
+    if (status === STATUS.REPLACED_DRAFT) {
+      return panic("A new file is no replaced draft");
+    }
+    const owner: Ownership = status ?? (published ? "published" : "retired");
     return {
       owner,
       deletes,

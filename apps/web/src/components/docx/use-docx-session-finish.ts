@@ -14,6 +14,7 @@ import {
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
+import type { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 import {
@@ -30,11 +31,15 @@ import type {
 import { finishDocxDraft } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor, UnwrittenText } from "./editor-snapshot";
+import type { SnapshotEditor, SnapshotResult } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
-import { activeDraft, checkpointLeaveAction } from "./use-edit-session.logic";
+import {
+  activeDraft,
+  checkpointLeaveAction,
+  isStorageFull,
+} from "./use-edit-session.logic";
 
 /** Closing never waits longer than this for a decision being saved. */
 const PENDING_DECISIONS_WAIT_MS = 5000;
@@ -48,19 +53,22 @@ type UseDocxEditSessionOptions = {
   entityId: string;
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
-  onClose: () => void;
-  /** The edit ended in this version; told instead of `onClose`. */
-  onSaved: ((fieldId: string) => void) | undefined;
+  host: {
+    onClose: () => void;
+    /** The edit ended in this version; told instead of `onClose`. */
+    onSaved?: ((fieldId: string) => void) | undefined;
+    /**
+     * Writes each saved version to the document's SharePoint file, as a
+     * co-editing room's published version is. Required, so an editor cannot
+     * leave a saved version behind.
+     */
+    sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  };
   optimisticPreviewRef: RefObject<OptimisticPreviewFile | null>;
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
   previewFile: DocxPreviewFile | null;
   propertyId: string;
-  /**
-   * Writes each saved version to the document's SharePoint file, as a
-   * co-editing room's published version is. Required, so an editor cannot
-   * leave a saved version behind.
-   */
-  sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  setAutosaveStatus: (status: AutosaveStatus) => void;
   workspaceId: string;
 };
 
@@ -73,13 +81,12 @@ export const useDocxEditSession = ({
   entityId,
   fieldId,
   finalizedBufferRef,
-  onClose,
-  onSaved,
+  host: { onClose, onSaved, sharepoint },
   optimisticPreviewRef,
   preservedLoadedBufferRef,
   previewFile,
   propertyId,
-  sharepoint,
+  setAutosaveStatus,
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
@@ -120,6 +127,7 @@ export const useDocxEditSession = ({
         onClose();
       }
     },
+    onStorageFull: () => setAutosaveStatus("storageFull"),
   });
 
 export type UseDocxSessionFinishOptions = {
@@ -190,50 +198,12 @@ export const useDocxSessionFinish = ({
     return result.value;
   };
 
-  /** The document could not be written, so what the person can do now differs. */
-  const leaveUnwritten = async (text: UnwrittenText): Promise<boolean> => {
-    switch (text.type) {
-      case "kept": {
-        setAutosaveStatus("kept");
-        // The last checkpoint would publish an earlier draft, not this text.
-        if (text.end && typeof text.end === "object") {
-          text.end.ask();
-          return false;
-        }
-        if (text.end === null) {
-          if (!(await commit())) {
-            // Locking during finalization resets the status. The copy still holds the changes.
-            setAutosaveStatus("kept");
-            return false;
-          }
-        } else {
-          text.end();
-        }
-        hasSessionChangesRef.current = false;
-        stellaToast.add({
-          title: t("folio.unsavedCopyKeptTitle"),
-          description: t("folio.unsavedCopyKeptDescription"),
-          type: "warning",
-        });
-        return true;
-      }
-      case "recover":
-        setAutosaveStatus("failed");
-        return await text.recover();
-      case "onScreen":
-        setAutosaveStatus("failed");
-        if (editSession.explainBlockedSave()) {
-          return false;
-        }
-        notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
-          description: t("folio.unsavedCopyNotKeptDescription"),
-        });
-        return false;
-      default:
-        text satisfies never;
-        return panic("Unhandled unwritten text");
-    }
-  };
+  const { leaveUnwritten, reportStorageFull } = useUnwrittenLeave({
+    commit,
+    explainBlockedSave: editSession.explainBlockedSave,
+    hasSessionChangesRef,
+    setAutosaveStatus,
+  });
 
   // The document can change while the leave waits.
   const isDirtyNow = useLatestCallback(() => isDirty);
@@ -283,7 +253,7 @@ export const useDocxSessionFinish = ({
       return false;
     }
     if (snapshot.type === "unwritten") {
-      return await leaveUnwritten(snapshot.text);
+      return await leaveUnwritten(snapshot);
     }
     const { buffer } = snapshot;
     const leave = checkpointLeaveAction(snapshot, {
@@ -302,6 +272,10 @@ export const useDocxSessionFinish = ({
         setAutosaveStatus("failed");
         return false;
       case "report":
+        if (isStorageFull(snapshot.checkpoint)) {
+          reportStorageFull(snapshot.checkpoint.error);
+          return false;
+        }
         setAutosaveStatus("failed");
         if (editSession.explainBlockedSave()) {
           return false;
@@ -368,6 +342,86 @@ export const useDocxSessionFinish = ({
       );
     },
   };
+};
+
+type UnwrittenSnapshot = Extract<SnapshotResult, { type: "unwritten" }>;
+
+type UseUnwrittenLeaveOptions = Pick<
+  UseDocxSessionFinishOptions,
+  "hasSessionChangesRef" | "setAutosaveStatus"
+> &
+  Pick<UseDocxSessionFinishOptions["editSession"], "explainBlockedSave"> & {
+    commit: () => Promise<boolean>;
+  };
+
+/** Leaving a document that was not stored: what the person can do differs. */
+const useUnwrittenLeave = ({
+  commit,
+  explainBlockedSave,
+  hasSessionChangesRef,
+  setAutosaveStatus,
+}: UseUnwrittenLeaveOptions) => {
+  const t = useTranslations();
+
+  const reportStorageFull = (error: APIError) => {
+    setAutosaveStatus("storageFull");
+    notifyUserError(error, t("folio.notSavedStorageFull"), {
+      description: t("folio.storageFullDescription"),
+    });
+  };
+
+  const leaveUnwritten = async ({
+    checkpoint,
+    text,
+  }: UnwrittenSnapshot): Promise<boolean> => {
+    if (text.type !== "kept" && isStorageFull(checkpoint)) {
+      reportStorageFull(checkpoint.error);
+      return text.type === "recover" && (await text.recover());
+    }
+    switch (text.type) {
+      case "kept": {
+        setAutosaveStatus("kept");
+        // The last checkpoint would publish an earlier draft, not this text.
+        if (text.end && typeof text.end === "object") {
+          text.end.ask();
+          return false;
+        }
+        if (text.end === null) {
+          if (!(await commit())) {
+            // Locking during finalization resets the status. The copy still holds the changes.
+            setAutosaveStatus("kept");
+            return false;
+          }
+        } else {
+          text.end();
+        }
+        hasSessionChangesRef.current = false;
+        stellaToast.add({
+          title: t("folio.unsavedCopyKeptTitle"),
+          description: t("folio.unsavedCopyKeptDescription"),
+          type: "warning",
+        });
+        return true;
+      }
+      case "recover":
+        setAutosaveStatus("failed");
+        return await text.recover();
+      case "onScreen":
+        setAutosaveStatus("failed");
+        if (explainBlockedSave()) {
+          return false;
+        }
+        notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
+          description: t("folio.unsavedCopyNotKeptDescription"),
+        });
+        return false;
+      default:
+        text satisfies never;
+        return panic("Unhandled unwritten text");
+    }
+  };
+
+  return { leaveUnwritten, reportStorageFull };
 };
 
 const leaveConfirmedCopy = async (

@@ -214,7 +214,7 @@ export const buildFolioReviewDecorations = (
   doc: ProseMirrorNode,
 ): AISuggestion[] =>
   items.flatMap((item) => {
-    if (item.status !== "pending") {
+    if (item.status !== "pending" || item.previewRefused === true) {
       return [];
     }
     const decorations: AISuggestion[] = [];

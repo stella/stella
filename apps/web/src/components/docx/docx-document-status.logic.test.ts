@@ -22,6 +22,7 @@ const STATUSES = keysOf({
   saved: true,
   saveFailed: true,
   saving: true,
+  storageFull: true,
   synced: true,
   viewOnly: true,
 } satisfies Record<DocxDocumentStatus, true>);
@@ -67,6 +68,7 @@ describe("where the status of a document stands", () => {
       "copyKept",
       "reconnecting",
       "saveFailed",
+      "storageFull",
     ]);
   });
 });
@@ -93,6 +95,9 @@ describe("what the document says", () => {
     expect(
       resolveDocxDocumentStatus({ ...solo, autosaveStatus: "failed" }),
     ).toBe("saveFailed");
+    expect(
+      resolveDocxDocumentStatus({ ...solo, autosaveStatus: "storageFull" }),
+    ).toBe("storageFull");
     expect(resolveDocxDocumentStatus({ ...solo, autosaveStatus: "kept" })).toBe(
       "copyKept",
     );

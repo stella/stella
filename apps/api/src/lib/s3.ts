@@ -773,6 +773,12 @@ export const isMissingCorpusObjectError = (
 ): error is MissingCorpusObjectError =>
   error instanceof MissingCorpusObjectError;
 
+/** Whether the store answered an object read with a server error. */
+export const isObjectStoreServerError = (error: unknown): boolean =>
+  error instanceof S3ObjectReadError &&
+  error.status !== undefined &&
+  error.status >= 500;
+
 /**
  * What the store says about one object without reading it, or `null` when
  * it confirms the key holds nothing.

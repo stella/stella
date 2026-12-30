@@ -7,6 +7,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { timeTimersKeys } from "@/features/time-timers/queries";
+import { timerDraft } from "@/features/time-timers/timer-draft";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -179,6 +180,19 @@ export const useTimerMutation = () => {
         default:
           command satisfies never;
           panic("Unknown timer command");
+      }
+    },
+    onSuccess: (_, command) => {
+      if (
+        command.type === "start" ||
+        command.type === "confirm" ||
+        command.type === "discard"
+      ) {
+        timerDraft(
+          queryClient,
+          user,
+          command.type === "start" ? null : toSafeId<"timeTimer">(command.id),
+        ).clear();
       }
     },
     // The buttons stay locked until the timers are read back, so the next

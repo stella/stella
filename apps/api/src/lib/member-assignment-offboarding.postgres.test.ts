@@ -39,7 +39,11 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createScopedDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { updateContactHandler } from "@/api/handlers/contacts/update";
 import {
@@ -1796,10 +1800,11 @@ if (!databaseUrl || !runPostgresTests) {
               trigger: { type: "system", source: "fixture" },
             },
           });
-          const safeDb = safeDbFromScoped(
-            async (fn) =>
-              await db.transaction(async (tx) => await fn(testTransaction(tx))),
-          );
+          const safeDb = createMembershipSafeDb(markRlsDatabase(db), {
+            organizationId,
+            serverValidatedWorkspaceIds: [workspaceId],
+            userId: remover,
+          });
           const remove = async () =>
             Result.gen(() =>
               removeWorkspaceMemberHandler({

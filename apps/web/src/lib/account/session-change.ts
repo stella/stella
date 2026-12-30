@@ -1,12 +1,15 @@
 import { panic, Result } from "better-result";
 
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
+import { stellaToast } from "@stll/ui/toast";
 
 import {
   leaveOpenWork,
+  prepareSignIn,
   settleBeforeSessionChange,
 } from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
+import { getTranslator } from "@/i18n/translator";
 import { confirmInNextDocument } from "@/lib/account/next-document-notice";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { leaveHeldPage, openNextDocument } from "@/lib/account/page-document";
@@ -20,7 +23,39 @@ import {
   forgetUserStorage,
   releaseUserStorage,
 } from "@/lib/account/user-scoped-storage";
+import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
+
+const SIGN_IN_AFTER_SAVE = "sign-in-after-save";
+
+export const signInAfterSaving = (destination: string) => {
+  const prepare = async () => {
+    const result = await prepareSignIn(() => openAnotherSignIn(destination));
+    if (result === "opened" || result === "stay") {
+      stellaToast.close(SIGN_IN_AFTER_SAVE);
+      return;
+    }
+    const t = getTranslator();
+    stellaToast.add({
+      id: SIGN_IN_AFTER_SAVE,
+      type: result === "saved" ? "success" : "warning",
+      title:
+        result === "saved"
+          ? t("common.saved")
+          : t("session.otherOrganization.unsaved"),
+      timeout: 0,
+      action: {
+        label:
+          result === "saved"
+            ? t("auth.sso.signInAnotherWay")
+            : t("common.retry"),
+        onClick: () => signInAfterSaving(destination),
+      },
+    });
+  };
+  detached(prepare(), "session-change.sign-in");
+};
 
 // The requests that take the page away from the person who works on it. Each
 // one needs the answer `settleBeforeSessionChange` gives for the open work.
@@ -85,16 +120,16 @@ export const continueInOpenOrganization = async () =>
   await settleBeforeSessionChange(async (left) => {
     left.endPage();
     await openNextDocument(MEMBER_HOME);
-  });
+  }, "held-page");
 
 /** Leaves a held page for the one the person has chosen, which the navigation
  *  loads, unless the person stays with the open work. */
 export const leaveHeldPageWithWork = async () =>
   await settleBeforeSessionChange(async (left) => {
-    await Promise.resolve();
     left.endPage();
     leaveHeldPage();
-  });
+    await Promise.resolve();
+  }, "held-page");
 
 /** Leaves the page of an organization the person has just left or deleted.
  *  Open work has nothing left to be saved to, so nothing is asked. */

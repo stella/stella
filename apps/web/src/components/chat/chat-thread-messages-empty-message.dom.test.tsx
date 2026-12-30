@@ -180,11 +180,11 @@ const { ChatTurnNavigator } =
   await import("@/routes/_protected.chat/-components/chat-turn-navigator");
 
 test("the index follows distinct sent questions through streaming, retries and edits", () => {
-  const index = (items: ChatUIMessage[]) => (
+  const index = (items: ChatUIMessage[], hasOlder = false) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <ConversationScrollProvider>
-          <ChatTurnNavigator messages={items} />
+          <ChatTurnNavigator messages={items} hasOlder={hasOlder} />
         </ConversationScrollProvider>
       </FormattingProvider>
     </IntlProvider>
@@ -213,4 +213,29 @@ test("the index follows distinct sent questions through streaming, retries and e
   // Sending the same words again deliberately creates another turn.
   view.rerender(index([question, answer, { ...question, id: "second" }]));
   expect(links()).toHaveLength(2);
+  const rows = Array.from({ length: 57 }, (_, i) => ({
+    ...question,
+    id: String(i),
+  }));
+  view.rerender(index(rows.slice(-2), true));
+  const last = view.container.querySelector<HTMLButtonElement>(
+    '[data-turn-link="56"]',
+  );
+  expect(last?.getAttribute("aria-label")).toBe(
+    "Jump to this message Open Wikipedia.",
+  );
+  last?.focus();
+  view.rerender(index(rows.slice(-40), true));
+  expect(document.activeElement).toBe(last);
+  expect(last?.getAttribute("aria-label")).toBe(
+    "Jump to this message Open Wikipedia.",
+  );
+  view.rerender(index(rows));
+  expect(links()).toHaveLength(40);
+  expect(document.activeElement).toBe(last);
+  expect(last?.getAttribute("aria-current")).toBe("location");
+  expect(last?.getAttribute("aria-label")).toBe("Question 57: Open Wikipedia.");
+  expect(links().item(0).getAttribute("aria-label")).toBe(
+    "Question 18: Open Wikipedia.",
+  );
 });

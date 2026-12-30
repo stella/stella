@@ -57,6 +57,7 @@ export const createFillTemplatePreview = (
   createSafeRootHandler(
     config,
     async function* ({
+      templateSkills,
       safeDb,
       scopedDb,
       session,
@@ -72,6 +73,7 @@ export const createFillTemplatePreview = (
       });
       const preview = yield* Result.await(
         fillPreviewLogic({
+          templateSkills,
           safeDb,
           scopedDb,
           organizationId: session.activeOrganizationId,

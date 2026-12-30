@@ -40,6 +40,11 @@ const residentKiB = (pid: string): number => {
   return Number.isFinite(resident) ? resident : 0;
 };
 
-/** The largest child's peak resident memory in MiB (0 without children). */
-export const childPeakRssMiB = (): number =>
-  Math.round(maxOf([0, ...childPids().map(residentKiB)]) / MIB);
+/**
+ * The largest child's peak resident memory in MiB (0 without children), or
+ * `undefined` on Windows, which has neither `pgrep` nor `ps`.
+ */
+export const childPeakRssMiB = (): number | undefined =>
+  process.platform === "win32"
+    ? undefined
+    : Math.round(maxOf([0, ...childPids().map(residentKiB)]) / MIB);

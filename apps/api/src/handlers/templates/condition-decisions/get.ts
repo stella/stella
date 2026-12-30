@@ -47,6 +47,7 @@ export const createConditionPreviewHandler = (
     config,
     async function* ({
       scopedDb,
+      templateSkills,
       safeDb,
       user,
       session,
@@ -64,6 +65,7 @@ export const createConditionPreviewHandler = (
           abortSignal: request.signal,
           runDecisions: async ({ fields, values, abortSignal }) =>
             await previewMemberConditions({
+              templateSkills,
               ...seams,
               abortSignal,
               fields,

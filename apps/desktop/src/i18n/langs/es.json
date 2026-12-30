@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Si el navegador muestra una página de error después de iniciar sesión, copia su dirección y pégala aquí.",
     "pasteSubmit": "Terminar inicio de sesión",
-    "sectionDescription": "Los agentes locales usan tus planes de IA. El uso se descuenta de cada plan, no de tu suscripción a stella.",
+    "sectionDescription": "Conecta tus suscripciones actuales. El uso cuenta para esas suscripciones, no para la de stella.",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "signedIn": "Sesión iniciada",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Usar otra cuenta"
   },
   "agentsEnding": {
-    "ending": "Deteniendo los agentes en este ordenador…",
+    "ending": "Deteniendo las tareas de IA en este ordenador…",
     "notEndedBody": "stella no ha podido detenerlo y sigue intentándolo. Para detenerlo ahora, reinicia el ordenador.",
-    "severalStillWorking": "Hay agentes que siguen trabajando en este ordenador.",
-    "stillWorking": "Un agente sigue trabajando en este ordenador.",
+    "severalStillWorking": "Aún hay tareas de IA en curso en este ordenador.",
+    "stillWorking": "Aún hay una tarea de IA en curso en este ordenador.",
     "stopAllAndQuit": "Detenerlos y salir",
     "stopAndQuit": "Detenerlo y salir"
   },
@@ -859,9 +859,10 @@
     "selfHostSubtitle": "Permitir que este sitio de stella abra documentos en stella desktop.",
     "selfHostTitle": "¿Conectar esta stella autoalojada?",
     "selfHostWindowTitle": "Conectar stella autoalojada",
-    "switchConfirm": "Desconectar y conectar",
-    "switchSubtitle": "stella desktop está conectado a {currentEmail}. ¿Desconectar esa cuenta y conectar {email} en su lugar?",
-    "switchTitle": "¿Cambiar a otra cuenta?",
+    "switchConfirm": "Cambiar",
+    "switchPrivacy": "Las <detail>transcripciones</detail> de <owner>{account}</owner> siguen siendo privadas.",
+    "switchRetention": "Se guardan en este equipo durante {days} días desde su creación. Solo se pueden abrir con esta cuenta.",
+    "switchTitle": "¿Cambiar de cuenta?",
     "switchWindowTitle": "Cambiar de cuenta",
     "takeoverFile": "Archivo de Office",
     "takeoverRequester": "Alguien",
@@ -1040,6 +1041,7 @@
       "cloudTranscription": "stella IA no pudo transcribir este dictado y el modelo de voz no está en este ordenador. Vuelve a intentarlo o, en «Transcribir con», elige «Este ordenador» y descarga el modelo.",
       "focusChanged": "Cambió a otra aplicación antes de que el texto estuviera listo, así que no se escribió nada. Inténtelo de nuevo.",
       "focusUnconfirmed": "stella no pudo confirmar qué aplicación tiene el foco, así que no se escribió nada. Inténtalo de nuevo.",
+      "lidClosed": "El micrófono del Mac no capta nada mientras la tapa está cerrada. Elige otro micrófono.",
       "microphoneMac": "stella no oye tu micrófono. Comprueba el acceso al micrófono en Ajustes del Sistema.",
       "microphonePc": "stella no oye tu micrófono. Comprueba el acceso al micrófono en la Configuración de Windows.",
       "modelMissing": "Descarga primero el modelo de voz.",
@@ -1163,6 +1165,8 @@
       "inputDevice": "Entrada: {device}",
       "instructionBody": "El texto se escribió sin ella: la corrección con IA estaba desactivada, no estaba disponible o no la aceptó.",
       "instructionTitle": "Su instrucción hablada no se aplicó",
+      "lidClosedBody": "El micrófono del Mac no capta nada mientras la tapa está cerrada. Elige otro micrófono.",
+      "lidClosedTitle": "La tapa está cerrada",
       "limitBody": "Se transcribió todo lo que dijo hasta entonces. Empiece un dictado nuevo para continuar.",
       "limitTitle": "El dictado alcanzó la duración máxima",
       "missingBody": "El dictado usa {device} en su lugar.",
@@ -1285,21 +1289,21 @@
     }
   },
   "keepAwake": {
-    "description": "Mientras un agente trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil puede entrar en reposo de todos modos al cerrar la tapa.",
-    "enabled": "Mantener este ordenador activo mientras trabajan los agentes",
+    "description": "Mientras la IA trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil puede entrar en reposo de todos modos al cerrar la tapa.",
+    "enabled": "Mantener este ordenador activo mientras trabaja la IA",
     "errorSave": "No se ha podido guardar este ajuste. Inténtelo de nuevo.",
     "onBattery": "También con batería",
-    "onBatteryDescription": "Si está desactivado, el ordenador entra en reposo como siempre cuando funciona con batería, aunque un agente esté trabajando.",
+    "onBatteryDescription": "Si está desactivado, el ordenador entra en reposo como siempre cuando funciona con batería, aunque la IA esté trabajando.",
     "title": "Mantener activo"
   },
   "localLinkedFolders": {
     "add": "Vincular carpeta",
-    "description": "Carpetas de este ordenador en las que puede trabajar el agente de un chat. El chat solo ve el nombre de la carpeta; su ruta se queda en este ordenador.",
+    "description": "Carpetas de este ordenador en las que puede trabajar la IA de un chat. El chat solo ve el nombre de la carpeta; su ruta se queda en este ordenador.",
     "notice": {
       "action_failed": "No ha funcionado. Inténtelo de nuevo.",
       "network_folder": "Esta carpeta está en una unidad de red. Vincule una carpeta del disco de este ordenador.",
       "not_a_folder": "Elija una carpeta.",
-      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que el agente no puede trabajar en ella.",
+      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que la IA no puede trabajar en ella.",
       "too_many": "Este ordenador ya tiene todas las carpetas vinculadas que puede guardar. Desvincule una primero.",
       "unreadable": "No se ha podido leer esta carpeta. Comprueba que todavía existe y que puedes abrirla."
     },
@@ -1308,7 +1312,7 @@
     "state": {
       "moved": "Esta carpeta se ha movido, renombrado o eliminado. Desvincúlela y vuelva a vincularla.",
       "offline": "La unidad en la que está esta carpeta no está conectada.",
-      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que el agente no puede trabajar en ella.",
+      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que la IA no puede trabajar en ella.",
       "unreadable": "No se ha podido leer esta carpeta. Comprueba que todavía existe y que puedes abrirla."
     },
     "title": "Carpetas vinculadas"
@@ -1317,7 +1321,7 @@
     "activityDescription": "Las aplicaciones que conectes pueden leer los días registrados, los títulos de ventana y los asuntos. Los títulos pueden nombrar clientes.",
     "activityTitle": "Compartir cronología de Actividad",
     "configCopied": "Configuración copiada",
-    "configDescription": "Añade esto en Claude Desktop, Claude Code, Codex o Cursor para que pueda leer los datos que compartas aquí.",
+    "configDescription": "Añade esto en Claude Desktop, Claude Code o Codex para que pueda leer los datos que compartas aquí.",
     "configTitle": "Configuración de la aplicación",
     "copyConfig": "Copiar configuración",
     "description": "Permite que las aplicaciones de IA que configures en este ordenador lean los datos que actives aquí. Lo que lean puede enviarse a su proveedor de IA.",
@@ -1574,6 +1578,7 @@
     "email": "Correo electrónico",
     "errorCopyDiagnostics": "No se pudieron copiar los diagnósticos. Inténtalo de nuevo.",
     "errorDisconnectAccount": "No se pudo desconectar su cuenta. Compruebe su conexión a internet e inténtelo de nuevo.",
+    "errorDisconnectSpace": "No hay suficiente espacio en este equipo para terminar. Libera espacio y vuelve a intentarlo.",
     "errorEmailSupport": "No se pudo abrir su aplicación de correo. Compruebe que este ordenador tenga una aplicación de correo predeterminada e inténtelo de nuevo.",
     "errorOpenStellaWeb": "No se pudo abrir stella web. Compruebe que este ordenador tenga un navegador predeterminado e inténtelo de nuevo.",
     "errorPermissions": "No se pudo leer ni cambiar este permiso. Cámbielo en los ajustes del sistema.",
@@ -1608,7 +1613,7 @@
     "pages": {
       "about": "Acerca de",
       "activity": "Actividad",
-      "agents": "IA y agentes",
+      "agents": "IA",
       "clipboard": "Portapapeles",
       "dictation": "Dictado",
       "general": "General",
@@ -1659,7 +1664,7 @@
     "updates": {
       "available": "La versión {version} está disponible.",
       "checkFailed": "La búsqueda de actualizaciones no funcionó. Compruebe su conexión a internet e inténtelo de nuevo.",
-      "deferredAgents": "La versión {version} se instalará cuando ningún agente esté trabajando en este ordenador.",
+      "deferredAgents": "La versión {version} se instalará cuando la IA deje de trabajar en este ordenador.",
       "deferredEdits": "La versión {version} se instalará cuando cierre los documentos abiertos para editar.",
       "downloadProgress": "{percent} % descargado",
       "downloading": "Descargando la versión {version}. stella desktop se reiniciará cuando esté instalada.",
@@ -1813,7 +1818,6 @@
       "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",
       "goneDescription": "Esta transcripción ya no se conserva en este equipo, así que tus últimos cambios no se pueden guardar. Copia primero el texto o descarta los cambios y continúa.",
       "keepFailed": "No se pudieron guardar sus cambios en este ordenador.",
-      "keepOpen": "Dejar abierta",
       "loadFailed": "No se pudieron cargar las transcripciones.",
       "new": "Nueva transcripción",
       "notCleaned": "Esta transcripción no se depuró.",

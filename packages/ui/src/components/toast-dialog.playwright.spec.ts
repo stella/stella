@@ -255,3 +255,27 @@ test("a spread stack fades only where there is more, and shows the whole notice 
   }
   await expect.poll(async () => fadeOf(page)).toEqual(["64px", "0px"]);
 });
+
+test("only an open dialog needs the scrolling stack, even with notices already present", async ({
+  page,
+}) => {
+  await page.goto(fixturePath);
+  const stack = page.locator(STACK);
+  await expect(stack).toHaveAttribute("data-position", "bottom-right");
+  await expect.poll(async () => fadeOf(page)).toEqual(["", ""]);
+  const popup = await saveOn(page, "short dialog");
+  await expect(stack).toHaveAttribute("data-position", "top-right");
+  await expect(page.locator(TOAST)).toHaveCount(2);
+  await expect.poll(async () => fadeOf(page)).toEqual(["0px", "0px"]);
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect.poll(async () => fadeOf(page)).toEqual(["", ""]);
+  await expect(stack).toHaveAttribute("data-position", "bottom-right");
+  await expect(page.locator(TOAST)).toHaveCount(2);
+  await expect(
+    page.getByRole("button", { name: "short dialog", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(stack).toHaveAttribute("data-position", "top-right");
+  await expect(page.locator(TOAST)).toHaveCount(2);
+});

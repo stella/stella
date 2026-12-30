@@ -60,8 +60,8 @@
     },
     "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
-    "forwardedBy": "Preposlal <address>{sender}</address>",
-    "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
+    "forwardedBy": "Preposlané od <address>{sender}</address>",
+    "forwardedByAuthenticated": "Preposlané od <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
@@ -79,10 +79,12 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderNotVerified": "neoverené",
     "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
     "sentTo": "Komu: <name>{recipients}</name>",
     "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
+    "sentWithShown": "Zobrazuje sa {shown, number} z {total, number}",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "states": {
       "handled": "Vybavené"
@@ -93,12 +95,19 @@
     "uploadedFile": "Nahraný súbor e-mailu"
   },
   "eInvoice": {
+    "adjustment": "Úprava",
+    "allowance": "Zľava",
+    "allowanceTotal": "Zľavy spolu",
+    "alreadyClaimedGross": "Už uplatnené vrátane DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Priložené súbory",
     "bankCode": "Kód banky",
     "batchPosition": "Doklad {position, number} z {count, number}",
     "bic": "Kód BIC",
+    "charge": "Príplatok",
+    "chargeTotal": "Príplatky spolu",
     "customer": "Odberateľ",
+    "documentAdjustments": "Úpravy za celý doklad",
     "documentTitleNumbered": "{documentType, select, invoice {Faktúra {number}} creditNote {Dobropis {number}} debitNote {Ťarchopis {number}} advance {Zálohová faktúra {number}} other {Doklad {number}}}",
     "documentTypes": {
       "advance": "Zálohová faktúra",
@@ -107,11 +116,13 @@
     },
     "exemptionReason": "Dôvod oslobodenia",
     "formatVersion": "{format}, verzia {version}",
+    "grossDifference": "Rozdiel vrátane DPH",
     "grossTotal": "Spolu s DPH",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Dátum vyhotovenia",
     "lineId": "Č.",
     "lineItems": "Položky",
+    "lineNetTotal": "Položky spolu bez DPH",
     "linesShown": "Zobrazuje sa {shown, number} z {count, plural, one {# položky} few {# položiek} many {# položky} other {# položiek}}",
     "netAmount": "Cena bez DPH",
     "netTotal": "Spolu bez DPH",
@@ -122,6 +133,8 @@
     "paymentDueDate": "Dátum splatnosti",
     "paymentMeansCode": "Kód spôsobu platby",
     "paymentReference": "Identifikácia platby",
+    "paymentTermDate": "Dátum splatnosti podľa platobných podmienok",
+    "precedingInvoice": "Predchádzajúca faktúra",
     "prepaidAmount": "Uhradené zálohou",
     "quantity": "Množstvo a jednotka",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +217,8 @@
     "compareRedlineUnavailable": "Porovnanie bolo uložené, ale jeho súbor nebolo možné otvoriť. Obnovte históriu verzií a skúste to znova.",
     "compareRequestFailed": "Verzie sa nedali porovnávať.",
     "compareTo": "Porovnať s",
+    "compareUnresolvedBase": "{count, plural, one {# sledovanú zmenu v základnej verzii nebolo možné prijať ani odmietnuť a zostala v nej.} few {# sledované zmeny v základnej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} many {# sledovanej zmeny v základnej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} other {# sledovaných zmien v základnej verzii nebolo možné prijať ani odmietnuť a zostalo v nej.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# sledovanú zmenu v cieľovej verzii nebolo možné prijať ani odmietnuť a zostala v nej.} few {# sledované zmeny v cieľovej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} many {# sledovanej zmeny v cieľovej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} other {# sledovaných zmien v cieľovej verzii nebolo možné prijať ani odmietnuť a zostalo v nej.}}",
     "compareUnsupported": "{count, plural, one {# časť nebola porovnaná} few {# časti neboli porovnané} other {# častí nebolo porovnaných} many {# časti nebolo porovnané}}",
     "compareUnsupportedDescription": "Tieto časti dokumentu neboli porovnávané:",
     "compareUnsupportedReasons": {
@@ -224,11 +239,18 @@
     "deleteVersion": "Odstrániť verziu",
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
+    "displayProtected": "Dokument je chránený heslom. Odstráňte heslo vo Worde a nahrajte súbor znova.",
+    "displayTextPartial": "stella dokázala prečítať len časť textu. Odpovede nemusia byť úplné.",
+    "displayTextPending": "Načítava sa text…",
+    "displayTooLarge": "Dokument je príliš veľký na zobrazenie.",
+    "displayUnavailable": "Dokument sa tu nedá zobraziť. Súbor zostal nezmenený.",
+    "displayWrongType": "Tento súbor nie je dokument programu Word (.docx).",
     "documentActions": "Akcie s dokumentom",
     "downloadRedline": "Stiahnuť redline",
     "dropToUploadVersion": "Pustite súbor pre nahranie ako novej verzie",
     "editLatestVersionDescription": "Táto verzia nie je aktuálna. Ak ju chcete upravovať v prehliadači, najprv z nej vytvorte najnovšiu verziu a potom ju odomknite pre úpravy.",
     "editLatestVersionTitle": "Pre úpravy je potrebná najnovšia verzia",
+    "fileUnchanged": "Súbor zostal nezmenený.",
     "generatingRedline": "Generuje sa porovnanie zmien…",
     "hideVersionList": "Skryť históriu verzií",
     "inspectMode": "Inšpekcia",
@@ -268,6 +290,7 @@
     "versionHistory": "História verzií",
     "viewVersionHistory": "Zobraziť detail a históriu",
     "viewing": "Zobrazuje sa",
+    "wordOpenFailed": "Tento dokument sa tu nepodarilo otvoriť.",
     "wordsAdded": "slov pridaných",
     "wordsRemoved": "slov odobratých"
   },
@@ -396,9 +419,9 @@
     "conflict": {
       "changed": "Súbor sa v SharePointe zmenil skôr, ako sa doň dostala verzia uložená tu. Táto verzia zostáva v histórii verzií.",
       "changedInSharepoint": "Tento súbor sa v SharePointe zmenil. Novšia verzia sa pridá po skončení úprav.",
-      "choose": "Vybrať",
       "compareDescription": "Uložiť porovnanie verzie zo SharePointu s verziou uloženou tu ako verziu na kontrolu. Aktuálna verzia sa nemení.",
       "compared": "Porovnanie bolo uložené ako verzia {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# sledovanú zmenu nebolo možné prijať ani odmietnuť a zostala v porovnaných verziách.} few {# sledované zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} many {# sledovanej zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} other {# sledovaných zmien nebolo možné prijať ani odmietnuť a zostalo v porovnaných verziách.}}",
       "copyNotSaved": "Kópia nebola uložená do SharePointu",
       "dismiss": "Ponechať aktuálnu verziu",
       "dismissDescription": "Dokument zostane tak, ako je teraz. Vaša verzia zostáva v histórii verzií.",
@@ -679,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Tento zdroj už bol overený.",
     "archivedReadOnly": "Tento spis je archivovaný a je iba na čítanie.",
+    "byClient": "Podľa klienta",
     "calculations": {
       "choose": "Vypočítať",
       "kinds": {
@@ -785,6 +809,18 @@
     "emptyMatters": {
       "description": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
       "title": "Vytvorte prvý spis"
+    },
+    "endingText": {
+      "deleteAnyway": "Napriek tomu vymazať",
+      "documents": "{count, plural, one {Týka sa to # dokumentu.} few {Týka sa to # dokumentov.} many {Týka sa to # dokumentu.} other {Týka sa to # dokumentov.}}",
+      "failed": "Nepodarilo sa overiť, či tu sú nezverejnené zmeny.",
+      "kept": "Sú tu uložené nezverejnené zmeny ({count, plural, one {autor: {names}} few {autori: {names}} many {autori: {names}} other {autori: {names}}}). Ak budete pokračovať, {count, plural, one {autor si ich môže} few {autori si ich môžu} many {autori si ich môžu} other {autori si ich môžu}} ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "keptOwn": "Máte tu uložené nezverejnené zmeny. Ak budete pokračovať, môžete si ich ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "lost": "{count, plural, one {Neuložená kópia (autor: {names}) sa natrvalo vymaže. Nezachová sa.} few {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} many {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} other {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.}}",
+      "lostOwn": "Vaša neuložená kópia sa natrvalo vymaže. Nezachová sa.",
+      "more": "{count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}",
+      "nothingDeletedYet": "Zatiaľ sa nič nevymazalo.",
+      "unnamed": "{count, plural, one {niekto iný} few {# iní ľudia} many {# iného človeka} other {# iných ľudí}}"
     },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
@@ -1253,8 +1289,8 @@
         "provenance": {
           "connected": "Pomocou pripojeného prístupu",
           "connectedBy": "Pripojil {user}",
-          "delegated": "Delegované iným agentom",
-          "delegatedBy": "Delegované agentom pre používateľa {user}",
+          "delegated": "Spustila iná úloha AI",
+          "delegatedBy": "Spustila úloha AI pre používateľa {user}",
           "dispatched": "Zadal používateľ",
           "dispatchedBy": "Zadal {user}",
           "dispatchedInChatBy": "Zadal {user} v Chate",
@@ -1367,8 +1403,8 @@
           "unreadable": "Skrytý text v tomto súbore nemožno skontrolovať, pretože sa nepodarilo prečítať jeho obsah. Nahrajte súbor znova alebo si vyžiadajte inú kópiu."
         },
         "notYetChecked": "Kontrola skrytého textu ešte neprebehla.",
-        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
-        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
+        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
         "reasons": {
           "clipped": "Orezaný okrajom rámika",
           "covered": "Prekrytý iným prvkom",

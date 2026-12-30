@@ -8,6 +8,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
 import {
@@ -200,6 +201,8 @@ export type HarnessApprovalRequest = {
   toolCall: HarnessToolCall;
   /** Whether the harness names the call's tool, or the agent's own words do. */
   toolNamedBy: ChatLocalRunToolNamedBy;
+  /** What a lasting answer may be stored as; absent where none would hold. */
+  standingPermission?: ChatAgentPermissionSubject;
   /** Everything the call touches: the values the adapter decided on. */
   paths: readonly TouchedPath[];
   /** What the call was given that its step does not show. */
@@ -397,7 +400,8 @@ export type HarnessEvent =
    * A pending approval or blocking question was answered or withdrawn.
    * `closed` says how, where the sidecar knows (`sidecar/host`). An adapter
    * sets it only for an approval it did not give to an action that changed
-   * (`withdrawn`); unset reads as answered.
+   * (`withdrawn`), or for one the member's answer to another request let go
+   * on (`answered`, with its `decision`); unset reads as answered.
    */
   | {
       type: "interaction.resolved";

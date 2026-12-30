@@ -64,6 +64,7 @@ import {
   modeAllowsSkillTools,
   SKILL_TOOL_SCOPE,
 } from "@/api/mcp/gateway/mode-policy";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   agentInputValidationError,
@@ -817,6 +818,8 @@ const dispatchCurrentMcpToolCall = async ({
   }
   const { args: normalizedArgs, notes: inputNotes } = read;
   const authorization = authorizeMcpToolContext({
+    templateSkillReader,
+    mode,
     context,
     dataAccess: context,
     definition: staticTool,

@@ -175,6 +175,8 @@ export function useResourceQuery<
 /** The guard reads each list below as written, so the shared one is its type. */
 type SkillAccessResources = typeof SKILL_ACCESS_RESOURCE_TYPES;
 
+export const STANDING_PERMISSION_RESOURCES = [RESOURCE_TYPE.USER] as const;
+
 /**
  * What each resource mutation changes: the resources whose readers refresh
  * after it commits, and the variable naming the one entity it changes, when
@@ -565,6 +567,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createRateEntry: {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
+  createTimeEntryRate: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
   deleteRateEntry: {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
@@ -840,6 +845,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   updateMcpConnection: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
+  },
+  storeStandingPermission: {
+    resources: [
+      RESOURCE_TYPE.USER,
+    ] satisfies typeof STANDING_PERMISSION_RESOURCES,
+  },
+  removeStandingPermission: {
+    resources: [
+      RESOURCE_TYPE.USER,
+    ] satisfies typeof STANDING_PERMISSION_RESOURCES,
   },
   disconnectOAuthConnection: {
     resources: [RESOURCE_TYPE.USER],

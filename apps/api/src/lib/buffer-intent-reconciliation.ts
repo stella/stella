@@ -23,6 +23,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { objectNeededByEdit } from "@/api/lib/entities/retained-drafts";
 import { createFileKey } from "@/api/lib/file-key";
 import {
   type DeleteOrganizationFileError,
@@ -549,6 +550,14 @@ export const retirePublishedObjectCleanupIntentsInTransaction = async ({
     tx,
   });
 
+/** Records of objects no upload can bring back: one removal settles them. */
+const WRITER_FREE_STATUSES: ReadonlySet<
+  (typeof bufferObjectCleanupIntents.$inferSelect)["status"]
+> = new Set([
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT,
+]);
+
 /**
  * Retire the writer-free cleanup an object owed, once the object is gone. By
  * id: the request role may not read the keys or owners of these rows.
@@ -563,10 +572,7 @@ export const retireOwedObjectDeletionsInTransaction = async ({
   await retireObjectCleanupIntents(
     tx,
     inArray(bufferObjectCleanupIntents.id, [...intentIds]),
-    eq(
-      bufferObjectCleanupIntents.status,
-      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
-    ),
+    inArray(bufferObjectCleanupIntents.status, [...WRITER_FREE_STATUSES]),
   );
 };
 
@@ -1075,7 +1081,8 @@ const reconcileStaleBufferIntentBatch = async ({
 /**
  * Retry exact-key cleanup with exponential backoff. Writer-free orphan rows
  * retire after confirmed deletion. Recovery rows survive a full late-write
- * quarantine, then retire only after one final confirmed deletion.
+ * quarantine, then retire only after one final confirmed deletion. An object an
+ * edit still needs is left alone until the edit no longer does.
  */
 export const reconcileBufferObjectCleanupIntents = async ({
   safeDb,
@@ -1113,7 +1120,7 @@ export const reconcileBufferObjectCleanupIntents = async ({
     }
     const ids = rows.map(({ id }) => id);
     // audit: skip — bounded durable cleanup retry bookkeeping only.
-    await tx
+    const claimed = await tx
       .update(bufferObjectCleanupIntents)
       .set({
         attemptCount: sql`${bufferObjectCleanupIntents.attemptCount} + 1`,
@@ -1130,8 +1137,17 @@ export const reconcileBufferObjectCleanupIntents = async ({
           ELSE ${bufferObjectCleanupIntents.status}
         END`,
       })
-      .where(inArray(bufferObjectCleanupIntents.id, ids));
-    return rows;
+      .where(inArray(bufferObjectCleanupIntents.id, ids))
+      // Asked under the claim: an intent is retired in the transaction that
+      // names its object, and only while no cleanup has claimed it.
+      .returning({
+        id: bufferObjectCleanupIntents.id,
+        isNeeded: objectNeededByEdit(bufferObjectCleanupIntents),
+      });
+    const needed = new Set(
+      claimed.flatMap(({ id, isNeeded }) => (isNeeded ? [id] : [])),
+    );
+    return rows.map((row) => ({ ...row, isNeeded: needed.has(row.id) }));
   });
   if (Result.isError(claimedResult)) {
     throw claimedResult.error;
@@ -1139,6 +1155,10 @@ export const reconcileBufferObjectCleanupIntents = async ({
 
   const cleanupResults = await Promise.all(
     claimedResult.value.map(async (row) => {
+      // The removal stays owed, like one a hold delays.
+      if (row.isNeeded) {
+        return { type: "keep" } as const;
+      }
       const cleanup = await Result.tryPromise({
         try: async () =>
           await withTimeout(
@@ -1169,7 +1189,7 @@ export const reconcileBufferObjectCleanupIntents = async ({
         return { type: "failed", error: deleted.error } as const;
       }
       if (
-        row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED ||
+        WRITER_FREE_STATUSES.has(row.status) ||
         (row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING &&
           row.attemptCount >= BUFFER_INTENT_RECOVERY_RETIRE_AFTER_ATTEMPTS)
       ) {

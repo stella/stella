@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { cn } from "../lib/utils";
+import { truncatedValueProps } from "./truncated-value";
 
 /**
  * How many lines the text may take before it is cut; `"none"` lets it take
@@ -15,7 +16,9 @@ type TruncatedTextLines = 1 | 2 | 3 | 4 | 5 | 6 | 8 | "none";
  * it a nowrap line sizes to its whole text and runs past the container.
  */
 const TRUNCATED_TEXT_LINES_CLASS = {
-  1: "block min-w-0 max-w-full truncate",
+  // Truncation clips both axes. A tight parent line can cut accents and
+  // descenders even when the entire label fits horizontally.
+  1: "block min-w-0 max-w-full truncate leading-normal",
   2: "line-clamp-2 min-w-0 max-w-full wrap-anywhere",
   3: "line-clamp-3 min-w-0 max-w-full wrap-anywhere",
   4: "line-clamp-4 min-w-0 max-w-full wrap-anywhere",
@@ -43,6 +46,7 @@ const TruncatedTextFace = ({
   <span
     className={cn(TRUNCATED_TEXT_LINES_CLASS[lines], className)}
     data-slot="truncated-text"
+    {...truncatedValueProps(props.children)}
     {...props}
   />
 );

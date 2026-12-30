@@ -35,6 +35,7 @@ import {
   auditLogs,
   auditRelationshipChangeSql,
   contacts,
+  correspondenceCoverings,
   documentReviewRuns,
   entities,
   entityVersions,
@@ -1016,7 +1017,19 @@ const readOverviewActivity = async ({
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const category = categoryRows(filters.category);
-        const inScope = allOf(conditions);
+        // What came with a forwarded original is part of the original's entry.
+        const inScope = and(
+          allOf(conditions),
+          notInArray(
+            auditLogs.resourceId,
+            tx
+              .select({
+                id: sql<string>`${correspondenceCoverings.coveringId}::text`,
+              })
+              .from(correspondenceCoverings)
+              .where(eq(correspondenceCoverings.workspaceId, workspaceId)),
+          ),
+        );
         const matter = {
           column: auditLogs.workspaceId,
           value: sql`${workspaceId}::uuid`,

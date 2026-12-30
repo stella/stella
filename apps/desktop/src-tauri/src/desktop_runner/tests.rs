@@ -1565,7 +1565,10 @@ async fn a_background_stop_is_answered_only_once_the_work_ended() {
   let runner = setup.start(&gateway);
   let mut connection = gateway.accept().await;
   let hello = connection.hello().await;
-  assert_eq!(hello["capabilities"], json!(["background_stop"]));
+  assert_eq!(
+    hello["capabilities"],
+    json!(["background_stop", "web_search_permission"])
+  );
   connection.welcome(&[]).await;
   let stop = json!({"type": "run.background_stop", "runId": RUN});
 

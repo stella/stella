@@ -1988,13 +1988,11 @@ function ToolActivityPlayground() {
       <ToolCallCard
         activeOrganizationId="playground"
         failureOutcome="terminal"
-        durationMs={8000}
         part={COMPLETED_TOOL_STEP}
       />
       <ToolCallCard
         activeOrganizationId="playground"
         failureOutcome="terminal"
-        durationMs={2000}
         part={COMPLETED_CODE_TOOL_STEP}
         showDetails
       />

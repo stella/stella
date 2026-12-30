@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-import { isRuntimeCrashOutcome, runWithCrashRetry } from "./lint";
+import {
+  isRuntimeCrashOutcome,
+  positionalLintFiles,
+  runWithCrashRetry,
+} from "./lint";
 import {
   formatLintCommand,
   lintCommand,
@@ -71,6 +75,42 @@ describe("lint entry script", () => {
     expect(commandFor(["--", "--fix"])).toBe(
       "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check --fix",
     );
+  });
+
+  test("only explicit files request a private cache and flags reach lint unchanged", () => {
+    const files = ["scripts/lint.ts", "scripts/lint.test.ts"];
+    const args = [
+      "--type-aware",
+      "scripts/lint.ts",
+      "-c",
+      "oxlint.config.ts",
+      "scripts/lint.test.ts",
+    ];
+    const original = [...args];
+    expect(positionalLintFiles(args)).toEqual(
+      files.map((file) => path.resolve(file)),
+    );
+    expect(commandFor(args)).toEndWith(original.join(" "));
+    expect(positionalLintFiles([])).toEqual([]);
+    expect(
+      positionalLintFiles(["--type-aware", "-c", "oxlint.config.ts"]),
+    ).toEqual([]);
+    expect(positionalLintFiles(["apps/web"])).toEqual([]);
+    expect(positionalLintFiles([...files, "apps/web"])).toEqual([]);
+    expect(positionalLintFiles([...files, "missing.ts"])).toEqual([]);
+  });
+
+  test("resolves positional files from a workspace for cache preparation only", () => {
+    const original = process.cwd();
+    try {
+      process.chdir(path.join(ROOT, "apps/playground"));
+      expect(positionalLintFiles(["src/App.tsx"])).toEqual([
+        path.join(ROOT, "apps/playground/src/App.tsx"),
+      ]);
+      expect(commandFor(["src/App.tsx"])).toEndWith(" src/App.tsx");
+    } finally {
+      process.chdir(original);
+    }
   });
 
   test("reads --dry-run and rejects an unknown config", () => {

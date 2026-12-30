@@ -126,6 +126,10 @@ impl Default for DesktopNotificationPreferences {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedAccountSnapshot {
+  /// Display only. Older saved links have no organization label.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(test, ts(optional))]
+  pub organization_name: Option<String>,
   pub email: String,
   pub name: Option<String>,
   pub verified_at: String,
@@ -291,7 +295,7 @@ pub struct TrustedSelfHostConnection {
 /// Monotonic bridge contract revision. Increment whenever the bridge
 /// surface changes so the web app can require a minimum revision without
 /// coupling to the desktop's literal app version.
-pub const BRIDGE_VERSION: u32 = 80;
+pub const BRIDGE_VERSION: u32 = 83;
 
 /// Versioned contracts advertised to the web app. A client requires the
 /// capability it uses; breaking semantics receive a new capability id.
@@ -540,6 +544,7 @@ mod tests {
   #[test]
   fn linked_account_validation_accepts_authenticated_snapshot() {
     assert!(is_valid_linked_account(&LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -550,16 +555,19 @@ mod tests {
   fn linked_account_validation_rejects_unbounded_or_invalid_fields() {
     let invalid_accounts = [
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "not-an-email".to_string(),
         name: None,
         verified_at: "2026-08-31T10:00:00Z".to_string(),
       },
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "user@example.com".to_string(),
         name: Some("x".repeat(MAX_LINKED_ACCOUNT_NAME_LENGTH + 1)),
         verified_at: "2026-08-31T10:00:00Z".to_string(),
       },
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "user@example.com".to_string(),
         name: None,
         verified_at: "not-a-time".to_string(),

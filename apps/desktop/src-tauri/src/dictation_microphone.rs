@@ -5,7 +5,7 @@
 //! on a Mac, the endpoint id on Windows), never by its place in the list,
 //! with its name beside it so a missing device can still be named. Absent:
 //! the system default, except that a Bluetooth default gives way to the
-//! built-in microphone. A chosen device that is not connected at the press
+//! built-in microphone while the lid is open. A chosen device that is not connected at the press
 //! falls back to the same, and the dictation notice says so.
 //!
 //! The test opens the selected device and reports only levels: the audio
@@ -45,12 +45,15 @@ pub struct InputDevice {
 /// What dictation records from without a choice: the system default, unless
 /// that is a Bluetooth headset and a built-in microphone is connected. A
 /// headset's microphone switches it to its call profile, which records at
-/// lower quality and lowers the sound it plays while dictation listens.
+/// lower quality and lowers the sound it plays while dictation listens. With
+/// the lid closed the built-in microphone delivers only silence, so the
+/// headset records.
 pub fn without_choice<'a>(
   system_default: &'a InputDevice,
   devices: &'a [InputDevice],
+  lid_closed: bool,
 ) -> &'a InputDevice {
-  if !system_default.bluetooth {
+  if !system_default.bluetooth || lid_closed {
     return system_default;
   }
   devices
@@ -64,6 +67,12 @@ pub fn without_choice<'a>(
         })
     })
     .unwrap_or(system_default)
+}
+
+/// Whether the closed lid of a portable Mac cuts the microphone `id` off. The
+/// headset socket has an id of its own and keeps working.
+pub fn cut_off_by_the_lid(id: &str) -> bool {
+  id == "coreaudio:BuiltInMicrophoneDevice"
 }
 
 /// The stored choice of microphone.
@@ -182,6 +191,8 @@ pub enum TestStatus {
   Zeros,
   /// The OS has not granted microphone access.
   AccessNeeded,
+  /// The Mac's lid is closed, cutting off its built-in microphone.
+  LidClosed,
 }
 
 /// One report for the meter: levels only, never samples.
@@ -387,27 +398,38 @@ fn run_test(
 
   use crate::permissions::microphone_status;
 
-  let Some(recorder) = crate::dictation_engine::Recorder::start(choice) else {
-    let reading = LevelMeter::default()
-      .push(&[], SILENCE_LIMIT)
-      .with_permission(microphone_status());
-    crate::logging::best_effort(
-      app.emit_to(
-        target,
-        LEVEL_EVENT,
-        LevelEvent {
-          test_id,
-          reading,
-          device: None,
+  let recorder = match crate::dictation_engine::Recorder::start(choice) {
+    Ok(recorder) => recorder,
+    Err(failure) => {
+      let reading = match failure {
+        crate::dictation_engine::OpenFailure::LidClosed => LevelReading {
+          level_db: FLOOR_DB,
+          peak_db: FLOOR_DB,
+          status: TestStatus::LidClosed,
+          finished: true,
         },
-      ),
-      "microphone level was not sent",
-    );
-    crate::logging::best_effort(
-      app.emit_to(target, ENDED_EVENT, test_id),
-      "test end was not sent",
-    );
-    return;
+        crate::dictation_engine::OpenFailure::Microphone => LevelMeter::default()
+          .push(&[], SILENCE_LIMIT)
+          .with_permission(microphone_status()),
+      };
+      crate::logging::best_effort(
+        app.emit_to(
+          target,
+          LEVEL_EVENT,
+          LevelEvent {
+            test_id,
+            reading,
+            device: None,
+          },
+        ),
+        "microphone level was not sent",
+      );
+      crate::logging::best_effort(
+        app.emit_to(target, ENDED_EVENT, test_id),
+        "test end was not sent",
+      );
+      return;
+    }
   };
   let started = Instant::now();
   let mut meter = LevelMeter::default();
@@ -507,7 +529,7 @@ mod tests {
   }
 
   #[test]
-  fn a_bluetooth_default_gives_way_to_the_built_in_microphone() {
+  fn a_bluetooth_default_gives_way_to_the_built_in_microphone_while_the_lid_is_open() {
     let headset = InputDevice {
       bluetooth: true,
       ..device("coreaudio:headset", "Headset")
@@ -536,14 +558,30 @@ mod tests {
         bridge.clone(),
         internal.clone(),
       ];
-      assert_eq!(without_choice(&headset, &devices), &internal);
-      assert_eq!(without_choice(&headset, &devices[..3]), &headset);
-      assert_eq!(without_choice(&usb, &devices), &usb);
-      assert_eq!(without_choice(&bridge, &devices), &bridge);
+      assert_eq!(without_choice(&headset, &devices, false), &internal);
+      assert_eq!(without_choice(&headset, &devices, true), &headset);
+      assert_eq!(without_choice(&headset, &devices[..3], false), &headset);
+      for lid_closed in [false, true] {
+        assert_eq!(without_choice(&usb, &devices, lid_closed), &usb);
+        assert_eq!(without_choice(&bridge, &devices, lid_closed), &bridge);
+      }
       assert_eq!(
         resolve(Some(&choice), &devices),
         Resolution::Chosen(&bridge)
       );
+    }
+  }
+
+  #[test]
+  fn a_closed_lid_cuts_off_only_the_built_in_microphone() {
+    assert!(cut_off_by_the_lid("coreaudio:BuiltInMicrophoneDevice"));
+    for id in [
+      "coreaudio:BuiltInHeadphoneInputDevice",
+      "coreaudio:AppleHDAEngineInput:1B,0,1,0:1",
+      "coreaudio:headset",
+      "wasapi:{0.0.1.00000000}.{3b42ea10-d63f-40c1-b01e-72023b743217}",
+    ] {
+      assert!(!cut_off_by_the_lid(id));
     }
   }
 

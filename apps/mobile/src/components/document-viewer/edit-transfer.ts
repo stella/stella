@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import type { CheckpointOutcome } from "@/state/edit-checkpoint-queue";
 import type { EditLeaseLoss } from "@/state/edit-lease";
 
 import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
@@ -90,13 +91,18 @@ export const createViewerHandoff = () => {
   };
 };
 
-type Stored = "stored" | "takenOver" | "failed";
+/** Why text the viewer handed over is not stored. */
+export type NotStoredReason = EditLeaseLoss | "storageFull" | "notStored";
+
+const notStoredReason = (
+  outcome: Exclude<CheckpointOutcome, "stored">,
+): NotStoredReason => (outcome === "failed" ? "notStored" : outcome);
 
 export const storeDocumentEdit = async (
   receipt: EditReceipt,
   slices: readonly (readonly [number, string])[],
-  checkpoint: (bytes: Uint8Array) => Promise<Stored>,
-): Promise<Stored> => {
+  checkpoint: (bytes: Uint8Array) => Promise<CheckpointOutcome>,
+): Promise<CheckpointOutcome> => {
   switch (receipt.type) {
     case "failed":
       return "failed";
@@ -152,7 +158,7 @@ export const acknowledgeViewerEdit = async ({
   saved: () => void;
   checkpoint: Parameters<typeof storeDocumentEdit>[2];
   owns: () => boolean;
-  fail: (reason: EditLeaseLoss | "notStored") => void;
+  fail: (reason: NotStoredReason) => void;
   finish: () => Promise<void>;
 }) => {
   if (loss !== null) {
@@ -167,7 +173,7 @@ export const acknowledgeViewerEdit = async ({
     return false;
   }
   if (outcome !== "stored") {
-    fail(outcome === "takenOver" ? "takenOver" : "notStored");
+    fail(notStoredReason(outcome));
     return false;
   }
   // An older checkpoint still owns its rotated token, but cannot clear

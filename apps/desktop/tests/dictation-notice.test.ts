@@ -68,6 +68,21 @@ describe("dictation notice", () => {
     }
   });
 
+  test("a closed lid leads to the microphone choice", () => {
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy(
+          { fix: "chooseMicrophone", kind: "lidClosed" },
+          platform,
+        ),
+      ).toEqual({
+        action: "chooseMicrophone",
+        body: "lidClosedBody",
+        title: "lidClosedTitle",
+      });
+    }
+  });
+
   test("a missing microphone leads to the microphone choice", () => {
     expect(
       dictationNoticeCopy(
@@ -136,6 +151,14 @@ describe("dictation notice", () => {
         fix: "openSound",
         inputDevice: "AirPods Pro 3",
         kind: "nothingHeard",
+        missing: null,
+      }),
+    ).toBe(true);
+    expect(
+      isDictationNoticeSnapshot({
+        fix: "chooseMicrophone",
+        inputDevice: null,
+        kind: "lidClosed",
         missing: null,
       }),
     ).toBe(true);

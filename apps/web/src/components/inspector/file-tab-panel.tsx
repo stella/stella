@@ -19,6 +19,7 @@ import {
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
+import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { useFileAnonymizationPipeline } from "@/components/inspector/anonymize-pdf";
@@ -62,6 +63,7 @@ import { useEmailAttachmentSelection } from "@/components/inspector/use-email-at
 import { useFileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import { useMarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { PeekSuspenseFallback } from "@/components/pdf/peek/peek-pdf-viewer";
+import { pdfFileRecovery } from "@/components/viewer/document-unavailable";
 import type { getDesktopEditFileType } from "@/lib/desktop-edit-formats";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -272,8 +274,11 @@ export const FileTabPanel = ({
   // review: the inspector is where the document is read, so the fullscreen
   // persona keeps its preview.
   const readsDocumentInInspector = documentReviewPaneFieldId === tab.id;
+  const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
+  const selectedFacet =
+    unreadable && tab.facet === "playbook" ? undefined : tab.facet;
   const fullViewFacet =
-    tab.facet ?? (readsDocumentInInspector ? "preview" : "metadata");
+    selectedFacet ?? (readsDocumentInInspector ? "preview" : "metadata");
   useFileAnonymizationPipeline({
     enabled: shouldRunFileAnonymizationPipeline({
       facet: fullViewFacet,
@@ -366,7 +371,7 @@ export const FileTabPanel = ({
   });
 
   const { canOpenFullView } = display;
-  const isPreviewFacet = (tab.facet ?? "preview") === "preview";
+  const isPreviewFacet = (selectedFacet ?? "preview") === "preview";
   const isPreviewOverlayVisible =
     isPreviewFacet &&
     !isEditingNativeDocx &&
@@ -464,7 +469,7 @@ export const FileTabPanel = ({
     );
   }
 
-  const sidepeekFacet = tab.facet ?? "preview";
+  const sidepeekFacet = selectedFacet ?? "preview";
   const sidepeekHeaderActions = [...sharedHeaderActions];
   if (isPreviewFacet && isMarkdownDisplay) {
     sidepeekHeaderActions.push({
@@ -641,7 +646,7 @@ const FileTabSidepeek = ({
       {facetBar}
       <FileTabMeasurementBoundary
         active={isActive}
-        fieldId={tab.id}
+        tab={tab}
         measured={measured}
         onError={onViewerError}
         scaleOffset={scaleOffset}
@@ -655,14 +660,14 @@ const FileTabSidepeek = ({
 const FileTabMeasurementBoundary = ({
   active,
   children,
-  fieldId,
+  tab,
   measured,
   onError,
   scaleOffset,
 }: {
   active: boolean;
   children: ReactElement;
-  fieldId: string;
+  tab: FileTab;
   measured: boolean;
   onError: (error: unknown) => void;
   scaleOffset: number;
@@ -678,7 +683,17 @@ const FileTabMeasurementBoundary = ({
           suspense: <PeekSuspenseFallback />,
           error: <InspectorPdfErrorFallback />,
         }}
-        fieldId={fieldId}
+        fieldId={tab.id}
+        recovery={
+          tab.mimeType === PDF_MIME_TYPE
+            ? pdfFileRecovery({
+                fieldId: tab.id,
+                entityId: tab.entityId,
+                workspaceId: tab.workspaceId,
+                fileName: tab.fileName,
+              })
+            : undefined
+        }
         initialScaleOffset={scaleOffset}
         onError={onError}
         surface="inspector-pdf"

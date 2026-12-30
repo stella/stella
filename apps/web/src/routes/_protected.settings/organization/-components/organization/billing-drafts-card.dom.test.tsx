@@ -166,7 +166,7 @@ test("cancelling an edited guideline asks before its text is lost", async () => 
   cancel();
   fireEvent.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: messages.common.confirm,
+      name: messages.common.leaveUnsavedAction,
     }),
   );
   await waitFor(() => expect(isOpen()).toBe(false));

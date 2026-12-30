@@ -136,6 +136,9 @@ export const DIFF_SCOPED_STEPS = {
   "autofix.yml:regenerate-derived-files#Restrict autofix changes": diffComplete(
     "Limits the fix to the paths the change touched.",
   ),
+  "changed-journeys.yml:select#Select the journeys": operational(
+    "Selects journeys for a report; the nightly run covers all of them.",
+  ),
   "release.yml:resolve#Verify release source": diffComplete(
     "Checks the provenance of the commits in the release range.",
   ),

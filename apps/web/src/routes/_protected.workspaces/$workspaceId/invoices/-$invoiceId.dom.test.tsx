@@ -199,6 +199,7 @@ class InvoiceStatusServer {
   held: Promise<undefined> | undefined;
   /** The version each transition was decided on. */
   readonly versions: unknown[] = [];
+  readonly requests: unknown[] = [];
 
   constructor(status: InvoiceStatus) {
     this.status = status;
@@ -223,6 +224,7 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    this.requests.push(body);
     const version =
       typeof body === "object" && body !== null && "expectedUpdatedAt" in body
         ? body.expectedUpdatedAt
@@ -234,7 +236,9 @@ class InvoiceStatusServer {
       return loseReply(this.lostAs);
     }
     const move =
-      API_TRANSITIONS[action] ?? panic("Unknown invoice action", action);
+      API_TRANSITIONS[
+        action === "finalize_with_payment_instruction" ? "finalize" : action
+      ] ?? panic("Unknown invoice action", action);
     if (!move.from.includes(this.status)) {
       return Response.json(
         {
@@ -1196,6 +1200,40 @@ test("an action someone else already took shows the new status without a failure
 
 const EDITED_AT = "2026-01-16T09:00:00.000Z";
 
+test("review the requested payment method and XML limitation before issuing", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: { paymentInstruction: "card", currency: "CZK", finalizedAt: null },
+  });
+  try {
+    await page.press(messages.billing.invoices.finalize);
+    const review = within(await page.view.findByRole("alertdialog"));
+    expect(
+      review.getByText(messages.billing.invoices.payments.methods.card),
+    ).toBeDefined();
+    expect(
+      review.getByText(messages.billing.invoiceComposer.instructionNotice),
+    ).toBeDefined();
+    expect(page.server.requests).toEqual([]);
+    await act(async () => {
+      fireEvent.click(
+        review.getByRole("button", {
+          name: messages.billing.invoices.finalize,
+        }),
+      );
+    });
+    await page.findButton(messages.billing.invoices.markSent);
+    expect(page.server.requests).toEqual([
+      {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt: invoice.updatedAt,
+        confirmPaymentInstruction: { method: "card", xml: "unavailable" },
+      },
+    ]);
+  } finally {
+    page.close();
+  }
+});
+
 test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
   const page = await mountStatusActions("draft");
   page.server.updatedAt = EDITED_AT;
@@ -1357,6 +1395,7 @@ const BILLED_LINE = {
   releasedAt: null,
   creditedLineId: null,
   creditedById: null,
+  unreservedLineNet: null,
   workspace: {
     id: toSafeId<"workspace">(WORKSPACE_ID),
     name: "Lease",
@@ -1921,6 +1960,18 @@ test.each([
     },
   },
   {
+    waits: "a credit note whose VAT is final for the replacement's deletion",
+    text: removalMessages.replacementVatFinal,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "vat_is_final",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    },
+  },
+  {
     waits: "an issued credit note for the replacement",
     text: removalMessages.replacementNext,
     shown: {
@@ -1956,6 +2007,19 @@ test.each([
   expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
     `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
   );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test("a replacement whose credit notes keep other VAT says how the work is billed", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    status: "draft",
+    finalizedAt: null,
+    replacementIssue: { type: "vat_is_final", invoiceId: FOLLOW_UP_ID },
+  });
+  expect(view.getByText(removalMessages.replacementVatFinal)).toBeTruthy();
   expect(
     view.queryByRole("button", { name: messages.billing.invoices.finalize }),
   ).toBeNull();

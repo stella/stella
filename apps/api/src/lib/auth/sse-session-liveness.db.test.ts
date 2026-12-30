@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { session, user } from "@/api/db/auth-schema";
 import { createDatabaseSessionLifetimeStore } from "@/api/lib/auth/session-lifetime-store";
@@ -61,6 +61,11 @@ describe("the sessions an open event stream may still serve", () => {
       new Date(NOW.getTime() - 60_000),
     );
     const revoked = await insertSession(owner);
+    const retired = await insertSession(owner);
+    await testDb
+      .update(session)
+      .set({ ssoProviderId: mintAuthProviderIdValue() })
+      .where(eq(session.id, retired));
     const othersSession = await insertSession(other);
     await createDatabaseSessionLifetimeStore(testDb, {
       expiresIn: 30 * 24 * 60 * 60,
@@ -73,6 +78,7 @@ describe("the sessions an open event stream may still serve", () => {
         { sessionId: live, userId: owner },
         { sessionId: expired, userId: owner },
         { sessionId: revoked, userId: owner },
+        { sessionId: retired, userId: owner },
         // A stream bound to the owner never rides on someone else's session.
         { sessionId: othersSession, userId: owner },
         { sessionId: mintAuthProviderIdValue(), userId: owner },

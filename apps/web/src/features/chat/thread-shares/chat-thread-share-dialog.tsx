@@ -835,7 +835,7 @@ const ShareRoleSelect = ({
       }}
       value={role ?? "none"}
     >
-      <SelectTrigger aria-label={label} className="w-28 shrink-0" size={size}>
+      <SelectTrigger aria-label={label} className="w-auto shrink-0" size={size}>
         <SelectValue>
           {role === null ? t("tasks.noAccess") : t(ROLE_LABEL_KEYS[role].label)}
         </SelectValue>

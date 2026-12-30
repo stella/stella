@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,11 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import {
-  apiDownloadFileField,
-  apiUploadDocx,
-  E2E_API_ORIGIN,
-} from "../helpers/api";
+import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
 import {
   plainDocumentText,
   readDocumentHistory,
@@ -19,7 +15,11 @@ import {
 } from "../helpers/docx";
 import { e2eEnv } from "../helpers/env";
 import { test as memberTest } from "../helpers/own-organization-test";
-import { watchPageRefusals } from "../helpers/repeated-session-refusal";
+import {
+  matterReadsSentAsPost,
+  watchOwnSwitches,
+  watchPageRefusals,
+} from "../helpers/repeated-session-refusal";
 import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
@@ -75,46 +75,11 @@ const watchSwitch = (
   firstId: string,
   secondId: string,
 ) => {
-  // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
-  const postReads = new Set([
-    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
-    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
-  ]);
-  const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
-  let started = 0;
-  let switches = 0;
-  let navigated = 0;
-  const held = watchPageRefusals(
-    page,
-    [firstId],
-    () => started,
-    () => (switches === 2 ? 1 : 0),
+  const postReads = matterReadsSentAsPost(workspaceId);
+  const switching = watchOwnSwitches(other, [firstId, secondId]);
+  const held = watchPageRefusals(page, [firstId], switching.started, () =>
+    switching.switched() === 2 ? 1 : 0,
   );
-  const switching = watchPageRefusals(
-    other,
-    [firstId, secondId],
-    () => started,
-    () => navigated,
-  );
-  other.on("request", (request) => {
-    if (request.method() === "POST" && request.url() === activate) {
-      started += 1;
-    }
-  });
-  other.on("framenavigated", (frame) => {
-    if (frame === other.mainFrame()) {
-      navigated = started;
-    }
-  });
-  other.on("response", (response) => {
-    if (
-      response.request().method() === "POST" &&
-      response.url() === activate &&
-      response.ok()
-    ) {
-      switches += 1;
-    }
-  });
   const posted: string[] = [];
   const writes: [string, number][] = [];
   page.on("request", (request) => {
@@ -141,8 +106,8 @@ const watchSwitch = (
   return {
     posted,
     checkReads: async () => {
-      expect(started).toBe(2);
-      expect(switches).toBe(2);
+      expect(switching.started()).toBe(2);
+      expect(switching.switched()).toBe(2);
       await held.checkRefusals(postReads);
       await switching.checkRefusals(postReads);
     },
@@ -157,6 +122,12 @@ const watchSwitch = (
     },
   };
 };
+
+/** The document's own label; the organization notice says "Not saved" too. */
+const documentNotSaved = (page: Page) =>
+  page
+    .getByRole("alert")
+    .and(page.getByText(messages.common.notSaved, { exact: true }));
 
 test("a document resumes saving when the other tab switches back", async ({
   page,
@@ -183,9 +154,7 @@ test("a document resumes saving when the other tab switches back", async ({
   await expect(notice.title).toBeVisible(ready);
   await line.click();
   await page.keyboard.type(typed);
-  await expect(
-    page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
-  ).toBeVisible(ready);
+  await expect(documentNotSaved(page)).toBeVisible(ready);
   expect(watch.posted).toHaveLength(0);
   const [saved] = await Promise.all([
     page.waitForResponse(
@@ -232,6 +201,159 @@ test("a document resumes saving when the other tab switches back", async ({
   watch.checkWrites(new URL(saved.url()).pathname);
 });
 
+/** What a phone's keyboard covers at the lower edge of the page. */
+const KEYBOARD_HEIGHT = 336;
+const PHONE = { width: 390, height: 844 };
+
+test("an open document on a phone offers every way on and saves after switching back", async ({
+  page,
+  request,
+  browserErrors,
+  organizations: { first, second, email, outside },
+}) => {
+  const { line, workspaceId, entityId } = await openDocument(page, request);
+  const other = await page.context().newPage();
+  const otherErrors = createBrowserErrorCollector();
+  const detach = otherErrors.trackPage(other);
+  await other.goto("/chat", { waitUntil: "commit" });
+  const postReads = matterReadsSentAsPost(workspaceId);
+  const switching = watchOwnSwitches(other, [first.id, second.id]);
+  let returned = 0;
+  const held = watchPageRefusals(
+    page,
+    [first.id],
+    switching.started,
+    () => returned,
+  );
+  await switchOrganization(other, { email, name: second.name });
+  await expect(
+    otherOrganizationNotice(page, { shown: first.name, open: second.name })
+      .title,
+  ).toBeVisible(ready);
+  await line.click();
+  await page.keyboard.type(typed);
+  await expect(documentNotSaved(page)).toBeVisible(ready);
+
+  await page.setViewportSize(PHONE);
+  const sheet = page.getByRole("dialog", { name: messages.inspector.title });
+  const notice = sheet
+    .getByRole("alert")
+    .filter({ hasText: messages.session.otherOrganization.title });
+  const switchBack = notice.getByRole("button", {
+    name: messages.session.otherOrganization.switchBack,
+  });
+  const goOn = notice.getByRole("button", {
+    name: messages.session.otherOrganization.continueIn.replace(
+      "{organization}",
+      () => second.name,
+    ),
+  });
+  const boxes = [];
+  for (const action of [switchBack, goOn]) {
+    await expect(action).toBeInViewport({ ratio: 1, ...ready });
+    const box = (await action.boundingBox()) ?? panic("Missing button box");
+    expect(box.y + box.height).toBeLessThanOrEqual(
+      PHONE.height - KEYBOARD_HEIGHT,
+    );
+    boxes.push(box);
+  }
+  const [back, on] = boxes;
+  expect(on?.width).toBe(back?.width);
+  expect(on?.y).toBeGreaterThan(back?.y ?? Infinity);
+  const fillOf = async (button: Locator) =>
+    await button.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+  expect(await fillOf(switchBack)).not.toBe(await fillOf(goOn));
+  // Nothing in the document asks the server again while it refuses the page.
+  for (const name of [messages.common.retry, messages.common.tryAgain]) {
+    await expect(sheet.getByRole("button", { name })).toHaveCount(0);
+  }
+
+  // The file holds the text up to its last letter, however late that came.
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("Z");
+  const [download] = await Promise.all([
+    page.waitForEvent("download", ready),
+    sheet
+      .getByRole("button", { name: messages.common.downloadCopy, exact: true })
+      .click(ready),
+  ]);
+  const copy = await readFile(await download.path());
+  const shown = (await line.textContent()) ?? "";
+  expect(shown).toContain(typed);
+  expect(shown).toContain("Z");
+  expect(plainDocumentText(await readDocumentXml(copy))).toContain(shown);
+
+  await goOn.click(ready);
+  const question = page.getByRole("alertdialog", {
+    name: messages.common.leaveUnsavedTitle,
+  });
+  await expect(question).toContainText(
+    messages.common.leaveUnsavedDescription,
+    ready,
+  );
+  await expect(question).not.toContainText(
+    messages.session.otherOrganization.title,
+  );
+  await question
+    .getByRole("button", { name: messages.common.goBackToEditing })
+    .click(ready);
+  await expect(question).toBeHidden(ready);
+  await expect(line).toContainText(typed);
+
+  page.on("response", (response) => {
+    if (
+      response.ok() &&
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/auth/organization/set-active"
+    ) {
+      returned += 1;
+    }
+  });
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/checkpoint"),
+      ready,
+    ),
+    switchBack.click(ready),
+  ]);
+  expect(saved.status()).toBe(200);
+  expect(saved.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(first.id);
+  await expect(notice).toBeHidden(ready);
+  // A phone says what needs attention only, so nothing stands there once saved.
+  await expect(documentNotSaved(page)).toBeHidden(ready);
+  await expect(line).toContainText(typed);
+  await other.close();
+  detach();
+
+  await sheet
+    .getByRole("button", { exact: true, name: messages.common.close })
+    .click(ready);
+  await expect(sheet).toBeHidden(ready);
+  const api = await outside(first);
+  const history = async () =>
+    (
+      await readDocumentHistory(
+        api,
+        `/entities/${workspaceId}/entity/${entityId}`,
+      )
+    ).versions;
+  await expect.poll(history, ready).toHaveLength(2);
+  const file = (await history()).at(0)?.file ?? panic("Missing saved document");
+  const bytes = await apiDownloadFileField(api, workspaceId, file.fieldId);
+  expect(plainDocumentText(await readDocumentXml(bytes))).toContain(typed);
+  expect(held.unexpected).toEqual([]);
+  expect(switching.unexpected).toEqual([]);
+  await held.checkRefusals(postReads);
+  await switching.checkRefusals(postReads);
+  browserErrors.assertEmpty("unexpected errors during the organization switch");
+  otherErrors.assertEmpty("unexpected errors in the switching tab");
+});
+
 memberTest(
   "a 503 keeps the text visible and retries without another edit, publishing it once",
   async ({ browserErrors, page, request }) => {
@@ -258,9 +380,7 @@ memberTest(
     });
     await line.click();
     await page.keyboard.type(typed);
-    await expect(
-      page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
-    ).toBeVisible(ready);
+    await expect(documentNotSaved(page)).toBeVisible(ready);
     await expect(line).toContainText(typed);
     const recovered = page.waitForResponse(
       (response) =>
@@ -269,6 +389,13 @@ memberTest(
         response.status() === 200,
       ready,
     );
+    const stored: string[] = [];
+    page.on("response", (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.endsWith("/checkpoint") && response.status() === 200) {
+        stored.push(pathname);
+      }
+    });
     unavailable = false;
     // Closing takes another snapshot. Check the automatic retry itself
     // before a final save could hide stale bytes.
@@ -295,6 +422,8 @@ memberTest(
         .filter({ hasText: messages.common.saved }),
     ).toBeVisible(ready);
     await expect(line).toContainText(typed);
+    // The retry stored the document; nobody typed, so nothing follows it.
+    expect(stored).toHaveLength(1);
     await page
       .locator('[data-slot="inspector-panel-header"]')
       .getByRole("button", { exact: true, name: "Close" })

@@ -13,6 +13,7 @@ import {
   stampCargoPackageVersion,
   stampDesktopRelease,
 } from "./desktop-release-step";
+import { evaluate } from "./github-expression";
 
 const githubExpression = (body: string): string => `\${{ ${body} }}`;
 
@@ -836,7 +837,33 @@ test("native release provenance covers final binaries and checksums before publi
   if (!record(upload) || !Array.isArray(upload["steps"])) {
     throw new TypeError("Expected native release upload job");
   }
-  expect(upload["needs"]).toEqual(["pack", "release-cli", "cli-native-sign"]);
+  expect(upload["needs"]).toEqual(["pack", "cli-native-smoke"]);
+  const condition = String(upload["if"]);
+  for (const [smoke, state, runs] of [
+    ["success", "pending", true],
+    ["failure", "pending", false],
+    ["cancelled", "pending", false],
+    ["skipped", "published", true],
+    ["skipped", "none", true],
+    // A dry run publishes nothing.
+    ["skipped", "", false],
+  ] as const) {
+    expect(
+      evaluate(condition, {
+        status: { cancelled: false },
+        values: {
+          "github.ref": "refs/heads/main",
+          "needs.pack.result": "success",
+          "needs.pack.outputs.cli_release_state": state,
+          "needs.cli-native-smoke.result": smoke,
+        },
+      }),
+    ).toBe(runs);
+  }
+  expect(readNativeReleaseJobs()["release-cli"]).toMatchObject({
+    needs: expect.arrayContaining(["cli-native-upload"]),
+    if: expect.stringContaining("needs.cli-native-upload.result == 'success'"),
+  });
   expect(upload["permissions"]).toEqual({
     actions: "read",
     contents: "write",
@@ -861,7 +888,7 @@ test("native release provenance covers final binaries and checksums before publi
       record(step) &&
       typeof step["run"] === "string" &&
       step["run"].includes(
-        'bash scripts/upload-release-assets.sh "$GITHUB_REPOSITORY" "$CLI_RELEASE_REF" native-cli/*',
+        'bash scripts/publish-cli-release.sh publish "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA" native-cli',
       ),
   );
   expect(hashIndex).toBeGreaterThanOrEqual(0);

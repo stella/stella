@@ -121,7 +121,10 @@ export const landOnSetting = ({ content, titles }: LandOnSettingOptions) => {
       return;
     }
     landed = element;
-    if (element.role === "tab") {
+    if (
+      element.role === "tab" ||
+      element.matches('button[data-settings-label][aria-expanded="false"]')
+    ) {
       element.click();
     }
     takeFocus(element);

@@ -2,10 +2,15 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
+import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
 import {
+  CHAT_LOCAL_RUN_HARNESSES,
   CHAT_LOCAL_RUN_STELLA_WRITES,
   CHAT_LOCAL_RUN_WEB_SEARCH,
+  type ChatLocalRunWebSearch,
+  localRunWebSearch,
 } from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -28,6 +33,10 @@ import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { loadPromptConnectorCatalog } from "@/api/handlers/chat/connector-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
+import {
+  instructionsWithWebSearch,
+  LOCAL_RUN_WEB_SEARCH,
+} from "@/api/handlers/chat/local-run-web-search-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
@@ -55,6 +64,7 @@ import {
   toolsNamedIn,
   WEB_SEARCH,
 } from "@/api/tests/helpers/prompt-tool-names";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 
 /**
  * No assembled prompt names a tool that the place it is written for does not
@@ -925,6 +935,56 @@ describe("a prompt names only the tools of its place", () => {
       section("docx before its editor is ready", everyTool, copied),
     ).toContain("are not in it, and you cannot see them");
     expect(section("pdf", everyTool, copied)).not.toContain("are not in it");
+  });
+
+  test("a run's prompt states the web search of its level once, where a standing permission replaces it", () => {
+    const analytics = installRecordingAnalytics();
+    const changed: string[] = [];
+    try {
+      for (const harness of CHAT_LOCAL_RUN_HARNESSES) {
+        for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
+          const searchWith = (granted: readonly ChatAgentPermissionSubject[]) =>
+            localRunWebSearch({ approvals, granted, harness, network: "open" });
+          const written = searchWith([]);
+          const now = searchWith([{ type: "web_search" }]);
+          if (now === written) {
+            continue;
+          }
+          changed.push(`${harness} at ${approvals}: ${written} to ${now}`);
+          for (const scope of Object.values(MATTER_SCOPES)) {
+            const promptFor = (webSearch: ChatLocalRunWebSearch) =>
+              assemblePrompt({
+                open: { type: "nothing" },
+                promptTarget: {
+                  type: "local_run",
+                  openFile: null,
+                  skillTools: [],
+                  stellaTools: new Set(),
+                  stellaWrites: "asks",
+                  webSearch,
+                },
+                scope,
+                skills: "one",
+              });
+            const instructions = promptFor(written);
+            expect(
+              instructions.split(LOCAL_RUN_WEB_SEARCH[written]),
+            ).toHaveLength(2);
+            expect(
+              instructionsWithWebSearch({ instructions, now, written }),
+            ).toBe(promptFor(now));
+          }
+        }
+      }
+      expect(changed.toSorted()).toEqual([
+        "antigravity at ask: asks to unasked",
+        "claude-code at ask: asks to unasked",
+        "codex at ask: off to indexed",
+      ]);
+      expect(analytics.exceptions()).toEqual([]);
+    } finally {
+      analytics.restore();
+    }
   });
 
   test("a file name that carries prompt text is not written out as a path", () => {

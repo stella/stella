@@ -161,23 +161,18 @@ export const ReviewCommentNote = ({
   className?: string;
   style?: CSSProperties | undefined;
 }) => {
-  const stripe =
-    presence === "dimmed"
-      ? "color-mix(in srgb, var(--option-sky) 22%, transparent)"
-      : "var(--option-sky)";
-
+  const bodyTone =
+    presence === "dimmed" ? "text-muted-foreground" : "text-foreground";
   return (
     <div
-      className={cn("group/comment border-s-[3px] py-1 ps-2.5", className)}
+      className={cn(
+        "group/comment rounded-md py-1 ps-2.5",
+        presence === "highlighted" && "bg-accent",
+        className,
+      )}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      style={{
-        ...style,
-        borderInlineStartColor: stripe,
-        ...(presence === "highlighted" && {
-          boxShadow: "inset 2px 0 0 var(--option-sky)",
-        }),
-      }}
+      style={style}
     >
       <div className="flex items-center gap-1.5">
         {identity}
@@ -185,7 +180,12 @@ export const ReviewCommentNote = ({
       </div>
       {quote}
       {onJump === undefined ? (
-        <p className="text-foreground mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+        <p
+          className={cn(
+            bodyTone,
+            "mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug",
+          )}
+        >
           <bdi>{text}</bdi>
         </p>
       ) : (
@@ -194,7 +194,12 @@ export const ReviewCommentNote = ({
           onClick={onJump}
           variant="plain"
         >
-          <span className="text-foreground block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug hover:underline">
+          <span
+            className={cn(
+              bodyTone,
+              "block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug hover:underline",
+            )}
+          >
             <bdi>{text}</bdi>
           </span>
         </Button>

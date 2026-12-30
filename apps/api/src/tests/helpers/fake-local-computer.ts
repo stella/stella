@@ -124,6 +124,7 @@ export const createComputer = () => {
         },
         linkedFolders: [],
         approvedFolderIds: [],
+        agentPermissionTypes: [],
       }),
     readChatRunSession: async () => Result.ok({ type: "fresh" }),
     startRun: async (input) => {
@@ -308,6 +309,7 @@ export const localSource =
     createLocalChatRun(computer.context, {
       type: "start",
       browserSiteGrants: [],
+      agentPermissions: { limit: "none", stored: [] },
       target: {
         kind: "local",
         harness: DESTINATION.harness,

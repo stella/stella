@@ -30,6 +30,7 @@ import {
   INVOICE_DETAIL_RELATIONS,
   PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
+import { liveLineCreditBalances } from "@/api/lib/billing/invoice-document-type";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import { isNumberOnOtherInvoice } from "@/api/lib/billing/invoice-number";
 import {
@@ -225,7 +226,10 @@ const readInvoiceById = createSafeHandler(
       "voided or reverted to draft), and for an original its creditNotes, " +
       "each with final; each line's " +
       "creditedLineId (the original line a credited_line credits in full) and " +
-      "creditedById (the credit note crediting this line in full); and every " +
+      "creditedById (the credit note crediting this line in full). " +
+      "unreservedLineNet is the net left on a line with live credit links, " +
+      "including drafts, or null without links. The invoice total including VAT " +
+      "applies separately. Includes every " +
       "attached time entry and expense with its work item. advanceDeductions " +
       "lists the paid advances a final invoice deducts (gross amount and VAT " +
       "buckets; totals already subtract them); on a draft final invoice that " +
@@ -246,14 +250,15 @@ const readInvoiceById = createSafeHandler(
       "name the invoice a replacement draft corrects. replacementIssue says " +
       "whether that draft can be finalized yet: ready, issue_credit_note " +
       "(finalize creditNoteId first), credit_the_rest (invoiceId is not " +
-      "credited in full) or correct_the_vat (its credit notes state other " +
-      "VAT: void one, issue it right); null for any other invoice. draftNumber " +
+      "credited in full), correct_the_vat (its credit notes state other " +
+      "VAT: void one, issue it right) or vat_is_final (the ones that cannot be " +
+      "voided do: delete this draft, bill the work anew); null for any other invoice. draftNumber " +
       "says whether a draft that was never finalized can take its " +
       "invoiceNumber: available, or taken (its seller already used it: set " +
       "another with invoices.update). On a " +
       "credit note creditNoteReplacement names the invoice that replaces " +
       "the credited one: waiting (that one is not credited in full yet), " +
-      "waiting_for_vat (as correct_the_vat), ready (issue " +
+      "waiting_for_vat (as correct_the_vat), vat_is_final, ready (issue " +
       "it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
@@ -311,6 +316,10 @@ const readInvoiceById = createSafeHandler(
                     inArray(invoiceLines.creditedLineId, lineIds),
                   ),
                 );
+        const balances =
+          lineIds.length === 0 || invoice.documentType === "credit_note"
+            ? []
+            : await liveLineCreditBalances(tx, invoice.id);
         const original = await readOriginal(tx, invoice);
         const corrected =
           invoice.correctsInvoiceId === null
@@ -344,6 +353,7 @@ const readInvoiceById = createSafeHandler(
           invoice,
           links: {
             creditLinks,
+            balances,
             original,
             creditNotes,
             creditNoteFinal,
@@ -377,8 +387,12 @@ const readInvoiceById = createSafeHandler(
       creditedAmount,
       issuedSellerVatPayer: _issuedSellerVatPayer,
       numberDuplicate: _numberDuplicate,
+      paymentInstruction,
       ...detail
     } = invoice;
+    const lineBalances = new Map(
+      links.balances.map(({ id, left }) => [id, Math.max(0, left)] as const),
+    );
     const creditedBy = new Map(
       links.creditLinks.flatMap((link) =>
         link.creditedLineId === null
@@ -414,6 +428,7 @@ const readInvoiceById = createSafeHandler(
         : 0;
     return Result.ok({
       ...detail,
+      ...(paymentInstruction === null ? {} : { paymentInstruction }),
       netAmount: totals.netAmountMinor,
       vatAmount: totals.vatAmountMinor,
       lines: invoice.lines.map((line) => ({
@@ -422,6 +437,7 @@ const readInvoiceById = createSafeHandler(
         creditedLineId:
           invoice.documentType === "credit_note" ? line.creditedLineId : null,
         creditedById: creditedBy.get(line.id) ?? null,
+        unreservedLineNet: lineBalances.get(line.id) ?? null,
       })),
       originalInvoice: links.original
         ? {

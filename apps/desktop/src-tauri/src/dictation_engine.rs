@@ -844,8 +844,7 @@ fn begin(
   let recorder = Recorder::start_inner(
     dictation::microphone_choice(),
     Some((app.clone(), Arc::clone(&cancelled))),
-  )
-  .ok_or(Failure::Microphone)?;
+  )?;
   if let Some(chosen) = &recorder.missing {
     dictation::report_missing_microphone(app, chosen, recorder.device.clone());
   }
@@ -1946,17 +1945,35 @@ pub(crate) struct Recorder {
   missing: Option<String>,
 }
 
+/// Why a microphone could not be opened for capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenFailure {
+  /// The closed lid cuts off the built-in microphone.
+  LidClosed,
+  /// No device could be opened or listened to.
+  Microphone,
+}
+
+impl From<OpenFailure> for Failure {
+  fn from(failure: OpenFailure) -> Self {
+    match failure {
+      OpenFailure::LidClosed => Self::LidClosed,
+      OpenFailure::Microphone => Self::Microphone,
+    }
+  }
+}
+
 impl Recorder {
   /// Opens `choice`, or the system default without one or while it is not
   /// connected.
-  pub(crate) fn start(choice: Option<Choice>) -> Option<Self> {
+  pub(crate) fn start(choice: Option<Choice>) -> Result<Self, OpenFailure> {
     Self::start_inner(choice, None)
   }
 
   fn start_inner(
     choice: Option<Choice>,
     meter: Option<(AppHandle, Arc<AtomicBool>)>,
-  ) -> Option<Self> {
+  ) -> Result<Self, OpenFailure> {
     let (signals_tx, signals_rx) = mpsc::channel();
     let capture_signals = signals_tx.clone();
     let (ready, started) = mpsc::channel();
@@ -1970,7 +1987,7 @@ impl Recorder {
           &Signals::new(capture_signals, signals_rx),
         )
       })
-      .ok()?;
+      .map_err(|_error| OpenFailure::Microphone)?;
     let Opened {
       tape,
       channels,
@@ -1979,8 +1996,8 @@ impl Recorder {
       device,
       missing,
       ..
-    } = started.recv().ok().flatten()?;
-    Some(Self {
+    } = started.recv().map_err(|_error| OpenFailure::Microphone)??;
+    Ok(Self {
       stop: StopOnDrop(signals_tx),
       thread,
       tape,
@@ -2090,6 +2107,8 @@ struct Opened {
   limit: usize,
   device: Option<String>,
   missing: Option<String>,
+  /// At the press. A lid moved while recording never switches microphones.
+  lid_closed: bool,
 }
 
 /// How long capture attempts to reopen a microphone after a transient stream
@@ -2385,16 +2404,19 @@ impl Startup {
 fn capture(
   choice: Option<&Choice>,
   meter: Option<&(AppHandle, Arc<AtomicBool>)>,
-  ready: &Sender<Option<Opened>>,
+  ready: &Sender<Result<Opened, OpenFailure>>,
   signals: &Signals,
 ) {
   let metered = meter.is_some();
   let opened = open_stream(choice, metered, &signals.sender, 0);
-  let handed = opened.as_ref().map(|(_, opened)| opened.clone());
+  let handed = opened
+    .as_ref()
+    .map(|(_, opened)| opened.clone())
+    .map_err(|&failure| failure);
   if ready.send(handed).is_err() {
     return;
   }
-  let Some((stream, opened)) = opened else {
+  let Ok((stream, opened)) = opened else {
     return;
   };
   let started = Instant::now();
@@ -2778,7 +2800,7 @@ pub(crate) fn input_devices() -> Vec<InputDevice> {
 
 /// The input device dictation records from without a choice.
 pub(crate) fn default_input() -> Option<InputDevice> {
-  listed(&default_device(&cpal::default_host())?)
+  listed(&default_device(&cpal::default_host(), lid_closed())?)
 }
 
 /// The system default input device as the endpoint it is now; see
@@ -2819,9 +2841,17 @@ const fn as_endpoint(_host: &cpal::Host, default: cpal::Device) -> cpal::Device 
   default
 }
 
+/// Whether the lid cuts the built-in microphone off now.
+fn lid_closed() -> bool {
+  #[cfg(target_os = "macos")]
+  return stella_desktop_macos::lid_closed();
+  #[cfg(not(target_os = "macos"))]
+  false
+}
+
 /// The system default input device, or the built-in microphone in place of
-/// a Bluetooth default.
-fn default_device(host: &cpal::Host) -> Option<cpal::Device> {
+/// a Bluetooth default while the lid is open.
+fn default_device(host: &cpal::Host, lid_closed: bool) -> Option<cpal::Device> {
   let system_default = default_input_endpoint(host)?;
   let Some(listed_default) = listed(&system_default).filter(|device| device.bluetooth)
   else {
@@ -2838,7 +2868,7 @@ fn default_device(host: &cpal::Host) -> Option<cpal::Device> {
     .map(|(_, listed_device)| listed_device.clone())
     .collect::<Vec<_>>();
   let preferred =
-    dictation_microphone::without_choice(&listed_default, &listed_devices)
+    dictation_microphone::without_choice(&listed_default, &listed_devices, lid_closed)
       .id
       .clone();
   Some(
@@ -2851,7 +2881,10 @@ fn default_device(host: &cpal::Host) -> Option<cpal::Device> {
 
 /// The device `choice` names when it is connected, otherwise the device
 /// recorded without a choice, with the chosen name it stands in for.
-fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)> {
+fn pick_device(
+  choice: Option<&Choice>,
+  lid_closed: bool,
+) -> Option<(cpal::Device, Option<String>)> {
   let host = cpal::default_host();
   if let Some(choice) = choice {
     let chosen = choice
@@ -2862,9 +2895,17 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
     if let Some(device) = chosen {
       return Some((device, None));
     }
-    return Some((default_device(&host)?, Some(choice.name.clone())));
+    return Some((
+      default_device(&host, lid_closed)?,
+      Some(choice.name.clone()),
+    ));
   }
-  Some((default_device(&host)?, None))
+  Some((default_device(&host, lid_closed)?, None))
+}
+
+/// Whether the closed lid cuts off the device named by `device_id`.
+fn device_cut_off_by_lid(device_id: Option<&str>, lid_closed: bool) -> bool {
+  lid_closed && device_id.is_some_and(dictation_microphone::cut_off_by_the_lid)
 }
 
 /// Opens `choice` in the format that delivers its sound: the one it did
@@ -2878,9 +2919,16 @@ fn open_stream(
   metered: bool,
   signals: &Sender<CaptureSignal>,
   generation: u64,
-) -> Option<(cpal::Stream, Opened)> {
-  let (device, missing) = pick_device(choice)?;
+) -> Result<(cpal::Stream, Opened), OpenFailure> {
+  let lid_closed = lid_closed();
+  let (device, missing) =
+    pick_device(choice, lid_closed).ok_or(OpenFailure::Microphone)?;
   let key = device.id().ok().map(|id| id.to_string());
+  if device_cut_off_by_lid(key.as_deref(), lid_closed) {
+    // It would open and record nothing but silence: say so at the press.
+    tracing::info!("dictation microphone is cut off by the closed lid");
+    return Err(OpenFailure::LidClosed);
+  }
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device
     .default_input_config()
@@ -2904,10 +2952,12 @@ fn open_stream(
       lock(&opened.tape).input.clone_from(&input);
       opened.device = input.as_ref().map(|device| device.name.clone());
       opened.missing.clone_from(&missing);
+      opened.lid_closed = lid_closed;
       Some((stream, opened))
     },
     |(_, opened): &(cpal::Stream, Opened)| listen(opened),
-  )?;
+  )
+  .ok_or(OpenFailure::Microphone)?;
   if settled.learned
     && let Some(key) = key
   {
@@ -2921,7 +2971,7 @@ fn open_stream(
     }
     dictation_stream_format::remember(key, settled.format);
   }
-  Some(settled.stream)
+  Ok(settled.stream)
 }
 
 /// The formats to try on `device`, in order.
@@ -3096,10 +3146,15 @@ fn reopen_after_stall(
       let input = lock(&opened.tape).input.clone()?;
       pick_same_device(Some(&input.id))?
     }
-    StallTarget::Picked(choice) => pick_device(choice)?.0,
-    StallTarget::Default(_) => default_device(&cpal::default_host())?,
+    StallTarget::Picked(choice) => pick_device(choice, opened.lid_closed)?.0,
+    StallTarget::Default(_) => {
+      default_device(&cpal::default_host(), opened.lid_closed)?
+    }
   };
   let key = device.id().ok().map(|id| id.to_string());
+  if device_cut_off_by_lid(key.as_deref(), opened.lid_closed) {
+    return None;
+  }
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device.default_input_config().ok();
   let probe = !metered
@@ -3198,7 +3253,7 @@ fn switch_microphone(
 ) -> bool {
   let device = match id {
     Some(id) => pick_same_device(Some(id)),
-    None => default_device(&cpal::default_host()),
+    None => default_device(&cpal::default_host(), opened.lid_closed),
   };
   let Some(device) = device else { return false };
   let Some(input) = listed(&device) else {
@@ -3293,6 +3348,7 @@ fn open_in(
       limit,
       device: None,
       missing: None,
+      lid_closed: false,
     },
   ))
 }
@@ -4547,6 +4603,7 @@ mod tests {
         limit: 6000,
         device: None,
         missing: None,
+        lid_closed: false,
       };
       lock(&opened.tape).source = Some((0, SYSTEM));
       lock(&opened.tape).input = Some(Arc::new(InputDevice {
@@ -5261,6 +5318,18 @@ mod tests {
     assert!(!needs_prewarm(Some(Duration::ZERO)));
     assert!(!needs_prewarm(Some(PREWARM_IDLE - Duration::from_secs(1))));
     assert!(needs_prewarm(Some(PREWARM_IDLE)));
+  }
+
+  #[test]
+  fn a_closed_lid_refuses_only_the_built_in_microphone() {
+    let built_in = Some("coreaudio:BuiltInMicrophoneDevice");
+    let headset = Some("coreaudio:headset");
+    assert!(device_cut_off_by_lid(built_in, true));
+    assert!(!device_cut_off_by_lid(built_in, false));
+    assert!(!device_cut_off_by_lid(headset, true));
+    assert!(!device_cut_off_by_lid(headset, false));
+    assert!(!device_cut_off_by_lid(None, true));
+    assert!(!device_cut_off_by_lid(None, false));
   }
 
   #[cfg(unix)]

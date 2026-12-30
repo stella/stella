@@ -263,6 +263,7 @@ jobs:
     with:
       depth: full
       heavy_only: true
+      release_candidate: ${{ inputs.release_candidate == true }}
       sha: ${{ needs.validate.outputs.sha }}
       task_cache_producer: ${{ needs.validate.outputs.task_cache_producer }}
     secrets:

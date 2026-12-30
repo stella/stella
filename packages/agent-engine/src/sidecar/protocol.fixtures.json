@@ -222,7 +222,11 @@
         "policy": {
           "network": "open",
           "fs": "workspace",
-          "approvals": "ask"
+          "approvals": "ask",
+          "agentPermissions": {
+            "granted": [{ "type": "web_search" }],
+            "offered": ["web_search"]
+          }
         },
         "mcp": {
           "serverName": "stella",
@@ -890,6 +894,11 @@
       {
         "name": "run.start with a relative step output directory",
         "line": "{\"type\":\"run.start\",\"runId\":\"0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f\",\"threadId\":\"thread-1\",\"harness\":\"codex\",\"executable\":\"/data/harness/codex/0.165.0/codex\",\"configDir\":\"/data/harness-home/codex\",\"launch\":{\"configOverrides\":[],\"environment\":{},\"removedEnvironment\":[],\"clientName\":null,\"processGrant\":false},\"workspaceDir\":\"/data/runs/0b6f5c8e\",\"cacheDir\":\"/data/agent-package-cache\",\"stepOutputDir\":\"0b6f5c8e.step-outputs\",\"model\":\"gpt-test\",\"reasoningEffort\":null,\"instructions\":\"\",\"messages\":[{\"role\":\"user\",\"content\":\"First question.\"},{\"role\":\"assistant\",\"content\":\"First answer.\"},{\"role\":\"user\",\"content\":\"Second question.\"}],\"session\":{\"type\":\"resume\",\"sessionId\":\"thread-old\"},\"policy\":{\"network\":\"open\",\"fs\":\"workspace\",\"approvals\":\"ask\"},\"mcp\":{\"serverName\":\"stella\",\"url\":\"https://api.example.test/mcp\",\"token\":\"run-token-1\",\"expiresAt\":\"2026-10-28T12:00:00.000Z\"}}",
+        "reason": "invalid"
+      },
+      {
+        "name": "run.start with a permission of an unknown kind",
+        "line": "{\"type\":\"run.start\",\"runId\":\"0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f\",\"threadId\":\"thread-1\",\"harness\":\"codex\",\"executable\":\"/data/harness/codex/0.165.0/codex\",\"configDir\":\"/data/harness-home/codex\",\"launch\":{\"configOverrides\":[],\"environment\":{},\"removedEnvironment\":[],\"clientName\":null,\"processGrant\":false},\"workspaceDir\":\"/data/runs/0b6f5c8e\",\"attachments\":[],\"cacheDir\":\"/data/agent-package-cache\",\"unreadablePaths\":[],\"stepOutputDir\":\"/data/runs/0b6f5c8e.step-outputs\",\"skillFolders\":[],\"toolPath\":[],\"model\":\"gpt-test\",\"reasoningEffort\":null,\"instructions\":\"\",\"messages\":[{\"role\":\"user\",\"content\":\"First question.\"}],\"session\":{\"type\":\"fresh\"},\"policy\":{\"network\":\"open\",\"fs\":\"workspace\",\"approvals\":\"ask\",\"agentPermissions\":{\"granted\":[{\"type\":\"command\"}],\"offered\":[]}},\"mcp\":{\"serverName\":\"stella\",\"url\":\"https://api.example.test/mcp\",\"token\":\"run-token-1\",\"expiresAt\":\"2026-10-28T12:00:00.000Z\"}}",
         "reason": "invalid"
       },
       {

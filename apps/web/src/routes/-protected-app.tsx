@@ -16,6 +16,7 @@ import {
   resolveInspectorDockWidth,
   SIDE_RAIL_ICON_BUTTON_SIZE,
 } from "@stll/ui/inspector";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
@@ -77,10 +78,12 @@ import {
 import { AttachedTemplateUploadDialog } from "@/components/workspaces/attached-template-upload-dialog";
 import { CreateMatterDialog } from "@/components/workspaces/create-matter-dialog";
 import { DocumentReferenceUploadDialog } from "@/components/workspaces/document-reference-upload-dialog";
+import { EntityDeletionDialog } from "@/components/workspaces/entity-deletion-dialog";
 import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-global-chat-mention-registration";
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
 import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -340,6 +343,7 @@ const ProtectedAppFrameInner = ({
                 <DocxEditorHost />
                 <QuickEntry />
                 <CreateMatterDialog />
+                <EntityDeletionDialog />
                 <MakeSkillReviewDialog />
                 {/* Not lazy: React holds the inspector's first requests back
                     for 300 ms after another boundary was revealed. */}
@@ -480,9 +484,12 @@ function ProtectedContent() {
     <>
       <ApiVersionMismatchReporter />
       <UploadUnloadGuard />
-      <SelfhostUpdateBanner />
-      <PaymentRetryBanner />
-      <header className="border-sidebar-border @container/top-bar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
+      <header
+        className={cn(
+          "border-sidebar-border @container/top-bar flex shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
@@ -530,6 +537,9 @@ function ProtectedContent() {
           </MenuPopup>
         </Menu>
       </header>
+      <PageNoticeSlot>
+        <PaymentRetryBanner fallback={<SelfhostUpdateBanner />} />
+      </PageNoticeSlot>
     </>
   );
 }

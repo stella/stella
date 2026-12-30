@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
@@ -15,6 +15,8 @@ import {
 } from "./ci-root-checks";
 import { GENERATORS } from "./generated-files";
 import { evaluate } from "./github-expression";
+import { loadGlobalRuleInputs } from "./global-rule-inputs";
+import { CI_CENSUS_INPUT } from "./verify-fast";
 import { workflowJobSteps } from "./workflow-steps";
 
 const root = path.resolve(import.meta.dir, "..");
@@ -108,7 +110,7 @@ const unsupportedRootCheckCommands = {
     "the test target is a shell-expanded glob rather than a static file list",
 } as const satisfies Record<string, string>;
 
-const rootCheckCommands = (): RootCheckCommand[] => {
+const rootCheckCommands = () => {
   const source = readFileSync(
     path.join(root, ".github/workflows/ci.yml"),
     "utf-8",
@@ -154,17 +156,13 @@ const rootCheckCommands = (): RootCheckCommand[] => {
         files.some((file) => /[*?[{]/u.test(file)) ||
         Object.hasOwn(unsupportedRootCheckCommands, check)
       ) {
-        expect(unsupportedRootCheckCommands).toHaveProperty(check);
         unsupported.add(check);
         continue;
       }
       commands.push({ check, files });
     }
   }
-  expect([...unsupported].toSorted()).toEqual(
-    Object.keys(unsupportedRootCheckCommands).toSorted(),
-  );
-  return commands;
+  return { commands, unsupported };
 };
 
 const inputCoversFile = (file: string, declared: readonly string[]) =>
@@ -192,6 +190,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test release image CI gate": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
@@ -316,6 +315,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test shard partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/scripts/src/git-tracked-paths.ts",
@@ -495,6 +495,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test changed e2e shard selection": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "scripts/api-test-impact.ts",
@@ -586,11 +587,11 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
   ],
   "ci-checks-rest/Test local workflow verification": [
-    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",
     "scripts/prepare-typecheck-base.test.ts",
+    "scripts/shell-format.ts",
     "scripts/verify-admission.ts",
     "scripts/verify-fast.ts",
     "scripts/verify-workflow.test.ts",
@@ -610,6 +611,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CI check partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
@@ -644,6 +646,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-install.ts",
     "scripts/install-free-ci.test.ts",
     "scripts/install-free-ci.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Test pre-push secret scan ranges": [
     "scripts/check-pushed-secrets.test.ts",
@@ -955,35 +958,57 @@ test("workflow gates honor selection and retain all checks when planning is unav
   }
 });
 
-test("narrow Bun root checks declare their static module closure and file readers", () => {
-  const effectiveInputs = rootCheckInputs(graph);
-  const analyzed = rootCheckCommands();
-  expect(analyzed.map(({ check }): string => check).toSorted()).toEqual(
-    Object.keys(ROOT_CHECK_READER_MODULES).toSorted(),
+test("the fast CI checks cover every reader and global rule input", () => {
+  const { globs, changeScoped } = loadGlobalRuleInputs();
+  const censusInputs = [
+    ...Object.values(ROOT_CHECK_READER_MODULES).flat(),
+    ...globs,
+    ...changeScoped.map(({ path: file }) => file),
+  ];
+  expect(censusInputs.filter((file) => !CI_CENSUS_INPUT.test(file))).toEqual(
+    [],
   );
-  for (const { check, files } of analyzed) {
-    const importGraph = buildImportGraph(root, files);
-    const closure = new Set(
-      files.flatMap((file) => [...importGraph.closure(file)]),
+});
+
+describe("narrow Bun root checks declare their static module closure and file readers", () => {
+  const { commands, unsupported } = rootCheckCommands();
+  test("every command has a reader declaration or a named exception", () => {
+    for (const check of unsupported) {
+      expect(unsupportedRootCheckCommands).toHaveProperty(check);
+    }
+    expect([...unsupported].toSorted()).toEqual(
+      Object.keys(unsupportedRootCheckCommands).toSorted(),
     );
-    expect([...importGraph.failed], check).toEqual([]);
-    const declared =
-      effectiveInputs.get(check) ??
-      panic(`Missing root check inputs: ${check}`);
-    const uncovered = [...closure]
-      .filter((file) => !inputCoversFile(file, declared))
-      .toSorted();
-    expect(uncovered, `${check} has uncovered imported modules`).toEqual([]);
-    const readers = [...closure]
-      .filter(
-        (file) =>
-          importGraph.readers.has(file) || importGraph.scanners.has(file),
-      )
-      .toSorted();
-    expect(readers, `${check} has an unacknowledged file reader`).toEqual(
-      [...(ROOT_CHECK_READER_MODULES[check] ?? [])].toSorted(),
+    expect(commands.map(({ check }): string => check).toSorted()).toEqual(
+      Object.keys(ROOT_CHECK_READER_MODULES).toSorted(),
     );
-  }
+  });
+
+  test.each(commands.map(({ check, files }) => [check, files] as const))(
+    "%s",
+    (check, files) => {
+      const importGraph = buildImportGraph(root, files);
+      const closure = new Set(
+        files.flatMap((file) => [...importGraph.closure(file)]),
+      );
+      expect([...importGraph.failed], check).toEqual([]);
+      const declared =
+        inputs.get(check) ?? panic(`Missing root check inputs: ${check}`);
+      const uncovered = [...closure]
+        .filter((file) => !inputCoversFile(file, declared))
+        .toSorted();
+      expect(uncovered, `${check} has uncovered imported modules`).toEqual([]);
+      const readers = [...closure]
+        .filter(
+          (file) =>
+            importGraph.readers.has(file) || importGraph.scanners.has(file),
+        )
+        .toSorted();
+      expect(readers, `${check} has an unacknowledged file reader`).toEqual(
+        [...(ROOT_CHECK_READER_MODULES[check] ?? [])].toSorted(),
+      );
+    },
+  );
 });
 
 test("the release image gate module census detects a missing closure input", () => {

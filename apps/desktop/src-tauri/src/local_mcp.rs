@@ -1028,6 +1028,16 @@ struct AuthorizedContext {
   effective: LocalMcpConsent,
 }
 
+fn local_mcp_path() -> String {
+  use crate::i18n::english_label;
+  format!(
+    "Settings › {} › {} › {}",
+    english_label("settings.pages.agents"),
+    english_label("localMcp.developerTitle"),
+    english_label("localMcp.title"),
+  )
+}
+
 fn authorize_call(
   backend: &dyn LocalMcpBackend,
   source: RequiredSource,
@@ -1068,7 +1078,10 @@ fn authorize_call(
     return Err(tool_error(
       "settings_unavailable",
       "Could not read local MCP consent settings.",
-      "Open stella desktop Settings › AI and agents and verify your Local MCP settings.",
+      &format!(
+        "Open stella desktop: {} and verify your Local MCP settings.",
+        local_mcp_path()
+      ),
     ));
   };
   let effective = stored.effective(&policy);
@@ -1076,7 +1089,10 @@ fn authorize_call(
     return Err(tool_error(
       "consent_required",
       "Local MCP sharing is turned off.",
-      "Open stella desktop: Settings › AI and agents › Local MCP server and enable a source.",
+      &format!(
+        "Open stella desktop: {} and enable a source.",
+        local_mcp_path()
+      ),
     ));
   }
   let authorized_token = match (effective.token.as_deref(), backend.provided_token()) {
@@ -1087,7 +1103,10 @@ fn authorize_call(
     return Err(tool_error(
       "unauthorized",
       "Missing or invalid STELLA_LOCAL_MCP_TOKEN.",
-      "Copy the latest client configuration (including STELLA_LOCAL_MCP_TOKEN) from stella desktop: Settings › AI and agents › Local MCP server.",
+      &format!(
+        "Copy the latest client configuration (including STELLA_LOCAL_MCP_TOKEN) from stella desktop: {}.",
+        local_mcp_path()
+      ),
     ));
   }
   match source {
@@ -1104,7 +1123,10 @@ fn authorize_call(
         return Err(tool_error(
           "consent_required",
           "Activity timeline sharing via local MCP is turned off.",
-          "Open stella desktop: Settings › AI and agents › Local MCP server and enable Activity timeline sharing.",
+          &format!(
+            "Open stella desktop: {} and enable Activity timeline sharing.",
+            local_mcp_path()
+          ),
         ));
       }
     }
@@ -1120,7 +1142,10 @@ fn authorize_call(
         return Err(tool_error(
           "consent_required",
           "Transcribe history sharing via local MCP is turned off.",
-          "Open stella desktop: Settings › AI and agents › Local MCP server and enable Transcribe history sharing.",
+          &format!(
+            "Open stella desktop: {} and enable Transcribe history sharing.",
+            local_mcp_path()
+          ),
         ));
       }
     }
@@ -1866,6 +1891,10 @@ mod tests {
     let res = dispatch_tool("list_activity_days", &json!({}), &backend);
     assert_eq!(res["isError"], true);
     assert_eq!(res["structuredContent"]["code"], "consent_required");
+    assert_eq!(
+      res["structuredContent"]["hint"],
+      "Open stella desktop: Settings › AI › Developer access › Local MCP server and enable Activity timeline sharing."
+    );
   }
 
   #[test]

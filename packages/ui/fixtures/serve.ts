@@ -84,6 +84,46 @@ const setupTitles = async (): Promise<FixtureTitle[]> => {
   return titles.flat();
 };
 
+const message = (catalog: unknown, key: string): string => {
+  let value = catalog;
+  for (const part of key.split(".")) {
+    if (typeof value !== "object" || value === null) {
+      return panic(`Missing toast message: ${key}`);
+    }
+    value = new Map<string, unknown>(Object.entries(value)).get(part);
+  }
+  return typeof value === "string" ? value : panic(`Missing toast message: ${key}`);
+};
+
+// Exercise the longest desktop actions with the actual translated copy.
+const toastSamples = async () => {
+  const root = path.join(REPO_ROOT, "apps/web/src/i18n/namespaces");
+  return Promise.all(
+    readdirSync(root).map(async (lang) => {
+      const files: unknown = await Bun.file(path.join(root, lang, "workspaces.json")).json();
+      const settings: unknown = await Bun.file(path.join(root, lang, "settings.json")).json();
+      const office = {
+        title: message(files, "workspaces.files.desktopEdit.action"),
+        description: message(files, "workspaces.files.desktopEdit.editLocallyPrompt"),
+      };
+      return {
+        lang,
+        samples: [
+          // Keep the former full-sentence action as a long-label stress case.
+          ...["editNone", "download", "connect", "update"].map((key) => ({
+            ...office,
+            label: message(files, `workspaces.files.desktopGate.${key}`),
+          })),
+          {
+            title: message(settings, "settings.account.desktopAccountConflict"),
+            label: message(settings, "settings.account.desktopSwitchAccount"),
+          },
+        ],
+      };
+    }),
+  );
+};
+
 Bun.serve({
   hostname: "127.0.0.1",
   port: 4174,
@@ -98,6 +138,7 @@ Bun.serve({
         }),
       ]),
     ),
+    "/toast-samples.json": async () => Response.json(await toastSamples()),
     "/setup-titles.json": async () => Response.json(await setupTitles()),
   },
   fetch: () => new Response("Not found", { status: 404 }),

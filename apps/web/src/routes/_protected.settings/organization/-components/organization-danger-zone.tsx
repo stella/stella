@@ -30,7 +30,7 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -63,7 +63,7 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
     case ORGANIZATION_LEAVE_REFUSAL_CODE.onlyOwner:
       return "admin.leaveRefusedOnlyOwner";
     case PAGE_MEMBER_CHANGED_CODE:
-      return "admin.leaveRefusedOrganizationChanged";
+      return "session.otherOrganization.title";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth:
       return "admin.leaveRefusedLockedMonth";
     case MATTER_STEWARD_HANDOVER_REQUIRED_CODE:

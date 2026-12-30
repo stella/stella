@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Zálohové faktúry",
       "changed": "Sumy sa zmenili. Pred stiahnutím skontrolujte aktualizovaný prehľad.",
+      "currentExcess": "Aktuálne preplatky",
       "download": "Stiahnuť ZIP",
       "fallback": "Pri dokladoch bez dátumu dodania sa použije dátum vystavenia.",
       "large": "Prehľad je príliš veľký. Exportujte jednotlivé spisy zvlášť.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Pokračovať na vystavenie",
       "datesAndPayment": "Dátumy a platba",
       "days": "{days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}",
+      "defaultInstruction": "Bežné údaje faktúry",
       "draftSavedTitle": "Koncept faktúry uložený",
       "dueIn": "Splatnosť",
       "dueOn": "splatná {date}",
       "flatFee": "Tento spis má paušálnu odmenu: faktúra účtuje dohodnutých {amount} a čas uvedený nižšie je v nej zahrnutý.",
       "flatFeeLine": "Dohodnutá paušálna odmena",
       "include": "Zahrnúť do tejto faktúry",
+      "instructionNotice": "Uložte koncept a pred vystavením skontrolujte spôsob platby. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Export XML nie je k dispozícii. Platba sa nezaznamená.",
+      "instructionUnavailable": "Pre túto menu alebo odberateľa vyberte bežné údaje faktúry.",
       "issueFailed": "Koncept sa uložil, ale faktúru sa nepodarilo vystaviť.",
       "issueInvoice": "Vystaviť faktúru",
       "issuedTitle": "Faktúra {number} vystavená",
@@ -238,7 +242,9 @@
         "reverseCharge": "IČ DPH klienta je registrované v inej krajine",
         "sellerNotVatPayer": "Dodávateľ nie je platiteľom DPH"
       },
-      "vatSummary": "Bez DPH {net} · DPH {vat}"
+      "vatSummary": "Bez DPH {net} · DPH {vat}",
+      "xmlBlocked": "Faktúry blokujúce export XML",
+      "xmlLimits": "Faktúry s požiadavkou na platbu v hotovosti alebo kartou nemožno exportovať ako elektronickú faktúru ani účtovné XML. PDF a tabuľky zostávajú dostupné."
     },
     "invoiceNarrative": "Popis faktúry",
     "invoiceNarrativePlaceholder": "Popis pre klienta (nepovinné)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Posledná dobropisovaná položka môže byť najviac {amount} bez dane. Pri vyššej sume by dobropisy presiahli pôvodnú faktúru.",
         "exceedsOriginalNothingLeft": "Dobropisy už vyčerpali celú sumu pôvodnej faktúry, nič ďalšie preto dobropisovať nemožno.",
         "full": "V plnej výške",
-        "none": "Nedobropisovať"
+        "none": "Nedobropisovať",
+        "unreservedNet": "Zostáva na riadku po dobropisoch vrátane konceptov (bez DPH): {amount}"
       },
       "creditExcess": "Preplatok {amount}",
       "creditFor": "Dobropis k faktúre {invoiceNumber}",
@@ -402,6 +409,7 @@
         "replacementNext": "Teraz vystavte opravenú faktúru",
         "replacementNumber": "Opravená faktúra {number}",
         "replacementReopened": "Opravená faktúra už bola vystavená a je späť v koncepte. Vystavte ju znova a potom ju zrušte.",
+        "replacementVatFinal": "Dobropisy, ktoré už nemožno zrušiť, majú inú DPH ako pôvodná faktúra. Odstráňte opravenú faktúru a prácu vyfakturujte na novej.",
         "replacementVoided": "Opravená faktúra bola zrušená. Ak chcete prácu znova vyfakturovať, vystavte dobropis na celé položky a potom novú faktúru.",
         "replacementVoidedCreditNote": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
         "replacementVoidedCreditNoteNumber": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis {number} a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
@@ -559,6 +567,7 @@
       "askForRate": "Pre tento spis, osobu a dátum nie je nastavená sadzba. Požiadajte správcu o jej nastavenie alebo zaznamenajte čas ako nefakturovateľný.",
       "clearBillableOrAdd": "Pre tento spis, osobu a dátum nie je nastavená platná sadzba. Pridajte sadzbu alebo zrušte začiarknutie „{billable}“.",
       "clearBillableOrAsk": "Pre tento spis, osobu a dátum nie je nastavená sadzba. Požiadajte správcu o jej nastavenie alebo zrušte začiarknutie „{billable}“.",
+      "competingRate": "Hodinová sadzba je medzitým nastavená na {current}. Čas sa uloží s touto sadzbou, nie s vašimi {entered}.",
       "createRateCard": "Vytvoriť sadzobník",
       "createRateTable": "Vytvoriť tabuľku sadzieb",
       "defaultRate": "Predvolená sadzba",
@@ -580,6 +589,9 @@
       "firstCardIsDefault": "Prvý sadzobník je predvolený.",
       "firstTableIsDefault": "Prvá tabuľka sadzieb v spise je predvolená.",
       "hourlyRate": "Hodinová sadzba",
+      "inThisMatter": "v tomto spise",
+      "inlineFrom": "{name} zatiaľ nemá v tomto spise sadzbu. Nová bude platiť od {from}.",
+      "inlineUntil": "{name} zatiaľ nemá v tomto spise sadzbu. Nová bude platiť od {from} do {to}.",
       "noRateCards": "Zatiaľ žiadne sadzobníky",
       "noRateEntries": "Zatiaľ žiadne sadzby",
       "noRateFound": "Sadzba nie je nakonfigurovaná",
@@ -594,15 +606,20 @@
       "rateCards": "Sadzobníky",
       "rateCount": "{count, plural, one {# sadzba} few {# sadzby} other {# sadzieb} many {# sadzby}}",
       "rateResolved": "Sadzba určená",
+      "rateSavedCheckEntry": "Sadzba je uložená. Pred uložením skontrolujte záznam času.",
       "rateTables": "Tabuľky sadzieb",
+      "rateUnavailable": "Sadzbu teraz nemožno uložiť. Čas sa nezapísal.",
       "rates": "Sadzby",
+      "saveRateAndLogTime": "Uložiť sadzbu a zaznamenať čas",
+      "saveRateAndUpdateTime": "Uložiť sadzbu a upraviť záznam",
       "setAsDefault": "Nastaviť ako predvolenú",
       "source": {
         "client": "Zo sadzobníka klienta",
         "matter": "Z tabuľky sadzieb spisu",
         "organization": "Zo sadzobníka tímu"
       },
-      "tableNamePlaceholder": "napr. Štandard 2025"
+      "tableNamePlaceholder": "napr. Štandard 2025",
+      "usualRate": "obvyklá sadzba"
     },
     "refunds": {
       "confirmVoid": "Vratka zostane v evidencii ako stornovaná. Peniaze sa neprevedú.",

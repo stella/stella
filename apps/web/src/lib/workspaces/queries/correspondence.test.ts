@@ -1,11 +1,20 @@
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { requestTest } from "@stll/start-runtime/test-request";
 
 import {
   correspondenceAddressState,
+  correspondenceByIdOptions,
+  correspondenceInfiniteOptions,
   correspondenceKeys,
   uniqueCorrespondenceAddresses,
 } from "./correspondence";
+
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 describe("correspondence query invalidation", () => {
   test("refreshes the list, record, and address in one matter without touching another", async () => {
@@ -30,6 +39,53 @@ describe("correspondence query invalidation", () => {
     expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
   });
 });
+
+requestTest(
+  "a record whose answer says nothing of coverings has none, and stated ones are kept",
+  async () => {
+    const stated = { total: 25, items: [] };
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+        return Response.json(
+          pathname.endsWith("/correspondence")
+            ? {
+                items: [{ id: "silent" }, { id: "stated", coverings: stated }],
+                limit: 50,
+                nextCursor: null,
+              }
+            : {
+                record: pathname.endsWith("/stated")
+                  ? { id: "stated", coverings: stated }
+                  : { id: "silent" },
+                filers: [],
+                attachments: [],
+              },
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const queryClient = new QueryClient();
+
+    const list = await queryClient.infiniteQuery(
+      correspondenceInfiniteOptions("matter-a", 50),
+    );
+    const [silentMessage, statedMessage] = await Promise.all(
+      ["silent", "stated"].map(
+        async (id) =>
+          await queryClient.query(correspondenceByIdOptions("matter-a", id)),
+      ),
+    );
+
+    expect(
+      list.pages.at(0)?.items.map(({ coverings }) => coverings.total),
+    ).toEqual([0, 25]);
+    expect(silentMessage?.record.coverings).toEqual({ total: 0, items: [] });
+    expect(statedMessage?.record.coverings).toEqual(stated);
+  },
+);
 
 test("recipient labels keep the first entry for each email address", () => {
   expect(
