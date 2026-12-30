@@ -1020,7 +1020,6 @@
       "versionUploadFailed": "Échec de l'import de version",
       "versionUploaded": "Nouvelle version importée",
       "wordDownload": {
-        "anyway": "Télécharger quand même",
         "open": "Ouvrir dans Word",
         "places": {
           "body": "corps du texte",

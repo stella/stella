@@ -2459,7 +2459,7 @@ export const TemplateForm = ({
     if (action === "moveToMatter") {
       return t("templates.moveToMatterAnyway");
     }
-    return t("templates.downloadAnyway");
+    return t("common.downloadAnyway");
   };
 
   // Keep one live visibility projection for both the rendered inputs and the

@@ -6,9 +6,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import type { CounterpartyExportTarget } from "@/components/inspector/review-export-menu";
-import { observeDocumentDownloads } from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
+const { observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 const originalFetch = globalThis.fetch;
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");

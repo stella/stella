@@ -7,16 +7,13 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { serveStoredFile } from "@/__fixtures__/storage-link-fixture";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
-import {
-  downloadDocxFixture,
-  downloadedDocumentXml,
-  observeDocumentDownloads,
-} from "@/testing/download-docx.test-fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
 // A DOM for this file only; everything that touches it loads afterwards.
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+const { downloadDocxFixture, downloadedDocumentXml, observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 
 const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");

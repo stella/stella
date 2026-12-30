@@ -7,13 +7,10 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { api } from "@/lib/api";
-import {
-  downloadDocxFixture,
-  downloadedDocumentXml,
-  observeDocumentDownloads,
-} from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/template-fill" });
+const { downloadDocxFixture, downloadedDocumentXml, observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 
 const TEMPLATE_ID = "00000000-0000-4000-8000-000000000001";
 const originalFetch = globalThis.fetch;
@@ -427,7 +424,7 @@ test("submitting restored values copies nested paths and preserves existing nume
     // optional-field confirmation in the submission path.
     fireEvent.click(
       await view.findByRole("button", {
-        name: messages.templates.downloadAnyway,
+        name: messages.common.downloadAnyway,
       }),
     );
     await waitFor(() =>

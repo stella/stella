@@ -89,7 +89,7 @@ export const WordDownloadQuestion = ({
 }: {
   question: DownloadQuestion;
 }) => {
-  const t = useTranslations("workspaces.files");
+  const t = useTranslations();
   const { report, answer, target } = question;
   const popup = useRef<HTMLDivElement>(null);
   const wordButton = useRef<HTMLButtonElement>(null);
@@ -97,7 +97,7 @@ export const WordDownloadQuestion = ({
   const { open, isOpening } = useDesktopFileOpen(target);
   const download = (
     <Button variant="outline" onClick={() => answer(true)}>
-      {t("wordDownload.anyway")}
+      {t("common.downloadAnyway")}
     </Button>
   );
   const word = target && (
@@ -106,7 +106,7 @@ export const WordDownloadQuestion = ({
         <Button
           ref={wordButton}
           disabled={isOpening}
-          disabledReason={t("wordDownload.open")}
+          disabledReason={t("workspaces.files.wordDownload.open")}
           onClick={containedHandler(wordButton, () =>
             gate.run(() => {
               detached(open(), "word-download.open");
@@ -115,7 +115,7 @@ export const WordDownloadQuestion = ({
           )}
           {...props}
         >
-          {t("wordDownload.open")}
+          {t("workspaces.files.wordDownload.open")}
         </Button>
       )}
     </CapabilityAction>
