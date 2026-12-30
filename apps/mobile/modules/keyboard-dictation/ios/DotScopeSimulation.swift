@@ -43,7 +43,7 @@ nonisolated struct DotScopeSimulation {
     let quiet = now - lastVoice >= 5
     let dim = (history.last?.level ?? 0) < 0.035
     for column in 0..<count {
-      let x = CGFloat(rtl ? count - 1 - column : column) + 0.5
+      let columnCenter = CGFloat(rtl ? count - 1 - column : column) + 0.5
       let level = sample(Double(column) / Double(count - 1), still: still)
       for row in -radius...radius {
         if quiet && row != 0 { continue }
@@ -51,7 +51,7 @@ nonisolated struct DotScopeSimulation {
         let power = level == 0 ? 0 : min(1, max(0, amplitude))
         let side: CGFloat = still ? 3.6 : 2.1 + CGFloat(power) * 1.7
         let alpha = quiet ? 0.32 : 0.085 + 0.915 * power * (dim ? 0.28 : 1)
-        let left = x * size.width / CGFloat(count) - side / 2
+        let left = columnCenter * size.width / CGFloat(count) - side / 2
         let top = size.height / 2 + CGFloat(row) * pitch - side / 2
         draw(CGRect(x: left, y: top, width: side, height: side), CGFloat(alpha))
       }
