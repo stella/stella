@@ -17,11 +17,13 @@
 //! in its place, the Keychain did not answer in time) decides nothing: the
 //! last decision stands, bounded by the credential's expiry, and the read is
 //! retried within seconds rather than at the next 2 minute tick.
+//!
+//! Whatever asks for a read, [`ReadPace`] bounds how often one is made.
 
 use serde::Deserialize;
 use std::{
   collections::{HashMap, HashSet},
-  sync::{Arc, OnceLock},
+  sync::{Arc, Mutex, OnceLock, PoisonError},
   time::Duration,
 };
 use tauri::{AppHandle, Manager};
@@ -37,6 +39,12 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2 * 60);
 /// The first retry after a read that could not happen; each next one waits
 /// twice as long, up to the refresh interval.
 const FIRST_RETRY: Duration = Duration::from_secs(5);
+/// Reads that may follow each other at once, so a member who links an account
+/// or comes back to the app sees the change right away.
+const READS_AT_ONCE: u32 = 5;
+/// The pace after that. Both together stay well inside the 60 requests a
+/// minute the server grants a desktop key for all its routes.
+const READ_EVERY: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const ENABLED_STATUS: &str = "enabled";
@@ -359,6 +367,59 @@ fn refresh_signal() -> &'static tokio::sync::Notify {
   SIGNAL.get_or_init(tokio::sync::Notify::new)
 }
 
+/// What asked for a read before the next one was due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefreshCause {
+  AccountChanged,
+  CredentialRenewed,
+  DictationAiRefused,
+  DictationAiUnknown,
+  RunnerRefused,
+  SettingsFocused,
+}
+
+fn last_cause() -> &'static Mutex<Option<RefreshCause>> {
+  static CAUSE: Mutex<Option<RefreshCause>> = Mutex::new(None);
+  &CAUSE
+}
+
+/// Bounds the reads of the refresh loop. A caller that asks again whenever a
+/// read ends would otherwise repeat it as fast as the server answers and use
+/// up the key's requests for every other route.
+struct ReadPace {
+  /// When the reads made so far are paid off at one per [`READ_EVERY`].
+  paid_off: tokio::time::Instant,
+}
+
+impl ReadPace {
+  fn new(now: tokio::time::Instant) -> Self {
+    Self { paid_off: now }
+  }
+
+  /// Counts one read and says how long it has to wait.
+  fn hold(&mut self, now: tokio::time::Instant) -> Duration {
+    let hold = self
+      .paid_off
+      .saturating_duration_since(now + READ_EVERY * (READS_AT_ONCE - 1));
+    self.paid_off = self.paid_off.max(now + hold) + READ_EVERY;
+    hold
+  }
+
+  /// Returns once the next read may start.
+  async fn admit(&mut self) {
+    let hold = self.hold(tokio::time::Instant::now());
+    if hold.is_zero() {
+      return;
+    }
+    tracing::warn!(
+      last_cause = ?*last_cause().lock().unwrap_or_else(PoisonError::into_inner),
+      hold_ms = hold.as_millis(),
+      "feature access is asked for too often; the next read waits"
+    );
+    tokio::time::sleep(hold).await;
+  }
+}
+
 /// Asks the refresh loop to fetch now (after an account link or unlink).
 pub fn account_changed(
   app: &AppHandle,
@@ -375,12 +436,13 @@ pub fn account_changed(
   if let Some(gates) = app.try_state::<FeatureGates>() {
     gates.finish_account_change();
   }
-  refresh_signal().notify_one();
+  refresh_now(RefreshCause::AccountChanged);
 }
 
 /// Asks the refresh loop to fetch now: a member who turned a feature on in the
 /// browser sees it as soon as they come back to the app.
-pub fn refresh_now() {
+pub fn refresh_now(cause: RefreshCause) {
+  *last_cause().lock().unwrap_or_else(PoisonError::into_inner) = Some(cause);
   refresh_signal().notify_one();
 }
 
@@ -448,7 +510,9 @@ pub fn start(
     let mut wakes = crate::presence::subscribe_wakes();
     // Set while the last read could not happen: when to read again.
     let mut retry: Option<Duration> = None;
+    let mut pace = ReadPace::new(tokio::time::Instant::now());
     loop {
+      pace.admit().await;
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
@@ -823,6 +887,47 @@ mod tests {
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await).await,
       Err(FetchFailure::Unanswered { .. })
     ));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_caller_that_asks_again_after_every_read_is_paced() {
+    let refresh = tokio::sync::Notify::new();
+    let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
+    let started = tokio::time::Instant::now();
+    let mut pace = ReadPace::new(started);
+    let mut reads = Vec::new();
+    while started.elapsed() < Duration::from_secs(10 * 60) {
+      pace.admit().await;
+      reads.push(started.elapsed());
+      // What the read led to asks for the next one.
+      refresh.notify_one();
+      wait_for_next_read(REFRESH_INTERVAL, &refresh, &mut wakes).await;
+    }
+
+    let at_once = READS_AT_ONCE as usize;
+    assert!(reads[..at_once].iter().all(Duration::is_zero));
+    let minute = Duration::from_secs(60);
+    let most = reads
+      .iter()
+      .map(|from| {
+        reads
+          .iter()
+          .filter(|at| *at >= from && **at < *from + minute)
+          .count()
+      })
+      .max();
+    assert_eq!(most, Some(at_once - 1 + 12));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn reads_at_the_normal_interval_are_never_held() {
+    let mut pace = ReadPace::new(tokio::time::Instant::now());
+    for _ in 0..100 {
+      // The timer's read, and a member coming back to the app beside it.
+      assert_eq!(pace.hold(tokio::time::Instant::now()), Duration::ZERO);
+      assert_eq!(pace.hold(tokio::time::Instant::now()), Duration::ZERO);
+      tokio::time::advance(REFRESH_INTERVAL).await;
+    }
   }
 
   #[tokio::test(start_paused = true)]
