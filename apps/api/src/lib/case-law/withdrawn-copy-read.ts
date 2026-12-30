@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
+import { runWithinRequestLatencyCap } from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -102,7 +103,14 @@ export const readWithdrawnCopyProjectionForList: ReadWithdrawnCopies = async (
   }
   const read = await runWithPublicReadStatementTimeout(
     { budgetMs: LIMITS.caseLawWithdrawalStatusListBudgetMs },
-    async () => await readCopyBatch(options),
+    async () =>
+      await runWithinRequestLatencyCap(
+        {
+          label: "case_law.withdrawal_status.list",
+          budgetMs: LIMITS.caseLawWithdrawalStatusListWaitMs,
+        },
+        async () => await readCopyBatch(options),
+      ),
   );
   if (Result.isError(read)) {
     // Graded as it stands: the list answers 200, so this record is the only
