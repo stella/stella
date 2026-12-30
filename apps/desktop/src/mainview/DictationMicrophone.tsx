@@ -223,7 +223,7 @@ export const DictationMicrophoneChoice = ({
 
 type TestReading =
   | { kind: "none" }
-  | { kind: "level"; level: MicrophoneLevel }
+  | { kind: "level"; device: string; level: MicrophoneLevel }
   | { kind: "interrupted" };
 
 const NO_READING: TestReading = { kind: "none" };
@@ -237,6 +237,7 @@ const useMicrophoneTest = ({
 }) => {
   /** The microphone under test; a new object starts a new test. */
   const [test, setTest] = useState<{
+    device: string;
     id: string | null;
     testId: string;
   } | null>(null);
@@ -275,7 +276,7 @@ const useMicrophoneTest = ({
       const running = await runCommand(
         "dictation_test_microphone_start",
         telemetryWindow,
-        test,
+        { id: test.id, testId: test.testId },
       );
       if (!running) {
         endFromNative();
@@ -285,7 +286,9 @@ const useMicrophoneTest = ({
     const stop = async () => {
       // Stopping before the start has landed would leave it running.
       if (await started) {
-        await runCommand("dictation_test_microphone_stop", telemetryWindow);
+        await runCommand("dictation_test_microphone_stop", telemetryWindow, {
+          testId: test.testId,
+        });
       }
     };
     const onError = (rejection: unknown) => {
@@ -318,7 +321,7 @@ const useMicrophoneTest = ({
           return;
         }
         lastShown.current = now;
-        setReading({ kind: "level", level: payload });
+        setReading({ kind: "level", device: test.device, level: payload });
       },
       onError,
       onSubscribed,
@@ -415,6 +418,7 @@ const ActiveMicrophoneChoice = ({
 
   const choose = async (next: string) => {
     setTest(null);
+    setReading(NO_READING);
     if (pendingChoice) {
       await pendingChoice.current;
     }
@@ -432,11 +436,16 @@ const ActiveMicrophoneChoice = ({
     setSnapshot(result.value);
   };
 
+  const selectedDeviceName =
+    snapshot.devices.find(({ id }) => id === value)?.name ??
+    snapshot.chosenMissing ??
+    defaultLabel;
   const startTest = () => {
     setReading(NO_READING);
     // A native stop returns before the recorder thread sends its last
     // events. Only accept events from this test.
     setTest({
+      device: selectedDeviceName,
       id: microphoneChoice(value),
       testId: crypto.randomUUID(),
     });
@@ -445,11 +454,10 @@ const ActiveMicrophoneChoice = ({
   const level = reading.kind === "level" ? reading.level : null;
   const message: MicrophoneTestOutcome =
     reading.kind === "interrupted" ? "interrupted" : testMessage(level);
-  const selectedDeviceName =
-    snapshot.devices.find(({ id }) => id === value)?.name ??
-    snapshot.chosenMissing ??
-    defaultLabel;
-  const device = level?.device ?? selectedDeviceName;
+  const device =
+    reading.kind === "level"
+      ? (reading.level.device ?? reading.device)
+      : selectedDeviceName;
   const statusText = (() => {
     switch (message) {
       case "hearing":
