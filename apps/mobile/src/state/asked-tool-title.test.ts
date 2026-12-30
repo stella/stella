@@ -55,9 +55,35 @@ describe("what an approval calls its tool", () => {
     }
   });
 
-  test("is a connected tool's own name", () => {
-    expect(askedToolTitle({ name: "mcp__files__change", input: {} }).type).toBe(
-      "name",
-    );
+  test.each([
+    ["mcp__calendar__create_event", "Create event (Calendar)"],
+    ["mcp__project-files__share__read_only", "Share read only (Project files)"],
+  ])("names the action and connector for %s", (name, text) => {
+    expect(askedToolTitle({ name, input: {} })).toEqual({ type: "name", text });
+  });
+
+  test.each([
+    "mcp__calendar__",
+    "mcp____send",
+    "mcp__invalid",
+    "opaqueID42",
+    "",
+  ])("uses the translated fallback when %s has no plain name", (name) => {
+    expect(askedToolTitle({ name, input: {} })).toEqual({
+      type: "tool",
+      label: "unknown",
+    });
+  });
+
+  test("keeps the registered desktop title ahead of the connector spelling", () => {
+    expect(
+      askedToolTitle({
+        name: "mcp__stella__copy_documents_to_folder",
+        input: {},
+      }),
+    ).toEqual({
+      type: "tool",
+      label: "copy_documents_to_folder",
+    });
   });
 });

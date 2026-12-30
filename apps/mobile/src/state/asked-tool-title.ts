@@ -1,15 +1,15 @@
 import { localRunToolView } from "@stll/api-contract/chat-local-run-steps";
+import { connectorActionName } from "@stll/api-contract/chat-started-actions";
 import {
   chatToolLabel,
   isKnownChatToolName,
 } from "@stll/api-contract/chat-tool-activity";
-import { humanizeIdentifier } from "@stll/api-contract/chat-tool-input-rows";
 
 /**
  * What an approval calls the tool it is about: a coding agent's step by its
  * kind, as its row does, any other tool the chat knows by its title, and a
- * connected one by its own name. Never the
- * request's one-line message, which is written in one language.
+ * connected one by its action and program. The translated fallback keeps
+ * an unknown identifier out of the card.
  */
 export const askedToolTitle = ({
   name,
@@ -22,7 +22,8 @@ export const askedToolTitle = ({
   if (step !== null && step.titleKind !== null) {
     return { type: "step", kind: step.titleKind } as const;
   }
-  return isKnownChatToolName(name)
+  const action = isKnownChatToolName(name) ? null : connectorActionName(name);
+  return action === null
     ? ({ type: "tool", label: chatToolLabel(name) } as const)
-    : ({ type: "name", text: humanizeIdentifier(name) } as const);
+    : ({ type: "name", text: action } as const);
 };

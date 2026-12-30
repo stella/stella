@@ -119,12 +119,18 @@ const actionName = (
   if (isDelegation(call)) {
     return words.delegated();
   }
-  const connector = externalMcpConnectorSlugOf(call.name);
-  if (connector === null) {
-    return words.title(call);
+  return connectorActionName(call.name) ?? words.title(call);
+};
+
+/** Name the action and its program alike in the approval and the turn's notice. */
+export const connectorActionName = (name: string): string | null => {
+  const slug = externalMcpConnectorSlugOf(name);
+  if (slug === null) {
+    return null;
   }
-  const tool = call.name.split("__").slice(2).join("__");
-  return `${humanizeIdentifier(tool)} (${humanizeIdentifier(connector)})`;
+  const connector = humanizeIdentifier(slug);
+  const tool = humanizeIdentifier(name.split("__").slice(2).join("__"));
+  return connector && tool ? `${tool} (${connector})` : null;
 };
 
 const namesText = (
