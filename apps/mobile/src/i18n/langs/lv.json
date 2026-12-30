@@ -1250,6 +1250,10 @@
       "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
       "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
     },
+    "push": {
+      "offer": "Saņemiet tos arī tālrunī, pat ja stella ir aizvērta.",
+      "turnOn": "Ieslēgt"
+    },
     "title": "Paziņojumi",
     "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },

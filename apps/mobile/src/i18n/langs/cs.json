@@ -1250,6 +1250,10 @@
       "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
       "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
     },
+    "push": {
+      "offer": "Dostávejte je i na telefon, i když je stella zavřená.",
+      "turnOn": "Zapnout"
+    },
     "title": "Oznámení",
     "unreadLabel": "{count, plural, one {# nepřečtené oznámení} few {# nepřečtená oznámení} other {# nepřečtených oznámení} many {# nepřečteného oznámení}}"
   },

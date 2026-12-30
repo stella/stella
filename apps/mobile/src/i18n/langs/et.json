@@ -1250,6 +1250,10 @@
       "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
       "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
+    "push": {
+      "offer": "Saage need ka telefoni, isegi kui stella on suletud.",
+      "turnOn": "Lülita sisse"
+    },
     "title": "Teavitused",
     "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },

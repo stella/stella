@@ -38,7 +38,6 @@ const settle = async () => {
 /** A phone and a server whose every answer the test gives, in its order. */
 const phone = async () => {
   const lookups: {
-    readonly ask: boolean;
     readonly answer: (device: PushAddress | null) => void;
     readonly fail: () => void;
   }[] = [];
@@ -88,10 +87,9 @@ const phone = async () => {
     },
   });
   const registration = createPushRegistration({
-    currentDevice: async ({ ask }) =>
+    currentDevice: async () =>
       await new Promise<PushAddress | null>((resolve, reject) => {
         lookups.push({
-          ask,
           answer: resolve,
           fail: () => {
             reject(new TypeError("no token"));
@@ -123,7 +121,7 @@ const phone = async () => {
   const stop = start("en");
   await settle();
   return {
-    asked: () => lookups.map(({ ask }) => ask),
+    lookups: () => lookups.length,
     /** Answers the latest lookup, or the one at `index`. */
     lookUp: async (
       result: "allowed" | "not-allowed" | "unreadable",
@@ -169,7 +167,7 @@ const DELETE = "DELETE push-devices/abc123";
 
 describe("registering this phone for alerts", () => {
   test.each(["not-allowed", "unreadable"] as const)(
-    "a phone that was %s registers when the person comes back, without asking again",
+    "a phone that was %s registers when the person comes back",
     async (before) => {
       const app = await phone();
       await app.lookUp(before);
@@ -178,7 +176,7 @@ describe("registering this phone for alerts", () => {
       await app.returnToApp();
       await app.lookUp("allowed");
 
-      expect(app.asked()).toEqual([true, false]);
+      expect(app.lookups()).toBe(2);
       expect(app.sent()).toEqual([PUT_EN]);
     },
   );
@@ -193,18 +191,18 @@ describe("registering this phone for alerts", () => {
     await app.returnToApp();
 
     expect(app.sent()).toEqual([PUT_EN, PUT_EN]);
-    expect(app.asked()).toHaveLength(2);
+    expect(app.lookups()).toBe(2);
   });
 
-  test("a return during an attempt that fails is one more try, without asking", async () => {
+  test("a return during an attempt that fails is one more try", async () => {
     const app = await phone();
     await app.returnToApp();
     await app.returnToApp();
     await app.lookUp("not-allowed");
-    expect(app.asked()).toEqual([true, false]);
+    expect(app.lookups()).toBe(2);
 
     await app.lookUp("not-allowed");
-    expect(app.asked()).toEqual([true, false]);
+    expect(app.lookups()).toBe(2);
   });
 
   test("a return during an attempt that works starts no second one", async () => {
@@ -213,7 +211,7 @@ describe("registering this phone for alerts", () => {
     await app.lookUp("allowed");
     await app.reply(200);
 
-    expect(app.asked()).toEqual([true]);
+    expect(app.lookups()).toBe(1);
     expect(app.sent()).toEqual([PUT_EN]);
   });
 
@@ -332,7 +330,7 @@ describe("registering this phone for alerts", () => {
     await settle();
     await app.lookUp("allowed");
 
-    expect(app.asked()).toEqual([true, false]);
+    expect(app.lookups()).toBe(2);
     expect(app.sent()).toEqual([PUT_EN, DELETE, PUT_EN]);
   });
 
@@ -342,7 +340,7 @@ describe("registering this phone for alerts", () => {
     app.stop();
     await app.returnToApp();
 
-    expect(app.asked()).toEqual([true]);
+    expect(app.lookups()).toBe(1);
     expect(app.sent()).toEqual([]);
   });
 });

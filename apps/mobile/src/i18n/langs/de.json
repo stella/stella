@@ -1250,6 +1250,10 @@
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },
+    "push": {
+      "offer": "Erhalten Sie diese auch auf Ihrem Telefon, selbst wenn stella geschlossen ist.",
+      "turnOn": "Aktivieren"
+    },
     "title": "Benachrichtigungen",
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },

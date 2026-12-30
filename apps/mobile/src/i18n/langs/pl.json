@@ -1250,6 +1250,10 @@
       "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
       "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
     },
+    "push": {
+      "offer": "Otrzymuj je także na telefonie, nawet gdy stella jest zamknięta.",
+      "turnOn": "Włącz"
+    },
     "title": "Powiadomienia",
     "unreadLabel": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanego powiadomienia}}"
   },

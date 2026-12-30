@@ -1250,6 +1250,10 @@
       "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
       "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."
     },
+    "push": {
+      "offer": "Ricevile anche sul telefono, anche quando stella è chiusa.",
+      "turnOn": "Attiva"
+    },
     "title": "Notifiche",
     "unreadLabel": "{count, plural, one {# notifica non letta} many {# notifiche non lette} other {# notifiche non lette}}"
   },

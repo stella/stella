@@ -1250,6 +1250,10 @@
       "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
       "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
     },
+    "push": {
+      "offer": "Recevez-les aussi sur votre téléphone, même lorsque stella est fermée.",
+      "turnOn": "Activer"
+    },
     "title": "Vos notifications",
     "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },

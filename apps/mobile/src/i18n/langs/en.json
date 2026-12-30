@@ -1250,6 +1250,10 @@
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },
+    "push": {
+      "offer": "Get these on your phone too, even when stella is closed.",
+      "turnOn": "Turn on"
+    },
     "title": "Notifications",
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },

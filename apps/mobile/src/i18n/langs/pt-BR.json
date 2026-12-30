@@ -1250,6 +1250,10 @@
       "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
       "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },
+    "push": {
+      "offer": "Receba-as também no seu celular, mesmo com a stella fechada.",
+      "turnOn": "Ativar"
+    },
     "title": "Notificações",
     "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },

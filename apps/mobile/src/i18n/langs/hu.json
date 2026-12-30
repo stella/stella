@@ -1250,6 +1250,10 @@
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },
+    "push": {
+      "offer": "Kapja meg ezeket a telefonján is, akkor is, ha a stella be van zárva.",
+      "turnOn": "Bekapcsolás"
+    },
     "title": "Értesítések",
     "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },

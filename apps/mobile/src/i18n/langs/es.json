@@ -1250,6 +1250,10 @@
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."
     },
+    "push": {
+      "offer": "Recíbelas también en tu teléfono, incluso con stella cerrada.",
+      "turnOn": "Activar"
+    },
     "title": "Notificaciones",
     "unreadLabel": "{count, plural, one {# notificación sin leer} other {# notificaciones sin leer} many {# notificaciones sin leer}}"
   },
