@@ -1110,9 +1110,11 @@ try {
       }
       if (-not $gotBarRect -or $screenRegions.Count -eq 0) {
         Record-Step 'pass1-click-beside-bar' 'NOT DRIVEN' "Missing bar rect ($gotBarRect) or logged regions ($($screenRegions.Count)); bar=$barDesc"
+        Record-Step 'pass1-click-in-rounded-corner' 'NOT DRIVEN' 'Missing bar rect or logged regions'
         Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' 'Missing bar rect or logged regions'
       } elseif (-not $btnInRegion) {
         Record-Step 'pass1-click-beside-bar' 'FAIL' "Coordinate mismatch: UIA button center ($btnCx,$btnCy) not inside regions [$regionsDesc] for bar=$barDesc"
+        Record-Step 'pass1-click-in-rounded-corner' 'NOT DRIVEN' 'Coordinate conversion failed'
         Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' 'Coordinate conversion failed'
       } else {
         $besidePt = $null
@@ -1143,32 +1145,59 @@ try {
           }
         }
 
-        # Re-hover bar so buttons are visible again before finding a non-button point on the bar
+        # Re-hover bar so buttons and rounded capsule are expanded
         $null = Hover-BarToRevealControls $pass1LogStart 'pass1-rehover-on-bar'
         $loggedAfterHover = Get-LatestPreviewRegionsSince $pass1LogStart
         $hoverRegions = @(Convert-LoggedRegionsToScreen $barRect $loggedAfterHover)
+        $barScale = 1.0
+        if ($null -ne $loggedAfterHover -and $loggedAfterHover.Origin -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
+          $barScale = [double]$Matches[3]
+        }
+        $radiusPx = [int][Math]::Ceiling(22.0 * $barScale)
+
+        # Rounded corner click: 4 px inside the region's top-left bounding box corner (outside the 22px radius) must pass through to Notepad
+        if ($hoverRegions.Count -eq 0 -or -not $seededEdit) {
+          Record-Step 'pass1-click-in-rounded-corner' 'NOT DRIVEN' 'No hovered region or Edit control available'
+        } else {
+          $cornerRg = $hoverRegions[0]
+          $cornerX = $cornerRg.Left + 4
+          $cornerY = $cornerRg.Top + 4
+          [void][WinProofNative]::SetClassicEditText($hwnd, $filler)
+          $caretBeforeCorner = [WinProofNative]::GetEditCaretIndex($hwnd)
+          Click-ScreenPoint $cornerX $cornerY 'pass1-click-rounded-corner'
+          $caretAfterCorner = [WinProofNative]::GetEditCaretIndex($hwnd)
+          if ($caretAfterCorner -gt $caretBeforeCorner) {
+            Record-Step 'pass1-click-in-rounded-corner' 'PASS' "Clicked rounded corner ($cornerX,$cornerY) of region ($($cornerRg.Left),$($cornerRg.Top),$($cornerRg.Right),$($cornerRg.Bottom)); Notepad caret moved $caretBeforeCorner->$caretAfterCorner"
+          } else {
+            Record-Step 'pass1-click-in-rounded-corner' 'FAIL' "Clicked rounded corner ($cornerX,$cornerY) of region ($($cornerRg.Left),$($cornerRg.Top),$($cornerRg.Right),$($cornerRg.Bottom)); Notepad caret did not move ($caretBeforeCorner->$caretAfterCorner)"
+          }
+        }
+
+        # Re-hover bar and click on the vertical middle of the region, at least one radius (22 logical px) from left/right edges and >=4 px from every button
+        $null = Hover-BarToRevealControls $pass1LogStart 'pass1-rehover-middle'
+        $loggedForMiddle = Get-LatestPreviewRegionsSince $pass1LogStart
+        $middleRegions = @(Convert-LoggedRegionsToScreen $barRect $loggedForMiddle)
         $allButtons = @(Get-AllAppButtonRects $barHwnd)
         $onBarPt = $null
-        foreach ($rg in $hoverRegions) {
-          for ($y = $rg.Top + 6; $y -le $rg.Bottom - 6 -and $null -eq $onBarPt; $y += 4) {
-            for ($x = $rg.Left + 6; $x -le $rg.Right - 6 -and $null -eq $onBarPt; $x += 4) {
-              $onBtn = $false
-              foreach ($br in $allButtons) {
-                if (Point-InRect $x $y ([int]$br.Left - 3) ([int]$br.Top - 3) ([int]$br.Right + 3) ([int]$br.Bottom + 3)) { $onBtn = $true; break }
-              }
-              if (-not $onBtn) { $onBarPt = [pscustomobject]@{ X = $x; Y = $y } }
+        foreach ($rg in $middleRegions) {
+          $midY = [int](($rg.Top + $rg.Bottom) / 2)
+          for ($x = $rg.Left + $radiusPx; $x -le $rg.Right - $radiusPx -and $null -eq $onBarPt; $x += 4) {
+            $onBtn = $false
+            foreach ($br in $allButtons) {
+              if (Point-InRect $x $midY ([int]$br.Left - 4) ([int]$br.Top - 4) ([int]$br.Right + 4) ([int]$br.Bottom + 4)) { $onBtn = $true; break }
             }
+            if (-not $onBtn) { $onBarPt = [pscustomobject]@{ X = $x; Y = $midY } }
           }
         }
         if ($null -eq $onBarPt -or -not $seededEdit) {
-          Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' "No non-button point found inside regions=[$regionsDesc] (buttons=$($allButtons.Count))"
+          Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' "No non-button point found on vertical middle inside regions=[$regionsDesc] (radius_px=$radiusPx, buttons=$($allButtons.Count))"
         } else {
           [void][WinProofNative]::SetClassicEditText($hwnd, $filler)
           $caretBeforeBar = [WinProofNative]::GetEditCaretIndex($hwnd)
           Click-ScreenPoint $onBarPt.X $onBarPt.Y 'pass1-click-on-bar'
           $caretAfterBar = [WinProofNative]::GetEditCaretIndex($hwnd)
           if ($caretAfterBar -eq $caretBeforeBar) {
-            Record-Step 'pass1-click-on-bar-nonbutton' 'PASS' "Clicked non-button point ($($onBarPt.X),$($onBarPt.Y)) inside bar region; Notepad caret stayed at $caretBeforeBar"
+            Record-Step 'pass1-click-on-bar-nonbutton' 'PASS' "Clicked non-button point ($($onBarPt.X),$($onBarPt.Y)) on vertical middle of bar region; Notepad caret stayed at $caretBeforeBar"
           } else {
             Record-Step 'pass1-click-on-bar-nonbutton' 'FAIL' "Click on bar at ($($onBarPt.X),$($onBarPt.Y)) leaked to Notepad (caret $caretBeforeBar->$caretAfterBar)"
           }
@@ -1177,6 +1206,7 @@ try {
       }
     } else {
       Record-Step 'pass1-click-beside-bar' 'NOT DRIVEN' 'Bar not in paused state'
+      Record-Step 'pass1-click-in-rounded-corner' 'NOT DRIVEN' 'Bar not in paused state'
       Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' 'Bar not in paused state'
     }
 
