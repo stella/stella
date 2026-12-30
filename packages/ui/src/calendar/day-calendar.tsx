@@ -46,6 +46,11 @@ import type {
 } from "./day-calendar.logic";
 import { getTopicColor } from "./topic-colors";
 
+export {
+  DayCalendarTimeline,
+  type TimelineBlock,
+} from "./day-calendar-timeline";
+
 /** A matter tile and its surface share the same swatch. */
 export type DayCalendarTone =
   | { matter: MatterIdentity; type: "matter" }
