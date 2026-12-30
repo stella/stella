@@ -183,7 +183,5 @@ const toApprovalGrant = (
   if (grant.toolName !== null) {
     return isToolApprovalGrant(grant.toolName) ? grant.toolName : null;
   }
-  return grant.mcpConnectorToolNamespace === null
-    ? null
-    : getExternalMcpConnectorApprovalGrant(grant.mcpConnectorToolNamespace);
+  return getExternalMcpConnectorApprovalGrant(grant.mcpConnectorToolNamespace);
 };

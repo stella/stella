@@ -653,7 +653,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
-    "./capped-items": ["CappedItems"],
+    "./capped-items": ["CappedItems", "shownCappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": [

@@ -1,8 +1,10 @@
+import { useState } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
-import { CappedItems } from "@stll/ui/capped-items";
+import { CappedItems, shownCappedItems } from "@stll/ui/capped-items";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { GlobeIcon, PencilIcon, PlugIcon } from "@stll/ui/icons";
 import { ItemRow, RowsPanel, RowsSection } from "@stll/ui/rows";
@@ -243,6 +245,7 @@ export const useAlwaysAllowed = ({
  */
 export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
   const t = useTranslations();
+  const [expanded, setExpanded] = useState(false);
   if (list.type === "unknown") {
     return null;
   }
@@ -250,10 +253,12 @@ export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
   const rows = [
     ...list.steps.rows.map((grant) => ({
       id: grant.id,
+      off: grant.offByOrganization,
       row: <GrantRow key={grant.id} grant={grant} />,
     })),
     ...list.programs.rows.map(({ permission, offByOrganization }) => ({
       id: permission.id,
+      off: offByOrganization,
       row: (
         <ProgramRow
           key={permission.id}
@@ -266,9 +271,12 @@ export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
   if (rows.length === 0 && failed === undefined) {
     return null;
   }
-  const someOff = [...list.steps.rows, ...list.programs.rows].some(
-    ({ offByOrganization }) => offByOrganization,
-  );
+  // The line explains a mark, so it stands only with a visible one.
+  const someOff = shownCappedItems({
+    expanded,
+    items: rows,
+    limit: ROWS_SHOWN,
+  }).some(({ off }) => off);
   return (
     <RowsSection
       title={t("settings.connections.browserSiteAllowed")}
@@ -290,6 +298,7 @@ export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
           items={rows}
           limit={ROWS_SHOWN}
           placement="list"
+          expansion={{ expanded, onExpandedChange: setExpanded }}
           labels={{
             showLess: t("common.showLess"),
             showMore: (count) =>

@@ -720,6 +720,28 @@ test("more than five permissions show five and the rest on request", async () =>
   expect(removals()).toHaveLength(8);
 });
 
+test("the line about the organization stands only while a marked row is shown", async () => {
+  const { wrap } = fixture(nothingAllowed, () =>
+    Response.json({
+      grants: GRANTABLE_STEPS.map((toolName, index) => ({
+        ...stepGrant,
+        id: `0199a3c4-5b6d-7e8f-9a0b-00000000500${index}`,
+        toolName,
+        offByOrganization: index === GRANTABLE_STEPS.length - 1,
+      })),
+    }),
+  );
+  const view = render(wrap(<PermissionList />));
+  const more = await view.findByRole("button", { name: "+ 3 more" });
+  expect(view.queryByText(offLine)).toBeNull();
+  fireEvent.click(more);
+  expect(view.getByText(setByOrganization)).toBeTruthy();
+  expect(view.getByText(offLine)).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: messages.common.showLess }));
+  expect(view.queryByText(setByOrganization)).toBeNull();
+  expect(view.queryByText(offLine)).toBeNull();
+});
+
 test.each([
   ["reading", words.serviceReading],
   ["everything", words.serviceEverything],
