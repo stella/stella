@@ -138,7 +138,8 @@ export const MatterDelete = ({
               // Focusing a question that does not fit would scroll its title
               // away; its height is known once the answer stands in it.
               whole.current?.measure((_x, _y, _width, tall) => {
-                if (tall <= height * SHARE_ABOVE_KEYBOARD) {
+                // A view that is not on the screen says it is 0 tall.
+                if (tall > 0 && tall <= height * SHARE_ABOVE_KEYBOARD) {
                   field.current?.focus();
                 }
               });
@@ -318,12 +319,18 @@ const EndingTextAnswer = ({
   const actions = useTranslations("matterInfo");
   const { end } = useSession();
   const answer = use(read);
-  useMountEffect(onShown);
-  if (Result.isError(answer)) {
-    if (answer.error._tag === "SignedOutError") {
-      end(source);
-      return null;
+  const isSignedOut =
+    Result.isError(answer) && answer.error._tag === "SignedOutError";
+  useMountEffect(() => {
+    if (!isSignedOut) {
+      onShown();
     }
+  });
+  if (isSignedOut) {
+    end(source);
+    return null;
+  }
+  if (Result.isError(answer)) {
     return (
       <View
         accessibilityLiveRegion="polite"

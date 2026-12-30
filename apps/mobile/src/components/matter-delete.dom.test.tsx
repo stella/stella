@@ -456,9 +456,12 @@ test("the field takes the focus once the answer stands there, if all of it fits"
   expect(document.activeElement === field).toBe(true);
 });
 
-test("a question taller than the room above the keyboard stays at its title", async () => {
+test.each([
+  ["taller than the room above the keyboard", 700],
+  ["that could not be measured", 0],
+])("a question %s stays at its title", async (_why, tall) => {
   const usual = device.viewHeight;
-  device.viewHeight = 700;
+  device.viewHeight = tall;
   const sheet = await show([answered(CHANGES)]);
   device.viewHeight = usual;
   expect(sheet.shown()).toContain("Eva Nova");
