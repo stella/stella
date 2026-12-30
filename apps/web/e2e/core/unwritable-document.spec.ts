@@ -300,7 +300,19 @@ test(
 
 const saveAndReopen = async (opened: Opened, page: Page) => {
   await refuseWriting(page, false);
+  // The server stores the text before its answer reaches the page. Reads from
+  // in between would show the text without counting as reads after the save.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/desktop-edit-sessions\/[^/]+\/finalize\/?$/u.test(
+        new URL(response.url()).pathname,
+      ) &&
+      response.ok(),
+    ready,
+  );
   await opened.close();
+  await saved;
   await expect
     .poll(async () => await opened.storedText(), ready)
     .toContain(typed);
