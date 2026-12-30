@@ -53,7 +53,7 @@ for (const scenario of [
   "timeout",
   "invalid_reply",
 ] as const) {
-  test(`public reads proceed with one sanitized degradation capture after ${scenario}`, async () => {
+  test(`public reads proceed with one sanitized degradation record after ${scenario}`, async () => {
     const analytics = installRecordingAnalytics();
     const cleanupObserved = Promise.withResolvers<undefined>();
     const logs = installRecordingLogger(({ message }) => {
@@ -145,10 +145,18 @@ for (const scenario of [
         phase: "acquire",
         operation:
           scenario === "invalid_reply" ? "invalid_reply" : "unavailable",
-        "failure.reason": "tagged_failure",
+        "failure.reason":
+          scenario === "invalid_reply"
+            ? "tagged_failure"
+            : "limiter_store_unavailable",
       });
+      for (const { attributes } of cleanupFailures) {
+        expect(attributes).toMatchObject({
+          "failure.reason": "limiter_store_unavailable",
+        });
+      }
       expect(analytics.exceptions()).toHaveLength(
-        scenario === "connection" ? 2 : 1,
+        scenario === "invalid_reply" ? 1 : 0,
       );
       const emitted = JSON.stringify({
         logs: logs.records,
@@ -219,14 +227,19 @@ for (const cleanupFailure of ["invalid_reply", "command_rejection"] as const) {
         phase: "release",
         operation:
           cleanupFailure === "invalid_reply" ? "invalid_reply" : "unavailable",
-        "failure.reason": "tagged_failure",
+        "failure.reason":
+          cleanupFailure === "invalid_reply"
+            ? "tagged_failure"
+            : "limiter_store_unavailable",
       });
       expect(
         logs.records.filter(
           ({ message }) => message === "mcp.public_read.admission_degraded",
         ),
       ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(2);
+      expect(analytics.exceptions()).toHaveLength(
+        cleanupFailure === "invalid_reply" ? 2 : 1,
+      );
       const emitted = JSON.stringify({
         logs: logs.records,
         captures: analytics.exceptions(),
@@ -311,9 +324,9 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
     expect(logs.records.at(-1)?.attributes).toMatchObject({
       phase: "release",
       operation: "unavailable",
-      "failure.reason": "tagged_failure",
+      "failure.reason": "limiter_store_unavailable",
     });
-    expect(analytics.exceptions()).toHaveLength(2);
+    expect(analytics.exceptions()).toHaveLength(1);
 
     cleanupCommand.reject(privateFailure());
     await setImmediate();
@@ -448,7 +461,9 @@ for (const scenario of [
       expect(
         logs.records.filter(({ message }) => message === event),
       ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(1);
+      expect(analytics.exceptions()).toHaveLength(
+        scenario === "unavailable" ? 0 : 1,
+      );
       expect(JSON.stringify(logs.records)).not.toContain("private_user");
     } finally {
       finish.resolve(undefined);
@@ -460,7 +475,7 @@ for (const scenario of [
 }
 
 for (const reason of ["unavailable", "invalid_reply"] as const) {
-  test(`release ${reason} preserves completed reads and captures once`, async () => {
+  test(`release ${reason} preserves completed reads and is recorded once`, async () => {
     const analytics = installRecordingAnalytics();
     const logs = installRecordingLogger();
     try {
@@ -483,12 +498,21 @@ for (const reason of ["unavailable", "invalid_reply"] as const) {
         Result.ok({ status: "leased", value: "complete" }),
       );
       await setImmediate();
-      expect(
-        logs.records.filter(
-          ({ message }) => message === "mcp.public_read.admission_degraded",
-        ),
-      ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(1);
+      const events = logs.records.filter(
+        ({ message }) => message === "mcp.public_read.admission_degraded",
+      );
+      expect(events).toHaveLength(1);
+      expect(events.at(0)?.attributes).toMatchObject({
+        phase: "release",
+        operation: reason,
+        "failure.reason":
+          reason === "invalid_reply"
+            ? "tagged_failure"
+            : "limiter_store_unavailable",
+      });
+      expect(analytics.exceptions()).toHaveLength(
+        reason === "invalid_reply" ? 1 : 0,
+      );
     } finally {
       analytics.restore();
       logs.restore();
@@ -526,7 +550,7 @@ test("degraded admission still honors caller cancellation", async () => {
 });
 
 for (const reason of ["unavailable", "definite_loss"] as const) {
-  test(`late renewal ${reason} is captured after completed work`, async () => {
+  test(`late renewal ${reason} is recorded after completed work`, async () => {
     const analytics = installRecordingAnalytics();
     const logs = installRecordingLogger();
     const scheduled = Promise.withResolvers<() => void>();
@@ -574,7 +598,9 @@ for (const reason of ["unavailable", "definite_loss"] as const) {
         finishRenewal.resolve(0);
       }
       await setImmediate();
-      expect(analytics.exceptions()).toHaveLength(1);
+      expect(analytics.exceptions()).toHaveLength(
+        reason === "unavailable" ? 0 : 1,
+      );
       const event =
         reason === "unavailable"
           ? "mcp.public_read.admission_degraded"

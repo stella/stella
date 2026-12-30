@@ -56,6 +56,8 @@ class PublicReadAdmissionCoordinationError extends TaggedError(
   phase: PublicReadDegradation["phase"];
   outcome: "degraded" | "lease_lost" | "cleanup_failed";
   reason: PublicReadDegradation["reason"] | "definite_loss";
+  /** The store failure, which grades an `unavailable` outcome. */
+  cause?: unknown;
 }> {
   static {
     declareFingerprintFields(this, ["phase", "reason"]);
@@ -107,6 +109,7 @@ const releasePlace = async ({
       outcome: "cleanup_failed",
       phase: "release",
       reason,
+      ...(Result.isError(released) ? { cause: released.error } : {}),
     }),
     {
       sink: ACQUIRE_CLEANUP_FAILURE,
@@ -244,7 +247,11 @@ const awaitSlot = async ({
         break;
       }
       if (Result.isError(reply)) {
-        return { type: "uncertain", reason: "unavailable" } as const;
+        return {
+          type: "uncertain",
+          reason: "unavailable",
+          cause: reply.error,
+        } as const;
       }
       if (reply.value === 1) {
         return { type: "leased" } as const;
@@ -256,7 +263,11 @@ const awaitSlot = async ({
           waiting ?? concurrencyBusyRefusal(reply.value, "public_read");
         return busy
           ? ({ type: "refused", error: busy } as const)
-          : ({ type: "uncertain", reason: "invalid_reply" } as const);
+          : ({
+              type: "uncertain",
+              reason: "invalid_reply",
+              cause: undefined,
+            } as const);
       }
 
       refusal = waiting;
@@ -400,7 +411,7 @@ export const withMcpPublicReadAdmission = async <T>({
     | { status: "degraded"; degradation: PublicReadDegradation } = {
     status: "leased",
   };
-  const degraded = (event: PublicReadDegradation) => {
+  const degraded = (event: PublicReadDegradation, cause?: unknown) => {
     if (admission.status !== "leased") {
       return;
     }
@@ -411,6 +422,7 @@ export const withMcpPublicReadAdmission = async <T>({
         message: "Public-read admission is degraded",
         outcome: "degraded",
         ...event,
+        ...(cause === undefined ? {} : { cause }),
       }),
       {
         sink: DEGRADED_FAILURE,
@@ -444,8 +456,8 @@ export const withMcpPublicReadAdmission = async <T>({
       },
     );
   };
-  const runUnleased = async (event: PublicReadDegradation) => {
-    degraded(event);
+  const runUnleased = async (event: PublicReadDegradation, cause: unknown) => {
+    degraded(event, cause);
     // The store may complete an uncertain acquire; cleanup must not delay the read.
     releaseLeftover();
     const outcome = await Result.tryPromise({
@@ -466,10 +478,10 @@ export const withMcpPublicReadAdmission = async <T>({
     case "refused":
       return Result.err(acquired.error);
     case "uncertain":
-      return await runUnleased({
-        phase: "acquire",
-        reason: acquired.reason,
-      }).finally(acquired.release);
+      return await runUnleased(
+        { phase: "acquire", reason: acquired.reason },
+        acquired.cause,
+      ).finally(acquired.release);
     default:
       acquired satisfies never;
       return panic("Unhandled public-read slot attempt");

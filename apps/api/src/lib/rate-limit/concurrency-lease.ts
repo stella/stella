@@ -313,7 +313,8 @@ type LeaseAvailabilityPolicy =
   | { type: "required" }
   | {
       type: "best_effort";
-      onDegraded: (event: LeaseDegradation) => void;
+      /** `cause` is the store failure behind an `unavailable` event. */
+      onDegraded: (event: LeaseDegradation, cause?: unknown) => void;
       onLost: () => void;
     };
 
@@ -374,7 +375,7 @@ export const withAcquiredConcurrencyLease = async <T>({
     controller.abort(leaseLost);
   };
 
-  const degrade = (event: LeaseDegradation) => {
+  const degrade = (event: LeaseDegradation, cause?: unknown) => {
     if (leaseState !== "active") {
       return;
     }
@@ -383,7 +384,7 @@ export const withAcquiredConcurrencyLease = async <T>({
     }
     leaseState = "degraded";
     cancelScheduled();
-    availability.onDegraded(event);
+    availability.onDegraded(event, cause);
   };
 
   const deadline = () => {
@@ -404,7 +405,10 @@ export const withAcquiredConcurrencyLease = async <T>({
           .then((outcome) => {
             if (Result.isError(outcome)) {
               if (availability.type === "best_effort") {
-                degrade({ phase: "renewal", reason: "unavailable" });
+                degrade(
+                  { phase: "renewal", reason: "unavailable" },
+                  outcome.error,
+                );
               } else {
                 renewalFailure = ActionAdmissionError.is(outcome.error)
                   ? outcome.error
@@ -457,7 +461,7 @@ export const withAcquiredConcurrencyLease = async <T>({
       return;
     }
     if (availability.type === "best_effort") {
-      degrade({ phase: "renewal", reason: "unavailable" });
+      degrade({ phase: "renewal", reason: "unavailable" }, result.error);
       return;
     }
     renewalFailure = result.error;
@@ -483,7 +487,10 @@ export const withAcquiredConcurrencyLease = async <T>({
       // The lease expires on its own. A release outage must not make a
       // completed action look retryable and invite duplicate side effects.
       if (availability.type === "best_effort") {
-        availability.onDegraded({ phase: "release", reason: "unavailable" });
+        availability.onDegraded(
+          { phase: "release", reason: "unavailable" },
+          released.error,
+        );
       } else {
         observeFailure(released.error, { sink: RELEASE_FAILURE });
       }
