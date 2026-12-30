@@ -80,7 +80,7 @@ const MessageDetails = ({ children }: { children: ReactNode }) => {
         />
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <div className="text-muted-foreground flex flex-col items-center gap-3 pb-3 text-sm">
+        <div className="text-muted-foreground flex flex-col items-center gap-3 pt-2 pb-3 text-sm">
           {children}
         </div>
       </CollapsiblePanel>
