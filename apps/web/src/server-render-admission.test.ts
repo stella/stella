@@ -17,7 +17,8 @@ import { pathToFileURL } from "node:url";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import * as v from "valibot";
 
-import { READER_SEAL_HEADER } from "@stll/api-contract/reader-address-seal";
+import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
+import { READER_LIMIT_HEADER } from "@stll/api-contract/reader-address-seal";
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createStartRuntime } from "@stll/start-runtime";
@@ -113,7 +114,8 @@ type PageAnswer = {
 };
 const PAGE_HTML = "<html><body><main>Statute</main></body></html>";
 // How the current test's pages answer; each test starts with a private page.
-let pageAnswer: PageAnswer = { status: 200, headers: {} };
+type PageAnswers = PageAnswer | ((request: Request) => PageAnswer);
+let pageAnswer: PageAnswers = { status: 200, headers: {} };
 
 const renderPage = async (request: Request): Promise<Response> => {
   const done = Promise.withResolvers<Response>();
@@ -124,7 +126,7 @@ const renderPage = async (request: Request): Promise<Response> => {
     cutsBody = false,
     noBody = false,
     read,
-  } = pageAnswer;
+  } = typeof pageAnswer === "function" ? pageAnswer(request) : pageAnswer;
   const renderIndex = pages.length;
   pages.push({
     request,
@@ -225,7 +227,7 @@ const ownRenders: SingleFlight = {
 
 type SetupOptions = {
   flights?: (now: () => number) => SingleFlight;
-  page?: PageAnswer;
+  page?: PageAnswers;
 };
 
 const setup = ({ flights, page: answer }: SetupOptions = {}) => {
@@ -833,22 +835,38 @@ const sharedPage: PageAnswer = {
 const sharing = (flightLimits?: SingleFlightLimits) => (now: () => number) =>
   createSingleFlight({ now, limits: flightLimits });
 
-// A page one of whose reads the API refused, through the web API client.
-const pageRefused = (
-  apiStatus: number,
-  headers: Record<string, string> = {},
-): PageAnswer => ({
+// A read through the web API client that the API refuses.
+const refusedRead = async (status: number, headers?: Record<string, string>) =>
+  await withTestServerIsomorphicHalf(
+    async () =>
+      await createWebApiFetcher(
+        async () => new Response(null, { status, headers: headers ?? {} }),
+      )("https://api.stella.test/v1/law/statutes", {}),
+  );
+const readOverReaderLimit = async () =>
+  await refusedRead(429, {
+    [READER_LIMIT_HEADER]: "reached",
+    "Retry-After": "37",
+  });
+
+/** The headers the edge and the load balancer put on a reader's request. */
+const readBy = (reader: string) => ({
+  [ORIGIN_VERIFY_HEADER]: "origin-value-of-this-test-0123456789",
+  "cloudfront-viewer-address": `${reader}:443`,
+  "x-forwarded-for": `${reader}, 192.0.2.10`,
+});
+const isOverLimit = (viewer: string) =>
+  viewer.startsWith("203.0.113.") || viewer.startsWith("2001:db8:");
+const answerOf = async (response: Response) => ({
+  headers: response.headers,
+  status: response.status,
+  text: await response.text(),
+});
+const pageRefused = (read: () => Promise<unknown>): PageAnswer => ({
   status: 503,
   headers: {},
-  read: async () =>
-    await withTestServerIsomorphicHalf(
-      async () =>
-        await createWebApiFetcher(
-          async () => new Response(null, { status: apiStatus }),
-        )("https://api.stella.test/v1/law/statutes", { headers }),
-    ),
+  read,
 });
-const FOR_READER = { [READER_SEAL_HEADER]: "sealed-reader" };
 
 describe("one render for a burst of identical anonymous documents", () => {
   test("a burst shares one render and one slot, every viewer gets the same bytes, and the same document is answered for a few seconds", async () => {
@@ -1107,93 +1125,215 @@ describe("one render for a burst of identical anonymous documents", () => {
     }
   });
 
-  test("a leader over their own limit keeps the refusal: the others share one more render", async () => {
-    const { serverFetch, settleEverything, singleFlight } = setup({
+  const THREE_READERS = ["203.0.113.1", "198.51.100.1", "198.51.100.2"];
+
+  test("a page that only lacks what its leader was refused reaches nobody else, now or from a cache", async () => {
+    const { serverFetch, settleEverything } = setup({
       flights: sharing(),
-      page: pageRefused(429, FOR_READER),
+      page: { ...sharedPage, read: readOverReaderLimit },
+    });
+    const burst = THREE_READERS.map(
+      async (reader) =>
+        await serverFetch(
+          anonymousDocument(STATUTE, { headers: readBy(reader) }),
+        ),
+    );
+    await flush();
+    pageAnswer = sharedPage;
+    pages[0]?.finish();
+    await flush();
+    expect(pages).toHaveLength(2);
+    pages[1]?.finish();
+
+    const answered = await Promise.all(burst);
+    expect(answered.map((response) => response.status)).toEqual([
+      200, 200, 200,
+    ]);
+    expect(
+      answered.map((response) => response.headers.get("Cache-Control")),
+    ).toEqual([
+      "no-store",
+      ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+      ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+    ]);
+    await settleEverything(burst);
+  });
+
+  test("a leader refused while their page is already on its way keeps that page to themselves", async () => {
+    // A page a cache may store is complete before it is sent; this one streams.
+    const missing: PageAnswer = { status: 404, headers: {} };
+    const late = Promise.withResolvers<undefined>();
+    // A part of the page that is read while the page streams.
+    let latePart: Promise<unknown> = Promise.resolve();
+    const readLate = async () => {
+      await late.promise;
+      return await readOverReaderLimit();
+    };
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: {
+        ...missing,
+        read: async () => {
+          latePart = readLate();
+          await Promise.resolve();
+        },
+      },
+    });
+    const burst = THREE_READERS.map(
+      async (reader) =>
+        await serverFetch(
+          anonymousDocument(STATUTE, { headers: readBy(reader) }),
+        ),
+    );
+    await flush();
+    pageAnswer = missing;
+    pages[0]?.finish(
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode(PAGE_HTML));
+          await latePart;
+          controller.close();
+        },
+      }),
+    );
+    const leader = await burst[0];
+    late.resolve(undefined);
+    expect(await leader?.text()).toBe(PAGE_HTML);
+    await flush();
+
+    expect(pages).toHaveLength(2);
+    pages[1]?.finish();
+    expect((await Promise.all(burst)).map(({ status }) => status)).toEqual([
+      404, 404, 404,
+    ]);
+    await settleEverything(burst);
+  });
+
+  const over = (index: number) => `203.0.113.${index}`;
+  const honest = (count: number) =>
+    Array.from({ length: count }, (_, index) => `198.51.100.${index + 1}`);
+  const times = (count: number, reader: string) =>
+    Array.from({ length: count }, () => reader);
+  // The two over-limit answers: their own (429) and the common one (503).
+  const PAGE = [200, null] as const;
+  const OWN_LIMIT = [429, "37"] as const;
+  const BUSY = [503, String(SSR_REFUSAL_RETRY_AFTER_SECONDS)] as const;
+
+  test.each([
+    {
+      name: "one reader over their limit costs one render",
+      readers: times(65, over(1)),
+      renders: 1,
+      answers: honest(65).map(() => OWN_LIMIT),
+    },
+    {
+      name: "one network of IPv6 addresses is one reader",
+      readers: ["2001:db8:0:1::1", "2001:db8:0:1::2", "2001:db8:0:1:9::3"],
+      renders: 1,
+      answers: [OWN_LIMIT, OWN_LIMIT, OWN_LIMIT],
+    },
+    {
+      name: "the others share one more render behind one over their limit",
+      readers: [over(1), ...honest(64)],
+      renders: 2,
+      answers: [OWN_LIMIT, ...honest(64).map(() => PAGE)],
+    },
+    {
+      name: "requests that name no reader share it as well",
+      readers: [over(1), ...times(3, "")],
+      renders: 2,
+      answers: [OWN_LIMIT, PAGE, PAGE, PAGE],
+    },
+    {
+      name: "a refused reader never leads again",
+      readers: [...times(6, over(1)), ...honest(3)],
+      renders: 2,
+      answers: [
+        ...honest(6).map(() => OWN_LIMIT),
+        ...honest(3).map(() => PAGE),
+      ],
+    },
+    {
+      name: "a reader within their limit leads for everybody",
+      readers: [...honest(4), over(1), over(2), over(3)],
+      renders: 1,
+      answers: honest(7).map(() => PAGE),
+    },
+    {
+      name: "two readers over their limits still leave the others a page",
+      readers: [over(1), over(2), ...honest(4)],
+      renders: 3,
+      answers: [OWN_LIMIT, OWN_LIMIT, ...honest(4).map(() => PAGE)],
+    },
+    {
+      name: "three readers over their limits end the attempts",
+      readers: [over(1), over(2), over(3), ...honest(4), over(2)],
+      renders: 3,
+      answers: [
+        OWN_LIMIT,
+        OWN_LIMIT,
+        OWN_LIMIT,
+        ...honest(4).map(() => BUSY),
+        OWN_LIMIT,
+      ],
+    },
+  ])("$name", async ({ answers, readers, renders }) => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: ({ headers }) =>
+        isOverLimit(headers.get("cloudfront-viewer-address") ?? "")
+          ? pageRefused(readOverReaderLimit)
+          : sharedPage,
+    });
+    const burst = readers.map(
+      async (reader) =>
+        await serverFetch(
+          anonymousDocument(STATUTE, { headers: readBy(reader) }),
+        ),
+    );
+    // Read to the end, each answer returns its slot.
+    const read = burst.map(async (response) => {
+      const { headers, status, text } = await answerOf(await response);
+      expect([...headers.values(), text].join("\n")).not.toMatch(
+        /203\.0\.113|198\.51\.100|2001:db8/u,
+      );
+      return [status, headers.get("Retry-After")];
+    });
+    await flush();
+    for (let finished = 0; finished < pages.length; finished += 1) {
+      pages.at(finished)?.finish();
+      await flush();
+    }
+
+    expect(await Promise.all(read)).toEqual(
+      answers.map(([status, retryAfter]) => [status, retryAfter]),
+    );
+    expect(pages).toHaveLength(renders);
+    await settleEverything(burst);
+  });
+
+  test.each([
+    ["the common limit is reached", 503],
+    ["the web server itself is over a limit", 429],
+  ])("when %s, a burst still costs one render", async (_name, apiStatus) => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: pageRefused(async () => await refusedRead(apiStatus)),
     });
     const burst = Array.from(
       { length: 6 },
       async () => await serverFetch(anonymousDocument(STATUTE)),
     );
     await flush();
-    expect(pages).toHaveLength(1);
-    pageAnswer = sharedPage;
     pages[0]?.finish();
-    await flush();
-    expect(pages).toHaveLength(2);
-    expect(singleFlight.state()).toMatchObject({ flights: 1, waiters: 4 });
-    pages[1]?.finish();
-
     const [leader, ...waiters] = await Promise.all(burst);
+    expect(pages).toHaveLength(1);
     expect(leader?.status).toBe(503);
     for (const response of waiters) {
-      expect(response.status).toBe(200);
-      expect(await response.text()).toBe(PAGE_HTML);
+      expectRefused(response);
     }
-    expect(pages).toHaveLength(2);
     await settleEverything(burst);
   });
-
-  test("when the second leader is over their limit too, the rest render once each and share nothing", async () => {
-    const { serverFetch, settleEverything, singleFlight } = setup({
-      flights: sharing(),
-      page: pageRefused(429, FOR_READER),
-    });
-    const burst = Array.from(
-      { length: 4 },
-      async () => await serverFetch(anonymousDocument(STATUTE)),
-    );
-    await flush();
-    pages[0]?.finish();
-    await flush();
-    expect(pages).toHaveLength(2);
-    pages[1]?.finish();
-    // Read to the end, the two refusals return their slots.
-    for (const refused of burst.slice(0, 2)) {
-      await (await refused).text();
-    }
-    await flush();
-    // These two render through the admission like any page, and are refused
-    // as well: that ends with them.
-    expect(pages).toHaveLength(4);
-    expect(singleFlight.state()).toMatchObject({ flights: 0, waiters: 0 });
-    pages[2]?.finish();
-    pages[3]?.finish();
-
-    const answered = await Promise.all(burst);
-    expect(answered.map((response) => response.status)).toEqual([
-      503, 503, 503, 503,
-    ]);
-    expect(pages).toHaveLength(4);
-    await settleEverything(burst);
-  });
-
-  test.each([
-    ["the common limit is reached", 503, FOR_READER],
-    ["the web server itself is over a limit", 429, {}],
-  ])(
-    "when %s, a burst still costs one render",
-    async (_name, apiStatus, headers) => {
-      const { serverFetch, settleEverything } = setup({
-        flights: sharing(),
-        page: pageRefused(apiStatus, headers),
-      });
-      const burst = Array.from(
-        { length: 6 },
-        async () => await serverFetch(anonymousDocument(STATUTE)),
-      );
-      await flush();
-      pages[0]?.finish();
-      const [leader, ...waiters] = await Promise.all(burst);
-      expect(pages).toHaveLength(1);
-      expect(leader?.status).toBe(503);
-      for (const response of waiters) {
-        expectRefused(response);
-      }
-      await settleEverything(burst);
-    },
-  );
 
   test("rule: a failure status refuses its waiters", async () => {
     const { serverFetch, settleEverything } = setup({

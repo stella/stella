@@ -52,10 +52,18 @@ describe("the reader a page is built for", () => {
     ["not what the reader wrote before it", `198.51.100.1, ${READER}, ${EDGE}`],
     ["whatever the spacing", `10.0.0.1,${READER} ,${EDGE}`],
   ])("is %s", (_name, forwardedFor) => {
-    expect(readerFor(throughEdge(forwardedFor))).toEqual({
-      counts: ["missing"],
+    expect(readerFor(throughEdge(forwardedFor, `${READER}:443`))).toEqual({
+      counts: ["same"],
       names: [READER_SEAL_HEADER],
       reader: READER,
+    });
+  });
+
+  test("is nobody where the edge adds no viewer address to confirm it", () => {
+    expect(readerFor(throughEdge(`${READER}, ${EDGE}`))).toEqual({
+      counts: ["missing"],
+      names: [],
+      reader: null,
     });
   });
 
@@ -108,7 +116,7 @@ describe("the reader a page is built for", () => {
     });
     expect(
       readerFor({
-        ...throughEdge(`${READER}, ${EDGE}`),
+        ...throughEdge(`${READER}, ${EDGE}`, `${READER}:443`),
         [READER_SEAL_HEADER]: own,
       }).reader,
     ).toBe(READER);

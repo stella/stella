@@ -56,7 +56,7 @@ export const createWebApiFetcher =
         ms: timeoutMs ?? WEB_API_REQUEST_TIMEOUT_MS,
       },
     });
-    noteSsrReadAnswer({ headers: init.headers, status: response.status });
+    noteSsrReadAnswer(response);
     return response;
   };
 

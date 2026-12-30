@@ -1,11 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { READER_SEAL_HEADER } from "@stll/api-contract/reader-address-seal";
+import { READER_LIMIT_HEADER } from "@stll/api-contract/reader-address-seal";
+
+import { SSR_REFUSAL_RETRY_AFTER_SECONDS } from "@/ssr-admission";
 
 /** What a render's own reads tell the owner of the shared render. */
 export type SharedRender = {
-  /** The API refused a read because the leading reader is over their limit. */
-  leaderRefused: boolean;
+  /**
+   * Set once the API refused a read because the leading reader is over their
+   * limit: the `Retry-After` it gave.
+   */
+  leaderRetryAfter: string | null;
 };
 
 const sharedRender = new AsyncLocalStorage<SharedRender>();
@@ -13,28 +18,13 @@ const sharedRender = new AsyncLocalStorage<SharedRender>();
 export const runSharedRender = <T>(render: SharedRender, run: () => T): T =>
   sharedRender.run(render, run);
 
-const READER_LIMIT_STATUS = 429;
-
-type ReadAnswer = {
-  headers: ConstructorParameters<typeof Headers>[0];
-  status: number;
-};
-
-/**
- * A 429 is the reader's own limit only on a read sent under the reader's seal;
- * without one it is the web server's, which every waiting reader shares. A
- * limit that is common to all readers answers 503.
- */
+/** Only the API knows whose limit a read met, so it marks the reader's own. */
 export const noteSharedRenderAnswer = ({
   headers,
-  status,
-}: ReadAnswer): void => {
+}: Pick<Response, "headers">): void => {
   const render = sharedRender.getStore();
-  if (
-    render !== undefined &&
-    status === READER_LIMIT_STATUS &&
-    new Headers(headers).has(READER_SEAL_HEADER)
-  ) {
-    render.leaderRefused = true;
+  if (render !== undefined && headers.has(READER_LIMIT_HEADER)) {
+    render.leaderRetryAfter =
+      headers.get("Retry-After") ?? String(SSR_REFUSAL_RETRY_AFTER_SECONDS);
   }
 };

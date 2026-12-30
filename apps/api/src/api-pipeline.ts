@@ -6,6 +6,7 @@ import {
   PAGE_ORGANIZATION_HEADER,
   PAGE_USER_HEADER,
 } from "@stll/api-contract/page-member";
+import { READER_LIMIT_HEADER } from "@stll/api-contract/reader-address-seal";
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { pushEach } from "@stll/collections";
 
@@ -160,7 +161,13 @@ const requestIdentity: Middleware = async (
     ? response
     : setResponseHeaders(
         response,
-        { [REQUEST_ID_HEADER]: requestId },
+        {
+          [REQUEST_ID_HEADER]: requestId,
+          // Every 429 of a read charged to the page's reader is their own; a
+          // limit common to all readers answers 503.
+          ...(pageReader !== null &&
+            response.status === 429 && { [READER_LIMIT_HEADER]: "reached" }),
+        },
         { overwrite: true },
       );
 };

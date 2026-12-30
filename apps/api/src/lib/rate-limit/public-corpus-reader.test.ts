@@ -14,6 +14,7 @@ import {
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import {
+  READER_LIMIT_HEADER,
   READER_SEAL_HEADER,
   sealReaderAddress,
 } from "@stll/api-contract/reader-address-seal";
@@ -119,6 +120,10 @@ describe("public corpus reads of a built page", () => {
 
   beforeEach(() => {
     setSystemTime(NOW);
+    testState.setConfig(
+      "STELLA_CLIENT_ADDRESS_HEADER",
+      "cloudfront-viewer-address",
+    );
     testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET", CURRENT);
     testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS", PREVIOUS);
     testState.setConfig("RATE_LIMIT_API_API_MAX", 2);
@@ -180,9 +185,28 @@ describe("public corpus reads of a built page", () => {
     expect(new Set(addressSources())).toEqual(new Set(["peer"]));
   });
 
-  test("a deployment without the edge's value opens none", async () => {
-    testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET", undefined);
-    testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS", undefined);
+  test.each([
+    [
+      "without the edge's value",
+      () => {
+        testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET", undefined);
+        testState.setConfig("STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS", undefined);
+      },
+    ],
+    [
+      "behind another proxy",
+      () => {
+        testState.setConfig("STELLA_CLIENT_ADDRESS_HEADER", "x-real-ip");
+      },
+    ],
+    [
+      "that names no edge header",
+      () => {
+        testState.setConfig("STELLA_CLIENT_ADDRESS_HEADER", undefined);
+      },
+    ],
+  ])("a deployment %s opens none", async (_name, deploy) => {
+    deploy();
     await using server = servePublicLaw();
     expect(
       await statusesOf(server, SEARCH, [
@@ -191,6 +215,38 @@ describe("public corpus reads of a built page", () => {
         sealFor(READER_B),
       ]),
     ).toEqual([200, 200, 429]);
+  });
+
+  test("only a refusal for the reader's own limit is marked as theirs", async () => {
+    corpusState.setConfig("PUBLIC_CORPUS_SEARCH_GLOBAL_MAX", 4);
+    await using server = servePublicLaw();
+    const marks: [number, string | null][] = [];
+    for (const seal of [
+      sealFor(READER_A),
+      sealFor(READER_A),
+      sealFor(READER_A),
+      sealFor(READER_B),
+      sealFor(READER_B),
+      sealFor("198.51.100.200"),
+    ]) {
+      const { headers, status } = await server.read(SEARCH, seal);
+      marks.push([status, headers.get(READER_LIMIT_HEADER)]);
+    }
+    expect(marks).toEqual([
+      [200, null],
+      [200, null],
+      [429, "reached"],
+      [200, null],
+      [200, null],
+      [503, null],
+    ]);
+    // The web server's own limit is nobody's in particular.
+    await statusesOf(server, PRIVATE, [undefined, undefined]);
+    const own = await server.read(PRIVATE, sealFor(READER_B));
+    expect([own.status, own.headers.get(READER_LIMIT_HEADER)]).toEqual([
+      429,
+      null,
+    ]);
   });
 
   test("many readers together still meet the common limit", async () => {

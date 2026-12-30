@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
+
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
   CLIENT_ADDRESS_SOURCE,
   clientAddressConfigurationWarning,
   isTrustedProxy,
-  normalizeRateLimitClientAddress,
   ORIGIN_VERIFY_HEADER,
   parseEdgeClientAddress,
   parseTrustedProxies,

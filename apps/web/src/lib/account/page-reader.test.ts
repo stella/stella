@@ -112,6 +112,7 @@ test("every API read of a page names its reader, and nothing else does", async (
   const { authHeaders, received, reports } = await servePage({
     [ORIGIN_VERIFY_HEADER]: SECRET,
     [READER_SEAL_HEADER]: INCOMING,
+    "cloudfront-viewer-address": `${READER}:443`,
     "x-forwarded-for": `198.51.100.1, ${READER}, 192.0.2.10`,
   });
 
@@ -121,6 +122,7 @@ test("every API read of a page names its reader, and nothing else does", async (
   for (const headers of received) {
     expect(headers.has(ORIGIN_VERIFY_HEADER)).toBe(false);
     expect(headers.has("x-forwarded-for")).toBe(false);
+    expect(headers.has("cloudfront-viewer-address")).toBe(false);
   }
 
   expect(authHeaders).toBe("{}");
@@ -133,6 +135,7 @@ test("every API read of a page names its reader, and nothing else does", async (
 test("a page that did not come through the edge names nobody", async () => {
   const { received } = await servePage({
     [READER_SEAL_HEADER]: INCOMING,
+    "cloudfront-viewer-address": `${READER}:443`,
     "x-forwarded-for": `${READER}, 192.0.2.10`,
   });
   expect(received.map((headers) => headers.get(READER_SEAL_HEADER))).toEqual([

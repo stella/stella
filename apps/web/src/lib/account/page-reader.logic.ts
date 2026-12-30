@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 
 import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
 import {
   READER_SEAL_HEADER,
   sealReaderAddress,
@@ -11,14 +12,14 @@ import { coalesceSsrRefusalLog } from "@/ssr-admission";
 
 /**
  * The viewer's address and port, on the paths the edge adds it to. It is never
- * taken for the reader's address: it can only withhold the seal.
+ * taken for the reader's address: it can only confirm it or withhold the seal.
  */
 const VIEWER_ADDRESS_HEADER = "cloudfront-viewer-address";
 
 /**
  * How the two places that name a page's reader compare. `missing` is a path
- * the edge adds no viewer address to; `different` and `unreadable` send no
- * seal, so the page's reads are charged to the web server.
+ * the edge adds no viewer address to. Only `same` sends a seal; the reads of
+ * every other page are charged to the web server.
  */
 const NO_PAGES = { same: 0, different: 0, missing: 0, unreadable: 0 };
 
@@ -44,43 +45,77 @@ const viewerAddress = (header: string): string | null => {
     : canonicalAddress(header.slice(0, portAt).replaceAll(/^\[|\]$/gu, ""));
 };
 
+/** The headers of the page request. */
+type PageHeaders = Pick<Headers, "get">;
+
+type PageReader =
+  | { type: "same"; address: string; secret: string }
+  | { type: Exclude<PageReaderCount, "same"> }
+  /** The request names no edge it came through. */
+  | { type: "no-edge" };
+
+/**
+ * Whose page a request is for. The edge and the load balancer each append the
+ * address they were called from, so the reader is the second entry from the
+ * end; what a reader writes into the header themselves stands before it.
+ */
+const pageReaderOf = (headers: PageHeaders): PageReader => {
+  const secret = headers.get(ORIGIN_VERIFY_HEADER);
+  if (secret === null || secret === "") {
+    return { type: "no-edge" };
+  }
+  const forwarded = headers.get("x-forwarded-for")?.split(",").at(-2)?.trim();
+  const address = forwarded === undefined ? null : canonicalAddress(forwarded);
+  if (address === null) {
+    return { type: "unreadable" };
+  }
+  const viewer = headers.get(VIEWER_ADDRESS_HEADER);
+  if (viewer === null) {
+    return { type: "missing" };
+  }
+  return viewerAddress(viewer) === address
+    ? { type: "same", address, secret }
+    : { type: "different" };
+};
+
 type PageReaderHeadersOptions = {
   count: (kind: PageReaderCount) => void;
-  /** The headers of the page request. */
-  headers: Pick<Headers, "get">;
+  headers: PageHeaders;
   nowMs: number;
 };
 
-/**
- * The header that tells the API whose page a read is made for. The edge and
- * the load balancer each append the address they were called from, so the
- * reader is the second entry from the end; what a reader writes into the
- * header themselves stands before it.
- */
+/** The header that tells the API whose page a read is made for. */
 export const pageReaderHeaders = ({
   count,
   headers,
   nowMs,
 }: PageReaderHeadersOptions): Record<string, string> => {
-  const secret = headers.get(ORIGIN_VERIFY_HEADER);
-  if (secret === null || secret === "") {
+  const reader = pageReaderOf(headers);
+  if (reader.type === "no-edge") {
     return {};
   }
-  const forwarded = headers.get("x-forwarded-for")?.split(",").at(-2)?.trim();
-  const reader = forwarded === undefined ? null : canonicalAddress(forwarded);
-  if (reader === null) {
-    count("unreadable");
-    return {};
-  }
-  const viewer = headers.get(VIEWER_ADDRESS_HEADER);
-  if (viewer !== null && viewerAddress(viewer) !== reader) {
-    count("different");
-    return {};
-  }
-  count(viewer === null ? "missing" : "same");
-  return {
-    [READER_SEAL_HEADER]: sealReaderAddress({ address: reader, nowMs, secret }),
-  };
+  count(reader.type);
+  return reader.type === "same"
+    ? {
+        [READER_SEAL_HEADER]: sealReaderAddress({
+          address: reader.address,
+          nowMs,
+          secret: reader.secret,
+        }),
+      }
+    : {};
+};
+
+/**
+ * Who the API charges the page's reads to, spelled as its budgets count them;
+ * `null` for the web server itself. Only for comparing requests in memory:
+ * never part of a page, a cache key, a log or an answer.
+ */
+export const pageReaderBudgetOf = (headers: PageHeaders): string | null => {
+  const reader = pageReaderOf(headers);
+  return reader.type === "same"
+    ? normalizeRateLimitClientAddress(reader.address)
+    : null;
 };
 
 type PageReaderLogOptions = {

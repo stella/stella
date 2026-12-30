@@ -17,6 +17,9 @@ import { isIP } from "node:net";
 
 export const READER_SEAL_HEADER = "x-stella-reader";
 
+/** On an API refusal: the limit reached is the sealed reader's own. */
+export const READER_LIMIT_HEADER = "x-stella-reader-limit";
+
 const ALGORITHM = "aes-256-gcm";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
@@ -26,12 +29,15 @@ const KEY_LABEL = "stella:reader-address:v1";
 /** Long enough for a read that waits its turn, too short to be kept. */
 const MAX_SEAL_AGE_MS = 60_000;
 
-// A time, a separator and the longest spelling of an address, with nonce and
-// tag, take 116 characters. Anything longer is not decoded at all.
+/** The content is the time of sealing, then the address. */
+const TIME_BYTES = 8;
+
+// The time and the longest spelling of an address, with nonce and tag, take
+// 108 characters. Anything longer is not decoded at all.
 const MAX_SEAL_LENGTH = 128;
 
 const SEAL_PATTERN = /^[\w-]+$/u;
-const CONTENT_PATTERN = /^(?<sealedAt>\d{1,15}) (?<address>[\d.:a-f]+)$/iu;
+const ADDRESS_PATTERN = /^[\d.:a-f]+$/iu;
 
 const keyOf = (secret: string) =>
   Buffer.from(hkdfSync("sha256", secret, "", KEY_LABEL, KEY_BYTES));
@@ -49,15 +55,20 @@ export const sealReaderAddress = ({
 }: SealReaderAddressOptions): string => {
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv(ALGORITHM, keyOf(secret), nonce);
+  const time = Buffer.alloc(TIME_BYTES);
+  time.writeDoubleBE(nowMs);
   return Buffer.concat([
     nonce,
-    cipher.update(`${Math.trunc(nowMs)} ${address}`, "utf-8"),
+    cipher.update(time),
+    cipher.update(address, "utf-8"),
     cipher.final(),
     cipher.getAuthTag(),
   ]).toString("base64url");
 };
 
-const openWith = (sealed: Buffer, secret: string): string | null => {
+type SealContent = { address: string; sealedAt: number };
+
+const openWith = (sealed: Buffer, secret: string): SealContent | null => {
   const decipher = createDecipheriv(
     ALGORITHM,
     keyOf(secret),
@@ -65,12 +76,18 @@ const openWith = (sealed: Buffer, secret: string): string | null => {
     { authTagLength: TAG_BYTES },
   );
   decipher.setAuthTag(sealed.subarray(-TAG_BYTES));
-  return Result.try(() =>
-    Buffer.concat([
+  return Result.try(() => {
+    const content = Buffer.concat([
       decipher.update(sealed.subarray(NONCE_BYTES, -TAG_BYTES)),
       decipher.final(),
-    ]).toString("utf-8"),
-  ).unwrapOr(null);
+    ]);
+    return {
+      address: new TextDecoder("utf-8", { fatal: true }).decode(
+        content.subarray(TIME_BYTES),
+      ),
+      sealedAt: content.readDoubleBE(),
+    };
+  }).unwrapOr(null);
 };
 
 type OpenReaderAddressOptions = {
@@ -94,7 +111,7 @@ export const openReaderAddress = ({
     return null;
   }
   const sealed = Buffer.from(seal, "base64url");
-  if (sealed.length <= NONCE_BYTES + TAG_BYTES) {
+  if (sealed.length <= NONCE_BYTES + TIME_BYTES + TAG_BYTES) {
     return null;
   }
   for (const secret of secrets) {
@@ -102,10 +119,10 @@ export const openReaderAddress = ({
     if (content === null) {
       continue;
     }
-    const { sealedAt, address } = CONTENT_PATTERN.exec(content)?.groups ?? {};
-    return address !== undefined &&
+    const { address, sealedAt } = content;
+    return ADDRESS_PATTERN.test(address) &&
       isIP(address) !== 0 &&
-      Math.abs(nowMs - Number(sealedAt)) <= MAX_SEAL_AGE_MS
+      Math.abs(nowMs - sealedAt) <= MAX_SEAL_AGE_MS
       ? address
       : null;
   }

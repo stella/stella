@@ -9,7 +9,7 @@ import { filenameForContext, isStringLiteral } from "./utils.ts";
  * address resolver, which honours the viewer address header only behind that
  * proof, the viewer location reader, which reads the geolocation headers only
  * when the address was resolved that way, and the web server's page reader,
- * which only withholds its own answer when the viewer address disagrees.
+ * which names a reader only when the viewer address is the same one.
  *
  * Flags any string or template literal naming a `cloudfront-viewer-*` header,
  * in any case. Syntax only: a name assembled from fragments that do not
