@@ -111,7 +111,7 @@ for (const { name, model, captured, text, did } of [
     name: "not-started",
     model: "opened_wider",
     captured: /local_runner_permissions_not_kept/u,
-    text: "Update the stella desktop app and Codex.",
+    text: "Update stella desktop and the program AI uses (Codex).",
     did: null,
   },
   {
@@ -119,7 +119,7 @@ for (const { name, model, captured, text, did } of [
     model: "settings_widened",
     // It names nothing beyond its kind, so the page reports no error.
     captured: null,
-    text: "AI on your computer stopped keeping to the permissions you chose, so stella stopped it.",
+    text: "stella stopped AI because it could have done more than you allowed.",
     did: "I found one lease.",
   },
 ] as const) {
