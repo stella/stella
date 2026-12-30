@@ -43,6 +43,21 @@ const tooLarge = () =>
     }),
   );
 
+const SUMMARY_COLUMNS = [
+  "month",
+  "basis",
+  "folder",
+  "seller",
+  "currency",
+  "issued",
+  "advances",
+  "credits",
+  "vat",
+  "received",
+  "refunded",
+  "outstanding_current",
+];
+
 type AccountantArchiveOptions = {
   report: InvoiceReport;
   records: readonly InvoiceExportRecord[];
@@ -71,22 +86,7 @@ export const buildAccountantArchive = async ({
     return true;
   };
   const byId = new Map(records.map((record) => [record.id, record]));
-  const summary = [
-    [
-      "month",
-      "basis",
-      "folder",
-      "seller",
-      "currency",
-      "issued",
-      "advances",
-      "credits",
-      "vat",
-      "received",
-      "refunded",
-      "outstanding_current",
-    ],
-  ];
+  const summary = [SUMMARY_COLUMNS];
   for (const [index, group] of report.groups.entries()) {
     const {
       sellerName,
@@ -115,6 +115,7 @@ export const buildAccountantArchive = async ({
       amount(group.refunded),
       amount(group.outstanding),
     ]);
+    const excessRows = [["file", "number", "currency", "excess_current"]];
     const documentRows = [
       [
         "file",
@@ -164,6 +165,14 @@ export const buildAccountantArchive = async ({
       if (!add(`${folder}/${filename}`, pdf.value)) {
         return tooLarge();
       }
+      if (doc.currentExcess > 0) {
+        excessRows.push([
+          filename,
+          doc.number,
+          currency,
+          amount(doc.currentExcess),
+        ]);
+      }
       documentRows.push([
         filename,
         doc.number,
@@ -175,6 +184,12 @@ export const buildAccountantArchive = async ({
         amount(doc.vat),
         amount(doc.outstanding),
       ]);
+    }
+    if (
+      excessRows.length > 1 &&
+      !add(`${folder}/current-excess.csv`, csv(excessRows))
+    ) {
+      return tooLarge();
     }
     if (!add(`${folder}/documents.csv`, csv(documentRows))) {
       return tooLarge();

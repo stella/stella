@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Fatture di acconto",
       "changed": "Gli importi sono cambiati. Controlla il riepilogo aggiornato prima di scaricarlo.",
+      "currentExcess": "Pagamenti in eccesso attuali",
       "download": "Scarica ZIP",
       "fallback": "Se manca la data della prestazione, si usa la data della fattura.",
       "large": "Il riepilogo è troppo grande. Esporta le pratiche singolarmente.",

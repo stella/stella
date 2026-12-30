@@ -115,9 +115,27 @@ type MonthlyReportOptions = {
 
 const reconcileReport = (report: InvoiceReport) => {
   const groups = [];
+  const documents = new Set<string>();
   for (const group of report.groups) {
+    let excess = 0;
+    for (const doc of group.documents) {
+      if (
+        !doc.id ||
+        documents.has(doc.id) ||
+        !Number.isSafeInteger(doc.currentExcess) ||
+        doc.currentExcess < 0 ||
+        (doc.currentExcess > 0 &&
+          (doc.outstanding !== 0 || doc.documentType === "credit_note"))
+      ) {
+        return null;
+      }
+      documents.add(doc.id);
+      excess += doc.currentExcess;
+    }
     const payments = invoicePaymentDays(group.payments);
     if (
+      !Number.isSafeInteger(excess) ||
+      excess !== group.currentExcess ||
       !payments ||
       !Array.isArray(group.legacySettlements) ||
       payments.days.some(({ paidOn }) => paidOn.slice(0, 7) !== report.month) ||
@@ -430,6 +448,7 @@ const ReportGroup = ({
     [t("billing.accountant.received"), group.received],
     [t("billing.accountant.refunded"), group.refunded],
     [t("billing.accountant.outstanding"), group.outstanding],
+    [t("billing.accountant.currentExcess"), group.currentExcess],
   ] as const;
   return (
     <section className="flex flex-col gap-3 border-t pt-3 text-sm">
@@ -464,6 +483,9 @@ const ReportGroup = ({
                     <TableHead align="end">
                       {t("billing.accountant.outstanding")}
                     </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.currentExcess")}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -485,6 +507,9 @@ const ReportGroup = ({
                       </TableCell>
                       <TableCell numeric align="end">
                         {money(doc.outstanding)}
+                      </TableCell>
+                      <TableCell numeric align="end">
+                        {money(doc.currentExcess)}
                       </TableCell>
                     </TableRow>
                   ))}

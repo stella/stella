@@ -45,6 +45,9 @@ afterAll(async () => {
 
 const failures = [
   { title: "total mismatch", received: 8800 },
+  { title: "current excess mismatch", excess: 75 },
+  { title: "credit note counted as an original", credit: true },
+  { title: "duplicate original", reused: true },
   { title: "payment outside month", outsideMonth: true },
   { title: "record date outside month", markerDrift: true },
   { title: "impossible record date", markerDay: "32" },
@@ -97,13 +100,14 @@ async function checkReport(failure: (typeof failures)[number]) {
             sellerId: "1",
             sellerName: `Černá & Suchý ${month}`,
             currency: "CZK",
-            issued: 12_300,
+            issued: 24_600,
             advances: 0,
             credits: 0,
             vat: 0,
             received: drift?.received ?? 8700,
             refunded: 1500,
             outstanding: 12_300,
+            currentExcess: drift?.excess ?? 750,
             documents: [
               {
                 id: "1",
@@ -114,6 +118,18 @@ async function checkReport(failure: (typeof failures)[number]) {
                 gross: 12_300,
                 vat: 0,
                 outstanding: 12_300,
+                currentExcess: 0,
+              },
+              {
+                id: drift?.reused ? "1" : "2",
+                number: "2026-002",
+                documentType: drift?.credit ? "credit_note" : "invoice",
+                issueDate: `${month}-01`,
+                taxableSupplyDate: null,
+                gross: 12_300,
+                vat: 0,
+                outstanding: 0,
+                currentExcess: 750,
               },
             ],
             legacySettlements:
@@ -201,6 +217,31 @@ async function checkReport(failure: (typeof failures)[number]) {
     ok(selected);
     expect(months[0]).not.toBe(selected);
     await screen.findByText(`Černá & Suchý ${selected}`);
+    const balance = screen.getByText(accountant.currentExcess, {
+      selector: "dt",
+    });
+    expect(balance.nextElementSibling?.textContent).toBe(
+      formatCurrencyAmount(750, "CZK"),
+    );
+    fireEvent.click(screen.getByText(`${messages.common.documents} (2)`));
+    const col = await screen.findByRole("columnheader", {
+      name: accountant.currentExcess,
+    });
+    const documents = col.closest("table");
+    ok(documents);
+    const headers = within(documents).getAllByRole("columnheader");
+    const outstanding = within(documents).getByRole("columnheader", {
+      name: accountant.outstanding,
+    });
+    const invoiceRow = within(documents).getByText("2026-002").closest("tr");
+    ok(invoiceRow);
+    const cells = within(invoiceRow).getAllByRole("cell");
+    expect(cells.at(headers.indexOf(col))?.textContent).toBe(
+      formatCurrencyAmount(750, "CZK"),
+    );
+    expect(cells.at(headers.indexOf(outstanding))?.textContent).toBe(
+      formatCurrencyAmount(0, "CZK"),
+    );
     const labels = messages.billing.invoices.payments;
     fireEvent.click(screen.getByText(`${labels.title} (5)`));
     const received = await screen.findByRole("columnheader", {

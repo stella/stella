@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Ettemaksuarved",
       "changed": "Summad muutusid. Kontrollige enne allalaadimist uuendatud aruannet.",
+      "currentExcess": "Praegused enammaksed",
       "download": "Laadi ZIP alla",
       "fallback": "Tarnekuupäeva puudumisel kasutatakse arve kuupäeva.",
       "large": "Aruanne on liiga suur. Eksportige toimikud eraldi.",
