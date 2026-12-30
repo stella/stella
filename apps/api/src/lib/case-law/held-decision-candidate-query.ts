@@ -87,6 +87,8 @@ type CandidateIdentityPath =
       decisionDate: string;
       docketKeys: readonly string[];
       caseNumber: string;
+      /** The sheet or part the record states, whether or not it is compared. */
+      statedOrder: string | undefined;
       /** Set where the record states which order of the docket it is. */
       orderMark?: CandidateOrderMark | null | undefined;
     }
@@ -132,12 +134,23 @@ const sameOrderPredicate = ({
   );
 };
 
+/** Another year spelling must not reach a sibling order nobody compares. */
+const comparesStatedOrder = ({
+  statedOrder,
+  orderMark,
+}: Pick<
+  Extract<CandidateIdentityPath, { basis: "court-docket-date" }>,
+  "statedOrder" | "orderMark"
+>) =>
+  statedOrder === undefined ||
+  (orderMark?.sheetNumber ?? orderMark?.filePosition ?? null) !== null;
+
 const candidateDocketPredicate = (
   path: Exclude<CandidateIdentityPath, { basis: "ecli" }>,
   country: string,
 ) => {
   const alternate =
-    path.basis === "court-docket-date"
+    path.basis === "court-docket-date" && comparesStatedOrder(path)
       ? attachmentYearAlternative({
           caseNumber: path.caseNumber,
           jurisdiction: country,

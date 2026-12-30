@@ -1567,15 +1567,17 @@ test("an EU case numbered before 1989 is read under its bare and its C- key", ()
   );
 });
 
-test("attachment year alternatives preserve selectors and never bridge explicit centuries", () => {
+test("attachment year alternatives skip stated sheets and never bridge explicit centuries", () => {
   const alternate = (caseNumber: string, decisionDate = "2004-01-02") =>
     attachmentYearAlternative({
       caseNumber,
       jurisdiction: "CZE",
       decisionDate,
     });
-  expect(alternate("8 To 90/03-24")).toBe("8 To 90/2003-24");
-  expect(alternate("8 To 90/2003 - II.")).toBe("8 To 90/03-II");
+  expect(alternate("8 To 90/03")).toBe("8 To 90/2003");
+  expect(alternate("8 To 90/2003")).toBe("8 To 90/03");
+  expect(alternate("8 To 90/03-24")).toBeNull();
+  expect(alternate("8 To 90/2003 - II.")).toBeNull();
   expect(alternate("8 To 90/1903")).toBeNull();
   expect(alternate("8 To 90/03", "1904-01-02")).toBe("8 To 90/1903");
   expect(alternate("8 To 90/2003", "1904-01-02")).toBeNull();

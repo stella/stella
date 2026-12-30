@@ -113,6 +113,8 @@ export type ObservedDecision = {
    * docket an older adapter version derived (`legacyCaseNumber`).
    */
   legacyCaseNumbers: string[];
+  /** The sheet or part of its docket the record states, cut or kept apart. */
+  statedOrder: string | undefined;
 };
 
 type ObserveDecisionOptions = {
@@ -312,6 +314,9 @@ export const readObservedDecision = ({
     repairSourceIdentityCandidates,
     sourceIdentityCandidates,
     legacyCaseNumbers,
+    statedOrder:
+      observed.sheetNumber ??
+      (docket.type === "trimmed" ? docket.removed : undefined),
   });
 };
 

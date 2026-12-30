@@ -579,6 +579,7 @@ const filingYearOf = (
 /** Only for an attachment constrained to the same court and decision date.
  * The Czech grammar ends the family in a filing year. Elsewhere a slash
  * can introduce a document number or another part of the case identifier.
+ * A docket naming one sheet or part has none: family keys drop that part.
  */
 export const attachmentYearAlternative = ({
   caseNumber,
@@ -590,10 +591,10 @@ export const attachmentYearAlternative = ({
     return null;
   }
   const reference = readDecisionDocketReference(caseNumber, { grammar });
-  if (reference === null) {
+  if (reference?.selector.kind !== "none") {
     return null;
   }
-  const { family, selector } = reference;
+  const { family } = reference;
   const start = family.formatted.lastIndexOf("/") + 1;
   const year = family.formatted.slice(start);
   const digits = year.slice(-2);
@@ -603,7 +604,5 @@ export const attachmentYearAlternative = ({
   }
   const alternate = year.length === 2 ? filingYear : digits;
   const parsed = grammar.parse(family.formatted.slice(0, start) + alternate);
-  return parsed === null
-    ? null
-    : formatDecisionDocketReference({ family: parsed, selector });
+  return parsed?.formatted ?? null;
 };

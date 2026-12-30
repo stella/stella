@@ -515,6 +515,14 @@ test("year alternatives require the same court, day and century and leave compet
   });
   expect(await f.match(input)).toEqual({ type: "none" });
   const first = await f.host({ ...full, sheetNumber: "24" });
+  // This collection compares no sheets, so a stated one stays in its own year
+  // spelling; only the record that names no sheet reaches the other.
+  for (const stated of [
+    { ...input, sheetNumber: "25" },
+    { ...input, caseNumber: "8 To 95/03 - II." },
+  ]) {
+    expect(await f.match(stated)).toEqual({ type: "none" });
+  }
   const second = await f.host({
     ...czech,
     caseNumber: input.caseNumber,
@@ -576,11 +584,13 @@ test("dated attachment lookup can use both docket indexes", async () => {
           basis: "court-docket-date",
           decisionDate: czech.decisionDate,
           caseNumber: "8 To 90/03",
+          statedOrder: undefined,
           docketKeys: ["8to90/03"],
         },
       }),
   );
   const { text, params } = queries.at(0) ?? panic("Missing candidate query");
+  expect(JSON.stringify(params)).toContain("8to90/2003");
   const plan = await client.query(`EXPLAIN (COSTS OFF) ${text}`, params);
   const lines = JSON.stringify(plan.rows);
   expect(lines).toContain("case_law_decisions_docket_family_key_idx");
