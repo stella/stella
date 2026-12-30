@@ -14,7 +14,10 @@ import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decisionFields,
+  EMPTY_AST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -36,6 +39,7 @@ import {
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
   type CaseLawDecisionAliasPairKind,
+  caseLawDecisionIdentifiers,
   caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -46,6 +50,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import {
   processDecision,
@@ -89,14 +94,22 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
+  presentTextField,
+  readDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { caseLawSearchableText } from "@/api/lib/legal-search/case-law-searchable-text";
+import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
-import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import {
+  CZ_NS_SBIRKA_RECORDINGS,
+  czNsSbirkaRecordedPage,
+  italianConstitutionalFixture,
+} from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -2308,4 +2321,268 @@ test("the owning Italian decision replaces only its linked massime under the obs
   await apply(first, 3);
   expect(await rows()).toEqual([]);
   expect((await onlyRow(sourceId)).fulltext).toBe(host.fulltext);
+});
+
+// Frozen output of the v4 builder (parent of 48f01eaed7c1) on the enrolled
+// pages, without raw bytes or runtime evidence. Rebuilding the old inputs
+// with today's parser would hide a newly omitted field on both sides.
+const collectionV4 = async (
+  postId: (typeof CZ_NS_SBIRKA_RECORDINGS)[number],
+) => {
+  const bytes = await Bun.file(
+    new URL("cz-ns-sbirka-v4.json.gz", import.meta.url),
+  ).bytes();
+  const inputs: Parameters<typeof plainTextIngestionResult>[0][] = JSON.parse(
+    new TextDecoder().decode(Bun.gunzipSync(bytes)),
+  );
+  const prior =
+    inputs.find((entry) => entry.sourceDocumentId === postId) ??
+    panic("Missing previous collection output");
+  return plainTextIngestionResult(prior);
+};
+
+const identifiersOf = async (id: SafeId<"caseLawDecision">) =>
+  await db
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      value: caseLawDecisionIdentifiers.value,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+      claims: caseLawDecisionIdentifiers.independentClaims,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, id))
+    .orderBy(
+      asc(caseLawDecisionIdentifiers.type),
+      asc(caseLawDecisionIdentifiers.normalizedValue),
+    );
+
+const collectionContract = async () =>
+  sourceContractForAdapter(ADAPTER_KEYS.CZ_NS_SBIRKA);
+
+const collectionWrite = (sourceId: SafeId<"caseLawSource">) => ({
+  sourceId,
+  scopedDb,
+  corpus,
+  observedAt: new Date("2026-11-02T11:00:00Z"),
+  observationOrder: 1n,
+  heldDecisionPayloadWriter: async () =>
+    Result.ok(`case-law/collection/${sourceId}`),
+});
+
+type ReplayEntryOptions = {
+  old: IngestionResult;
+  input: IngestionResult;
+  mode?: "own" | "shared" | "withdrawn" | "fresh-fetch";
+};
+
+const replayEntry = async ({
+  old,
+  input,
+  mode = "own",
+}: ReplayEntryOptions) => {
+  const { id: sourceId } = await createSource("collection-replay");
+  const options = collectionWrite(sourceId);
+  const contract =
+    old.metadata[COLLECTION_METADATA_KEY] === undefined
+      ? async () => sourceContractForAdapter(ADAPTER_KEYS.CZ_NS)
+      : collectionContract;
+  expect(
+    (await processDecision({ ...options, input: old }, contract)).unwrap()
+      .inserted,
+  ).toBe(true);
+  const before = await onlyRow(sourceId);
+  const sourceRawS3Key = `case-law/raw/collection/${before.id}`;
+  await db
+    .update(caseLawDecisions)
+    .set({
+      sourceRawS3Key,
+      ...(mode === "withdrawn" ? { textWithdrawnAt: options.observedAt } : {}),
+    })
+    .where(eq(caseLawDecisions.id, before.id));
+  if (mode === "shared") {
+    const other = await createSource("other-publisher");
+    const identifier =
+      (await identifiersOf(before.id)).find(
+        (row) => row.type === DECISION_IDENTIFIER_TYPES.ECLI,
+      ) ?? panic("Expected an ECLI");
+    await db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId: other.id,
+      sourceDocumentId: "other-entry",
+      hostDecisionId: before.id,
+      matchBasis: "ecli",
+      declaredIdentifiers: [
+        {
+          type: identifier.type,
+          value: identifier.value,
+          normalizedValue: identifier.normalizedValue,
+        },
+      ],
+      sourceHash: old.rawHash,
+      observedAt: options.observedAt,
+      observationOrder: 1n,
+    });
+  }
+  const next = { ...options, input, observationOrder: 2n };
+  const outcome =
+    mode === "fresh-fetch"
+      ? await processDecision(next, contract)
+      : await processStoredDecision(
+          { ...next, decisionId: before.id, sourceRawS3Key },
+          contract,
+        );
+  expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+  return await onlyRow(sourceId);
+};
+
+// Only the generated owner, pointers, counters and clocks differ between
+// independent ingestions. Compare every other column and identifier claim.
+const collectionContent = async ({
+  id,
+  sourceId,
+  languageGroupKey,
+  slug: _slug,
+  createdAt: _created,
+  updatedAt: _updated,
+  contentChangedAt: _time,
+  sourceRawS3Key: _raw,
+  sourceObservationOrder: _order,
+  projectionEpoch: _epoch,
+  ...content
+}: Awaited<ReturnType<typeof onlyRow>>) => ({
+  ...content,
+  languageGroupKey: languageGroupKey?.replace(sourceId, "owner"),
+  identifiers: await identifiersOf(id),
+});
+
+const collectionInputs = async (
+  postId: (typeof CZ_NS_SBIRKA_RECORDINGS)[number],
+) => {
+  const old = await collectionV4(postId);
+  const {
+    sourceRaw: _raw,
+    sourceRawContentType: _type,
+    ...input
+  } = buildCzNsSbirkaDecision({
+    postId,
+    detailHtml: czNsSbirkaRecordedPage(postId),
+  }) ?? panic("Missing collection entry");
+  return { old, input };
+};
+
+test.each(CZ_NS_SBIRKA_RECORDINGS)(
+  "collection %s converges from v4 to a fresh row",
+  async (postId) => {
+    const { old, input } = await collectionInputs(postId);
+    const replayed = await replayEntry({ old, input });
+    if (postId === "14098") {
+      const material = await scopedDb(
+        async (tx) => await readCaseLawMaterialIdentifiersTx(tx, [replayed.id]),
+      );
+      expect(
+        caseLawSearchableText({
+          ...replayed,
+          identifiers: material.map((row) => row.value),
+          text: replayed.fulltext ?? "",
+        }),
+      ).not.toContain("ECLI:CZ:NS:2003:8.TO.90.1903.1");
+    }
+    // A second source can attach to the first decision. Start the fresh
+    // ingestion with no such host, after reading the replay independently.
+    const replayContent = await collectionContent(replayed);
+    await db
+      .delete(caseLawSources)
+      .where(eq(caseLawSources.id, replayed.sourceId));
+    const { id: sourceId } = await createSource("collection-fresh");
+    expect(
+      (
+        await processDecision(
+          { ...collectionWrite(sourceId), input, observationOrder: 2n },
+          collectionContract,
+        )
+      ).unwrap().inserted,
+    ).toBe(true);
+    const fresh = await onlyRow(sourceId);
+    expect(replayContent).toEqual(await collectionContent(fresh));
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  },
+);
+
+test("a missing ECLI retains the primary value", async () => {
+  const old = observation({ sourceDocumentId: "omitted", ecli: HELD_ECLI });
+  const after = await replayEntry({ old, input: { ...old, ecli: undefined } });
+  expect(after.ecli).toBe(HELD_ECLI);
+});
+
+test("a refuted collection ECLI retains another publisher's claim alone", async () => {
+  const { old, input } = await collectionInputs("14098");
+  const after = await replayEntry({ old, input, mode: "shared" });
+  expect(after.ecli).toBeNull();
+  expect(await identifiersOf(after.id)).toContainEqual(
+    expect.objectContaining({ value: old.ecli, claims: [] }),
+  );
+});
+
+test("a stored correction cannot rewrite a withdrawn decision", async () => {
+  const { old, input } = await collectionInputs("14098");
+  const after = await replayEntry({ old, input, mode: "withdrawn" });
+  expect(after.ecli).toBe(old.ecli ?? panic("Expected prior ECLI"));
+  expect(after.textWithdrawnAt).not.toBeNull();
+});
+
+test("a correction reaches a fresh fetch even when the publisher bytes match", async () => {
+  const { old, input } = await collectionInputs("14098");
+  const after = await replayEntry({
+    old: { ...old, parserVersion: input.parserVersion },
+    input,
+    mode: "fresh-fetch",
+  });
+  expect(after.ecli).toBeNull();
+});
+
+test("a complete observation may refute every optional publisher column", async () => {
+  const old = plainTextIngestionResult({
+    ...observation({ sourceDocumentId: "corrections", ecli: HELD_ECLI }),
+    textFields: {
+      abstract: presentTextField("Dřívější anotace"),
+      headnote: presentTextField("Dřívější záhlaví"),
+      legalSentence: presentTextField("Dřívější právní věta"),
+      summary: presentTextField("Dřívější shrnutí"),
+    },
+    metadata: { previousReading: "previous" },
+    sheetNumber: "12",
+    sourceUrl: "https://sbirka.nsoud.cz/sbirka/14098/",
+    documentUrl: "https://sbirka.nsoud.cz/sbirka/14098/",
+  });
+  const input = plainTextIngestionResult({
+    ...old,
+    metadata: {},
+    ...decisionFields({
+      textFields: {
+        abstract: null,
+        headnote: null,
+        legalSentence: null,
+        summary: null,
+      },
+      ecli: null,
+      decisionDate: null,
+      decisionType: null,
+      sheetNumber: null,
+      sourceUrl: null,
+      documentUrl: null,
+    }),
+  });
+  const after = await replayEntry({ old, input });
+  const stored = readDecisionTextMetadata(after.metadata);
+  expect(stored.textFields).toEqual(
+    absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+  );
+  expect(stored.metadata).not.toHaveProperty("previousReading");
+  expect(after).toMatchObject({
+    ecli: null,
+    decisionDate: null,
+    decisionType: null,
+    sheetNumber: null,
+    sourceUrl: null,
+    documentUrl: null,
+  });
 });

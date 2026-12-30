@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   and,
   eq,
@@ -9,7 +10,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { SQL, Subquery } from "drizzle-orm";
+import type { Subquery } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -193,26 +194,29 @@ const courtUnrecognizedCounts = async (
   sourceIds: ReturnType<typeof sourcesForAdapter>,
 ): Promise<HeldDecisionAttachmentCensus["courtUnrecognized"]> => {
   const evidence = caseLawIngestionFailureEvidence;
-  const recordsWhere = (condition?: SQL) =>
-    tx
-      .selectDistinct({
-        sourceId: evidence.sourceId,
-        sourceDocumentId: evidence.sourceDocumentId,
-      })
-      .from(evidence)
-      .where(
-        and(
-          inArray(evidence.sourceId, sourceIds),
-          eq(evidence.errorType, COURT_UNRECOGNIZED),
-          condition,
-        ),
-      );
-  const all = await countRows(tx, recordsWhere().as("court_unrecognized"));
-  const waiting = await countRows(
-    tx,
-    recordsWhere(and(hasNoOwnRow(tx), hasNoAttachment(tx))).as("court_waiting"),
-  );
-  return { waiting, stored: all - waiting };
+  const records = tx
+    .selectDistinct({
+      sourceId: evidence.sourceId,
+      sourceDocumentId: evidence.sourceDocumentId,
+      waiting: sql<boolean>`${hasNoOwnRow(tx)} and ${hasNoAttachment(tx)}`.as(
+        "waiting",
+      ),
+    })
+    .from(evidence)
+    .where(
+      and(
+        inArray(evidence.sourceId, sourceIds),
+        eq(evidence.errorType, COURT_UNRECOGNIZED),
+      ),
+    )
+    .as("court_unrecognized");
+  const [counts] = await tx
+    .select({
+      waiting: sql<number>`count(*) filter (where ${records.waiting})::int`,
+      stored: sql<number>`count(*) filter (where not ${records.waiting})::int`,
+    })
+    .from(records);
+  return counts ?? panic("Court count aggregate returned no row");
 };
 
 const unmatchedCount = async (

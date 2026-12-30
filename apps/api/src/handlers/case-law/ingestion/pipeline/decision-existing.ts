@@ -561,6 +561,11 @@ export const publisherDetailsMatch = ({
     storedPartialObservation.detail !== OBSERVATION_DETAIL.LISTING_ONLY &&
     !corpusCarriesDocument(existing.contentHash)
   ) &&
+  // Only these two optional values are available on every comparison
+  // snapshot. Other explicit corrections need the locked row write.
+  !result.refutedFields?.some((key) =>
+    key === "ecli" || key === "sheetNumber" ? existing[key] !== null : true,
+  ) &&
   (result.ecli === undefined || existing.ecli === result.ecli) &&
   (result.sheetNumber === undefined ||
     existing.sheetNumber === result.sheetNumber) &&

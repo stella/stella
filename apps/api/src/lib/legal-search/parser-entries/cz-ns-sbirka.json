@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS_SBIRKA",
   "key": "cz-ns-sbirka",
-  "parserVersion": 5,
+  "parserVersion": 6,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Identify the deciding court from citations matching the entry’s docket and date. Stored metadata does not distinguish entries with conflicting or missing evidence."
+    "reason": "Reconcile primary ECLIs with the deciding court. The retained title is needed to distinguish a refuted publisher ECLI from an omission."
   }
 }

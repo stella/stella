@@ -18,6 +18,7 @@ import {
   STATED_ECLI_IDENTITY,
   type StatedEcliIdentity,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { decisionFieldUpdate } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 import { pushEach } from "@stll/collections";
@@ -270,7 +271,9 @@ export const readObservedDecision = ({
   // unusable one clears the column rather than leaving in place the value it
   // was meant to replace, and an unstated one leaves the row as it is.
   const persistedDecisionDate =
-    rejectedDecisionDate === undefined ? observed.decisionDate : null;
+    rejectedDecisionDate === undefined
+      ? decisionFieldUpdate(observed, "decisionDate")
+      : null;
   const exactSourceIdentityCandidates = (() => {
     if (!observed.sourceDocumentId) {
       return [];

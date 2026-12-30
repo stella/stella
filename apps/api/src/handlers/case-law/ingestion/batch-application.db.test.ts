@@ -52,6 +52,7 @@ import {
   corpusIndexProjectionStates,
   relations,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
@@ -108,6 +109,7 @@ import {
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
   czNsSbirkaRecordedPage,
   plCourtsFixture,
@@ -120,6 +122,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // One batch application behind two callers: a crawl page and a caller that
 // hands over records it already holds. Whatever stops a batch short of every
@@ -127,12 +130,14 @@ import {
 // and applying the same records again converges.
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
-let db: ReturnType<typeof drizzle>;
+let db: TestDatabase;
 let scopedDb: ScopedDb;
 
 beforeAll(async () => {
   client = await createTestPglite();
-  db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
+  db = markRlsDatabase(
+    drizzle({ client, relations: { ...relations, ...authRelationsPart } }),
+  );
   scopedDb = createIngestionRoleScopedDb(db);
 }, propertyTestTimeout(120_000));
 
@@ -704,18 +709,44 @@ const collectionEntry = async () => {
       .select()
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.sourceId, sourceId));
-  const courtCounts = async () => {
+  const courtCounts = async (readDb = scopedDb) => {
     const key = ADAPTER_KEYS.CZ_NS_SBIRKA;
     const declaration =
       heldDecisionAttachmentForAdapter(key) ?? panic("Expected a declaration");
-    const [census] = await scopedDb(
+    const [census] = await readDb(
       async (tx) =>
         await readHeldDecisionAttachmentCensus(tx, [[key, declaration]]),
     );
     return census?.courtUnrecognized;
   };
-  return { apply, rows, courtCounts, landed: transfer.landed };
+  return { apply, rows, courtCounts, sourceId, landed: transfer.landed };
 };
+
+test("court counts share one snapshot when an entry arrives during the census", async () => {
+  const { sourceId, apply, courtCounts } = await collectionEntry();
+  expect((await apply("unstated", 1n)).halt).toBeNull();
+  const evidence = await db
+    .delete(caseLawIngestionFailureEvidence)
+    .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId))
+    .returning();
+  // Restore the entry immediately after the first court count reads its snapshot.
+  let counted = false;
+  const cut = actBeforeStatement(db, {
+    matches: (statement) => {
+      if (counted) {
+        return true;
+      }
+      counted = statement.includes('"court_unrecognized"');
+      return false;
+    },
+    act: async (connection) =>
+      await connection.insert(caseLawIngestionFailureEvidence).values(evidence),
+  });
+  const during = await courtCounts(createIngestionRoleScopedDb(cut.database));
+  expect(cut.acted()).toBe(true);
+  expect(during).toEqual({ waiting: 0, stored: 0 });
+  expect(await courtCounts()).toEqual({ waiting: 1, stored: 0 });
+});
 
 test("a stored collection entry keeps its row when a later page no longer states the court", async () => {
   const { apply, rows, courtCounts, landed } = await collectionEntry();

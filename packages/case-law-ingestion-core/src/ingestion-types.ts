@@ -1,3 +1,4 @@
+// parser-output-unchanged: Only the collection adapter opts into explicit field refutations and advances its version.
 // parser-output-unchanged: Scoping the decision-index document read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Scoping the disabled decision-index read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Proceeding withdrawal callbacks fence reads without changing parsed decisions.
@@ -18,6 +19,8 @@ import type {
 } from "@stll/api-contract/case-law-text-field";
 import {
   DECISION_TEXT_FIELD,
+  DECISION_TEXT_FIELD_KEYS,
+  TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-role";
@@ -182,8 +185,72 @@ type DocumentDelivery =
 
 export type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 
+/** Optional publisher values for which an omission leaves the stored column alone. */
+export const CORRECTABLE_DECISION_FIELDS = [
+  "ecli",
+  "sheetNumber",
+  "decisionDate",
+  "decisionType",
+  "sourceUrl",
+  "documentUrl",
+] as const;
+export type CorrectableDecisionField =
+  (typeof CORRECTABLE_DECISION_FIELDS)[number];
+
+type DecisionFieldObservations = {
+  [K in CorrectableDecisionField]?: RawIngestionResult[K] | null;
+} & {
+  textFields?: Readonly<Record<DecisionTextFieldKey, TextField | null>>;
+};
+
+/**
+ * Null refutes a prior value. Keep that instruction through plain-text
+ * assembly and sanitization without passing a non-value to identity readers.
+ */
+export const decisionFields = (fields: DecisionFieldObservations) => {
+  const refutedFields: (CorrectableDecisionField | DecisionTextFieldKey)[] = [];
+  const values: Pick<RawIngestionResult, CorrectableDecisionField> =
+    Object.fromEntries(
+      CORRECTABLE_DECISION_FIELDS.flatMap((key) => {
+        const value = fields[key];
+        if (value === undefined) {
+          return [];
+        }
+        if (value === null) {
+          refutedFields.push(key);
+        }
+        return [[key, value ?? undefined] as const];
+      }),
+    );
+  const { textFields } = fields;
+  if (textFields !== undefined) {
+    for (const key of DECISION_TEXT_FIELD_KEYS) {
+      if (textFields[key] === null) {
+        refutedFields.push(key);
+      }
+    }
+    const absent = {
+      type: TEXT_FIELD_TYPE.ABSENT,
+      reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    } as const;
+    return {
+      ...values,
+      refutedFields,
+      textFields: {
+        abstract: textFields.abstract ?? absent,
+        headnote: textFields.headnote ?? absent,
+        legalSentence: textFields.legalSentence ?? absent,
+        summary: textFields.summary ?? absent,
+      } satisfies ReadDecisionTextFields,
+    };
+  }
+  return refutedFields.length === 0 ? values : { ...values, refutedFields };
+};
+
 /** Result of parsing a single court decision from a source. */
 export type RawIngestionResult = {
+  /** Produced by decisionFields. A refutation is only applied by a detail refresh. */
+  refutedFields?: readonly (CorrectableDecisionField | DecisionTextFieldKey)[];
   /**
    * The decision's primary citable reference: the docket, unless
    * `caseNumberType` says otherwise.
@@ -422,6 +489,12 @@ export type IngestionResult = Omit<
     /** Publisher headnotes travel with the write, outside the decision metadata. */
     linkedMassime?: readonly PlainTextMetadataValue[];
   };
+
+/** Read the write instruction only after matching the source identity. */
+export const decisionFieldUpdate = (
+  result: IngestionResult,
+  key: CorrectableDecisionField,
+) => (result.refutedFields?.includes(key) ? null : result[key]);
 
 /** Total over the fields whose source text cannot reach ingestion unbranded. */
 export const PLAIN_TEXT_RESULT_FIELDS = {
