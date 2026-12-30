@@ -80,6 +80,7 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -122,12 +123,9 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-/** The turns the test started through `harnessFor`. */
-const startedTurns: HarnessTurn[] = [];
+const startedTurns = createStartedTurns();
 afterEach(async () => {
-  // A process still settling writes its log into the folder removed below,
-  // and what it reports late belongs to this test, not to the next one.
-  await Promise.all(startedTurns.splice(0).map(async (turn) => turn.dispose()));
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -186,16 +184,7 @@ const harnessFor = (
       backgroundErrors.push(error);
     },
   });
-  const adapter: typeof plain = {
-    ...plain,
-    startTurn: async (input) => {
-      const started = await plain.startTurn(input);
-      if (Result.isOk(started)) {
-        startedTurns.push(started.value);
-      }
-      return started;
-    },
-  };
+  const adapter = startedTurns.track(plain);
   type ReceivedMessage = {
     method?: string;
     id?: unknown;

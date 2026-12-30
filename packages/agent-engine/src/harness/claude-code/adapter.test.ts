@@ -57,6 +57,7 @@ import {
   FAKE_STELLA_SERVER,
 } from "../../../scripts/fake-stella-turn";
 import { createHeldDeadlines } from "../../../scripts/held-deadlines";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import { createCodexHarnessAdapter } from "../codex/adapter";
@@ -104,7 +105,9 @@ const STRAY_ENVIRONMENT = {
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -152,7 +155,7 @@ const harnessFor = (
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
   const deadlines = createHeldDeadlines();
-  const adapter = createClaudeCodeHarnessAdapter({
+  const plain = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
     claudeConfigDir,
@@ -171,6 +174,7 @@ const harnessFor = (
     },
     platform,
   });
+  const adapter = startedTurns.track(plain);
   const entries = () =>
     readFakeHarnessLog(logPath).map((entry) => v.parse(LogEntrySchema, entry));
   /** Messages the fake CLI received, in order. */
