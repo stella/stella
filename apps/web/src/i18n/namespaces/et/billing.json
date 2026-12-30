@@ -191,6 +191,7 @@
       "flatFeeLine": "Kokkulepitud kindeltasu",
       "include": "Lisa sellele arvele",
       "instructionNotice": "Salvestage mustand ja kontrollige enne väljastamist makseviisi. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
+      "instructionReview": "Kinnitage selles mustandis salvestatud makseviis. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
       "instructionUnavailable": "Valige selle valuuta või ostja puhul tavalised arveandmed.",
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",

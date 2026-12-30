@@ -191,6 +191,7 @@
       "flatFeeLine": "Sjednaná paušální odměna",
       "include": "Zahrnout do této faktury",
       "instructionNotice": "Uložte koncept a před vystavením zkontrolujte způsob platby. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
+      "instructionReview": "Potvrďte způsob platby uložený v tomto konceptu. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
       "instructionUnavailable": "Pro tuto měnu nebo odběratele vyberte běžné údaje faktury.",
       "issueFailed": "Koncept byl uložen, ale fakturu se nepodařilo vystavit.",
       "issueInvoice": "Vystavit fakturu",

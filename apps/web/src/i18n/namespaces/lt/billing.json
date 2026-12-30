@@ -191,6 +191,7 @@
       "flatFeeLine": "Sutartas fiksuotas honoraras",
       "include": "Įtraukti į šią sąskaitą",
       "instructionNotice": "Išsaugokite juodraštį ir prieš išrašydami patikrinkite mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
+      "instructionReview": "Patvirtinkite šiame juodraštyje išsaugotą mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
       "instructionUnavailable": "Šiai valiutai ar pirkėjui pasirinkite įprastus sąskaitos duomenis.",
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",

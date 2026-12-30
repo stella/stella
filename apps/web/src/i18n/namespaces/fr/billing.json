@@ -191,6 +191,7 @@
       "flatFeeLine": "Forfait convenu",
       "include": "Inclure dans cette facture",
       "instructionNotice": "Enregistrez un brouillon et vérifiez le mode de paiement avant émission. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
+      "instructionReview": "Confirmez le mode de paiement enregistré dans ce brouillon. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
       "instructionUnavailable": "Pour cette devise ou ce destinataire, choisissez les informations habituelles de facturation.",
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",

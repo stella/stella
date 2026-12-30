@@ -802,6 +802,7 @@
   "billing.invoiceComposer.flatFeeLine": "Agreed flat fee",
   "billing.invoiceComposer.include": "Include on this invoice",
   "billing.invoiceComposer.instructionNotice": "Save a draft and review the method before issuing. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
+  "billing.invoiceComposer.instructionReview": "Confirm the payment method saved on this draft. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
   "billing.invoiceComposer.instructionUnavailable": "Choose standard invoice details for this currency or buyer.",
   "billing.invoiceComposer.issueFailed": "The draft was saved but could not be issued.",
   "billing.invoiceComposer.issueInvoice": "Issue invoice",

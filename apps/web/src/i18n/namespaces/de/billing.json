@@ -191,6 +191,7 @@
       "flatFeeLine": "Vereinbartes Pauschalhonorar",
       "include": "In diese Rechnung aufnehmen",
       "instructionNotice": "Speichern Sie einen Entwurf und prüfen Sie die Zahlungsart vor der Ausstellung. Die Rechnung enthält weder Bankdaten noch einen Zahlungs-QR-Code. Ein XML-Export ist nicht verfügbar. Es wird keine Zahlung erfasst.",
+      "instructionReview": "Bestätigen Sie die in diesem Entwurf gespeicherte Zahlungsart. Die Rechnung enthält weder Bankdaten noch einen Zahlungs-QR-Code. Ein XML-Export ist nicht verfügbar. Es wird keine Zahlung erfasst.",
       "instructionUnavailable": "Wählen Sie für diese Währung oder diesen Empfänger die Standardangaben der Rechnung.",
       "issueFailed": "Der Entwurf wurde gespeichert, konnte aber nicht ausgestellt werden.",
       "issueInvoice": "Rechnung ausstellen",

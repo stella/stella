@@ -191,6 +191,7 @@
       "flatFeeLine": "Honorários fixos acordados",
       "include": "Incluir nesta fatura",
       "instructionNotice": "Salve um rascunho e confira a forma de pagamento antes de emitir. A fatura não terá dados bancários nem código QR de pagamento. A exportação em XML está indisponível. Nenhum pagamento será registrado.",
+      "instructionReview": "Confirme a forma de pagamento salva neste rascunho. A fatura não terá dados bancários nem código QR de pagamento. A exportação em XML está indisponível. Nenhum pagamento será registrado.",
       "instructionUnavailable": "Escolha os dados padrão da fatura para esta moeda ou este destinatário.",
       "issueFailed": "O rascunho foi salvo, mas não foi possível emitir a fatura.",
       "issueInvoice": "Emitir fatura",

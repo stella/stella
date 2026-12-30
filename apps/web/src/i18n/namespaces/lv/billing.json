@@ -191,6 +191,7 @@
       "flatFeeLine": "Nolīgtā fiksētā atlīdzība",
       "include": "Iekļaut šajā rēķinā",
       "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionReview": "Apstipriniet šajā melnrakstā saglabāto maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
       "instructionUnavailable": "Šai valūtai vai pircējam izvēlieties parastos rēķina datus.",
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",

@@ -68,7 +68,11 @@ test(
     await button("Finalize").click(ready);
     const review = page.getByRole("alertdialog", { name: "Cash" });
     await expect(review).toBeVisible(ready);
+    await expect(review).toContainText(
+      "Confirm the payment method saved on this draft.",
+    );
     await expect(review).toContainText("XML export is unavailable.");
+    await expect(review).toContainText("No payment is recorded.");
     const saved = await apiGet<
       ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">
     >(request, `/invoices/${matter.id}/${id}`);

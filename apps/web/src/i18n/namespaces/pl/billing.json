@@ -191,6 +191,7 @@
       "flatFeeLine": "Uzgodnione wynagrodzenie ryczałtowe",
       "include": "Uwzględnij na tej fakturze",
       "instructionNotice": "Zapisz szkic i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
+      "instructionReview": "Potwierdź metodę płatności zapisaną w tym szkicu. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
       "instructionUnavailable": "Dla tej waluty lub tego nabywcy wybierz standardowe dane faktury.",
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
