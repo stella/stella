@@ -17,8 +17,8 @@
 
 use crate::{
   dictation_audio::{
-    FRAME_MILLIS, FrameGate, GATED_SPEECH_MILLIS, LEAD_MILLIS, MIN_STRETCH_MILLIS,
-    PAUSE_MILLIS, Speech, samples_in,
+    FRAME_MILLIS, FrameGate, GATED_SPEECH_MILLIS, LEAD_MILLIS, MIN_SPEECH_MILLIS,
+    MIN_STRETCH_MILLIS, PAUSE_MILLIS, Speech, samples_in,
   },
   dictation_cloud,
 };
@@ -220,9 +220,11 @@ impl Segmenter {
 
   /// Cuts any speech still held when resuming from a pause so pre-pause audio
   /// is transcribed as an earlier stretch; discards silence-only pending audio.
+  /// Short spoken clips are padded with trailing silence up to
+  /// [`MIN_SPEECH_MILLIS`] so a brief word right before the pause is not dropped.
   pub fn cut_for_resume(&mut self) -> Option<Rest> {
     let start_sample = self.offset;
-    let samples = std::mem::take(&mut self.pending);
+    let mut samples = std::mem::take(&mut self.pending);
     self.offset = start_sample.saturating_add(samples.len() as u64);
     self.judged = 0;
     self.quiet_since = None;
@@ -230,7 +232,16 @@ impl Segmenter {
     let heard = self.max_loud_run >= self.gated_speech;
     self.max_loud_run = 0;
     let had_speech = std::mem::replace(&mut self.heard, false);
-    had_speech.then_some(Rest {
+    if !had_speech {
+      return None;
+    }
+    if heard {
+      let min_samples = samples_in(MIN_SPEECH_MILLIS, self.rate);
+      if samples.len() < min_samples {
+        samples.resize(min_samples, 0.0);
+      }
+    }
+    Some(Rest {
       samples,
       start_sample,
       signal: true,

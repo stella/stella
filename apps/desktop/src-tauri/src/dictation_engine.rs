@@ -423,6 +423,22 @@ const fn stop_step(signals: StopSignals) -> StopStep {
   }
 }
 
+/// Flushes any held pre-pause speech as an earlier stretch and advances the
+/// stop-phrase boundary on resume; a no-op when no stop phrases are listened for.
+fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
+  segmenter: &mut Segmenter,
+  live: &mut Live<T>,
+  listening: bool,
+) {
+  if !listening {
+    return;
+  }
+  if let Some(rest) = segmenter.cut_for_resume() {
+    live.send_rest(rest);
+  }
+  live.resume();
+}
+
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
 /// answer while paused.
 fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
@@ -896,10 +912,11 @@ impl Capture {
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    if let Some(rest) = self.segmenter.cut_for_resume() {
-      self.live.send_rest(rest);
-    }
-    self.live.resume();
+    resume_stop_phrases(
+      &mut self.segmenter,
+      &mut self.live,
+      !self.stop_phrases.is_empty(),
+    );
   }
 
   /// Whether a hands-free dictation's last words were a stop phrase and
@@ -4073,6 +4090,7 @@ mod tests {
     segmenter: Segmenter,
     live: Live<ScriptedTranscriber>,
     keying: Keying,
+    listening: bool,
     recorded: usize,
   }
 
@@ -4086,22 +4104,34 @@ mod tests {
       replies: &[&'static str],
       gate: Option<(Sender<()>, Receiver<()>)>,
     ) -> Self {
+      Self::configure(destination, true, replies, gate)
+    }
+
+    fn configure(
+      destination: Destination,
+      listening: bool,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
       let rate = 16_000;
-      let transcription = Transcription::new(
+      let mut transcription = Transcription::new(
         ScriptedTranscriber {
           replies: replies.iter().copied().collect(),
           gate,
         },
         destination,
         true,
-      )
-      .listening_for(vec!["stop dictation".to_string()]);
+      );
+      if listening {
+        transcription = transcription.listening_for(vec!["stop dictation".to_string()]);
+      }
       let live = Live::start(transcription, rate, Arc::default()).unwrap();
       Self {
         rate,
         segmenter: Segmenter::new(rate),
         live,
         keying: Keying::Locked,
+        listening,
         recorded: 0,
       }
     }
@@ -4134,16 +4164,13 @@ mod tests {
         &mut self.segmenter,
         &mut self.live,
         self.keying,
-        true,
+        self.listening,
         Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate)),
       )
     }
 
     fn resume_cut(&mut self) {
-      if let Some(rest) = self.segmenter.cut_for_resume() {
-        self.live.send_rest(rest);
-      }
-      self.live.resume();
+      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
     }
 
     fn pause_and_resume(&mut self) {
@@ -4188,7 +4215,7 @@ mod tests {
   }
 
   #[test]
-  fn resume_followed_only_by_silence_neither_asks_nor_finishes() {
+  fn resume_followed_only_by_silence_does_not_finish() {
     let mut harness = StopHarness::new(&["stop dictation"], None);
     // Speak a stop phrase, then pause before any stop-phrase check fires.
     assert!(!harness.push_audio(1_200, 0.4));
@@ -4417,6 +4444,47 @@ mod tests {
         "we should stop dictation words after cough"
       );
     }
+  }
+
+  #[test]
+  fn stop_phrase_split_across_pause_does_not_finish() {
+    let mut harness = StopHarness::new(&["stop", "dictation"], None);
+    assert!(!harness.push_audio(500, 0.4));
+    harness.pause_and_resume();
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_silence_ticks(2_000));
+    assert_eq!(harness.finish_text(), "stop dictation");
+  }
+
+  #[test]
+  fn short_word_before_pause_is_kept_in_text() {
+    let mut harness = StopHarness::new(&["yes", "continue"], None);
+    // 200 ms spoken word right before pausing (< MIN_SPEECH_MILLIS) must survive resume.
+    assert!(!harness.push_audio(200, 0.4));
+    harness.pause_and_resume();
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_silence_ticks(2_000));
+    assert_eq!(harness.finish_text(), "yes continue");
+  }
+
+  #[test]
+  fn without_stop_phrases_resume_leaves_requests_and_text_unchanged() {
+    let run = |do_pause: bool| {
+      let mut harness =
+        StopHarness::configure(Destination::Cloud, false, &["all words"], None);
+      assert!(!harness.push_audio(500, 0.4));
+      if do_pause {
+        harness.pause_and_resume();
+      }
+      assert!(!harness.push_audio(500, 0.4));
+      let rest = harness.segmenter.finish();
+      if rest.signal {
+        harness.live.send_rest(rest);
+      }
+      let (ended, _, tally) = harness.live.finish_tallied().unwrap();
+      (ended, tally.requests)
+    };
+    assert_eq!(run(true), run(false));
   }
 
   #[test]
