@@ -510,11 +510,11 @@ test("only hands-free hover exposes controls, and a double click sends one disca
           command !== "dictation_preview_get_snapshot" &&
           command !== "dictation_preview_regions",
       )
-      .map(({ args }) => args),
+      .map(({ command, args }) => ({ command, args })),
   ).toEqual(
     ["pause", "resume", "discard", "finish"].map((action) => ({
-      id: floating.id,
-      action,
+      command: "dictation_preview_control",
+      args: { id: floating.id, action },
     })),
   );
   expect(
@@ -636,7 +636,7 @@ const microphoneActions = async (page: Page) =>
         command === "dictation_preview_menu" ||
         command === "dictation_preview_switch",
     )
-    .map(({ args }) => args);
+    .map(({ command, args }) => ({ command, args }));
 
 test("a held warning accepts microphone clicks and returns to click-through after recovery", async ({
   page,
@@ -646,7 +646,10 @@ test("a held warning accepts microphone clicks and returns to click-through afte
   await expect(bar).toHaveCSS("pointer-events", "auto");
   const trigger = bar.getByRole("button", { name: /AirPods Pro 3/u });
   await trigger.click();
-  const open = { id: silentHold.id, open: true };
+  const open = {
+    command: "dictation_preview_menu",
+    args: { id: silentHold.id, open: true },
+  };
   await expect.poll(async () => await microphoneActions(page)).toEqual([open]);
   await page.setViewportSize({ ...PANEL, height: 280 });
   await answer(page, { ...silentHold, menuOpen: true });
@@ -663,7 +666,13 @@ test("a held warning accepts microphone clicks and returns to click-through afte
   ).toBe(true);
   await expect
     .poll(async () => await microphoneActions(page))
-    .toEqual([open, { id: silentHold.id, deviceId: null }]);
+    .toEqual([
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
+    ]);
   await answer(page, { ...silentHold, switchFailure: "lidClosed" });
   await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-slot="dictation-speech"]')).toContainText(
@@ -711,9 +720,15 @@ test("a held warning accepts microphone clicks and returns to click-through afte
     .poll(async () => await microphoneActions(page))
     .toEqual([
       open,
-      { id: silentHold.id, deviceId: null },
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
       open,
-      { id: silentHold.id, deviceId: usb.id },
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: usb.id },
+      },
     ]);
   await answer(page, { ...floating, stage: "listening" });
   await expect(menu).toHaveCount(0);
@@ -745,7 +760,12 @@ test("pressing outside the RTL microphone menu closes it without changing the in
   await page.mouse.click(1, 1);
   await expect
     .poll(async () => await microphoneActions(page))
-    .toEqual([{ id: silentHold.id, open: false }]);
+    .toEqual([
+      {
+        command: "dictation_preview_menu",
+        args: { id: silentHold.id, open: false },
+      },
+    ]);
   await answer(page, silentHold);
   await expect(menu).toHaveCount(0);
   await expect
@@ -903,7 +923,12 @@ for (const language of ["cs", "de", "pl"] as const) {
       await trigger.click();
       await expect
         .poll(async () => await microphoneActions(page))
-        .toEqual([{ id: lockedSilent.id, open: true }]);
+        .toEqual([
+          {
+            command: "dictation_preview_menu",
+            args: { id: lockedSilent.id, open: true },
+          },
+        ]);
     }
   });
 }
