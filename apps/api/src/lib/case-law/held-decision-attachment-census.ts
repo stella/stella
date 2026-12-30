@@ -9,7 +9,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { Subquery } from "drizzle-orm";
+import type { SQL, Subquery } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -24,6 +24,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { ecliKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
+import type { DecisionCourtUnrecognizedError } from "@/api/lib/case-law/decision-court-identity";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { readLeading } from "@/api/lib/db/read-bounded";
 import {
@@ -45,6 +46,13 @@ export type HeldDecisionAttachmentCensus = {
   adapterKey: string;
   /** Listed identities still held as unread-detail evidence. */
   unreadDetail: { count: number };
+  /**
+   * Records with a page that did not establish the deciding court. `waiting`
+   * ones hold neither a row nor an attachment. `stored` ones do, and keep it
+   * as it was written; their evidence stays after a later page names the
+   * court, so that number is an upper bound.
+   */
+  courtUnrecognized: { waiting: number; stored: number };
   /** Records about decisions no source holds yet, retained and never a row. */
   unmatched: { count: number };
   /**
@@ -133,6 +141,26 @@ const hasNoAttachment = (tx: Transaction) =>
       ),
   );
 
+/** Whether a failure's record has no decision row of its own. */
+const hasNoOwnRow = (tx: Transaction) =>
+  notExists(
+    tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(
+            caseLawDecisions.sourceId,
+            caseLawIngestionFailureEvidence.sourceId,
+          ),
+          eq(
+            caseLawDecisions.sourceDocumentId,
+            caseLawIngestionFailureEvidence.sourceDocumentId,
+          ),
+        ),
+      ),
+  );
+
 const unreadDetailCount = async (
   tx: Transaction,
   sourceIds: ReturnType<typeof sourcesForAdapter>,
@@ -150,24 +178,41 @@ const unreadDetailCount = async (
         isNotNull(evidence.sourceDocumentId),
         eq(evidence.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL),
         sql`${evidence.payload}::text::jsonb -> 'record' ->> 'type' = 'decision'`,
-        notExists(
-          tx
-            .select({ id: caseLawDecisions.id })
-            .from(caseLawDecisions)
-            .where(
-              and(
-                eq(caseLawDecisions.sourceId, evidence.sourceId),
-                eq(
-                  caseLawDecisions.sourceDocumentId,
-                  evidence.sourceDocumentId,
-                ),
-              ),
-            ),
-        ),
+        hasNoOwnRow(tx),
         hasNoAttachment(tx),
       ),
     );
   return await countRows(tx, rows.as("unread_detail"));
+};
+
+const COURT_UNRECOGNIZED =
+  "court_unrecognized" satisfies DecisionCourtUnrecognizedError["_tag"];
+
+const courtUnrecognizedCounts = async (
+  tx: Transaction,
+  sourceIds: ReturnType<typeof sourcesForAdapter>,
+): Promise<HeldDecisionAttachmentCensus["courtUnrecognized"]> => {
+  const evidence = caseLawIngestionFailureEvidence;
+  const recordsWhere = (condition?: SQL) =>
+    tx
+      .selectDistinct({
+        sourceId: evidence.sourceId,
+        sourceDocumentId: evidence.sourceDocumentId,
+      })
+      .from(evidence)
+      .where(
+        and(
+          inArray(evidence.sourceId, sourceIds),
+          eq(evidence.errorType, COURT_UNRECOGNIZED),
+          condition,
+        ),
+      );
+  const all = await countRows(tx, recordsWhere().as("court_unrecognized"));
+  const waiting = await countRows(
+    tx,
+    recordsWhere(and(hasNoOwnRow(tx), hasNoAttachment(tx))).as("court_waiting"),
+  );
+  return { waiting, stored: all - waiting };
 };
 
 const unmatchedCount = async (
@@ -323,6 +368,7 @@ const censusOf = async (
   return {
     adapterKey,
     unreadDetail: { count: await unreadDetailCount(tx, sourceIds) },
+    courtUnrecognized: await courtUnrecognizedCounts(tx, sourceIds),
     unmatched: { count: await unmatchedCount(tx, sourceIds) },
     hostVanished: { count: vanishedCount, sample: vanishedSample },
     ownRowsMatchingHost: {
