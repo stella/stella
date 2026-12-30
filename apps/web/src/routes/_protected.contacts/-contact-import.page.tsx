@@ -19,6 +19,7 @@ import {
   type ContactImportTaxIdScheme,
   type ContactType,
 } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button, buttonVariants } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -121,8 +122,6 @@ const TAX_ID_SCHEME_LABELS = {
 
 const isSupportedFile = (file: File): boolean =>
   /\.(?:csv|tsv|txt)$/iu.test(file.name);
-
-const isolateBidi = (value: string): string => `\u2068${value}\u2069`;
 
 const isTargetField = (value: unknown): value is ContactImportTargetField =>
   CONTACT_IMPORT_TARGET_FIELDS.some((field) => field === value);
@@ -546,7 +545,7 @@ const MappingStep = ({
         <p className="text-muted-foreground mt-1 text-sm">
           <span className="sr-only">
             {t("contacts.importStudio.fileSummary", {
-              name: isolateBidi(state.file.name),
+              name: isolatedText(state.file.name),
               count: state.inspection.rowCount,
             })}
           </span>
@@ -601,7 +600,7 @@ const MappingStep = ({
                     value={targetField}
                   >
                     <SelectTrigger
-                      aria-label={`${isolateBidi(column.name)}: ${t("contacts.importStudio.stellaField")}`}
+                      aria-label={`${isolatedText(column.name)}: ${t("contacts.importStudio.stellaField")}`}
                     >
                       <SelectValue />
                     </SelectTrigger>

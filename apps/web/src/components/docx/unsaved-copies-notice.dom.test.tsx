@@ -68,6 +68,7 @@ type MountOptions = {
   hasUnsavedCopies?: boolean;
   refuseOnce?: "document" | "list";
   isMainFile?: boolean;
+  fileName?: string;
   canEdit?: boolean;
   copyInHand?: UnsavedCopy["id"];
   opened?: {
@@ -84,6 +85,7 @@ const mount = ({
   hasUnsavedCopies = true,
   refuseOnce,
   isMainFile = true,
+  fileName = copy.fileName,
   canEdit = true,
   copyInHand,
   opened,
@@ -119,7 +121,7 @@ const mount = ({
         }
         return request.method === "GET" && pathname === path
           ? Response.json({
-              copies: [{ ...copy, isMainFile }, ...earlier],
+              copies: [{ ...copy, isMainFile, fileName }, ...earlier],
               nextCursor: null,
             })
           : reply(request);
@@ -213,8 +215,12 @@ test("an earlier main file offers a new version only in its menu", async () => {
   await view.findByRole("menuitem", { name: messages.clauses.saveAsVersion });
 });
 
-test("another file column offers recovery without replacing the main file", async () => {
-  const { button, view } = mount({ isMainFile: false });
+test("another file column is named in reading order and offers recovery without replacing the main file", async () => {
+  const { button, view } = mount({
+    isMainFile: false,
+    fileName: "Annex\u202E 2.docx",
+  });
+  await view.findByText(/saved into \u2068Annex 2\.docx\u2069 on/u);
   await button(folio.unsavedCopySaveSeparately);
   await button(messages.common.download);
   expect(

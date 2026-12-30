@@ -5,8 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { CorrespondenceListResponse } from "@stll/api-contract/correspondence";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { Badge } from "@stll/ui/badge";
-import { isolateText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Heading } from "@stll/ui/heading";
@@ -469,7 +469,7 @@ const SentWith = ({
         address: (chunks) => <span>{chunks}</span>,
         sender: format.list(
           uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
-            ({ address, name }) => isolateText(name || address),
+            ({ address, name }) => isolatedText(name || address),
           ),
           NAME_LIST,
         ),
