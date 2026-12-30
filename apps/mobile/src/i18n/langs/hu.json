@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Még egy ügy, amelyet nem tudsz megnyitni} other {Még # ügy, amelyet nem tudsz megnyitni}}",
       "whoHasAccess": "Kinek van hozzáférése"
     },
+    "shareAnswer": "Válasz megosztása",
     "shareRefusal": {
       "alreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "coworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },
+    "push": {
+      "offer": "Kapja meg ezeket a telefonján is, akkor is, ha a stella be van zárva.",
+      "turnOn": "Bekapcsolás"
+    },
     "title": "Értesítések",
     "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
     "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
     "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
-    "unavailable": "Még nincs szinkronizált csoport."
+    "unavailable": "Itt jelennek meg a rögzített elemek azon csoportjai, amelyeket a számítógépén futó stella alkalmazásból oszt meg."
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

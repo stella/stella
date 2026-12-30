@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Dar # byla, kurios negalite atidaryti} few {Dar # bylos, kurių negalite atidaryti} many {Dar # bylos, kurios negalite atidaryti} other {Dar # bylų, kurių negalite atidaryti}}",
       "whoHasAccess": "Kas turi prieigą"
     },
+    "shareAnswer": "Bendrinti atsakymą",
     "shareRefusal": {
       "alreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "coworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
       "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
     },
+    "push": {
+      "offer": "Gaukite juos ir telefone, net kai stella uždaryta.",
+      "turnOn": "Įjungti"
+    },
     "title": "Pranešimai",
     "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
     "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
     "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
-    "unavailable": "Nesinchronizuota nė viena grupė."
+    "unavailable": "Čia rodomos prisegtų elementų grupės, kurias bendrinate iš „stella“ savo kompiuteryje."
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

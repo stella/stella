@@ -2468,6 +2468,14 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-chevron-owner.ts",
+    "./.oxlint-plugins/mobile-sized-text-fixed.ts",
+    "./.oxlint-plugins/mobile-header-items-owner.ts",
+    "./.oxlint-plugins/mobile-empty-section.ts",
+    "./.oxlint-plugins/mobile-file-name-owner.ts",
+    "./.oxlint-plugins/mobile-bar-insets-owner.ts",
+    "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
+    "./.oxlint-plugins/mobile-header-shown-owner.ts",
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
@@ -3657,6 +3665,83 @@ const config = {
           "error",
           { allowedColumnExpressions: ["table.metadata"] },
         ],
+      },
+    },
+    {
+      // Exercise mobile-header-shown-owner against its regression fixture;
+      // the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-shown-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-load-failure-needs-retry against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-load-failure-needs-retry.fixture.tsx",
+      ],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Exercise mobile-bar-insets-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-bar-insets-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-file-name-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-file-name-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-empty-section against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-empty-section.fixture.tsx"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Exercise mobile-header-items-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-items-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-sized-text-fixed against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-sized-text-fixed.fixture.tsx",
+      ],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // Exercise mobile-chevron-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-chevron-owner.fixture.tsx"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
       },
     },
     {
@@ -6452,6 +6537,70 @@ const config = {
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       rules: {
         "mobile-window-overlay-owner/mobile-window-overlay-owner": "error",
+      },
+    },
+    {
+      // A failed load is never a dead end.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Only useBarInsets reads the header's height.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // FileName alone draws a file's name, so it never breaks in its extension.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // EmptyCard takes a page's room, so a section with nothing uses EmptySection.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Only linked-screen-header sets the buttons that iOS alone draws.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Text sized to fit a shape does not scale with the reader's text size
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // A chevron's meaning is named once, in direction-icons
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
+      },
+    },
+    {
+      // The navigator alone says which screens have a header.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
       },
     },
     {

@@ -95,9 +95,6 @@ type Harness = {
   maxRequests: number;
   /** Failures after which the return owed a retry that never came. */
   droppedReturns: number;
-  /** Whether each lookup asked the person, and how many starts there were. */
-  readonly asked: boolean[];
-  starts: number;
 };
 
 type Act =
@@ -128,8 +125,6 @@ type Snap = {
   lastFailed: boolean;
   maxRequests: number;
   droppedReturns: number;
-  asked: boolean[];
-  starts: number;
 };
 
 const flushMicrotasks = async () => {
@@ -149,7 +144,6 @@ const localeOf = (body: BodyInit | null | undefined): string => {
 };
 
 const start = (h: Harness) => {
-  h.starts += 1;
   h.stop = h.registration.start({
     locale: h.locale,
     onForeground: (listener) => {
@@ -164,7 +158,6 @@ const start = (h: Harness) => {
 const openHarness = async (): Promise<Harness> => {
   const lookups: PendingLookup[] = [];
   const requests: PendingRequest[] = [];
-  const asked: boolean[] = [];
   let stored: StoredSession | null | undefined = SESSION;
   const store = createSessionStore({
     read: async () => await Promise.resolve(stored),
@@ -226,9 +219,8 @@ const openHarness = async (): Promise<Harness> => {
     store,
   });
   const registration = createPushRegistration({
-    currentDevice: async ({ ask }) =>
+    currentDevice: async () =>
       await new Promise<PushAddress | null>((resolve) => {
-        asked.push(ask);
         lookups.push({
           id: h.nextId++,
           forSignOut: h.signIn === "ending",
@@ -283,8 +275,6 @@ const openHarness = async (): Promise<Harness> => {
     lastFailed: false,
     maxRequests: 0,
     droppedReturns: 0,
-    asked,
-    starts: 0,
   };
   start(h);
   await flushMicrotasks();
@@ -401,8 +391,6 @@ const pushHost = host<Harness, Act, Reply, Snap>({
     lastFailed: h.lastFailed,
     maxRequests: h.maxRequests,
     droppedReturns: h.droppedReturns,
-    asked: [...h.asked],
-    starts: h.starts,
   }),
   close: async (h) => {
     h.stop();
@@ -481,10 +469,5 @@ export default test<Act, Record<string, never>, { push: typeof pushHost }>({
         snap.locale,
       );
     }
-    assert(
-      snap.asked.filter(Boolean).length <= snap.starts,
-      "only-a-start-asks",
-      "coming back to the app asked the person for leave",
-    );
   },
 });

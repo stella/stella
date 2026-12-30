@@ -17,12 +17,13 @@ import {
 } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
+import { ChoiceIcon } from "@/components/direction-icons";
 import { MatterTile } from "@/components/matter-tile";
 import { PickerCard, PickerRow } from "@/components/picker-row";
 import { useTextStart } from "@/components/use-text-start";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
+import { CheckIcon } from "@/icons.gen";
 import {
   chooseRole,
   confirmationMessage,
@@ -197,7 +198,7 @@ export const ShareRow = ({
             <Text className="shrink" variant="label">
               {value}
             </Text>
-            <ChevronDownIcon color={ui.mutedForeground} size={16} />
+            <ChoiceIcon color={ui.mutedForeground} size={16} />
           </View>
         ) : null}
       </View>

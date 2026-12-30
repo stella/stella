@@ -535,6 +535,24 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["apps/mobile/src/components/window-overlay.tsx"],
     },
   ],
+  // An iPad's tab bar floats under the navigation bar, whose height leaves it
+  // out: a page padded by that height alone starts underneath the tabs.
+  "mobile-bar-insets-owner": [
+    {
+      messageId: "requireBarInsets",
+      message:
+        "Take the room the bars cover from useBarInsets in " +
+        "'@/components/use-bar-insets'. The header's height alone leaves " +
+        "out an iPad's tab bar, which floats below it.",
+      modules: [packageWithSubpaths("expo-router")],
+      restriction: {
+        type: "exports",
+        names: new Set(["useHeaderHeight"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: ["apps/mobile/src/components/use-bar-insets.ts"],
+    },
+  ],
   "no-raw-use-effect": [
     {
       messageId: "noRawUseEffect",

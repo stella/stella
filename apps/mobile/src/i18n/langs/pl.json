@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Jeszcze jedna sprawa, której nie możesz otworzyć} few {Jeszcze # sprawy, których nie możesz otworzyć} many {Jeszcze # spraw, których nie możesz otworzyć} other {Jeszcze # sprawy, której nie możesz otworzyć}}",
       "whoHasAccess": "Kto ma dostęp"
     },
+    "shareAnswer": "Udostępnij odpowiedź",
     "shareRefusal": {
       "alreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "coworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
       "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
     },
+    "push": {
+      "offer": "Otrzymuj je także na telefonie, nawet gdy stella jest zamknięta.",
+      "turnOn": "Włącz"
+    },
     "title": "Powiadomienia",
     "unreadLabel": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanego powiadomienia}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
     "failed": "Nie udało się wczytać zsynchronizowanych przypiętych elementów. Spróbuj ponownie udostępnić grupy z aplikacji komputerowej.",
     "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
-    "unavailable": "Nie zsynchronizowano żadnych grup."
+    "unavailable": "Tutaj pojawią się grupy przypiętych elementów udostępnione z aplikacji stella na komputerze."
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

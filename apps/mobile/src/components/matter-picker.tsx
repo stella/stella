@@ -34,11 +34,14 @@ export const MatterPicker = ({
   inline = false,
   disabled = false,
   matters,
+  missing = false,
   noneLabel,
   onSelect,
   selected,
 }: {
   matters: Promise<Result<MatterSummary[], unknown>>;
+  /** The form was sent without a matter, which it needs. */
+  missing?: boolean;
   noneLabel?: string;
   disabled?: boolean;
   inline?: boolean;
@@ -67,6 +70,11 @@ export const MatterPicker = ({
   const Rows = inline ? InlineRows : PickerCard;
   return (
     <View className="gap-2">
+      {missing && !inline ? (
+        <Text accessibilityLiveRegion="polite" variant="error">
+          {t("chooseMatter")}
+        </Text>
+      ) : null}
       <Input
         accessibilityLabel={t("findMatter")}
         disabled={disabled}
@@ -135,6 +143,7 @@ export const MatterPicker = ({
 
 export const MatterChoice = ({
   matters,
+  missing = false,
   noneLabel,
   label,
   selected,
@@ -145,6 +154,8 @@ export const MatterChoice = ({
   disabled,
 }: {
   matters: Promise<Result<MatterSummary[], unknown>>;
+  /** The form was sent without a matter, which it needs. */
+  missing?: boolean;
   noneLabel?: string;
   label: string;
   selected: string | null;
@@ -181,6 +192,7 @@ export const MatterChoice = ({
         expanded={expanded}
         onPress={onPress}
         disabled={disabled}
+        tone={missing ? "missing" : undefined}
       />
       {expanded ? (
         <MatterPicker

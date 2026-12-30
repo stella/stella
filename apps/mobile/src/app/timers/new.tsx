@@ -100,7 +100,7 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
           title: t("newTimer"),
           ...screen.options,
           ...linkedFormAction({
-            disabled: starting || dictating,
+            busy: starting || dictating,
             label: t("start"),
             onPress: start,
           }),

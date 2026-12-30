@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Ešte jeden spis, ktorý nemôžete otvoriť} few {Ešte # spisy, ktoré nemôžete otvoriť} many {Ešte # spisu, ktorý nemôžete otvoriť} other {Ešte # spisov, ktoré nemôžete otvoriť}}",
       "whoHasAccess": "Kto má prístup"
     },
+    "shareAnswer": "Zdieľať odpoveď",
     "shareRefusal": {
       "alreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
       "coworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
       "saveUnconfirmed": "Server neodpovedal, takže toto nastavenie možno nie je uložené. Načítajte znova a uvidíte, čo sa uložilo."
     },
+    "push": {
+      "offer": "Dostávajte ich aj na telefón, aj keď je stella zatvorená.",
+      "turnOn": "Zapnúť"
+    },
     "title": "Oznámenia",
     "unreadLabel": "{count, plural, one {# neprečítané oznámenie} few {# neprečítané oznámenia} other {# neprečítaných oznámení} many {# neprečítaného oznámenia}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Tieto pripnuté položky sú na klávesnici stella dostupné až 5 minút.",
     "failed": "Synchronizované pripnuté položky sa nepodarilo načítať. Skúste skupiny znova zdieľať z počítačovej aplikácie.",
     "keyboardFailed": "Prístup klávesnice sa nepodarilo zmeniť.",
-    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny."
+    "unavailable": "Tu sa zobrazia skupiny pripnutých položiek, ktoré nazdieľate z aplikácie stella v počítači."
   },
   "quickDictation": {
     "activityReady": "Diktát je pripravený",

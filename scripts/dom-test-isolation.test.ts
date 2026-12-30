@@ -9,7 +9,8 @@ import path from "node:path";
 // such tests runs them isolated: `bun test --isolate`, or the web app's runner,
 // which gives DOM tests their own process.
 const ROOT = path.join(import.meta.dirname, "..");
-const DOM_REGISTRATION = /GlobalRegistrator\.register\(/u;
+const DOM_REGISTRATION =
+  /(?:GlobalRegistrator\.register|registerDomEnvironment)\(/u;
 const OWN_PROCESS_RUNNERS: ReadonlySet<string> = new Set(["apps/web"]);
 
 const workspaceOf = (file: string): string =>
@@ -49,7 +50,7 @@ const unitTestScripts = (workspace: string): string[] => {
     return [];
   }
   return Object.entries(manifest.scripts).flatMap(([name, command]) =>
-    (name === "test" || name === "test:unit") &&
+    (name === "test" || name === "test:unit" || name === "test:bun") &&
     typeof command === "string" &&
     /\bbun test\b/u.test(command)
       ? [command]

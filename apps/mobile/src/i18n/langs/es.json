@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Un asunto más que no puedes abrir} many {# asuntos más que no puedes abrir} other {# asuntos más que no puedes abrir}}",
       "whoHasAccess": "Quién tiene acceso"
     },
+    "shareAnswer": "Compartir respuesta",
     "shareRefusal": {
       "alreadyParticipant": "Este chat ya está compartido con esta persona.",
       "coworkUnavailableForLocalRun": "Este chat se ejecuta en un ordenador, así que solo se puede compartir para lectura. Ejecútalo en la nube para trabajar en él juntos.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."
     },
+    "push": {
+      "offer": "Recíbelas también en tu teléfono, incluso con stella cerrada.",
+      "turnOn": "Activar"
+    },
     "title": "Notificaciones",
     "unreadLabel": "{count, plural, one {# notificación sin leer} other {# notificaciones sin leer} many {# notificaciones sin leer}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Estos elementos fijados están disponibles en el teclado de stella durante un máximo de 5 minutos.",
     "failed": "No se pudieron cargar tus elementos fijados sincronizados. Prueba a compartir de nuevo los grupos desde la aplicación de escritorio.",
     "keyboardFailed": "No se pudo cambiar el acceso del teclado.",
-    "unavailable": "No se ha sincronizado ningún grupo."
+    "unavailable": "Aquí aparecen los grupos de elementos fijados que compartas desde stella en tu ordenador."
   },
   "quickDictation": {
     "activityReady": "Dictado listo",

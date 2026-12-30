@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Eine weitere Akte, die Sie nicht öffnen können} other {# weitere Akten, die Sie nicht öffnen können}}",
       "whoHasAccess": "Wer hat Zugriff"
     },
+    "shareAnswer": "Antwort teilen",
     "shareRefusal": {
       "alreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
       "coworkUnavailableForLocalRun": "Dieser Chat läuft auf einem Computer und kann daher nur zum Lesen geteilt werden. Führen Sie ihn in der Cloud aus, um gemeinsam darin zu arbeiten.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },
+    "push": {
+      "offer": "Erhalten Sie diese auch auf Ihrem Telefon, selbst wenn stella geschlossen ist.",
+      "turnOn": "Aktivieren"
+    },
     "title": "Benachrichtigungen",
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
     "failed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen.",
     "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
-    "unavailable": "Es wurden noch keine Gruppen synchronisiert."
+    "unavailable": "Hier erscheinen die Gruppen angehefteter Einträge, die Sie in stella auf Ihrem Computer teilen."
   },
   "quickDictation": {
     "activityReady": "Diktat bereit",

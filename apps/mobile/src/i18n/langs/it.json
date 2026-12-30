@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Un’altra pratica che non puoi aprire} many {# altre pratiche che non puoi aprire} other {# altre pratiche che non puoi aprire}}",
       "whoHasAccess": "Chi ha accesso"
     },
+    "shareAnswer": "Condividi risposta",
     "shareRefusal": {
       "alreadyParticipant": "Questa chat è già condivisa con questa persona.",
       "coworkUnavailableForLocalRun": "Questa chat viene eseguita su un computer, quindi può essere condivisa solo in visualizzazione. Eseguila nel cloud per lavorarci insieme.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
       "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."
     },
+    "push": {
+      "offer": "Ricevile anche sul telefono, anche quando stella è chiusa.",
+      "turnOn": "Attiva"
+    },
     "title": "Notifiche",
     "unreadLabel": "{count, plural, one {# notifica non letta} many {# notifiche non lette} other {# notifiche non lette}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
     "failed": "Impossibile caricare gli elementi fissati sincronizzati. Prova a condividere di nuovo i gruppi dall’app desktop.",
     "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
-    "unavailable": "Nessun gruppo sincronizzato."
+    "unavailable": "Qui compaiono i gruppi di elementi fissati che condividi da stella sul computer."
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

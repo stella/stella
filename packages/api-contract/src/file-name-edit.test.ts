@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { resolveFileRenameSubmission, splitFileName } from "./file-name-edit";
+import {
+  breakableFileName,
+  resolveFileRenameSubmission,
+  splitFileName,
+} from "./file-name-edit";
 
 describe("splitting a document name for editing", () => {
   test("separates the extension from the editable base name", () => {
@@ -130,5 +134,20 @@ describe("committing a file rename", () => {
         currentName: "report.final.txt",
       }),
     ).toEqual({ type: "commit", name: "report.txt draft.txt" });
+  });
+});
+
+describe("breaking a document name over lines", () => {
+  test.each([
+    ["Cedar_Cloud_Lease_2025.pdf", "Cedar_|Cloud_|Lease_|2025.pdf"],
+    ["Extract-of-title.docx", "Extract-|of-|title.docx"],
+    ["Share purchase agreement.docx", "Share purchase agreement.docx"],
+    ["Atlas - final.pdf", "Atlas - final.pdf"],
+    ["Handelsregisterauszug.pdf", "Handelsregisterauszug|.pdf"],
+    // Not extensions, so nothing may part from what stands before the dot.
+    ["Novák v. Dvořák", "Novák v. Dvořák"],
+    [".env", ".env"],
+  ])("%s", (name, broken) => {
+    expect(breakableFileName(name).replaceAll("\u200B", "|")).toBe(broken);
   });
 });

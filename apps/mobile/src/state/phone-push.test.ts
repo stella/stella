@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { createPhonePushStore, pushSettings } from "@/state/phone-push";
+import type { PushPermission } from "@/state/phone-push";
 
 describe("push on this phone", () => {
   test("another registered phone never hides what this one needs", () => {
-    for (const phone of ["not-allowed", "unsupported"] as const) {
+    for (const phone of ["undecided", "not-allowed", "unsupported"] as const) {
       expect(pushSettings({ accountHasPhone: true, phone })).toEqual({
         guidance: phone,
         switches: "open",
@@ -28,22 +29,22 @@ describe("push on this phone", () => {
   test("a build without push says so and never asks the system", async () => {
     const store = createPhonePushStore(null);
     await store.refresh();
+    await store.turnOn();
     expect(store.read()).toBe("unsupported");
   });
 
   test("the latest answer of the system wins, and a failed read keeps it", async () => {
-    const answers: ((allowed: boolean) => void)[] = [];
+    const answers: ((permission: PushPermission) => void)[] = [];
     let failing = false;
-    const store = createPhonePushStore(
-      async () =>
-        await new Promise<boolean>((resolve, reject) => {
-          if (failing) {
-            reject(new TypeError("unavailable"));
-            return;
-          }
-          answers.push(resolve);
-        }),
-    );
+    const answer = async () =>
+      await new Promise<PushPermission>((resolve, reject) => {
+        if (failing) {
+          reject(new TypeError("unavailable"));
+          return;
+        }
+        answers.push(resolve);
+      });
+    const store = createPhonePushStore({ ask: answer, read: answer });
     let published = 0;
     store.subscribe(() => {
       published += 1;
@@ -52,9 +53,9 @@ describe("push on this phone", () => {
 
     const older = store.refresh();
     const newer = store.refresh();
-    answers.at(1)?.(true);
+    answers.at(1)?.("allowed");
     await newer;
-    answers.at(0)?.(false);
+    answers.at(0)?.("not-allowed");
     await older;
     expect(store.read()).toBe("allowed");
 
@@ -62,5 +63,24 @@ describe("push on this phone", () => {
     await store.refresh();
     expect(store.read()).toBe("allowed");
     expect(published).toBe(1);
+  });
+
+  test("only turning alerts on opens the system's question", async () => {
+    let questions = 0;
+    const store = createPhonePushStore({
+      ask: async () => {
+        questions += 1;
+        return await Promise.resolve("allowed");
+      },
+      read: async () => await Promise.resolve("undecided"),
+    });
+    await store.refresh();
+    await store.refresh();
+    expect(store.read()).toBe("undecided");
+    expect(questions).toBe(0);
+
+    await store.turnOn();
+    expect(store.read()).toBe("allowed");
+    expect(questions).toBe(1);
   });
 });

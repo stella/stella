@@ -46,14 +46,17 @@ import { useAppColors } from "@/theme";
  * to refresh, the next page on "load more".
  */
 export const MatterEntities = ({
+  opensWith,
   source,
   workspaceId,
 }: {
+  /** What the list shows at first: what the person asked to see all of. */
+  opensWith: MatterFilter;
   source: AccessTokenSource;
   workspaceId: string;
 }) => {
   const { end } = useSession();
-  const [filter, setFilter] = useState<MatterFilter>("all");
+  const [filter, setFilter] = useState(opensWith);
   // The documents column, looked up once: its files name each document's
   // format. Without it the rows still list, only without formats.
   const [fileField] = useState(async () => {

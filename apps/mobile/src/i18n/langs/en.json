@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {One more matter that you cannot open} other {# more matters that you cannot open}}",
       "whoHasAccess": "Who has access"
     },
+    "shareAnswer": "Share answer",
     "shareRefusal": {
       "alreadyParticipant": "This chat is already shared with this person.",
       "coworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },
+    "push": {
+      "offer": "Get these on your phone too, even when stella is closed.",
+      "turnOn": "Turn on"
+    },
     "title": "Notifications",
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
     "failed": "Couldn’t load your synced pins. Try sharing the groups again from desktop.",
     "keyboardFailed": "Could not change keyboard access.",
-    "unavailable": "No groups have been synced."
+    "unavailable": "Pin groups you share from stella on your computer appear here."
   },
   "quickDictation": {
     "activityReady": "Dictation ready",

@@ -476,6 +476,7 @@
       "unavailableMatters": "{count, plural, one {Veel üks toimik, mida te ei saa avada} other {Veel # toimikut, mida te ei saa avada}}",
       "whoHasAccess": "Kellel on juurdepääs"
     },
+    "shareAnswer": "Jaga vastust",
     "shareRefusal": {
       "alreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "coworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",
@@ -1251,6 +1252,10 @@
       "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
       "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
+    "push": {
+      "offer": "Saage need ka telefoni, isegi kui stella on suletud.",
+      "turnOn": "Lülita sisse"
+    },
     "title": "Teavitused",
     "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
@@ -1271,7 +1276,7 @@
     "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
     "failed": "Sünkroonitud kinnitusi ei saanud laadida. Proovi rühmi töölauarakenduses uuesti jagada.",
     "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
-    "unavailable": "Ühtegi rühma pole sünkroonitud."
+    "unavailable": "Siin kuvatakse kinnitatud üksuste rühmad, mida jagate oma arvuti rakendusest stella."
   },
   "quickDictation": {
     "activityReady": "Dikteering on valmis",
