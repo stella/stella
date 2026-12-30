@@ -5669,26 +5669,31 @@ describe("file thread binding", () => {
       { preconnect: previousFetch.preconnect },
     );
     const client = new QueryClient();
-    const chatOf = async (key: typeof fileKey) =>
-      await client.query(
-        fileChatThreadOptions({
-          activeOrganizationId: "org-1",
-          key,
-          hasDocxEditSurface: true,
-        }),
-      );
+    const optionsOf = (key: typeof fileKey, activeOrganizationId = "org-1") =>
+      fileChatThreadOptions({
+        activeOrganizationId,
+        key,
+        hasDocxEditSurface: true,
+      });
 
-    const { threadId } = await chatOf(fileKey);
-    expect(await chatOf({ ...fileKey, fieldId: "field-2" })).toMatchObject({
-      threadExists: false,
-      threadId,
-    });
-    for (const other of [
-      { ...fileKey, fieldId: "field-annex" },
-      { ...fileKey, entityId: "entity-2" },
-    ]) {
-      expect((await chatOf(other)).threadId).not.toBe(threadId);
+    const { threadId } = await client.query(optionsOf(fileKey));
+    expect(
+      await client.query(optionsOf({ ...fileKey, fieldId: "field-2" })),
+    ).toMatchObject({ threadExists: false, threadId });
+
+    // The same page may have held each of these: none takes over the text.
+    const others = [
+      optionsOf({ ...fileKey, fieldId: "field-annex" }),
+      optionsOf({ ...fileKey, entityId: "entity-2" }),
+      optionsOf({ ...fileKey, workspaceId: "workspace-2" }),
+      optionsOf({ ...fileKey, userId: "user-2" }),
+      optionsOf(fileKey, "org-2"),
+    ];
+    const chatsOfOthers: string[] = [];
+    for (const other of others) {
+      chatsOfOthers.push((await client.query(other)).threadId);
     }
+    expect(new Set([threadId, ...chatsOfOthers]).size).toBe(others.length + 1);
 
     // The first message on the new version begins the chat of both.
     await materializeFileChatThread({
@@ -5698,21 +5703,16 @@ describe("file thread binding", () => {
       hasDocxEditSurface: true,
       key: { ...fileKey, fieldId: "field-2" },
     });
-    const heldOn = (fieldId: string) =>
-      client.getQueryData(
-        fileChatThreadOptions({
-          activeOrganizationId: "org-1",
-          key: { ...fileKey, fieldId },
-          hasDocxEditSurface: true,
-        }).queryKey,
-      );
-    for (const version of ["field-1", "field-2"]) {
-      expect(heldOn(version)).toMatchObject({
-        threadExists: true,
-        threadId: stored,
-      });
+    for (const fieldId of ["field-1", "field-2"]) {
+      expect(
+        client.getQueryData(optionsOf({ ...fileKey, fieldId }).queryKey),
+      ).toMatchObject({ threadExists: true, threadId: stored });
     }
-    expect(heldOn("field-annex")).toMatchObject({ threadExists: false });
+    expect(
+      others.map(({ queryKey }) => client.getQueryData(queryKey)),
+    ).toMatchObject(
+      chatsOfOthers.map((other) => ({ threadExists: false, threadId: other })),
+    );
   });
 
   test("a file with a thread starts its tool grants read with the binding", async () => {
