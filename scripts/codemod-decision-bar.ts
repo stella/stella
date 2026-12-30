@@ -60,7 +60,7 @@ const control = (element: JSXElement, close: string, source: string) => {
     (size &&
       (size.type !== "JSXAttribute" ||
         size.value?.type !== "Literal" ||
-        String(size.value.value).startsWith("icon")))
+        size.value.value.startsWith("icon")))
   ) {
     return null;
   }
@@ -122,13 +122,13 @@ export const migrateDecisions = (file: string, source: string) => {
   const edits: { start: number; end: number; text: string }[] = [];
   walk(program, (node) => {
     if (node.type !== "JSXElement" || !node.closingElement) {
-      return;
+      return undefined;
     }
     const { name } = node.openingElement;
     const tag = source.slice(name.start, name.end);
     const owner = owners.get(tag);
     if (!owner || imports.get(tag) !== prefix + owner) {
-      return;
+      return undefined;
     }
     const children = node.children.filter(
       (child) => child.type !== "JSXText" || child.value.trim() !== "",
@@ -139,7 +139,7 @@ export const migrateDecisions = (file: string, source: string) => {
       left?.type !== "JSXElement" ||
       right?.type !== "JSXElement"
     ) {
-      return;
+      return undefined;
     }
     const close = tag.replace(/Footer$/u, "Close");
     const first = control(left, close, source);
@@ -149,14 +149,14 @@ export const migrateDecisions = (file: string, source: string) => {
       !last ||
       ((first.close || last.close) && imports.get(close) !== prefix + owner)
     ) {
-      return;
+      return undefined;
     }
     if (
       !first.destructive &&
       !first.close &&
       !/"common\.(?:cancel|back)"/u.test(first.text)
     ) {
-      return;
+      return undefined;
     }
     const secondary = first.destructive ? "destructive" : "cancel";
     edits.push({
