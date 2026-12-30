@@ -288,10 +288,10 @@ test("an open document on a phone offers every way on and saves after switching 
 
   await goOn.click(ready);
   const question = page.getByRole("alertdialog", {
-    name: messages.common.confirmAction,
+    name: messages.common.leaveUnsavedTitle,
   });
   await expect(question).toContainText(
-    messages.common.unsavedLeaveConfirm,
+    messages.common.leaveUnsavedDescription,
     ready,
   );
   await expect(question).not.toContainText(
