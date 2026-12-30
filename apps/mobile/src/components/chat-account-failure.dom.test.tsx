@@ -448,6 +448,8 @@ test("an answer that continues an allowed call names it, and what ran before", a
       ),
     );
   const container = await show(page([ASKED, paused], null), "member");
+  expect(container.textContent).toContain(DELETE);
+  expect(container.textContent).not.toContain("Mcp external");
   await act(async () => {
     press(container, messages.chat.approvalAllowOnce);
   });
