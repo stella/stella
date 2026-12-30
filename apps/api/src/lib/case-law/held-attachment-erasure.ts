@@ -86,6 +86,12 @@ export const parkAttachmentsOfErasedDecisionTx = async (
         WHERE ${caseLawDecisionSourceIdentities.sourceId} = ${evidence.sourceId}
           AND ${caseLawDecisionSourceIdentities.sourceDocumentId} = ${evidence.sourceDocumentId}
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM ${caseLawHeldDecisionAttachments}
+        WHERE ${caseLawHeldDecisionAttachments.sourceId} = ${evidence.sourceId}
+          AND ${caseLawHeldDecisionAttachments.sourceDocumentId} = ${evidence.sourceDocumentId}
+          AND ${caseLawHeldDecisionAttachments.hostDecisionId} IS NOT NULL
+      )
   `;
   // Reserve locks the ledger before the evidence row. Erasure takes the same
   // order and blanks the captured payload digest, keeping only a deny marker

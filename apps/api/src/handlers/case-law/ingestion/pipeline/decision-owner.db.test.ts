@@ -40,6 +40,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawDecisionSupplements,
+  caseLawFailureEvidenceRetryRecords,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
   caseLawIngestionFailures,
@@ -1840,11 +1841,12 @@ describe("a record that declares a held-decision attachment", () => {
   );
 
   test.each([
-    { taken: "is free", owned: false },
-    { taken: "names a decision of its own", owned: true },
+    { taken: "is free", owner: "none" },
+    { taken: "names a decision of its own", owner: "decision" },
+    { taken: "is attached to another ruling", owner: "attachment" },
   ])(
     "an erasure removes what was parked for the ruling under an id that $taken",
-    async ({ owned }) => {
+    async ({ owner }) => {
       const docket = `2 Cdon ${++ordinal}/1997`;
       const { host, collection, declaration, hostRow } =
         await heldSources(docket);
@@ -1897,18 +1899,52 @@ describe("a record that declares a held-decision attachment", () => {
           recordIdentity: `${INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT}:${hostRow.id}`,
         },
       ]);
-      if (owned) {
+      if (owner === "decision") {
         await store({
           sourceId: host.id,
           input: observation({ sourceDocumentId: "new" }),
           order: 21,
         });
       }
+      if (owner === "attachment") {
+        const other = await createSource("other court");
+        await store({
+          sourceId: other.id,
+          input: observation({ sourceDocumentId: "other" }),
+          order: 21,
+        });
+        const [attachment = panic("The collection entry is attached")] =
+          await db
+            .select()
+            .from(caseLawHeldDecisionAttachments)
+            .where(eq(caseLawHeldDecisionAttachments.sourceId, collection.id));
+        await db.insert(caseLawHeldDecisionAttachments).values({
+          ...attachment,
+          sourceId: host.id,
+          sourceDocumentId: "new",
+          hostDecisionId: (await onlyRow(other.id)).id,
+        });
+      }
       await scopedDb(async (tx) => {
         await lockCaseLawDecisionRows({ tx, decisionIds: [hostRow.id] });
         await parkAttachmentsOfErasedDecisionTx(tx, hostRow.id);
       });
-      expect(await parkedFor()).toEqual(owned ? [earlier] : []);
+      const isFree = owner === "none";
+      expect(await parkedFor()).toEqual(isFree ? [] : [earlier]);
+      const denied = await db
+        .select({ order: caseLawFailureEvidenceRetryRecords.observationOrder })
+        .from(caseLawFailureEvidenceRetryRecords)
+        .where(
+          and(
+            eq(caseLawFailureEvidenceRetryRecords.sourceId, host.id),
+            eq(
+              caseLawFailureEvidenceRetryRecords.recordKey,
+              createSha256().update("new").digest("hex"),
+            ),
+            eq(caseLawFailureEvidenceRetryRecords.holdReason, "withdrawn"),
+          ),
+        );
+      expect(denied).toHaveLength(isFree ? 1 : 0);
     },
   );
 
