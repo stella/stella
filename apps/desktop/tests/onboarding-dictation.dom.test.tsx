@@ -151,6 +151,7 @@ test("setup names the silent input and opens the microphone choice", async () =>
       name: dictation.notice.chooseMicrophone,
     }),
   );
+  expect(view.queryByText("Listening to AirPods Pro 3.")).toBeNull();
   await waitFor(() => {
     expect(native.calls).toContainEqual({
       args: { action: "fix", kind: "microphoneSilent" },

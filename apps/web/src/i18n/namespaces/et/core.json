@@ -1102,8 +1102,8 @@
     "leaveAction": "Lahku sellegipoolest",
     "leaveTitle": "Kas lahkuda sellegipoolest?",
     "noOrganization": {
-      "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
-      "title": "Sellel lehel ei saa te enam salvestada"
+      "description": "Teie tekst on alles. Kopeerige see enne jätkamist. Kui soovite selle hoopis siin salvestada, avage sama organisatsioon teisel vahekaardil.",
+      "title": "Selles brauseris pole ühtegi organisatsiooni avatud"
     },
     "otherOrganization": {
       "continueIn": "Jätka organisatsioonis {organization}",

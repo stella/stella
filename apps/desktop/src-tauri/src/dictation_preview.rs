@@ -9,7 +9,7 @@
 
 use std::sync::{
   Mutex, OnceLock,
-  atomic::{AtomicBool, Ordering},
+  atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 use std::time::{Duration, Instant};
@@ -963,7 +963,7 @@ fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: boo
           apply(app, |preview| preview.menu(id, false, 0));
         }
         let mut current = accepting;
-        if hit != accepting && window.set_ignore_cursor_events(!hit).is_ok() {
+        if hit != accepting && set_ignore_cursor_events(&window, !hit) {
           current = hit;
           if !hit {
             crate::logging::best_effort(
@@ -1120,13 +1120,12 @@ pub fn dictation_preview_drag(
   let movement =
     state.update(|preview| preview.drag(id, dx, dy, end, hint_clock(Instant::now())));
   if let Some(DragMovement { area, origin, save }) = movement {
-    crate::window_placement::place_window(
+    place_panel(
       &window,
       area,
       origin,
       tauri::LogicalSize::new(WIDTH, HEIGHT),
-    )
-    .map_err(|error| error.to_string())?;
+    )?;
     if let Some((file, offset)) = save {
       let json = serde_json::to_string(&offset).map_err(|error| error.to_string())?;
       crate::device_preference::DevicePreference::in_app_data(&file).write(&json)?;
@@ -1180,12 +1179,54 @@ fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)>
   Some((screen, origin, anchor))
 }
 
-/// Creates the panel the first time it is needed; it is hidden, not closed,
-/// between dictations.
-fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-  if let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) {
+/// Serializes off-main-thread creation of the preview window so a warm-up
+/// and a concurrent key press never build two windows for the same label.
+/// Main-thread code (`follow`, `track_pointer`, commands) never takes this lock.
+static WINDOW_BUILD: Mutex<()> = Mutex::new(());
+
+const WARM_IDLE: u8 = 0;
+const WARM_IN_FLIGHT: u8 = 1;
+const WARM_FAILED: u8 = 2;
+
+static WARM_STATE: AtomicU8 = AtomicU8::new(WARM_IDLE);
+
+fn try_begin_warm(state: &AtomicU8, exists: bool) -> bool {
+  if exists {
+    return false;
+  }
+  state
+    .compare_exchange(
+      WARM_IDLE,
+      WARM_IN_FLIGHT,
+      Ordering::AcqRel,
+      Ordering::Acquire,
+    )
+    .is_ok()
+}
+
+fn finish_warm(state: &AtomicU8, created: bool) {
+  state.store(
+    if created { WARM_IDLE } else { WARM_FAILED },
+    Ordering::Release,
+  );
+}
+
+fn ensure_window_with<W>(
+  gate: &Mutex<()>,
+  mut existing: impl FnMut() -> Option<W>,
+  build: impl FnOnce() -> Option<W>,
+) -> Option<W> {
+  if let Some(window) = existing() {
     return Some(window);
   }
+  let _guard = gate.lock().unwrap_or_else(|error| error.into_inner());
+  if let Some(window) = existing() {
+    return Some(window);
+  }
+  build()
+}
+
+fn build_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   let builder = crate::app_window::builder(
     app,
     PREVIEW_WINDOW_LABEL,
@@ -1210,6 +1251,32 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
       None
     }
   }
+}
+
+/// Creates the panel the first time it is needed; it is hidden, not closed,
+/// between dictations.
+fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+  ensure_window_with(
+    &WINDOW_BUILD,
+    || app.get_webview_window(PREVIEW_WINDOW_LABEL),
+    || build_window(app),
+  )
+}
+
+/// Pre-creates the hidden preview window off the main thread so the first
+/// shortcut press does not stall the main thread building WebView2.
+pub fn warm_window(app: &AppHandle) {
+  if !try_begin_warm(
+    &WARM_STATE,
+    app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some(),
+  ) {
+    return;
+  }
+  let app = app.clone();
+  tauri::async_runtime::spawn_blocking(move || {
+    let created = window(&app).is_some();
+    finish_warm(&WARM_STATE, created);
+  });
 }
 
 /// Places the panel, creating it the first time. Called off the main thread:
@@ -1239,7 +1306,7 @@ fn place(app: &AppHandle) {
     return;
   };
   crate::logging::best_effort(
-    crate::window_placement::place_window(
+    place_panel(
       &window,
       screen,
       origin,
@@ -1247,6 +1314,49 @@ fn place(app: &AppHandle) {
     ),
     "dictation preview could not be placed",
   );
+}
+
+fn place_panel(
+  window: &tauri::WebviewWindow,
+  screen: WorkArea,
+  origin: LogicalPosition<f64>,
+  size: tauri::LogicalSize<f64>,
+) -> Result<(), String> {
+  #[cfg(target_os = "windows")]
+  {
+    let position: tauri::PhysicalPosition<i32> =
+      origin.to_physical(screen.scale_factor);
+    let physical: tauri::PhysicalSize<u32> = size.to_physical(screen.scale_factor);
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    let width = i32::try_from(physical.width).map_err(|error| error.to_string())?;
+    let height = i32::try_from(physical.height).map_err(|error| error.to_string())?;
+    if stella_desktop_macos::place_dictation_panel(
+      hwnd.0 as isize,
+      position.x,
+      position.y,
+      width,
+      height,
+    ) {
+      Ok(())
+    } else {
+      Err("SetWindowPos failed for dictation preview".to_owned())
+    }
+  }
+  #[cfg(not(target_os = "windows"))]
+  crate::window_placement::place_window(window, screen, origin, size)
+    .map_err(|error| error.to_string())
+}
+
+fn set_ignore_cursor_events(window: &tauri::WebviewWindow, ignore: bool) -> bool {
+  #[cfg(target_os = "windows")]
+  return window.hwnd().is_ok_and(|hwnd| {
+    stella_desktop_macos::set_dictation_panel_ignore_cursor_events(
+      hwnd.0 as isize,
+      ignore,
+    )
+  });
+  #[cfg(not(target_os = "windows"))]
+  window.set_ignore_cursor_events(ignore).is_ok()
 }
 
 /// Shows or hides the window, on the main thread and by what the panel shows
@@ -1302,7 +1412,7 @@ fn present_ignoring(
 #[cfg(not(target_os = "macos"))]
 fn present(window: &tauri::WebviewWindow) -> bool {
   present_ignoring(
-    || window.set_ignore_cursor_events(true).is_ok(),
+    || set_ignore_cursor_events(window, true),
     || {
       #[cfg(target_os = "windows")]
       return window.hwnd().is_ok_and(|hwnd| {
@@ -2015,5 +2125,99 @@ mod tests {
     assert_eq!(clamp_loudness(f32::NAN), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::INFINITY), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::NEG_INFINITY), SILENT_DBFS);
+  }
+
+  #[test]
+  fn concurrent_window_calls_build_once_and_share_the_result() {
+    use std::sync::{Arc, Condvar, atomic::AtomicUsize};
+
+    let gate = Arc::new(Mutex::new(()));
+    let slot = Arc::new(Mutex::new(None::<u32>));
+    let builds = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new((Mutex::new(false), Condvar::new()));
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+
+    let first = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      let entered = Arc::clone(&entered);
+      let release = Arc::clone(&release);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *entered.0.lock().unwrap() = true;
+            entered.1.notify_all();
+            drop(
+              release
+                .1
+                .wait_while(release.0.lock().unwrap(), |go| !*go)
+                .unwrap(),
+            );
+            *slot.lock().unwrap() = Some(42);
+            Some(42)
+          },
+        )
+      })
+    };
+
+    // Wait until the first caller is inside `build`, holding `gate`.
+    drop(
+      entered
+        .1
+        .wait_while(entered.0.lock().unwrap(), |started| !*started)
+        .unwrap(),
+    );
+
+    let second = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *slot.lock().unwrap() = Some(99);
+            Some(99)
+          },
+        )
+      })
+    };
+
+    // Let the first builder finish and release the gate.
+    *release.0.lock().unwrap() = true;
+    release.1.notify_all();
+
+    assert_eq!(first.join().unwrap(), Some(42));
+    assert_eq!(second.join().unwrap(), Some(42));
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn failed_warm_does_not_retry_while_a_press_still_builds() {
+    let state = AtomicU8::new(WARM_IDLE);
+    let gate = Mutex::new(());
+    assert!(try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, false));
+    finish_warm(&state, false);
+    assert!(!try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, true));
+
+    // A real press calls `ensure_window_with` directly and still builds.
+    let created = std::cell::Cell::new(None);
+    let built = ensure_window_with(
+      &gate,
+      || created.get(),
+      || {
+        created.set(Some(7));
+        created.get()
+      },
+    );
+    assert_eq!(built, Some(7));
   }
 }

@@ -1102,8 +1102,8 @@
     "leaveAction": "Sair mesmo assim",
     "leaveTitle": "Sair mesmo assim?",
     "noOrganization": {
-      "description": "Seu texto ainda está aqui. Se precisar dele, copie-o antes de continuar.",
-      "title": "Você não pode mais salvar nesta página"
+      "description": "Seu texto ainda está aqui. Copie-o antes de continuar. Se preferir salvá-lo aqui, abra a mesma organização em outra aba.",
+      "title": "Nenhuma organização está aberta neste navegador"
     },
     "otherOrganization": {
       "continueIn": "Continuar em {organization}",

@@ -1102,8 +1102,8 @@
     "leaveAction": "Salir de todos modos",
     "leaveTitle": "¿Salir de todos modos?",
     "noOrganization": {
-      "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
-      "title": "Ya no puede guardar en esta página"
+      "description": "Tu texto sigue aquí. Cópialo antes de continuar. Si prefieres guardarlo aquí, abre la misma organización en otra pestaña.",
+      "title": "No hay ninguna organización abierta en este navegador"
     },
     "otherOrganization": {
       "continueIn": "Continuar en {organization}",

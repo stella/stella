@@ -1102,8 +1102,8 @@
     "leaveAction": "Quitter quand même",
     "leaveTitle": "Quitter quand même ?",
     "noOrganization": {
-      "description": "Votre texte est toujours là. Si vous en avez besoin, copiez-le avant de continuer.",
-      "title": "Vous ne pouvez plus enregistrer sur cette page"
+      "description": "Votre texte est toujours là. Copiez-le avant de continuer. Pour l’enregistrer plutôt ici, ouvrez la même organisation dans un autre onglet.",
+      "title": "Aucune organisation n’est ouverte dans ce navigateur"
     },
     "otherOrganization": {
       "continueIn": "Continuer dans {organization}",
