@@ -585,6 +585,26 @@ describe("the judge a decision is signed by", () => {
       "on one line with the signature mark",
       ["JUDr. Roman Fiala, v. r. předseda senátu"],
     ],
+    [
+      "on one line with the signature mark behind the office",
+      ["JUDr. Roman Fiala, předseda senátu, v. r."],
+    ],
+    ["on one line with a colon", ["JUDr. Roman Fiala, předseda senátu:"]],
+    [
+      "on one line with an engineer's degree first",
+      ["Ing. JUDr. Roman Fiala předseda senátu"],
+    ],
+    [
+      "below a sentence broken before the office it names",
+      [
+        "JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu",
+        "JUDr. Pavel Horák byl jmenován do funkce předsedy senátu",
+        "JUDr. Pavel Horák vykonává funkci předseda senátu",
+        "V Brně dne 30. 4. 2024",
+        "\tJUDr. Roman Fiala",
+        "\tpředseda senátu",
+      ],
+    ],
   ])(
     "is the signer %s, not a judge a sentence names as presiding another senate",
     async (_layout, signature) => {

@@ -106,7 +106,10 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
 import { classifyFailure } from "@stll/errors";
-import { normalizeCzechJudgeName } from "@stll/legal-ast/czech-document-roles";
+import {
+  isCzechSignatoryName,
+  normalizeCzechJudgeName,
+} from "@stll/legal-ast/czech-document-roles";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -473,6 +476,8 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  *
  * Only a label that opens its own line, or shares it with nothing but
  * the signer's name ("Mgr. X, Ph.D.\tpředseda senátu"), is a signature.
+ * A signer holds the office in the nominative; "předsedy" beside a name
+ * is a sentence broken over two lines.
  * The same words run inside sentences too ("námitku podjatosti soudce
  * JUDr. X, předsedy senátu 23 Cdo"), and the name before such a label
  * is whoever the sentence is about, not the judge who signed.
@@ -495,6 +500,27 @@ const labelLine = (text: string, start: number, end: number) => {
   };
 };
 
+const GENITIVE_LABEL_RE = /^předsedy/iu;
+
+/** The signature mark and punctuation a print sets behind the office. */
+const isSignatureTail = (after: string): boolean => {
+  const letters = after.replaceAll(/[\s,.:]/gu, "").toLowerCase();
+  return letters === "" || letters === "vr";
+};
+
+/** The signer named on the label's own line, from the first judge's title on. */
+const signerBeside = (line: string): string | undefined => {
+  const before = line.endsWith(",") ? line.slice(0, -1) : line;
+  const titleAt = before.search(JUDGE_TITLE_RE);
+  // The shared check knows the academic titles in their lower-case form.
+  const name = before.replace(/^(?:Doc|Prof)\./u, (title) =>
+    title.toLowerCase(),
+  );
+  return titleAt !== -1 && isCzechSignatoryName(name)
+    ? normalizeCzechJudgeName(before.slice(titleAt))
+    : undefined;
+};
+
 const extractJudge = (text: string): string | undefined => {
   // Every label, not just the first. NS decisions routinely open with
   // "složeném z předsedy senátu JUDr. …" and sign off with the real
@@ -507,8 +533,12 @@ const extractJudge = (text: string): string | undefined => {
       label.index + label[0].length,
     );
     if (before !== "") {
-      if (after === "" && JUDGE_NAME_RE.test(before)) {
-        return normalizeCzechJudgeName(before);
+      const signer =
+        !GENITIVE_LABEL_RE.test(label[0]) && isSignatureTail(after)
+          ? signerBeside(before)
+          : undefined;
+      if (signer !== undefined) {
+        return signer;
       }
       continue;
     }
