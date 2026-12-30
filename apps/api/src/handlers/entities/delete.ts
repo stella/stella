@@ -20,6 +20,7 @@ import {
   folioCollabRooms,
   workspaces,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -126,7 +127,10 @@ export const deleteEntitiesHandler = async function* ({
   body,
 }: DeleteEntitiesHandlerProps) {
   const txOutcome = yield* Result.await(
-    safeDb(async (tx) => {
+    onMatter(
+      safeDb,
+      workspaceId,
+    )(async (tx) => {
       await lockLegalHoldOrganization({
         tx,
         organizationId,
