@@ -368,6 +368,7 @@ const IDENTITY_COLUMNS = {
   sourceRawS3Key: true,
   sourceRawContentType: true,
   sourceUrl: true,
+  documentUrl: true,
   // The versions of the citations and reviews the row holds, so a write
   // that derives neither can say they are behind.
   citationExtractionVersion: true,
@@ -800,7 +801,7 @@ export const findFallbackDecisionTx = async (
     orderBy: metadataOnly ? { redactedAt: "asc" } : {},
     // The whole identity row: the one that matches is returned as read, so
     // the row lock is compared with what the match was decided on.
-    columns: { ...IDENTITY_COLUMNS, documentUrl: true },
+    columns: IDENTITY_COLUMNS,
     extras: {
       ...IDENTITY_EXTRAS,
       judges: (table) =>

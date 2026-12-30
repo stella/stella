@@ -11,7 +11,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Subquery } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type PgColumn } from "drizzle-orm/pg-core";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
@@ -122,42 +122,35 @@ const declaredAttachments = (): Declared[] =>
     ([key, declaration]) => [key, declaration] as const,
   );
 
+type EvidenceRecord = { sourceId: PgColumn; sourceDocumentId: PgColumn };
+
 /** Whether a failure's record has no attachment row, matched or parked. */
-const hasNoAttachment = (tx: Transaction) =>
+const hasNoAttachment = (tx: Transaction, record: EvidenceRecord) =>
   notExists(
     tx
       .select({ id: caseLawHeldDecisionAttachments.sourceDocumentId })
       .from(caseLawHeldDecisionAttachments)
       .where(
         and(
-          eq(
-            caseLawHeldDecisionAttachments.sourceId,
-            caseLawIngestionFailureEvidence.sourceId,
-          ),
+          eq(caseLawHeldDecisionAttachments.sourceId, record.sourceId),
           eq(
             caseLawHeldDecisionAttachments.sourceDocumentId,
-            caseLawIngestionFailureEvidence.sourceDocumentId,
+            record.sourceDocumentId,
           ),
         ),
       ),
   );
 
 /** Whether a failure's record has no decision row of its own. */
-const hasNoOwnRow = (tx: Transaction) =>
+const hasNoOwnRow = (tx: Transaction, record: EvidenceRecord) =>
   notExists(
     tx
       .select({ id: caseLawDecisions.id })
       .from(caseLawDecisions)
       .where(
         and(
-          eq(
-            caseLawDecisions.sourceId,
-            caseLawIngestionFailureEvidence.sourceId,
-          ),
-          eq(
-            caseLawDecisions.sourceDocumentId,
-            caseLawIngestionFailureEvidence.sourceDocumentId,
-          ),
+          eq(caseLawDecisions.sourceId, record.sourceId),
+          eq(caseLawDecisions.sourceDocumentId, record.sourceDocumentId),
         ),
       ),
   );
@@ -179,8 +172,8 @@ const unreadDetailCount = async (
         isNotNull(evidence.sourceDocumentId),
         eq(evidence.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL),
         sql`${evidence.payload}::text::jsonb -> 'record' ->> 'type' = 'decision'`,
-        hasNoOwnRow(tx),
-        hasNoAttachment(tx),
+        hasNoOwnRow(tx, evidence),
+        hasNoAttachment(tx, evidence),
       ),
     );
   return await countRows(tx, rows.as("unread_detail"));
@@ -198,9 +191,6 @@ const courtUnrecognizedCounts = async (
     .selectDistinct({
       sourceId: evidence.sourceId,
       sourceDocumentId: evidence.sourceDocumentId,
-      waiting: sql<boolean>`${hasNoOwnRow(tx)} and ${hasNoAttachment(tx)}`.as(
-        "waiting",
-      ),
     })
     .from(evidence)
     .where(
@@ -212,11 +202,13 @@ const courtUnrecognizedCounts = async (
     .as("court_unrecognized");
   const [counts] = await tx
     .select({
-      waiting: sql<number>`count(*) filter (where ${records.waiting})::int`,
-      stored: sql<number>`count(*) filter (where not ${records.waiting})::int`,
+      waiting: sql<number>`count(*) filter (where ${hasNoOwnRow(tx, records)} and ${hasNoAttachment(tx, records)})::int`,
+      total: sql<number>`count(*)::int`,
     })
     .from(records);
-  return counts ?? panic("Court count aggregate returned no row");
+  const { waiting, total } =
+    counts ?? panic("Court count aggregate returned no row");
+  return { waiting, stored: total - waiting };
 };
 
 const unmatchedCount = async (
@@ -235,7 +227,7 @@ const unmatchedCount = async (
         inArray(evidence.sourceId, sourceIds),
         eq(evidence.errorType, INGESTION_PARK_KIND.HELD_UNMATCHED),
         // Evidence outlives the attachment a later run made.
-        hasNoAttachment(tx),
+        hasNoAttachment(tx, evidence),
       ),
     );
   return await countRows(tx, rows.as("unmatched"));

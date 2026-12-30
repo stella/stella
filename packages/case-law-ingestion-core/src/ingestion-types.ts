@@ -19,7 +19,6 @@ import type {
 } from "@stll/api-contract/case-law-text-field";
 import {
   DECISION_TEXT_FIELD,
-  DECISION_TEXT_FIELD_KEYS,
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
@@ -208,7 +207,7 @@ type DecisionFieldObservations = {
  * assembly and sanitization without passing a non-value to identity readers.
  */
 export const decisionFields = (fields: DecisionFieldObservations) => {
-  const refutedFields: (CorrectableDecisionField | DecisionTextFieldKey)[] = [];
+  const refutedFields: CorrectableDecisionField[] = [];
   const values: Pick<RawIngestionResult, CorrectableDecisionField> =
     Object.fromEntries(
       CORRECTABLE_DECISION_FIELDS.flatMap((key) => {
@@ -224,11 +223,6 @@ export const decisionFields = (fields: DecisionFieldObservations) => {
     );
   const { textFields } = fields;
   if (textFields !== undefined) {
-    for (const key of DECISION_TEXT_FIELD_KEYS) {
-      if (textFields[key] === null) {
-        refutedFields.push(key);
-      }
-    }
     const absent = {
       type: TEXT_FIELD_TYPE.ABSENT,
       reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
@@ -250,7 +244,7 @@ export const decisionFields = (fields: DecisionFieldObservations) => {
 /** Result of parsing a single court decision from a source. */
 export type RawIngestionResult = {
   /** Produced by decisionFields. A refutation is only applied by a detail refresh. */
-  refutedFields?: readonly (CorrectableDecisionField | DecisionTextFieldKey)[];
+  refutedFields?: readonly CorrectableDecisionField[] | undefined;
   /**
    * The decision's primary citable reference: the docket, unless
    * `caseNumberType` says otherwise.

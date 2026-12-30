@@ -730,13 +730,15 @@ test("court counts share one snapshot when an entry arrives during the census", 
     .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId))
     .returning();
   // Restore the entry immediately after the first court count reads its snapshot.
-  let counted = false;
+  let courtQuery = "";
   const cut = actBeforeStatement(db, {
     matches: (statement) => {
-      if (counted) {
+      if (courtQuery) {
         return true;
       }
-      counted = statement.includes('"court_unrecognized"');
+      if (statement.includes('"court_unrecognized"')) {
+        courtQuery = statement;
+      }
       return false;
     },
     act: async (connection) =>
@@ -746,6 +748,16 @@ test("court counts share one snapshot when an entry arrives during the census", 
   expect(cut.acted()).toBe(true);
   expect(during).toEqual({ waiting: 0, stored: 0 });
   expect(await courtCounts()).toEqual({ waiting: 1, stored: 0 });
+  const reading = evidence.at(0) ?? panic("Expected court evidence");
+  await db.insert(caseLawIngestionFailureEvidence).values([
+    { ...reading, recordIdentity: "another-reading" },
+    { ...reading, recordIdentity: "no-document", sourceDocumentId: null },
+  ]);
+  expect(await courtCounts()).toEqual({ waiting: 2, stored: 0 });
+  // Probe ownership once per distinct source record, even with repeated evidence.
+  expect(courtQuery).toMatch(
+    /select distinct [^()]+ from "case_law_ingestion_failure_evidence"/iu,
+  );
 });
 
 test("a stored collection entry keeps its row when a later page no longer states the court", async () => {
