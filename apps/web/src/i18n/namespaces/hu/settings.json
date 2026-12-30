@@ -729,7 +729,7 @@
       "mcpUrlLabel": "Szerver URL-je",
       "permissions": {
         "description": "Ha visszavon egy engedélyt, az AI a következő üzenetétől újra kérdezni fog.",
-        "limited": "A(z) „{label}” jelölésű engedélyek jelenleg nem érvényesek.",
+        "limited": "Az „{label}” jelölésű engedélyek jelenleg nem érvényesek.",
         "loadFailed": "Az engedélyeket nem sikerült betölteni.",
         "more": "{count, plural, one {+ # további} other {+ # további}}",
         "open": "Keresés a weben és a talált oldalak megnyitása",

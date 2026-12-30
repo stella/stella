@@ -36,8 +36,8 @@ const stepsWithout = (disabledNativeToolSlugs: readonly string[]) =>
         disabledNativeToolSlugs,
         docxSuggestionSurface: "file-overlay",
         editApplyMode: "manual",
-        hasActiveDocxEditClient: false,
-        hasActiveDocxFileClient: false,
+        hasActiveDocxEditClient: true,
+        hasActiveDocxFileClient: true,
         memberRole: sessionMemberRole("owner"),
         memoryEnabled: false,
         organizationId: toSafeId<"organization">(
@@ -76,6 +76,20 @@ const stepsWithout = (disabledNativeToolSlugs: readonly string[]) =>
 test("each setting takes away exactly the steps the list marks with it", () => {
   const all = stepsWithout([]);
   const grantable = Object.entries(STEP_ORGANIZATION_SWITCH);
+  // The steps the settings below are not tried on: the calendar has its own
+  // setting, and the others need more than this turn is given.
+  expect(
+    grantable.flatMap(([name]) => (all.has(name) ? [] : [name])).toSorted(),
+  ).toEqual([
+    "calendar_free_busy",
+    "calendar_list_events",
+    "create-current-skill-resource",
+    "create_matter_document",
+    "save_skill_package",
+    "search-all-past-chats",
+    "update-current-skill-body",
+    "update-current-skill-resource",
+  ]);
   for (const slug of TOGGLEABLE_NATIVE_TOOL_BACKEND_SLUGS) {
     const left = stepsWithout([slug]);
     const taken = grantable.flatMap(([name]) =>
