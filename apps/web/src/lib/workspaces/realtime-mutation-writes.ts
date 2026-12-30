@@ -306,6 +306,11 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     {
       type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId/payment-instructions",
+    },
+    {
+      type: "handler-route",
       method: "POST",
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },

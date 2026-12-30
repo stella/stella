@@ -201,7 +201,9 @@ export class HandlerError<
     this.taskLinks = props.taskLinks;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
-    this.blockedInvoiceNumbers = props.blockedInvoiceNumbers;
+    if (props.blockedInvoiceNumbers !== undefined) {
+      this.blockedInvoiceNumbers = props.blockedInvoiceNumbers;
+    }
   }
 }
 

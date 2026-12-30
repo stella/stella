@@ -59,13 +59,13 @@ export const moneyArea = {
       "navigation",
       "time-entry",
     ],
-    // The issuing reply is lost on purpose, so no response can stand for it.
-    // The journey reads the issued status and amounts back instead.
     [tags.invoiceInstructions]: [
       "save-instructed-invoice",
       "navigation",
       "invoice",
     ],
+    // The issuing reply is lost on purpose, so no response can stand for it.
+    // The journey reads the issued status and amounts back instead.
     [tags.invoiceIssue]: [
       "create-invoice",
       "invoice",
