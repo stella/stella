@@ -9,6 +9,7 @@ import {
 
 import { CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import {
   CITATION_ARRIVAL_DRAIN_OWNER,
   drainCitationArrivalsAfterWrite,
@@ -25,10 +26,12 @@ import {
 import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
+  lockRowClosureTx,
   observeDecision,
   readObservedDecision,
   resolveDecisionIdentityTx,
   resolveStoredDecisionIdentityTx,
+  rowClosedToInput,
   storedInputMatchesRow,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type {
@@ -93,7 +96,6 @@ import {
   DECISION_ROW_WRITE_STATUS,
   FOREIGN_OWNER,
   RECONCILE_CONTENTION,
-  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   AttemptStep,
@@ -258,42 +260,6 @@ const settleRowWriteStatus = async ({
   }
 };
 
-/**
- * A row this attempt writes nothing to, before any raw or payload write: a
- * redacted one, or a withdrawn one when the input was rebuilt from stored
- * bytes and carries no end its owner built for that withdrawal. A document
- * read from the publisher may still be written onto a withdrawn row, which
- * stays withdrawn (`OwnWithdrawalEnd`).
- */
-const rowClosedToInput = (
-  existing: DecisionRowWrite["existing"],
-  input: ProcessDecisionAttemptOptions["inputProvenance"],
-  endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
-): boolean => {
-  if (existing === undefined) {
-    return false;
-  }
-  if (existing.redactedAt !== null) {
-    return true;
-  }
-  const withdrawn = existing.textWithdrawnToken;
-  if (withdrawn === null) {
-    return false;
-  }
-  const end = withdrawalEndFor(endsWithdrawal, existing.id);
-  switch (end.type) {
-    case "own-mark":
-      // Tokens read in the same database: equal text is the same instant, and
-      // any mismatch only closes the row, which the row write's guard repeats.
-      return withdrawn !== end.since;
-    case "none":
-      return input.type !== "observation";
-    default:
-      end satisfies never;
-      return panic("Unhandled withdrawal end");
-  }
-};
-
 const storedInputMatchesDecision = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
   existing: DecisionRowWrite["existing"],
@@ -311,6 +277,20 @@ const storedInputMatchesDecision = (
   }
 };
 
+/** How a row closed to the input settles it; `null` for an open one. */
+const closedRowStep = (
+  existing: Parameters<typeof rowClosedToInput>[0],
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+  endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
+): AttemptStep | null => {
+  if (!rowClosedToInput(existing, input, endsWithdrawal)) {
+    return null;
+  }
+  return existing?.redactedAt
+    ? COMPLETE_TAKEN_DOWN
+    : COMPLETE_WITHOUT_DECISION_WRITE;
+};
+
 /**
  * What the existing row makes of this input before anything is written: no
  * write to a row closed to it, contention for stored or recovered input read
@@ -321,10 +301,9 @@ const rowRefusesInput = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
   endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
 ): AttemptStep | null => {
-  if (rowClosedToInput(existing, input, endsWithdrawal)) {
-    return existing?.redactedAt
-      ? COMPLETE_TAKEN_DOWN
-      : COMPLETE_WITHOUT_DECISION_WRITE;
+  const closed = closedRowStep(existing, input, endsWithdrawal);
+  if (closed !== null) {
+    return closed;
   }
   return storedInputMatchesDecision(input, existing)
     ? null
@@ -609,6 +588,7 @@ type ResolveAttemptIdentityOptions = Pick<
   | "sourceId"
   | "statedEcliIdentity"
   | "inputProvenance"
+  | "endsWithdrawal"
   | "datePolicy"
 >;
 
@@ -660,6 +640,12 @@ const absorbedStep = (
   }
 };
 
+/** The input names another ruling than the attached decision it reached. */
+type HeldRulingConflict = {
+  type: typeof DECISION_IDENTITY_OUTCOME.HELD_CONFLICT;
+  decisionId: SafeId<"caseLawDecision">;
+};
+
 type AttemptIdentityResolver<
   TConflict extends StoredIdentityConflictResult = never,
 > = (
@@ -668,6 +654,7 @@ type AttemptIdentityResolver<
 ) => Promise<
   Result<
     | DecisionIdentity
+    | HeldRulingConflict
     | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep | TConflict },
     unknown
   >
@@ -678,6 +665,7 @@ const settleResolvedIdentity = (
   inputProvenance: ProcessDecisionAttemptOptions["inputProvenance"],
 ):
   | DecisionIdentity
+  | HeldRulingConflict
   | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep } => {
   switch (identity.type) {
     case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
@@ -698,7 +686,6 @@ const settleResolvedIdentity = (
         step: absorbedStep(inputProvenance),
       };
     case DECISION_IDENTITY_OUTCOME.HELD_CONFLICT:
-      return { type: SETTLED_BEFORE_WRITE, step: KEPT_RULING_IDENTITY };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
     default:
@@ -714,7 +701,14 @@ const settleResolvedIdentity = (
  * document is a retired twin.
  */
 const resolveAttemptIdentity: AttemptIdentityResolver = async (
-  { scopedDb, sourceId, statedEcliIdentity, inputProvenance, datePolicy },
+  {
+    scopedDb,
+    sourceId,
+    statedEcliIdentity,
+    inputProvenance,
+    endsWithdrawal,
+    datePolicy,
+  },
   observation,
 ) => {
   const proposedDecisionId = createSafeId<"caseLawDecision">();
@@ -723,6 +717,7 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
       await resolveDecisionIdentityTx(tx, {
         ...observation,
         dateContext: { policy: datePolicy, provenance: inputProvenance },
+        endsWithdrawal,
         sourceId,
         statedEcliIdentity,
         proposedDecisionId,
@@ -735,7 +730,14 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
 const resolveStoredAttemptIdentity: AttemptIdentityResolver<
   StoredIdentityConflictResult
 > = async (
-  { scopedDb, sourceId, statedEcliIdentity, inputProvenance, datePolicy },
+  {
+    scopedDb,
+    sourceId,
+    statedEcliIdentity,
+    inputProvenance,
+    endsWithdrawal,
+    datePolicy,
+  },
   observation,
 ) => {
   if (inputProvenance.type !== "stored") {
@@ -749,6 +751,7 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
           await resolveStoredDecisionIdentityTx(tx, {
             ...observation,
             dateContext: { policy: datePolicy, provenance: inputProvenance },
+            endsWithdrawal,
             sourceId,
             statedEcliIdentity,
             proposedDecisionId,
@@ -965,6 +968,7 @@ const admitAttemptIdentity = async <
 ): Promise<
   Result<
     | { type: "settled"; step: AttemptStep | TConflict }
+    | HeldRulingConflict
     | {
         type: "admitted";
         identity: DecisionIdentity;
@@ -980,6 +984,9 @@ const admitAttemptIdentity = async <
   }
   if (identityResult.value.type === SETTLED_BEFORE_WRITE) {
     return Result.ok({ type: "settled", step: identityResult.value.step });
+  }
+  if (identityResult.value.type === DECISION_IDENTITY_OUTCOME.HELD_CONFLICT) {
+    return Result.ok(identityResult.value);
   }
   const identity = identityResult.value;
   const refused = rowRefusesInput(
@@ -1067,10 +1074,10 @@ const runDecisionAttempt = async <
     return admitted;
   }
   if (admitted.value.type === "settled") {
-    if (admitted.value.step === KEPT_RULING_IDENTITY) {
-      return await parkHeldConflict(options);
-    }
     return Result.ok(admitted.value.step);
+  }
+  if (admitted.value.type === DECISION_IDENTITY_OUTCOME.HELD_CONFLICT) {
+    return await parkHeldConflict(options, admitted.value.decisionId);
   }
   const { identity, prepared, rawOptions } = admitted.value;
   const { existing, decisionId, composition } = identity;
@@ -1212,7 +1219,7 @@ const runDecisionAttempt = async <
   const { write, writeStatus } = rowWrite.value;
   if (writeStatus === DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT) {
     await abandonRawWrite();
-    return await parkHeldConflict(options);
+    return await parkHeldConflict(options, decisionId);
   }
   if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
@@ -1282,29 +1289,69 @@ const UNREAD_COURT_PARK = {
   errorMessage: "Listed decision detail is unread",
 };
 
-const parkHeldConflict = async (options: ProcessDecisionAttemptOptions) => {
-  const parked = await parkDecisionInput(options, {
-    errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-    errorMessage: "Ruling identity differs from a decision with an attachment",
-  });
-  return parked.map(() => KEPT_RULING_IDENTITY);
+/**
+ * The conflict was read in an earlier transaction, and the parked input may
+ * name an id nothing links to the decision yet. So the decision is locked and
+ * read again here: an erasure that came between leaves nothing of the input.
+ */
+const parkHeldConflict = async (
+  options: ProcessDecisionAttemptOptions,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<Result<AttemptStep, IngestionFailureEvidenceError>> => {
+  const { inputProvenance, endsWithdrawal } = options;
+  const parked = await parkDecisionInput(
+    options,
+    {
+      errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+      errorMessage:
+        "Ruling identity differs from a decision with an attachment",
+    },
+    async (tx) => {
+      const host = await lockRowClosureTx(tx, decisionId);
+      return host === undefined
+        ? RECONCILE_CONTENTION
+        : closedRowStep(host, inputProvenance, endsWithdrawal);
+    },
+  );
+  return parked.map((settled) => settled ?? KEPT_RULING_IDENTITY);
+};
+
+type ParkDiagnostic = { errorType: string; errorMessage: string };
+
+/** Park an input whose court cannot be read: it reached no decision. */
+const parkUnreadCourt = async (
+  options: ProcessDecisionAttemptOptions,
+  diagnostic: ParkDiagnostic,
+) => {
+  const parked = await parkDecisionInput(
+    options,
+    diagnostic,
+    async () => await Promise.resolve(null),
+  );
+  return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
 const parkDecisionInput = async (
   options: ProcessDecisionAttemptOptions,
-  diagnostic: { errorType: string; errorMessage: string },
-) => {
+  diagnostic: ParkDiagnostic,
+  /** What settles the input without a park, read in the park's transaction. */
+  settleTx: (tx: Transaction) => Promise<AttemptStep | null>,
+): Promise<Result<AttemptStep | null, IngestionFailureEvidenceError>> => {
   const { scopedDb, sourceId, input } = options;
   const proceeding = czIsirProceedingFromMetadata(input.metadata);
-  const parked = await isirProceedingWriteDb(
+  return await isirProceedingWriteDb(
     scopedDb,
     sourceId,
     proceeding,
-  )<Result<void, IngestionFailureEvidenceError>>(async (tx) => {
+  )<Result<AttemptStep | null, IngestionFailureEvidenceError>>(async (tx) => {
     if (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding)) {
-      return Result.ok();
+      return Result.ok(null);
     }
-    return await parkIngestionFailureTx(tx, {
+    const settled = await settleTx(tx);
+    if (settled !== null) {
+      return Result.ok(settled);
+    }
+    const parked = await parkIngestionFailureTx(tx, {
       sourceId: options.sourceId,
       input: options.input,
       observation: {
@@ -1316,8 +1363,8 @@ const parkDecisionInput = async (
         ? {}
         : { recordIdentity: options.recordIdentity }),
     });
+    return parked.map(() => null);
   });
-  return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
 /**
@@ -1353,7 +1400,7 @@ const processDecisionAttempt = async <
     options.adapterKey === ADAPTER_KEYS.EU_ECJ &&
     unreadCourt === "part"
   ) {
-    return await parkDecisionInput(options, UNREAD_COURT_PARK);
+    return await parkUnreadCourt(options, UNREAD_COURT_PARK);
   }
   const reread =
     options.inputProvenance.type === "stored" &&
@@ -1368,7 +1415,7 @@ const processDecisionAttempt = async <
       options.inputProvenance.type === "observation" &&
       error instanceof DecisionCourtUnrecognizedError
     ) {
-      return await parkDecisionInput(
+      return await parkUnreadCourt(
         options,
         unreadCourt === "document"
           ? UNREAD_COURT_PARK

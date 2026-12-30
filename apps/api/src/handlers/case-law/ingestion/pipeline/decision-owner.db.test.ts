@@ -219,6 +219,7 @@ type StoreOptions = {
   input: IngestionResult;
   order: number;
   declaration?: HeldDecisionAttachment<string> | null;
+  db?: ScopedDb;
 };
 
 const store = async ({
@@ -226,13 +227,14 @@ const store = async ({
   input,
   order,
   declaration = null,
+  db: writeDb = scopedDb,
 }: StoreOptions) =>
   (
     await processDecision(
       {
         input,
         sourceId,
-        scopedDb,
+        scopedDb: writeDb,
         observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, order)),
         observationOrder: BigInt(order),
         corpus,
@@ -1771,11 +1773,13 @@ describe("a record that declares a held-decision attachment", () => {
   );
 
   test.each([
-    { renamed: "keeps its id", sourceDocumentId: HOST_DOCUMENT_ID },
-    { renamed: "has a new id", sourceDocumentId: "new" },
+    { sourceDocumentId: HOST_DOCUMENT_ID, erased: "before the input" },
+    { sourceDocumentId: "new", erased: "before the input" },
+    { sourceDocumentId: HOST_DOCUMENT_ID, erased: "after its identity" },
+    { sourceDocumentId: "new", erased: "after its identity" },
   ])(
-    "an erased attached ruling keeps nothing of another ruling that $renamed",
-    async ({ sourceDocumentId }) => {
+    "a ruling erased $erased keeps nothing of $sourceDocumentId",
+    async ({ sourceDocumentId, erased }) => {
       const docket = `2 Cdon ${++ordinal}/1997`;
       const { host, collection, declaration, hostRow } =
         await heldSources(docket);
@@ -1785,19 +1789,34 @@ describe("a record that declares a held-decision attachment", () => {
         order: 1,
         declaration,
       });
-      await db
-        .update(caseLawDecisions)
-        .set({
-          redactedAt: new Date("2026-11-20T10:00:00.000Z"),
-          fulltext: null,
-          sections: null,
-          documentAst: null,
-          contentHash: null,
-          sourceRaw: null,
-        })
-        .where(eq(caseLawDecisions.id, hostRow.id));
+      let erasures = 0;
+      const erase = async () => {
+        erasures += 1;
+        await db
+          .update(caseLawDecisions)
+          .set({
+            redactedAt: new Date("2026-11-20T10:00:00.000Z"),
+            fulltext: null,
+            sections: null,
+            documentAst: null,
+            contentHash: null,
+            sourceRaw: null,
+          })
+          .where(eq(caseLawDecisions.id, hostRow.id));
+      };
+      if (erased === "before the input") {
+        await erase();
+      }
       const outcome = await store({
         sourceId: host.id,
+        // The identity's transaction is the first the attempt opens.
+        db: async (callback) => {
+          const answer = await scopedDb(callback);
+          if (erasures === 0) {
+            await erase();
+          }
+          return answer;
+        },
         input: observation({
           sourceDocumentId,
           sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
@@ -1810,7 +1829,76 @@ describe("a record that declares a held-decision attachment", () => {
         status: PROCESS_DECISION_STATUS.COMPLETE,
         kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
       });
+      expect(erasures).toBe(1);
       expect((await onlyRow(host.id)).fulltext).toBeNull();
+      expect(await failureKindsOf(host.id)).toEqual([]);
+      expect(await evidenceOrdersOf(host.id)).toEqual([]);
+    },
+  );
+
+  test.each([
+    { withdrawn: "before the replay" },
+    { withdrawn: "after its identity" },
+  ])(
+    "an attached ruling withdrawn $withdrawn stands without a conflict",
+    async ({ withdrawn }) => {
+      const docket = `2 Cdon ${++ordinal}/1997`;
+      const { host, collection, declaration, hostRow } =
+        await heldSources(docket);
+      await store({
+        sourceId: collection.id,
+        input: collectionEntry("9586", docket),
+        order: 1,
+        declaration,
+      });
+      const sourceRawS3Key = "case-law/raw/withdrawn-attached";
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key })
+        .where(eq(caseLawDecisions.id, hostRow.id));
+      let withdrawals = 0;
+      const withdraw = async () => {
+        withdrawals += 1;
+        await db
+          .update(caseLawDecisions)
+          .set({ textWithdrawnAt: new Date("2026-11-20T10:00:00.000Z") })
+          .where(eq(caseLawDecisions.id, hostRow.id));
+      };
+      if (withdrawn === "before the replay") {
+        await withdraw();
+      }
+      const replayed = await processStoredDecision(
+        {
+          sourceId: host.id,
+          decisionId: hostRow.id,
+          input: observation({
+            sourceDocumentId: HOST_DOCUMENT_ID,
+            caseNumber: docket,
+            decisionDate: HELD_DATE,
+            court: "Krajský soud v Brně",
+            text: "Nové znění rozhodnutí.",
+          }),
+          sourceRawS3Key,
+          scopedDb: async (callback) => {
+            const answer = await scopedDb(callback);
+            if (withdrawals === 0) {
+              await withdraw();
+            }
+            return answer;
+          },
+          corpus,
+          observedAt: new Date("2026-11-02T11:00:00Z"),
+          observationOrder: 20n,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      );
+      expect(replayed.unwrap()).toMatchObject({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        kept: PROCESS_DECISION_KEPT.NOTHING,
+      });
+      expect(withdrawals).toBe(1);
+      expect((await onlyRow(host.id)).fulltext).toBe(hostRow.fulltext);
       expect(await failureKindsOf(host.id)).toEqual([]);
       expect(await evidenceOrdersOf(host.id)).toEqual([]);
     },

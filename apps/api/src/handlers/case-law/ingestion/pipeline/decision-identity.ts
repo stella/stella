@@ -53,10 +53,12 @@ import {
   MAX_LOGGED_DECISION_DATE_LENGTH,
   MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   DecisionInputProvenance,
   ForeignOwnedDecision,
+  OwnWithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { planSupplementComposition } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -549,6 +551,58 @@ export type IdentityRow = Extract<
   Awaited<ReturnType<typeof findIdentityRowTx>>,
   { type: "found" }
 >["row"];
+
+/** What closes a stored row to an input. */
+type RowClosure = Pick<IdentityRow, "id" | "redactedAt" | "textWithdrawnToken">;
+
+/**
+ * A row this attempt writes nothing to, before any raw or payload write: a
+ * redacted one, or a withdrawn one when the input was rebuilt from stored
+ * bytes and carries no end its owner built for that withdrawal. A document
+ * read from the publisher may still be written onto a withdrawn row, which
+ * stays withdrawn (`OwnWithdrawalEnd`).
+ */
+export const rowClosedToInput = (
+  existing: RowClosure | undefined,
+  input: DecisionInputProvenance,
+  endsWithdrawal: OwnWithdrawalEnd | undefined,
+): boolean => {
+  if (existing === undefined) {
+    return false;
+  }
+  if (existing.redactedAt !== null) {
+    return true;
+  }
+  const withdrawn = existing.textWithdrawnToken;
+  if (withdrawn === null) {
+    return false;
+  }
+  const end = withdrawalEndFor(endsWithdrawal, existing.id);
+  switch (end.type) {
+    case "own-mark":
+      // Tokens read in the same database: equal text is the same instant, and
+      // any mismatch only closes the row, which the row write's guard repeats.
+      return withdrawn !== end.since;
+    case "none":
+      return input.type !== "observation";
+    default:
+      end satisfies never;
+      return panic("Unhandled withdrawal end");
+  }
+};
+
+/** Lock a decision and read what closes it, for a step after its identity's. */
+export const lockRowClosureTx = async (
+  tx: Transaction,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<RowClosure | undefined> => {
+  await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+  return await tx.query.caseLawDecisions.findFirst({
+    where: { id: { eq: decisionId } },
+    columns: { id: true, redactedAt: true },
+    extras: { textWithdrawnToken: IDENTITY_EXTRAS.textWithdrawnToken },
+  });
+};
 
 type SettledRowMatch = { type: "none" } | { type: "found"; row: IdentityRow };
 
@@ -1551,6 +1605,8 @@ type ResolveDecisionIdentityOptions = ObservedDecision & {
   proposedDecisionId: SafeId<"caseLawDecision">;
   /** The stored decision a re-parse writes, when the input is one. */
   storedDecisionId?: SafeId<"caseLawDecision"> | undefined;
+  /** Set only by a withdrawal's own owner (`OwnWithdrawalEnd`). */
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
   /** Stored-raw replay fence: only set for input provenance `"stored"`. */
   storedFence?: StoredInputFence | undefined;
 };
@@ -1894,18 +1950,27 @@ const bindCanonicalSourceDocumentIdTx = async (
 // host here as well as at refresh, before reserving even an alias.
 const conflictsWithAttachedRulingTx = async (
   tx: Transaction,
-  id: SafeId<"caseLawDecision">,
+  existing: RowClosure,
   options: ResolveDecisionIdentityOptions,
 ) => {
+  const { id } = existing;
   const {
     exactSourceIdentityCandidates,
     printedCaseNumber,
     storedFence,
     sourceId,
     dateContext,
+    endsWithdrawal,
   } = options;
+  // A row closed to this input has no write to protect it from: what closed
+  // it settles the input, which must not be kept as a conflict.
   if (
     exactSourceIdentityCandidates.length === 0 ||
+    rowClosedToInput(
+      existing,
+      dateContext?.provenance ?? { type: "observation" },
+      endsWithdrawal,
+    ) ||
     !(await hasAttachmentTx(tx, eq(caseLawDecisions.id, id)))
   ) {
     return false;
@@ -2039,13 +2104,14 @@ const resolveDecisionIdentityOnceTx = async (
   // must leave the canonical id and its reservations untouched.
   const protectedReplacement = storedFence?.replacement;
   if (protectedReplacement === undefined) {
-    // An erased row holds no ruling to protect: its takedown settles the input,
-    // which must not be kept as a conflict.
     if (
-      existing?.redactedAt === null &&
-      (await conflictsWithAttachedRulingTx(tx, existing.id, options))
+      existing !== undefined &&
+      (await conflictsWithAttachedRulingTx(tx, existing, options))
     ) {
-      return { type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT } as const;
+      return {
+        type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT,
+        decisionId: existing.id,
+      } as const;
     }
     if (
       existing &&
