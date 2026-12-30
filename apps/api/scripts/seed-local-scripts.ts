@@ -8,4 +8,6 @@ export const LOCAL_SEED_SCRIPTS = [
   "seed-dev.ts",
   "seed-legal-lists.ts",
   "seed-legislation.ts",
+  // Last: it indexes what the others wrote.
+  "seed-search-index.ts",
 ] as const;
