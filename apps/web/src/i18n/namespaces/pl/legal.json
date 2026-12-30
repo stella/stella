@@ -111,7 +111,6 @@
       "supreme": "Sądy najwyższe"
     },
     "coverage": {
-      "allCurrent": "Niedawno sprawdzono wszystkie regularnie aktualizowane źródła",
       "censusComparison": "{stored} zapisanych / {publisher} opublikowanych · {withText} z tekstem",
       "censusComplete": "Kompletne",
       "censusIncomplete": "Niekompletne",
@@ -120,6 +119,7 @@
       "completenessHelp": "Zapisane orzeczenia względem liczby podanej przez wydawcę, jego wykazu lub odnotowanej liczby całkowitej. Orzeczenia z wykazu wydawcy, których brak wykazało uzgodnienie, nie są wliczane.",
       "councilOfEurope": "Rada Europy",
       "countryNavigation": "Przejdź do kraju",
+      "countsAgree": "Liczby się zgadzają",
       "countsMatch": "Nasz wynik z {storedDate} zgadza się z łączną liczbą podaną przez wydawcę z {reportedDate}",
       "courtsHeading": "Według sądu",
       "decisionYears": "Lata orzeczeń",
@@ -1861,7 +1861,6 @@
     "importFailed": "Nie udało się zaimportować lokalnej historii. Nadal jest zapisana na tym urządzeniu.",
     "inForceFrom": "Obowiązuje od {date}",
     "newAndChangedLaws": "Nowe i zmienione ustawy",
-    "newFromHighestCourts": "Najnowsze orzeczenia sądów najwyższych",
     "noRecent": "Brak ostatniej aktywności",
     "recent": "Ostatnie",
     "recentCasesFilter": "Orzeczenia",

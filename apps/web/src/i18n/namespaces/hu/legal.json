@@ -111,7 +111,6 @@
       "supreme": "Legfelsőbb bíróságok"
     },
     "coverage": {
-      "allCurrent": "Nemrég minden rendszeresen frissülő forrást ellenőriztünk",
       "censusComparison": "{stored} tárolt / {publisher} közzétett · {withText} szöveggel",
       "censusComplete": "Teljes",
       "censusIncomplete": "Hiányos",
@@ -120,6 +119,7 @@
       "completenessHelp": "A tárolt határozatok száma a kiadó által közölt, a jegyzékében szereplő vagy kézzel rögzített összesítéshez viszonyítva. A kiadó jegyzékében szereplő, az egyeztetés során hiányzónak talált határozatok nem számítanak bele.",
       "councilOfEurope": "Európa Tanács",
       "countryNavigation": "Ugrás egy országhoz",
+      "countsAgree": "A számok egyeznek",
       "countsMatch": "A {storedDate} napján végzett számlálásunk egyezik a kiadó {reportedDate} napján közölt összesítésével",
       "courtsHeading": "Bíróságonként",
       "decisionYears": "Határozatok évei",
@@ -1861,7 +1861,6 @@
     "importFailed": "A helyi előzményeket nem sikerült importálni. Továbbra is ezen az eszközön vannak mentve.",
     "inForceFrom": "Hatálybalépés: {date}",
     "newAndChangedLaws": "Új és módosított törvények",
-    "newFromHighestCourts": "A legfelsőbb bíróságok legújabb határozatai",
     "noRecent": "Még nincs legutóbbi tevékenység",
     "recent": "Legutóbbiak",
     "recentCasesFilter": "Határozatok",

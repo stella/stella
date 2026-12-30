@@ -16,6 +16,7 @@ import {
   type StatuteQueryIntent,
 } from "@stll/api-contract/statute-query-intent";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
+import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { LandingEmpty, LandingRowsPending } from "@stll/ui/landing";
 
@@ -51,6 +52,7 @@ import {
 import { LawDatabaseStatus } from "@/routes/law/-law-home/law-database-status";
 import { LawEntryBox } from "@/routes/law/-law-home/law-entry-box";
 import {
+  LawHomeHeadingLinkLabel,
   LawHomeShell,
   LawHomeSignalsLabel,
   LawHomeTopCourtsLabel,
@@ -87,6 +89,47 @@ const wantsStatutes = (
 };
 
 const routeApi = getRouteApi("/law/");
+
+type LawHomeBrowseProps = {
+  countryParam: ReturnType<typeof toCaseLawCountryParam>;
+  statuteCountry: ReturnType<typeof statuteCountryOf>;
+};
+
+const LawHomeBrowse = ({
+  countryParam,
+  statuteCountry,
+}: LawHomeBrowseProps) => {
+  const t = useTranslations();
+
+  return (
+    <nav className="flex flex-wrap items-center gap-2">
+      <Button
+        render={<Link params={{ country: countryParam }} to="/law/$country" />}
+        size="sm"
+        variant="outline"
+      >
+        {t("caseLaw.browse.courts")}
+      </Button>
+      {statuteCountry !== null && (
+        <Button
+          render={
+            <Link
+              params={{ country: statuteCountry }}
+              to="/law/$country/statutes"
+            />
+          }
+          size="sm"
+          variant="outline"
+        >
+          {t("statutes.title")}
+        </Button>
+      )}
+      <Button render={<Link to="/law/coverage" />} size="sm" variant="outline">
+        {t("caseLaw.coverage.title")}
+      </Button>
+    </nav>
+  );
+};
 
 export function LawHomePage() {
   const t = useTranslations();
@@ -312,30 +355,10 @@ export function LawHomePage() {
   return (
     <LawHomeShell
       browse={
-        <nav className="flex flex-wrap items-center gap-x-6 text-sm">
-          <Link
-            className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-            params={{ country: countryParam }}
-            to="/law/$country"
-          >
-            {t("caseLaw.browse.courts")}
-          </Link>
-          {statuteCountry !== null && (
-            <Link
-              className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-              params={{ country: statuteCountry }}
-              to="/law/$country/statutes"
-            >
-              {t("statutes.title")}
-            </Link>
-          )}
-          <Link
-            className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-            to="/law/coverage"
-          >
-            {t("caseLaw.coverage.title")}
-          </Link>
-        </nav>
+        <LawHomeBrowse
+          countryParam={countryParam}
+          statuteCountry={statuteCountry}
+        />
       }
       entry={
         <LawEntryBox
@@ -378,11 +401,9 @@ export function LawHomePage() {
             search={{ country: countryParam }}
             to="/law/cases"
           >
-            {topCourtRows.length === 0 ? (
+            <LawHomeHeadingLinkLabel>
               <LawHomeTopCourtsLabel />
-            ) : (
-              t("lawHome.newFromHighestCourts")
-            )}
+            </LawHomeHeadingLinkLabel>
           </Link>
         ),
         rows: topCourtRows.map(({ decision }) => (
@@ -399,11 +420,13 @@ export function LawHomePage() {
                   params={{ country: statuteCountry }}
                   to="/law/$country/statutes"
                 >
-                  {signalRows.length === 0 ? (
-                    <LawHomeSignalsLabel />
-                  ) : (
-                    t("lawHome.newAndChangedLaws")
-                  )}
+                  <LawHomeHeadingLinkLabel>
+                    {signalRows.length === 0 ? (
+                      <LawHomeSignalsLabel />
+                    ) : (
+                      t("lawHome.newAndChangedLaws")
+                    )}
+                  </LawHomeHeadingLinkLabel>
                 </Link>
               ),
               rows: signalRowsOf(statuteCountry),

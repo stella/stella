@@ -17,7 +17,7 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law?country=cze" });
-const { act, cleanup, render, screen, waitFor, within } =
+const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -235,10 +235,10 @@ test("shows what moved in the law and what the reader searched for", async () =>
     screen.getByRole("button", { name: new RegExp(RECENT_QUERY, "u") }),
   ).toBeTruthy();
   expect(
-    within(
-      screen.getByRole("group", { name: messages.common.filter }),
-    ).getAllByRole("button"),
-  ).toHaveLength(4);
+    screen.getByRole("button", {
+      name: new RegExp(`^${messages.common.filter} · `, "u"),
+    }),
+  ).toBeTruthy();
 });
 
 test("leaves out the columns that have nothing to say", async () => {
@@ -246,7 +246,7 @@ test("leaves out the columns that have nothing to say", async () => {
   expect(columns).toBe(1);
   expect(
     screen.queryByText(messages.statutes.title, {
-      selector: "[data-slot=landing-columns] a",
+      selector: "[data-slot=landing-columns] a *",
     }),
   ).toBeNull();
   expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
@@ -286,7 +286,7 @@ test("holds the signals' place while they load", async () => {
   expect(columns).toBe(2);
   expect(
     screen.getByText(messages.statutes.title, {
-      selector: "[data-slot=landing-columns] a",
+      selector: "[data-slot=landing-columns] a *",
     }),
   ).toBeTruthy();
 });
@@ -298,7 +298,7 @@ test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
     expect(columns).toBe(2);
     expect(
       screen.getByText(messages.statutes.title, {
-        selector: "[data-slot=landing-columns] a",
+        selector: "[data-slot=landing-columns] a *",
       }),
     ).toBeTruthy();
     expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();

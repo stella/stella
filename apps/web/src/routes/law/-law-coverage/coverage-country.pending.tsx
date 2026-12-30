@@ -25,10 +25,10 @@ const HEAD_CLASS = "h-8 text-xs whitespace-normal leading-snug wrap-break-word";
  * eye would have to find it again.
  */
 export const SOURCE_COLUMNS = [
-  { key: "source", width: "40%" },
-  { key: "decisions", width: "28%" },
-  { key: "newLastWeek", width: "16%" },
-  { key: "completeness", width: "16%" },
+  { key: "source", width: "44%" },
+  { key: "decisions", width: "16%" },
+  { key: "newLastWeek", width: "20%" },
+  { key: "completeness", width: "20%" },
 ] as const satisfies readonly TableColumn[];
 
 export const SOURCE_COLUMN_COUNT = SOURCE_COLUMNS.length;
