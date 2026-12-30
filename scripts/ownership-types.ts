@@ -81,6 +81,15 @@ export type OwnershipEnforcement =
       readonly allowed: readonly AllowedFile[];
     }
   | {
+      // An update or conflict set that names, or may name, one of the columns:
+      // any writer inserts the row, one owner changes the column afterwards.
+      readonly kind: "table-column-update";
+      readonly specifiers: readonly string[];
+      readonly table: string;
+      readonly columns: readonly string[];
+      readonly allowed: readonly AllowedFile[];
+    }
+  | {
       // A query-builder `.delete(T)` of the table: removing its rows.
       readonly kind: "table-delete";
       readonly specifiers: readonly string[];
