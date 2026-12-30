@@ -156,8 +156,9 @@ export const TableFindBar = ({
           under an open bar every time. */}
       <div
         className={cn(
-          "flex max-w-full min-w-0 items-center",
-          appliedTerm !== null && "bg-muted/50 rounded-md border",
+          "flex items-center",
+          appliedTerm !== null &&
+            "bg-muted/50 max-w-full min-w-0 rounded-md border",
         )}
       >
         <PopoverTrigger
