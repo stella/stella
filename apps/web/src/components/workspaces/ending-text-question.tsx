@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import type {
   EndingText,
   TextAuthors,
@@ -107,7 +108,7 @@ const useAuthors = () => {
     return {
       count,
       names: formatListWithMore({
-        items: names,
+        items: names.map((name) => isolatedText(name)),
         additionalCount: others,
         formatList: (items) => format.list(items),
         formatMore: (more) =>

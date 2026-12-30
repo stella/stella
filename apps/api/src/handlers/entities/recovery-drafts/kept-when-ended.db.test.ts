@@ -451,6 +451,7 @@ const seed = async () => {
     current,
     documentId,
     edit,
+    folderId,
     /** Whether the document still stands with the version that was current. */
     isThere,
     keepCopy,
@@ -893,6 +894,60 @@ describe("before saved text ends", () => {
       });
     },
   );
+
+  test("a folder's deletion leaves an item the person cannot see, and the question says nothing of it", async () => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved", "colleague");
+    const copyId = await matter.keepCopy("colleague");
+    const hiddenId = createSafeId<"entity">();
+    await db.insert(entities).values({
+      id: hiddenId,
+      workspaceId: matter.workspaceId,
+      kind: "task",
+      // Shown only where the feature is on; it is off for this organization.
+      listItemType: "fact",
+      name: "Hidden item",
+      parentId: matter.folderId,
+    });
+    const hiddenVersionId = createSafeId<"entityVersion">();
+    await db.insert(entityVersions).values({
+      id: hiddenVersionId,
+      entityId: hiddenId,
+      workspaceId: matter.workspaceId,
+      versionNumber: 1,
+    });
+    // No request can put text there; were it there, it would stay unnamed.
+    await db
+      .update(desktopEditSessions)
+      .set({ entityId: hiddenId, baseVersionId: hiddenVersionId })
+      .where(eq(desktopEditSessions.id, id));
+    await db
+      .update(unsavedDocumentCopies)
+      .set({ entityId: hiddenId })
+      .where(eq(unsavedDocumentCopies.id, copyId));
+
+    expect(await matter.ask("deleting its folder")).toEqual({
+      endingText: null,
+    });
+    expect(
+      questionOf(await matter.attempt["deleting its folder"]()),
+    ).toBeNull();
+
+    expect(await matter.isThere()).toBe(false);
+    expect(
+      await db
+        .select({ id: entities.id, parentId: entities.parentId })
+        .from(entities)
+        .where(eq(entities.workspaceId, matter.workspaceId)),
+    ).toEqual([{ id: hiddenId, parentId: null }]);
+    expect((await readEdit(id))?.status).toBe("open");
+    expect(
+      await db.$count(
+        unsavedDocumentCopies,
+        eq(unsavedDocumentCopies.id, copyId),
+      ),
+    ).toBe(1);
+  });
 
   test("an author the person may not know is only counted", async () => {
     const matter = await seed();

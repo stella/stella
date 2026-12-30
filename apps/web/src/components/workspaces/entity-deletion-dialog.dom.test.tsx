@@ -194,7 +194,7 @@ test("unpublished text is named before the deletion, which then carries the answ
 
   const anyway = await button(words.deleteAnyway);
   expect(screen.getByRole("alertdialog").textContent).toContain(
-    "Unpublished changes by Eva Malá are saved here. If you continue, they can download their changes from Saved drafts in this matter for 30 days. Then the changes are deleted.",
+    "Unpublished changes by \u2068Eva Malá\u2069 are saved here. If you continue, they can download their changes from Saved drafts in this matter for 30 days. Then the changes are deleted.",
   );
   fireEvent.click(anyway);
 
@@ -293,8 +293,8 @@ const WORDINGS: Wording[] = [
   {
     who: "one person",
     text: QUESTION,
-    en: "Unpublished changes by Eva Malá are saved here.",
-    cs: "Jsou tu uložené nezveřejněné změny (autor: Eva Malá). Když budete pokračovat, může si je autor ještě 30 dnů stáhnout",
+    en: "Unpublished changes by \u2068Eva Malá\u2069 are saved here.",
+    cs: "Jsou tu uložené nezveřejněné změny (autor: \u2068Eva Malá\u2069). Když budete pokračovat, může si je autor ještě 30 dnů stáhnout",
   },
   {
     who: "several people",
@@ -302,8 +302,8 @@ const WORDINGS: Wording[] = [
       ...QUESTION,
       kept: { own: false, names: ["Eva Malá", "Jan Dlouhý"], others: 3 },
     },
-    en: "Unpublished changes by Eva Malá, Jan Dlouhý, and 3 others are saved here.",
-    cs: "(autoři: Eva Malá, Jan Dlouhý a\u00A03 další). Když budete pokračovat, mohou si je autoři",
+    en: "Unpublished changes by \u2068Eva Malá\u2069, \u2068Jan Dlouhý\u2069, and 3 others are saved here.",
+    cs: "(autoři: \u2068Eva Malá\u2069, \u2068Jan Dlouhý\u2069 a\u00A03 další). Když budete pokračovat, mohou si je autoři",
   },
   {
     who: "a person whose name may not be known",
@@ -318,8 +318,8 @@ const WORDINGS: Wording[] = [
       kept: NOBODY,
       lost: { own: true, names: ["Eva Malá"], others: 0 },
     },
-    en: "Your unsaved copy will be deleted for good. It is not kept.An unsaved copy by Eva Malá will be deleted for good. It is not kept.",
-    cs: "Vaše neuložená kopie se smaže natrvalo. Nezachová se.Neuložená kopie (autor: Eva Malá) se smaže natrvalo. Nezachová se.",
+    en: "Your unsaved copy will be deleted for good. It is not kept.An unsaved copy by \u2068Eva Malá\u2069 will be deleted for good. It is not kept.",
+    cs: "Vaše neuložená kopie se smaže natrvalo. Nezachová se.Neuložená kopie (autor: \u2068Eva Malá\u2069) se smaže natrvalo. Nezachová se.",
   },
 ];
 
@@ -340,6 +340,23 @@ test.each(WORDINGS)(
     }
   },
 );
+
+test("names written from right to left leave the sentence in its order", async () => {
+  mount({
+    questions: [
+      {
+        ...QUESTION,
+        // The override would turn everything after it.
+        kept: { own: false, names: ["דוד\u202E לוי", "Eva Malá"], others: 0 },
+      },
+    ],
+  });
+  await button(words.deleteAnyway);
+  // The list may add marks of its own around a name of the other direction.
+  expect(screen.getByRole("alertdialog").textContent).toMatch(
+    /by \u2068+דוד לוי\u2069+ and \u2068+Eva Malá\u2069+ are saved here\./u,
+  );
+});
 
 test("several documents ask once, with their number", async () => {
   const { asked } = mount(

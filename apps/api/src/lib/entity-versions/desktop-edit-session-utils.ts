@@ -146,6 +146,7 @@ export const readCurrentDesktopEditTarget = async ({
     where: {
       id: { eq: entityId },
       workspaceId: { eq: workspaceId },
+      kind: { eq: "document" },
     },
     columns: {
       id: true,

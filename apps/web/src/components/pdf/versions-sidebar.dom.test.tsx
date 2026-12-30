@@ -241,7 +241,7 @@ test("deleting a version names the text it would end, and asks again when the se
   );
   await view.findByText(words.nothingDeletedYet, { exact: false });
   expect(view.getByRole("alertdialog").textContent).toContain(
-    "Unpublished changes by Eva Malá are saved here.",
+    "Unpublished changes by \u2068Eva Malá\u2069 are saved here.",
   );
   expect(shown).not.toHaveBeenCalled();
   await waitFor(() => expect(questions).toHaveLength(2));
