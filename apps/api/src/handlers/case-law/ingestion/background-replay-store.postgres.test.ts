@@ -45,6 +45,7 @@ import {
 } from "@/api/db/schema";
 import {
   getAdapter,
+  listAdapterKeys,
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import type {
@@ -2751,11 +2752,21 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("every registered jurisdiction receipts all terminal outcomes and only reselects after a parser bump", async () => {
-      const outcomes = ["changed", "unchanged", "rejected"] as const;
-      for (const registered of listAdapters()) {
+    const registeredKeys = listAdapters().map(({ key }) => key);
+
+    test("every adapter key has a case below", () => {
+      expect(registeredKeys.length).toBeGreaterThan(0);
+      expect(registeredKeys.toSorted(compareCodeUnit)).toEqual(
+        listAdapterKeys().toSorted(compareCodeUnit),
+      );
+    });
+
+    test.each(registeredKeys)(
+      "%s receipts all terminal outcomes and only reselects after a parser bump",
+      async (adapterKey) => {
+        const outcomes = ["changed", "unchanged", "rejected"] as const;
         const { source: baseSource, ids, store } = await fixture(3);
-        const source = { ...baseSource, adapterKey: registered.key };
+        const source = { ...baseSource, adapterKey };
         for (const outcome of outcomes) {
           const reserved = await store.reserveBatch(
             source,
@@ -2879,8 +2890,8 @@ if (!databaseUrl || !enabled) {
         expect(
           (await store.reserveBatch(source, "2026-10-01", verdict())).type,
         ).toBe("empty");
-      }
-    });
+      },
+    );
 
     test("a row whose citations or reviews were derived again completes as applied, with a changed receipt", async () => {
       const { source, store } = await fixture(1);
