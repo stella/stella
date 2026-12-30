@@ -1416,6 +1416,13 @@ fn type_checked(
       _ => AppClass::Other,
     },
   };
+  #[cfg(feature = "proof-windows-dictation")]
+  let proof_runs = crate::dictation_proof::formatted_runs();
+  #[cfg(feature = "proof-windows-dictation")]
+  let (cleaned, class) = match proof_runs.as_deref() {
+    Some(runs) => (Some(runs), AppClass::Rich),
+    None => (cleaned, class),
+  };
   let strokes = dictation_continuation::join(
     dictation_cleanup::strokes(text, cleaned, class),
     joining,

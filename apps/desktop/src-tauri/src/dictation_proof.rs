@@ -39,6 +39,29 @@ pub fn model_path() -> Option<PathBuf> {
   active().then(|| PathBuf::from("proof-model.gguf"))
 }
 
+/// Three formatted runs (`alpha `, bold `beta`, ` gamma`) for the Windows
+/// multi-run unread-paste proof, routed through the normal formatting path.
+pub fn formatted_runs() -> Option<Vec<crate::dictation_format::Segment>> {
+  if !active() || std::env::var_os("STELLA_DICTATION_PROOF_FORMATTED").is_none() {
+    return None;
+  }
+  use crate::dictation_format::Segment;
+  Some(vec![
+    Segment::Text {
+      text: "alpha ".to_owned(),
+      bold: false,
+    },
+    Segment::Text {
+      text: "beta".to_owned(),
+      bold: true,
+    },
+    Segment::Text {
+      text: " gamma".to_owned(),
+      bold: false,
+    },
+  ])
+}
+
 pub fn transcribe(samples: &[f32], prewarm: bool) -> (Option<String>, Option<String>) {
   if prewarm || samples.is_empty() {
     return (Some(String::new()), Some("proof".to_owned()));

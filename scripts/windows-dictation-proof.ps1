@@ -118,6 +118,7 @@ public static class WinProofNative {
   [DllImport("user32.dll", SetLastError = true)] public static extern bool EmptyClipboard();
   [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
   [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr GetClipboardData(uint uFormat);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern uint RegisterClipboardFormatW(string lpszFormat);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
@@ -164,6 +165,27 @@ public static class WinProofNative {
         byte[] buf = new byte[(int)size];
         Marshal.Copy(ptr, buf, 0, buf.Length);
         return buf;
+      } finally {
+        GlobalUnlock(hMem);
+      }
+    } finally {
+      CloseClipboard();
+    }
+  }
+
+  public static int GetClipboardDwordFormat(string formatName) {
+    uint fmt = RegisterClipboardFormatW(formatName);
+    if (fmt == 0) return -1;
+    if (!OpenClipboard(IntPtr.Zero)) return -1;
+    try {
+      IntPtr hMem = GetClipboardData(fmt);
+      if (hMem == IntPtr.Zero) return -1;
+      ulong size = GlobalSize(hMem).ToUInt64();
+      if (size < 4) return -1;
+      IntPtr ptr = GlobalLock(hMem);
+      if (ptr == IntPtr.Zero) return -1;
+      try {
+        return Marshal.ReadInt32(ptr);
       } finally {
         GlobalUnlock(hMem);
       }
@@ -247,6 +269,20 @@ public static class WinProofNative {
     up[1].type = INPUT_KEYBOARD; up[1].U.ki.wVk = VK_MENU; up[1].U.ki.dwFlags = KEYEVENTF_KEYUP;
     up[2].type = INPUT_KEYBOARD; up[2].U.ki.wVk = VK_CONTROL; up[2].U.ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(3, up, Marshal.SizeOf(typeof(INPUT)));
+  }
+
+  public static void PressCtrlV() {
+    const ushort VK_CONTROL = 0x11;
+    const ushort VK_V = 0x56;
+    var down = new INPUT[2];
+    down[0].type = INPUT_KEYBOARD; down[0].U.ki.wVk = VK_CONTROL;
+    down[1].type = INPUT_KEYBOARD; down[1].U.ki.wVk = VK_V;
+    SendInput(2, down, Marshal.SizeOf(typeof(INPUT)));
+    Thread.Sleep(40);
+    var up = new INPUT[2];
+    up[0].type = INPUT_KEYBOARD; up[0].U.ki.wVk = VK_V; up[0].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    up[1].type = INPUT_KEYBOARD; up[1].U.ki.wVk = VK_CONTROL; up[1].U.ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, up, Marshal.SizeOf(typeof(INPUT)));
   }
 
   public static string ReadClassicEditText(IntPtr notepadHwnd) {
@@ -905,6 +941,209 @@ function Point-InRect([int]$X, [int]$Y, [int]$L, [int]$T, [int]$R, [int]$B) {
   return ($X -ge $L -and $X -le $R -and $Y -ge $T -and $Y -le $B)
 }
 
+function Test-ClipboardDeviceOnlyMarks {
+  $hist = [WinProofNative]::GetClipboardDwordFormat('CanIncludeInClipboardHistory')
+  $cloud = [WinProofNative]::GetClipboardDwordFormat('CanUploadToCloudClipboard')
+  return @{
+    Ok      = ($hist -eq 0 -and $cloud -eq 0)
+    History = $hist
+    Cloud   = $cloud
+  }
+}
+
+function Wait-PasteHoldRestoreLog([int]$DesktopStart, [int]$TimeoutMs = 8000) {
+  return Wait-Until $TimeoutMs 'paste-hold-log' {
+    ($null -ne (Find-DesktopLogMatchSince $DesktopStart @('method=pasted'))) -and
+    ($null -ne (Find-DesktopLogMatchSince $DesktopStart @('dictation late paste ended', 'clipboard=Restored')))
+  }
+}
+
+function Open-StellaDictationSettings([int]$AppPid) {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $pidCond = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid)
+  $winCond = [System.Windows.Automation.AndCondition]::new(
+    $pidCond,
+    [System.Windows.Automation.PropertyCondition]::new(
+      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+      [System.Windows.Automation.ControlType]::Window))
+  $mainWin = $null
+  Wait-Until 8000 'find-settings-window' {
+    $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $winCond)
+    foreach ($w in $wins) {
+      $rect = $w.Current.BoundingRectangle
+      if ($rect.Width -ge 500 -and $rect.Height -ge 400) {
+        $script:foundSettingsWin = $w
+        return $true
+      }
+    }
+    return $false
+  } | Out-Null
+  $mainWin = $script:foundSettingsWin
+  if ($null -eq $mainWin) { return $null }
+  try {
+    $hwnd = [IntPtr]$mainWin.Current.NativeWindowHandle
+    if ($hwnd -ne [IntPtr]::Zero) {
+      [WinProofNative]::ShowWindow($hwnd, 9) | Out-Null
+      [WinProofNative]::SetForegroundWindow($hwnd) | Out-Null
+    }
+  } catch {}
+  Start-Sleep -Milliseconds 400
+  $dictBtn = Find-SettingsControlByName $mainWin 'Dictation'
+  if ($null -ne $dictBtn) {
+    Click-AutomationControl $dictBtn 'open-dictation-tab'
+    Start-Sleep -Milliseconds 400
+  }
+  return $mainWin
+}
+
+function Find-SettingsControlByName([System.Windows.Automation.AutomationElement]$Root, [string]$Name) {
+  if ($null -eq $Root) { return $null }
+  $cond = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+  $hits = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  foreach ($el in $hits) {
+    $ct = $el.Current.ControlType
+    if ($ct -eq [System.Windows.Automation.ControlType]::Button -or
+        $ct -eq [System.Windows.Automation.ControlType]::RadioButton -or
+        $ct -eq [System.Windows.Automation.ControlType]::TabItem -or
+        $ct -eq [System.Windows.Automation.ControlType]::ListItem) {
+      return $el
+    }
+  }
+  return $null
+}
+
+function Click-AutomationControl([System.Windows.Automation.AutomationElement]$El, [string]$StepLabel) {
+  $rect = $El.Current.BoundingRectangle
+  if (-not [double]::IsInfinity($rect.Left) -and $rect.Width -gt 2 -and $rect.Height -gt 2) {
+    $cx = [int]($rect.Left + $rect.Width / 2)
+    $cy = [int]($rect.Top + $rect.Height / 2)
+    Click-ScreenPoint $cx $cy $StepLabel
+    return
+  }
+  try {
+    $inv = $El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $inv.Invoke()
+    return
+  } catch {}
+  try {
+    $sel = $El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $sel.Select()
+  } catch {}
+}
+
+function Test-AutomationControlSelected([System.Windows.Automation.AutomationElement]$El) {
+  if ($null -eq $El) { return $false }
+  try {
+    $sel = $El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    if ($sel.Current.IsSelected) { return $true }
+  } catch {}
+  try {
+    $tog = $El.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($tog.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { return $true }
+  } catch {}
+  try {
+    $aria = [string]$El.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::AriaPropertiesProperty)
+    if ($aria -match '(pressed|checked|selected)=true') { return $true }
+  } catch {}
+  return $false
+}
+
+function Start-ProofTargetWindow([string]$Mode, [int]$DelayMs, [string]$FlagPath, [string]$OutPath) {
+  $scriptPath = Join-Path $script:proofLogDir ("proof-win-$Mode-" + [guid]::NewGuid().ToString('N') + '.ps1')
+  $code = @'
+param([string]$Mode, [int]$DelayMs, [string]$FlagPath, [string]$OutPath)
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$codeCs = @"
+using System;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+public class ProofTextBox : TextBox {
+  public string Mode;
+  public int DelayMs;
+  public string FlagPath;
+  public string OutPath;
+  protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+    if (keyData == (Keys.Control | Keys.V)) {
+      if (Mode == "ignore-then-allow" && !File.Exists(FlagPath)) {
+        return true;
+      }
+      if (Mode == "delayed-read" && DelayMs > 0) {
+        Thread.Sleep(DelayMs);
+      }
+      string txt = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+      this.AppendText(txt);
+      File.WriteAllText(OutPath, this.Text);
+      return true;
+    }
+    return base.ProcessCmdKey(ref msg, keyData);
+  }
+}
+"@
+Add-Type -TypeDefinition $codeCs -ReferencedAssemblies System.Windows.Forms,System.Drawing
+$f = New-Object System.Windows.Forms.Form
+$f.Text = "StellaProofTarget-$Mode"
+$f.Width = 420
+$f.Height = 160
+$f.StartPosition = 'CenterScreen'
+$f.TopMost = $true
+$tb = New-Object ProofTextBox
+$tb.Mode = $Mode
+$tb.DelayMs = $DelayMs
+$tb.FlagPath = $FlagPath
+$tb.OutPath = $OutPath
+$tb.Multiline = $true
+$tb.Dock = 'Fill'
+$f.Controls.Add($tb)
+$f.Add_Shown({ $f.Activate(); $tb.Focus() })
+[System.Windows.Forms.Application]::Run($f)
+'@
+  Set-Content -Path $scriptPath -Value $code -Encoding UTF8
+  $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+    '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
+    '-Mode', $Mode, '-DelayMs', $DelayMs, '-FlagPath', $FlagPath, '-OutPath', $OutPath
+  ) -PassThru
+  $hwnd = [IntPtr]::Zero
+  Wait-Until 6000 "target-win-$Mode" {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+      [WinProofNative]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+      return ([WinProofNative]::GetForegroundWindow() -eq $proc.MainWindowHandle)
+    }
+    return $false
+  } | Out-Null
+  $proc.Refresh()
+  return @{ Proc = $proc; Hwnd = $proc.MainWindowHandle }
+}
+
+function Start-EarlyClipboardReader([uint32]$InitialSeq, [string]$OutPath) {
+  $scriptPath = Join-Path $script:proofLogDir ('early-reader-' + [guid]::NewGuid().ToString('N') + '.ps1')
+  $code = @'
+param([uint32]$InitialSeq, [string]$OutPath)
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class SeqProbe { [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber(); }'
+$deadline = [DateTime]::UtcNow.AddSeconds(12)
+while ([DateTime]::UtcNow -lt $deadline) {
+  $s = [SeqProbe]::GetClipboardSequenceNumber()
+  if ($s -ne $InitialSeq) {
+    $t = ''
+    try { if ([System.Windows.Forms.Clipboard]::ContainsText()) { $t = [System.Windows.Forms.Clipboard]::GetText() } } catch {}
+    Set-Content -Path $OutPath -Value "seq=$s text=$t" -Encoding UTF8
+    break
+  }
+  Start-Sleep -Milliseconds 5
+}
+'@
+  Set-Content -Path $scriptPath -Value $code -Encoding UTF8
+  return Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+    '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
+    '-InitialSeq', $InitialSeq, '-OutPath', $OutPath
+  ) -WindowStyle Hidden -PassThru
+}
+
 try {
   # Step 1: Install the built NSIS package and launch the app
   $nsisDir = Join-Path $PSScriptRoot '..\apps\desktop\src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis'
@@ -1258,9 +1497,7 @@ try {
       $pass1SeqAfter = [WinProofNative]::GetClipboardSequenceNumber()
       $cmp = Compare-ExactDictatedText $gotText $expectedText
       $hasPostResume = (-not [string]::IsNullOrEmpty($postResumeText)) -and $gotText.Contains($postResumeText)
-      $pass1LogMatch = Wait-Until 6000 'pass1-desktop-log' {
-        $null -ne (Find-DesktopLogMatchSince $pass1DesktopStart @('method=pasted', 'clipboard=Restored'))
-      }
+      $pass1LogMatch = Wait-PasteHoldRestoreLog $pass1DesktopStart 8000
       if (-not $textArrived -or -not $cmp.Ok) {
         Record-Step 'pass1-paste-readback' 'FAIL' $cmp.Detail
       } elseif (-not $hasPostResume) {
@@ -1268,13 +1505,13 @@ try {
       } elseif ($pass1SeqAfter -eq $pass1SeqBefore) {
         Record-Step 'pass1-paste-readback' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $pass1SeqBefore)"
       } elseif (-not $pass1LogMatch) {
-        Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted clipboard=Restored'
+        Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted and hold clipboard=Restored'
       } else {
-        Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); post_resume='$postResumeText' included; clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
+        Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); post_resume='$postResumeText' included; clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted + hold clipboard=Restored"
       }
 
-      # Wait for clipboard restore and compare plain, HTML, and RTF formats
-      $restoredRich = Wait-Until 6000 'pass1-clipboard-restore' {
+      # Wait for 3s hold + clipboard restore and compare plain, HTML, RTF and device-only marks
+      $restoredRich = Wait-Until 8000 'pass1-clipboard-restore' {
         $d = [System.Windows.Forms.Clipboard]::GetDataObject()
         if ($null -eq $d) { return $false }
         $p = $d.GetData([System.Windows.Forms.DataFormats]::UnicodeText)
@@ -1282,14 +1519,15 @@ try {
         $r = $d.GetData([System.Windows.Forms.DataFormats]::Rtf)
         ($p -ceq $priorPlain) -and ($h -ceq $priorHtml) -and ($r -ceq $priorRtf)
       }
-      if ($restoredRich) {
-        Record-Step 'pass1-clipboard-rich-restore' 'PASS' 'Plain text, HTML, and RTF formats all restored identically'
+      $marks1 = Test-ClipboardDeviceOnlyMarks
+      if ($restoredRich -and $marks1.Ok) {
+        Record-Step 'pass1-clipboard-rich-restore' 'PASS' 'Plain text, HTML, and RTF formats restored identically with device-only marks (history=0, cloud=0)'
       } else {
         $d = [System.Windows.Forms.Clipboard]::GetDataObject()
         $pOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::UnicodeText) -ceq $priorPlain)
         $hOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Html) -ceq $priorHtml)
         $rOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Rtf) -ceq $priorRtf)
-        Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after restore: plain=$pOk html=$hOk rtf=$rOk"
+        Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after hold restore: plain=$pOk html=$hOk rtf=$rOk history=$($marks1.History) cloud=$($marks1.Cloud)"
       }
     }
 
@@ -1335,22 +1573,21 @@ try {
         $expected = Get-TranscribedSince $logStart
         $cmp = Compare-ExactDictatedText $gotText $expected
         $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-        $dibRestored = Wait-Until 6000 'pass2a-dib-restore' {
+        $dibRestored = Wait-Until 8000 'pass2a-dib-restore' {
           $gotDib = [WinProofNative]::GetClipboardCfDib()
           Compare-ByteArraysEqual $gotDib $wantDib
         }
-        $logOk = Wait-Until 6000 'pass2a-dib-log' {
-          $null -ne (Find-DesktopLogMatchSince $deskStart @('method=pasted', 'clipboard=Restored'))
-        }
+        $marks2a = Test-ClipboardDeviceOnlyMarks
+        $logOk = Wait-PasteHoldRestoreLog $deskStart 8000
         $v = @(Stop-FocusWatch)
         if (-not $arrived -or -not $cmp.Ok) {
           Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' $cmp.Detail
         } elseif ($seqAfter -eq $seqBefore) {
           Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
-        } elseif (-not $dibRestored -or -not $logOk -or $v.Count -gt 0) {
-          Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "dib_restored=$dibRestored desktop_log=$logOk focus_violations=$($v.Count)"
+        } elseif (-not $dibRestored -or -not $marks2a.Ok -or -not $logOk -or $v.Count -gt 0) {
+          Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "dib_restored=$dibRestored marks=$($marks2a.Ok) desktop_log=$logOk focus_violations=$($v.Count)"
         } else {
-          Record-Step 'pass2a-clipboard-dib-paste' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; CF_DIB ($($wantDib.Length)B) restored; method=pasted clipboard=Restored; focus held"
+          Record-Step 'pass2a-clipboard-dib-paste' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; CF_DIB ($($wantDib.Length)B) restored with device-only marks after hold; focus held"
         }
       }
     }
@@ -1453,34 +1690,72 @@ try {
       $expected = Get-TranscribedSince $logStart
       $cmp = Compare-ExactDictatedText $gotText $expected
       $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-      $filesRestored = Wait-Until 6000 'pass2c-files-restore' {
+      $filesRestored = Wait-Until 8000 'pass2c-files-restore' {
         if (-not [System.Windows.Forms.Clipboard]::ContainsFileDropList()) { return $false }
         $got = [System.Windows.Forms.Clipboard]::GetFileDropList()
         ($got.Count -eq 2) -and ($got[0] -eq $f1) -and ($got[1] -eq $f2)
       }
-      $logOk = Wait-Until 6000 'pass2c-files-log' {
-        $null -ne (Find-DesktopLogMatchSince $deskStart @('method=pasted', 'clipboard=Restored'))
-      }
+      $marks2c = Test-ClipboardDeviceOnlyMarks
+      $logOk = Wait-PasteHoldRestoreLog $deskStart 8000
       $v = @(Stop-FocusWatch)
       if (-not $arrived -or -not $cmp.Ok) {
         Record-Step 'pass2c-clipboard-files-restore' 'FAIL' $cmp.Detail
       } elseif ($seqAfter -eq $seqBefore) {
         Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
-      } elseif (-not $filesRestored -or -not $logOk -or $v.Count -gt 0) {
-        Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "files_restored=$filesRestored desktop_log=$logOk focus_violations=$($v.Count)"
+      } elseif (-not $filesRestored -or -not $marks2c.Ok -or -not $logOk -or $v.Count -gt 0) {
+        Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "files_restored=$filesRestored marks=$($marks2c.Ok) desktop_log=$logOk focus_violations=$($v.Count)"
       } else {
-        Record-Step 'pass2c-clipboard-files-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored; method=pasted clipboard=Restored; focus held"
+        Record-Step 'pass2c-clipboard-files-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored with device-only marks after hold; focus held"
       }
     }
   }
 
-  # Pass 3: Type insertion mode (clipboard sequence number must not change, desktop.log method=typed reason=Preference)
-  if ([string]::IsNullOrWhiteSpace($InsertModePreferenceFile)) {
-    Record-Step 'pass3-type-mode' 'NOT DRIVEN' 'Insert-mode preference file not configured'
+  # Settings real-click step 1: Hold or Lock (dictation_set_key_mode), restart, read back, then set back
+  $setWin = Open-StellaDictationSettings $script:appProc.Id
+  if ($null -eq $setWin) {
+    Record-Step 'settings-key-mode' 'FAIL' 'Settings window did not open for dictation_set_key_mode'
   } else {
+    $offCtrl = Find-SettingsControlByName $setWin 'Off'
+    if ($null -eq $offCtrl) {
+      Record-Step 'settings-key-mode' 'FAIL' 'Could not find Hands-free Off control in Settings -> Dictation'
+    } else {
+      Click-AutomationControl $offCtrl 'settings-key-mode-click-off'
+      Start-Sleep -Milliseconds 600
+      Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 500
+      $restartDesktopStart = @(Get-DesktopLogLines).Count
+      $script:appProc = Start-Process -FilePath $exe -PassThru
+      $reboot = Wait-AppStartedAndMinimized $restartDesktopStart
+      if (-not $reboot.Ok) {
+        Record-Step 'settings-key-mode' 'FAIL' "Restart failed: $($reboot.Reason)"
+      } else {
+        $setWin2 = Open-StellaDictationSettings $script:appProc.Id
+        $offAfter = Find-SettingsControlByName $setWin2 'Off'
+        $persistedOff = Test-AutomationControlSelected $offAfter
+        $lockCtrl = Find-SettingsControlByName $setWin2 'Press twice'
+        if ($null -ne $lockCtrl) {
+          Click-AutomationControl $lockCtrl 'settings-key-mode-restore-lock'
+          Start-Sleep -Milliseconds 500
+        }
+        if ($persistedOff) {
+          Record-Step 'settings-key-mode' 'PASS' 'dictation_set_key_mode saved Off across restart and restored Press twice'
+        } else {
+          Record-Step 'settings-key-mode' 'FAIL' 'dictation_set_key_mode did not persist Off after restart (missing capability grant or save failure)'
+        }
+      }
+    }
+  }
+
+  # Pass 3: Choose "Type it" in the real settings window, restart, read back, verify typing mode, then restore "Paste it"
+  $setWinType = Open-StellaDictationSettings $script:appProc.Id
+  $typeCtrl = Find-SettingsControlByName $setWinType 'Type it'
+  if ($null -eq $setWinType -or $null -eq $typeCtrl) {
+    Record-Step 'pass3-type-mode' 'FAIL' 'Could not find "Type it" control in Settings -> Dictation'
+  } else {
+    Click-AutomationControl $typeCtrl 'pass3-click-type-it'
+    Start-Sleep -Milliseconds 600
     Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    Set-Content -Path (Join-Path $appData $InsertModePreferenceFile) -Value '"type"' -NoNewline
     if (Test-Path $script:proofLogPath) { Move-Item $script:proofLogPath (Join-Path $script:proofLogDir 'dictation-proof-paste.log') -Force }
     $restartDesktopStart = @(Get-DesktopLogLines).Count
     $script:appProc = Start-Process -FilePath $exe -PassThru
@@ -1488,46 +1763,185 @@ try {
     if (-not $reboot.Ok) {
       Record-Step 'pass3-type-mode' 'FAIL' "Restart failed: $($reboot.Reason)"
     } else {
-      $hwnd = Start-FreshNotepad
-      if ($hwnd -eq [IntPtr]::Zero) {
-        Record-Step 'pass3-type-mode' 'NOT DRIVEN' 'Notepad did not become foreground window'
+      $setWinVerify = Open-StellaDictationSettings $script:appProc.Id
+      $typeAfter = Find-SettingsControlByName $setWinVerify 'Type it'
+      $persistedType = Test-AutomationControlSelected $typeAfter
+      if (-not $persistedType) {
+        Record-Step 'pass3-type-mode' 'FAIL' '"Type it" (dictation_set_insert_text) did not persist after restart'
       } else {
-        Start-FocusWatch $hwnd 'pass3-type-setup'
-        [System.Windows.Forms.Clipboard]::SetText('Untouched clipboard text')
-        Start-Sleep -Milliseconds 200
-        $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
-        $logStart = @(Get-ProofLogLines).Count
-        $deskStart = @(Get-DesktopLogLines).Count
-        Set-FocusStep 'pass3-type-start'
-        [WinProofNative]::PressCtrlAltSpace()
-        Start-Sleep -Milliseconds 120
-        [WinProofNative]::PressCtrlAltSpace()
-        $startedRec = Wait-Until 8000 'pass3-type-record' { (Get-LatestOpenStreamCount) -eq 1 }
-        if (-not $startedRec) {
-          $v = @(Stop-FocusWatch)
-          Record-Step 'pass3-type-mode' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+        $hwnd = Start-FreshNotepad
+        if ($hwnd -eq [IntPtr]::Zero) {
+          Record-Step 'pass3-type-mode' 'NOT DRIVEN' 'Notepad did not become foreground window'
         } else {
-          Start-Sleep -Milliseconds 700
-          Set-FocusStep 'pass3-type-finish'
+          Start-FocusWatch $hwnd 'pass3-type-setup'
+          [System.Windows.Forms.Clipboard]::SetText('Untouched clipboard text')
+          Start-Sleep -Milliseconds 200
+          $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
+          $logStart = @(Get-ProofLogLines).Count
+          $deskStart = @(Get-DesktopLogLines).Count
+          Set-FocusStep 'pass3-type-start'
           [WinProofNative]::PressCtrlAltSpace()
-          $arrived = Wait-Until 10000 'pass3-type-readback' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
-          Start-Sleep -Milliseconds 500
-          $gotText = Read-NotepadText $hwnd
-          $expected = Get-TranscribedSince $logStart
-          $cmp = Compare-ExactDictatedText $gotText $expected
-          $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-          $logOk = Wait-Until 6000 'pass3-type-log' {
-            $null -ne (Find-DesktopLogMatchSince $deskStart @('method=typed', 'reason=Preference'))
-          }
-          $v = @(Stop-FocusWatch)
-          if (-not $arrived -or -not $cmp.Ok) {
-            Record-Step 'pass3-type-mode' 'FAIL' $cmp.Detail
-          } elseif ($seqAfter -ne $seqBefore -or -not $logOk -or $v.Count -gt 0) {
-            Record-Step 'pass3-type-mode' 'FAIL' "seq_before=$seqBefore seq_after=$seqAfter desktop_log_preference=$logOk focus_violations=$($v.Count)"
+          Start-Sleep -Milliseconds 120
+          [WinProofNative]::PressCtrlAltSpace()
+          $startedRec = Wait-Until 8000 'pass3-type-record' { (Get-LatestOpenStreamCount) -eq 1 }
+          if (-not $startedRec) {
+            $v = @(Stop-FocusWatch)
+            Record-Step 'pass3-type-mode' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
           } else {
-            Record-Step 'pass3-type-mode' 'PASS' "$($cmp.Detail); GetClipboardSequenceNumber unchanged ($seqBefore); method=typed reason=Preference; focus held"
+            Start-Sleep -Milliseconds 700
+            Set-FocusStep 'pass3-type-finish'
+            [WinProofNative]::PressCtrlAltSpace()
+            $arrived = Wait-Until 10000 'pass3-type-readback' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
+            Start-Sleep -Milliseconds 500
+            $gotText = Read-NotepadText $hwnd
+            $expected = Get-TranscribedSince $logStart
+            $cmp = Compare-ExactDictatedText $gotText $expected
+            $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
+            $logOk = Wait-Until 6000 'pass3-type-log' {
+              $null -ne (Find-DesktopLogMatchSince $deskStart @('method=typed', 'reason=Preference'))
+            }
+            $v = @(Stop-FocusWatch)
+            if (-not $arrived -or -not $cmp.Ok) {
+              Record-Step 'pass3-type-mode' 'FAIL' $cmp.Detail
+            } elseif ($seqAfter -ne $seqBefore -or -not $logOk -or $v.Count -gt 0) {
+              Record-Step 'pass3-type-mode' 'FAIL' "seq_before=$seqBefore seq_after=$seqAfter desktop_log_preference=$logOk focus_violations=$($v.Count)"
+            } else {
+              Record-Step 'pass3-type-mode' 'PASS' "$($cmp.Detail); Type it saved via real settings window; GetClipboardSequenceNumber unchanged ($seqBefore); method=typed reason=Preference; focus held"
+            }
           }
         }
+      }
+      # Restore "Paste it" for remaining passes
+      $setWinRestore = Open-StellaDictationSettings $script:appProc.Id
+      $pasteCtrl = Find-SettingsControlByName $setWinRestore 'Paste it'
+      if ($null -ne $pasteCtrl) {
+        Click-AutomationControl $pasteCtrl 'pass3-restore-paste-it'
+        Start-Sleep -Milliseconds 500
+      }
+    }
+  }
+
+  # Pass 4: 3-run formatted dictation into own test window ignoring Ctrl+V -> clipboard holds whole text, manual paste inserts once, prior clipboard returns
+  Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+  $env:STELLA_DICTATION_PROOF_FORMATTED = '1'
+  $restartDesktopStart = @(Get-DesktopLogLines).Count
+  $script:appProc = Start-Process -FilePath $exe -PassThru
+  $reboot4 = Wait-AppStartedAndMinimized $restartDesktopStart
+  if (-not $reboot4.Ok) {
+    Record-Step 'pass4-unread-three-runs' 'FAIL' "Restart failed: $($reboot4.Reason)"
+  } else {
+    $flag4 = Join-Path $script:proofLogDir 'pass4-allow-paste.flag'
+    $out4 = Join-Path $script:proofLogDir 'pass4-window-text.txt'
+    Remove-Item $flag4, $out4 -Force -ErrorAction SilentlyContinue
+    $target4 = Start-ProofTargetWindow 'ignore-then-allow' 0 $flag4 $out4
+    try {
+      [System.Windows.Forms.Clipboard]::SetText('Prior pass4 clipboard')
+      Start-Sleep -Milliseconds 200
+      $deskStart = @(Get-DesktopLogLines).Count
+      [WinProofNative]::PressCtrlAltSpace()
+      Start-Sleep -Milliseconds 120
+      [WinProofNative]::PressCtrlAltSpace()
+      $startedRec = Wait-Until 8000 'pass4-record' { (Get-LatestOpenStreamCount) -eq 1 }
+      if (-not $startedRec) {
+        Record-Step 'pass4-unread-three-runs' 'FAIL' 'Recording did not start'
+      } else {
+        Start-Sleep -Milliseconds 700
+        [WinProofNative]::PressCtrlAltSpace()
+        $unreadLogged = Wait-Until 10000 'pass4-unread-notice' {
+          $null -ne (Find-DesktopLogMatchSince $deskStart @('PasteUnread'))
+        }
+        $clipText = ''
+        if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+          $clipText = [System.Windows.Forms.Clipboard]::GetText()
+        }
+        $marksUnread = Test-ClipboardDeviceOnlyMarks
+        # Now allow paste in the test window and press Ctrl+V once
+        Set-Content -Path $flag4 -Value '1'
+        [WinProofNative]::SetForegroundWindow($target4.Hwnd) | Out-Null
+        Start-Sleep -Milliseconds 150
+        [WinProofNative]::PressCtrlV()
+        $pastedOnce = Wait-Until 4000 'pass4-manual-paste' { Test-Path $out4 }
+        $windowText = if ($pastedOnce) { (Get-Content -Path $out4 -Raw) } else { '' }
+        $priorReturned = Wait-Until 8000 'pass4-prior-restore' {
+          [System.Windows.Forms.Clipboard]::ContainsText() -and
+          ([System.Windows.Forms.Clipboard]::GetText() -ceq 'Prior pass4 clipboard')
+        }
+        $marksAfter = Test-ClipboardDeviceOnlyMarks
+        if (-not $unreadLogged) {
+          Record-Step 'pass4-unread-three-runs' 'FAIL' 'PasteUnread not logged'
+        } elseif ($clipText.Trim() -cne 'alpha beta gamma' -or -not $marksUnread.Ok) {
+          Record-Step 'pass4-unread-three-runs' 'FAIL' "Clipboard after unread='$clipText' marks=$($marksUnread.Ok)"
+        } elseif ($windowText.Trim() -cne 'alpha beta gamma') {
+          Record-Step 'pass4-unread-three-runs' 'FAIL' "Window after manual paste='$windowText'"
+        } elseif (-not $priorReturned -or -not $marksAfter.Ok) {
+          Record-Step 'pass4-unread-three-runs' 'FAIL' "prior_returned=$priorReturned marks_after=$($marksAfter.Ok)"
+        } else {
+          Record-Step 'pass4-unread-three-runs' 'PASS' '3-run unread clipboard held whole text with device-only marks; manual paste inserted once; prior clipboard restored'
+        }
+      }
+    } finally {
+      if ($null -ne $target4.Proc -and -not $target4.Proc.HasExited) {
+        Stop-Process -Id $target4.Proc.Id -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+  Remove-Item Env:STELLA_DICTATION_PROOF_FORMATTED -ErrorAction SilentlyContinue
+
+  # Pass 5: Early clipboard reader takes text before shortcut, test window reads 2s after shortcut -> exact text, then old clipboard returns after 3s hold
+  Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+  $restartDesktopStart = @(Get-DesktopLogLines).Count
+  $script:appProc = Start-Process -FilePath $exe -PassThru
+  $reboot5 = Wait-AppStartedAndMinimized $restartDesktopStart
+  if (-not $reboot5.Ok) {
+    Record-Step 'pass5-early-reader-hold' 'FAIL' "Restart failed: $($reboot5.Reason)"
+  } else {
+    $out5 = Join-Path $script:proofLogDir 'pass5-window-text.txt'
+    $readerOut5 = Join-Path $script:proofLogDir 'pass5-early-reader.txt'
+    Remove-Item $out5, $readerOut5 -Force -ErrorAction SilentlyContinue
+    $target5 = Start-ProofTargetWindow 'delayed-read' 2000 '' $out5
+    $reader5 = $null
+    try {
+      [System.Windows.Forms.Clipboard]::SetText('Prior pass5 clipboard')
+      Start-Sleep -Milliseconds 200
+      $seqBefore5 = [WinProofNative]::GetClipboardSequenceNumber()
+      $logStart5 = @(Get-ProofLogLines).Count
+      $deskStart5 = @(Get-DesktopLogLines).Count
+      $reader5 = Start-EarlyClipboardReader $seqBefore5 $readerOut5
+      [WinProofNative]::PressCtrlAltSpace()
+      Start-Sleep -Milliseconds 120
+      [WinProofNative]::PressCtrlAltSpace()
+      $startedRec = Wait-Until 8000 'pass5-record' { (Get-LatestOpenStreamCount) -eq 1 }
+      if (-not $startedRec) {
+        Record-Step 'pass5-early-reader-hold' 'FAIL' 'Recording did not start'
+      } else {
+        Start-Sleep -Milliseconds 700
+        [WinProofNative]::PressCtrlAltSpace()
+        $arrived5 = Wait-Until 10000 'pass5-delayed-read' { Test-Path $out5 }
+        $got5 = if ($arrived5) { (Get-Content -Path $out5 -Raw) } else { '' }
+        $expected5 = Get-TranscribedSince $logStart5
+        $cmp5 = Compare-ExactDictatedText $got5 $expected5
+        $priorReturned5 = Wait-Until 8000 'pass5-prior-restore' {
+          [System.Windows.Forms.Clipboard]::ContainsText() -and
+          ([System.Windows.Forms.Clipboard]::GetText() -ceq 'Prior pass5 clipboard')
+        }
+        $marks5 = Test-ClipboardDeviceOnlyMarks
+        $readerSaw = Test-Path $readerOut5
+        if (-not $arrived5 -or -not $cmp5.Ok) {
+          Record-Step 'pass5-early-reader-hold' 'FAIL' "arrived=$arrived5 $($cmp5.Detail) reader_saw=$readerSaw"
+        } elseif (-not $priorReturned5 -or -not $marks5.Ok) {
+          Record-Step 'pass5-early-reader-hold' 'FAIL' "prior_returned=$priorReturned5 marks=$($marks5.Ok) reader_saw=$readerSaw"
+        } else {
+          Record-Step 'pass5-early-reader-hold' 'PASS' "$($cmp5.Detail); early_reader_saw=$readerSaw; 2s delayed window received exact text; prior clipboard restored after 3s hold with device-only marks"
+        }
+      }
+    } finally {
+      if ($null -ne $reader5 -and -not $reader5.HasExited) {
+        Stop-Process -Id $reader5.Id -Force -ErrorAction SilentlyContinue
+      }
+      if ($null -ne $target5.Proc -and -not $target5.Proc.HasExited) {
+        Stop-Process -Id $target5.Proc.Id -Force -ErrorAction SilentlyContinue
       }
     }
   }
