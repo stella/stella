@@ -454,6 +454,8 @@
     "outlineExpand": "{entry} ausklappen",
     "page": "Seite {page}",
     "partLoadFailed": "Dieser Bereich konnte nicht geladen werden.",
+    "partReload": "Laden Sie die Seite neu.",
+    "partSaveReload": "Speichern Sie Ihre Arbeit und laden Sie die Seite neu.",
     "paymentRetryNotice": "Zahlungsproblem. Aktualisieren Sie Ihre Zahlungsmethode bis zum {date}, um den Zugriff zu behalten.",
     "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
     "pin": "Anheften",

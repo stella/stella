@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Közelgő agenda"
     },
     "partLoadNamed": "Nem sikerült betölteni: {name}",
-    "partReload": "Töltse be újra az oldalt.",
-    "partSaveReload": "Mentse a munkáját, majd töltse be újra az oldalt.",
     "partSearch": "Keresés",
     "parties": {
       "addParty": "Fél hozzáadása",

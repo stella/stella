@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Nadchádzajúca agenda"
     },
     "partLoadNamed": "Nepodarilo sa načítať: {name}",
-    "partReload": "Načítajte stránku znova.",
-    "partSaveReload": "Uložte si prácu a znova načítajte stránku.",
     "partSearch": "Hľadanie",
     "parties": {
       "addParty": "Pridať stranu",

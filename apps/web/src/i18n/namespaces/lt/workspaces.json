@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Būsima agenda"
     },
     "partLoadNamed": "Nepavyko įkelti: {name}",
-    "partReload": "Įkelkite puslapį iš naujo.",
-    "partSaveReload": "Įrašykite pakeitimus ir įkelkite puslapį iš naujo.",
     "partSearch": "Paieška",
     "parties": {
       "addParty": "Pridėti šalį",

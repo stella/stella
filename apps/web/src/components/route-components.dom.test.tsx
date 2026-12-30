@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +13,8 @@ import en from "@/i18n/namespaces/en/core.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
+const { fireEvent, render, cleanup } = await import("@testing-library/react");
+const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { within } = await import("@testing-library/dom");
 const { CancelledError, QueryClient, QueryClientProvider } =
@@ -29,7 +31,7 @@ const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
 const { APIError } = await import("@/lib/errors/api");
 const { AuthClientError } = await import("@/lib/errors/auth");
-const { DefaultErrorComponent, DefaultNotFoundComponent } =
+const { DefaultErrorComponent, DefaultNotFoundComponent, ReportProblem } =
   await import("./route-components");
 
 afterAll(async () => await unregisterDomEnvironment());
@@ -69,6 +71,50 @@ test("not found renders a message and a route back without redirecting", () => {
       .getAttribute("href"),
   ).toBe("/workspaces");
 });
+
+for (const dirty of [true, false]) {
+  test(`a second report dialog failure offers reload with unsaved work = ${dirty}`, async () => {
+    const load = mock(async () => {
+      throw new TypeError("Failed to fetch dynamically imported module");
+    });
+    const release = registerUnsavedWork(() => dirty);
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    try {
+      const page = render(
+        <IntlProvider
+          locale="en"
+          messages={en}
+          timeZone="UTC"
+          {...intlErrorHandlers("en")}
+        >
+          <ReportProblem errorReference="ERR-1234-5678-90AB" load={load} />
+        </IntlProvider>,
+      );
+      fireEvent.click(
+        page.getByRole("button", { name: en.routeError.reportProblem }),
+      );
+      fireEvent.click(
+        await page.findByRole("button", { name: en.common.retry }),
+      );
+      const action = await page.findByRole("button", {
+        name: en.common.reload,
+      });
+      expect(page.getByRole("alert").textContent).toBe(
+        `${en.common.partLoadFailed} ${dirty ? en.common.partSaveReload : en.common.partReload}`,
+      );
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent.click(action);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      release();
+      reload.mockRestore();
+    }
+  });
+}
 
 const errors = [
   { kind: "cancellation", error: new CancelledError({ revert: true }) },

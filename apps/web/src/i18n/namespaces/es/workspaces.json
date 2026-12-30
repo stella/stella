@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Próxima agenda"
     },
     "partLoadNamed": "No se pudo cargar: {name}",
-    "partReload": "Vuelva a cargar la página.",
-    "partSaveReload": "Guarde su trabajo y vuelva a cargar la página.",
     "partSearch": "Búsqueda",
     "parties": {
       "addParty": "Añadir parte",

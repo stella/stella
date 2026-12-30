@@ -454,6 +454,8 @@
     "outlineExpand": "Rozwiń sekcję {entry}",
     "page": "Strona {page}",
     "partLoadFailed": "Nie udało się wczytać tej części strony.",
+    "partReload": "Odśwież stronę.",
+    "partSaveReload": "Zapisz swoją pracę i odśwież stronę.",
     "paymentRetryNotice": "Problem z płatnością. Zaktualizuj metodę płatności do {date}, aby zachować dostęp.",
     "permissionCount": "{count, plural, one {# uprawnienie} few {# uprawnienia} many {# uprawnień} other {# uprawnienia}}",
     "pin": "Przypnij",

@@ -454,6 +454,8 @@
     "outlineExpand": "Expandir {entry}",
     "page": "Página {page}",
     "partLoadFailed": "Não foi possível carregar esta parte da página.",
+    "partReload": "Recarregue a página.",
+    "partSaveReload": "Salve seu trabalho e recarregue a página.",
     "paymentRetryNotice": "Problema com o pagamento. Atualize sua forma de pagamento até {date} para manter o acesso.",
     "permissionCount": "{count, plural, one {# permissão} other {# permissões} many {# permissões}}",
     "pin": "Fixar",

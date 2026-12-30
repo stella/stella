@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Upcoming agenda"
     },
     "partLoadNamed": "Couldn't load: {name}",
-    "partReload": "Reload the page.",
-    "partSaveReload": "Save your work and reload the page.",
     "partSearch": "Search window",
     "parties": {
       "addParty": "Add party",

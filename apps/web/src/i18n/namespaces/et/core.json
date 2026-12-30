@@ -454,6 +454,8 @@
     "outlineExpand": "Laienda {entry}",
     "page": "Lehekülg {page}",
     "partLoadFailed": "Seda osa ei õnnestunud laadida.",
+    "partReload": "Laadige leht uuesti.",
+    "partSaveReload": "Salvestage muudatused ja laadige leht uuesti.",
     "paymentRetryNotice": "Makseprobleem. Juurdepääsu säilitamiseks uuendage oma makseviisi hiljemalt {date}.",
     "permissionCount": "{count, plural, one {# õigus} other {# õigust}}",
     "pin": "Kinnita",

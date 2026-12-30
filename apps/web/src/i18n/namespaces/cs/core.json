@@ -454,6 +454,8 @@
     "outlineExpand": "Rozbalit oddíl {entry}",
     "page": "Stránka {page}",
     "partLoadFailed": "Tuhle část se nepodařilo načíst.",
+    "partReload": "Načtěte stránku znovu.",
+    "partSaveReload": "Uložte práci a načtěte stránku znovu.",
     "paymentRetryNotice": "Problém s platbou. Pro zachování přístupu aktualizujte platební metodu do {date}.",
     "permissionCount": "{count, plural, one {# oprávnění} few {# oprávnění} many {# oprávnění} other {# oprávnění}}",
     "pin": "Připnout",

@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Gaidāmā agenda"
     },
     "partLoadNamed": "Neizdevās ielādēt: {name}",
-    "partReload": "Pārlādējiet lapu.",
-    "partSaveReload": "Saglabājiet izmaiņas un pārlādējiet lapu.",
     "partSearch": "Meklēšana",
     "parties": {
       "addParty": "Pievienot pusi",

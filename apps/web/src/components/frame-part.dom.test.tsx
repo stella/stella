@@ -74,7 +74,7 @@ for (const { place } of [
         fireEvent.click(page.getByRole("button", { name: common.retry }));
         const again = await page.findByRole("button", { name: common.reload });
         expect(page.getByRole("alert").textContent).toContain(
-          workspaces.partSaveReload,
+          common.partSaveReload,
         );
         expect(load).toHaveBeenCalledTimes(2);
         expect(captureError).toHaveBeenCalledTimes(2);
@@ -96,9 +96,9 @@ test("a second failed load without unsaved changes asks only for a reload", asyn
   const { page } = mount("inline", false);
   fireEvent.click(await page.findByRole("button", { name: common.retry }));
   await page.findByRole("button", { name: common.reload });
-  expect(page.getByRole("alert").textContent).toContain(workspaces.partReload);
+  expect(page.getByRole("alert").textContent).toContain(common.partReload);
   expect(page.getByRole("alert").textContent).not.toContain(
-    workspaces.partSaveReload,
+    common.partSaveReload,
   );
 });
 

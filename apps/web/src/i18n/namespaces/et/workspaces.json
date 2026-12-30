@@ -1389,8 +1389,6 @@
       "upcomingTasks": "Tulevane agenda"
     },
     "partLoadNamed": "Laadimine ebaõnnestus: {name}",
-    "partReload": "Laadige leht uuesti.",
-    "partSaveReload": "Salvestage muudatused ja laadige leht uuesti.",
     "partSearch": "Otsing",
     "parties": {
       "addParty": "Lisa osapool",

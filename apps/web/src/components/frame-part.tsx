@@ -6,8 +6,10 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 
 import { LazyPart } from "@/components/lazy-part";
-import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
-import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
+import {
+  RecoverableErrorStatus,
+  reloadAdvice,
+} from "@/components/recoverable-error-status";
 import type { TranslationKey } from "@/i18n/types";
 import { reloadDocument } from "@/lib/account/document-load";
 
@@ -45,14 +47,7 @@ const PartFailure = ({
           {layout?.partLabel
             ? t("workspaces.partLoadNamed", { name: t(layout.partLabel) })
             : t("common.partLoadFailed")}
-          {!retry && (
-            <>
-              {" "}
-              {hasUnsavedWork()
-                ? t("workspaces.partSaveReload")
-                : t("workspaces.partReload")}
-            </>
-          )}
+          {!retry && ` ${reloadAdvice(t)}`}
         </>
       }
       actions={

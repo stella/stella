@@ -1389,8 +1389,6 @@
       "upcomingTasks": "جدول الأعمال القادم"
     },
     "partLoadNamed": "تعذّر تحميل: {name}",
-    "partReload": "أعد تحميل الصفحة.",
-    "partSaveReload": "احفظ عملك ثم أعد تحميل الصفحة.",
     "partSearch": "البحث",
     "parties": {
       "addParty": "إضافة طرف",

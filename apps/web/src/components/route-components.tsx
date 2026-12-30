@@ -24,7 +24,10 @@ import { focusHeading } from "@/components/focus-heading";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
-import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
+import {
+  RecoverableErrorStatus,
+  reloadAdvice,
+} from "@/components/recoverable-error-status";
 import {
   isNetworkError,
   recoverRouteError,
@@ -36,6 +39,7 @@ import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
+import { reloadDocument } from "@/lib/account/document-load";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -345,6 +349,74 @@ const RouteErrorDetails = ({
   );
 };
 
+export const ReportProblem = ({
+  errorReference,
+  load,
+}: {
+  errorReference: ErrorReference;
+  load: typeof loadFeedback;
+}) => {
+  const analytics = useAnalytics();
+  const t = useTranslations();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [dialog, setDialog] = useState<typeof Feedback>();
+  const [failures, setFailures] = useState(0);
+  const needsReload = failures >= 2;
+  const [opening, startOpening] = useTransition();
+  const recoveryLabel = needsReload ? t("common.reload") : t("common.retry");
+  const open = () =>
+    startOpening(async () => {
+      const loaded = await Result.tryPromise(load);
+      if (loaded.isErr()) {
+        setFailures(failures + 1);
+        analytics.captureError(loaded.error.cause, {
+          fingerprintKey: "route-error:feedback",
+          scope: {
+            type: "handler",
+            handlerId: "route-error.feedback",
+          },
+        });
+        return;
+      }
+      setDialog(loaded.value);
+      setFailures(0);
+      analytics.captureFeedbackDialogOpened({
+        source: "route_error",
+      });
+      setReportOpen(true);
+    });
+  return (
+    <>
+      {failures > 0 && (
+        <RecoverableErrorStatus
+          className="text-sm"
+          message={
+            needsReload
+              ? `${t("common.partLoadFailed")} ${reloadAdvice(t)}`
+              : t("common.partLoadFailed")
+          }
+          actions={null}
+        />
+      )}
+      <Button
+        loading={opening}
+        onClick={needsReload ? reloadDocument : open}
+        size="sm"
+        variant="outline"
+      >
+        {failures ? recoveryLabel : t("routeError.reportProblem")}
+      </Button>
+      {dialog && (
+        <dialog.RouteFeedbackDialog
+          errorReference={errorReference}
+          onOpenChange={setReportOpen}
+          open={reportOpen}
+        />
+      )}
+    </>
+  );
+};
+
 type UnexpectedRouteErrorProps = {
   className?: string | undefined;
   error: unknown;
@@ -358,7 +430,6 @@ const UnexpectedRouteError = ({
   isPending,
   retry,
 }: UnexpectedRouteErrorProps) => {
-  const analytics = useAnalytics();
   const routeErrorLifecycle = useRouteErrorLifecycle();
   const t = useTranslations();
   // Made once per mount on the client; held back until hydration ends, so
@@ -368,10 +439,6 @@ const UnexpectedRouteError = ({
   const errorReference: ErrorReference | null = hydrated
     ? clientErrorReference
     : null;
-  const [reportOpen, setReportOpen] = useState(false);
-  const [dialog, setDialog] = useState<typeof Feedback>();
-  const [failures, setFailures] = useState(0);
-  const [opening, startOpening] = useTransition();
   const recoveryStarted = useRef(false);
   const authStatus = useClientAuthStatus();
   const recovery = resolveRouteErrorRecovery(routeError);
@@ -460,53 +527,10 @@ const UnexpectedRouteError = ({
             />
           </div>
           {support.type === "report" && errorReference !== null && (
-            <>
-              {failures > 0 && (
-                <RecoverableErrorStatus
-                  className="text-sm"
-                  message={t("common.partLoadFailed")}
-                  actions={null}
-                />
-              )}
-              {failures < 2 && (
-                <Button
-                  loading={opening}
-                  onClick={() =>
-                    startOpening(async () => {
-                      const loaded = await Result.tryPromise(loadFeedback);
-                      if (loaded.isErr()) {
-                        setFailures(failures + 1);
-                        analytics.captureError(loaded.error.cause, {
-                          fingerprintKey: "route-error:feedback",
-                          scope: {
-                            type: "handler",
-                            handlerId: "route-error.feedback",
-                          },
-                        });
-                        return;
-                      }
-                      setDialog(loaded.value);
-                      setFailures(0);
-                      analytics.captureFeedbackDialogOpened({
-                        source: "route_error",
-                      });
-                      setReportOpen(true);
-                    })
-                  }
-                  size="sm"
-                  variant="outline"
-                >
-                  {failures ? t("common.retry") : t("routeError.reportProblem")}
-                </Button>
-              )}
-              {dialog && (
-                <dialog.RouteFeedbackDialog
-                  errorReference={errorReference}
-                  onOpenChange={setReportOpen}
-                  open={reportOpen}
-                />
-              )}
-            </>
+            <ReportProblem
+              errorReference={errorReference}
+              load={loadFeedback}
+            />
           )}
         </>
       }
