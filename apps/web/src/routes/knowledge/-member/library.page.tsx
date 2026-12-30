@@ -1957,7 +1957,7 @@ const MemberLibraryPage = () => {
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
     >
       {isDropTarget ? (
-        <div className="soft-surface border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed">
+        <div className="soft-surface border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed [--soft-surface-line:0px]">
           <UploadIcon className="text-primary size-8" />
           <p className="text-base font-semibold">
             {t("internalLibrary.dropOverlayTitle")}

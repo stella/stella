@@ -59,7 +59,7 @@ const AccessibilityGuideApp = () => {
   return (
     <main
       aria-live="polite"
-      className="accessibility-guide-window soft-surface text-foreground flex h-dvh items-center gap-3 rounded-2xl px-4"
+      className="accessibility-guide-window bg-background text-foreground flex h-dvh items-center gap-3 rounded-2xl border px-4"
     >
       {status === "allowed" ? (
         <>

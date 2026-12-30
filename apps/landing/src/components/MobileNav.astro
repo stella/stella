@@ -129,19 +129,11 @@ const connect = resolveNavLinks(connectLinks, t);
     transform: translateY(-0.175rem) rotate(-45deg);
   }
 
-  /* The panel scrolls, so it wears Soft's values itself: a layer of its own
-     would scroll away with the links. */
   .mobile-nav-panel {
     z-index: 60;
     border: 1px solid var(--border);
-    background: color-mix(
-      in srgb,
-      var(--background) var(--soft-surface-tint),
-      transparent
-    );
+    background: var(--background);
     box-shadow: var(--soft-surface-shadow);
-    backdrop-filter: blur(var(--soft-surface-blur))
-      saturate(var(--soft-surface-saturation));
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, -0.4rem, 0);

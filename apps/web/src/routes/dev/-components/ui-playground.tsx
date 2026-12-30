@@ -404,7 +404,7 @@ export function UiPlayground() {
         </header>
 
         <Tabs defaultValue="chat">
-          <TabsList className="soft-surface soft-band sticky top-0 z-20 py-2">
+          <TabsList className="bg-background sticky top-0 z-20 py-2">
             <TabsTab value="actions">Actions</TabsTab>
             <TabsTab value="forms">Forms</TabsTab>
             <TabsTab value="overlays">Overlays</TabsTab>

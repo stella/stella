@@ -1080,7 +1080,7 @@ const DialogShell = ({
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
         // The Clips window is often a short, wide strip: there the dialog
         // takes width instead of scrolling its content.
-        className="soft-surface max-w-sm rounded-[26px] border-0 bg-transparent [--soft-surface-fill:var(--popover)] [@media(max-height:30rem)]:max-w-xl"
+        className="max-w-sm rounded-[26px] border-0 shadow-2xl [@media(max-height:30rem)]:max-w-xl"
         showCloseButton={false}
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
@@ -1243,7 +1243,7 @@ const ClipboardDialog = ({
         >
           <DialogPopup
             mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-            className="soft-surface max-w-none border-0 bg-transparent [--soft-surface-fill:var(--popover)] has-[[role=alert]:not(:empty)]:mt-4"
+            className="max-w-none border-0 shadow-2xl has-[[role=alert]:not(:empty)]:mt-4"
             showCloseButton={false}
             viewportClassName="grid-rows-[1fr_auto_1fr]"
           >
