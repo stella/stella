@@ -67,6 +67,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   PROCESS_DECISION_KEPT,
@@ -93,9 +94,11 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -1833,6 +1836,79 @@ describe("a record that declares a held-decision attachment", () => {
       expect((await onlyRow(host.id)).fulltext).toBeNull();
       expect(await failureKindsOf(host.id)).toEqual([]);
       expect(await evidenceOrdersOf(host.id)).toEqual([]);
+    },
+  );
+
+  test.each([
+    { taken: "is free", owned: false },
+    { taken: "names a decision of its own", owned: true },
+  ])(
+    "an erasure removes what was parked for the ruling under an id that $taken",
+    async ({ owned }) => {
+      const docket = `2 Cdon ${++ordinal}/1997`;
+      const { host, collection, declaration, hostRow } =
+        await heldSources(docket);
+      await store({
+        sourceId: collection.id,
+        input: collectionEntry("9586", docket),
+        order: 1,
+        declaration,
+      });
+      const refused = observation({
+        sourceDocumentId: "new",
+        caseNumber: docket,
+        court: "Krajský soud v Brně",
+        text: "Nové znění rozhodnutí.",
+      });
+      const parkEarlier = async (order: bigint) =>
+        await scopedDb(
+          async (tx) =>
+            await parkIngestionFailureTx(tx, {
+              sourceId: host.id,
+              input: refused,
+              observation: { order, observedAt: new Date("2026-11-02") },
+              errorType: "earlier-refusal",
+              errorMessage: "An earlier refusal of the same document",
+            }),
+        );
+      expect((await parkEarlier(19n)).isOk()).toBe(true);
+      await store({
+        sourceId: host.id,
+        input: {
+          ...refused,
+          sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
+        },
+        order: 20,
+      });
+      const parkedFor = async () =>
+        await db
+          .select({
+            errorType: caseLawIngestionFailureEvidence.errorType,
+            recordIdentity: caseLawIngestionFailureEvidence.recordIdentity,
+          })
+          .from(caseLawIngestionFailureEvidence)
+          .where(eq(caseLawIngestionFailureEvidence.sourceId, host.id))
+          .orderBy(asc(caseLawIngestionFailureEvidence.errorType));
+      const earlier = { errorType: "earlier-refusal", recordIdentity: "new" };
+      expect(await parkedFor()).toEqual([
+        earlier,
+        {
+          errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+          recordIdentity: `${INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT}:${hostRow.id}`,
+        },
+      ]);
+      if (owned) {
+        await store({
+          sourceId: host.id,
+          input: observation({ sourceDocumentId: "new" }),
+          order: 21,
+        });
+      }
+      await scopedDb(async (tx) => {
+        await lockCaseLawDecisionRows({ tx, decisionIds: [hostRow.id] });
+        await parkAttachmentsOfErasedDecisionTx(tx, hostRow.id);
+      });
+      expect(await parkedFor()).toEqual(owned ? [earlier] : []);
     },
   );
 

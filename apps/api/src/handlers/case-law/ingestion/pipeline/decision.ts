@@ -26,8 +26,8 @@ import {
 import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
-  lockRowClosureTx,
   observeDecision,
+  readLockedRowClosureTx,
   readObservedDecision,
   resolveDecisionIdentityTx,
   resolveStoredDecisionIdentityTx,
@@ -61,6 +61,7 @@ import {
 import {
   FAILURE_EVIDENCE_RETENTION,
   IngestionFailureEvidenceError,
+  lockParkedDecisionTx,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
@@ -115,7 +116,10 @@ import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DecisionCourtUnrecognizedError } from "@/api/lib/case-law/decision-court-identity";
-import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import {
+  decisionParkIdentity,
+  INGESTION_PARK_KIND,
+} from "@/api/lib/case-law/ingestion-failure-identity";
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/lib/case-law/payload-read-admission";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -1267,7 +1271,10 @@ const parkForeignOwnedObservation = async (
           "Publisher identity resolves to a decision another source owns",
         // Keyed by the decision, not the payload: a keyless record would
         // otherwise park again each time its payload changes.
-        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${decisionId}`,
+        recordIdentity: decisionParkIdentity(
+          INGESTION_PARK_KIND.FOREIGN_OWNER,
+          decisionId,
+        ),
         evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
       }),
   );
@@ -1291,23 +1298,34 @@ const UNREAD_COURT_PARK = {
 
 /**
  * The conflict was read in an earlier transaction, and the parked input may
- * name an id nothing links to the decision yet. So the decision is locked and
- * read again here: an erasure that came between leaves nothing of the input.
+ * name an id nothing links to the decision. So the decision is locked and read
+ * again here, which leaves nothing of the input after an erasure that came
+ * between, and the park is filed under the decision, which lets a later
+ * erasure find it.
  */
 const parkHeldConflict = async (
   options: ProcessDecisionAttemptOptions,
   decisionId: SafeId<"caseLawDecision">,
 ): Promise<Result<AttemptStep, IngestionFailureEvidenceError>> => {
-  const { inputProvenance, endsWithdrawal } = options;
+  const { sourceId, input, inputProvenance, endsWithdrawal } = options;
   const parked = await parkDecisionInput(
     options,
     {
       errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
       errorMessage:
         "Ruling identity differs from a decision with an attachment",
+      recordIdentity: decisionParkIdentity(
+        INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+        decisionId,
+      ),
     },
     async (tx) => {
-      const host = await lockRowClosureTx(tx, decisionId);
+      await lockParkedDecisionTx(tx, {
+        sourceId,
+        sourceDocumentId: input.sourceDocumentId,
+        decisionId,
+      });
+      const host = await readLockedRowClosureTx(tx, decisionId);
       return host === undefined
         ? RECONCILE_CONTENTION
         : closedRowStep(host, inputProvenance, endsWithdrawal);
@@ -1316,7 +1334,12 @@ const parkHeldConflict = async (
   return parked.map((settled) => settled ?? KEPT_RULING_IDENTITY);
 };
 
-type ParkDiagnostic = { errorType: string; errorMessage: string };
+type ParkDiagnostic = {
+  errorType: string;
+  errorMessage: string;
+  /** The record the input is parked as, where the park names its own. */
+  recordIdentity?: string;
+};
 
 /** Park an input whose court cannot be read: it reached no decision. */
 const parkUnreadCourt = async (
@@ -1358,10 +1381,10 @@ const parkDecisionInput = async (
         order: options.observationOrder,
         observedAt: options.observedAt,
       },
-      ...diagnostic,
       ...(options.recordIdentity === undefined
         ? {}
         : { recordIdentity: options.recordIdentity }),
+      ...diagnostic,
     });
     return parked.map(() => null);
   });

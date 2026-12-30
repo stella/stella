@@ -591,18 +591,16 @@ export const rowClosedToInput = (
   }
 };
 
-/** Lock a decision and read what closes it, for a step after its identity's. */
-export const lockRowClosureTx = async (
+/** What closes a decision the caller has locked. */
+export const readLockedRowClosureTx = async (
   tx: Transaction,
   decisionId: SafeId<"caseLawDecision">,
-): Promise<RowClosure | undefined> => {
-  await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
-  return await tx.query.caseLawDecisions.findFirst({
+): Promise<RowClosure | undefined> =>
+  await tx.query.caseLawDecisions.findFirst({
     where: { id: { eq: decisionId } },
     columns: { id: true, redactedAt: true },
     extras: { textWithdrawnToken: IDENTITY_EXTRAS.textWithdrawnToken },
   });
-};
 
 type SettledRowMatch = { type: "none" } | { type: "found"; row: IdentityRow };
 
