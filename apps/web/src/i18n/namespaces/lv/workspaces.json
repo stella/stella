@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Apstiprinājums piešķirts",
-          "notRequired": "Nav nepieciešams",
           "pending": "Gaida apstiprinājumu",
           "rejected": "Apstiprinājums noraidīts"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Dzēsts lietotājs",
         "details": {
-          "approval": "Apstiprinājums",
-          "approvedBy": "Apstiprināja",
-          "dateTime": "Datums un laiks",
           "notAvailable": "Nav pieejams",
-          "openTarget": "Atvērt vienumu",
-          "runId": "Izpildes ID",
           "system": "Sistēmas darbība",
-          "title": "Darbības informācija",
-          "trigger": "Uzsāka",
           "webhook": "Tīmekļa aizķere"
         },
         "documentReview": {

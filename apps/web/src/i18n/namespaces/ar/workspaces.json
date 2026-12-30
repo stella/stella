@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "تم منح الموافقة",
-          "notRequired": "غير مطلوب",
           "pending": "الموافقة قيد الانتظار",
           "rejected": "رُفضت الموافقة"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "مستخدم محذوف",
         "details": {
-          "approval": "الموافقة",
-          "approvedBy": "وافق عليها",
-          "dateTime": "التاريخ والوقت",
           "notAvailable": "غير متاح",
-          "openTarget": "فتح العنصر",
-          "runId": "معرّف التشغيل",
           "system": "نشاط النظام",
-          "title": "تفاصيل النشاط",
-          "trigger": "بدأه",
           "webhook": "خطاف ويب"
         },
         "documentReview": {

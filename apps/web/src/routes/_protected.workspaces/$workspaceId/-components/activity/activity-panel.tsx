@@ -9,9 +9,10 @@ import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
+  useQueryClient,
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -20,6 +21,11 @@ import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import {
   Combobox,
   ComboboxEmpty,
   ComboboxInput,
@@ -27,8 +33,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
-import { DecisionBar } from "@stll/ui/decision-bar";
-import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
@@ -61,16 +66,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import {
-  Sheet,
-  SheetClose,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetPanel,
-  SheetPopup,
-  SheetTitle,
-} from "@stll/ui/sheet";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
@@ -91,10 +86,7 @@ import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
-import {
-  FULL_DATE_LONG_TIME_FORMAT,
-  MEDIUM_DATE_SHORT_TIME_FORMAT,
-} from "@/lib/relative-time";
+import { FULL_DATE_LONG_TIME_FORMAT } from "@/lib/relative-time";
 import { isFileDisplayable } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import {
@@ -110,14 +102,15 @@ import {
   overviewActivityActorsOptions,
   overviewActivityOptions,
 } from "@/lib/workspaces/queries";
+import { navigateToWorkspaceReveal } from "@/lib/workspaces/reveal-navigation";
 
-import type { ActivityGroup } from "./activity-panel.logic";
+import type { ActivityGroup, ActivityPlace } from "./activity-panel.logic";
 import {
   activityDayKey,
+  activityPlace,
   CHANGED_FIELD_LABEL_KEYS,
   COMMENT_CHANGE_LABEL_KEYS,
   groupActivityItems,
-  resolveSelectedActivityGroup,
   resolveVisibleActivityTriggerType,
   ROW_ACTION_LABEL_KEYS,
   TARGET_LABEL_KEYS,
@@ -129,7 +122,7 @@ import {
 type ActivityPanelProps = { workspaceId: string };
 
 /** The matter whose activity is shown; file thumbnails are served per matter. */
-export const ActivityWorkspaceContext = createContext<string | null>(null);
+const ActivityWorkspaceContext = createContext<string | null>(null);
 
 type ActivityDay = [ActivityGroup, ...ActivityGroup[]];
 
@@ -213,7 +206,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
   const [filters, setFilters] = useState<MatterActivityFilters>(
     DEFAULT_MATTER_ACTIVITY_FILTERS,
   );
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const deferredFilters = useDeferredValue(filters);
   const { from: fromDate, to: toDate } =
     toMatterActivityDatePickerValues(filters);
@@ -226,7 +218,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
           filters={filters}
           fromDate={fromDate}
           onFiltersChange={(nextFilters) => {
-            setSelectedGroupId(null);
             setFilters(nextFilters);
           }}
           onFromDateChange={(value) => {
@@ -234,7 +225,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
               from: value,
               to: toDate,
             });
-            setSelectedGroupId(null);
             setFilters((current) => ({ ...current, ...range }));
           }}
           onToDateChange={(value) => {
@@ -242,7 +232,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
               from: fromDate,
               to: value,
             });
-            setSelectedGroupId(null);
             setFilters((current) => ({ ...current, ...range }));
           }}
           toDate={toDate}
@@ -264,7 +253,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
                 <MenuRadioItem
                   key={value}
                   onClick={() => {
-                    setSelectedGroupId(null);
                     setFilters((current) => ({
                       ...current,
                       category: value,
@@ -286,8 +274,6 @@ const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
       heading={heading}
       filters={deferredFilters}
       isFilterPending={isFilterPending}
-      onSelectedGroupChange={setSelectedGroupId}
-      selectedGroupId={selectedGroupId}
       workspaceId={workspaceId}
     />
   );
@@ -609,15 +595,11 @@ const ActivityTimeline = ({
   filters,
   heading,
   isFilterPending,
-  onSelectedGroupChange,
-  selectedGroupId,
   workspaceId,
 }: {
   filters: MatterActivityFilters;
   heading: ReactNode;
   isFilterPending: boolean;
-  onSelectedGroupChange: (groupId: string | null) => void;
-  selectedGroupId: string | null;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -653,10 +635,6 @@ const ActivityTimeline = ({
   const items = query.data.pages.flatMap((page) => page.items);
   const groups = groupActivityItems(items);
   const days = groupActivityDays(groups);
-  const selectedGroup = resolveSelectedActivityGroup(groups, selectedGroupId);
-  const onSelectGroup = (group: ActivityGroup) => {
-    onSelectedGroupChange(group.id);
-  };
   const loadEarlier = () => {
     const request = query
       .fetchNextPage()
@@ -722,7 +700,7 @@ const ActivityTimeline = ({
               <ActivityRunRow
                 group={group}
                 key={group.id}
-                onSelectGroup={onSelectGroup}
+                workspaceId={workspaceId}
               />
             ))}
           </div>
@@ -752,15 +730,6 @@ const ActivityTimeline = ({
       >
         {activityContent}
       </div>
-      <ActivityDetailsSheet
-        group={selectedGroup}
-        onOpenChange={(open) => {
-          if (!open) {
-            onSelectedGroupChange(null);
-          }
-        }}
-        workspaceId={workspaceId}
-      />
     </ActivityWorkspaceContext>
   );
 };
@@ -857,16 +826,16 @@ const ActivityTimelineSkeleton = () => (
 
 const ActivityRunRow = ({
   group,
-  onSelectGroup,
+  workspaceId,
 }: {
   group: ActivityGroup;
-  onSelectGroup: (group: ActivityGroup) => void;
+  workspaceId: string;
 }) => {
   const t = useTranslations();
   const { items } = group;
   const first = items[0];
   if (group.type !== "automation_run") {
-    return <ActivityItemRow group={group} onSelectGroup={onSelectGroup} />;
+    return <ActivityItemRow group={group} workspaceId={workspaceId} />;
   }
 
   const showProvenance =
@@ -899,11 +868,13 @@ const ActivityRunRow = ({
         )}
         <div className="mt-1 ps-5">
           {items.map((item) => (
-            <RunActivityItem
+            <ActivityPlaceButton
               item={item}
               key={item.id}
-              onSelectGroup={onSelectGroup}
-            />
+              workspaceId={workspaceId}
+            >
+              <ActivityTriplet group={toSingleActivityGroup(item)} />
+            </ActivityPlaceButton>
           ))}
         </div>
       </div>
@@ -951,23 +922,89 @@ const TimelineEntry = ({
   );
 };
 
-const RunActivityItem = ({
-  item,
-  onSelectGroup,
-}: {
+type ActivityPlaceButtonProps = {
+  children: ReactNode;
   item: MatterActivityItem;
-  onSelectGroup: (group: ActivityGroup) => void;
-}) => (
-  <Button
-    className="-ms-2 block w-[calc(100%+0.5rem)]"
-    onClick={() => onSelectGroup(toSingleActivityGroup(item))}
-    variant="plain"
-  >
-    <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
-      <ActivityTriplet group={toSingleActivityGroup(item)} />
-    </span>
-  </Button>
-);
+  workspaceId: string;
+};
+
+const ACTIVITY_ENTRY_CLASS = "flex min-h-11 items-center rounded-md px-2 py-2";
+
+/** An entry that shows its item where it lives; plain text when it has no place. */
+const ActivityPlaceButton = ({
+  children,
+  item,
+  workspaceId,
+}: ActivityPlaceButtonProps) => {
+  const showItem = useShowActivityItem(workspaceId);
+  const place = activityPlace(item);
+  if (place === null) {
+    return <div className={cn(ACTIVITY_ENTRY_CLASS, "-mx-2")}>{children}</div>;
+  }
+  return (
+    <Button
+      className="-mx-2 block w-[calc(100%+1rem)]"
+      onClick={() => detached(showItem(item, place), "activity.show-item")}
+      variant="plain"
+    >
+      <span className={cn(ACTIVITY_ENTRY_CLASS, "hover:bg-muted/40")}>
+        {children}
+      </span>
+    </Button>
+  );
+};
+
+/** The entry pressed last, across every entry of the panel. */
+let latestShown: symbol | null = null;
+
+/**
+ * Shows an item where it lives: a file's row is brought into view and flashed,
+ * with the file open beside it; a task opens on its tab, which flashes too.
+ */
+const useShowActivityItem = (workspaceId: string) => {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+
+  return async (item: MatterActivityItem, place: ActivityPlace) => {
+    const shown = Symbol(item.id);
+    latestShown = shown;
+    switch (place.type) {
+      case "correspondence":
+        await navigate({
+          to: "/workspaces/$workspaceId/correspondence/$correspondenceId",
+          params: { workspaceId, correspondenceId: place.correspondenceId },
+        });
+        return;
+      case "task":
+        useInspectorTabsStore.getState().openTask({
+          label: item.target.name ?? "",
+          taskId: place.taskId,
+          workspaceId,
+        });
+        return;
+      case "files": {
+        const outcome = await navigateToWorkspaceReveal({
+          entityId: place.entityId,
+          fallbackFolderId:
+            item.target.kind === "folder" ? place.entityId : null,
+          navigate,
+          queryClient,
+          router,
+          targetWorkspaceId: workspaceId,
+        });
+        // An entry pressed while the page loaded is the one to show.
+        if (outcome === "opened" && latestShown === shown) {
+          openActivityFile(item, workspaceId);
+        }
+        return;
+      }
+      default:
+        place satisfies never;
+        panic("Unhandled activity place");
+    }
+  };
+};
 
 const RunCount = ({ count }: { count: number }) => {
   const t = useTranslations();
@@ -976,217 +1013,64 @@ const RunCount = ({ count }: { count: number }) => {
 
 const ActivityItemRow = ({
   group,
-  onSelectGroup,
+  workspaceId,
 }: {
   group: ActivityGroup;
-  onSelectGroup: (group: ActivityGroup) => void;
+  workspaceId: string;
 }) => {
   const item = group.items[0];
+  const summary = <ActivityTriplet detail="provenance" group={group} />;
 
   return (
     <TimelineEntry activityAt={item.activityAt}>
-      <Button
-        className="block w-full"
-        onClick={() => onSelectGroup(group)}
-        variant="plain"
-      >
-        <span className="hover:bg-muted/40 -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
-          <ActivityTriplet detail="provenance" group={group} />
-        </span>
-      </Button>
-    </TimelineEntry>
-  );
-};
-
-export const ActivityDetailsSheet = ({
-  group,
-  onOpenChange,
-  workspaceId,
-}: {
-  group: ActivityGroup | null;
-  onOpenChange: (open: boolean) => void;
-  workspaceId: string;
-}) => {
-  const format = useFormatter();
-  const t = useTranslations();
-  const navigate = useNavigate({ from: "/workspaces/$workspaceId" });
-  if (!group) {
-    return null;
-  }
-
-  const item = group.items[0];
-  const showProvenance =
-    resolveVisibleActivityTriggerType(item.trigger.type) !== null;
-  // Every decision in a folded review sitting is about the same document, so
-  // the group opens it the way a single row does.
-  let openTarget: (() => void) | undefined;
-  if (group.items.length === 1 || group.type === "review_decisions") {
-    if (item.target.kind === "correspondence") {
-      openTarget = () =>
-        detached(
-          navigate({
-            to: "/workspaces/$workspaceId/correspondence/$correspondenceId",
-            params: { workspaceId, correspondenceId: item.target.id },
-          }),
-          "activity.open-correspondence",
-        );
-    } else {
-      openTarget = getOpenTarget(item, workspaceId);
-    }
-  }
-  const rows = [
-    {
-      label: t("workspaces.overview.activity.details.dateTime"),
-      value: (
-        <time dateTime={item.activityAt}>
-          {format.dateTime(
-            Temporal.Instant.from(item.activityAt).epochMilliseconds,
-            FULL_DATE_LONG_TIME_FORMAT,
-          )}
-        </time>
-      ),
-    },
-    ...(group.type === "document_batch" && group.items.length > 1
-      ? [
-          {
-            label: t("workspaces.overview.activity.filters.documents"),
-            value: (
-              <div className="space-y-1">
-                {group.items.map((batchItem) => {
-                  const batchOpenTarget = getOpenTarget(batchItem, workspaceId);
-                  const content = (
-                    <>
-                      <span className="flex size-5 shrink-0 items-center justify-center">
-                        {activityTargetIcon(batchItem)}
-                      </span>
-                      <span className="min-w-0">
-                        <BidiText as="span" className="block wrap-break-word">
-                          <TargetName item={batchItem} />
-                          <TargetDeletedNote item={batchItem} />
-                        </BidiText>
-                        <span className="text-muted-foreground mt-0.5 block text-xs leading-4 tabular-nums">
-                          <time dateTime={batchItem.activityAt}>
-                            {format.dateTime(
-                              Temporal.Instant.from(batchItem.activityAt)
-                                .epochMilliseconds,
-                              MEDIUM_DATE_SHORT_TIME_FORMAT,
-                            )}
-                          </time>
-                        </span>
-                      </span>
-                    </>
-                  );
-                  if (!batchOpenTarget) {
-                    return (
-                      <div
-                        className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-1.5 py-1"
-                        key={batchItem.id}
-                      >
-                        {content}
-                      </div>
-                    );
-                  }
-                  return (
-                    <Button
-                      className="-ms-2 block w-[calc(100%+0.5rem)]"
-                      key={batchItem.id}
-                      onClick={() => {
-                        onOpenChange(false);
-                        batchOpenTarget();
-                      }}
-                      variant="plain"
-                    >
-                      <span className="hover:bg-muted grid min-h-11 w-full grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-1.5 rounded-md px-2 py-1">
-                        {content}
-                      </span>
-                    </Button>
-                  );
-                })}
-              </div>
-            ),
-          },
-        ]
-      : []),
-    ...(showProvenance
-      ? [
-          {
-            label: t("workspaces.overview.activity.details.trigger"),
-            value: <TriggerDetail item={item} />,
-          },
-        ]
-      : []),
-    ...(item.approval.status !== "not_required"
-      ? [
-          {
-            label: t("workspaces.overview.activity.details.approval"),
-            value: <ApprovalName status={item.approval.status} />,
-          },
-        ]
-      : []),
-    ...(item.approval.user
-      ? [
-          {
-            label: t("workspaces.overview.activity.details.approvedBy"),
-            value: <BidiText as="span">{item.approval.user.name}</BidiText>,
-          },
-        ]
-      : []),
-    ...(item.runId
-      ? [
-          {
-            label: t("workspaces.overview.activity.details.runId"),
-            value: <BidiText as="span">{item.runId}</BidiText>,
-          },
-        ]
-      : []),
-  ];
-
-  return (
-    <Sheet onOpenChange={onOpenChange} open>
-      <SheetPopup
-        side="inline-end"
-        variant="inset"
-        closeLabel={t("common.close")}
-      >
-        <SheetHeader>
-          <SheetTitle>
-            {t("workspaces.overview.activity.details.title")}
-          </SheetTitle>
-          <SheetDescription className="text-foreground pe-8">
-            <ActivityTriplet group={group} />
-          </SheetDescription>
-        </SheetHeader>
-        <SheetPanel>
-          <DetailsGrid>
-            {rows.map((row) => (
-              <DetailsItem key={row.label} label={row.label}>
-                {row.value}
-              </DetailsItem>
-            ))}
-          </DetailsGrid>
-        </SheetPanel>
-        <SheetFooter>
-          <DecisionBar
-            footer
-            cancel={
-              <SheetClose render={<Button variant="outline" />}>
-                {t("common.close")}
-              </SheetClose>
+      {group.type === "document_batch" && group.items.length > 1 ? (
+        <Collapsible>
+          <CollapsibleTrigger
+            render={
+              <Button
+                className="-mx-2 block w-[calc(100%+1rem)]"
+                variant="plain"
+              />
             }
-            main={
-              openTarget && (
-                <SheetClose
-                  onClick={openTarget}
-                  render={<Button variant="default" />}
+          >
+            <span
+              className={cn(
+                ACTIVITY_ENTRY_CLASS,
+                "hover:bg-muted/40 justify-between gap-3",
+              )}
+            >
+              {summary}
+              <DisclosureChevron className="size-4" />
+            </span>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="pb-2">
+              {group.items.map((batchItem) => (
+                <ActivityPlaceButton
+                  item={batchItem}
+                  key={batchItem.id}
+                  workspaceId={workspaceId}
                 >
-                  {t("workspaces.overview.activity.details.openTarget")}
-                </SheetClose>
-              )
-            }
-          />
-        </SheetFooter>
-      </SheetPopup>
-    </Sheet>
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                    <span className="flex size-4 shrink-0 items-center justify-center">
+                      {activityTargetIcon(batchItem)}
+                    </span>
+                    <BidiText as="span" className="min-w-0 wrap-anywhere">
+                      <TargetName item={batchItem} />
+                    </BidiText>
+                    <TargetDeletedNote item={batchItem} />
+                  </span>
+                </ActivityPlaceButton>
+              ))}
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : (
+        <ActivityPlaceButton item={item} workspaceId={workspaceId}>
+          {summary}
+        </ActivityPlaceButton>
+      )}
+    </TimelineEntry>
   );
 };
 
@@ -1211,15 +1095,32 @@ const SourceName = ({
   }
 };
 
+const ApprovalDetail = ({
+  approval: { status, user },
+}: Pick<MatterActivityItem, "approval">) => {
+  if (status === "not_required") {
+    return null;
+  }
+  return (
+    <span>
+      <ApprovalName status={status} />
+      {user?.name && (
+        <>
+          {" · "}
+          <BidiText as="span">{user.name}</BidiText>
+        </>
+      )}
+    </span>
+  );
+};
+
 const ApprovalName = ({
   status,
 }: {
-  status: MatterActivityItem["approval"]["status"];
+  status: Exclude<MatterActivityItem["approval"]["status"], "not_required">;
 }) => {
   const t = useTranslations();
   switch (status) {
-    case "not_required":
-      return t("workspaces.overview.activity.approvals.notRequired");
     case "pending":
       return t("workspaces.overview.activity.approvals.pending");
     case "approved":
@@ -1266,6 +1167,7 @@ const ActivityTriplet = ({ detail, group }: ActivityTripletProps) => {
       <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
         <PerformerCells item={item} />
         {showProvenance && <TriggerDetail item={item} />}
+        <ApprovalDetail approval={item.approval} />
       </span>
     </span>
   );
@@ -1622,23 +1524,13 @@ const ActivityGroupTargetName = ({ group }: { group: ActivityGroup }) => {
   return <TargetName item={group.items[0]} />;
 };
 
-const getOpenTarget = (item: MatterActivityItem, workspaceId: string) => {
-  const { target } = item;
-  if (target.deleted || !target.entityId) {
-    return undefined;
-  }
-  if (target.kind === "task") {
-    return () =>
-      useInspectorTabsStore.getState().openTask({
-        label: target.name ?? "",
-        taskId: target.entityId ?? target.id,
-        workspaceId,
-      });
-  }
+/** Opens the entry's file beside its row; one with no preview stays a row. */
+const openActivityFile = (
+  { target }: MatterActivityItem,
+  workspaceId: string,
+) => {
   if (
-    (target.kind !== "document" &&
-      target.kind !== "documentReviewRun" &&
-      target.kind !== "translationRun") ||
+    !target.entityId ||
     !target.fieldId ||
     !target.name ||
     !target.mimeType ||
@@ -1650,17 +1542,16 @@ const getOpenTarget = (item: MatterActivityItem, workspaceId: string) => {
       pdfFileId: target.pdfFileId,
     })
   ) {
-    return undefined;
+    return;
   }
-  return () =>
-    useInspectorTabsStore.getState().openFile({
-      entityId: target.entityId ?? target.id,
-      fileName: target.name ?? "",
-      id: target.fieldId ?? "",
-      label: target.name ?? "",
-      mimeType: target.mimeType ?? undefined,
-      pdfFileId: target.pdfFileId,
-      propertyId: target.propertyId ?? undefined,
-      workspaceId,
-    });
+  useInspectorTabsStore.getState().openFile({
+    entityId: target.entityId,
+    fileName: target.name,
+    id: target.fieldId,
+    label: target.name,
+    mimeType: target.mimeType,
+    pdfFileId: target.pdfFileId,
+    propertyId: target.propertyId ?? undefined,
+    workspaceId,
+  });
 };

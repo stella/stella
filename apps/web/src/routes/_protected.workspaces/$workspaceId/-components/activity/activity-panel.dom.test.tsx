@@ -12,7 +12,7 @@ import type { WorkspaceRealtimeQueryAction } from "@/lib/workspace-realtime";
 import type { MatterActivityItem } from "@/lib/workspaces/queries";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
-const { act, cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -31,8 +31,12 @@ const { applyWorkspaceRealtimeQueryActions } =
   await import("@/lib/workspace-sse");
 const { organizationResourceQueryActions, WORKSPACE_REALTIME_QUERY_ACTION } =
   await import("@/lib/workspace-realtime");
-const { ActivityDetailsSheet, ActivityPanel, ActivityWorkspaceContext } =
-  await import("./activity-panel");
+const { ActivityPanel } = await import("./activity-panel");
+
+const { createMatterViewTestRouter, seedTestMatterTrees, TEST_MATTER_ID } =
+  await import("@/lib/workspaces/matter-view-test-router");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -78,20 +82,14 @@ const createItem = (id: string): MatterActivityItem => ({
   trigger: { source: "chat", type: "direct", user: null },
 });
 
-type SheetGroup = Parameters<typeof ActivityDetailsSheet>[0]["group"];
+const viewer = {
+  userId: MEMBER_SESSION.user.id,
+  organizationId: MEMBER_SESSION.session.activeOrganizationId,
+};
 
-// The sheet's "Open" action navigates, so it renders under a router.
-const renderSheet = async (group: SheetGroup) => {
+const mountPanel = async (client: InstanceType<typeof QueryClient>) => {
   const rootRoute = router.createRootRoute({
-    component: () => (
-      <ActivityWorkspaceContext value={WORKSPACE_ID}>
-        <ActivityDetailsSheet
-          group={group}
-          onOpenChange={() => {}}
-          workspaceId={WORKSPACE_ID}
-        />
-      </ActivityWorkspaceContext>
-    ),
+    component: () => <ActivityPanel workspaceId={WORKSPACE_ID} />,
   });
   const appRouter = router.createRouter({
     routeTree: rootRoute,
@@ -101,47 +99,206 @@ const renderSheet = async (group: SheetGroup) => {
     isServer: false,
   });
   await appRouter.load();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  return renderRouter(client, appRouter);
+};
+
+const renderRouter = (
+  client: InstanceType<typeof QueryClient>,
+  appRouter: Parameters<typeof router.RouterProvider>[0]["router"],
+) =>
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <router.RouterProvider router={appRouter} />
+          <AuthenticatedUserProvider
+            user={{
+              id: viewer.userId,
+              activeOrganizationId: viewer.organizationId,
+              email: "marta@example.test",
+              name: "Marta Veselá",
+              image: null,
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TooltipProvider>
+              <router.RouterProvider router={appRouter} />
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
-  await screen.findByText(
-    englishMessages.workspaces.overview.activity.details.title,
-  );
+
+const renderItems = async (items: MatterActivityItem[]) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const options = overviewActivityOptions({
+    viewer,
+    workspaceId: WORKSPACE_ID,
+    filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
+  });
+  client.setQueryData(options.queryKey, {
+    pages: [{ items, nextCursor: null, limit: 50 }],
+    pageParams: [options.initialPageParam],
+  });
+  await mountPanel(client);
+  await screen.findByRole("button", {
+    name: englishMessages.workspaces.overview.activity.filterLabel,
+  });
 };
 
-test("shows the date and time but never the raw event id", async () => {
-  await renderSheet({
-    id: "group-1",
-    items: [createItem(EVENT_ID)],
-    type: "single",
+const taskItem = (): MatterActivityItem => {
+  const item = createItem(EVENT_ID);
+  return {
+    ...item,
+    target: { ...item.target, kind: "task", name: "File the appeal" },
+  };
+};
+
+test("pressing an entry opens its item at once, with no screen between", async () => {
+  await renderItems([taskItem()]);
+  fireEvent.click(screen.getByRole("button", { name: /File the appeal/u }));
+  await waitFor(() => {
+    expect(
+      useInspectorTabsStore
+        .getState()
+        .tabs.some(
+          (tab) => tab.type === "task" && tab.label === "File the appeal",
+        ),
+    ).toBe(true);
   });
-  const body = document.body.textContent;
-  expect(body).toContain("Date and time");
-  expect(body).not.toContain("Event ID");
-  expect(body).not.toContain(EVENT_ID);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("a document batch lists each document without its event id", async () => {
-  await renderSheet({
-    id: "group-2",
-    items: [createItem(EVENT_ID), createItem(OTHER_EVENT_ID)],
-    type: "document_batch",
+test.each([
+  ["a file opens beside its row", null, "Agreement.pdf"],
+  [
+    "a task pressed while the file's page loads stays in front",
+    /File the appeal/u,
+    "File the appeal",
+  ],
+  [
+    "a second file pressed while the first one's page loads is the one opened",
+    /Lease\.pdf/u,
+    "Lease.pdf",
+  ],
+])("%s", async (_, next, shown) => {
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
-  const body = document.body.textContent;
-  expect(body).toContain("Date and time");
-  expect(body).not.toContain("Event ID");
-  expect(body).not.toContain(EVENT_ID);
-  expect(body).not.toContain(OTHER_EVENT_ID);
+  seedTestMatterTrees(client);
+  const options = overviewActivityOptions({
+    viewer,
+    workspaceId: TEST_MATTER_ID,
+    filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
+  });
+  const file = createItem(OTHER_EVENT_ID);
+  const items: MatterActivityItem[] = [
+    file,
+    taskItem(),
+    {
+      ...file,
+      id: toSafeId<"auditLog">("019df73f-0000-7000-8000-000000000003"),
+      action: "update",
+      target: {
+        ...file.target,
+        id: "entity-3",
+        entityId: "entity-3",
+        fieldId: "field-3",
+        name: "Lease.pdf",
+      },
+    },
+  ];
+  client.setQueryData(options.queryKey, {
+    pages: [{ items, nextCursor: null, limit: 50 }],
+    pageParams: [options.initialPageParam],
+  });
+  const appRouter = await createMatterViewTestRouter("/chat", () => (
+    <ActivityPanel workspaceId={TEST_MATTER_ID} />
+  ));
+  renderRouter(client, appRouter);
+  fireEvent.click(await screen.findByRole("button", { name: /Agreement/u }));
+  if (next !== null) {
+    fireEvent.click(screen.getByRole("button", { name: next }));
+  }
+  await waitFor(() => {
+    expect(appRouter.state.location.pathname).toContain(TEST_MATTER_ID);
+    expect(appRouter.state.status).toBe("idle");
+  });
+  // Runs what the finished navigation still has to do.
+  await act(async () => await Promise.resolve());
+  const { activeId, tabs } = useInspectorTabsStore.getState();
+  expect(tabs.find((tab) => tab.id === activeId)?.label).toBe(shown);
 });
+
+test("an entry whose item is gone is not a button", async () => {
+  const item = taskItem();
+  await renderItems([{ ...item, target: { ...item.target, deleted: true } }]);
+  expect(screen.queryAllByText("File the appeal")).not.toBeEmpty();
+  expect(screen.queryByRole("button", { name: /File the appeal/u })).toBeNull();
+});
+
+test("documents added together open in place, one entry each", async () => {
+  const first = createItem(EVENT_ID);
+  const second = createItem(OTHER_EVENT_ID);
+  await renderItems([
+    first,
+    {
+      ...second,
+      target: {
+        ...second.target,
+        id: "entity-2",
+        entityId: "entity-2",
+        name: "Lease.pdf",
+      },
+    },
+  ]);
+  expect(screen.queryByRole("button", { name: /Lease\.pdf/u })).toBeNull();
+  const batch = screen
+    .getAllByRole("button")
+    .find(
+      (button) =>
+        button.getAttribute("aria-expanded") === "false" &&
+        button.textContent.includes("2 documents"),
+    );
+  expect(batch).toBeDefined();
+  if (batch !== undefined) {
+    fireEvent.click(batch);
+  }
+  expect(
+    await screen.findByRole("button", { name: /Lease\.pdf/u }),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: /Agreement\.pdf/u })).toBeDefined();
+  expect(document.body.textContent).not.toContain(EVENT_ID);
+});
+
+test.each([null, "run-1"])(
+  "an entry that needed approval says how it ended and who decided (run %s)",
+  async (runId) => {
+    await renderItems([
+      {
+        ...createItem(EVENT_ID),
+        runId,
+        approval: {
+          status: "approved",
+          user: {
+            deletedAt: null,
+            id: "user-2",
+            image: null,
+            name: "Marta Veselá",
+            type: "user",
+          },
+        },
+      },
+    ]);
+    const { approved } = englishMessages.workspaces.overview.activity.approvals;
+    expect(document.body.textContent).toContain(`${approved} · Marta Veselá`);
+  },
+);
 
 test.each([
   [
@@ -178,11 +335,7 @@ test.each([
 ] satisfies [MatterActivityItem["detail"], string][])(
   "a row states what happened to its target: %j",
   async (detail, sentence) => {
-    await renderSheet({
-      id: "group-3",
-      items: [{ ...createItem(EVENT_ID), detail }],
-      type: "single",
-    });
+    await renderItems([{ ...createItem(EVENT_ID), detail }]);
     expect(document.body.textContent).toContain(sentence);
   },
 );
@@ -199,20 +352,12 @@ test("a row about a deleted item says so, and its own deletion does not repeat i
   } as const;
   const note = englishMessages.workspaces.overview.activity.targetDeleted;
 
-  await renderSheet({
-    id: "group-4",
-    items: [{ ...item, action: "update", target }],
-    type: "single",
-  });
+  await renderItems([{ ...item, action: "update", target }]);
   expect(screen.queryAllByText("File the appeal")).not.toBeEmpty();
   expect(screen.queryAllByText(note, { exact: true })).not.toBeEmpty();
   cleanup();
 
-  await renderSheet({
-    id: "group-5",
-    items: [{ ...item, action: "delete", target }],
-    type: "single",
-  });
+  await renderItems([{ ...item, action: "delete", target }]);
   expect(screen.queryAllByText("File the appeal")).not.toBeEmpty();
   expect(screen.queryAllByText(note, { exact: true })).toBeEmpty();
 });
@@ -224,64 +369,17 @@ test.each([
   "a linked decision is not itself created or deleted: %s",
   async (action, verb) => {
     const item = createItem(EVENT_ID);
-    await renderSheet({
-      id: "group-6",
-      items: [
-        {
-          ...item,
-          action,
-          target: { ...item.target, kind: "court", name: "22 Cdo 1/2026" },
-        },
-      ],
-      type: "single",
-    });
+    await renderItems([
+      {
+        ...item,
+        action,
+        target: { ...item.target, kind: "court", name: "22 Cdo 1/2026" },
+      },
+    ]);
     expect(screen.queryAllByText(verb, { exact: false })).not.toBeEmpty();
     expect(document.body.textContent).toContain("22 Cdo 1/2026");
   },
 );
-
-const viewer = {
-  userId: MEMBER_SESSION.user.id,
-  organizationId: MEMBER_SESSION.session.activeOrganizationId,
-};
-
-const mountPanel = async (client: InstanceType<typeof QueryClient>) => {
-  const rootRoute = router.createRootRoute({
-    component: () => <ActivityPanel workspaceId={WORKSPACE_ID} />,
-  });
-  const appRouter = router.createRouter({
-    routeTree: rootRoute,
-    history: router.createMemoryHistory({
-      initialEntries: [`/workspaces/${WORKSPACE_ID}`],
-    }),
-    isServer: false,
-  });
-  await appRouter.load();
-  return render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <AuthenticatedUserProvider
-            user={{
-              id: viewer.userId,
-              activeOrganizationId: viewer.organizationId,
-              email: "marta@example.test",
-              name: "Marta Veselá",
-              image: null,
-              preferredName: null,
-              timezoneId: "UTC",
-              wordEditShortcut: null,
-            }}
-          >
-            <TooltipProvider>
-              <router.RouterProvider router={appRouter} />
-            </TooltipProvider>
-          </AuthenticatedUserProvider>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
-};
 
 test("an empty history leaves only the heading and note, while an empty filter keeps its controls", async () => {
   const client = new QueryClient({

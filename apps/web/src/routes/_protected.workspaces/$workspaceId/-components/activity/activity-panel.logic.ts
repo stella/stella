@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
@@ -394,23 +394,45 @@ export const toSingleActivityGroup = (
   type: "single",
 });
 
-export const resolveSelectedActivityGroup = (
-  groups: ActivityGroup[],
-  selectedGroupId: string | null,
-): ActivityGroup | null => {
-  if (!selectedGroupId) {
+/** Where an activity's item lives, so a press can show it there. */
+export type ActivityPlace =
+  | { type: "correspondence"; correspondenceId: string }
+  | { type: "files"; entityId: string }
+  | { type: "task"; taskId: string };
+
+/**
+ * The place of the item an entry is about, or null when it is gone or has no
+ * place of its own. Total over the target kinds: a new kind says where it
+ * lives or the build fails.
+ */
+export const activityPlace = ({
+  target,
+}: Pick<MatterActivityItem, "target">): ActivityPlace | null => {
+  const { deleted, entityId, id, kind } = target;
+  if (deleted) {
     return null;
   }
-  for (const group of groups) {
-    if (group.id === selectedGroupId) {
-      return group;
-    }
-    const selectedItem = group.items.find(
-      ({ id }) => `item:${id}` === selectedGroupId,
-    );
-    if (selectedItem) {
-      return toSingleActivityGroup(selectedItem);
+  switch (kind) {
+    case "correspondence":
+      return { type: "correspondence", correspondenceId: id };
+    case "task":
+      return entityId === null ? null : { type: "task", taskId: entityId };
+    case "document":
+    case "documentReviewRun":
+    case "folder":
+    case "link":
+    case "message":
+    case "translationRun":
+      return entityId === null ? null : { type: "files", entityId };
+    case "automation":
+    case "court":
+    case "matter":
+    case "playbook":
+    case "team":
+      return null;
+    default: {
+      kind satisfies never;
+      return panic(`Unhandled activity target: ${String(kind)}`);
     }
   }
-  return null;
 };

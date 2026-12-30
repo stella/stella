@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Kinnitus antud",
-          "notRequired": "Pole nõutav",
           "pending": "Kinnitus ootel",
           "rejected": "Kinnitus tagasi lükatud"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Kustutatud kasutaja",
         "details": {
-          "approval": "Kinnitus",
-          "approvedBy": "Kinnitaja",
-          "dateTime": "Kuupäev ja kellaaeg",
           "notAvailable": "Pole saadaval",
-          "openTarget": "Ava üksus",
-          "runId": "Käivituse ID",
           "system": "Süsteemi tegevus",
-          "title": "Tegevuse üksikasjad",
-          "trigger": "Algataja",
           "webhook": "Veebihaak"
         },
         "documentReview": {

@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Schválení uděleno",
-          "notRequired": "Není vyžadováno",
           "pending": "Schválení se vyřizuje",
           "rejected": "Schválení zamítnuto"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Odstraněný uživatel",
         "details": {
-          "approval": "Schválení",
-          "approvedBy": "Schválil(a)",
-          "dateTime": "Datum a čas",
           "notAvailable": "Není k dispozici",
-          "openTarget": "Otevřít položku",
-          "runId": "ID běhu",
           "system": "Systémová aktivita",
-          "title": "Podrobnosti aktivity",
-          "trigger": "Spustil(a)",
           "webhook": "Webové volání"
         },
         "documentReview": {

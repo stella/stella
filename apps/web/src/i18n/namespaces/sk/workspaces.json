@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Schválenie udelené",
-          "notRequired": "Nevyžaduje sa",
           "pending": "Schválenie sa vybavuje",
           "rejected": "Schválenie zamietnuté"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Odstránený používateľ",
         "details": {
-          "approval": "Schválenie",
-          "approvedBy": "Schválil(a)",
-          "dateTime": "Dátum a čas",
           "notAvailable": "Nie je k dispozícii",
-          "openTarget": "Otvoriť položku",
-          "runId": "ID behu",
           "system": "Systémová aktivita",
-          "title": "Podrobnosti aktivity",
-          "trigger": "Spustil(a)",
           "webhook": "Webové volanie"
         },
         "documentReview": {

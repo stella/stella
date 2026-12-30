@@ -1223,7 +1223,6 @@
         },
         "approvals": {
           "approved": "Aprovação concedida",
-          "notRequired": "Não necessária",
           "pending": "Aprovação pendente",
           "rejected": "Aprovação rejeitada"
         },
@@ -1241,15 +1240,8 @@
         },
         "deletedUser": "Usuário excluído",
         "details": {
-          "approval": "Aprovação",
-          "approvedBy": "Aprovado por",
-          "dateTime": "Data e hora",
           "notAvailable": "Não disponível",
-          "openTarget": "Abrir item",
-          "runId": "ID da execução",
           "system": "Atividade do sistema",
-          "title": "Detalhes da atividade",
-          "trigger": "Iniciado por",
           "webhook": "Chamada web"
         },
         "documentReview": {
