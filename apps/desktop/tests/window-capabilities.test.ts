@@ -44,6 +44,17 @@ const LABEL_GATED_COMMANDS: readonly {
   },
 ];
 
+/**
+ * Files that name commands and that no window loads, each with its reason.
+ * An entry fails as soon as a window loads its file.
+ */
+const FILES_OF_NO_WINDOW: ReadonlyMap<string, string> = new Map([
+  [
+    "src/mainview/LocalLinkedFoldersSection.tsx",
+    "not shown yet: comes with its own change",
+  ],
+]);
+
 /** Lets a page's drag strip move its window. */
 const DRAG_PERMISSION = "core:window:allow-start-dragging";
 const OVERLAY_TITLE_BAR = "TitleBarStyle::Overlay";
@@ -405,7 +416,10 @@ type Survey = {
  * its capability grants. The windows come from Rust, their capabilities from
  * the capability files, and their modules from the imports of their page.
  */
-const surveyWindows = async (root = DESKTOP_ROOT): Promise<Survey> => {
+const surveyWindows = async (
+  root = DESKTOP_ROOT,
+  filesOfNoWindow = FILES_OF_NO_WINDOW,
+): Promise<Survey> => {
   const registered = await registeredCommands(root);
   const [opened, screens, capabilityFiles] = await Promise.all([
     openedWindows(root),
@@ -520,10 +534,14 @@ const surveyWindows = async (root = DESKTOP_ROOT): Promise<Survey> => {
     });
   }
 
+  const unloaded = new Set(filesOfNoWindow.keys());
   for await (const file of new Bun.Glob("src/**/*.{html,js,jsx,ts,tsx}").scan(
     root,
   )) {
     if (reached.has(file)) {
+      if (filesOfNoWindow.has(file)) {
+        strays.push(`${file}: a window loads it, yet it is listed as unloaded`);
+      }
       continue;
     }
     const commands = namedCommandsInFile(
@@ -531,10 +549,15 @@ const surveyWindows = async (root = DESKTOP_ROOT): Promise<Survey> => {
       await readSource(file, root),
       registered,
     );
-    if (commands.length > 0) {
+    if (commands.length > 0 && !unloaded.delete(file)) {
       strays.push(
         `${file}: no window loads it, yet it names ${commands.join(", ")}`,
       );
+    }
+  }
+  for (const file of unloaded) {
+    if (!reached.has(file)) {
+      strays.push(`${file}: listed as unloaded, yet it names no command`);
     }
   }
   return { windows, strays };
@@ -652,7 +675,10 @@ const COMMAND = "get_b";
 export const getB = () => invoke(COMMAND);`,
 } as const satisfies Record<string, string>;
 
-const surveyFixture = async (changes: Readonly<Record<string, string>>) => {
+const surveyFixture = async (
+  changes: Readonly<Record<string, string>>,
+  filesOfNoWindow: ReadonlyMap<string, string> = new Map(),
+) => {
   // The bundler reports real paths, and macOS links its temporary directory.
   const root = await mkdtemp(
     path.join(await realpath(tmpdir()), "window-capabilities-"),
@@ -665,7 +691,7 @@ const surveyFixture = async (changes: Readonly<Record<string, string>>) => {
       await mkdir(path.dirname(path.join(root, file)), { recursive: true });
       await Bun.write(path.join(root, file), source);
     }
-    const { strays, windows } = await surveyWindows(root);
+    const { strays, windows } = await surveyWindows(root, filesOfNoWindow);
     return {
       missing: Object.fromEntries(
         windows.map((window) => [window.label, missingGrants(window)]),
@@ -833,6 +859,32 @@ export const Orphan = () => invoke("get_c");`,
     });
     expect(strays).toEqual([
       "src/mainview/Orphan.tsx: no window loads it, yet it names get_c",
+    ]);
+  });
+
+  test("a file listed as unloaded is caught once a window loads it", async () => {
+    const file = "src/mainview/Later.tsx";
+    const listed = new Map([[file, "not shown yet"]]);
+    const later = {
+      [file]: `
+import { invoke } from "@tauri-apps/api/core";
+export const Later = () => invoke("get_a");`,
+    };
+    expect((await surveyFixture(later, listed)).strays).toEqual([]);
+    expect(
+      (
+        await surveyFixture(
+          {
+            ...later,
+            "src/mainview/App.tsx":
+              'export { Later as default } from "./Later";',
+          },
+          listed,
+        )
+      ).strays,
+    ).toEqual([`${file}: a window loads it, yet it is listed as unloaded`]);
+    expect((await surveyFixture({}, listed)).strays).toEqual([
+      `${file}: listed as unloaded, yet it names no command`,
     ]);
   });
 

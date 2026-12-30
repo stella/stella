@@ -127,9 +127,6 @@ only_from! {
   dictation_set_instruction_phrases,
   dictation_set_key_mode,
   dictation_set_stop_phrases,
-  local_linked_folders_get,
-  local_linked_folders_pick,
-  local_linked_folders_remove,
   activity_remove_app_exclusion,
 }
 
