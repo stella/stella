@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { ANNOUNCED_REQUEST_FIELDS } from "@stll/api-contract/announced-request-fields";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import {
   registerDomEnvironment,
@@ -25,7 +26,8 @@ const { createRoot } = await import("react-dom/client");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { SessionProvider } = await import("@/connection/session-provider");
-const { ApprovalRow } = await import("@/components/chat-input-card");
+const { openCardDrafts } = await import("@/test-support/card-drafts");
+const { StepsCard } = await import("@/components/chat-input-card");
 
 const THREAD_ID = "00000000-0000-7000-8000-0000000000a1";
 const TYPED = "Tomáš Vrbický";
@@ -109,49 +111,59 @@ const showCard = async (
     { preconnect: () => undefined },
   );
   const decided: boolean[] = [];
-  let shownCount = 0;
-  let coverableCount = 0;
+  let shown: readonly string[] = [];
   const input = query === null ? undefined : { query };
+  const { CardDrafts, close } = await openCardDrafts({
+    fresh: false,
+    matterId: undefined,
+    session,
+    threadId: THREAD_ID,
+  });
   const container = document.createElement("div");
   const root = createRoot(container);
   unmount = async () => {
     await act(async () => {
       root.unmount();
     });
+    close();
   };
   await act(async () => {
     root.render(
       <SessionProvider>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ApprovalRow
-            approval={{
-              call: {
-                type: "tool-call",
-                id: "call-1",
-                name: toolName,
-                arguments: input === undefined ? "" : JSON.stringify(input),
-                ...(input === undefined ? {} : { input }),
-                state: "approval-requested",
-              },
-              input,
-              interruptId: "interrupt-1",
-              toolName,
-            }}
-            busy={false}
-            decision={undefined}
-            onCoverable={() => {
-              coverableCount += 1;
-            }}
-            onDecide={(approved) => {
-              decided.push(approved);
-            }}
-            onGranted={() => undefined}
-            onShown={() => {
-              shownCount += 1;
-            }}
-            source={source}
-            threadId={THREAD_ID}
-          />
+          <CardDrafts>
+            <StepsCard
+              busy={false}
+              onAnswer={(answer) => {
+                if (answer.type === "steps") {
+                  decided.push(answer.allowed["interrupt-1"] === true);
+                  shown = answer.shown;
+                }
+              }}
+              pending={{
+                type: "steps",
+                ...PAUSE,
+                approvals: [
+                  {
+                    call: {
+                      type: "tool-call",
+                      id: "call-1",
+                      name: toolName,
+                      arguments:
+                        input === undefined ? "" : JSON.stringify(input),
+                      ...(input === undefined ? {} : { input }),
+                      state: "approval-requested" as const,
+                    },
+                    input,
+                    interruptId: "interrupt-1",
+                    toolName,
+                  },
+                ],
+              }}
+              source={source}
+              threadId={THREAD_ID}
+            />
+          </CardDrafts>
         </IntlProvider>
       </SessionProvider>,
     );
@@ -176,15 +188,24 @@ const showCard = async (
       [...container.querySelectorAll("button")].some(
         ({ textContent }) => textContent === label,
       ),
-    timesCoverable: () => coverableCount,
-    timesShown: () => shownCount,
+    /** The calls whose kept input the last answer says was on screen. */
+    shown: () => shown,
   };
+};
+
+const PAUSE = {
+  messageId: "message-1",
+  parentRunId: null,
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  asks: [],
+  documents: [],
+  nestedInterrupts: new Set<string>(),
 };
 
 const CONNECTOR_TOOL = "mcp__registry__search";
 
 test("a connected service's call shows what it sends, not what the conversation shows", async () => {
-  const { asked, container, decided, pressButton, timesShown } = await showCard(
+  const { asked, container, decided, pressButton, shown } = await showCard(
     CONNECTOR_TOOL,
     () => ({
       type: "kept",
@@ -200,15 +221,14 @@ test("a connected service's call shows what it sends, not what the conversation 
     messages.chat.approvalPlaceholders.replace("{placeholder}", "[PERSON_1]"),
   );
   expect(container.textContent).not.toContain(TYPED);
-  expect(timesShown()).toBe(1);
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([true]);
-  expect(timesShown()).toBe(1);
+  expect(shown()).toEqual(["interrupt-1"]);
 });
 
 test("a connected service's call is allowed only once what it sends is read, and denied before", async () => {
   let kept: ChatWaitingCallInput | null = null;
-  const { button, container, decided, pressButton, says, timesShown } =
+  const { button, container, decided, pressButton, says, shown } =
     await showCard(CONNECTOR_TOOL, () => kept);
   expect(container.textContent).not.toContain(TYPED);
   expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
@@ -219,9 +239,9 @@ test("a connected service's call is allowed only once what it sends is read, and
   kept = { type: "none" };
   await pressButton(messages.chat.retry);
   expect(container.textContent).toContain(TYPED);
-  expect(timesShown()).toBe(0);
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([false, true]);
+  expect(shown()).toEqual([]);
 });
 
 const announcing = () => ({
@@ -238,7 +258,7 @@ test.each([
 ])(
   "a connected service's call on a server that has nothing to read and %s is allowed as the conversation shows it",
   async (_name, capabilities) => {
-    const { container, decided, pressButton, timesShown } = await showCard(
+    const { container, decided, pressButton, shown } = await showCard(
       CONNECTOR_TOOL,
       () => ({ capabilities: Response.json(capabilities) }),
       { source: announcing() },
@@ -246,7 +266,7 @@ test.each([
     expect(container.textContent).toContain(TYPED);
     await pressButton(messages.chat.approvalAllowOnce);
     expect(decided).toEqual([true]);
-    expect(timesShown()).toBe(0);
+    expect(shown()).toEqual([]);
   },
 );
 
@@ -271,30 +291,28 @@ test.each([
   },
 );
 
-test("a connected service's call names itself and can be denied while what it sends loads", async () => {
+test("a connected service's call names itself and offers no button until the server answers", async () => {
   const kept = Promise.withResolvers<ChatWaitingCallInput>();
-  const { button, container, decided, pressButton } = await showCard(
+  const { container, decided, pressButton } = await showCard(
     CONNECTOR_TOOL,
     async () => await kept.promise,
   );
   expect(container.textContent).toContain(messages.chat.approvalTitle);
   expect(container.textContent.toLowerCase()).toContain("search");
   expect(container.textContent).not.toContain(TYPED);
-  expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
-  await pressButton(messages.chat.approvalDeny);
-  expect(decided).toEqual([false]);
+  expect(container.querySelectorAll("button")).toHaveLength(0);
 
   await act(async () => {
     kept.resolve({ type: "none" });
     await kept.promise;
   });
   await pressButton(messages.chat.approvalAllowOnce);
-  expect(decided).toEqual([false, true]);
+  expect(decided).toEqual([true]);
 });
 
 test("a connected service's call without arguments shows what is kept for it, or offers to read it again", async () => {
   let fails = true;
-  const { button, container, pressButton, timesShown } = await showCard(
+  const { button, container, pressButton, shown } = await showCard(
     CONNECTOR_TOOL,
     () =>
       fails
@@ -307,14 +325,14 @@ test("a connected service's call without arguments shows what is kept for it, or
     { query: null },
   );
   expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(true);
-  expect(timesShown()).toBe(0);
   fails = false;
   await pressButton(messages.chat.retry);
   expect(container.textContent).toContain("Harbourline");
   expect(isDisabledControl(button(messages.chat.approvalAllowOnce))).toBe(
     false,
   );
-  expect(timesShown()).toBe(1);
+  await pressButton(messages.chat.approvalAllowOnce);
+  expect(shown()).toEqual(["interrupt-1"]);
 });
 
 test("a connected service's call with nothing kept shows an argument of any length whole", async () => {
@@ -335,12 +353,11 @@ const STANDING_ANSWERS = [
 test.each(["reading", "everything"] as const)(
   "a connected service's call offers standing answers where one covers %s",
   async (grantCovers) => {
-    const { says, timesCoverable } = await showCard(CONNECTOR_TOOL, () => ({
+    const { says } = await showCard(CONNECTOR_TOOL, () => ({
       type: "none",
       grantCovers,
     }));
     expect(STANDING_ANSWERS.map(says)).toEqual([true, true]);
-    expect(timesCoverable()).toBe(1);
   },
 );
 
@@ -350,7 +367,7 @@ test.each([
 ] as const)(
   "a connected service's call offers no standing answer where %s",
   async (_name, covered) => {
-    const { decided, pressButton, says, timesCoverable } = await showCard(
+    const { decided, pressButton, says } = await showCard(
       CONNECTOR_TOOL,
       () => ({
         type: "none",
@@ -358,18 +375,14 @@ test.each([
       }),
     );
     expect(STANDING_ANSWERS.map(says)).toEqual([false, false]);
-    expect(timesCoverable()).toBe(0);
     await pressButton(messages.chat.approvalAllowOnce);
     expect(decided).toEqual([true]);
   },
 );
 
 test("a call of stella's own shows the conversation's arguments and reads nothing", async () => {
-  const { asked, container, timesShown } = await showCard(
-    "web_search",
-    () => null,
-  );
+  const { asked, container, shown } = await showCard("web_search", () => null);
   expect(asked).toEqual([]);
-  expect(timesShown()).toBe(0);
+  expect(shown()).toEqual([]);
   expect(container.textContent).toContain(TYPED);
 });

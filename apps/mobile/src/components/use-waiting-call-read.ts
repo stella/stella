@@ -1,48 +1,55 @@
-import { useState, useTransition } from "react";
-
 import { Result } from "better-result";
 
 import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 
+import { type Timer, withDeadline } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { readWaitingCallInput } from "@/state/chat-waiting-call-input";
 
-type WaitingCall = {
-  source: AccessTokenSource;
-  threadId: string;
-  toolCallId: string;
-  toolName: string;
-};
+/** How long a card waits for the server before it draws its buttons. */
+export const WAITING_CALL_READ_LIMIT_MS = 3000;
+
+type WaitingCall = { toolCallId: string; toolName: string };
 
 /** What the server says of a waiting call to a connected service; `null`
  *  where it could not be read. */
+export type WaitingCallRead = ChatWaitingCallInput | null;
+
+/**
+ * Reads waiting calls to connected services. A card draws its buttons from
+ * the first read, so `readInTime` settles once and drops a later answer.
+ */
 export const useWaitingCallRead = ({
   source,
   threadId,
-  toolCallId,
-  toolName,
-}: WaitingCall) => {
+}: {
+  source: AccessTokenSource;
+  threadId: string;
+}) => {
   const { end } = useSession();
-  const read = async (): Promise<ChatWaitingCallInput | null> => {
+  const read = async (call: WaitingCall): Promise<WaitingCallRead> => {
     const sent = await readWaitingCallInput({
       fetch,
       source,
       threadId,
-      toolCallId,
-      toolName,
+      ...call,
     });
     if (Result.isError(sent) && sent.error._tag === "SignedOutError") {
       end(source);
     }
     return sent.unwrapOr(null);
   };
-  const [load, setLoad] = useState(read);
-  const [reading, startReading] = useTransition();
-  const readAgain = () => {
-    startReading(() => {
-      setLoad(read());
-    });
-  };
-  return { load, readAgain, reading };
+  const readInTime = async (
+    call: WaitingCall,
+    timer: Timer,
+  ): Promise<WaitingCallRead> =>
+    (
+      await withDeadline({
+        timeoutMs: WAITING_CALL_READ_LIMIT_MS,
+        timer,
+        work: async () => await read(call),
+      })
+    ).unwrapOr(null);
+  return { read, readInTime };
 };

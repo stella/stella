@@ -150,10 +150,10 @@ const covers = (
   ...(grantCovers === undefined ? {} : { grantCovers }),
 });
 
-test("a service's step offers a standing answer only once the server says it would store one", async () => {
+test("a service's step offers its answers only once the server says it would store one", async () => {
   const { promise, resolve } = Promise.withResolvers<Response>();
   const { asked, offers } = await showCard(SERVICE_TOOL, promise);
-  expect(offers()).toEqual({ once: true, conversation: false, always: false });
+  expect(offers()).toEqual({ once: false, conversation: false, always: false });
   await act(async () => {
     resolve(Response.json(covers("reading")));
     await promise;
