@@ -187,7 +187,9 @@ export const LocalRunSubagentGroup = ({
           )}
           {agentType !== null && (
             <bdi className="text-muted-foreground text-2xs shrink-0">
-              {agentType}
+              {agentType === "Explore"
+                ? t("chat.toolCall.subagentExplore")
+                : agentType}
             </bdi>
           )}
         </>

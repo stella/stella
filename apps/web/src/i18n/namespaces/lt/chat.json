@@ -1273,6 +1273,7 @@
       "sourceCode": "Pirminis kodas",
       "statusWaiting": "Laukiama",
       "subagent": "Atliekama papildoma užduotis",
+      "subagentExplore": "Peržiūri failus",
       "toggleDetails": "Perjungti detales",
       "unrestoredFields": "Anonimizuotu režimu nepavyko tikromis reikšmėmis užpildyti {count, plural, one {# lauko} few {# laukų} many {# lauko} other {# laukų}}. Patikrinkite: {fields}",
       "updatePlan": "Atnaujinamas planas",

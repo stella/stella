@@ -1273,6 +1273,7 @@
       "sourceCode": "Kod źródłowy",
       "statusWaiting": "Oczekuje",
       "subagent": "Praca nad podzadaniem",
+      "subagentExplore": "Przegląda pliki",
       "toggleDetails": "Przełącz szczegóły",
       "unrestoredFields": "W trybie anonimizacji nie udało się wypełnić prawdziwymi wartościami {count, plural, one {# pola} few {# pól} many {# pól} other {# pola}}. Sprawdź: {fields}",
       "updatePlan": "Aktualizowanie planu",

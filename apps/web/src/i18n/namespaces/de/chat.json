@@ -1273,6 +1273,7 @@
       "sourceCode": "Quellcode",
       "statusWaiting": "Wartet",
       "subagent": "Teilaufgabe in Arbeit",
+      "subagentExplore": "Durchsucht Dateien",
       "toggleDetails": "Details ein-/ausblenden",
       "unrestoredFields": "{count, plural, one {# Feld konnte} other {# Felder konnten}} im anonymisierten Modus nicht mit echten Werten gefüllt werden. Bitte prüfen: {fields}",
       "updatePlan": "Plan wird aktualisiert",

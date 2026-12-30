@@ -74,8 +74,8 @@ const { buildMessageTurns, CHAT_MESSAGE_RENDER_POLICY } =
   await import("@/components/chat/chat-thread-messages.logic");
 
 // A button's label, which may sit in the button's cut-to-fit span.
-const RETRY_BUTTON = />Retry<\/(?:span><\/)?button>/u;
-const RETRY_BUTTONS = new RegExp(RETRY_BUTTON.source, "gu");
+const RETRY_BUTTON = />(?:Try again|Regenerate)<\/(?:span><\/)?button>/u;
+const RETRY_BUTTONS = />Regenerate<\/(?:span><\/)?button>/gu;
 const RESEND_BUTTON = />Resend<\/(?:span><\/)?button>/u;
 
 const withProviders = (
@@ -328,6 +328,11 @@ describe("chat thread messages", () => {
           }}
         />,
       );
+      const label =
+        outcome.type === "completed"
+          ? messages.common.regenerate
+          : messages.common.retry;
+      expect(html).toContain(`aria-label="${label}"`);
       expect(renderedText(html).includes(messages.chat.stopped)).toBe(
         outcome.type === "cancelled" && outcome.reason === "user-stop",
       );
@@ -2171,7 +2176,7 @@ describe("chat thread messages", () => {
     );
     expect(html).toContain("Answer awaiting continuation");
     expect(html).toContain(messages.chat.sendErrorContinuationRejected);
-    expect(html).not.toContain('aria-label="Retry"');
+    expect(html).not.toContain(`aria-label="${messages.common.retry}"`);
     expect(html).not.toMatch(RETRY_BUTTON);
     expect(html).not.toMatch(RESEND_BUTTON);
   });

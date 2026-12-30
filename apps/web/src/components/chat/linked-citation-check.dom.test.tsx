@@ -475,7 +475,9 @@ test.each([
     await pressCheck();
 
     expect(await screen.findByText(text)).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(checkButton()).toBeNull();
     expect(checks).toHaveLength(1);
     expect(capture).not.toHaveBeenCalled();
@@ -522,7 +524,9 @@ test.each([
     expect(
       await screen.findByRole("button", { name: "Manage hosted usage" }),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(checkButton()).toBeNull();
     expect(checks).toHaveLength(1);
     expect(capture).not.toHaveBeenCalled();
@@ -565,7 +569,9 @@ test.each([
     expect(
       await screen.findByText("This citation cannot be checked."),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     expect(capture).toHaveBeenCalledTimes(1);
   },
 );
@@ -586,7 +592,7 @@ test.each([429, 503])(
     ).toBeDefined();
     expect(capture).toHaveBeenCalledTimes(1);
 
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", { name: messages.common.retry });
     await act(async () => retry.click());
     await waitFor(() => expect(checks).toHaveLength(2));
     expect(checks.at(1)).toEqual(checks.at(0));
