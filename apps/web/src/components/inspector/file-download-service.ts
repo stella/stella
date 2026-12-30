@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
-import { fetchWithTimeout } from "@stll/fetch";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -13,9 +12,9 @@ import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-
 import { getTranslator } from "@/i18n/i18n-store";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
 import { toAPIError } from "@/lib/errors/api";
+import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
 import {
   downloadVersionOnce,
   prepareDownload,
@@ -173,21 +172,9 @@ const downloadVersion = async ({
     return;
   }
 
-  const downloaded = await Result.tryPromise(async () => {
-    const fetched = await fetchWithTimeout(
-      toBrowserApiUrl(response.data.presignedUrl),
-      {
-        timeoutMs: DOWNLOAD_TIMEOUT_MS,
-      },
-    );
-    return fetched.ok ? await fetched.blob() : null;
-  });
-
-  if (Result.isError(downloaded) || downloaded.value === null) {
-    onError(
-      downloadFailed,
-      Result.isError(downloaded) ? downloaded.error : undefined,
-    );
+  const downloaded = await fetchDeliveredFile(response.data.presignedUrl);
+  if (Result.isError(downloaded)) {
+    onError(downloadFailed, downloaded.error);
     return;
   }
 

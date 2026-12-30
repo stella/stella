@@ -5,6 +5,7 @@ import {
   afterEach,
   describe,
   expect,
+  jest,
   mock,
   spyOn,
   test,
@@ -18,6 +19,7 @@ import {
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { stellaToast } from "@stll/ui/toast";
 
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
@@ -73,6 +75,8 @@ const requests: {
   name: string;
   answer: ReturnType<typeof Promise.withResolvers<Response>>;
 }[] = [];
+const storedBytes = () => new Response("bytes");
+let storageResponse = storedBytes;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -97,7 +101,7 @@ globalThis.fetch = Object.assign(
       );
     }
     if (url === "https://storage.example.test/file") {
-      return new Response("bytes");
+      return storageResponse();
     }
     throw new Error(`Unexpected transport: ${url}`);
   },
@@ -849,6 +853,61 @@ describe("confirmed file rename state", () => {
     );
     stopBroadcast();
   });
+});
+
+test("a stalled download reports the failure and a slow retry finishes while bytes keep arriving", async () => {
+  using downloads = observeDownloads();
+  render(<WordDownloadHost />);
+  const errors: string[] = [];
+  const request = async () =>
+    await downloadTabFile({
+      fieldId: "field-A",
+      fileName: "draft.md",
+      workspaceId: "matter",
+      variant: "original",
+      onError: (message) => {
+        errors.push(message);
+      },
+    });
+  let read =
+    Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  storageResponse = () =>
+    new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            read.resolve(controller);
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+  jest.useFakeTimers();
+  try {
+    const stalled = request();
+    await read.promise;
+    jest.advanceTimersByTime(60_001);
+    await stalled;
+    expect(errors).toEqual([englishMessages.workspaces.files.downloadFailed]);
+    expect(downloads.clicks).toEqual([]);
+
+    read = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const retry = request();
+    for (const text of ["first", "second"]) {
+      const stream = await read.promise;
+      read =
+        Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+      jest.advanceTimersByTime(45_000);
+      stream.enqueue(new TextEncoder().encode(text));
+    }
+    (await read.promise).close();
+    await retry;
+    expect(errors).toHaveLength(1);
+    expect(await downloads.singleBlob("draft.md").text()).toBe("firstsecond");
+  } finally {
+    storageResponse = storedBytes;
+    restoreRealTimers();
+  }
 });
 
 test("two simultaneous requests for an unreadable DOCX wait for one explicit download decision", async () => {
