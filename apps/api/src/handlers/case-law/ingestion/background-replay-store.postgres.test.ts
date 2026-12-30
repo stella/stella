@@ -105,11 +105,11 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   admitReplayWorkers,
   outwaitedLockLimit,
+  seeReplayAdmissionWait,
   settleReplayAdmissions,
   startReplayAdmission,
 } from "@/api/tests/helpers/replay-admission";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import {
   explainRoot,
   scanOccurrences,
@@ -711,19 +711,8 @@ if (!databaseUrl || !enabled) {
       const claim = await reopenedClaim();
       const { source, first } = claim;
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const observer = openClient().sql;
-        const session = async () => {
-          const client = openClient({ max: 1 });
-          const row = (
-            await client.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
-          ).at(0);
-          return {
-            db: client.db,
-            pid: row?.pid ?? panic("Expected a replay worker session"),
-          };
-        };
-        const holder = await session();
-        const waiter = await session();
+        const holder = openClient();
+        const waiter = openClient();
         const reserved = Promise.withResolvers<undefined>();
         const commit = Promise.withResolvers<undefined>();
         const transaction: CaseLawRootHandle["transaction"] = async (work) =>
@@ -759,13 +748,7 @@ if (!databaseUrl || !enabled) {
               now: workerNow,
             }),
           });
-          await Promise.race([
-            waitForBlockedPid(observer, {
-              waitingPid: waiter.pid,
-              holdingPid: holder.pid,
-            }),
-            outwaitedLockLimit(waiting),
-          ]);
+          // Only the first reservation holds a lock the second one needs.
           await outwaitedLockLimit(waiting);
           commit.resolve(undefined);
           const reopened = {
@@ -2485,20 +2468,16 @@ if (!databaseUrl || !enabled) {
           // Observe the server before committing the holder transaction. A
           // completed request here would have admitted work past the fence.
           await Promise.all([
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: preview.pid,
-                holdingPid,
-              }),
-              outwaitedLockLimit(previewAdmission),
-            ]),
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: evidence.pid,
-                holdingPid,
-              }),
-              outwaitedLockLimit(evidenceAdmission),
-            ]),
+            seeReplayAdmissionWait(previewAdmission, {
+              observer,
+              waitingPid: preview.pid,
+              holdingPid,
+            }),
+            seeReplayAdmissionWait(evidenceAdmission, {
+              observer,
+              waitingPid: evidence.pid,
+              holdingPid,
+            }),
           ]);
           // Bun SQL awaits arrays returned by transaction callbacks before
           // committing. Keep these blocked admissions in an object.

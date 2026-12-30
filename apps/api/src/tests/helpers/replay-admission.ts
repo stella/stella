@@ -7,6 +7,7 @@
  * through the tick itself, so a test states what both workers hold in the end.
  */
 import { panic, Result } from "better-result";
+import type { SQL } from "bun";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
@@ -17,6 +18,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { createBackgroundReplayStore } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 type ReplayWorker = {
   store: ReturnType<typeof createBackgroundReplayStore>;
@@ -30,7 +32,11 @@ const verdict = () => ({ kind: "normal", signals: [] }) satisfies Verdict;
 /** One worker's tick runs alone here, so its lease, lane and slot are free. */
 const noRelease = async () => await Promise.resolve();
 
-/** What the worker's next scheduled tick admits; it stops before pickup. */
+/**
+ * What the worker's next scheduled tick admits; it stops before pickup. A dry
+ * run spends its attempt on admission, so the stopped tick returns it and the
+ * receipt records that.
+ */
 const admitOnNextTick = async ({
   store,
   source,
@@ -132,6 +138,34 @@ export const settleReplayAdmissions = async (
     await settle(first, outcomes.first),
     await settle(second, outcomes.second),
   ] as const;
+};
+
+type SeeReplayAdmissionWaitOptions = {
+  observer: SQL;
+  waitingPid: number;
+  holdingPid: number;
+};
+
+/**
+ * Resolves once the server shows the admission waiting for the holder, or the
+ * store's limit ended that wait first. The observer is idle again by then.
+ */
+export const seeReplayAdmissionWait = async (
+  admission: StartedReplayAdmission,
+  { observer, waitingPid, holdingPid }: SeeReplayAdmissionWaitOptions,
+) => {
+  const polling = new AbortController();
+  const seen = waitForBlockedPid(
+    observer,
+    { waitingPid, holdingPid },
+    { signal: polling.signal },
+  );
+  try {
+    await Promise.race([seen, outwaitedLockLimit(admission)]);
+  } finally {
+    polling.abort();
+    await Promise.allSettled([seen]);
+  }
 };
 
 /** Two workers admit at once. */
