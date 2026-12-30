@@ -138,6 +138,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   // Where a replaced decision's anchors went: written by the decision write,
   // read by the public anchor redirect read.
   "case_law_decision_anchor_redirects",
+  "case_law_decision_retired_slugs",
   // Appeal links between decisions: global legal data read by public
   // case-law reads, written only by the ingestion pipeline.
   "case_law_decision_reviews",

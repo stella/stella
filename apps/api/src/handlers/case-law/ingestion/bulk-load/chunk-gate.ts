@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
+import { CASE_LAW_DECISION_RETIRED_SLUGS_PKEY } from "@/api/handlers/case-law/decisions/retired-slugs";
 import { generationRefusalOf } from "@/api/handlers/case-law/ingestion/bulk-load/admission";
 import {
   type BulkChunkCounts,
@@ -21,6 +22,7 @@ import {
   type ActiveCorpusProjectionSourceLock,
   lockActiveCorpusProjectionSourceByIdTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 /** What a committed chunk wrote, and how long it held the graph. */
 export type LoadedBulkChunk = BulkChunkCounts & {
@@ -104,7 +106,10 @@ export const commitBulkChunk = async ({
           const claimed = clock();
           const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(
             tx,
-            { family: "case_law", sourceId: key.sourceId },
+            {
+              family: "case_law",
+              sourceId: key.sourceId,
+            },
           );
           const projectionLocked = clock();
           await refuseWholeCorpusGenerationUpsertsTx(
@@ -154,6 +159,20 @@ export const commitBulkChunk = async ({
     const refusal = generationRefusalOf(cause);
     if (refusal !== null) {
       return Result.err(refusal);
+    }
+    if (
+      isPgConstraintError(
+        cause,
+        PG_ERROR.UNIQUE_VIOLATION,
+        CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+      )
+    ) {
+      return Result.err(
+        new BulkLoadRefusedError({
+          refusal: { type: "slug-raced" },
+          message: "A decision gave up a slug this chunk was taking",
+        }),
+      );
     }
     // No refusal: the database or a store failed the chunk. Stop the load loudly.
     return panic("A bulk load chunk failed to run", cause);

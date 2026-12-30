@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { restoreIdentifiersOfHostsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
+import { refreshCaseLawDecisionSlugsTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import {
   type DecisionDocketColumns,
   incomingDocketColumns,
@@ -154,7 +155,12 @@ const restoreRowsTx = async (
         storedObservationPrecedes({ order }),
       ),
     )
-    .returning({ id: caseLawDecisions.id });
+    .returning({
+      id: caseLawDecisions.id,
+      caseNumber: caseLawDecisions.caseNumber,
+      slug: caseLawDecisions.slug,
+    });
+  await refreshCaseLawDecisionSlugsTx(tx, restored);
   return new Set(restored.map(({ id }) => id));
 };
 

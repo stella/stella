@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
+
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -177,10 +179,12 @@ test("the normalization splits the docket and decides its citations again", asyn
       caseNumber: caseLawDecisions.caseNumber,
       sheetNumber: caseLawDecisions.sheetNumber,
       citationKey: caseLawDecisions.citationKey,
+      slug: caseLawDecisions.slug,
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.id, withSheet));
   expect(split).toEqual({
+    slug: createCaseLawDecisionSlug("11 C 153/2025"),
     caseNumber: "11 C 153/2025",
     sheetNumber: "28",
     citationKey: null,

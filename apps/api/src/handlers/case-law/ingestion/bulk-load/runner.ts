@@ -186,6 +186,7 @@ type ChunkRetry =
   | "prior-unsaved"
   | "upload-held"
   | "identity-raced"
+  | "slug-raced"
   | "stored-moved"
   | "stored-unread"
   | "ledger-moved"
@@ -874,6 +875,7 @@ const attemptChunk = async (
         : { type: "retry", reason: refusal.type };
     }
     case "identity-raced":
+    case "slug-raced":
     case "stored-moved":
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };

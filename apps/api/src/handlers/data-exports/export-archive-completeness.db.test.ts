@@ -184,6 +184,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawDecisionIdentifiers: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionJudges: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionMassime: RESEARCH_CORPUS_EXCLUSION,
+  caseLawDecisionRetiredSlugs: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionReviews: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionSourceIdentities: RESEARCH_CORPUS_EXCLUSION,
   caseLawDecisionSupplements: RESEARCH_CORPUS_EXCLUSION,

@@ -94,6 +94,7 @@ const replacedDecisionState = async (
   tx: CitationGraphTransaction<Transaction>,
   id: SafeId<"caseLawDecision">,
 ): Promise<{
+  caseNumber: string;
   citationKey: string | null;
   country: string;
   court: string;

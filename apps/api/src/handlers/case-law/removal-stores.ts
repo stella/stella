@@ -245,6 +245,10 @@ export const CASE_LAW_REMOVAL_STORES = {
     type: "tombstone",
     owner: "erasure alias fence",
   },
+  case_law_decision_retired_slugs: {
+    type: "removed-by-owner",
+    owner: "case_law_decision_retire_slug_update",
+  },
   case_law_decision_alias_moved_identities: {
     type: "tombstone",
     owner: "erasure alias fence",

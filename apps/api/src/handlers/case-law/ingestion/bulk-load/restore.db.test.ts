@@ -104,7 +104,10 @@ afterAll(async () => {
 const currentDb: ScopedDb = async (work) => await scopedDb(work);
 const opened = openDoor(currentDb);
 const { insertAll, load, priors, restore, rowsByDocument, transform } =
-  replaceLoader({ scopedDb: currentDb, sourceId: SOURCE_ID });
+  replaceLoader({
+    scopedDb: currentDb,
+    sourceId: SOURCE_ID,
+  });
 
 const clear = async () => {
   priors.clear();
@@ -204,7 +207,9 @@ const writersOf = async () =>
 const replaceAll = async (corpus: Corpus, runId: string) => {
   expect(
     loadedSummary(await load(await transform(corpus, runId), "replace")),
-  ).toMatchObject({ replaced: corpus.size });
+  ).toMatchObject({
+    replaced: corpus.size,
+  });
 };
 
 const withdraw = async (n: number) =>
@@ -265,7 +270,7 @@ test("a restored decision is byte for byte what it was, with the links and ident
     .update(caseLawDecisions)
     .set({ parserVersion: sql`${caseLawDecisions.parserVersion} - 1` })
     .where(eq(caseLawDecisions.sourceDocumentId, clusterId(3)));
-  const { id } = await rowOf(1);
+  const { id, slug } = await rowOf(1);
   const citing = createSafeId<"caseLawDecision">();
   await db.insert(caseLawDecisions).values({
     id: citing,
@@ -304,6 +309,7 @@ test("a restored decision is byte for byte what it was, with the links and ident
     ]),
     "run-replace",
   );
+  expect((await rowOf(1)).slug).not.toBe(slug);
   const replaced = await printedDecisions();
   for (const [document, printed] of before) {
     expect(replaced.get(document)).not.toBe(printed);
@@ -317,6 +323,7 @@ test("a restored decision is byte for byte what it was, with the links and ident
     type: "restored",
     summary: counted,
   });
+  expect((await rowOf(1)).slug).toBe(slug);
   expect(await printedDecisions()).toEqual(before);
   expect(
     await db
