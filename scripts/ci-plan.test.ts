@@ -2991,7 +2991,8 @@ test("every file the Windows script job runs selects it", () => {
 
 test("the files of the Windows CLI compile select it and its job", () => {
   for (const file of [
-    "packages/cli/src/cli.ts",
+    "packages/cli/src/commands/update.ts",
+    "packages/agent-input/src/numeric-token.ts",
     "packages/mcp-apps/scripts/lib/plugin-filters.ts",
     "packages/scripts/src/generated-output-cache.ts",
     "scripts/prepare-mcp-apps.ts",
@@ -3008,6 +3009,16 @@ test("the files of the Windows CLI compile select it and its job", () => {
       ["windows_scripts_required", "windows_cli_required"],
     ),
   ).toEqual(["true", "false"]);
+  expect(
+    runSelector(
+      [
+        "packages/cli/README.md",
+        "packages/cli/src/cli.test.ts",
+        "packages/mcp-apps/scripts/style-sources.test.ts",
+      ],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["false", "false"]);
 });
 
 test("the Windows CLI steps run the release's commands with its values", () => {
