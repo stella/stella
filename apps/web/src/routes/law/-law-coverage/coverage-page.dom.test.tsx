@@ -430,6 +430,32 @@ describe("the coverage page states what it counts", () => {
     expect(page("known")).toContain("1,000 of 1,000");
   });
 
+  test("a partial bar stays while the publisher's listing shows a gap", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  publisherCensus: {
+                    ...NEARLY_COMPLETE.publisherCensus,
+                    type: "known",
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain('aria-valuetext="99%"');
+  });
+
   test("a country with no sync time leaves no empty line in its header", () => {
     const markup = render(
       <CaseLawCoveragePage
