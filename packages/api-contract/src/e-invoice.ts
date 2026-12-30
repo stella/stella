@@ -116,6 +116,8 @@ export const eInvoiceSchema = v.object({
     prepaidAmount: stated,
     payableAmount: stated,
   }),
+  /** A shared remittance reference, independent of the listed payment methods. */
+  settlementReference: v.optional(stated),
   payments: v.array(
     v.object({
       /** The source's payment means code (UNTDID 4461, FatturaPA `MP..`). */
