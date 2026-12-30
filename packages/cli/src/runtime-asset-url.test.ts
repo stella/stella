@@ -4,6 +4,16 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const run = async (cmd: string[], { cwd }: { cwd: string }) => {
+  const child = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    child.stdout.text(),
+    child.stderr.text(),
+    child.exited,
+  ]);
+  return { stdout, stderr, exitCode };
+};
+
 // Exercise the virtual filesystem in the compiled runtime: source execution
 // cannot detect module URLs being flattened by Bun's bundler.
 // timeout: compiling and launching the executable needs compiler and process startup time.
@@ -46,7 +56,7 @@ if (refreshed.status !== "refreshed") throw new TypeError("Expected refreshed re
 process.stdout.write(JSON.stringify({ removedTools: refreshed.registry.delta.removed.length }));
 `,
     );
-    const build = Bun.spawnSync(
+    const build = await run(
       [
         process.execPath,
         "build",
@@ -60,12 +70,12 @@ process.stdout.write(JSON.stringify({ removedTools: refreshed.registry.delta.rem
       ],
       { cwd: packageDirectory },
     );
-    expect(build.stderr.toString()).not.toContain("error:");
+    expect(build.stderr).not.toContain("error:");
     expect(build.exitCode).toBe(0);
-    const result = Bun.spawnSync([executable], { cwd: directory });
-    expect(result.stderr.toString()).toBe("");
+    const result = await run([executable], { cwd: directory });
+    expect(result.stderr).toBe("");
     expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.stdout.toString())).toEqual({
+    expect(JSON.parse(result.stdout)).toEqual({
       removedTools: snapshot.length,
     });
   } finally {
@@ -98,7 +108,7 @@ test("standalone executables carry the pattern engine's WebAssembly", async () =
 process.stdout.write(String(new RE2("^a+$", "u").test("aaa")));
 `,
     );
-    const build = Bun.spawnSync(
+    const build = await run(
       [
         process.execPath,
         "build",
@@ -108,12 +118,12 @@ process.stdout.write(String(new RE2("^a+$", "u").test("aaa")));
       ],
       { cwd: directory },
     );
-    expect(build.stderr.toString()).not.toContain("error:");
+    expect(build.stderr).not.toContain("error:");
     expect(build.exitCode).toBe(0);
     await rm(engine, { recursive: true });
-    const result = Bun.spawnSync([executable], { cwd: directory });
-    expect(result.stderr.toString()).toBe("");
-    expect(result.stdout.toString()).toBe("true");
+    const result = await run([executable], { cwd: directory });
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe("true");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -131,7 +141,7 @@ test("the standalone CLI carries no absolute path of its build machine", async (
     fileURLToPath(import.meta.resolve("re2-wasm/package.json")),
   );
   try {
-    const build = Bun.spawnSync(
+    const build = await run(
       [
         process.execPath,
         "build",
@@ -141,7 +151,7 @@ test("the standalone CLI carries no absolute path of its build machine", async (
       ],
       { cwd: fileURLToPath(new URL("../", import.meta.url)) },
     );
-    expect(build.stderr.toString()).not.toContain("error:");
+    expect(build.stderr).not.toContain("error:");
     expect(build.exitCode).toBe(0);
     const contents = await readFile(executable);
     for (const folder of [repository, engine, homedir()]) {
