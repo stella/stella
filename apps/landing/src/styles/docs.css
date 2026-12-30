@@ -54,6 +54,7 @@
 :root,
 ::backdrop {
   /* Landing tokens the docs header and toggle reuse (dark values; light below). */
+  --color-black: #000;
   --background: #0c0a09;
   --foreground: #f5f5f4;
   --primary: #f5f5f4;

@@ -13,6 +13,8 @@
      own. The host shapes it with a mask.
    - `soft-scrim`: the dimmed layer behind a dialog.
 
+   The host defines `--background`, `--border` and `--color-black`.
+
    A host may set `--soft-surface-fill` to the colour of its own surface, and
    `--soft-surface-line` to 0px when it draws its own border.
 
@@ -28,7 +30,8 @@
     --soft-surface-fade: 0px;
     --soft-surface-line: 1px;
     --soft-surface-shadow:
-      0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
+      0 1px 2px color-mix(in srgb, var(--color-black) 5%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 8%, transparent);
     --soft-veil-tint: 75%;
     --soft-scrim-blur: 0px;
     --soft-scrim-tint: 32%;
@@ -36,7 +39,8 @@
 
   .dark {
     --soft-surface-shadow:
-      0 1px 2px rgb(0 0 0 / 0.2), 0 6px 20px rgb(0 0 0 / 0.3);
+      0 1px 2px color-mix(in srgb, var(--color-black) 20%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 30%, transparent);
   }
 
   @supports (
@@ -105,11 +109,11 @@
     backdrop-filter: blur(var(--soft-surface-blur))
       saturate(var(--soft-surface-saturation));
     -webkit-mask-image: linear-gradient(
-      black calc(100% - var(--soft-surface-fade)),
+      CanvasText calc(100% - var(--soft-surface-fade)),
       transparent
     );
     mask-image: linear-gradient(
-      black calc(100% - var(--soft-surface-fade)),
+      CanvasText calc(100% - var(--soft-surface-fade)),
       transparent
     );
     pointer-events: none;
@@ -146,7 +150,11 @@
   }
 
   .soft-scrim {
-    background: rgb(0 0 0 / var(--soft-scrim-tint));
+    background: color-mix(
+      in srgb,
+      var(--color-black) var(--soft-scrim-tint),
+      transparent
+    );
     -webkit-backdrop-filter: blur(var(--soft-scrim-blur));
     backdrop-filter: blur(var(--soft-scrim-blur));
   }

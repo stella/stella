@@ -541,6 +541,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`
+- `Sidebar` `surface`: `soft`, `solid`
 - `Sidebar` `variant`: `floating`, `inset`, `sidebar`
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`
