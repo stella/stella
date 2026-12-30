@@ -566,6 +566,7 @@ describe("workflow_run trust", () => {
         "chore/provenance-update",
         "bot/model-catalog-refresh",
         "bot/upstream-pins-refresh",
+        "chore/refresh-api-test-memory",
       ],
       types: ["completed"],
     });
