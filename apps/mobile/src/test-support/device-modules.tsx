@@ -39,40 +39,23 @@ export const device: {
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const Nothing = () => null;
-const Worded = ({
-  accessibilityState,
-  children,
-  onPress,
-}: {
-  accessibilityState?: { expanded?: boolean };
-  children?: ReactNode;
-  onPress?: () => void;
-}) =>
-  onPress === undefined ? (
-    <div>{children}</div>
-  ) : (
-    // oxlint-disable-next-line no-native-ui/no-native-button -- stands in for a line of text the platform lets a person press
-    <button
-      aria-expanded={accessibilityState?.expanded}
-      onClick={onPress}
-      type="button"
-    >
-      {children}
-    </button>
-  );
-const Pressed = ({
-  accessibilityLabel,
-  children,
-  disabled,
-  onPress,
-}: {
+type PressedProps = {
   accessibilityLabel?: string;
+  accessibilityState?: { expanded?: boolean };
   children?: ReactNode;
   disabled?: boolean;
   onPress?: () => void;
-}) => (
+};
+const Pressed = ({
+  accessibilityLabel,
+  accessibilityState,
+  children,
+  disabled,
+  onPress,
+}: PressedProps) => (
   // oxlint-disable-next-line no-native-ui/no-native-button -- stands in for the platform's Pressable, which Button itself is built on
   <button
+    aria-expanded={accessibilityState?.expanded}
     aria-label={accessibilityLabel}
     disabled={disabled}
     onClick={onPress}
@@ -81,6 +64,13 @@ const Pressed = ({
     {children}
   </button>
 );
+/** A line of text, which the platform lets a person press too. */
+const Worded = (props: PressedProps) =>
+  props.onPress === undefined ? (
+    <div>{props.children}</div>
+  ) : (
+    <Pressed {...props} />
+  );
 
 // The phone's bundler picks the native file behind these names; bun, the web's.
 plugin({

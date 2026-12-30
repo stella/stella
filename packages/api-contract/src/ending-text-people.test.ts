@@ -59,7 +59,8 @@ const authors = fc.record({
   others: fc.nat({ max: 8 }),
 });
 
-test("everyone is named or counted, and unfolding leaves only the unnamed", async () => {
+// Everyone is named or counted, and unfolding leaves only the unnamed.
+test("api-contract.ending-text-people.complete", async () => {
   await assertProperty(
     "api-contract.ending-text-people.complete",
     fc.property(authors, (text) => {
