@@ -180,15 +180,21 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
     }
     if (!desktop) {
       // On a phone the page is the only thing that scrolls, so a swipe that
-      // starts anywhere reaches the answers under the full list. A short
-      // screen, so that even a few permissions push the answers out of it.
+      // starts anywhere moves the full list, and the answers stay in view over
+      // it. A short screen, so that even a few permissions are taller than it.
       const short = { width: viewport.width, height: 480 };
       await page.setViewportSize(short);
       await page.getByRole("button", { name: /^Show all/u }).click();
-      const allow = page.getByRole("button", { name: "Allow" });
-      await expect(allow).not.toBeInViewport({ ratio: 1 });
+      for (const name of ["Allow", "Decline"]) {
+        await expect(page.getByRole("button", { name })).toBeInViewport({
+          ratio: 1,
+        });
+      }
       await page.mouse.move(short.width / 2, short.height / 2);
       await page.mouse.wheel(0, 2000);
+      await expect
+        .poll(async () => await page.evaluate(() => window.scrollY))
+        .toBeGreaterThan(0);
       for (const name of ["Allow", "Decline"]) {
         await expect(page.getByRole("button", { name })).toBeInViewport({
           ratio: 1,
