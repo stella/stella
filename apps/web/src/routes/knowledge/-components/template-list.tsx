@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import type { ContextMenuAction } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   AiActionIcon,
@@ -454,19 +455,26 @@ const MemberTemplateRow = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={deleting}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                detached(handleDelete(), "template-list.delete");
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  disabled={deleting}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => {
+                    detached(handleDelete(), "template-list.delete");
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

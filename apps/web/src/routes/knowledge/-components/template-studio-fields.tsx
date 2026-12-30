@@ -10,6 +10,7 @@ import type { DirectiveRange } from "@stll/folio-react";
 import { isClauseSlotName } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -1669,23 +1670,32 @@ const SaveRecipeDialog = ({
               </div>
             </DialogPanel>
             <DialogFooter>
-              <DialogClose render={<Button type="button" variant="ghost" />}>
-                {t("common.cancel")}
-              </DialogClose>
-              <Button
-                disabled={trimmed === "" || saving}
-                disabledReason={
-                  saving ? t("common.saving") : t("common.enterName")
+              <DecisionBar
+                footer
+                cancel={
+                  <DialogClose
+                    render={<Button type="button" variant="outline" />}
+                  >
+                    {t("common.cancel")}
+                  </DialogClose>
                 }
-                type="submit"
-              >
-                {saving ? (
-                  <Loader label={t("common.loading")} size="sm" />
-                ) : (
-                  <BookmarkPlusIcon />
-                )}
-                {t("common.save")}
-              </Button>
+                main={
+                  <Button
+                    disabled={trimmed === "" || saving}
+                    disabledReason={
+                      saving ? t("common.saving") : t("common.enterName")
+                    }
+                    type="submit"
+                  >
+                    {saving ? (
+                      <Loader label={t("common.loading")} size="sm" />
+                    ) : (
+                      <BookmarkPlusIcon />
+                    )}
+                    {t("common.save")}
+                  </Button>
+                }
+              />
             </DialogFooter>
           </BlockingFields>
         </Form>

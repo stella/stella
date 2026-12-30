@@ -465,6 +465,7 @@ struct Inner {
   stop_phrases: Phrases,
   instruction_phrases: Phrases,
   listening: Listening,
+  started: bool,
   /// Where the key's listener and the engine report to the gesture.
   gesture: Option<GestureDriver>,
   retype_shortcut: bool,
@@ -659,6 +660,7 @@ impl DictationState {
       stop_phrases,
       instruction_phrases,
       listening: Listening::None,
+      started: false,
       gesture: None,
       retype_shortcut,
       retype_listening: ShortcutListening::None,
@@ -777,11 +779,33 @@ pub(crate) fn publish(app: &AppHandle) {
   }
 }
 
+/// Whether the hidden preview window should be created ahead of the first press.
+const fn should_warm_preview(
+  started: bool,
+  listening: bool,
+  hold_key_waiting: bool,
+  access: DictationAccess,
+  enabled: bool,
+  floating: bool,
+) -> bool {
+  started
+    && listening
+    && !hold_key_waiting
+    && matches!(access, DictationAccess::Available)
+    && enabled
+    && floating
+}
+
 /// What a change came to, and whether it moved a setting that a Claude Code
 /// waiting for the next dictation depends on.
 struct Changed<T> {
   value: T,
   local_cleanup: bool,
+  started: bool,
+  listening: bool,
+  hold_key_waiting: bool,
+  enabled: bool,
+  floating: bool,
 }
 
 impl<T> Changed<T> {
@@ -791,6 +815,11 @@ impl<T> Changed<T> {
     Self {
       value,
       local_cleanup: inner.local_cleanup() != before,
+      started: inner.started,
+      listening: !matches!(inner.listening, Listening::None),
+      hold_key_waiting: inner.hold_key_waiting,
+      enabled: inner.enabled,
+      floating: inner.bar_placement == BarPlacement::Floating,
     }
   }
 
@@ -799,6 +828,16 @@ impl<T> Changed<T> {
   fn announce(self, app: &AppHandle) -> T {
     if self.local_cleanup {
       dictation_local_cleanup::cool(app);
+    }
+    if should_warm_preview(
+      self.started,
+      self.listening,
+      self.hold_key_waiting,
+      access(app),
+      self.enabled,
+      self.floating,
+    ) {
+      crate::dictation_preview::warm_window(app);
     }
     publish(app);
     self.value
@@ -1955,6 +1994,12 @@ fn stop(app: &AppHandle) {
   if let Some(history_listener) = history_listener {
     app.unlisten(history_listener);
   }
+}
+
+/// Called once the desktop app has finished starting up so preview warm-up
+/// never runs during startup.
+pub fn started(app: &AppHandle) {
+  change(app, |inner| inner.started = true);
 }
 
 /// The server's decision, applied whenever it arrives or changes. Nothing
@@ -3118,6 +3163,7 @@ mod tests {
       stop_phrases: Phrases::BuiltIn,
       instruction_phrases: Phrases::BuiltIn,
       listening: Listening::None,
+      started: false,
       gesture: None,
       retype_shortcut: true,
       retype_listening: ShortcutListening::None,
@@ -3589,5 +3635,52 @@ mod tests {
       serde_json::to_value(model).unwrap(),
       serde_json::json!({ "status": "downloading", "received": 1, "total": 2 })
     );
+  }
+
+  #[test]
+  fn preview_warm_up_requires_started_listening_available_enabled_and_floating() {
+    let accesses = [
+      DictationAccess::Available,
+      DictationAccess::Managed,
+      DictationAccess::Unavailable,
+    ];
+    for started in [false, true] {
+      for listening in [false, true] {
+        for hold_key_waiting in [false, true] {
+          for access in accesses {
+            for enabled in [false, true] {
+              for floating in [false, true] {
+                let want = started
+                  && listening
+                  && !hold_key_waiting
+                  && access == DictationAccess::Available
+                  && enabled
+                  && floating;
+                assert_eq!(
+                  should_warm_preview(
+                    started,
+                    listening,
+                    hold_key_waiting,
+                    access,
+                    enabled,
+                    floating,
+                  ),
+                  want,
+                  "started={started} listening={listening} hold_key_waiting={hold_key_waiting} access={access:?} enabled={enabled} floating={floating}"
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    assert!(!should_warm_preview(
+      true,
+      true,
+      false,
+      DictationAccess::Available,
+      true,
+      BarPlacement::UnderIcon == BarPlacement::Floating,
+    ));
   }
 }

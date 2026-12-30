@@ -50,6 +50,7 @@
     "answerSendFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
     "answerStopped": "Zatrzymano.",
     "answerWorking": "Pracuję…",
+    "answeredFromVersion": "Na podstawie wersji {version}",
     "approvalAllowInConversation": "Zezwól w tym czacie",
     "approvalAllowOnce": "Zezwól raz",
     "approvalAlwaysAllow": "Zawsze zezwalaj",

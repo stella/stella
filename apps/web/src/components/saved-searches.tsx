@@ -620,39 +620,46 @@ const SavedSearches = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose
-              disabled={deleteMutation.isPending}
-              render={
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose
+                  disabled={deleteMutation.isPending}
+                  render={
+                    <Button
+                      className="min-h-11"
+                      disabled={deleteMutation.isPending}
+                      disabledReason={t("common.deleting")}
+                      variant="outline"
+                    />
+                  }
+                >
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
                 <Button
                   className="min-h-11"
                   disabled={deleteMutation.isPending}
                   disabledReason={t("common.deleting")}
-                  variant="ghost"
-                />
+                  onClick={() => {
+                    if (dialog.type === "delete") {
+                      deleteMutation.mutate(dialog.search.id);
+                    }
+                  }}
+                  variant="destructive"
+                >
+                  {deleteMutation.isPending && (
+                    <Loader
+                      className="size-4"
+                      label={t("common.loading")}
+                      size="sm"
+                    />
+                  )}
+                  {t("common.delete")}
+                </Button>
               }
-            >
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              className="min-h-11"
-              disabled={deleteMutation.isPending}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                if (dialog.type === "delete") {
-                  deleteMutation.mutate(dialog.search.id);
-                }
-              }}
-              variant="destructive"
-            >
-              {deleteMutation.isPending && (
-                <Loader
-                  className="size-4"
-                  label={t("common.loading")}
-                  size="sm"
-                />
-              )}
-              {t("common.delete")}
-            </Button>
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

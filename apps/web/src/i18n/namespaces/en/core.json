@@ -1102,8 +1102,8 @@
     "leaveAction": "Leave anyway",
     "leaveTitle": "Leave anyway?",
     "noOrganization": {
-      "description": "Your text is still here. If you need it, copy it before you continue.",
-      "title": "You can no longer save on this page"
+      "description": "Your text is still here. Copy it before you continue. To save it here instead, open the same organization in another tab.",
+      "title": "No organization is open in this browser"
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",

@@ -150,6 +150,7 @@
       "textMode": "Šūnu teksts",
       "wrap": "Aplauzt tekstu"
     },
+    "answeredFromVersion": "Balstīta uz {version}. versiju",
     "applyMode": {
       "description": "Word saglabā, kurš veica katru izmaiņu. Mēs atcerēsimies jūsu izvēli.",
       "direct": "Nē, lietot tieši",

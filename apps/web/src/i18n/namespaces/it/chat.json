@@ -150,6 +150,7 @@
       "textMode": "Testo delle celle",
       "wrap": "A capo automatico"
     },
+    "answeredFromVersion": "Basata sulla versione {version}",
     "applyMode": {
       "description": "Word registra chi ha apportato ogni modifica. Ricorderemo la tua scelta.",
       "direct": "No, applica direttamente",

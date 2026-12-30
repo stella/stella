@@ -284,6 +284,7 @@ test("Settings names the silent input and opens the microphone choice", async ()
   fireEvent.click(
     await view.findByRole("button", { name: "Choose microphone…" }),
   );
+  expect(view.queryByText("Listening to Silent USB microphone.")).toBeNull();
   await waitFor(() => {
     expect(
       commands.filter(({ command }) => command.startsWith("dictation_notice")),

@@ -32,6 +32,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button, buttonVariants } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
@@ -1046,29 +1047,36 @@ function DeleteChatDialog({ dialog, onOpenChange }: DeleteChatDialogProps) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={deleteThread.isPending}
-            render={
-              <Button
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
                 disabled={deleteThread.isPending}
-                disabledReason={t("common.deleting")}
-                variant="ghost"
-              />
+                render={
+                  <Button
+                    disabled={deleteThread.isPending}
+                    disabledReason={t("common.deleting")}
+                    variant="outline"
+                  />
+                }
+              >
+                {t("common.cancel")}
+              </AlertDialogClose>
             }
-          >
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            loading={deleteThread.isPending}
-            onClick={() => {
-              if (thread !== null) {
-                deleteThread.mutate(thread);
-              }
-            }}
-            variant="destructive"
-          >
-            {t("common.delete")}
-          </Button>
+            main={
+              <Button
+                loading={deleteThread.isPending}
+                onClick={() => {
+                  if (thread !== null) {
+                    deleteThread.mutate(thread);
+                  }
+                }}
+                variant="destructive"
+              >
+                {t("common.delete")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

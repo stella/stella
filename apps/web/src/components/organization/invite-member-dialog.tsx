@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { assignableRoles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -375,57 +376,69 @@ const InviteMemberForm = ({
           </DialogPanel>
           <DialogFooter>
             {run === null ? (
-              <>
-                <DialogClose render={<Button variant="outline" />}>
-                  {t("common.cancel")}
-                </DialogClose>
-                <Button
-                  disabled={count === 0 && taken.invalid.length === 0}
-                  disabledReason={t("organization.invitations.nobodyToInvite")}
-                  type="submit"
-                >
-                  {t("organization.invitations.sendInvitations", {
-                    count: Math.max(count, 1),
-                  })}
-                </Button>
-              </>
-            ) : (
-              <>
-                <DialogClose
-                  render={
-                    <Button
-                      variant={
-                        run.settled && retryable.length === 0
-                          ? "default"
-                          : "outline"
-                      }
-                    />
-                  }
-                >
-                  {run.settled ? t("common.done") : t("common.close")}
-                </DialogClose>
-                {(!run.settled || retryable.length > 0) && (
+              <DecisionBar
+                footer
+                cancel={
+                  <DialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </DialogClose>
+                }
+                main={
                   <Button
-                    loading={!run.settled}
-                    onClick={() =>
-                      detached(
-                        flight.run(
-                          async () =>
-                            await send(retryable, run.outcomes, run.role),
-                        ),
-                        "invite-member-dialog.retry",
-                      )
-                    }
-                    type="button"
+                    disabled={count === 0 && taken.invalid.length === 0}
+                    disabledReason={t(
+                      "organization.invitations.nobodyToInvite",
+                    )}
+                    type="submit"
                   >
-                    {run.settled
-                      ? t("organization.invitations.retryAddresses", {
-                          count: retryable.length,
-                        })
-                      : t("common.sending")}
+                    {t("organization.invitations.sendInvitations", {
+                      count: Math.max(count, 1),
+                    })}
                   </Button>
-                )}
-              </>
+                }
+              />
+            ) : (
+              <DecisionBar
+                footer
+                cancel={
+                  <DialogClose
+                    render={
+                      <Button
+                        variant={
+                          run.settled && retryable.length === 0
+                            ? "default"
+                            : "outline"
+                        }
+                      />
+                    }
+                  >
+                    {run.settled ? t("common.done") : t("common.close")}
+                  </DialogClose>
+                }
+                main={
+                  (!run.settled || retryable.length > 0) && (
+                    <Button
+                      loading={!run.settled}
+                      onClick={() =>
+                        detached(
+                          flight.run(
+                            async () =>
+                              await send(retryable, run.outcomes, run.role),
+                          ),
+                          "invite-member-dialog.retry",
+                        )
+                      }
+                      type="button"
+                    >
+                      {run.settled
+                        ? t("organization.invitations.retryAddresses", {
+                            count: retryable.length,
+                          })
+                        : t("common.sending")}
+                    </Button>
+                  )
+                }
+              />
             )}
           </DialogFooter>
         </Form>

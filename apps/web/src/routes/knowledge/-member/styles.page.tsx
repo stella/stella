@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -527,16 +528,23 @@ const StyleSetFormDialog = ({
           </fieldset>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={saving || name.trim() === "" || (!styleSet && !file)}
-            disabledReason={resolveStyleSetImportDisabledReason()}
-            onClick={handleSave}
-          >
-            {saving ? t("common.loading") : t("common.save")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={saving || name.trim() === "" || (!styleSet && !file)}
+                disabledReason={resolveStyleSetImportDisabledReason()}
+                onClick={handleSave}
+              >
+                {saving ? t("common.loading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

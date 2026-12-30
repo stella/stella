@@ -42,3 +42,16 @@ export const shouldRetrySearch = (
   isSearchBusy(error)
     ? failureCount < BUSY_SEARCH_RETRIES
     : shouldRetryAPIRequest(failureCount, error);
+
+const SERVER_SEARCH_RETRIES = 1;
+
+/**
+ * The search retry policy for a server render, which holds a render slot
+ * while it backs off: one more read at most, whatever the refusal.
+ */
+export const shouldRetryServerSearch = (
+  failureCount: number,
+  error: unknown,
+): boolean =>
+  failureCount < SERVER_SEARCH_RETRIES &&
+  shouldRetrySearch(failureCount, error);

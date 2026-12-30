@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { ListGroupCount } from "@stll/ui/list";
@@ -151,23 +152,30 @@ function InvitationsTable({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("organization.invitations.keepInvitation")}
-              </AlertDialogClose>
-              <AlertDialogClose
-                render={
-                  <Button
-                    onClick={() => {
-                      if (cancelTarget) {
-                        onCancel(cancelTarget.id);
-                      }
-                    }}
-                    variant="destructive"
-                  />
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("organization.invitations.keepInvitation")}
+                  </AlertDialogClose>
                 }
-              >
-                {t("organization.invitations.cancelInvitation")}
-              </AlertDialogClose>
+                main={
+                  <AlertDialogClose
+                    render={
+                      <Button
+                        onClick={() => {
+                          if (cancelTarget) {
+                            onCancel(cancelTarget.id);
+                          }
+                        }}
+                        variant="destructive"
+                      />
+                    }
+                  >
+                    {t("organization.invitations.cancelInvitation")}
+                  </AlertDialogClose>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

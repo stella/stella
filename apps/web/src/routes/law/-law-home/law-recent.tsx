@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
 import { HistoryIcon, SearchIcon, XIcon } from "@stll/ui/icons";
 import {
@@ -352,23 +353,30 @@ const ScopedLawRecentList = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              loading={history.clear.isPending}
-              onClick={() => {
-                if (clearScope === null) {
-                  return;
-                }
-                history.clear.mutate(clearScope, {
-                  onSuccess: () => setClearScope(null),
-                });
-              }}
-            >
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  variant="destructive"
+                  loading={history.clear.isPending}
+                  onClick={() => {
+                    if (clearScope === null) {
+                      return;
+                    }
+                    history.clear.mutate(clearScope, {
+                      onSuccess: () => setClearScope(null),
+                    });
+                  }}
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

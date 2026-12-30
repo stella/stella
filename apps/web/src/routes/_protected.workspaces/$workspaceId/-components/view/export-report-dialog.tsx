@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -462,6 +463,9 @@ const ExportReportDialogBody = ({
     }
   };
 
+  const submitDisabledReason = submitting
+    ? t("common.preparing")
+    : t("common.selectExportOptions");
   return (
     <DialogPopup className="sm:max-w-md">
       <DialogFormState
@@ -549,21 +553,26 @@ const ExportReportDialogBody = ({
         <ReportExportHistory workspaceId={workspaceId} />
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={submitting || !resolvedValue}
-          disabledReason={
-            submitting ? t("common.preparing") : t("common.selectExportOptions")
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
           }
-          onClick={() => {
-            detached(handleSubmit(), "export-report-dialog.submit");
-          }}
-          type="button"
-        >
-          {t("workspaces.views.reportExport.submit")}
-        </Button>
+          main={
+            <Button
+              disabled={submitting || !resolvedValue}
+              disabledReason={submitDisabledReason}
+              onClick={() => {
+                detached(handleSubmit(), "export-report-dialog.submit");
+              }}
+              type="button"
+            >
+              {t("workspaces.views.reportExport.submit")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

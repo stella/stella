@@ -544,6 +544,9 @@ type StreamChatProps = {
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
   usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** The earlier version the answer went by, asked once all reads have run. */
+  versionMetadata?:
+    (() => Pick<ChatMessageMetadata, "answeredFromVersion">) | undefined;
   /** Resolve changes once all of the answer's skill loads have run. */
   readSkillLawNotices?:
     | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
@@ -1063,6 +1066,7 @@ export const streamChat = async ({
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   usedSkillIds,
+  versionMetadata,
   readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
@@ -1409,6 +1413,7 @@ export const streamChat = async ({
   const production = produceChatTurn({
     answerQuoteChecker,
     usedSkillIds,
+    versionMetadata,
     readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
@@ -1483,6 +1488,37 @@ type TurnProductionSettlement = {
   finished: Promise<unknown> | undefined;
 };
 
+type FinishedAnswerMetadataOptions = {
+  answerQuoteChecker: AnswerQuoteChecker;
+  event: StreamedTurnEnd;
+  readSkillLawNotices: StreamChatProps["readSkillLawNotices"];
+};
+
+/** What viewers learn of an answer only once it is finished. */
+const finishedAnswerMetadata = async ({
+  answerQuoteChecker,
+  event: { outcome, responseMessage },
+  readSkillLawNotices,
+}: FinishedAnswerMetadataOptions) => {
+  const quoteCheck = await answerQuoteChecker(responseMessage);
+  const lawRead =
+    outcome.type === "completed" && readSkillLawNotices
+      ? await Result.tryPromise(readSkillLawNotices)
+      : undefined;
+  if (lawRead?.isErr()) {
+    logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+  }
+  const notices = lawRead?.isOk() ? lawRead.value : [];
+  const { answeredFromVersion } = responseMessage.metadata;
+  return {
+    ...(answeredFromVersion === undefined ? {} : { answeredFromVersion }),
+    ...(quoteCheck.type === "checked"
+      ? { answerQuotes: quoteCheck.checks }
+      : {}),
+    ...(notices.length > 0 ? { skillLawNotices: notices } : {}),
+  };
+};
+
 /**
  * The chunks a turn's viewers and log receive: the visible output, with the
  * answer's quote check and a cut-short outcome placed before the run's
@@ -1536,23 +1572,12 @@ async function* deliverTurnOutput({
   }
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
-    const quoteCheck = await answerQuoteChecker(responseMessage);
-    const lawRead =
-      outcome.type === "completed" && readSkillLawNotices
-        ? await Result.tryPromise(readSkillLawNotices)
-        : undefined;
-    if (lawRead?.isErr()) {
-      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
-    }
-    const notices = lawRead?.isOk() ? lawRead.value : undefined;
-    const hasNotices = (notices?.length ?? 0) > 0;
-    if (quoteCheck.type === "checked" || hasNotices) {
-      const metadata = {
-        ...(quoteCheck.type === "checked"
-          ? { answerQuotes: quoteCheck.checks }
-          : {}),
-        ...(hasNotices ? { skillLawNotices: notices } : {}),
-      };
+    const metadata = await finishedAnswerMetadata({
+      answerQuoteChecker,
+      event: settlement.event,
+      readSkillLawNotices,
+    });
+    if (Object.keys(metadata).length > 0) {
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
@@ -1648,6 +1673,7 @@ type ProduceChatTurnOptions = {
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
   usedSkillIds?: StreamChatProps["usedSkillIds"];
+  versionMetadata?: StreamChatProps["versionMetadata"];
   readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
@@ -1664,9 +1690,10 @@ const turnSettlementHandlers = ({
   settlement,
   stampAnswer,
   usedSkillIds,
+  versionMetadata = () => ({}),
 }: Pick<
   ProduceChatTurnOptions,
-  "contextNotice" | "stampAnswer" | "usedSkillIds"
+  "contextNotice" | "stampAnswer" | "usedSkillIds" | "versionMetadata"
 > & {
   settlement: TurnProductionSettlement;
 }): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
@@ -1674,6 +1701,7 @@ const turnSettlementHandlers = ({
     const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
       ...event.responseMessage.metadata,
       ...contextNotice.metadata(),
+      ...versionMetadata(),
     };
     const finished = stampAnswer({ ...event.responseMessage, metadata });
     settlement.event = {
@@ -1690,6 +1718,7 @@ const turnSettlementHandlers = ({
       metadata: {
         ...answer.metadata,
         ...contextNotice.metadata(),
+        ...versionMetadata(),
         ...(usedSkillIds && usedSkillIds.size > 0
           ? { pendingLawSkillIds: [...usedSkillIds] }
           : {}),
@@ -1729,6 +1758,7 @@ const readTurnTiming = async ({
  */
 export const produceChatTurn = ({
   usedSkillIds,
+  versionMetadata,
   answerQuoteChecker,
   readSkillLawNotices,
   answerSoFar,
@@ -1819,6 +1849,7 @@ export const produceChatTurn = ({
       settlement,
       stampAnswer,
       usedSkillIds,
+      versionMetadata,
     }),
     owningAssistantMessageId,
     restorationPairs,

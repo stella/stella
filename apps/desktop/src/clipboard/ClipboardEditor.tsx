@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -1543,17 +1544,26 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <Button
-              onClick={() => {
-                void leaveFor(closing.type === "asking" ? closing.next : null);
-              }}
-              variant="destructive-ghost"
-            >
-              {tTranscribe("history.discardChanges")}
-            </Button>
-            <AlertDialogClose render={<Button />}>
-              {t("keepEditing")}
-            </AlertDialogClose>
+            <DecisionBar
+              footer
+              destructive={
+                <Button
+                  onClick={() => {
+                    void leaveFor(
+                      closing.type === "asking" ? closing.next : null,
+                    );
+                  }}
+                  variant="destructive-ghost"
+                >
+                  {tTranscribe("history.discardChanges")}
+                </Button>
+              }
+              main={
+                <AlertDialogClose render={<Button />}>
+                  {t("keepEditing")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

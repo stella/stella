@@ -717,6 +717,7 @@ pub fn run() {
       }
 
       tracing::info!("stella desktop started");
+      dictation::started(&handle);
       Ok(())
     })
     .on_page_load(app_window::page_loading)

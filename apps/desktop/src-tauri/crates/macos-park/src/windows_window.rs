@@ -1,10 +1,10 @@
 //! Bounded cross-process caption reads and nonactivating preview presentation.
 
 use windows_sys::Win32::{
-  Foundation::HWND,
+  Foundation::{HWND, RECT},
   System::Threading::GetCurrentProcessId,
   UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
   },
 };
 
@@ -95,7 +95,7 @@ use windows_sys::Win32::{
       SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
       SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
       UnhookWindowsHookEx, WH_CBT, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_POINTERACTIVATE,
-      WS_EX_NOACTIVATE,
+      WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     },
   },
 };
@@ -239,13 +239,102 @@ pub fn hide_dictation_panel(handle: isize) {
   }
 }
 
+/// Toggles only `WS_EX_TRANSPARENT` on the natively shown preview panel while
+/// keeping `WS_EX_LAYERED`, `WS_EX_NOACTIVATE`, `WS_EX_TOPMOST` and `GWL_STYLE`
+/// (including `WS_VISIBLE`) untouched. Must run on the window thread.
+pub fn set_dictation_panel_ignore_cursor_events(handle: isize, ignore: bool) -> bool {
+  let hwnd = handle as HWND;
+  let layered = WS_EX_LAYERED as isize;
+  let transparent = WS_EX_TRANSPARENT as isize;
+  // SAFETY: we verify the HWND belongs to this thread before updating its
+  // extended style and refreshing the frame without activating or reordering.
+  unsafe {
+    if GetWindowThreadProcessId(hwnd, ptr::null_mut()) != GetCurrentThreadId() {
+      return false;
+    }
+    let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    let next =
+      crate::panel_style::click_through_ex_style(current, ignore, layered, transparent);
+    if next != current {
+      SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+    }
+    let actual = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if !crate::panel_style::click_through_applied(actual, ignore, layered, transparent)
+    {
+      return false;
+    }
+    if next != current {
+      SetWindowPos(
+        hwnd,
+        ptr::null_mut(),
+        0,
+        0,
+        0,
+        0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+      ) != 0
+    } else {
+      true
+    }
+  }
+}
+
+/// Moves and sizes the preview panel directly via `SetWindowPos` without
+/// touching Tao's cached window flags (whose `apply_diff` hides a natively
+/// shown window). Retries once if a cross-monitor `WM_DPICHANGED` nudged the
+/// rectangle; returns whether the final rectangle matches what was asked.
+pub fn place_dictation_panel(
+  handle: isize,
+  x: i32,
+  y: i32,
+  width: i32,
+  height: i32,
+) -> bool {
+  let hwnd = handle as HWND;
+  let asked = crate::panel_style::PanelBounds {
+    x,
+    y,
+    width,
+    height,
+  };
+  crate::panel_style::place_panel_with(
+    asked,
+    || {
+      // SAFETY: the OS validates the opaque HWND; no pointers are borrowed.
+      unsafe {
+        SetWindowPos(
+          hwnd,
+          ptr::null_mut(),
+          x,
+          y,
+          width,
+          height,
+          SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+      }
+    },
+    || {
+      let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+      };
+      // SAFETY: `rect` is live stack storage for this synchronous call.
+      let ok = unsafe { GetWindowRect(hwnd, &mut rect) } != 0;
+      ok.then_some((rect.left, rect.top, rect.right, rect.bottom))
+    },
+  )
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
   use windows_sys::Win32::UI::{
     Shell::GetWindowSubclass,
     WindowsAndMessaging::{
-      CreateWindowExW, DestroyWindow, SendMessageW, WM_NCCALCSIZE, WS_CHILD, WS_POPUP,
+      CreateWindowExW, DestroyWindow, IsWindowVisible, SendMessageW, WM_NCCALCSIZE,
+      WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     },
   };
 
@@ -346,6 +435,64 @@ mod tests {
         for code in [HCBT_ACTIVATE, HCBT_SETFOCUS] {
           assert_eq!(preview_focus(code as i32, hwnd as usize, 0), 1);
         }
+      }
+      assert_ne!(DestroyWindow(host), 0);
+    }
+  }
+
+  #[test]
+  fn dictation_panel_click_through_preserves_visibility_and_extended_styles() {
+    let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+    // SAFETY: NUL-terminated class, no user data, owned by this test until DestroyWindow.
+    let host = unsafe {
+      CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        class.as_ptr(),
+        ptr::null(),
+        WS_POPUP,
+        0,
+        0,
+        120,
+        60,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null(),
+      )
+    };
+    assert!(!host.is_null());
+    let handle = host as isize;
+    assert!(set_dictation_panel_ignore_cursor_events(handle, true));
+    assert!(present_dictation_panel(handle));
+
+    let keep =
+      (WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW) as isize;
+    let transparent = WS_EX_TRANSPARENT as isize;
+
+    // SAFETY: `host` is live on this thread until destroyed at the end of the test.
+    unsafe {
+      assert_ne!(IsWindowVisible(host), 0);
+      for ignore in [false, true, false] {
+        assert!(set_dictation_panel_ignore_cursor_events(handle, ignore));
+        assert_ne!(IsWindowVisible(host), 0);
+        let style = GetWindowLongPtrW(host, GWL_EXSTYLE);
+        assert_eq!(style & keep, keep);
+        assert_eq!((style & transparent) != 0, ignore);
+      }
+      for (x, y, w, h) in [(40, 50, 200, 90), (80, 70, 220, 110)] {
+        assert!(place_dictation_panel(handle, x, y, w, h));
+        assert_ne!(IsWindowVisible(host), 0);
+        let mut rect = RECT {
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+        };
+        assert_ne!(GetWindowRect(host, &mut rect), 0);
+        assert_eq!(rect.left, x);
+        assert_eq!(rect.top, y);
+        assert_eq!(rect.right - rect.left, w);
+        assert_eq!(rect.bottom - rect.top, h);
       }
       assert_ne!(DestroyWindow(host), 0);
     }

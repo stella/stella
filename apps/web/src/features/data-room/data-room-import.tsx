@@ -9,6 +9,7 @@ import {
   UPLOAD_FILE_MIN_BYTES,
 } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -245,20 +246,29 @@ const ImportPanel = ({
         {tree && <FilePreview tree={tree} />}
       </DialogPanel>
       <DialogFooter>
-        <Button onClick={onCancel} variant="ghost">
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={!ready}
-          disabledReason={blocked ? reason : room("dataRoomImport.description")}
-          onClick={() => {
-            if (tree && ready) {
-              onImport(tree);
-            }
-          }}
-        >
-          {t("common.uploadFiles")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button onClick={onCancel} variant="outline">
+              {t("common.cancel")}
+            </Button>
+          }
+          main={
+            <Button
+              disabled={!ready}
+              disabledReason={
+                blocked ? reason : room("dataRoomImport.description")
+              }
+              onClick={() => {
+                if (tree && ready) {
+                  onImport(tree);
+                }
+              }}
+            >
+              {t("common.uploadFiles")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

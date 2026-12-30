@@ -50,6 +50,7 @@
     "answerSendFailed": "Non è stato possibile inviare la tua risposta. Riprova.",
     "answerStopped": "Interrotto.",
     "answerWorking": "Al lavoro…",
+    "answeredFromVersion": "Basata sulla versione {version}",
     "approvalAllowInConversation": "Consenti in questa chat",
     "approvalAllowOnce": "Consenti una volta",
     "approvalAlwaysAllow": "Consenti sempre",

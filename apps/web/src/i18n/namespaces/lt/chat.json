@@ -150,6 +150,7 @@
       "textMode": "Langelių tekstas",
       "wrap": "Laužyti tekstą"
     },
+    "answeredFromVersion": "Remiasi {version} versija",
     "applyMode": {
       "description": "Word įrašo, kas atliko kiekvieną pakeitimą. Įsiminsime jūsų pasirinkimą.",
       "direct": "Ne, taikyti tiesiogiai",

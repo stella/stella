@@ -3700,6 +3700,10 @@ const CZ_NS_SBIRKA_FIXTURES = new URL(
  * keywords and provisions (13914), one whose heading and row disagree on the
  * date (4320), and two stating the rows only some entries carry: the
  * decisions an entry bears on (15158) and a constitutional complaint (18598).
+ * Lower-court decisions: three whose heading names the Supreme Court while the
+ * text's citation line names the deciding court (14085, 14095, and 14098 with
+ * a Supreme Court ECLI), one whose heading and citation line agree (14047),
+ * and one of a regional court's branch (14102).
  */
 export const CZ_NS_SBIRKA_RECORDINGS = [
   "5819",
@@ -3710,6 +3714,11 @@ export const CZ_NS_SBIRKA_RECORDINGS = [
   "4320",
   "15158",
   "18598",
+  "14085",
+  "14095",
+  "14098",
+  "14047",
+  "14102",
 ] as const;
 
 export type CzNsSbirkaRecording = (typeof CZ_NS_SBIRKA_RECORDINGS)[number];
@@ -3738,6 +3747,7 @@ export const czNsSbirkaRecordedPage = (postId: CzNsSbirkaRecording): string =>
  */
 export const czNsSbirkaFixture = (): EnrolledAdapterFixture => ({
   rawFieldValues: {
+    Soud: "Nejvyšší soud",
     "Číslo rozhodnutí": "13",
     Rok: 2022,
     Sešit: "2",

@@ -574,18 +574,18 @@ test("dragging from the waveform reports screen deltas and releases capture in R
     throw new TypeError("Expected the microphone waveform");
   }
   await page.mouse.move(wave.x + 3, wave.y + 3);
-  const pressed = page.evaluate(
-    async () =>
-      await new Promise<{ id: number; x: number; y: number }>((resolve) => {
-        document.addEventListener(
-          "pointerdown",
-          ({ pointerId, screenX, screenY }) => {
-            resolve({ id: pointerId, x: screenX, y: screenY });
-          },
-          { capture: true, once: true },
-        );
-      }),
-  );
+  // The listener is in place before the press, which must not outrun it.
+  const pressed = await page.evaluateHandle(() => {
+    const start = { id: 0, x: 0, y: 0 };
+    document.addEventListener(
+      "pointerdown",
+      ({ pointerId, screenX, screenY }) => {
+        Object.assign(start, { id: pointerId, x: screenX, y: screenY });
+      },
+      { capture: true, once: true },
+    );
+    return start;
+  });
   await page.mouse.down();
   await expect
     .poll(async () => await latestRegions(page))
@@ -604,7 +604,7 @@ test("dragging from the waveform reports screen deltas and releases capture in R
         }),
       );
     },
-    await pressed,
+    await pressed.jsonValue(),
   );
   await page.mouse.up();
   await expect
@@ -757,4 +757,46 @@ test("pressing outside the RTL microphone menu closes it without changing the in
   await expect(menu).toBeVisible();
   await answer(page, HIDDEN);
   await expect(menu).toHaveCount(0);
+});
+
+test("stays empty and quiet while mounted idle ahead of a dictation", async ({
+  page,
+}) => {
+  for (const idle of [HIDDEN, { ...HIDDEN, floating: true }]) {
+    await openPanel(page, "dark", idle);
+    const main = page.locator("main.dictation-preview-window");
+    await expect(main).toBeAttached();
+    await expect(main).toHaveText("");
+    await expect(page.locator('[data-slot="dictation-capsule"]')).toHaveCount(
+      0,
+    );
+    await expect(page.locator('[data-slot="dictation-speech"]')).toHaveCount(0);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[aria-live]")).toHaveText("");
+
+    const snapshotCount = async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "dictation_preview_get_snapshot",
+      ).length;
+    const initialSnapshots = await snapshotCount();
+    expect(initialSnapshots).toBeGreaterThanOrEqual(1);
+    expect(initialSnapshots).toBeLessThanOrEqual(2);
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    expect(await snapshotCount()).toBe(initialSnapshots);
+    const commands = (await tauriInvocations(page)).map(
+      ({ command }) => command,
+    );
+    expect(commands).not.toContain("dictation_preview_regions");
+    expect(commands).not.toContain("dictation_get_microphones");
+    expect(commands).not.toContain("dictation_preview_control");
+  }
 });

@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DialogFooter, DialogFormState, DialogPanel } from "@stll/ui/dialog";
 import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -82,15 +83,22 @@ export const SharepointAccessWarningDialog = ({
           </ScrollArea>
         )}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending}
-            render={<Button variant="outline" />}
-          >
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button loading={pending} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending}
+                render={<Button variant="outline" />}
+              >
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button loading={pending} onClick={onConfirm}>
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -140,17 +148,24 @@ export const SharepointAccessWarningStep = ({
         </section>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          disabled={pending}
-          disabledReason={t("common.saving")}
-          onClick={onDismiss}
-          variant="ghost"
-        >
-          {dismissLabel}
-        </Button>
-        <Button loading={pending} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              onClick={onDismiss}
+              variant="outline"
+            >
+              {dismissLabel}
+            </Button>
+          }
+          main={
+            <Button loading={pending} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

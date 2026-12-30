@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
@@ -555,76 +556,84 @@ function ProfilePageBody() {
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setIsDeleteDialogOpen(false);
-                setOtpCode("");
-                setOtpError(null);
-                setReassignments({});
-                setStep("loading");
-                deleteAccountConfirmation.reset();
-              }}
-              disabled={
-                sendOtpMutation.isPending || verifyDeleteMutation.isPending
+            <DecisionBar
+              footer
+              cancel={
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setIsDeleteDialogOpen(false);
+                    setOtpCode("");
+                    setOtpError(null);
+                    setReassignments({});
+                    setStep("loading");
+                    deleteAccountConfirmation.reset();
+                  }}
+                  disabled={
+                    sendOtpMutation.isPending || verifyDeleteMutation.isPending
+                  }
+                  disabledReason={
+                    sendOtpMutation.isPending
+                      ? t("common.sending")
+                      : t("common.deleting")
+                  }
+                >
+                  {t("common.cancel")}
+                </Button>
               }
-              disabledReason={
-                sendOtpMutation.isPending
-                  ? t("common.sending")
-                  : t("common.deleting")
+              main={
+                dialogStep === "otp" ? (
+                  <Button
+                    variant="destructive"
+                    onClick={() =>
+                      verifyDeleteMutation.mutate({
+                        code: otpCode,
+                        reassignments: Object.entries(reassignments).flatMap(
+                          ([entityId, reassignedUserId]) =>
+                            reassignedUserId
+                              ? [
+                                  {
+                                    entityId: toSafeId<"entity">(entityId),
+                                    reassignedUserId,
+                                  },
+                                ]
+                              : [],
+                        ),
+                      })
+                    }
+                    disabled={
+                      otpCode.length !== CONFIRMATION_OTP_LENGTH ||
+                      verifyDeleteMutation.isPending
+                    }
+                    disabledReason={
+                      verifyDeleteMutation.isPending
+                        ? t("common.deleting")
+                        : t("common.enterVerificationCode")
+                    }
+                    loading={verifyDeleteMutation.isPending}
+                  >
+                    {t("settings.account.confirmDelete")}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="destructive"
+                    onClick={() => sendOtpMutation.mutate()}
+                    disabled={
+                      sendOtpMutation.isPending ||
+                      dialogStep === "loading" ||
+                      dialogStep === "pendingTasksError" ||
+                      !deleteAccountConfirmation.confirmed ||
+                      (dialogStep === "tasks" &&
+                        !selectedTaskReassignmentsAreValid)
+                    }
+                    disabledReason={resolveDeleteAccountDisabledReason()}
+                    loading={sendOtpMutation.isPending}
+                  >
+                    {t("settings.account.sendOtpCode")}
+                  </Button>
+                )
               }
-            >
-              {t("common.cancel")}
-            </Button>
-            {dialogStep === "otp" ? (
-              <Button
-                variant="destructive"
-                onClick={() =>
-                  verifyDeleteMutation.mutate({
-                    code: otpCode,
-                    reassignments: Object.entries(reassignments).flatMap(
-                      ([entityId, reassignedUserId]) =>
-                        reassignedUserId
-                          ? [
-                              {
-                                entityId: toSafeId<"entity">(entityId),
-                                reassignedUserId,
-                              },
-                            ]
-                          : [],
-                    ),
-                  })
-                }
-                disabled={
-                  otpCode.length !== CONFIRMATION_OTP_LENGTH ||
-                  verifyDeleteMutation.isPending
-                }
-                disabledReason={
-                  verifyDeleteMutation.isPending
-                    ? t("common.deleting")
-                    : t("common.enterVerificationCode")
-                }
-                loading={verifyDeleteMutation.isPending}
-              >
-                {t("settings.account.confirmDelete")}
-              </Button>
-            ) : (
-              <Button
-                variant="destructive"
-                onClick={() => sendOtpMutation.mutate()}
-                disabled={
-                  sendOtpMutation.isPending ||
-                  dialogStep === "loading" ||
-                  dialogStep === "pendingTasksError" ||
-                  !deleteAccountConfirmation.confirmed ||
-                  (dialogStep === "tasks" && !selectedTaskReassignmentsAreValid)
-                }
-                disabledReason={resolveDeleteAccountDisabledReason()}
-                loading={sendOtpMutation.isPending}
-              >
-                {t("settings.account.sendOtpCode")}
-              </Button>
-            )}
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>

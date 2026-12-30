@@ -150,6 +150,7 @@
       "textMode": "Cellaszöveg",
       "wrap": "Szöveg tördelése"
     },
+    "answeredFromVersion": "Alapja a(z) {version}. verzió",
     "applyMode": {
       "description": "A Word rögzíti, ki végezte az egyes módosításokat. Megjegyezzük a választását.",
       "direct": "Nem, közvetlen alkalmazás",

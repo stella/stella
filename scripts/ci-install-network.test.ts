@@ -95,6 +95,7 @@ test("a frozen install recovers from an idle tarball response within one attempt
       new Response(child.stderr).text(),
     ]);
     expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+    return stdout;
   };
   const logFile = path.join(root, "install.log");
   try {
@@ -112,11 +113,12 @@ test("a frozen install recovers from an idle tarball response within one attempt
       8000,
     );
     phase = "install";
-    await run(
+    const output = await run(
       [path.join(import.meta.dir, "ci-install.ts"), logFile],
       "cache",
       25_000,
     );
+    expect(output.match(/^ci-processor=.+$/gmu)).toHaveLength(1);
     expect(transfers).toBe(2);
     expect(
       (await Bun.file(logFile).text()).match(/Install started/gu),

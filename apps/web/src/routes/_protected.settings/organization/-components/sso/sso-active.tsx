@@ -30,6 +30,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveConfirm,
   DestructiveConfirmDialog,
@@ -500,22 +501,29 @@ const SsoSignInMode = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={policyMutation.isPending}
-              disabledReason={t("common.saving")}
-              loading={policyMutation.isPending}
-              onClick={() =>
-                policyMutation.mutate(
-                  { requirement: "required" },
-                  { onSettled: () => setConfirming(false) },
-                )
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("settings.organization.sso.active.requireConfirm")}
-            </Button>
+              main={
+                <Button
+                  disabled={policyMutation.isPending}
+                  disabledReason={t("common.saving")}
+                  loading={policyMutation.isPending}
+                  onClick={() =>
+                    policyMutation.mutate(
+                      { requirement: "required" },
+                      { onSettled: () => setConfirming(false) },
+                    )
+                  }
+                >
+                  {t("settings.organization.sso.active.requireConfirm")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
