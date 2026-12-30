@@ -591,6 +591,14 @@ describe("the judge a decision is signed by", () => {
     ],
     ["on one line with a colon", ["JUDr. Roman Fiala, předseda senátu:"]],
     [
+      "on one line with a capitalised title behind a degree",
+      ["Ing. Doc. JUDr. Roman Fiala předseda senátu"],
+    ],
+    [
+      "on one line with a dash and the mark in brackets",
+      ["JUDr. Roman Fiala - předseda senátu (v. r.)"],
+    ],
+    [
       "on one line with an engineer's degree first",
       ["Ing. JUDr. Roman Fiala předseda senátu"],
     ],
@@ -598,6 +606,12 @@ describe("the judge a decision is signed by", () => {
       "below a sentence broken before the office it names",
       [
         "JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu",
+        "JUDr. Ing. Pavla Horáka, Ph.D.,",
+        "předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D., předsedkyně senátu",
+        "23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D.,",
+        "předsedkyně senátu 23 Cdo v předmětném dovolacím řízení.",
         "JUDr. Pavel Horák byl jmenován do funkce předsedy senátu",
         "JUDr. Pavel Horák vykonává funkci předseda senátu",
         "V Brně dne 30. 4. 2024",

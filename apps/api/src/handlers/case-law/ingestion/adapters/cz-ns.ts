@@ -476,8 +476,9 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  *
  * Only a label that opens its own line, or shares it with nothing but
  * the signer's name ("Mgr. X, Ph.D.\tpředseda senátu"), is a signature.
- * A signer holds the office in the nominative; "předsedy" beside a name
- * is a sentence broken over two lines.
+ * A sentence broken before the office puts it at a line start too:
+ * "předsedy" (the genitive) and an office with a senate number behind it
+ * ("předsedkyně senátu 23 Cdo") never sign.
  * The same words run inside sentences too ("námitku podjatosti soudce
  * JUDr. X, předsedy senátu 23 Cdo"), and the name before such a label
  * is whoever the sentence is about, not the judge who signed.
@@ -501,19 +502,26 @@ const labelLine = (text: string, start: number, end: number) => {
 };
 
 const GENITIVE_LABEL_RE = /^předsedy/iu;
+/** The number of the senate a sentence says the judge presides. */
+const SENATE_NUMBER_RE = /^\s{1,20}\d{1,3}\s{1,20}\p{Lu}\p{L}/u;
+/** Longer than a name with its degrees, the office and a signature mark. */
+const SIGNATURE_LINE_WINDOW_CHARS = 160;
 
 /** The signature mark and punctuation a print sets behind the office. */
 const isSignatureTail = (after: string): boolean => {
-  const letters = after.replaceAll(/[\s,.:]/gu, "").toLowerCase();
+  const letters = after.replaceAll(/[\s,.:()–—-]/gu, "").toLowerCase();
   return letters === "" || letters === "vr";
 };
 
 /** The signer named on the label's own line, from the first judge's title on. */
 const signerBeside = (line: string): string | undefined => {
-  const before = line.endsWith(",") ? line.slice(0, -1) : line;
+  if (line.length > SIGNATURE_LINE_WINDOW_CHARS) {
+    return undefined;
+  }
+  const before = line.replace(/[,–—-]$/u, "").trimEnd();
   const titleAt = before.search(JUDGE_TITLE_RE);
   // The shared check knows the academic titles in their lower-case form.
-  const name = before.replace(/^(?:Doc|Prof)\./u, (title) =>
+  const name = before.replaceAll(/(?<!\p{L})(?:Doc|Prof)\./gu, (title) =>
     title.toLowerCase(),
   );
   return titleAt !== -1 && isCzechSignatoryName(name)
@@ -527,16 +535,16 @@ const extractJudge = (text: string): string | undefined => {
   // signature block far below; stopping at the first occurrence loses
   // the judge whenever the opening window does not parse as a name.
   for (const label of text.matchAll(PRESIDING_LABEL_RE)) {
-    const { before, after } = labelLine(
-      text,
-      label.index,
-      label.index + label[0].length,
-    );
+    const labelEnd = label.index + label[0].length;
+    if (
+      GENITIVE_LABEL_RE.test(label[0]) ||
+      SENATE_NUMBER_RE.test(text.slice(labelEnd, labelEnd + 50))
+    ) {
+      continue;
+    }
+    const { before, after } = labelLine(text, label.index, labelEnd);
     if (before !== "") {
-      const signer =
-        !GENITIVE_LABEL_RE.test(label[0]) && isSignatureTail(after)
-          ? signerBeside(before)
-          : undefined;
+      const signer = isSignatureTail(after) ? signerBeside(before) : undefined;
       if (signer !== undefined) {
         return signer;
       }
