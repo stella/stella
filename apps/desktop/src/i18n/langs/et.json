@@ -164,25 +164,25 @@
         "titles": "salvestatud akende pealkirjad ja dokumentide nimed"
       },
       "aiDraftProvider": "teie büroo kasutatavale AI-teenuse pakkujale või stella AI pakkujale",
-      "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Saate salvestamise peatada, rakendusi välistada või mis tahes päeva kustutada.",
+      "control": "Midagi ei salvestata enne, kui vajutate Alusta salvestamist.",
       "never": {
         "audio": "Mikrofoni heli",
-        "keystrokes": "Klahvivajutused või sisestatud tekst",
-        "screen": "Kuvatõmmised või ekraani sisu",
+        "keystrokes": "Klahvivajutused",
+        "screen": "Ekraani sisu",
         "webAddresses": "Täielikud veebiaadressid"
       },
       "neverTitle": "Mida ei salvestata kunagi",
       "recorded": {
-        "activeTime": "Ainult aktiivne aeg; jõudeaeg jäetakse välja",
-        "app": "Milline rakendus on esiplaanil, iga paari sekundi järel",
-        "browserTitles": "Vahelehtede pealkirjad ja domeenid ainult lubatud brauserites",
-        "calls": "Kõnedes veedetud aeg, kui te seda välja ei lülita",
-        "detailsMac": "Akende pealkirjad ja iga avatud dokumendi täielik tee koos kaustadega, ainult kui te need valite",
-        "detailsPc": "Akende pealkirjad, ainult kui te need valite"
+        "activeTime": "Aktiivne aeg, mitte jõudeaeg",
+        "app": "Esiplaanil olev rakendus",
+        "browserTitles": "Vahelehtede pealkirjad ja domeenid lubatud brauserites",
+        "calls": "Kõneaeg, kui pole välja lülitatud",
+        "detailsMac": "Akende pealkirjad ja dokumenditeed, kui valite",
+        "detailsPc": "Akende pealkirjad, kui valite"
       },
       "recordedTitle": "Mida salvestatakse",
       "sent": {
-        "aiDrafts": "Teie küsitud AI mustandid; lähevad {provider}, stella neid ei salvesta",
+        "aiDrafts": "AI mustandid, mida küsite",
         "aiDraftsDetail": "Pärast lubamist saadab iga mustand: {inputs}. Kõik see läheb {provider} ainult mustandi kirjutamiseks; stella ei salvesta mustandit ega selle jaoks saadetut.",
         "aiDraftsTitle": "AI mustandid",
         "timeEntries": "Teie loodud ajakanded",

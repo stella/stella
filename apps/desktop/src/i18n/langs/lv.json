@@ -164,25 +164,25 @@
         "titles": "ierakstītie logu virsraksti un dokumentu nosaukumi"
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
-      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
+      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu.",
       "never": {
-        "audio": "Skaņa no mikrofona",
-        "keystrokes": "Taustiņu nospiešana vai ievadītais teksts",
-        "screen": "Ekrānuzņēmumi vai ekrāna saturs",
-        "webAddresses": "Pilnas vietņu adreses"
+        "audio": "Mikrofona skaņa",
+        "keystrokes": "Taustiņsitieni",
+        "screen": "Ekrāna saturs",
+        "webAddresses": "Pilnas tīmekļa adreses"
       },
       "neverTitle": "Nekad netiek ierakstīts",
       "recorded": {
-        "activeTime": "Tikai aktīvais laiks; dīkstāve netiek iekļauta",
-        "app": "Kura lietotne ir priekšplānā, ik pēc dažām sekundēm",
-        "browserTitles": "Ciļņu nosaukumi un domēni tikai atļautajās pārlūkprogrammās",
-        "calls": "Zvanos pavadītais laiks, ja vien to neizslēdzat",
-        "detailsMac": "Logu virsraksti un katra atvērtā dokumenta pilns ceļš ar mapēm, tikai ja tos izvēlaties",
-        "detailsPc": "Logu virsraksti, tikai ja tos izvēlaties"
+        "activeTime": "Aktīvais laiks, ne dīkstāve",
+        "app": "Lietotne priekšplānā",
+        "browserTitles": "Ciļņu nosaukumi un domēni atļautajās pārlūkprogrammās",
+        "calls": "Zvanu laiks, ja nav izslēgts",
+        "detailsMac": "Logu nosaukumi un dokumentu ceļi, ja izvēlaties",
+        "detailsPc": "Logu nosaukumi, ja izvēlaties"
       },
       "recordedTitle": "Kas tiek ierakstīts",
       "sent": {
-        "aiDrafts": "AI melnraksti, ko pieprasāt; tiek nosūtīti {provider}, stella tos nesaglabā",
+        "aiDrafts": "AI melnraksti, ko pieprasāt",
         "aiDraftsDetail": "Pēc atļaujas katrs melnraksts nosūta: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
         "aiDraftsTitle": "AI melnraksti",
         "timeEntries": "Jūsu izveidotie laika ieraksti",

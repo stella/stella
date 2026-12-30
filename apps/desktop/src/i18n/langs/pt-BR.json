@@ -164,25 +164,25 @@
         "titles": "os títulos de janela e nomes de documentos registrados"
       },
       "aiDraftProvider": "o provedor de IA que o escritório usa, ou o da stella IA",
-      "control": "Nada é registrado até você clicar em Começar a registrar. Pause, exclua apps ou apague qualquer dia.",
+      "control": "Nada é registrado até você clicar em Começar a registrar.",
       "never": {
         "audio": "Som do microfone",
-        "keystrokes": "Teclas digitadas ou texto",
-        "screen": "Capturas ou conteúdo da tela",
-        "webAddresses": "Endereços completos de sites"
+        "keystrokes": "Teclas digitadas",
+        "screen": "Conteúdo da tela",
+        "webAddresses": "Endereços web completos"
       },
       "neverTitle": "Nunca registrado",
       "recorded": {
-        "activeTime": "Só o tempo ativo; o tempo ocioso fica de fora",
-        "app": "Qual app está em primeiro plano, a cada poucos segundos",
-        "browserTitles": "Títulos de abas e domínios, só nos navegadores que você autorizar",
-        "calls": "Tempo em chamadas, a menos que você desative",
-        "detailsMac": "Títulos de janelas e o caminho completo de cada documento aberto, com as pastas, só se você escolher",
-        "detailsPc": "Títulos de janelas, só se você escolher"
+        "activeTime": "Tempo ativo, não ocioso",
+        "app": "O app em primeiro plano",
+        "browserTitles": "Títulos de abas e domínios nos navegadores permitidos",
+        "calls": "Tempo em chamadas, salvo se desativado",
+        "detailsMac": "Títulos de janelas e caminhos de documentos, se escolher",
+        "detailsPc": "Títulos de janelas, se escolher"
       },
       "recordedTitle": "O que é registrado",
       "sent": {
-        "aiDrafts": "Rascunhos de IA que você pede, enviados para {provider}; a stella não salva",
+        "aiDrafts": "Rascunhos de IA que você pede",
         "aiDraftsDetail": "Depois de permitir, cada rascunho envia: {inputs}. Tudo vai para {provider} só para redigir o rascunho; a stella não salva o rascunho nem o que foi enviado para ele.",
         "aiDraftsTitle": "Rascunhos de IA",
         "timeEntries": "Lançamentos de horas que você cria",

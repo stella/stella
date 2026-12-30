@@ -34,16 +34,16 @@ export const useStoredFact = () => {
 export const ActivityDisclosure = () => {
   const t = useTranslations("activity.disclosure");
   return (
-    <div className="flex flex-col gap-4 text-xs" data-activity-disclosure="">
-      <div className="grid grid-cols-2 gap-x-6">
-        <FactList title={t("recordedTitle")}>
+    <div className="flex flex-col gap-3 text-xs" data-activity-disclosure="">
+      <div className="grid grid-cols-12 gap-x-4">
+        <FactList className="col-span-7" title={t("recordedTitle")}>
           {ACTIVITY_RECORDED.map((fact) => (
             <Fact key={fact} kind="recorded">
               {t(fact === "details" ? RECORDED_DETAILS : `recorded.${fact}`)}
             </Fact>
           ))}
         </FactList>
-        <FactList title={t("neverTitle")}>
+        <FactList className="col-span-5" title={t("neverTitle")}>
           {ACTIVITY_NEVER_RECORDED.map((fact) => (
             <Fact key={fact} kind="never">
               {t(`never.${fact}`)}
@@ -83,7 +83,7 @@ export const ActivitySentFacts = () => {
               detail={t("sent.aiDraftsDetail", aiDraftInputs)}
               title={t("sent.aiDraftsTitle")}
             >
-              {t("sent.aiDrafts", { provider: aiDraftInputs.provider })}
+              {t("sent.aiDrafts")}
             </DottedDetail>
           </Fact>
         );
@@ -115,18 +115,20 @@ export const useAiDraftInputs = () => {
  *  surfaces around it set their own heading levels. */
 const FactList = ({
   children,
+  className,
   title,
 }: {
   children: ReactNode;
+  className?: string;
   title: string;
 }) => {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <p className="text-foreground font-medium" id={id}>
         {title}
       </p>
-      <ul aria-labelledby={id} className="flex flex-col gap-1.5">
+      <ul aria-labelledby={id} className="flex flex-col gap-1">
         {children}
       </ul>
     </div>

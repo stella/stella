@@ -164,25 +164,25 @@
         "titles": "a rögzített ablakcímek és dokumentumnevek"
       },
       "aiDraftProvider": "az irodája által használt AI-szolgáltatóhoz vagy a stella AI szolgáltatójához",
-      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
+      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra.",
       "never": {
-        "audio": "A mikrofon hangját",
-        "keystrokes": "Billentyűleütéseket vagy begépelt szöveget",
-        "screen": "Képernyőképeket vagy a képernyő tartalmát",
+        "audio": "Mikrofonhang",
+        "keystrokes": "Billentyűleütések",
+        "screen": "Képernyőtartalom",
         "webAddresses": "Teljes webcímek"
       },
       "neverTitle": "Soha nem rögzíti",
       "recorded": {
-        "activeTime": "Csak az aktív időt; a tétlen időt kihagyja",
-        "app": "Melyik alkalmazás van előtérben, néhány másodpercenként",
-        "browserTitles": "Lapcímek és domainnevek, csak az engedélyezett böngészőkben",
-        "calls": "A hívásokkal töltött időt, hacsak ki nem kapcsolja",
-        "detailsMac": "Ablakcímeket és minden megnyitott dokumentum teljes elérési útját, a mappákkal együtt, csak ha ezt választja",
-        "detailsPc": "Ablakcímeket, csak ha ezt választja"
+        "activeTime": "Aktív idő, üresjárat nélkül",
+        "app": "Az előtérben lévő alkalmazás",
+        "browserTitles": "Lapcímek és domainek az engedélyezett böngészőkben",
+        "calls": "Hívásidő, ha nincs kikapcsolva",
+        "detailsMac": "Ablakcímek és dokumentumútvonalak, ha választja",
+        "detailsPc": "Ablakcímek, ha választja"
       },
       "recordedTitle": "Mit rögzít",
       "sent": {
-        "aiDrafts": "Az Ön által kért AI-javaslatok; {provider} kerülnek, a stella nem menti őket",
+        "aiDrafts": "Az Ön által kért AI-javaslatok",
         "aiDraftsDetail": "Engedélyezés után minden javaslathoz ezeket küldi el: {inputs}. Mindez csak a javaslat megírásához kerül {provider}; a stella sem a javaslatot, sem a hozzá elküldött adatokat nem menti.",
         "aiDraftsTitle": "AI-javaslatok",
         "timeEntries": "Az Ön által létrehozott időbejegyzések",

@@ -164,25 +164,25 @@
         "titles": "i titoli delle finestre e i nomi dei documenti registrati"
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
-      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno.",
+      "control": "Non viene registrato nulla finché non premi Avvia registrazione.",
       "never": {
         "audio": "Audio del microfono",
-        "keystrokes": "Tasti premuti o testo digitato",
-        "screen": "Schermate o contenuto dello schermo",
-        "webAddresses": "Indirizzi completi dei siti web"
+        "keystrokes": "Pressioni dei tasti",
+        "screen": "Contenuto dello schermo",
+        "webAddresses": "Indirizzi web completi"
       },
       "neverTitle": "Mai registrato",
       "recorded": {
-        "activeTime": "Solo il tempo attivo; il tempo di inattività è escluso",
-        "app": "Quale app è in primo piano, ogni pochi secondi",
-        "browserTitles": "Titoli delle schede e domini dei siti, solo nei browser che consenti",
-        "calls": "Tempo in chiamata, a meno che tu non lo disattivi",
-        "detailsMac": "Titoli delle finestre e percorso completo di ogni documento aperto, cartelle incluse, solo se li scegli",
-        "detailsPc": "Titoli delle finestre, solo se li scegli"
+        "activeTime": "Tempo attivo, non inattivo",
+        "app": "L’app in primo piano",
+        "browserTitles": "Titoli di schede e domini nei browser consentiti",
+        "calls": "Tempo in chiamata, salvo disattivazione",
+        "detailsMac": "Titoli finestre e percorsi documenti, se scelti",
+        "detailsPc": "Titoli finestre, se scelti"
       },
       "recordedTitle": "Cosa viene registrato",
       "sent": {
-        "aiDrafts": "Bozze AI richieste, inviate a {provider}; non salvate da stella",
+        "aiDrafts": "Bozze AI che richiedi",
         "aiDraftsDetail": "Una volta consentite, ogni bozza invia: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
         "aiDraftsTitle": "Bozze AI",
         "timeEntries": "Registrazioni del tempo che crei",

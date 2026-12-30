@@ -117,15 +117,11 @@ test("the first screen tells what is recorded and sent, and starts nothing on it
   expect(disclosure.getAttribute("aria-expanded")).toBe("false");
   await click(view, onboarding.activityDisclosureTitle);
   expect(disclosure.getAttribute("aria-expanded")).toBe("true");
-  const aiDraftsLine = activity.disclosure.sent.aiDrafts.replace(
-    "{provider}",
-    () => activity.disclosure.aiDraftProvider,
-  );
   const timeEntriesTrigger = await view.findByRole("button", {
     name: activity.disclosure.sent.timeEntries,
   });
   const aiDraftsTrigger = await view.findByRole("button", {
-    name: aiDraftsLine,
+    name: activity.disclosure.sent.aiDrafts,
   });
   // Complete lists stay behind DottedDetail so the disclosure stays concise.
   expect(

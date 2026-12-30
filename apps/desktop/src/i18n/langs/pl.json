@@ -164,25 +164,25 @@
         "titles": "rejestrowane tytuły okien i nazwy dokumentów"
       },
       "aiDraftProvider": "dostawcy AI, z którego korzysta kancelaria, albo dostawcy stella AI",
-      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis. Możesz wstrzymać zapis, wykluczyć aplikacje lub usunąć dowolny dzień.",
+      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis.",
       "never": {
         "audio": "Dźwięk z mikrofonu",
-        "keystrokes": "Naciśnięcia klawiszy ani wpisywany tekst",
-        "screen": "Zrzuty ani zawartość ekranu",
-        "webAddresses": "Pełne adresy stron internetowych"
+        "keystrokes": "Naciśnięcia klawiszy",
+        "screen": "Zawartość ekranu",
+        "webAddresses": "Pełne adresy stron"
       },
       "neverTitle": "Nigdy niezapisywane",
       "recorded": {
-        "activeTime": "Tylko czas aktywny; bezczynność jest pomijana",
-        "app": "Która aplikacja jest na pierwszym planie, co kilka sekund",
-        "browserTitles": "Tytuły kart i domeny witryn, tylko w dozwolonych przeglądarkach",
-        "calls": "Czas rozmów, chyba że to wyłączysz",
-        "detailsMac": "Tytuły okien i pełna ścieżka każdego otwartego dokumentu, łącznie z folderami, tylko jeśli je wybierzesz",
-        "detailsPc": "Tytuły okien, tylko jeśli je wybierzesz"
+        "activeTime": "Czas aktywny, bez bezczynności",
+        "app": "Aplikacja na pierwszym planie",
+        "browserTitles": "Tytuły kart i domeny w dozwolonych przeglądarkach",
+        "calls": "Czas rozmów, jeśli nie wyłączono",
+        "detailsMac": "Tytuły okien i ścieżki dokumentów, jeśli wybierzesz",
+        "detailsPc": "Tytuły okien, jeśli wybierzesz"
       },
       "recordedTitle": "Co jest zapisywane",
       "sent": {
-        "aiDrafts": "Propozycje AI, o które prosisz; trafiają do {provider} i stella ich nie zapisuje",
+        "aiDrafts": "Propozycje AI, o które prosisz",
         "aiDraftsDetail": "Po wyrażeniu zgody każda propozycja wysyła: {inputs}. Wszystko trafia do {provider} wyłącznie w celu napisania propozycji; stella nie zapisuje propozycji ani tego, co wysłano w jej celu.",
         "aiDraftsTitle": "Propozycje AI",
         "timeEntries": "Wpisy czasu, które tworzysz",

@@ -164,25 +164,25 @@
         "titles": "aufgezeichnete Fenstertitel und Dokumentnamen"
       },
       "aiDraftProvider": "den KI-Anbieter Ihrer Kanzlei oder den von stella KI",
-      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen ist jederzeit möglich.",
+      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken.",
       "never": {
-        "audio": "Ton vom Mikrofon",
-        "keystrokes": "Tastenanschläge oder getippter Text",
-        "screen": "Bildschirmfotos oder Bildschirminhalte",
+        "audio": "Mikrofonton",
+        "keystrokes": "Tastenanschläge",
+        "screen": "Bildschirminhalt",
         "webAddresses": "Vollständige Webadressen"
       },
       "neverTitle": "Nie aufgezeichnet",
       "recorded": {
-        "activeTime": "Nur aktive Zeit; Leerlauf wird ausgelassen",
-        "app": "Welche App im Vordergrund ist, alle paar Sekunden",
-        "browserTitles": "Tabtitel und Website-Domains, nur in freigegebenen Browsern",
-        "calls": "Zeit in Anrufen, solange Sie es nicht abschalten",
-        "detailsMac": "Fenstertitel und der vollständige Pfad jedes geöffneten Dokuments samt Ordnern, nur wenn Sie das wählen",
-        "detailsPc": "Fenstertitel, nur wenn Sie das wählen"
+        "activeTime": "Aktive Zeit, keine Leerlaufzeit",
+        "app": "Die App im Vordergrund",
+        "browserTitles": "Tab-Titel und Domains in erlaubten Browsern",
+        "calls": "Gesprächszeit, sofern nicht deaktiviert",
+        "detailsMac": "Fenstertitel und Dokumentpfade, falls gewählt",
+        "detailsPc": "Fenstertitel, falls gewählt"
       },
       "recordedTitle": "Was aufgezeichnet wird",
       "sent": {
-        "aiDrafts": "KI-Entwürfe auf Anfrage, gesendet an {provider}; nicht von stella gespeichert",
+        "aiDrafts": "KI-Entwürfe auf Anfrage",
         "aiDraftsDetail": "Nach erteilter Einwilligung sendet jeder Entwurf: {inputs}. All das geht an {provider}, nur um den Entwurf zu schreiben; stella speichert weder den Entwurf noch das dafür Gesendete.",
         "aiDraftsTitle": "KI-Entwürfe",
         "timeEntries": "Zeiteinträge, die Sie anlegen",

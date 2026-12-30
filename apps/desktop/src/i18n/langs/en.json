@@ -164,25 +164,25 @@
         "titles": "recorded window titles and document names"
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
-      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day.",
+      "control": "Nothing is recorded until you press Start recording.",
       "never": {
-        "audio": "Sound from the microphone",
-        "keystrokes": "Keystrokes or typed text",
-        "screen": "Screenshots or screen contents",
-        "webAddresses": "Full website addresses"
+        "audio": "Microphone sound",
+        "keystrokes": "Keystrokes",
+        "screen": "Screen contents",
+        "webAddresses": "Full web addresses"
       },
       "neverTitle": "Never recorded",
       "recorded": {
-        "activeTime": "Active time only; idle time is left out",
-        "app": "Which app is in front, every few seconds",
-        "browserTitles": "Tab titles and site domains, only in browsers you allow",
-        "calls": "Time on calls, unless you turn it off",
-        "detailsMac": "Window titles and the full path of each open document, folders included, only if you choose them",
-        "detailsPc": "Window titles, only if you choose them"
+        "activeTime": "Active time, not idle time",
+        "app": "The app in front",
+        "browserTitles": "Tab titles and site domains, in browsers you allow",
+        "calls": "Time on calls, unless turned off",
+        "detailsMac": "Window titles and document paths, if you choose",
+        "detailsPc": "Window titles, if you choose"
       },
       "recordedTitle": "What is recorded",
       "sent": {
-        "aiDrafts": "AI drafts you ask for, sent to {provider}; not saved by stella",
+        "aiDrafts": "AI drafts you ask for",
         "aiDraftsDetail": "Once allowed, each draft sends: {inputs}. Sent to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
         "aiDraftsTitle": "AI drafts",
         "timeEntries": "Time entries you create",

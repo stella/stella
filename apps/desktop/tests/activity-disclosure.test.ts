@@ -267,7 +267,6 @@ describe("the activity disclosure", () => {
       expect(message).toContain("{inputs}");
       expect(message).toContain("{provider}");
     }
-    expect(messages.disclosure.sent.aiDrafts).toContain("{provider}");
   });
 
   // A segment keeps a document's full local path; the drafts fact names

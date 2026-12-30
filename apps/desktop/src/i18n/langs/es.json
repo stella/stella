@@ -164,25 +164,25 @@
         "titles": "los títulos de ventana y nombres de documentos registrados"
       },
       "aiDraftProvider": "al proveedor de IA que usa tu despacho, o al de stella IA",
-      "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día.",
+      "control": "No se registra nada hasta que pulses Empezar a registrar.",
       "never": {
         "audio": "Sonido del micrófono",
-        "keystrokes": "Pulsaciones de teclas o texto escrito",
-        "screen": "Capturas o contenido de la pantalla",
+        "keystrokes": "Pulsaciones de teclas",
+        "screen": "Contenido de la pantalla",
         "webAddresses": "Direcciones web completas"
       },
       "neverTitle": "Nunca se registra",
       "recorded": {
-        "activeTime": "Solo el tiempo activo; la inactividad queda fuera",
-        "app": "Qué aplicación está en primer plano, cada pocos segundos",
-        "browserTitles": "Títulos de pestañas y dominios, solo en los navegadores que permitas",
-        "calls": "Tiempo en llamadas, salvo que lo desactives",
-        "detailsMac": "Títulos de ventanas y la ruta completa de cada documento abierto, carpetas incluidas, solo si los eliges",
-        "detailsPc": "Títulos de ventanas, solo si los eliges"
+        "activeTime": "Tiempo activo, no inactivo",
+        "app": "La app en primer plano",
+        "browserTitles": "Títulos de pestañas y dominios en navegadores permitidos",
+        "calls": "Tiempo en llamadas, salvo si se desactiva",
+        "detailsMac": "Títulos de ventanas y rutas de documentos, si lo eliges",
+        "detailsPc": "Títulos de ventanas, si lo eliges"
       },
       "recordedTitle": "Qué se registra",
       "sent": {
-        "aiDrafts": "Borradores de IA que pidas, enviados {provider}; stella no los guarda",
+        "aiDrafts": "Borradores de IA que pidas",
         "aiDraftsDetail": "Una vez permitidos, cada borrador envía: {inputs}. Todo va {provider} solo para redactar el borrador; stella no guarda el borrador ni lo que se envió para él.",
         "aiDraftsTitle": "Borradores de IA",
         "timeEntries": "Registros de tiempo que crees",

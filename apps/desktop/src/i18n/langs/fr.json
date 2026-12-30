@@ -164,25 +164,25 @@
         "titles": "les titres de fenêtres et noms de documents enregistrés"
       },
       "aiDraftProvider": "le fournisseur d’IA de votre cabinet, ou celui de stella AI",
-      "control": "Rien n’est enregistré tant que vous n’avez pas cliqué sur Commencer l’enregistrement. Mettez en pause, excluez des apps ou supprimez une journée.",
+      "control": "Rien n’est enregistré tant que vous n’avez pas cliqué sur Commencer l’enregistrement.",
       "never": {
-        "audio": "Le son du micro",
-        "keystrokes": "Frappes au clavier ou texte saisi",
-        "screen": "Captures ou contenu de l'écran",
+        "audio": "Son du microphone",
+        "keystrokes": "Frappes au clavier",
+        "screen": "Contenu de l’écran",
         "webAddresses": "Adresses web complètes"
       },
       "neverTitle": "Jamais enregistré",
       "recorded": {
-        "activeTime": "Le temps actif uniquement ; l'inactivité est exclue",
-        "app": "L'app au premier plan, toutes les quelques secondes",
-        "browserTitles": "Titres des onglets et domaines, uniquement dans les navigateurs que vous autorisez",
-        "calls": "Temps passé en appel, sauf si vous le désactivez",
-        "detailsMac": "Titres de fenêtres et chemin complet de chaque document ouvert, dossiers compris, seulement si vous les choisissez",
-        "detailsPc": "Titres de fenêtres, seulement si vous les choisissez"
+        "activeTime": "Temps actif, hors inactivité",
+        "app": "L’app au premier plan",
+        "browserTitles": "Titres d’onglets et domaines dans les navigateurs autorisés",
+        "calls": "Temps d’appel, sauf désactivation",
+        "detailsMac": "Titres de fenêtres et chemins de documents, si choisis",
+        "detailsPc": "Titres de fenêtres, si choisis"
       },
       "recordedTitle": "Ce qui est enregistré",
       "sent": {
-        "aiDrafts": "Brouillons d’IA demandés, envoyés chez {provider} et non conservés par stella",
+        "aiDrafts": "Brouillons d’IA que vous demandez",
         "aiDraftsDetail": "Une fois autorisés, chaque brouillon envoie : {inputs}. Le tout part chez {provider}, uniquement pour rédiger le brouillon ; stella ne conserve ni le brouillon ni ce qui a été envoyé pour lui.",
         "aiDraftsTitle": "Brouillons d’IA",
         "timeEntries": "Saisies de temps que vous créez",

@@ -164,25 +164,25 @@
         "titles": "zaznamenané názvy oken a dokumentů"
       },
       "aiDraftProvider": "poskytovateli AI, kterého používá vaše kancelář, nebo poskytovateli stella AI",
-      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
+      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat.",
       "never": {
         "audio": "Zvuk z mikrofonu",
-        "keystrokes": "Stisky kláves ani psaný text",
-        "screen": "Snímky nebo obsah obrazovky",
-        "webAddresses": "Úplné adresy webových stránek"
+        "keystrokes": "Úhozy kláves",
+        "screen": "Obsah obrazovky",
+        "webAddresses": "Úplné webové adresy"
       },
       "neverTitle": "Nikdy se nezaznamenává",
       "recorded": {
-        "activeTime": "Jen aktivní čas; nečinnost se vynechává",
-        "app": "Která aplikace je v popředí, každých pár sekund",
-        "browserTitles": "Názvy karet a domény webů, jen v povolených prohlížečích",
-        "calls": "Čas v hovorech, pokud to nevypnete",
-        "detailsMac": "Názvy oken a celá cesta ke každému otevřenému dokumentu včetně složek, jen pokud je zvolíte",
-        "detailsPc": "Názvy oken, jen pokud je zvolíte"
+        "activeTime": "Aktivní čas, ne nečinnost",
+        "app": "Aplikace v popředí",
+        "browserTitles": "Názvy karet a domény v povolených prohlížečích",
+        "calls": "Čas na hovorech, pokud je nevypnete",
+        "detailsMac": "Názvy oken a cesty dokumentů, pokud je zvolíte",
+        "detailsPc": "Názvy oken, pokud je zvolíte"
       },
       "recordedTitle": "Co se zaznamenává",
       "sent": {
-        "aiDrafts": "AI návrhy, o které požádáte; jdou k {provider} a stella je neukládá",
+        "aiDrafts": "AI návrhy, o které požádáte",
         "aiDraftsDetail": "Po udělení souhlasu každý návrh odešle: {inputs}. Vše jde k {provider} jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
         "aiDraftsTitle": "AI návrhy",
         "timeEntries": "Časové záznamy, které vytvoříte",
