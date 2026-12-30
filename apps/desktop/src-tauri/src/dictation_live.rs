@@ -66,12 +66,11 @@ const FIRST_UPLOAD_MILLIS: usize = 3_000;
 /// fewer requests than one per this much recording, the first one aside,
 /// so pausing often never spends more than fifteen requests a minute.
 const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
-/// Maximum forced cloud uploads per minute of recording to separate pre-resume
-/// audio from post-resume speech. Across two adjacent 60 s windows at most
-/// 14 forced uploads can fall in any 60 s span, plus at most 16 from the
-/// existing pause/upload budget = 30 requests/minute (recorded time never
-/// exceeds wall-clock time).
-const RESUME_UPLOADS_PER_MINUTE: usize = 7;
+/// Uploads forced per minute of recording to keep audio from before a resume
+/// apart from the speech after it. Two adjacent windows put at most ten into
+/// any minute; with the sixteen of the pause budget that leaves room for the
+/// last upload and its retries within thirty requests a minute.
+const RESUME_UPLOADS_PER_MINUTE: usize = 5;
 const RESUME_WINDOW: Duration = Duration::from_secs(60);
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
@@ -2035,7 +2034,7 @@ mod tests {
   }
 
   #[test]
-  fn forty_quick_pause_resume_cycles_stay_within_thirty_requests_per_minute() {
+  fn quick_pause_resume_cycles_stay_within_thirty_requests_per_minute() {
     struct CountingCloud {
       words: Vec<String>,
       at: Vec<Duration>,
@@ -2070,8 +2069,11 @@ mod tests {
       false,
     )
     .listening_for(vec!["konec diktátu".to_string()]);
-    for cycle in 0..40 {
-      let recorded = Duration::from_secs((cycle as u64 + 1) * 2);
+    // One word a second, each followed by a pause, over several windows: every
+    // resume asks for an upload of its own.
+    const CYCLES: usize = 150;
+    for cycle in 0..CYCLES {
+      let recorded = Duration::from_secs(cycle as u64 + 1);
       transcription.transcriber.now = recorded;
       transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
       transcription.upload_due();
@@ -2079,10 +2081,11 @@ mod tests {
       transcription.resume(cycle + 1, recorded);
     }
     let (result, cloud) = transcription.finish();
-    let text = result.unwrap();
-    for index in 1..=40 {
-      assert!(text.contains(&format!("w{index}")), "missing w{index}");
-    }
+    let every_word = (1..=CYCLES)
+      .map(|index| format!("w{index}"))
+      .collect::<Vec<_>>()
+      .join(" ");
+    assert_eq!(result, Ok(every_word));
     // In any 60 s sliding window, cloud requests never exceed 30.
     for (i, &start) in cloud.at.iter().enumerate() {
       let in_minute = cloud.at[i..]
