@@ -122,7 +122,9 @@ export const openScannedDocxReviewer = async (
   options?: Parameters<typeof FolioDocxReviewer.fromBuffer>[1],
 ) => await FolioDocxReviewer.fromBuffer(file.bytes, options);
 
-export const openScannedRoomBase = async (file: ScannedFile) =>
+export const openScannedRoomBase = async (
+  file: ScannedFile,
+): ReturnType<typeof FolioDocxReviewer.openRoomBase> =>
   await FolioDocxReviewer.openRoomBase(file.bytes);
 
 // A decision may succeed in memory while its mark remains in a saved part.
