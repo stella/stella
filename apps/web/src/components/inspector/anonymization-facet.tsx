@@ -50,7 +50,6 @@ import { cn } from "@stll/ui/utils";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { confirmAnonymizationDetectionCurrent } from "@/components/docx/docx-anonymization-detection";
-import { framePart } from "@/components/frame-part";
 import { AnonymizationMatchStatus } from "@/components/inspector/anonymization-match-status";
 import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
 import { AnonymizedExportNotice } from "@/components/inspector/anonymized-export-notice";
@@ -92,11 +91,7 @@ import {
 import { toSafeId } from "@/lib/safe-id";
 import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
-const ManualRedactionSection = framePart(async () => {
-  const m =
-    await import("@/components/pdf/manual-redaction/manual-redaction-section");
-  return { default: m.ManualRedactionSection };
-}, "inline");
+import { ManualRedactionSection } from "./manual-redaction-preview";
 
 /** The areas marked over the reader's pages, behind the area-marking switch. */
 const readManualRedaction = async (fieldId: string) => {

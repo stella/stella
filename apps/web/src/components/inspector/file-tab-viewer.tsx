@@ -60,6 +60,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
+import { ManualRedactionPreview } from "./manual-redaction-preview";
+
 const AsicFileViewer = framePart(
   async () => {
     const m = await import("@/components/inspector/asic-file-viewer");
@@ -104,12 +106,6 @@ const EInvoiceViewer = framePart(
   "inline",
   () => <PeekSuspenseFallback />,
 );
-
-const ManualRedactionPageLayer = framePart(async () => {
-  const m =
-    await import("@/components/pdf/manual-redaction/manual-redaction-page-layer");
-  return { default: m.ManualRedactionPageLayer };
-}, "quiet");
 
 const SignedDossierViewer = framePart(
   async () => {
@@ -647,44 +643,48 @@ const FileTabViewerComponent = ({
         );
       case "pdf":
       case null: {
-        const pdfViewer =
-          entity.conversionRefusal === undefined ? (
-            <PeekPdfViewer
-              pdfPageSource="portfolio"
-              activePropertyId={entity.filePropertyId ?? ""}
-              entityId={tab.entityId}
-              errorFallback={viewerErrorFallback}
-              fieldId={tab.id}
-              filePurpose="display"
-              colorMode={pdfColorMode}
-              mimeType={tab.mimeType ?? undefined}
-              onDocxScrollTopChange={docxEditor.handleScrollTopChange}
-              onDownload={handleDownload}
-              onError={onViewerError}
-              onPeekNavigate={closeAll}
-              onWheelZoom={handlePdfWheelZoom}
-              pdfPageOverlay={
-                env.VITE_FEATURE_PDF_AREA_REDACTION
-                  ? (pageId) => (
-                      <ManualRedactionPageLayer
-                        fieldId={tab.id}
-                        pageId={pageId}
-                      />
-                    )
-                  : undefined
-              }
-              scaleOffset={scaleOffset}
-              timingSurface="inspector"
-              underOverlayBar={isZoomOverlayVisible}
-              viewId={peekPdfViewId}
-              workspaceId={tab.workspaceId}
-            />
-          ) : (
-            <ConversionRefusalFallback
-              onDownload={handleDownload}
-              refusal={entity.conversionRefusal}
-            />
+        const renderPdf = (overlay?: (pageId: string) => ReactNode) => (
+          <PeekPdfViewer
+            pdfPageSource="portfolio"
+            activePropertyId={entity.filePropertyId ?? ""}
+            entityId={tab.entityId}
+            errorFallback={viewerErrorFallback}
+            fieldId={tab.id}
+            filePurpose="display"
+            colorMode={pdfColorMode}
+            mimeType={tab.mimeType ?? undefined}
+            onDocxScrollTopChange={docxEditor.handleScrollTopChange}
+            onDownload={handleDownload}
+            onError={onViewerError}
+            onPeekNavigate={closeAll}
+            onWheelZoom={handlePdfWheelZoom}
+            pdfPageOverlay={overlay}
+            scaleOffset={scaleOffset}
+            timingSurface="inspector"
+            underOverlayBar={isZoomOverlayVisible}
+            viewId={peekPdfViewId}
+            workspaceId={tab.workspaceId}
+          />
+        );
+        const renderPreview = () => {
+          if (entity.conversionRefusal !== undefined) {
+            return (
+              <ConversionRefusalFallback
+                onDownload={handleDownload}
+                refusal={entity.conversionRefusal}
+              />
+            );
+          }
+          if (!env.VITE_FEATURE_PDF_AREA_REDACTION) {
+            return renderPdf();
+          }
+          return (
+            <ManualRedactionPreview key={tab.id} fieldId={tab.id}>
+              {renderPdf}
+            </ManualRedactionPreview>
           );
+        };
+        const pdfViewer = renderPreview();
         return nativePreviewKind === null
           ? probeSignature(pdfViewer)
           : pdfViewer;
