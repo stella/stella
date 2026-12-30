@@ -425,6 +425,7 @@
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTooLong": "Die Aufnahme ist länger als eine Minute. Speichern Sie sie, wenn Sie sie behalten möchten.",
     "dictationTranscribing": "Wird transkribiert…",
+    "dictationUnavailable": "Die Diktierfunktion ist gerade nicht verfügbar.",
     "dictationUnsaved": "Sie haben die Aufnahme noch nicht gespeichert.",
     "dictationWriting": "Wird aufgeschrieben…",
     "documentPassageCitation": "Dokument an der zitierten Stelle öffnen",

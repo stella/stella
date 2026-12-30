@@ -425,6 +425,7 @@
     "dictationSilent": "Nebyla zachycena žádná řeč.",
     "dictationTooLong": "Nahrávka je delší než minuta. Uložte si ji.",
     "dictationTranscribing": "Přepisuji…",
+    "dictationUnavailable": "Diktování teď není k dispozici.",
     "dictationUnsaved": "Nahrávka není uložená.",
     "dictationWriting": "Přepisuji…",
     "documentPassageCitation": "Otevřít dokument na citovaném místě",

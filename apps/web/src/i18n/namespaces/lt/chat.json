@@ -425,6 +425,7 @@
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTooLong": "Įrašas ilgesnis nei minutė. Jei norite jį pasilikti, išsaugokite.",
     "dictationTranscribing": "Transkribuojama…",
+    "dictationUnavailable": "Šiuo metu diktuoti negalima.",
     "dictationUnsaved": "Dar neišsaugojote šio įrašo.",
     "dictationWriting": "Užrašau diktuojamą tekstą…",
     "documentPassageCitation": "Atidaryti dokumentą cituotoje vietoje",

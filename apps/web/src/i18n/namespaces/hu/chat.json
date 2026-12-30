@@ -425,6 +425,7 @@
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTooLong": "A felvétel hosszabb egy percnél. Ha meg szeretné tartani, mentse el.",
     "dictationTranscribing": "Átírás…",
+    "dictationUnavailable": "A diktálás jelenleg nem érhető el.",
     "dictationUnsaved": "Még nem mentette a felvételt.",
     "dictationWriting": "Leírom a hallottakat…",
     "documentPassageCitation": "A dokumentum megnyitása az idézett résznél",

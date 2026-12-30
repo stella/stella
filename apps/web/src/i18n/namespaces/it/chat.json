@@ -425,6 +425,7 @@
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTooLong": "La registrazione dura più di un minuto. Salvala per conservarla.",
     "dictationTranscribing": "Trascrizione in corso…",
+    "dictationUnavailable": "Al momento la dettatura non è disponibile.",
     "dictationUnsaved": "Non hai salvato la registrazione.",
     "dictationWriting": "Trascrizione in corso…",
     "documentPassageCitation": "Apri il documento al passaggio citato",

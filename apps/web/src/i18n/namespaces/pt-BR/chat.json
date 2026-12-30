@@ -425,6 +425,7 @@
     "dictationSilent": "Nenhuma fala foi ouvida.",
     "dictationTooLong": "A gravação tem mais de um minuto. Salve-a se quiser mantê-la.",
     "dictationTranscribing": "Transcrevendo…",
+    "dictationUnavailable": "O ditado não está disponível no momento.",
     "dictationUnsaved": "Você ainda não salvou a gravação.",
     "dictationWriting": "Transcrevendo o ditado…",
     "documentPassageCitation": "Abrir o documento no trecho citado",

@@ -425,6 +425,7 @@
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTooLong": "Cet enregistrement dure plus d’une minute. Enregistrez-le pour le conserver.",
     "dictationTranscribing": "Transcription…",
+    "dictationUnavailable": "La dictée n’est pas disponible pour le moment.",
     "dictationUnsaved": "Vous ne l’avez pas enregistré.",
     "dictationWriting": "Transcription de la dictée…",
     "documentPassageCitation": "Ouvrir le document au passage cité",

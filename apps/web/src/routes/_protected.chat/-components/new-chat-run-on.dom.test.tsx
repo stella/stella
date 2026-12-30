@@ -20,6 +20,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import {
   isDisabledControl,
   pressWhenEnabled,
@@ -37,6 +38,11 @@ plugin({
     }));
   },
 });
+const { FakeRecorder, FakeTrack } =
+  await import("@/__fixtures__/dictation-recorder");
+const { Route: LayoutRoute } = await import("../route");
+const { Route: MatterNewRoute } =
+  await import("../workspaces/$workspaceId/new");
 const previousFetch = globalThis.fetch;
 
 const testing = await import("@testing-library/react");
@@ -528,6 +534,10 @@ const serve = ({
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
+      const dictation = chatDictationModels(pathname, request);
+      if (dictation !== undefined) {
+        return dictation;
+      }
       state.unexpected.push(`${request.method} ${pathname}`);
       return Response.json(
         { message: `Unexpected page test request: ${pathname}` },
@@ -540,10 +550,13 @@ const serve = ({
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];
+let restoreMic: (() => void) | undefined;
 
 afterEach(async () => {
   await testing.act(async () => stellaToast.dismiss());
   testing.cleanup();
+  restoreMic?.();
+  restoreMic = undefined;
   for (const client of clients) {
     client.clear();
   }
@@ -591,7 +604,15 @@ const createClient = () => {
  *  unless the test reads the thread page there. */
 const openNewChat = async (
   client: InstanceType<typeof QueryClient>,
-  { showsThread = false }: { showsThread?: boolean } = {},
+  {
+    showsThread = false,
+    matter = false,
+    beforeThread,
+  }: {
+    showsThread?: boolean;
+    matter?: boolean;
+    beforeThread?: () => Promise<void>;
+  } = {},
 ) => {
   const NewChat = ChatIndexRoute.options.component;
   if (NewChat === undefined) {
@@ -611,14 +632,48 @@ const openNewChat = async (
       </ToastProvider>
     ),
   });
-  const index = router.createRoute({
+  const Layout = LayoutRoute.options.component;
+  const MatterNew = MatterNewRoute.options.component;
+  if (!Layout || !MatterNew) {
+    throw new Error("Missing chat routes");
+  }
+  const layout = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/chat",
+    component: Layout,
+  });
+  const workspaceId = "00000000-0000-7000-8000-00000000aa11";
+  const matterNew = router.createRoute({
+    getParentRoute: () => layout,
+    path: "workspaces/$workspaceId/new",
+    component: MatterNew,
+  });
+  const matterThread = router.createRoute({
+    getParentRoute: () => layout,
+    path: "workspaces/$workspaceId/$threadId",
+    component: () => {
+      const threadId = matterThread.useParams({
+        select: (params) => toChatThreadId(params.threadId),
+      });
+      return (
+        <ChatThreadPage
+          threadRef={{ scope: "workspace", threadId, workspaceId }}
+          workspaceId={workspaceId}
+        />
+      );
+    },
+  });
+  const index = router.createRoute({
+    getParentRoute: () => layout,
+    path: "/",
     component: NewChat,
   });
   const thread = router.createRoute({
-    getParentRoute: () => protectedRoute,
-    path: "/chat/$threadId",
+    getParentRoute: () => layout,
+    path: "$threadId",
+    beforeLoad: async () => {
+      await beforeThread?.();
+    },
     component: () => {
       const threadId = thread.useParams({
         select: (params) => toChatThreadId(params.threadId),
@@ -635,9 +690,16 @@ const openNewChat = async (
   });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([
-      protectedRoute.addChildren([index, thread, elsewhere]),
+      protectedRoute.addChildren([
+        layout.addChildren([index, thread, matterNew, matterThread]),
+        elsewhere,
+      ]),
     ]),
-    history: router.createMemoryHistory({ initialEntries: ["/chat"] }),
+    history: router.createMemoryHistory({
+      initialEntries: [
+        matter ? `/chat/workspaces/${workspaceId}/new` : "/chat",
+      ],
+    }),
     isServer: false,
   });
   await appRouter.load();
@@ -750,6 +812,236 @@ const typeInto = (threadId: string, text: string) => {
     );
   });
 };
+
+const recordFailedTake = async (
+  ui: Awaited<ReturnType<typeof openNewChat>>["ui"],
+) => {
+  const audio = await import("@/components/chat/chat-dictation-audio");
+  const post = spyOn(audio, "transcribeDictationAudio")
+    .mockResolvedValueOnce({ type: "error", error: new Error("Offline") })
+    .mockResolvedValue({ type: "text", text: "Recovered." });
+  const track = new FakeTrack();
+  const mic = mock(
+    async () =>
+      await Promise.resolve({
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      }),
+  );
+  const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  const recorder = Object.getOwnPropertyDescriptor(globalThis, "MediaRecorder");
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: mic },
+  });
+  Object.defineProperty(globalThis, "MediaRecorder", {
+    configurable: true,
+    value: FakeRecorder,
+  });
+  restoreMic = () => {
+    if (devices) {
+      Object.defineProperty(navigator, "mediaDevices", devices);
+    } else {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+    if (recorder) {
+      Object.defineProperty(globalThis, "MediaRecorder", recorder);
+    } else {
+      Reflect.deleteProperty(globalThis, "MediaRecorder");
+    }
+    FakeRecorder.made.length = 0;
+  };
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.dictate }),
+  );
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.dictationFinish }),
+  );
+  await ui.findByRole("button", { name: messages.chat.dictationSave });
+  return { post, mic };
+};
+
+test.each(["Send", "Enter", "matter", "saved", "transcribing"])(
+  "the first message keeps the recording in the opened chat (%s)",
+  async (via) => {
+    const reading = Promise.withResolvers<"read">();
+    const server = serve({
+      answerReads: async () =>
+        via === "transcribing" ? await reading.promise : "read",
+    });
+    const matter = via === "matter";
+    const { ui, appRouter } = await openNewChat(createClient(), {
+      showsThread: true,
+      matter,
+    });
+    const { post, mic } = await recordFailedTake(ui);
+    const original = post.mock.calls[0]?.[0].audio;
+    expect(await original?.text()).toBe("recorded");
+    const path = appRouter.state.location.pathname;
+    const field = ui.getByRole("textbox");
+    if (matter) {
+      expect(path).toMatch(/^\/chat\/workspaces\/[^/]+\/(?!new$)[^/]+$/u);
+    } else {
+      expect(path).toBe("/chat");
+    }
+    if (via === "saved") {
+      const downloads = await import("@/lib/utils");
+      const save = spyOn(downloads, "downloadFile").mockImplementation(
+        () => undefined,
+      );
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.dictationSave }),
+      );
+      expect(save).toHaveBeenCalledTimes(1);
+    }
+    field.textContent = "First message";
+    testing.fireEvent.input(field);
+    const send = () =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt });
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+    if (via === "Enter") {
+      testing.fireEvent.keyDown(field, {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+      });
+    } else {
+      testing.fireEvent.click(send());
+    }
+    if (via === "transcribing") {
+      post.mockImplementationOnce(async ({ signal }) => {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve());
+        });
+        return { type: "silent" };
+      });
+      await pressWhenEnabled(() =>
+        ui.getByRole("button", { name: messages.common.tryAgain }),
+      );
+      expect(post).toHaveBeenCalledTimes(2);
+      reading.resolve("read");
+    }
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    if (matter) {
+      expect(appRouter.state.location.pathname).toBe(path);
+      expect(ui.getByRole("textbox") === field).toBe(true);
+    } else {
+      await testing.waitFor(() =>
+        expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+      );
+      await testing.waitFor(() => expect(field.isConnected).toBe(false));
+    }
+    await ui.findByRole("button", { name: messages.chat.dictationSave });
+    expect(server.unexpected).toEqual([]);
+    if (via === "saved") {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.common.delete }),
+      );
+      expect(ui.getByRole("alert").textContent).not.toContain(
+        messages.chat.dictationUnsaved,
+      );
+      return;
+    }
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.common.tryAgain }),
+    );
+    await testing.waitFor(() =>
+      expect(ui.getByRole("textbox").textContent).toContain("Recovered."),
+    );
+    expect(post.mock.calls.at(-1)?.[0].audio === original).toBe(true);
+    expect(post).toHaveBeenCalledTimes(via === "transcribing" ? 3 : 2);
+    expect(mic).toHaveBeenCalledTimes(1);
+    expect(server.sends).toHaveLength(1);
+  },
+);
+test.each(["save", "retry succeeds", "retry fails", "detour"])(
+  "the opening chat takes the latest dictation state (%s)",
+  async (change) => {
+    const server = serve();
+    const ready = Promise.withResolvers<undefined>();
+    const opened = mock(async () => await ready.promise);
+    const { ui, appRouter } = await openNewChat(createClient(), {
+      showsThread: true,
+      beforeThread: opened,
+    });
+    const { post } = await recordFailedTake(ui);
+    const field = ui.getByRole("textbox");
+    typeDraft(server, "A message");
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(field.isConnected).toBe(true);
+    const save = () =>
+      ui.getByRole("button", { name: messages.chat.dictationSave });
+    if (change === "detour") {
+      const [id] = server.threadIds;
+      if (!id) {
+        throw new Error("Missing first thread");
+      }
+      const other = "00000000-0000-7000-8000-000000000022";
+      const sent = server.takenWithMatters;
+      server.takenWithMatters = null;
+      await testing.act(async () => {
+        const second = appRouter.navigate({ href: `/chat/${other}` });
+        ready.resolve(undefined);
+        await second;
+      });
+      expect(appRouter.state.location.pathname).toBe(`/chat/${other}`);
+      expect(
+        ui.queryByRole("button", { name: messages.chat.dictationSave }),
+      ).toBeNull();
+      server.takenWithMatters = sent;
+      await testing.act(async () => {
+        await appRouter.navigate({ href: `/chat/${id}` });
+      });
+    } else {
+      if (change === "save") {
+        const downloads = await import("@/lib/utils");
+        spyOn(downloads, "downloadFile").mockImplementation(() => undefined);
+        testing.fireEvent.click(save());
+      } else {
+        if (change === "retry fails") {
+          post.mockResolvedValueOnce({ type: "silent" });
+        }
+        await pressWhenEnabled(() =>
+          ui.getByRole("button", { name: messages.common.tryAgain }),
+        );
+        if (change === "retry succeeds") {
+          await testing.waitFor(() =>
+            expect(field.textContent).toBe("Recovered."),
+          );
+        } else {
+          await ui.findByText(messages.chat.dictationSilent);
+        }
+      }
+      ready.resolve(undefined);
+    }
+    await testing.waitFor(() => expect(field.isConnected).toBe(false));
+    const shown = await ui.findByRole("textbox");
+    if (change === "retry succeeds") {
+      await testing.waitFor(() => expect(shown.textContent).toBe("Recovered."));
+      expect(
+        ui.queryByRole("button", { name: messages.chat.dictationSave }),
+      ).toBeNull();
+    } else {
+      await testing.waitFor(() => expect(save()).toBeDefined());
+      if (change === "retry fails") {
+        expect(ui.getByText(messages.chat.dictationSilent)).toBeDefined();
+      }
+      if (change === "save") {
+        testing.fireEvent.click(
+          ui.getByRole("button", { name: messages.common.delete }),
+        );
+        expect(ui.getByRole("alert").textContent).not.toContain(
+          messages.chat.dictationUnsaved,
+        );
+      }
+    }
+    expect(server.sends).toHaveLength(1);
+    expect(server.unexpected).toEqual([]);
+  },
+);
 
 const AUTO_LABEL = messages.chat.modelSelector.autoLabel;
 /** The where chip of a chat on the member's computer, by its full name. */
@@ -938,8 +1230,10 @@ test("a message whose chat's start could not be read stays in the composer until
     start: CODEX,
     answerReads: async () => await Promise.resolve(outcome),
   });
-  const { ui } = await openNewChat(createClient());
+  const { ui, appRouter } = await openNewChat(createClient());
   await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+  await recordFailedTake(ui);
+  const kept = ui.getByRole("button", { name: messages.chat.dictationSave });
   typeDraft(server, "Run the tests");
   const send = await ui.findByRole("button", {
     name: messages.chat.sendPrompt,
@@ -962,6 +1256,8 @@ test("a message whose chat's start could not be read stays in the composer until
   expect(server.sends).toEqual([]);
   expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
 
+  expect(appRouter.state.location.pathname).toBe("/chat");
+  expect(kept.isConnected).toBe(true);
   // No place is claimed, least of all the cloud.
   expect(
     await ui.findByRole("button", { name: messages.chat.runOn.checkFailed }),
