@@ -49,10 +49,32 @@ fn window_labels() -> BTreeSet<String> {
     .unwrap()
     .flat_map(|entry| {
       let source = std::fs::read(entry.unwrap().path()).unwrap();
-      let capability: serde_json::Value = serde_json::from_slice(&source).unwrap();
-      serde_json::from_value::<Vec<String>>(capability["windows"].clone()).unwrap()
+      labels_in(&serde_json::from_slice(&source).unwrap())
     })
     .collect()
+}
+
+fn labels_in(capability: &serde_json::Value) -> Vec<String> {
+  let labels: Vec<String> =
+    serde_json::from_value(capability["windows"].clone()).unwrap();
+  assert!(!labels.is_empty(), "a capability names no window");
+  assert!(
+    labels.iter().all(|label| !label.is_empty()),
+    "a capability names a window without a label"
+  );
+  labels
+}
+
+#[test]
+#[should_panic(expected = "a capability names no window")]
+fn a_capability_without_a_window_is_refused() {
+  labels_in(&serde_json::json!({ "windows": [] }));
+}
+
+#[test]
+#[should_panic(expected = "a capability names a window without a label")]
+fn a_capability_with_an_empty_label_is_refused() {
+  labels_in(&serde_json::json!({ "windows": ["main", ""] }));
 }
 
 fn access(app: &App<MockRuntime>, label: &str, command: &str) -> Access {

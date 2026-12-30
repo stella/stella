@@ -10,6 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { CLIPS_COPY_WINDOW_LABELS } from "../src/clipboard/clips-copy-routing";
@@ -154,6 +159,28 @@ const fixedFrameViolations = (source: string) =>
 const readSource = async (sourcePath: string, root = DESKTOP_ROOT) =>
   readFile(path.join(root, sourcePath), "utf-8");
 
+const RUST_SOURCES = "src-tauri/src/**/*.rs";
+const PAGE_SOURCES = "src/**/*.{html,js,jsx,ts,tsx}";
+
+/** Lists files the way the system it runs on spells their paths. */
+type Scanner = {
+  pathApi: Pick<typeof path, "sep">;
+  scan: (pattern: string, root: string) => Promise<string[]>;
+};
+
+const NATIVE_SCANNER: Scanner = {
+  pathApi: path,
+  scan: async (pattern, root) =>
+    Array.fromAsync(new Bun.Glob(pattern).scan(root)),
+};
+
+/** The files under `root` that match, named with forward slashes. */
+const filesMatching = async (
+  pattern: string,
+  root: string,
+  { pathApi, scan }: Scanner = NATIVE_SCANNER,
+) => (await scan(pattern, root)).map((file) => portablePath(file, pathApi));
+
 const byName = (left: string, right: string) => left.localeCompare(right);
 
 const permissionFor = (command: string) =>
@@ -201,6 +228,30 @@ const inlineModules = (pagePath: string, page: string) =>
     source: match.groups?.["source"] ?? "",
   }));
 
+/** Sets the theme before the first paint. As a file no window's walk reaches,
+ * it is caught once it names a command. */
+const PREPAINT_SCRIPT = '<script src="/prepaint-theme.js"></script>';
+/** Runs `ENTRY_MODULE`, which the walk of every shell window starts from. */
+const SHELL_SCRIPT = '<script src="/main.tsx" type="module"></script>';
+
+/** What is wrong with the scripts of a page: any script the walk does not
+ * follow, and a shell without its entry module. */
+const pageScriptFaults = (pagePath: string, page: string) => {
+  const isShell = pagePath === `${PAGES_DIRECTORY}/${SHELL_PAGE}`;
+  const unread = page
+    .replaceAll(PREPAINT_SCRIPT, " ")
+    .replaceAll(isShell ? SHELL_SCRIPT : INLINE_MODULE_PATTERN, " ")
+    .matchAll(/<script\b[^>]*>?/giu);
+  return [
+    ...(isShell && page.split(SHELL_SCRIPT).length !== 2
+      ? [`${pagePath}: does not load ${ENTRY_MODULE} once`]
+      : []),
+    ...[...unread].map(
+      ([tag]) => `${pagePath}: ${tag} is a script this test does not follow`,
+    ),
+  ];
+};
+
 /** The commands a script or page names in code: comments and types, which
  * may mention one, are gone. */
 const namedCommandsInFile = (
@@ -225,11 +276,10 @@ const namedCommandsInFile = (
  * root of the app. */
 const pathInApp = (root: string, modulePath: string) => {
   const absolute = path.resolve(modulePath);
-  const prefix = `${root}${path.sep}`;
-  if (!absolute.startsWith(prefix)) {
+  if (!isPathInside(root, absolute)) {
     throw new TypeError(`${modulePath} is outside ${root}`);
   }
-  return absolute.slice(prefix.length).replaceAll(path.sep, "/");
+  return repoRelativePath(root, absolute);
 };
 
 type WalkOptions = {
@@ -339,17 +389,57 @@ const windowScreens = async (root: string) => {
   return screens;
 };
 
+const TEST_MODULE_PATTERN = /#\[cfg\(test\)\]\s*mod (\w+);/gu;
+const RUST_COMMENT_PATTERN = /(?<![:"'`])\/\/[^\n]*/gu;
+/** An import that can bring the constructor in under another spelling, and
+ * the constructor taken as a value. */
+const INDIRECT_BUILDER_PATTERN =
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*\bapp_window\b|\bapp_window::builder\b(?!\()/mu;
+
+/** The files a Rust module declares for tests alone, which open no window of
+ * the app. */
+const testOnlyFiles = (file: string, source: string) => {
+  const { dir, name } = path.posix.parse(file);
+  const directory = ["lib", "main", "mod"].includes(name)
+    ? dir
+    : `${dir}/${name}`;
+  return [...source.matchAll(TEST_MODULE_PATTERN)].flatMap(
+    ([, module = ""]) => [
+      `${directory}/${module}.rs`,
+      `${directory}/${module}/mod.rs`,
+    ],
+  );
+};
+
 type OpenedWindow = { label: string; openedBy: string; page: string };
 
 /**
  * The windows Rust opens, read from every call of the one constructor:
- * manager, label (a literal or a constant) and page.
+ * manager, label (a literal or a constant) and page. The call is spelled one
+ * way: a module that imports from `app_window` fails.
  */
-const openedWindows = async (root: string): Promise<OpenedWindow[]> => {
+const openedWindows = async (
+  root: string,
+  scanner: Scanner,
+): Promise<OpenedWindow[]> => {
   const sources = new Map<string, string>();
-  for await (const file of new Bun.Glob("src-tauri/src/**/*.rs").scan(root)) {
+  for (const file of await filesMatching(RUST_SOURCES, root, scanner)) {
     if (file !== WINDOW_BUILDER_OWNER) {
       sources.set(file, await readSource(file, root));
+    }
+  }
+  for (const file of [...sources].flatMap(([declaring, source]) =>
+    testOnlyFiles(declaring, source),
+  )) {
+    sources.delete(file);
+  }
+  for (const [file, source] of sources) {
+    if (
+      INDIRECT_BUILDER_PATTERN.test(source.replaceAll(RUST_COMMENT_PATTERN, ""))
+    ) {
+      throw new TypeError(
+        `${file} reaches ${WINDOW_BUILDER.slice(0, -1)} without calling it by its path: import nothing from app_window and call crate::${WINDOW_BUILDER}...)`,
+      );
     }
   }
   const constants = new Map<string, Set<string>>();
@@ -406,9 +496,17 @@ type SurveyedWindow = {
 };
 
 type Survey = {
+  /** Every command the native side registers. */
+  registered: ReadonlySet<string>;
   windows: SurveyedWindow[];
   /** Windows, capabilities and files that do not belong together. */
   strays: string[];
+};
+
+type SurveyOptions = {
+  root?: string;
+  filesOfNoWindow?: ReadonlyMap<string, string>;
+  scanner?: Scanner;
 };
 
 /**
@@ -416,13 +514,14 @@ type Survey = {
  * its capability grants. The windows come from Rust, their capabilities from
  * the capability files, and their modules from the imports of their page.
  */
-const surveyWindows = async (
+const surveyWindows = async ({
   root = DESKTOP_ROOT,
   filesOfNoWindow = FILES_OF_NO_WINDOW,
-): Promise<Survey> => {
+  scanner = NATIVE_SCANNER,
+}: SurveyOptions = {}): Promise<Survey> => {
   const registered = await registeredCommands(root);
   const [opened, screens, capabilityFiles] = await Promise.all([
-    openedWindows(root),
+    openedWindows(root, scanner),
     windowScreens(root),
     readdir(path.join(root, CAPABILITIES_DIRECTORY)),
   ]);
@@ -535,9 +634,10 @@ const surveyWindows = async (
   }
 
   const unloaded = new Set(filesOfNoWindow.keys());
-  for await (const file of new Bun.Glob("src/**/*.{html,js,jsx,ts,tsx}").scan(
-    root,
-  )) {
+  for (const file of await filesMatching(PAGE_SOURCES, root, scanner)) {
+    if (file.endsWith(".html")) {
+      strays.push(...pageScriptFaults(file, await readSource(file, root)));
+    }
     if (reached.has(file)) {
       if (filesOfNoWindow.has(file)) {
         strays.push(`${file}: a window loads it, yet it is listed as unloaded`);
@@ -560,7 +660,7 @@ const surveyWindows = async (
       strays.push(`${file}: listed as unloaded, yet it names no command`);
     }
   }
-  return { windows, strays };
+  return { registered, windows, strays };
 };
 
 /** The commands a window's page can call and its capability lacks. */
@@ -624,9 +724,18 @@ const capabilityWindows = (
     !("windows" in capability) ||
     !Array.isArray(capability.windows)
   ) {
-    throw new TypeError(`${capabilityPath} names no windows`);
+    throw new TypeError(`${capabilityPath} has no list of windows`);
   }
-  return capability.windows.map(String);
+  const windows: unknown[] = capability.windows;
+  const labels = windows.flatMap((label) =>
+    typeof label === "string" && label !== "" ? [label] : [],
+  );
+  if (labels.length === 0 || labels.length !== windows.length) {
+    throw new TypeError(
+      `${capabilityPath} names no window, or one without a label`,
+    );
+  }
+  return labels;
 };
 
 const grantedCommands = async (capabilityPath: string) =>
@@ -652,6 +761,8 @@ app_window::builder(app, PANEL_LABEL, "index.html", WindowKind::Panel);`,
     '{ "windows": ["main"], "permissions": ["allow-get-a"] }',
   [`${CAPABILITIES_DIRECTORY}/panel.json`]:
     '{ "windows": ["panel"], "permissions": ["allow-get-b"] }',
+  [`${PAGES_DIRECTORY}/${SHELL_PAGE}`]:
+    '<script src="/prepaint-theme.js"></script>\n<script src="/main.tsx" type="module"></script>',
   [ENTRY_MODULE]: `
 const SETTINGS_SCREEN: WindowScreen = {
   load: async () => import("./App"),
@@ -677,7 +788,7 @@ export const getB = () => invoke(COMMAND);`,
 
 const surveyFixture = async (
   changes: Readonly<Record<string, string>>,
-  filesOfNoWindow: ReadonlyMap<string, string> = new Map(),
+  { filesOfNoWindow = new Map(), ...options }: Omit<SurveyOptions, "root"> = {},
 ) => {
   // The bundler reports real paths, and macOS links its temporary directory.
   const root = await mkdtemp(
@@ -691,7 +802,11 @@ const surveyFixture = async (
       await mkdir(path.dirname(path.join(root, file)), { recursive: true });
       await Bun.write(path.join(root, file), source);
     }
-    const { strays, windows } = await surveyWindows(root, filesOfNoWindow);
+    const { strays, windows } = await surveyWindows({
+      ...options,
+      filesOfNoWindow,
+      root,
+    });
     return {
       missing: Object.fromEntries(
         windows.map((window) => [window.label, missingGrants(window)]),
@@ -848,6 +963,136 @@ export const getC = () => invoke(COMMANDS[0]);`,
     ).toContain("opens a window whose label this test cannot read");
   });
 
+  test("a window opened through an import of the constructor is caught", async () => {
+    const call = '(app, "extra", "index.html", WindowKind::App);';
+    for (const source of [
+      `use crate::app_window::builder;\nbuilder${call}`,
+      `use crate::app_window::{\n  WindowKind,\n  builder,\n};\nbuilder${call}`,
+      `use crate::app_window::builder as open;\nopen${call}`,
+      `use crate::app_window::*;\nbuilder${call}`,
+      `use crate::app_window as windows;\nwindows::builder${call}`,
+      `use crate::{app_window::{builder}, lib};\nbuilder${call}`,
+      `pub(crate) use crate::app_window::builder;`,
+      `let open = crate::app_window::builder;\nopen${call}`,
+    ]) {
+      const outcome = await rejectionOf(
+        surveyFixture({ "src-tauri/src/extra.rs": source }),
+      );
+      expect(String(outcome), source).toContain(
+        "src-tauri/src/extra.rs reaches app_window::builder without calling it by its path",
+      );
+    }
+  });
+
+  test("a module compiled for tests alone opens no window of the app", async () => {
+    const checks =
+      'use crate::app_window::builder;\nbuilder(app, label, "index.html", WindowKind::App);';
+    const files = {
+      "src-tauri/src/lib.rs": "#[cfg(test)]\nmod checks;\nmod feature;",
+      "src-tauri/src/checks.rs": checks,
+      "src-tauri/src/feature.rs": "#[cfg(test)]\nmod checks;",
+      "src-tauri/src/feature/checks.rs": checks,
+    };
+    expect((await surveyFixture(files)).strays).toEqual([]);
+    expect(
+      String(
+        await rejectionOf(
+          surveyFixture({ ...files, "src-tauri/src/lib.rs": "mod checks;" }),
+        ),
+      ),
+    ).toContain("src-tauri/src/checks.rs reaches app_window::builder");
+  });
+
+  test("a page script the walk does not follow is caught", async () => {
+    const shellPath = `${PAGES_DIRECTORY}/${SHELL_PAGE}`;
+    const shell = FIXTURE_FILES[shellPath];
+    const promptPath = `${PAGES_DIRECTORY}/prompt.html`;
+    const prompt =
+      '<script src="/prepaint-theme.js"></script>\n<script type="module">\nexport {};\n</script>';
+    expect((await surveyFixture({ [promptPath]: prompt })).strays).toEqual([]);
+    for (const tag of [
+      "<script>",
+      '<script type="module" async>',
+      "<script type='module'>",
+      '<SCRIPT TYPE="module">',
+      '<script type="module" src="./other.ts">',
+      '<script src="/other.js">',
+    ]) {
+      const added = `\n${tag}window.invoke("get_c")</script>`;
+      for (const [file, page] of [
+        [promptPath, prompt],
+        [shellPath, shell],
+      ] as const) {
+        expect((await surveyFixture({ [file]: page + added })).strays).toEqual([
+          `${file}: ${tag} is a script this test does not follow`,
+        ]);
+      }
+    }
+    // The shell runs its entry module and nothing inline.
+    expect(
+      (
+        await surveyFixture({
+          [shellPath]: `${shell}\n<script type="module">export {};</script>`,
+        })
+      ).strays,
+    ).toEqual([
+      `${shellPath}: <script type="module"> is a script this test does not follow`,
+    ]);
+    expect(
+      (await surveyFixture({ [shellPath]: "<main></main>" })).strays,
+    ).toEqual([`${shellPath}: does not load ${ENTRY_MODULE} once`]);
+  });
+
+  test("a capability without a window is caught", async () => {
+    for (const windows of ["[]", '[""]', '["main", ""]', '["main", 1]']) {
+      const outcome = await rejectionOf(
+        surveyFixture({
+          [`${CAPABILITIES_DIRECTORY}/default.json`]: `{ "windows": ${windows}, "permissions": ["allow-get-a"] }`,
+        }),
+      );
+      expect(String(outcome), windows).toContain(
+        `${CAPABILITIES_DIRECTORY}/default.json names no window, or one without a label`,
+      );
+    }
+  });
+
+  test("the survey reads the same app from paths spelled as on Windows", async () => {
+    const orphan = {
+      "src/mainview/Orphan.tsx": `
+import { invoke } from "@tauri-apps/api/core";
+export const Orphan = () => invoke("get_c");`,
+      [WINDOW_BUILDER_OWNER]: "app_window::builder(unread)",
+    };
+    const windows = await surveyFixture(orphan, {
+      scanner: {
+        pathApi: path.win32,
+        scan: async (pattern, root) =>
+          (await NATIVE_SCANNER.scan(pattern, root)).map((file) =>
+            file.replaceAll("/", () => path.win32.sep),
+          ),
+      },
+    });
+    expect(windows).toEqual(await surveyFixture(orphan));
+    expect(windows.strays).toEqual([
+      "src/mainview/Orphan.tsx: no window loads it, yet it names get_c",
+    ]);
+  });
+
+  test("a grant taken from a real capability is missed", async () => {
+    const known = "account_record_use";
+    const { registered, windows } = await surveyWindows();
+    expect(registered).toContain(known);
+    const settings = windows.find(({ label }) => label === SETTINGS_WINDOW);
+    if (settings === undefined) {
+      throw new TypeError("No settings window");
+    }
+    const permissions = new Set(settings.permissions);
+    expect(permissions.delete(permissionFor(known))).toBe(true);
+    expect(missingGrants({ ...settings, permissions })).toEqual([
+      permissionFor(known),
+    ]);
+  });
+
   test("a new file that names a command and no window loads is caught", async () => {
     const { strays } = await surveyFixture({
       "src/mainview/Orphan.tsx": `
@@ -864,7 +1109,7 @@ export const Orphan = () => invoke("get_c");`,
 
   test("a file listed as unloaded is caught once a window loads it", async () => {
     const file = "src/mainview/Later.tsx";
-    const listed = new Map([[file, "not shown yet"]]);
+    const listed = { filesOfNoWindow: new Map([[file, "not shown yet"]]) };
     const later = {
       [file]: `
 import { invoke } from "@tauri-apps/api/core";
@@ -889,9 +1134,8 @@ export const Later = () => invoke("get_a");`,
   });
 
   test("every window under its title bar is registered with its drag strip", async () => {
-    const glob = new Bun.Glob("src-tauri/src/**/*.rs");
     const overlayModules: string[] = [];
-    for await (const modulePath of glob.scan({ cwd: DESKTOP_ROOT })) {
+    for (const modulePath of await filesMatching(RUST_SOURCES, DESKTOP_ROOT)) {
       const source = await readSource(modulePath);
       const count = source.split(OVERLAY_TITLE_BAR).length - 1;
       if (count > 0) {
