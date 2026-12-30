@@ -164,8 +164,10 @@ const SsoConnections = ({
   onChanged,
   providers,
   providersTruncated,
+  requirement,
 }: {
   providers: readonly OrganizationSsoProviderSummary[];
+  requirement: OrganizationSsoPolicyRequirement;
   /** The organization has more providers than `providers` holds. */
   providersTruncated: boolean;
   onChanged: Refresh;
@@ -183,6 +185,7 @@ const SsoConnections = ({
   });
   const view = queryView(capabilities);
   const canSignInByCode =
+    requirement === "optional" &&
     capabilities.fetchStatus === "idle" &&
     view.type === "items" &&
     view.refetchError === undefined &&
@@ -1029,6 +1032,7 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         onChanged={onChanged}
         providers={settings.providers}
         providersTruncated={truncated.has("providers")}
+        requirement={settings.requirement}
       />
       <SsoSignInMode
         membersWithoutSsoCount={settings.membersWithoutSsoCount}

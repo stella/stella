@@ -440,6 +440,45 @@ test.each([
   },
 );
 
+test("required SSO with another provider offers no return by email code", async () => {
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  serve(
+    () => panic("unexpected write"),
+    () => Response.json({ emailOtp: true }),
+  );
+  const { client } = await mount({
+    ...SETTINGS,
+    requirement: "required",
+    providers: [
+      provider,
+      {
+        ...provider,
+        id: "another-row",
+        providerId: "another",
+        domains: ["another.test"],
+      },
+    ],
+  });
+  const buttons = await screen.findAllByRole("button", {
+    name: messages.common.delete,
+  });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons.at(0) ?? panic("no delete button"));
+  const dialog = await screen.findByRole("alertdialog");
+  const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+  await waitFor(() =>
+    expect(
+      client.getQueryData(authCapabilitiesOptions.queryKey)?.emailOtp,
+    ).toBe(true),
+  );
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.providerRemovalAccess", {
+      provider: isolatedText(provider.providerId),
+    }),
+  );
+  expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
+});
+
 test("removing a provider members still need says to make SSO an option first", async () => {
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
   serve(() =>
@@ -467,8 +506,13 @@ test("removing a provider members still need says to make SSO an option first", 
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
   fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: provider.providerId },
+    target: { value: isolatedText(provider.providerId) },
   });
+  expect(
+    isDisabledControl(
+      within(dialog).getByRole("button", { name: messages.common.delete }),
+    ),
+  ).toBe(false);
   fireEvent.click(
     within(dialog).getByRole("button", { name: messages.common.delete }),
   );
