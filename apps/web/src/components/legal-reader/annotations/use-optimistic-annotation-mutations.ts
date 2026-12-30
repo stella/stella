@@ -47,7 +47,7 @@ export const pendingMarkIds = (stamp: number, rowCount: number) => ({
  * the reader picks a colour. One row per paragraph, under one group when
  * there are several, as the server lays them out.
  */
-const pendingRows = ({
+export const pendingReaderAnnotationRows = ({
   author,
   input,
   stamp,
@@ -299,7 +299,7 @@ export const useOptimisticMarkMutations = <
   };
 };
 
-/** The reader-annotation rows of the case-law reader and claim comments. */
+/** The reader-annotation rows of claim comments. */
 export const useOptimisticAnnotationMutations = <
   TCreate,
   TCreated,
@@ -315,5 +315,9 @@ export const useOptimisticAnnotationMutations = <
   useOptimisticMarkMutations({
     ...requests,
     pendingRows: ({ author, input, stamp }) =>
-      pendingRows({ author, input: pendingInput(input), stamp }),
+      pendingReaderAnnotationRows({
+        author,
+        input: pendingInput(input),
+        stamp,
+      }),
   });

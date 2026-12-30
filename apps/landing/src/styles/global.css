@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@stll/ui/soft-surface.css";
+@import "@stll/ui/shadows-theme.css";
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
@@ -73,6 +74,10 @@
   --terminal-foreground: #f2f1ee;
   --terminal-muted: #858b97;
   --terminal-accent: #79acd0;
+  --landing-changelog-featured-shadow: 0 24px 72px
+    color-mix(in srgb, #1c1917 7%, transparent);
+  --landing-changelog-card-shadow: 0 14px 44px
+    color-mix(in srgb, #1c1917 5%, transparent);
 }
 
 .dark {
@@ -100,6 +105,10 @@
   --success: #3fa674;
   --warning: #f59e0b;
   --warning-foreground: #fcd34d;
+  --landing-changelog-featured-shadow: 0 24px 72px
+    color-mix(in srgb, var(--color-black) 36%, transparent);
+  --landing-changelog-card-shadow: 0 14px 44px
+    color-mix(in srgb, var(--color-black) 28%, transparent);
 }
 
 /* Hues the product previews, frames and illustrations draw with, the same in
@@ -114,6 +123,11 @@
   --accent-iris: #6264a7;
   --illustration-accent: #549cd1;
   --preview-window-shadow: rgb(15 23 42 / 0.5);
+  --landing-stage-shadow: 0 42px 110px -54px var(--preview-window-shadow);
+  --landing-menu-shadow: 0 24px 48px -20px
+    color-mix(in srgb, var(--color-black) 55%, transparent);
+  --landing-frame-shadow: 0 18px 42px -30px
+    color-mix(in srgb, var(--color-black) 50%, transparent);
   /* macOS window chrome drawn in the product mockups. */
   --mac-close: #ff5f57;
   --mac-maximize: #28c840;

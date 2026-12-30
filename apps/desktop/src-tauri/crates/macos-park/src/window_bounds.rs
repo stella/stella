@@ -117,6 +117,15 @@ pub fn frontmost_window_number(pid: i32) -> Option<u32> {
   u32::try_from(number(&window, "kCGWindowNumber")?).ok()
 }
 
+/// Use the same front-to-back ordering as the dictation focus check.
+pub fn frontmost_window_bounds(pid: i32) -> Option<WindowBounds> {
+  let windows = on_screen_windows()?;
+  let window = windows
+    .iter()
+    .find(|window| is_normal_window_of(window, pid))?;
+  bounds(&window)
+}
+
 /// The largest on-screen normal window of process `pid`.
 pub fn largest_window_bounds(pid: i32) -> Option<WindowBounds> {
   on_screen_windows()?

@@ -21,7 +21,41 @@ export type DownloadQuestion = {
   batchName: string | null;
   report: Extract<DownloadReport, { status: "checked" }>;
   target: DesktopOpenTarget | null;
-  answer: (save: boolean) => void;
+  answer: (save: boolean | "unavailable") => void;
+};
+
+// An inspection notice has its own action. Only dialogs wait for one another.
+const inspectionNotices = (
+  warn: (name: string, answer: (yes: boolean) => void) => () => void,
+) => {
+  const notices = new Map<string | symbol, () => void>();
+  const warnUnchecked = (
+    fileName: string,
+    answer: (yes: boolean) => void,
+    key: string | symbol = Symbol("unchecked"),
+  ) => {
+    const finish = (yes: boolean) => {
+      if (notices.get(key) === stop) {
+        notices.delete(key);
+        answer(yes);
+      }
+    };
+    const stop = () => {
+      finish(false);
+      dismiss();
+    };
+    notices.set(key, stop);
+    const dismiss = warn(fileName, finish);
+  };
+  return {
+    warnUnchecked,
+    retire: (key: string) => notices.get(key)?.(),
+    closeNotices: () => {
+      for (const stop of notices.values()) {
+        stop();
+      }
+    },
+  };
 };
 
 export const createDownloadVisit = (
@@ -46,22 +80,7 @@ export const createDownloadVisit = (
   let cancel: (() => void) | undefined;
   let live = true;
   const current = () => live;
-  // An inspection notice has its own action. Only dialogs wait for one another.
-  const notices = new Set<() => void>();
-  const confirmUnchecked = async (fileName: string) => {
-    const answer = Promise.withResolvers<boolean>();
-    const dismiss = warn(fileName, answer.resolve);
-    const stop = () => {
-      answer.resolve(false);
-      dismiss();
-    };
-    notices.add(stop);
-    try {
-      return await answer.promise;
-    } finally {
-      notices.delete(stop);
-    }
-  };
+  const { warnUnchecked, retire, closeNotices } = inspectionNotices(warn);
   let tail = Promise.resolve();
   const decide = async (
     fileName: string,
@@ -80,7 +99,7 @@ export const createDownloadVisit = (
     if (!current()) {
       return false;
     }
-    const answer = Promise.withResolvers<boolean>();
+    const answer = Promise.withResolvers<boolean | "unavailable">();
     cancel = () => answer.resolve(false);
     visibleName = fileName;
     sequence++;
@@ -124,12 +143,16 @@ export const createDownloadVisit = (
       return false;
     }
     if (report.status === "unavailable") {
-      if (!(await confirmUnchecked(fileName)) || !current()) {
+      const answer = Promise.withResolvers<boolean>();
+      warnUnchecked(fileName, answer.resolve);
+      if (!(await answer.promise) || !current()) {
         return false;
       }
       save(blob, fileName, "reviewed");
       return true;
     }
+    const copy = JSON.stringify([attempts.identity, report.digest]);
+    retire(copy);
     const key = JSON.stringify([attempts.identity, report]);
     const previous = attempts.decisions.get(key);
     if (previous) {
@@ -153,8 +176,22 @@ export const createDownloadVisit = (
         : null,
     );
     tail = decision.then(() => undefined);
-    const completed = decision.then((yes) => {
-      if (!yes || !current()) {
+    const completed = decision.then((answer) => {
+      if (!current() || answer === false) {
+        return false;
+      }
+      if (answer === "unavailable") {
+        // The notice owns the remaining choice. Release the initiating button
+        // and never remember a download made without the question.
+        warnUnchecked(
+          fileName,
+          (accepted) => {
+            if (accepted) {
+              save(blob, fileName, "reviewed");
+            }
+          },
+          copy,
+        );
         return false;
       }
       save(blob, fileName, "reviewed");
@@ -212,9 +249,7 @@ export const createDownloadVisit = (
     close: () => {
       live = false;
       cancel?.();
-      for (const stop of notices) {
-        stop();
-      }
+      closeNotices();
       confirmed.clear();
     },
   };

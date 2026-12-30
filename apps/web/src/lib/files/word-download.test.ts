@@ -288,3 +288,81 @@ test("a non-Word export cannot save DOCX by name or by content type", () => {
     "Word files require prepareDownload",
   );
 });
+
+test("dismissing a failed prompt's notice releases the same file for a fresh decision", async () => {
+  const prompt = Promise.withResolvers<DownloadQuestion>();
+  let next = prompt;
+  const notice = Promise.withResolvers<(yes: boolean) => void>();
+  const saved: Blob[] = [];
+  const visit = createDownloadVisit(
+    (question) => {
+      if (question) {
+        next.resolve(question);
+      }
+    },
+    (_file, answer) => {
+      notice.resolve(answer);
+      return () => undefined;
+    },
+    async () => changed,
+    (bytes) => {
+      saved.push(bytes);
+    },
+  );
+  const first = visit.offer(matter, doc, name);
+  (await prompt.promise).answer("unavailable");
+  expect(await first).toBe(false);
+  const close = await notice.promise;
+  close(false);
+  next = Promise.withResolvers<DownloadQuestion>();
+  const second = visit.offer(matter, doc, name);
+  const question = await next.promise;
+  close(true);
+  expect(saved).toEqual([]);
+  question.answer(true);
+  expect(await second).toBe(true);
+  expect(saved).toEqual([doc]);
+  visit.close();
+});
+
+test("retry retires only the fallback notice for the same file and bytes before the new question", async () => {
+  let next = Promise.withResolvers<DownloadQuestion>();
+  const saved: Blob[] = [];
+  const notices: { answer: (yes: boolean) => void; closed: boolean }[] = [];
+  const visit = createDownloadVisit(
+    (question) => {
+      if (question) {
+        next.resolve(question);
+      }
+    },
+    (_file, answer) => {
+      const entry = { answer, closed: false };
+      notices.push(entry);
+      return () => {
+        entry.closed = true;
+      };
+    },
+    async (bytes) => ({ ...changed, digest: await bytes.text() }),
+    (bytes) => {
+      saved.push(bytes);
+    },
+  );
+  const ask = async (
+    fieldId: string,
+    text: string,
+    decision: false | "unavailable",
+  ) => {
+    const result = visit.offer({ ...matter, fieldId }, new Blob([text]), name);
+    (await next.promise).answer(decision);
+    next = Promise.withResolvers<DownloadQuestion>();
+    expect(await result).toBe(false);
+  };
+  await ask("a", "first", "unavailable");
+  await ask("b", "first", "unavailable");
+  await ask("a", "second", "unavailable");
+  await ask("a", "first", false);
+  notices[0]?.answer(true);
+  expect(saved).toEqual([]);
+  expect(notices.map((n) => n.closed)).toEqual([true, false, false]);
+  visit.close();
+});

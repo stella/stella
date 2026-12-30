@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 
 import { panic } from "better-result";
 import { View } from "react-native";
@@ -35,12 +35,15 @@ import {
 import {
   CHAT_TOOL_GRANT_SCOPES,
   type ChatToolGrantScope,
+  type ConnectorGrantCoverage,
+  externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
 import {
   getCompleteConnectorInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { Button } from "@stll/ui/button";
+import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { QuestionCard } from "@/components/chat-input-card";
@@ -49,7 +52,12 @@ import {
   useLocalRunSubtitleText,
 } from "@/components/local-run-subtitle";
 import { useToolGrant } from "@/components/use-tool-grant";
+import {
+  useWaitingCallRead,
+  type WaitingCallRead,
+} from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
+import { platformTimer, type Timer } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
 import type { RequestAnswerDelivery } from "@/state/chat-pending-input";
 
@@ -369,6 +377,7 @@ export const LocalRunRequestCard = ({
   requests,
   source,
   threadId,
+  timer = platformTimer,
 }: {
   onAnswer: (
     requestId: string,
@@ -377,6 +386,7 @@ export const LocalRunRequestCard = ({
   requests: readonly ChatLocalRunRequest[];
   source: AccessTokenSource;
   threadId: string;
+  timer?: Timer;
 }) => {
   // The request an answer is on its way for; the stream closes it.
   const [sent, setSent] = useState<string | null>(null);
@@ -440,6 +450,8 @@ export const LocalRunRequestCard = ({
   }
   return (
     <LocalRunApproval
+      requestId={request.requestId}
+      timer={timer}
       ask={ask}
       busy={busy}
       key={request.requestId}
@@ -452,22 +464,116 @@ export const LocalRunRequestCard = ({
   );
 };
 
-/** One action to allow or deny, with all that each answer allows. */
-const LocalRunApproval = ({
-  ask,
-  busy,
-  onAnswer,
-  source,
-  threadId,
-}: {
+type LocalRunApprovalProps = {
   ask: ChatLocalRunApprovalAsk;
   busy: boolean;
   onAnswer: (decision: ChatLocalRunApprovalAnswer) => void;
   source: AccessTokenSource;
   threadId: string;
-}) => {
+};
+
+type AskedByRun = { requestId: string; timer: Timer };
+
+/** One action to allow or deny. A connected service's is offered once the
+ *  server has said what a standing approval would cover. */
+const LocalRunApproval = ({
+  requestId,
+  timer,
+  ...props
+}: LocalRunApprovalProps & AskedByRun) => {
+  const { toolName } = props.ask;
+  return toolName === null || externalMcpConnectorSlugOf(toolName) === null ? (
+    <LocalRunApprovalAnswers {...props} covers={null} />
+  ) : (
+    <ServiceRunApproval
+      {...props}
+      requestId={requestId}
+      timer={timer}
+      toolName={toolName}
+    />
+  );
+};
+
+const ServiceRunApproval = ({
+  requestId,
+  timer,
+  toolName,
+  ...props
+}: LocalRunApprovalProps & AskedByRun & { toolName: string }) => {
+  const { readInTime } = useWaitingCallRead(props);
+  const [read] = useState(
+    async () => await readInTime({ toolCallId: requestId, toolName }, timer),
+  );
+  return (
+    <Suspense
+      fallback={
+        <View className="gap-3">
+          <LocalRunApprovalHeading ask={props.ask} />
+          <Loader size="sm" />
+        </View>
+      }
+    >
+      <ReadServiceRunApproval {...props} read={read} />
+    </Suspense>
+  );
+};
+
+const ReadServiceRunApproval = ({
+  read,
+  ...props
+}: LocalRunApprovalProps & { read: Promise<WaitingCallRead> }) => (
+  <LocalRunApprovalAnswers
+    {...props}
+    covers={use(read)?.grantCovers ?? "unknown"}
+  />
+);
+
+const LocalRunApprovalHeading = ({ ask }: { ask: ChatLocalRunApprovalAsk }) => {
   const t = useTranslations("chat");
   const askedToolTitle = useAskedToolTitle();
+  return (
+    <View className="gap-0.5">
+      <Text variant="label">{t("approvalTitle")}</Text>
+      {ask.toolName === null ? null : (
+        <Text variant="caption">
+          {askedToolTitle({ name: ask.toolName, input: ask.input })}
+        </Text>
+      )}
+    </View>
+  );
+};
+
+/**
+ * What the card offers of what the server would store. Where the server did
+ * not say, an answer that would store an approval is left out.
+ */
+const offersOf = (
+  ask: ChatLocalRunApprovalAsk,
+  covers: ConnectorGrantCoverage | "unknown" | null,
+): ReturnType<typeof localRunApprovalOffers> => {
+  if (covers === "nothing") {
+    return localRunApprovalOffers(ask, []);
+  }
+  const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+  return covers === "unknown" && offers.conversation === "grant"
+    ? { ...offers, conversation: null, always: false }
+    : offers;
+};
+
+/** The action, with all that each answer allows. */
+const LocalRunApprovalAnswers = ({
+  ask,
+  busy,
+  covers,
+  onAnswer,
+  source,
+  threadId,
+}: LocalRunApprovalProps & {
+  /** What a stored approval would cover of the connected service, `unknown`
+   *  where the server did not say; `null` for a tool that is not a service's. */
+  covers: ConnectorGrantCoverage | "unknown" | null;
+}) => {
+  const t = useTranslations("chat");
   const { failure, grant, granting } = useToolGrant({
     onGranted: () => {
       onAnswer("approve");
@@ -476,7 +582,7 @@ const LocalRunApproval = ({
     threadId,
   });
   // The server refuses to store what this member may not.
-  const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+  const offers = offersOf(ask, covers);
   const held = busy || granting !== undefined;
   const store = (scope: ChatToolGrantScope) => {
     if (ask.toolName !== null) {
@@ -485,14 +591,7 @@ const LocalRunApproval = ({
   };
   return (
     <View className="gap-3">
-      <View className="gap-0.5">
-        <Text variant="label">{t("approvalTitle")}</Text>
-        {ask.toolName === null ? null : (
-          <Text variant="caption">
-            {askedToolTitle({ name: ask.toolName, input: ask.input })}
-          </Text>
-        )}
-      </View>
+      <LocalRunApprovalHeading ask={ask} />
       {ask.reason === null ? null : <Text selectable>{ask.reason}</Text>}
       <LocalRunApprovalAbout ask={ask} />
       <ApprovalScope answers={localRunAnswersSent(offers)} scope={ask.scope} />

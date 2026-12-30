@@ -239,6 +239,7 @@ test("a disconnect removes one connection and owes its tokens' revocation, still
     "delete mcp_user_connections",
     "insert audit_logs",
     "insert owed_work",
+    "delete chat_tool_grants",
     "commit",
   ]);
 });

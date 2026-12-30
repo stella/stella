@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Viļņota līnija",
       "styleStrikethrough": "Pārsvītrojums",
       "visibilityShared": "Kopīgots ar organizāciju",
-      "visibilitySharedWithMatter": "Kopīgots ar lietu"
+      "visibilitySharedWithMatter": "Kopīgots ar lietu",
+      "wordsUnavailable": "Izcēlumus un komentārus pašlaik nevar parādīt tekstā. Tie ir saglabāti un atkal parādīsies."
     },
     "contents": {
       "aiSection": "{section} (AI ģenerēta sadaļa)",

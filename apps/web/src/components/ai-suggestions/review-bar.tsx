@@ -329,7 +329,7 @@ export const ReviewBar = ({
             )
           : "relative w-full",
         "bg-(--doc-float-surface) [--doc-float-surface:var(--color-white)] dark:[--doc-float-surface:var(--popover)]",
-        "shadow-floating-ring",
+        "shadow-float",
         disabled && "opacity-50",
         "animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
       )}

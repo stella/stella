@@ -11,7 +11,10 @@ import { inverseOfRemove } from "@/components/legal-reader/annotations/reader-an
 import { placeReaderAnnotations } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { OrphanedReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
-import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
+import type {
+  ReaderAnnotation,
+  UnavailableReaderAnnotation,
+} from "@/components/legal-reader/annotations/reader-annotations-query";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { useActiveReaderAnnotation } from "@/components/legal-reader/annotations/use-active-reader-annotation";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
@@ -56,6 +59,8 @@ export type DecisionAnnotationSurface = {
   /** Removes one of the reader's own orphaned marks. */
   removeOrphaned: (id: string) => void;
   setActiveAnnotationId: (id: string | null) => void;
+  /** Marks whose words cannot be read just now, so they are not in the text. */
+  unavailable: readonly UnavailableReaderAnnotation[];
   /** The reader chose to comment on these paragraphs. */
   startComposing: ((spans: SelectionAnchor[]) => void) | undefined;
 };
@@ -196,6 +201,7 @@ export const useDecisionAnnotationSurface = ({
     // The composer is never filtered away: the reader is mid-sentence in it.
     notes: [...commentNotes, ...composerNotes],
     orphaned,
+    unavailable: annotationsForMarksFilter(annotations.unavailable, marks),
     removeOrphaned: (id) => {
       detached(
         annotations.controller.remove(id),

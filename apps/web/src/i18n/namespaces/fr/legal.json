@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Ondulé",
       "styleStrikethrough": "Barré",
       "visibilityShared": "Partagé avec l’organisation",
-      "visibilitySharedWithMatter": "Partagé avec le dossier"
+      "visibilitySharedWithMatter": "Partagé avec le dossier",
+      "wordsUnavailable": "Les surlignages et commentaires ne peuvent pas être affichés dans le texte pour le moment. Ils sont enregistrés et réapparaîtront."
     },
     "contents": {
       "aiSection": "{section} (partie générée par IA)",

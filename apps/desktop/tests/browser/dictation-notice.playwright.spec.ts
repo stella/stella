@@ -113,7 +113,9 @@ test("a missing microphone names both devices and opens the choice", async ({
 
   await page.getByRole("button", { name: "Choose microphone…" }).click();
 
-  await expect.poll(async () => responses(page)).toEqual([{ action: "fix" }]);
+  await expect
+    .poll(async () => responses(page))
+    .toEqual([{ action: "chooseMicrophone" }]);
 });
 
 test("a failure notice also offers the microphone choice", async ({ page }) => {

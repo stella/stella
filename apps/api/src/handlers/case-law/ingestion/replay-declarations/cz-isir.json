@@ -1,0 +1,85 @@
+[
+  {
+    "source": "cz-isir",
+    "parserVersion": 2,
+    "type": "no-stored-row-effect",
+    "reason": "stored-raw-unavailable",
+    "explanation": "The stored text is now the register's text as published, without a redaction step. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 3,
+    "type": "no-stored-row-effect",
+    "reason": "stored-raw-unavailable",
+    "explanation": "PDF text reads letter-spaced type by glyph position. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 4,
+    "type": "no-stored-row-effect",
+    "reason": "stored-raw-unavailable",
+    "explanation": "PDF text reads letter-spaced type by glyph position. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 5,
+    "type": "no-stored-row-effect",
+    "reason": "stored-raw-unavailable",
+    "explanation": "PDF page boxes and rotation are read through the page tree. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 6,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Symbols only the adapter file uses are no longer exported. Parser content and derived fields are unchanged; no stored-row replay is needed."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 7,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 8,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 9,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 10,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 11,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 12,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 13,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 14,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  }
+]

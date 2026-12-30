@@ -31,6 +31,10 @@ export const CREDENTIALS = {
   openai: ["sk", "proj", BODY].join("-"),
   openaiLegacy: ["sk", BODY.slice(0, 48)].join("-"),
   google: ["AI", "za", BODY.slice(0, 35)].join(""),
+  googleOAuth: [
+    "ya29",
+    `a0${BODY.slice(0, 24)}_${BODY.slice(4, 16)}-${BODY.slice(8, 20)}.${BODY.slice(12, 24)}`,
+  ].join("."),
   huggingFace: ["hf", BODY.slice(0, 34)].join("_"),
   github: ["ghp", BODY.slice(0, 36)].join("_"),
   githubFineGrained: ["github", "pat", BODY].join("_"),

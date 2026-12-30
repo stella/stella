@@ -365,6 +365,12 @@ describe("chat tool icons", () => {
     expect(getChatToolIcon(CHAT_LOCAL_RUN_TOOL_NAMES.browser)).toBe("browser");
   });
 
+  test("saving and looking up a memory lead with the memory glyph", () => {
+    expect(getChatToolIcon("remember")).toBe("memory");
+    expect(getChatToolIcon("search_memory")).toBe("memory");
+    expect(getChatToolIcon("search-memory")).toBe("memory");
+  });
+
   test("web lookups lead with the web glyph, other tools with the edit glyph", () => {
     expect(getChatToolIcon("web_search")).toBe("web");
     expect(getChatToolIcon("fetch_url")).toBe("web");
