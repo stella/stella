@@ -15,6 +15,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   cleanupObjectAfterWriter,
+  isBufferIntentWorkspaceUnavailableError,
   reserveObjectCleanupIntent,
 } from "@/api/lib/buffer-intent-reconciliation";
 import {
@@ -250,13 +251,21 @@ const keepUnsavedCopyHandler = createSafeHandler(
       fileId,
       format,
     });
-    const intentId = yield* Result.await(
-      reserveObjectCleanupIntent({
-        objectKey: key,
-        organizationId,
-        safeDb,
-        workspaceId,
-      }),
+    const reserved = await reserveObjectCleanupIntent({
+      objectKey: key,
+      organizationId,
+      safeDb,
+      workspaceId,
+    });
+    // A clear no: the editor then offers the text as a download.
+    const intentId = yield* reserved.mapError((error) =>
+      isBufferIntentWorkspaceUnavailableError(error)
+        ? new HandlerError({
+            status: 409,
+            code: "workspace_not_active",
+            message: "Workspace is not active",
+          })
+        : error,
     );
     const object = { safeDb, organizationId, key, intentId };
     const written = await writeCopyObject({

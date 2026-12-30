@@ -6,6 +6,7 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
@@ -22,13 +23,18 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
+import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
+import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
 import readEndingText from "@/api/handlers/entities/ending-text/get";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import type { UnpublishedText } from "@/api/lib/workspace-deletion";
@@ -36,6 +42,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
@@ -46,6 +53,11 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const clock = createTestClock();
 
 const COLLEAGUE = "Markéta Dvorská";
+
+/** What the model in a chat reads of a refusal. */
+const chatRefusalSchema = v.object({
+  error: v.object({ message: v.string(), hint: v.string() }),
+});
 
 const prepare = async () => {
   const store = startFakeS3();
@@ -250,6 +262,46 @@ const prepare = async () => {
       );
       return { outcome, rights };
     },
+    /** A deletion as the assistant in a chat asks for it, by its handles. */
+    deleteFromChat: async (
+      toolName: "delete_document" | "delete_matter",
+      args: Record<string, unknown> = {},
+    ) => {
+      const refRegistry = createChatRefRegistry();
+      const target =
+        toolName === "delete_matter"
+          ? { matter_id: refRegistry.toMatterRef(f.workspaceId) }
+          : {
+              document_id: refRegistry.toEntityRef({
+                entityId,
+                workspaceId: f.workspaceId,
+              }),
+            };
+      return await runRegistryWriteTool({
+        toolName,
+        args: { ...target, confirm: true, ...args },
+        context: authorizedMcpContextForTest(
+          buildMcpContextFromChat({
+            memberRole: sessionMemberRole("owner"),
+            organizationId: f.organizationId,
+            pinServerValidatedWorkspaceId: () => true,
+            recordAuditEvent: f.recordAuditEvent,
+            safeDb: f.safeDb,
+            scopedDb: f.scopedDb,
+            toolWorkspaceIds: resolveToolWorkspaceIds({
+              accessibleWorkspaceIds: [f.workspaceId],
+              pinnedIds: [],
+            }),
+            userId: f.userId,
+            userEmail: "owner@example.test",
+            workspaceStatusById: new Map([[f.workspaceId, "active"]]),
+          }),
+        ),
+        refRegistry,
+      });
+    },
+    documentIsThere: async () =>
+      (await rootDb.$count(entities, eq(entities.id, entityId))) === 1,
     isThere: async () =>
       (await rootDb.$count(workspaces, eq(workspaces.id, f.workspaceId))) === 1,
     dispose: async () => {
@@ -327,7 +379,8 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
       names: [],
       others: 1,
     });
-    expect(`${refused?.message} ${refused?.hint}`).not.toContain(COLLEAGUE);
+    expect(refused?.message).not.toContain(COLLEAGUE);
+    expect(refused?.hint).not.toContain(COLLEAGUE);
     expect(await matter.isThere()).toBe(true);
   });
 
@@ -343,6 +396,37 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
       "If the app or the CLI does not know this, update it or delete the matter in stella on the web.",
     );
   });
+
+  test.each(["delete_document", "delete_matter"] as const)(
+    "%s in a chat is refused with the value that a yes then sends",
+    async (toolName) => {
+      await matter.unsavedCopy();
+
+      const refused = await matter.deleteFromChat(toolName);
+
+      const { error } = v.parse(
+        chatRefusalSchema,
+        Result.isError(refused)
+          ? JSON.parse(refused.error.message)
+          : panic("The deletion did not ask"),
+      );
+      expect(error.message).toContain("Nothing was deleted");
+      expect(error.message).toContain(COLLEAGUE);
+      expect(await matter.documentIsThere()).toBe(true);
+
+      const value =
+        /repeat the request with "(?<value>[^"]+)"/u.exec(error.hint)?.groups?.[
+          "value"
+        ] ?? panic("The refusal names no value");
+      const deleted = await matter.deleteFromChat(toolName, {
+        confirmed_unsaved_text: value,
+      });
+
+      expect(Result.isOk(deleted)).toBe(true);
+      expect(await matter.documentIsThere()).toBe(false);
+      expect(await matter.isThere()).toBe(toolName === "delete_document");
+    },
+  );
 
   test("the dialog and the deletion ask about the same text", async () => {
     expect(await matter.ask()).toBeNull();

@@ -29,6 +29,7 @@ import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import type readEndingText from "@/api/handlers/entities/ending-text/get";
 import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
+import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { deleteDesktopEditSessionsAndHandoffs } from "@/api/lib/account-deletion-steps";
 import { runInProcessScope } from "@/api/lib/async-context/context-stores";
@@ -884,6 +885,49 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
 
     expect(Result.isOk(deleted)).toBe(true);
     expect(await Promise.all(late)).toEqual([404]);
+    expect(await rows()).toEqual([]);
+    expect(
+      [...store.objects.keys()].filter((key) => !objects.has(key)),
+    ).toEqual([]);
+  });
+
+  test("no copy slips in between the question and the deletion of its matter", async () => {
+    const { author, colleagueId, f, keep, rows, store } = fixture;
+    const objects = new Set(store.objects.keys());
+    const late: Promise<number>[] = [];
+    const deleted = await Result.gen(() =>
+      deleteWorkspaceHandler({
+        actorUserId: author,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        confirmedUnsavedText: undefined,
+        // The deletion has asked, found nothing, and still holds its locks.
+        recordAuditEvent: async (holder) => {
+          if (late.length > 0) {
+            return;
+          }
+          late.push(
+            runInProcessScope(
+              async () => await keep(colleagueId, copyId(), 1, first),
+            ),
+          );
+          await waitForExternalState({
+            description: "the copy waits for the deletion",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) =>
+                  await holder
+                    .select({ waiters: sql<number>`held.waiters` })
+                    .from(sql`(${sql.raw(text)}) AS held`),
+              )) > 0,
+          });
+        },
+      }),
+    );
+
+    expect(Result.isOk(deleted)).toBe(true);
+    // A clear no, so that the editor offers the text as a download.
+    expect(await Promise.all(late)).toEqual([409]);
     expect(await rows()).toEqual([]);
     expect(
       [...store.objects.keys()].filter((key) => !objects.has(key)),
