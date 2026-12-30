@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { INTERRUPT_BINDING_METADATA_KEY } from "@tanstack/ai/client";
 import type { InterruptBinding } from "@tanstack/ai/client";
+import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -72,8 +73,13 @@ const testing = await import("@testing-library/react");
 const { isApprovalToolName } = await import("@/components/chat/chat-ui-tools");
 const { CHAT_USER_ACTIONS } =
   await import("@/components/chat/chat-user-actions");
-const { isThreadPageSuspended, openChatThreadDomPage } =
-  await import("@/components/chat/chat-thread-dom-page");
+const {
+  CHAT_THREAD_DOM_USER_ID,
+  isThreadPageSuspended,
+  openChatThreadDomPage,
+} = await import("@/components/chat/chat-thread-dom-page");
+const { standingToolGrantsOptions } =
+  await import("@/features/chat/chat-tool-grants");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -566,15 +572,18 @@ const openPage = async (
   {
     organizationId = ORGANIZATION_ID,
     routeHandoff,
+    seedQueries,
   }: {
     organizationId?: string;
     routeHandoff?: ChatRouteHandoffMessage;
+    seedQueries?: (queryClient: QueryClient) => void;
   } = {},
 ) =>
   await openChatThreadDomPage({
     getSendMode: () => recording.sendMode ?? CHAT_SEND_MODE.rawOverride,
     organizationId,
     routeHandoff,
+    seedQueries,
     threadId: recording.threadId,
     toolGrants: [...openGrants],
   });
@@ -1590,9 +1599,21 @@ describe("a recorded conversation, rendered", () => {
     const server = createRecordedServer(recording, []);
     routeRequest = server.fetch;
     openGrants = server.grants;
+    // The list was read earlier, while nothing was always allowed.
+    let standingListIsStale = () => false;
     const live = await openPage(recording, {
       routeHandoff: routeHandoffMessage(recording),
+      seedQueries: (queryClient) => {
+        const { queryKey } = standingToolGrantsOptions({
+          activeOrganizationId: ORGANIZATION_ID,
+          userId: CHAT_THREAD_DOM_USER_ID,
+        });
+        queryClient.setQueryData(queryKey, { grants: [] });
+        standingListIsStale = () =>
+          queryClient.getQueryState(queryKey)?.isInvalidated === true;
+      },
     });
+    expect(standingListIsStale()).toBe(false);
     fireEvent.click(
       await live.view.findByRole("button", {
         name: messages.chat.approval.alwaysAllow,
@@ -1612,6 +1633,7 @@ describe("a recorded conversation, rendered", () => {
         toolName: "mcp__external__delete",
       },
     ]);
+    expect(standingListIsStale()).toBe(true);
     expect(server.unexpected).toEqual([]);
   });
 

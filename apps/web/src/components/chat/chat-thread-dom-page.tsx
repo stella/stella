@@ -256,6 +256,9 @@ const ChatThreadDomPage = ({
   );
 };
 
+/** The member whose chat the page shows. */
+export const CHAT_THREAD_DOM_USER_ID = "00000000-0000-7000-8000-00000000fffe";
+
 /**
  * A tab on thread `threadId`, loaded the way the page loads it. `onRender`
  * hears every commit of the page, as a `Profiler` at its root reports it.
@@ -298,7 +301,7 @@ export const openChatThreadDomPage = async ({
   /** Stored tool approvals the API holds for this conversation. */
   toolGrants?: ChatToolGrantsResponse["grants"];
 }) => {
-  const userId = "00000000-0000-7000-8000-00000000fffe";
+  const userId = CHAT_THREAD_DOM_USER_ID;
   // Lists the chat reads beside the thread, answered as empty.
   queryClient.setQueryData(mcpConnectorsOptions(organizationId).queryKey, {
     canManageCustomConnectors: false,

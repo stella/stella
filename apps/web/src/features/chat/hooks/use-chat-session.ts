@@ -1987,6 +1987,16 @@ export const useChatSession = ({
           if (Result.isError(stored)) {
             notifyError(stored.error);
           }
+          // Settings and the cards that link to it list what is always
+          // allowed; the answer does not wait for that list.
+          if (scope === "always") {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: chatKeys.standingToolGrants(organizationId, userId),
+              }),
+              "use-chat-session.invalidate-standing-tool-grants",
+            );
+          }
           await queryClient.invalidateQueries({
             queryKey: chatKeys.toolGrants(
               organizationId,

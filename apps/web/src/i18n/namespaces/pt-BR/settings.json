@@ -731,7 +731,7 @@
         "description": "Se você remover uma permissão, a IA voltará a perguntar a partir da sua próxima mensagem.",
         "limited": "Estas permissões estão inativas.",
         "loadFailed": "Não foi possível carregar as permissões.",
-        "more": "{count, plural, one {+ mais #} many {+ mais #} other {+ mais #}}",
+        "more": "{count, plural, one {+ # outra} many {+ # outras} other {+ # outras}}",
         "open": "Pesquisar na web e abrir as páginas encontradas",
         "remove": "Remover a permissão: {name}",
         "removeFailed": "Não foi possível remover a permissão. Tente novamente.",

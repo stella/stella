@@ -736,8 +736,8 @@
         "remove": "Engedély visszavonása: {name}",
         "removeFailed": "Nem sikerült visszavonni az engedélyt. Próbálja újra.",
         "search": "Keresés a weben",
-        "serviceEverything": "Bármit, küldést és törlést is",
-        "serviceReading": "Csak azt, amit a szolgáltatás olvasásként jelöl meg"
+        "serviceEverything": "Bármi, a küldést és a törlést is beleértve",
+        "serviceReading": "Csak az, amit a szolgáltatás olvasásként jelöl meg"
       },
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "restricted": "Az irodában csak a kijelölt tagok csatlakoztathatnak alkalmazásokat. Forduljon a rendszergazdához.",

@@ -8,7 +8,6 @@ import { ItemRow, RowsPanel, RowsSection } from "@stll/ui/rows";
 
 import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu.logic";
 import { getChatToolIcon } from "@/components/chat/chat-ui-tools";
-import { stepPermissionNameKey } from "@/components/chat/step-permission-names";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import {
   removeStandingPermission,
@@ -25,6 +24,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { detached } from "@/lib/detached";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { stepPermissionNameKey } from "@/routes/_protected.settings/-components/account/connections/step-permission-names";
 
 const ROWS_SHOWN = 5;
 
