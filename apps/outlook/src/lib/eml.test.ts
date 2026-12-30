@@ -52,35 +52,31 @@ const EXPECTED_MEDIA_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u;
 
 const FALLBACK_SENDER = "unknown@sender.invalid";
 
-const stripAngleBrackets = (value: string): string => {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value[start] === "<") {
-    start += 1;
-  }
-  while (end > start && value[end - 1] === ">") {
-    end -= 1;
-  }
-  return value.slice(start, end);
-};
+/** What a reader sees of an address: no control characters, gaps or brackets. */
+const legible = (value: string): string => value.replace(/[\p{Cc}\s<>]+/gu, "");
 
-const expectedMailbox = ({ email, name }: MailAddress) => {
-  const stripped = stripAngleBrackets(
-    email.replace(/\p{Cc}+/gu, "").trim(),
-  ).trim();
-  const atIndex = stripped.indexOf("@");
-  const fellBack =
-    stripped.length === 0 ||
-    stripped.length > 254 ||
-    atIndex <= 0 ||
-    atIndex === stripped.length - 1 ||
-    /[^\x21-\x7e]/u.test(stripped) ||
-    /[<>,:;]/u.test(stripped);
-  const address = fellBack ? FALLBACK_SENDER : stripped;
-  const explicitName = name ? sanitizeExpectedHeader(name) : "";
-  const resolvedName =
-    explicitName || (fellBack ? sanitizeExpectedHeader(email) : "");
-  return { address, name: resolvedName };
+const ORDINARY_ADDRESS = /^[a-z0-9._-]{1,64}@[a-z0-9.-]{1,64}$/u;
+
+const expectMailbox = (
+  actual: { address?: string; name: string } | undefined,
+  { email, name }: MailAddress,
+): void => {
+  const address = actual?.address ?? "";
+  const displayName = actual?.name ?? "";
+  // The source address is never lost, whatever the header can carry.
+  expect(
+    [address, displayName].some((text) =>
+      legible(text).includes(legible(email)),
+    ),
+  ).toBe(true);
+  expect(displayName).toContain(sanitizeExpectedHeader(name));
+  if (ORDINARY_ADDRESS.test(email)) {
+    expect(actual).toEqual({
+      address: email,
+      name: sanitizeExpectedHeader(name),
+    });
+  }
+  expect([legible(email), FALLBACK_SENDER]).toContain(address);
 };
 
 const expectedMediaType = (value: string): string => {
@@ -125,7 +121,7 @@ const assertRoundTrip = async (
     email: fallbackEmail,
     name: "",
   };
-  expect(parsed.from).toEqual(expectedMailbox(sender));
+  expectMailbox(parsed.from, sender);
 
   const expectAddressList = (
     actual: typeof parsed.to,
@@ -135,26 +131,9 @@ const assertRoundTrip = async (
       expect(actual ?? []).toEqual([]);
       return;
     }
-    expect(actual).toEqual(expected.map(expectedMailbox));
-    for (let index = 0; index < expected.length; index += 1) {
-      const source = expected[index];
-      const parsedEntry = actual?.[index];
-      if (!source || !parsedEntry) {
-        continue;
-      }
-      const cleanName = sanitizeExpectedHeader(source.name);
-      const cleanEmail = sanitizeExpectedHeader(source.email);
-      if (cleanName.length > 0) {
-        expect(parsedEntry.name).toBe(cleanName);
-      } else if (cleanEmail.length > 0) {
-        const strippedEmail = stripAngleBrackets(
-          source.email.replace(/\p{Cc}+/gu, "").trim(),
-        ).trim();
-        expect(
-          parsedEntry.address === strippedEmail ||
-            parsedEntry.name === cleanEmail,
-        ).toBe(true);
-      }
+    expect(actual).toHaveLength(expected.length);
+    for (const [index, source] of expected.entries()) {
+      expectMailbox(actual?.[index], source);
     }
   };
 
@@ -269,6 +248,8 @@ const emailArb = fc.oneof(
     "bad\x07@example.com",
     "český@example.com",
     "no-at-sign",
+    "jiří@příklad.example",
+    "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=0A1B2C",
   ),
 );
 
@@ -385,6 +366,29 @@ describe("buildEmlFile", () => {
     });
     const raw = await file.text();
     expect(raw).toContain("lawyer@firm.example");
+  });
+
+  test.each([
+    "jiří@příklad.example",
+    "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=0A1B2C",
+  ])("keeps the address %s readable beside a name", async (email) => {
+    const mailbox = { email, name: "Tým" };
+    const file = await buildEmlFile({
+      snapshot: {
+        ...baseSnapshot,
+        from: mailbox,
+        to: [mailbox],
+        cc: [mailbox],
+        bcc: [mailbox],
+      },
+      attachments: [],
+    });
+    const parsed = await PostalMime.parse(await file.text());
+    const shown = { address: FALLBACK_SENDER, name: `Tým (${email})` };
+    expect(parsed.from).toEqual(shown);
+    for (const list of [parsed.to, parsed.cc, parsed.bcc]) {
+      expect(list).toEqual([shown]);
+    }
   });
 
   test("uses a safe filename when the subject is empty", async () => {

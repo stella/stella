@@ -111,8 +111,13 @@ const formatMailbox = ({
 }): string => {
   const { address: cleanEmail, fellBack } = parseEmailAddress(email);
   const explicitName = name ? sanitizeHeaderValue(name) : "";
+  // The message is evidence: an address the header cannot carry stays readable
+  // in the display name.
+  const original = fellBack ? sanitizeHeaderValue(email) : "";
   const cleanName =
-    explicitName || (fellBack ? sanitizeHeaderValue(email) : "");
+    explicitName && original
+      ? `${explicitName} (${original})`
+      : explicitName || original;
   if (cleanName.length === 0) {
     return `<${cleanEmail}>`;
   }
