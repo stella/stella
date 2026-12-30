@@ -35,6 +35,7 @@ import {
   resourceMutation,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
+import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic";
 import { workspacesKeys } from "@/lib/workspaces/queries";
 import { useTableStore } from "@/lib/workspaces/table-store";
 
@@ -394,6 +395,8 @@ export const useUnarchiveWorkspace = () => {
 
 type DeleteWorkspaceVars = {
   workspaceId: string;
+  /** The answer to the question about unpublished text, if there was one. */
+  confirmedUnsavedText: string | undefined;
 };
 
 /** `errorOwner` is `dialog` where a confirmation shows the failure itself. */
@@ -412,10 +415,15 @@ export const useDeleteWorkspace = ({
       mutation: "deleteWorkspace",
       scope: { type: "organization" },
     },
-    mutationFn: async ({ workspaceId }: DeleteWorkspaceVars) => {
+    mutationFn: async ({
+      workspaceId,
+      confirmedUnsavedText,
+    }: DeleteWorkspaceVars) => {
       const response = await api
         .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .delete({});
+        .delete(
+          confirmedUnsavedText === undefined ? {} : { confirmedUnsavedText },
+        );
 
       if (response.error) {
         throw toAPIError(response.error);
@@ -425,10 +433,13 @@ export const useDeleteWorkspace = ({
       useTableStore.getState().dropMatter(workspaceId);
     },
     onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useDeleteWorkspace:failure",
-        scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
-      });
+      // An expected answer: the dialog asks again.
+      if (!isUnsavedTextRefusal(error)) {
+        analytics.captureError(error, {
+          fingerprintKey: "useDeleteWorkspace:failure",
+          scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
+        });
+      }
       if (errorOwner === "toast") {
         notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
       }

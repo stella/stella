@@ -308,6 +308,85 @@ describe("the other way on", () => {
   });
 });
 
+describe("where the focus goes when the dialog stays open", () => {
+  const typedDialog = (
+    item: string | null,
+    onConfirm: ControlledProps["onConfirm"],
+    signInOpen = false,
+  ) => (
+    <>
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation="Example matter"
+        confirmLabel="Delete matter"
+        describeFailure={() => "Not deleted."}
+        description="Its documents go with it."
+        inputLabel="Type the name"
+        onConfirm={onConfirm}
+        onOpenChange={() => undefined}
+        open={item !== null}
+        title={`Delete ${item ?? "nothing"}?`}
+      />
+      <DestructiveConfirm
+        cancelLabel="Not now"
+        confirmLabel="Sign in"
+        describeFailure={() => "Not signed in."}
+        description="Your session ended."
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={signInOpen}
+        title="Sign in again"
+      />
+    </>
+  );
+  const pressDelete = async () => {
+    const field = await page().findByRole("textbox", {
+      name: /Type the name/u,
+    });
+    fireEvent.change(field, { target: { value: "Example matter" } });
+    button("Delete matter").focus();
+    fireEvent.click(button("Delete matter"));
+    return field;
+  };
+
+  test("to the name, away from Delete", async () => {
+    render(typedDialog("first", async () => "keep-open"));
+    const field = await pressDelete();
+    await waitFor(() => expect(document.activeElement === field).toBe(true));
+  });
+
+  test("an answer for one item leaves the next item's focus alone", async () => {
+    const answer = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const first = async () => await answer.promise;
+    const { rerender } = render(typedDialog("first", first));
+    await pressDelete();
+    rerender(typedDialog(null, first));
+    rerender(typedDialog("second", first));
+    const cancel = await page().findByRole("button", { name: "Cancel" });
+    cancel.focus();
+    await act(async () => {
+      answer.resolve("keep-open");
+      await answer.promise;
+    });
+    expect(document.activeElement === cancel).toBe(true);
+  });
+
+  test("nowhere when another dialog took it", async () => {
+    const answer = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const refusedSession = async () => await answer.promise;
+    const { rerender } = render(typedDialog("first", refusedSession));
+    await pressDelete();
+    rerender(typedDialog("first", refusedSession, true));
+    const signIn = await page().findByRole("button", { name: "Sign in" });
+    signIn.focus();
+    await act(async () => {
+      answer.resolve("keep-open");
+      await answer.promise;
+    });
+    expect(document.activeElement === signIn).toBe(true);
+  });
+});
+
 describe("DestructiveConfirmDialog", () => {
   test("runs once, stays open on a failure and forgets the typed name", async () => {
     const write = Promise.withResolvers<DestructiveConfirmOutcome>();
@@ -346,6 +425,84 @@ describe("DestructiveConfirmDialog", () => {
     rerender(dialog(true));
     expect(page().queryByRole("alert") === null).toBe(true);
     expect(page().getByRole("textbox")).toHaveProperty("value", "");
+  });
+
+  test("a title that holds the name has its Copy, and the field does not repeat it", () => {
+    render(
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={"Example\nmatter"}
+        confirmLabel="Delete matter"
+        description="Its documents go with it."
+        describeFailure={() => "It was not deleted."}
+        inputLabel="Type the name"
+        nameCopyInTitle={({ onCopied, text }) => (
+          <Button onClick={onCopied}>{`Copy ${text}`}</Button>
+        )}
+        notice={<p>The list has changed.</p>}
+        onConfirm={async () => await Promise.resolve("done" as const)}
+        onOpenChange={() => undefined}
+        open
+        title="Delete Example matter?"
+      />,
+    );
+    // The Copy stands beside the title, not in the dialog's name.
+    const dialog = page().getByRole("alertdialog", {
+      name: "Delete Example matter?",
+    });
+    expect(within(dialog).queryAllByText(/^Example/u).length).toBe(0);
+    const name = page().getByRole("textbox");
+    expect(name.getAttribute("placeholder")).toBeNull();
+    expect(
+      name.compareDocumentPosition(page().getByText("The list has changed.")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    // The text is what a one-line field can hold.
+    act(() => {
+      button("Copy Example matter").click();
+    });
+    expect(document.activeElement === name).toBe(true);
+    fireEvent.change(name, { target: { value: "Example matter" } });
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+  });
+
+  test("shows what the caller adds above the name, and says why it is off", () => {
+    const onConfirm = mock(async () => await Promise.resolve("done" as const));
+    const dialog = (disabledReason?: string) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation="Example matter"
+        confirmLabel="Delete matter"
+        description="Its documents go with it."
+        describeFailure={() => "It was not deleted."}
+        disabledReason={disabledReason}
+        inputLabel="Type the name"
+        onConfirm={onConfirm}
+        onOpenChange={() => undefined}
+        open
+        title="Delete matter"
+      >
+        <p>Two people have changes here.</p>
+      </DestructiveConfirmDialog>
+    );
+    const { rerender } = render(dialog("Could not check."));
+    const name = page().getByRole("textbox");
+    const added = page().getByText("Two people have changes here.");
+    expect(added.compareDocumentPosition(name)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.change(name, { target: { value: "Example matter" } });
+
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+    fireEvent.click(button("Delete matter"));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    rerender(dialog());
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+    expect(page().getByRole("textbox")).toHaveProperty(
+      "value",
+      "Example matter",
+    );
   });
 });
 

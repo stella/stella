@@ -2498,6 +2498,7 @@
     "DateRangeFilter.orientation": ["horizontal", "vertical"],
     "DateRangeFilter.size": ["compact", "touch"],
     "DateRangeFilter.variant": ["field", "inline", "toolbar"],
+    "DestructiveActionConfirmation.phrase": ["in-title", "shown"],
     "DetailsGrid.density": ["compact", "default"],
     "DetailsGrid.labelWidth": ["auto", "lg", "md", "sm"],
     "DetailsGrid.orientation": ["auto", "horizontal", "vertical"],

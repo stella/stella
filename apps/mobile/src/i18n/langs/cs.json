@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {Na vás čeká # chat} few {Na vás čekají # chaty} many {Na vás čeká # chatu} other {Na vás čeká # chatů}}"
   },
   "common": {
+    "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
     "formerMember": "Bývalý člen",
     "previewTruncated": "Úplný text není v tomto náhledu dostupný.",
     "save": "Uložit"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Nahrát dokument",
     "uploadFailed": "Dokument se nepodařilo nahrát. Zkuste to znovu."
   },
+  "matterDelete": {
+    "backToActions": "Zpět na akce",
+    "changed": "Seznam se právě změnil. Zkontrolujte ho a potvrďte znovu.",
+    "changedToNobody": "Mezitím se to změnilo. Potvrďte to znovu.",
+    "checkFailed": "Nezveřejněné změny se nepodařilo zkontrolovat.",
+    "checking": "Kontrolují se nezveřejněné změny…",
+    "copyName": "Zkopírovat název",
+    "nextName": "{names}, {name}",
+    "own": "Smažou se i vaše nezveřejněné změny.",
+    "people": "Smažou se i nezveřejněné změny: {names}",
+    "peopleAndMore": "Smažou se i nezveřejněné změny: {names} <more>a {count, plural, one {# další} few {# další} many {# dalšího} other {# dalších}}</more>",
+    "title": "Smazat spis „{name}“?",
+    "typeName": "Pro potvrzení napište název spisu",
+    "unnamed": "Smažou se i nezveřejněné změny: {count, plural, one {# další člověk} few {# další lidé} many {# dalšího člověka} other {# dalších lidí}}",
+    "yours": "vaše"
+  },
   "matterInfo": {
     "actions": "Spis",
     "addMember": "Přidat člena",
@@ -1060,7 +1077,6 @@
     "changeClient": "Změnit klienta",
     "client": "Klient",
     "delete": "Smazat spis",
-    "deleteMessage": "Smaže se spis i vše v něm a nelze to vrátit. Pro potvrzení napište název spisu.",
     "done": "Hotovo",
     "duplicate": "Duplikovat",
     "duplicateMessage": "Kopie převezme název, klienta, členy, účastníky a zobrazení spisu a dostane další spisovou značku.",
@@ -1109,7 +1125,6 @@
     "setClient": "Nastavit klienta",
     "someone": "Někdo",
     "title": "Podrobnosti spisu",
-    "typeName": "Název spisu",
     "unarchive": "Obnovit z archivu",
     "you": "Vy"
   },
@@ -1506,7 +1521,6 @@
     "chooseMatter": "Vybrat spis",
     "comments": {
       "add": "Přidat komentář…",
-      "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
       "comment": "Komentář",
       "delete": "Smazat komentář",
       "deleteFailed": "Komentář se nesmazal. Zkuste to znovu.",

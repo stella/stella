@@ -1,4 +1,4 @@
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 
@@ -22,15 +22,23 @@ export const useMatterWrite = (source: AccessTokenSource) => {
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [failureRow, setFailureRow] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const running = useRef(false);
 
   const write = <T>(
     save: () => Promise<Result<T, ApiError>>,
     then: (saved: T) => void,
     rowId: string | null = null,
   ): void => {
+    // Two taps can land before `saving` is drawn.
+    if (running.current) {
+      return;
+    }
+    running.current = true;
     startSaving(async () => {
       setFailure(null);
-      const saved = await save();
+      const saved = await save().finally(() => {
+        running.current = false;
+      });
       if (Result.isOk(saved)) {
         changed("matters");
         then(saved.value);

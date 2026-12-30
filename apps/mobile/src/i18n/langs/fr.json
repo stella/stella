@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# conversation vous attend} other {# conversations vous attendent} many {# conversations vous attendent}}"
   },
   "common": {
+    "cannotBeUndone": "Cette action est irréversible.",
     "formerMember": "Ancien membre",
     "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu.",
     "save": "Enregistrer"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Téléverser un document",
     "uploadFailed": "Le document n’a pas pu être importé. Réessayez."
   },
+  "matterDelete": {
+    "backToActions": "Retour aux actions",
+    "changed": "La liste vient de changer. Vérifiez-la, puis confirmez à nouveau.",
+    "changedToNobody": "Un changement vient d’avoir lieu. Confirmez à nouveau.",
+    "checkFailed": "Impossible de vérifier s’il y a des modifications non publiées.",
+    "checking": "Recherche de modifications non publiées…",
+    "copyName": "Copier le nom",
+    "nextName": "{names}, {name}",
+    "own": "Vos modifications non publiées seront aussi supprimées.",
+    "people": "Les modifications non publiées seront aussi supprimées : {names}",
+    "peopleAndMore": "Les modifications non publiées seront aussi supprimées : {names} <more>et {count, plural, one {# autre} many {# d’autres} other {# autres}}</more>",
+    "title": "Supprimer le dossier « {name} » ?",
+    "typeName": "Saisissez le nom du dossier pour confirmer",
+    "unnamed": "{count, plural, one {Les modifications non publiées de # autre personne seront aussi supprimées.} many {Les modifications non publiées de # d’autres personnes seront aussi supprimées.} other {Les modifications non publiées de # autres personnes seront aussi supprimées.}}",
+    "yours": "les vôtres"
+  },
   "matterInfo": {
     "actions": "Dossier",
     "addMember": "Ajouter un membre",
@@ -1060,7 +1077,6 @@
     "changeClient": "Changer de client",
     "client": "Client",
     "delete": "Supprimer le dossier",
-    "deleteMessage": "Le dossier et tout son contenu seront supprimés, sans retour possible. Saisissez le nom du dossier pour confirmer.",
     "done": "Terminé",
     "duplicate": "Dupliquer",
     "duplicateMessage": "La copie reprend le nom, le client, les membres, les parties et les vues du dossier, avec le numéro de dossier suivant.",
@@ -1109,7 +1125,6 @@
     "setClient": "Attribuer un client",
     "someone": "Quelqu’un",
     "title": "Détails du dossier",
-    "typeName": "Nom du dossier",
     "unarchive": "Désarchiver le dossier",
     "you": "Vous"
   },
@@ -1506,7 +1521,6 @@
     "chooseMatter": "Choisir un dossier",
     "comments": {
       "add": "Ajouter un commentaire…",
-      "cannotBeUndone": "Cette action est irréversible.",
       "comment": "Commenter",
       "delete": "Supprimer le commentaire",
       "deleteFailed": "Le commentaire n’a pas été supprimé. Réessayez.",

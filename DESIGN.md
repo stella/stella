@@ -358,6 +358,7 @@ When a screen needs a look the components lack, add it once here and in
 | Mark for content that expands in place                             | `DisclosureChevron` (`open`, or the state of the trigger around it): `>` closed, `v` open. A chevron that always points down opens a menu.                                                                                         |
 | Single section with a native summary                               | `Disclosure` with a text `label` and the section content as children. The browser handles opening and closing before hydration.                                                                                                    |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
+| Delete confirmed by typing the name                                | `DestructiveConfirmDialog` with `nameCopyInTitle` when the title already names it; inside another dialog `DestructiveActionConfirmation` with `phrase="in-title"`. The name then stands once, in the title.                        |
 | Choose how a step ends                                             | `DecisionBar` puts `main` last in a row and first in a stack. Use `others` for nearby actions and either `start` for a separate action or `destructive` for Delete. Set `footer` to stack on phones.                               |
 | Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                                        |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                                                    |
@@ -452,6 +453,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`
 - `DatePickerPopover`, `DateRangeFilter` `variant`: `field`, `inline`, `toolbar`
 - `DateRangeFilter` `orientation`: `horizontal`, `vertical`
+- `DestructiveActionConfirmation` `phrase`: `in-title`, `shown`
 - `DetailsGrid` `density`: `compact`, `default`
 - `DetailsGrid` `labelWidth`: `auto`, `lg`, `md`, `sm`
 - `DetailsGrid` `orientation`: `auto`, `horizontal`, `vertical`

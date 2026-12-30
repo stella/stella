@@ -31,6 +31,7 @@ import { DetailFieldRow } from "@/components/detail-field-row";
 import { DisclosureIcon } from "@/components/direction-icons";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
+import { MatterDelete } from "@/components/matter-delete";
 import { MatterParties } from "@/components/matter-parties";
 import { MatterTeam } from "@/components/matter-team";
 import { RoleFailureNotice, useCan } from "@/components/role";
@@ -49,6 +50,7 @@ import {
   duplicateMatter,
   matterNumberHint,
   readMatter,
+  readMatterEndingText,
   readMatterNumbering,
   unarchiveMatter,
   updateMatter,
@@ -583,6 +585,10 @@ const NumberConventionHint = ({
   );
 };
 
+/** `fromList`: this sheet's own list led to the question, not the system's. */
+type ActionsSheet =
+  { type: "closed" } | { type: "list" } | { type: "delete"; fromList: boolean };
+
 /**
  * What can be done with the whole matter, as the web's matter info offers
  * it to a role allowed to: a copy with or without its content, archiving or
@@ -603,12 +609,11 @@ const MatterActions = ({
   const t = useTranslations("matterInfo");
   const router = useRouter();
   const { failure, saving, write } = useMatterWrite(source);
-  const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState<ActionsSheet>({ type: "closed" });
+  const open = sheet.type !== "closed";
   const tabs = useTranslations("tabs");
   const ui = useUiColors();
   const [deleteAttempted, setDeleteAttempted] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [typed, setTyped] = useState("");
   const canDuplicate = useCan({ workspace: ["create"] });
   const canArchive = useCan({ workspace: ["update"] });
   const canDelete = useCan({ workspace: ["delete"] });
@@ -685,21 +690,26 @@ const MatterActions = ({
     write(async () => await unarchiveMatter(request), reload);
   };
 
-  const remove = () => {
+  const remove = (
+    confirmedUnsavedText: string | undefined,
+    askAgain: () => void,
+  ) => {
     setDeleteAttempted(true);
     write(
-      async () => await deleteMatter(request),
-      () => {
+      async () => await deleteMatter({ ...request, confirmedUnsavedText }),
+      (outcome) => {
+        if (outcome === "ask-again") {
+          askAgain();
+          return;
+        }
         router.dismissAll();
       },
     );
   };
 
   const close = () => {
-    setOpen(false);
+    setSheet({ type: "closed" });
     setDeleteAttempted(false);
-    setConfirmingDelete(false);
-    setTyped("");
   };
   const items: { title: string; run: () => void; destructive?: boolean }[] = [];
   if (canDuplicate && !archived) {
@@ -719,8 +729,7 @@ const MatterActions = ({
       title: t("delete"),
       destructive: true,
       run: () => {
-        setConfirmingDelete(true);
-        setOpen(true);
+        setSheet({ type: "delete", fromList: sheet.type === "list" });
       },
     });
   }
@@ -747,7 +756,7 @@ const MatterActions = ({
       );
       return;
     }
-    setOpen(true);
+    setSheet({ type: "list" });
   };
   if (!items.length) {
     return <Stack.Screen options={{ headerRight: () => null }} />;
@@ -777,34 +786,49 @@ const MatterActions = ({
           }
         }}
       >
-        <SheetPopup>
-          <SheetPanel>
-            <SheetHeader>
-              <SheetTitle>{t("actions")}</SheetTitle>
-              <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
-            </SheetHeader>
-            {confirmingDelete && canDelete ? (
+        {/* The panel measures the keyboard from the sheet's own place on the
+            screen, so the last button scrolls clear of it. */}
+        <SheetPopup enabled={false}>
+          <SheetPanel
+            automaticallyAdjustKeyboardInsets
+            contentContainerClassName="pb-4"
+          >
+            {sheet.type === "delete" && canDelete ? (
               <MatterDelete
                 matterName={matter.name}
+                onBack={
+                  sheet.fromList
+                    ? () => {
+                        setDeleteAttempted(false);
+                        setSheet({ type: "list" });
+                      }
+                    : undefined
+                }
                 onCancel={close}
                 onConfirm={remove}
-                onType={setTyped}
+                readEndingText={async () => await readMatterEndingText(request)}
                 saving={saving}
-                typed={typed}
+                source={source}
               />
             ) : (
-              items.map((item, index) => (
-                <Button
-                  key={item.title}
-                  variant={item.destructive ? "destructive-ghost" : "ghost"}
-                  disabled={saving}
-                  onPress={() => choose(index)}
-                >
-                  {item.title}
-                </Button>
-              ))
+              <>
+                <SheetHeader>
+                  <SheetTitle>{t("actions")}</SheetTitle>
+                  <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
+                </SheetHeader>
+                {items.map((item, index) => (
+                  <Button
+                    key={item.title}
+                    variant={item.destructive ? "destructive-ghost" : "ghost"}
+                    disabled={saving}
+                    onPress={() => choose(index)}
+                  >
+                    {item.title}
+                  </Button>
+                ))}
+              </>
             )}
-            {confirmingDelete && deleteAttempted ? (
+            {sheet.type === "delete" && deleteAttempted ? (
               <WriteFailureNotice failure={failure} message={t("saveFailed")} />
             ) : null}
           </SheetPanel>
@@ -814,61 +838,6 @@ const MatterActions = ({
         <WriteFailureNotice failure={failure} message={t("saveFailed")} />
       )}
     </>
-  );
-};
-
-/** Deleting the matter: a button, then its name typed to confirm. */
-const MatterDelete = ({
-  matterName,
-  onCancel,
-  onConfirm,
-  onType,
-  saving,
-  typed,
-}: {
-  matterName: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  onType: (typed: string) => void;
-  saving: boolean;
-  typed: string;
-}) => {
-  const t = useTranslations("matterInfo");
-  return (
-    <View className="gap-2">
-      <View className="px-1">
-        <Text variant="caption">{t("deleteMessage")}</Text>
-      </View>
-      <Input
-        accessibilityLabel={t("typeName")}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoFocus
-        disabled={saving}
-        onChangeText={onType}
-        placeholder={matterName}
-        value={typed}
-      />
-      <View className="flex-row gap-2">
-        <Button
-          className="flex-1"
-          disabled={saving}
-          onPress={onCancel}
-          variant="outline"
-        >
-          {t("cancel")}
-        </Button>
-        <Button
-          className="flex-1"
-          disabled={saving || typed.trim() !== matterName}
-          loading={saving}
-          onPress={onConfirm}
-          variant="destructive"
-        >
-          {t("delete")}
-        </Button>
-      </View>
-    </View>
   );
 };
 

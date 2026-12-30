@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# chat aguarda você} other {# chats aguardam você} many {# chats aguardam você}}"
   },
   "common": {
+    "cannotBeUndone": "Esta ação não pode ser desfeita.",
     "formerMember": "Ex-membro",
     "previewTruncated": "O texto completo não está disponível nesta prévia.",
     "save": "Salvar"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Carregar documento",
     "uploadFailed": "Não foi possível enviar o documento. Tente novamente."
   },
+  "matterDelete": {
+    "backToActions": "Voltar às ações",
+    "changed": "A lista acabou de mudar. Confira e confirme novamente.",
+    "changedToNobody": "Algo acabou de mudar. Confirme novamente.",
+    "checkFailed": "Não foi possível verificar se há alterações não publicadas.",
+    "checking": "Verificando se há alterações não publicadas…",
+    "copyName": "Copiar nome",
+    "nextName": "{names}, {name}",
+    "own": "Suas alterações não publicadas também serão excluídas.",
+    "people": "Alterações não publicadas também serão excluídas: {names}",
+    "peopleAndMore": "Alterações não publicadas também serão excluídas: {names} <more>e mais {count, plural, one {# pessoa} many {# de pessoas} other {# pessoas}}</more>",
+    "title": "Excluir o caso “{name}”?",
+    "typeName": "Digite o nome do caso para confirmar",
+    "unnamed": "{count, plural, one {Alterações não publicadas de outra pessoa também serão excluídas.} many {Alterações não publicadas de outras # de pessoas também serão excluídas.} other {Alterações não publicadas de outras # pessoas também serão excluídas.}}",
+    "yours": "as suas"
+  },
   "matterInfo": {
     "actions": "Caso",
     "addMember": "Adicionar membro",
@@ -1060,7 +1077,6 @@
     "changeClient": "Alterar cliente",
     "client": "Cliente",
     "delete": "Excluir caso",
-    "deleteMessage": "Isso exclui o caso e tudo o que há nele, e não pode ser desfeito. Digite o nome do caso para confirmar.",
     "done": "Concluído",
     "duplicate": "Duplicar",
     "duplicateMessage": "A cópia recebe o nome, o cliente, os membros, as partes e as visualizações do caso, e o próximo número de caso.",
@@ -1109,7 +1125,6 @@
     "setClient": "Definir cliente",
     "someone": "Alguém",
     "title": "Detalhes do caso",
-    "typeName": "Nome do caso",
     "unarchive": "Desarquivar caso",
     "you": "Você"
   },
@@ -1506,7 +1521,6 @@
     "chooseMatter": "Escolher um caso",
     "comments": {
       "add": "Adicione um comentário…",
-      "cannotBeUndone": "Esta ação não pode ser desfeita.",
       "comment": "Comentário",
       "delete": "Excluir comentário",
       "deleteFailed": "O comentário não foi excluído. Tente novamente.",

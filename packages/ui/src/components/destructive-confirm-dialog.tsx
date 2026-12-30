@@ -10,7 +10,10 @@ import {
   useLatest,
   useMountEffect,
 } from "../effects/effects";
-import { destructiveConfirmationState } from "../lib/destructive-confirmation";
+import {
+  destructiveConfirmationState,
+  textToType,
+} from "../lib/destructive-confirmation";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -61,6 +64,8 @@ type ConfirmRun = {
   isOpen: boolean;
   describeFailure: DescribeFailure;
   onOpenChange: (open: boolean) => void;
+  /** Runs once an action left this very opening open without a message. */
+  onKeptOpen?: () => void;
 };
 
 /**
@@ -72,6 +77,7 @@ const useConfirmRun = ({
   isOpen,
   describeFailure,
   onOpenChange,
+  onKeptOpen,
 }: ConfirmRun) => {
   const [phase, setPhase] = useKeyedState<ConfirmPhase>(isOpen, IDLE);
   // Each opening has a setter of its own, which names it.
@@ -138,6 +144,7 @@ const useConfirmRun = ({
     switch (outcome) {
       case "keep-open":
         setPhase(IDLE);
+        onKeptOpen?.();
         return;
       case "done":
         changeOpen(false);
@@ -169,13 +176,39 @@ const ConfirmFailure = ({ children }: { children: React.ReactNode }) => (
   </p>
 );
 
+type NameCopy = {
+  /** Brings the person to the field, where paste works at once. */
+  onCopied: () => void;
+  /** The name as the field accepts it. */
+  text: string;
+};
+
+type RenderNameCopy = (copy: NameCopy) => React.ReactElement;
+
+/** The caller's own Copy control, right after the name in the title. */
+const TitleNameCopy = ({
+  render,
+  ...copy
+}: NameCopy & { render: RenderNameCopy }) => render(copy);
+
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
   confirmLabel: React.ReactNode;
   confirmation: string;
+  /** A line or two that go with the description and may change. */
+  children?: React.ReactNode;
   description: React.ReactNode;
+  /**
+   * For a title that holds the whole name: its Copy stands right after it, and
+   * the field does not repeat the name.
+   */
+  nameCopyInTitle?: RenderNameCopy | undefined;
+  /** What changed since the person last read; stands above the buttons. */
+  notice?: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
+  /** Keeps the action off, whatever is typed, and says why. */
+  disabledReason?: string | undefined;
   inputLabel: React.ReactNode;
   loading?: boolean | undefined;
   /** Settles with the write; a rejection goes through `describeFailure`. */
@@ -188,12 +221,16 @@ type DestructiveConfirmDialogProps = {
 /** For the removals where the person types the name. */
 const DestructiveConfirmDialog = ({
   cancelLabel,
+  children,
   confirmLabel,
   confirmation,
   describeFailure,
   description,
+  disabledReason,
   inputLabel,
   loading = false,
+  nameCopyInTitle,
+  notice,
   onConfirm,
   onOpenChange,
   open,
@@ -204,27 +241,66 @@ const DestructiveConfirmDialog = ({
     confirmation,
     value: typed,
   });
+  const nameField = React.useRef<HTMLInputElement>(null);
   const { changeOpen, phase, start } = useConfirmRun({
     isOpen: open,
     describeFailure,
     onOpenChange,
+    // Asked again, the person reads first: another Enter must not confirm.
+    // Focus that something outside the dialog took, such as a sign-in, stays.
+    onKeptOpen: () => {
+      const { activeElement, body } = document;
+      const dialog = nameField.current?.closest('[role="alertdialog"]');
+      if (activeElement === body || dialog?.contains(activeElement) === true) {
+        nameField.current?.focus();
+      }
+    },
   });
   const pending = phase.type === "pending";
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogHeader
+          // One edge for the title, a long name in it and the lines below.
+          className={
+            nameCopyInTitle === undefined ? undefined : "max-sm:text-start"
+          }
+        >
+          {nameCopyInTitle === undefined ? (
+            <AlertDialogTitle>{title}</AlertDialogTitle>
+          ) : (
+            // Beside the heading, not in it: the dialog is named by the title.
+            <div className="wrap-anywhere">
+              <AlertDialogTitle className="inline leading-snug">
+                {title}
+              </AlertDialogTitle>{" "}
+              <TitleNameCopy
+                // Another name has not been copied yet.
+                key={confirmation}
+                onCopied={() => {
+                  nameField.current?.focus();
+                }}
+                render={nameCopyInTitle}
+                text={textToType(confirmation)}
+              />
+            </div>
+          )}
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {children}
         </AlertDialogHeader>
         <AlertDialogPanel className="space-y-3">
           <DestructiveActionConfirmation
             confirmation={confirmation}
             label={inputLabel}
             onValueChange={setTyped}
-            placeholder={confirmation}
+            phrase={nameCopyInTitle === undefined ? "shown" : "in-title"}
+            placeholder={
+              nameCopyInTitle === undefined ? confirmation : undefined
+            }
+            ref={nameField}
             value={typed}
           />
+          {notice}
           {phase.type === "failed" ? (
             <ConfirmFailure>{phase.message}</ConfirmFailure>
           ) : null}
@@ -242,8 +318,8 @@ const DestructiveConfirmDialog = ({
             }
             main={
               <Button
-                disabled={!confirmed}
-                disabledReason={inputLabel}
+                disabled={disabledReason !== undefined || !confirmed}
+                disabledReason={disabledReason ?? inputLabel}
                 loading={loading || pending}
                 onClick={() => start("confirm", onConfirm)}
                 variant="destructive"
