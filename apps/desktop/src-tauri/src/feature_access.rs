@@ -42,7 +42,10 @@ const FIRST_RETRY: Duration = Duration::from_secs(5);
 /// Reads that may follow each other at once, so a member who links an account
 /// or comes back to the app sees the change right away.
 const READS_AT_ONCE: u32 = 5;
-/// The pace after that. Both together stay well inside the 60 requests a
+/// Reads kept for a dictation on top of those: it waits half a second for the
+/// answer, so it cannot wait for what other callers used up.
+const DICTATION_READS: u32 = 5;
+/// The pace after that. All together stay well inside the 60 requests a
 /// minute the server grants a desktop key for all its routes.
 const READ_EVERY: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -362,9 +365,35 @@ async fn current_decision(app: &AppHandle) -> Outcome {
   read
 }
 
-fn refresh_signal() -> &'static tokio::sync::Notify {
-  static SIGNAL: OnceLock<tokio::sync::Notify> = OnceLock::new();
-  SIGNAL.get_or_init(tokio::sync::Notify::new)
+/// Requests for a read before the next one is due.
+#[derive(Default)]
+struct RefreshSignal {
+  asked: tokio::sync::Notify,
+  /// Set beside `asked` when a dictation waits for the answer.
+  dictation: tokio::sync::Notify,
+}
+
+impl RefreshSignal {
+  fn ask(&self, cause: RefreshCause) {
+    if cause == RefreshCause::DictationAiUnknown {
+      self.dictation.notify_one();
+    }
+    self.asked.notify_one();
+  }
+}
+
+fn refresh_signal() -> &'static RefreshSignal {
+  static SIGNAL: OnceLock<RefreshSignal> = OnceLock::new();
+  SIGNAL.get_or_init(RefreshSignal::default)
+}
+
+/// Takes a request that is already there, without waiting for one.
+async fn take_request(signal: &tokio::sync::Notify) {
+  tokio::select! {
+    biased;
+    () = signal.notified() => {}
+    () = std::future::ready(()) => {}
+  }
 }
 
 /// What asked for a read before the next one was due.
@@ -398,33 +427,35 @@ impl ReadPace {
     }
   }
 
-  /// Counts one read and says how long it has to wait.
-  fn hold(&mut self, now: tokio::time::Instant) -> Duration {
-    let hold = self
+  /// How long a read has to wait when `at_once` of them may follow each other.
+  fn hold(&self, now: tokio::time::Instant, at_once: u32) -> Duration {
+    self
       .paid_off
-      .saturating_duration_since(now + READ_EVERY * (READS_AT_ONCE - 1));
-    self.paid_off = self.paid_off.max(now + hold) + READ_EVERY;
-    hold
+      .saturating_duration_since(now + READ_EVERY * (at_once - 1))
   }
 
-  /// Returns once the next read may start. That read answers every request
-  /// made while it was held.
-  async fn admit(&mut self, refresh: &tokio::sync::Notify) {
-    let hold = self.hold(tokio::time::Instant::now());
-    if hold.is_zero() {
-      return;
+  /// Returns once the next read may start, and counts it. That read answers
+  /// every request made while it was held.
+  async fn admit(&mut self, refresh: &RefreshSignal) {
+    let hold = self.hold(tokio::time::Instant::now(), READS_AT_ONCE);
+    if !hold.is_zero() {
+      tracing::warn!(
+        last_cause = ?*last_cause().lock().unwrap_or_else(PoisonError::into_inner),
+        hold_ms = hold.as_millis(),
+        "feature access is asked for too often; the next read waits"
+      );
+      tokio::select! {
+        biased;
+        () = refresh.dictation.notified() => {
+          let at_once = READS_AT_ONCE + DICTATION_READS;
+          tokio::time::sleep(self.hold(tokio::time::Instant::now(), at_once)).await;
+        }
+        () = tokio::time::sleep(hold) => {}
+      }
+      take_request(&refresh.asked).await;
     }
-    tracing::warn!(
-      last_cause = ?*last_cause().lock().unwrap_or_else(PoisonError::into_inner),
-      hold_ms = hold.as_millis(),
-      "feature access is asked for too often; the next read waits"
-    );
-    tokio::time::sleep(hold).await;
-    tokio::select! {
-      biased;
-      () = refresh.notified() => {}
-      () = std::future::ready(()) => {}
-    }
+    take_request(&refresh.dictation).await;
+    self.paid_off = self.paid_off.max(tokio::time::Instant::now()) + READ_EVERY;
   }
 }
 
@@ -451,7 +482,7 @@ pub fn account_changed(
 /// browser sees it as soon as they come back to the app.
 pub fn refresh_now(cause: RefreshCause) {
   *last_cause().lock().unwrap_or_else(PoisonError::into_inner) = Some(cause);
-  refresh_signal().notify_one();
+  refresh_signal().ask(cause);
 }
 
 pub type FeatureChangeHandler =
@@ -555,7 +586,7 @@ pub fn start(
           on_change(&app, feature, gates.is_enabled(feature));
         }
       }
-      wait_for_next_read(wait, refresh_signal(), &mut wakes).await;
+      wait_for_next_read(wait, &refresh_signal().asked, &mut wakes).await;
     }
   });
 }
@@ -897,9 +928,9 @@ mod tests {
     ));
   }
 
-  #[tokio::test(start_paused = true)]
-  async fn a_caller_that_asks_again_after_every_read_is_paced() {
-    let refresh = tokio::sync::Notify::new();
+  /// The most reads in any minute when every read leads to the next request.
+  async fn most_reads_a_minute(cause: RefreshCause, at_once: u32) -> usize {
+    let refresh = RefreshSignal::default();
     let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
     let mut pace = ReadPace::starting_now();
     let started = pace.paid_off;
@@ -907,15 +938,13 @@ mod tests {
     while started.elapsed() < Duration::from_secs(10 * 60) {
       pace.admit(&refresh).await;
       reads.push(started.elapsed());
-      // What the read led to asks for the next one.
-      refresh.notify_one();
-      wait_for_next_read(REFRESH_INTERVAL, &refresh, &mut wakes).await;
+      refresh.ask(cause);
+      wait_for_next_read(REFRESH_INTERVAL, &refresh.asked, &mut wakes).await;
     }
 
-    let at_once = READS_AT_ONCE as usize;
-    assert!(reads[..at_once].iter().all(Duration::is_zero));
+    assert!(reads[..at_once as usize].iter().all(Duration::is_zero));
     let minute = Duration::from_secs(60);
-    let most = reads
+    reads
       .iter()
       .map(|from| {
         reads
@@ -923,13 +952,58 @@ mod tests {
           .filter(|at| *at >= from && **at < *from + minute)
           .count()
       })
-      .max();
-    assert_eq!(most, Some(at_once - 1 + 12));
+      .max()
+      .unwrap()
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_caller_that_asks_again_after_every_read_is_paced() {
+    for (cause, at_once) in [
+      (RefreshCause::SettingsFocused, READS_AT_ONCE),
+      (RefreshCause::DictationAiRefused, READS_AT_ONCE),
+      (
+        RefreshCause::DictationAiUnknown,
+        READS_AT_ONCE + DICTATION_READS,
+      ),
+    ] {
+      assert_eq!(
+        most_reads_a_minute(cause, at_once).await,
+        at_once as usize - 1 + 12,
+        "{cause:?}"
+      );
+    }
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_dictation_does_not_wait_for_what_other_callers_used_up() {
+    let refresh = RefreshSignal::default();
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    for _ in 0..READS_AT_ONCE {
+      pace.admit(&refresh).await;
+    }
+    // Asked before the hold.
+    refresh.ask(RefreshCause::DictationAiUnknown);
+    pace.admit(&refresh).await;
+    assert!(started.elapsed().is_zero());
+
+    // Asked while another caller's read is held.
+    let asked_after = Duration::from_secs(1);
+    let ((), ()) = tokio::join!(pace.admit(&refresh), async {
+      tokio::time::sleep(asked_after).await;
+      refresh.ask(RefreshCause::DictationAiUnknown);
+    });
+    assert_eq!(started.elapsed(), asked_after);
+
+    // The dictation's request is spent: the next caller waits again.
+    refresh.ask(RefreshCause::SettingsFocused);
+    pace.admit(&refresh).await;
+    assert_eq!(started.elapsed(), READ_EVERY * 3);
   }
 
   #[tokio::test(start_paused = true)]
   async fn a_held_read_answers_what_was_asked_during_the_hold() {
-    let refresh = tokio::sync::Notify::new();
+    let refresh = RefreshSignal::default();
     let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
     let mut pace = ReadPace::starting_now();
     let started = pace.paid_off;
@@ -938,16 +1012,16 @@ mod tests {
     }
     // The next read is held by the time the request is made.
     let ((), ()) = tokio::join!(pace.admit(&refresh), async {
-      refresh.notify_one();
+      refresh.ask(RefreshCause::SettingsFocused);
     });
     assert_eq!(started.elapsed(), READ_EVERY);
-    wait_for_next_read(REFRESH_INTERVAL, &refresh, &mut wakes).await;
+    wait_for_next_read(REFRESH_INTERVAL, &refresh.asked, &mut wakes).await;
     assert_eq!(started.elapsed(), READ_EVERY + REFRESH_INTERVAL);
   }
 
   #[tokio::test(start_paused = true)]
   async fn reads_at_the_normal_interval_are_never_held() {
-    let refresh = tokio::sync::Notify::new();
+    let refresh = RefreshSignal::default();
     let mut pace = ReadPace::starting_now();
     let started = pace.paid_off;
     for tick in 0..100 {
