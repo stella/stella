@@ -21,6 +21,7 @@ import { detached } from "@/lib/detached";
 type RefusedAs =
   /** A save was refused. */
   | "save-refused"
+  | "send-refused"
   /** Nothing was being saved. */
   | "elsewhere";
 
@@ -214,9 +215,15 @@ type RefusedPage =
  * organization open. Answers once the page knows what that means for it.
  */
 export const settlePageRefusal = async (
-  request: "read" | "write",
+  request: "read" | "write" | "send",
 ): Promise<RefusedPage> => {
-  const refused: RefusedAs = request === "write" ? "save-refused" : "elsewhere";
+  const refused: RefusedAs = (
+    {
+      read: "elsewhere",
+      write: "save-refused",
+      send: "send-refused",
+    } as const
+  )[request];
   switch (page.status) {
     case "shown": {
       if (host === null) {
@@ -232,15 +239,19 @@ export const settlePageRefusal = async (
     }
     case "checking": {
       const { member, settled } = page;
-      if (request === "write") {
+      if (request !== "read") {
         page = { status: "checking", member, refused, settled };
       }
       await settled;
       break;
     }
     case "held":
-      // A held page says that a save was refused from the first one on.
-      if (request === "write" && page.hold.reason === "elsewhere") {
+      // Reads keep the last refused action. Never offer a return to a closed organization.
+      if (
+        request !== "read" &&
+        page.hold.reason !== "no-organization" &&
+        page.hold.reason !== refused
+      ) {
         holdPage(page.member, { ...page.hold, reason: refused });
       }
       return "stands";

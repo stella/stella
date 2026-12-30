@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -17,7 +17,9 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 const ACCESS_REFRESH_INTERVAL_MS = 60_000;
 
-export const PaymentRetryBanner = () => {
+export const PaymentRetryBanner = ({
+  fallback = null,
+}: { fallback?: ReactElement | null } = {}) => {
   const t = useTranslations();
   const format = useFormatter();
   const canUseChat = usePermissions({ chat: ["create"] });
@@ -66,10 +68,10 @@ export const PaymentRetryBanner = () => {
     return () => window.clearTimeout(timer);
   }, [now, retryEndsAt]);
   if (data?.paymentRetry.status !== "payment_retry") {
-    return null;
+    return fallback;
   }
   if (retryEndsAt === undefined || retryEndsAt <= now) {
-    return null;
+    return fallback;
   }
   return (
     <div
