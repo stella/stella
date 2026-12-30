@@ -49,7 +49,8 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readPublicDecisionBadges } from "@/api/lib/case-law/decision-badges";
 import type { PublicDecisionBadge } from "@/api/lib/case-law/decision-badges";
-import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import { readWithdrawnCopyProjectionForList } from "@/api/lib/case-law/withdrawn-copy-read";
+import type { ReadWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copy-read";
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import {
   chatThreadAccessColumns,
@@ -387,7 +388,7 @@ const readListPage = async <Row extends ListedRow>({
 
 type GetThreadsDependencies = {
   readDecisionBadges: typeof readPublicDecisionBadges;
-  readCopies?: typeof readWithdrawnCopyProjection;
+  readCopies?: ReadWithdrawnCopies;
 };
 
 type ListedThreadItem = {
@@ -446,7 +447,7 @@ const GET_THREADS_DEPENDENCIES = {
 
 export const createGetThreads = ({
   readDecisionBadges,
-  readCopies = readWithdrawnCopyProjection,
+  readCopies = readWithdrawnCopyProjectionForList,
 }: GetThreadsDependencies = GET_THREADS_DEPENDENCIES) =>
   createSafeRootHandler(
     config,

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
@@ -510,17 +511,29 @@ describe("the source hash fingerprints every stored part", () => {
 describe("the judge a decision is signed by", () => {
   afterEach(() => testFetchState.restore());
 
-  test("is the name, without the layout spaces and the signature mark the print prints", async () => {
-    const print = new TextDecoder().decode(
+  const recordedPrint = async (name: string) =>
+    new TextDecoder().decode(
       Bun.gunzipSync(
         await Bun.file(
           new URL(
-            "../parsers/__fixtures__/cz-ns-29-odo-231-2002.print.html.gz",
+            `../parsers/__fixtures__/${name}.print.html.gz`,
             import.meta.url,
           ),
         ).bytes(),
       ),
     );
+
+  /** The recorded print's layout around other body paragraphs. */
+  const printOf = async (paragraphs: readonly string[]) => {
+    const recorded = await recordedPrint("cz-ns-29-odo-231-2002");
+    const bodyStart = "<br><p><br>";
+    const body = paragraphs
+      .map((text) => `<font face="Times New Roman">${text}</font><br>\n<br>\n`)
+      .join("");
+    return `${recorded.slice(0, recorded.indexOf(bodyStart) + bodyStart.length)}\n${body}</p></body>\n</html>`;
+  };
+
+  const metadataOf = async (print: string) => {
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
         const url = input instanceof Request ? input.url : input.toString();
@@ -533,20 +546,162 @@ describe("the judge a decision is signed by", () => {
         );
       }),
     );
-
     const built = await buildCzNsDecision({
       unid: "0123456789abcdef0123456789abcdef",
       caseNumber: "29 Odo 231/2002",
     });
-
-    expect(built.type).toBe("built");
     if (built.type !== "built") {
-      return;
+      return panic(`Expected a built decision, got ${built.type}`);
     }
-    expect(built.decision.metadata).toMatchObject({
-      judge: "JUDr. Zdeněk Krčmář",
-    });
+    return built.decision.metadata;
+  };
+
+  // A recusal decision: its reasons name the challenged judge as
+  // "předsedy senátu 23 Cdo" long before the judge who decided it signs.
+  const RECUSAL_BODY = [
+    "24 Nd 229/2024-225",
+    "U S N E S E N Í",
+    "Nejvyšší soud rozhodl v senátě složeném z předsedy JUDr. Romana Fialy a soudců JUDr. Lubomíra Ptáčka, Ph.D., a JUDr. Davida Vláčila v právní věci oprávněné, o námitce podjatosti soudce Nejvyššího soudu JUDr. Ing. Pavla Horáka, Ph.D., takto:",
+    "2. Podáním doručeným Nejvyššímu soudu dne 28. 3. 2024 uplatnila povinná námitku podjatosti soudce JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+    "V Brně dne 30. 4. 2024",
+  ];
+
+  test("is the name, without the layout spaces and the signature mark the print prints", async () => {
+    expect(
+      await metadataOf(await recordedPrint("cz-ns-29-odo-231-2002")),
+    ).toMatchObject({ judge: "JUDr. Zdeněk Krčmář" });
   });
+
+  test("is read where the print puts the name and the office on one line", async () => {
+    expect(
+      await metadataOf(await recordedPrint("cz-ns-22-cdo-4223-2018")),
+    ).toMatchObject({ judge: "Mgr. Michal Králík, Ph.D." });
+  });
+
+  test.each([
+    ["on two lines", ["\tJUDr. Roman Fiala", "\tpředseda senátu"]],
+    ["on one line", ["\tJUDr. Roman Fiala\tpředseda senátu"]],
+    [
+      "on one line with the signature mark",
+      ["JUDr. Roman Fiala, v. r. předseda senátu"],
+    ],
+    [
+      "on one line with the signature mark behind the office",
+      ["JUDr. Roman Fiala, předseda senátu, v. r."],
+    ],
+    ["on one line with a colon", ["JUDr. Roman Fiala, předseda senátu:"]],
+    [
+      "on one line with a dash and the mark in brackets",
+      ["JUDr. Roman Fiala - předseda senátu (v. r.)"],
+    ],
+    [
+      "above the docket the print repeats",
+      ["JUDr. Roman Fiala", "předseda senátu", "29 Odo 231/2002"],
+    ],
+    [
+      "on one line behind several degrees",
+      ["Ing. Doc. JUDr. Roman Fiala předseda senátu"],
+    ],
+    [
+      "on one line with an engineer's degree first",
+      ["Ing. JUDr. Roman Fiala předseda senátu"],
+    ],
+    [
+      "below sentences that name other presiding judges",
+      [
+        "JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu",
+        "JUDr. Ing. Pavla Horáka, Ph.D.,",
+        "předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D., předsedkyně senátu.",
+        "JUDr. Jany Novákové, Ph.D.,",
+        "předsedkyně senátu v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D., předsedkyně senátu",
+        "23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D.,",
+        "předsedkyně senátu 23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Pavel Horák byl jmenován do funkce předsedy senátu",
+        "JUDr. Pavel Horák vykonává funkci předseda senátu",
+        "V Brně dne 30. 4. 2024",
+        "\tJUDr. Roman Fiala",
+        "\tpředseda senátu",
+      ],
+    ],
+  ])(
+    "is the signer %s, not a judge a sentence names as presiding another senate",
+    async (_layout, signature) => {
+      expect(
+        await metadataOf(await printOf([...RECUSAL_BODY, ...signature])),
+      ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+    },
+  );
+
+  test("is read from a text without line breaks closed without dne", async () => {
+    expect(
+      await metadataOf(
+        await printOf([
+          `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně 13. září  2006 JUDr. Roman Fiala předseda senátu`,
+        ]),
+      ),
+    ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+  });
+
+  test.each([
+    [
+      "the genitive on the name's line",
+      ["JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu"],
+    ],
+    [
+      "the genitive on its own line",
+      ["JUDr. Ing. Pavla Horáka, Ph.D.,", "předsedy senátu"],
+    ],
+    [
+      "an office with its senate number",
+      ["JUDr. Jany Novákové, Ph.D.,", "předsedkyně senátu 23 Cdo"],
+    ],
+    [
+      "an office the sentence goes on behind",
+      ["JUDr. Jany Novákové, Ph.D.,", "předsedkyně senátu v tomto řízení."],
+    ],
+    [
+      "an office at the end of a sentence",
+      ["Námitku podjatosti soudkyně JUDr. Jany Novákové, předsedkyně senátu."],
+    ],
+  ])("is not read from %s", async (_layout, paragraphs) => {
+    expect(
+      (await metadataOf(await printOf(paragraphs)))["judge"],
+    ).toBeUndefined();
+  });
+
+  test.each([
+    ["the numbered date", "30. 4. 2024 JUDr. Roman Fiala předseda senátu"],
+    [
+      "the written date, above the copy's certification",
+      "30. dubna 2024 JUDr. Roman Fiala předseda senátu Za správnost vyhotovení: soudní kancelář",
+    ],
+    [
+      "a degree before the title",
+      "30. 4. 2024 Ing. JUDr. Roman Fiala předseda senátu",
+    ],
+    [
+      "a wide gap before the name",
+      `30. 4. 2024${"\u00a0".repeat(40)}JUDr. Roman Fiala${"\u00a0".repeat(40)}předseda senátu`,
+    ],
+    [
+      "the docket repeated below",
+      "30. 4. 2024 JUDr. Roman Fiala předseda senátu 29 Odo 231/2002",
+    ],
+  ])(
+    "is read from a text without line breaks with %s",
+    async (_layout, closing) => {
+      expect(
+        await metadataOf(
+          await printOf([
+            `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně dne ${closing}`,
+          ]),
+        ),
+      ).toMatchObject({ judge: "JUDr. Roman Fiala" });
+    },
+  );
 });
 
 describe("a row the court lists without its stored identity is recaptured by docket", () => {

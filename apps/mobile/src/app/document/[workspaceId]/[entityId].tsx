@@ -39,6 +39,7 @@ import type { ViewerAppearance } from "@/components/document-viewer/zoom";
 import { EInvoiceDetails } from "@/components/e-invoice-details";
 import { EmailReading } from "@/components/email-reading";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import { FileName } from "@/components/file-name";
 import {
   ContainedFileList,
   FilePartList,
@@ -792,7 +793,7 @@ const SignaturePreviewBody = ({
                 size="inline"
                 variant="link"
               >
-                <Text variant="label">{fileName}</Text>
+                <FileName name={fileName} variant="label" />
               </Button>
               <Text variant="caption">
                 {signedFile(SIGNED_FILE_BINDING_KEYS[binding])}

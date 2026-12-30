@@ -12,6 +12,7 @@ export { isUnusableAnswer, type UnusableAnswer } from "./unusable-answer";
 export const INGESTION_STOP_KIND = {
   SOURCE_UNREACHABLE: "source_unreachable",
   PUBLISHER_REFUSAL: "publisher_refusal",
+  DETAIL_IDENTITY_FAILURE: "detail_identity_failure",
   ADAPTER_ERROR: "adapter_error",
   DEADLINE: "deadline",
   INTERNAL_ERROR: "internal_error",
@@ -86,6 +87,7 @@ export type PublisherHeldCycle = {
 export const INGESTION_STOP_DISPOSITION = {
   [INGESTION_STOP_KIND.SOURCE_UNREACHABLE]: "source_unavailable",
   [INGESTION_STOP_KIND.PUBLISHER_REFUSAL]: "source_unavailable",
+  [INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE]: "defect",
   [INGESTION_STOP_KIND.ADAPTER_ERROR]: "defect",
   [INGESTION_STOP_KIND.DEADLINE]: "defect",
   [INGESTION_STOP_KIND.INTERNAL_ERROR]: "defect",

@@ -18,8 +18,11 @@ import { replacedBlockAnchorsOf } from "./anchor-redirects.js";
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
 import type { ReporterCitationIdentifier } from "./decision-identifier.js";
 import {
+  APPARATUS_ROLES,
   CitationDocument,
   documentParts,
+  hasReadableAst,
+  isDocumentAst,
   normalizeEditionHyphens,
   omitDerivablePlainText,
   parseDocumentAst,
@@ -502,6 +505,44 @@ const documentAst: fc.Arbitrary<DocumentAst> = fc
       blocks: blocks.map(identified),
     }),
   );
+
+test("every permutation of a valid document without footnote blocks remains readable", async () => {
+  // The generator omits footnote blocks. Shuffling can join separate groups
+  // with the same note id but different labels, which must still fail validation.
+  const permutations = fc
+    .tuple(documentAst, fc.constantFrom(...APPARATUS_ROLES))
+    .chain(([ast, role]) => {
+      const head: Block = {
+        type: "paragraph",
+        id: "head",
+        anchorId: "head",
+        role,
+        inlines: [],
+        plainText: "",
+      };
+      const body: Block = {
+        type: "paragraph",
+        id: "body",
+        anchorId: "body",
+        inlines: [],
+        plainText: "",
+      };
+      const blocks = [head, body, ...ast.blocks];
+      return fc
+        .shuffledSubarray(blocks, { minLength: blocks.length })
+        .map((shuffled) => ({
+          original: { ...ast, blocks },
+          shuffled: { ...ast, blocks: shuffled },
+        }));
+    });
+  await assertProperty(
+    "every permutation of a valid document without footnote blocks remains readable",
+    fc.property(permutations, ({ original, shuffled }) => {
+      expect(isDocumentAst(original)).toBe(true);
+      expect(hasReadableAst(shuffled)).toBe(true);
+    }),
+  );
+});
 
 describe("wire round trip (properties)", () => {
   /**

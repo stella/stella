@@ -52,6 +52,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   chatCloudRunTarget,
   chatLocalRunComputerEventSchema,
+  type ChatLocalRunHarness,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
   chatLocalRunSteerEventSchema,
@@ -198,6 +199,10 @@ import type {
   ChatCommandClient,
   ChatPostAnswer,
 } from "./chat-fetch";
+import {
+  localRunHarnessFromThrown,
+  withLocalRunHarness,
+} from "./chat-local-run-harness";
 import {
   localRunLimitResetsAtFromThrown,
   withLocalRunLimitResetsAt,
@@ -866,6 +871,8 @@ const keepsShownChatError = (shown: Error | undefined, next: Error): boolean =>
     providerDiagnosticFromThrown(next) === undefined) ||
   (localRunLimitResetsAtFromThrown(shown) !== null &&
     localRunLimitResetsAtFromThrown(next) === null) ||
+  (localRunHarnessFromThrown(shown) !== null &&
+    localRunHarnessFromThrown(next) === null) ||
   (shown !== undefined &&
     isClassifiedRunError(shown) &&
     !isClassifiedRunError(next));
@@ -1260,11 +1267,16 @@ export const createChatRuntime = ({
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
+  /** The harness of a turn that could not start with its permissions. */
+  let localRunHarness: ChatLocalRunHarness | null = null;
   /** The run error's own details, which the SDK's error drops. */
   const withRunErrorDetails = (error: Error) =>
-    withLocalRunLimitResetsAt(
-      withProviderDiagnostic(error, providerDiagnostic),
-      localRunLimitResetsAt,
+    withLocalRunHarness(
+      withLocalRunLimitResetsAt(
+        withProviderDiagnostic(error, providerDiagnostic),
+        localRunLimitResetsAt,
+      ),
+      localRunHarness,
     );
   /**
    * Show `error`, then read the thread as the server stored it. The server
@@ -1808,6 +1820,7 @@ export const createChatRuntime = ({
       const run = currentRun;
       providerDiagnostic = undefined;
       localRunLimitResetsAt = null;
+      localRunHarness = null;
       // The page's own request extends what it shows; only a rejoin replays
       // a turn from its start. Its closing snapshot states the answer as
       // the stream words it, which the stored copy need not match.
@@ -1945,6 +1958,9 @@ export const createChatRuntime = ({
             },
             onLocalRunLimit: (resetsAt) => {
               localRunLimitResetsAt = resetsAt;
+            },
+            onLocalRunHarness: (harness) => {
+              localRunHarness = harness;
             },
           },
         );

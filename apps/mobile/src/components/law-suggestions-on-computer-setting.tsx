@@ -21,9 +21,9 @@ import type {
 } from "@/state/law-suggestion-computer";
 
 /**
- * The person's own switch: their computer writes law change suggestions. It
- * shows whatever the organization chose, and while something is in the way it
- * can only be turned off. Read when the settings open, and again whenever
+ * The person's own switch: their computer writes law change suggestions.
+ * Where the organization turned them off it is left out, unless the person
+ * still has it on; while something is in the way it can only be turned off. Read when the settings open, and again whenever
  * the event stream says it changed.
  */
 export const LawSuggestionsOnComputerSetting = ({
@@ -84,6 +84,9 @@ const ReadySetting = ({
         ? pausedUntil
         : null,
   });
+  if (note === "organization_off" && !agreed) {
+    return null;
+  }
   const busy = saving === "saving";
   const title = t("lawSuggestionsOnComputer.title");
   return (

@@ -17,6 +17,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import {
   isDisabledControl,
   pressWhenEnabled,
@@ -533,6 +534,10 @@ const serveSavedBuilder = ({
             sendMode: "raw-override",
           })),
         });
+      }
+      const dictation = chatDictationModels(pathname, request);
+      if (dictation !== undefined) {
+        return dictation;
       }
       unexpected.push(pathname);
       return Response.json(

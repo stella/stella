@@ -370,6 +370,12 @@ const CHAT = {
     "claude-code": NO_TEST,
     antigravity: NO_STAND_IN,
   },
+  /** The agent does not keep to the member's permissions. */
+  permissions: {
+    codex: { ...ASSERTED, cases: ["not-started", "stopped"] },
+    "claude-code": NO_SCRIPT,
+    antigravity: NO_STAND_IN,
+  },
   "limit-resume": {
     codex: NO_SCRIPT,
     "claude-code": NO_SCRIPT,

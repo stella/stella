@@ -17,6 +17,7 @@ import { useCan } from "@/components/role";
 import { useTaskMute } from "@/components/task-mute";
 import { useTaskMuteState } from "@/components/task-mute-state";
 import type { MuteStateLoad } from "@/components/task-mute-state";
+import type { TaskReads } from "@/components/task-reads";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -40,6 +41,8 @@ type TaskCommentsProps = {
   taskId: string;
 };
 
+type CommentReads = Pick<TaskReads, "comments" | "muteState" | "people">;
+
 type CommentLanding = {
   /** The comment the task was opened at, which stays marked. */
   commentId: string | undefined;
@@ -51,20 +54,19 @@ type CommentLanding = {
 export const TaskComments = ({
   commentId,
   onCommentShown,
+  reads,
   ...task
-}: TaskCommentsProps & CommentLanding) => {
+}: TaskCommentsProps & CommentLanding & { reads: CommentReads }) => {
   const t = useTranslations("tasks");
   const canComment = useCan({ comment: ["create"] });
   const { matterId, source, taskId } = task;
   const path = taskCommentsPath({ matterId, taskId });
   const conversation = { fetch, path, source };
-  const [comments, setComments] = useState<CommentsLoad>(async () =>
-    readComments(conversation, writtenCommentSchema),
-  );
-  const mute = useTaskMuteState(task);
+  const [comments, setComments] = useState<CommentsLoad>(reads.comments);
+  const mute = useTaskMuteState(task, reads.muteState);
   const readPeople = async () =>
     await listTaskPeople({ fetch, matterId, source });
-  const [load, setLoad] = useState<PeopleLoad>(readPeople);
+  const [load, setLoad] = useState<PeopleLoad>(reads.people);
   const people = {
     load,
     reload: () => {

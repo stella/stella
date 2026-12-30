@@ -2,23 +2,12 @@ import type { TextProps } from "react-native";
 import { Text as NativeText } from "react-native";
 
 import {
+  SANS_FACES,
   TEXT_VARIANT_CLASS_NAMES,
   TEXT_VARIANT_FACES,
   type TextContract,
   type TextFace,
 } from "./text.shared";
-
-/**
- * The embedded DM Sans face, the web's typeface, for each weight, by the
- * name the app registers it under.
- */
-const SANS_FACES = {
-  light: "DMSans-Light",
-  regular: "DMSans-Regular",
-  medium: "DMSans-Medium",
-  semibold: "DMSans-SemiBold",
-  bold: "DMSans-Bold",
-} as const satisfies Record<TextFace["weight"], string>;
 
 /** `text-` utilities that set a size, alignment or wrapping, not a colour. */
 const NOT_A_COLOUR =

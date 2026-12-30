@@ -175,6 +175,9 @@
       "errorNeedsLogin": "Die KI auf Ihrem Computer verlangt eine erneute Anmeldung. Melden Sie sich über stella desktop an und versuchen Sie es dann erneut.",
       "errorNetworkPolicyUnavailable": "Ihre Organisation beschränkt, was die KI im Internet erreichen darf, und die KI auf Ihrem Computer kann diese Beschränkung nicht einhalten, daher wurde sie nicht gestartet. Aktualisieren Sie Claude Code auf einem Mac und wählen Sie es für diesen Chat, oder fragen Sie in der Administration nach der Beschränkung, und senden Sie dies dann erneut.",
       "errorNotReached": "Ihr Computer hat diese Antwort nicht übernommen. Stellen Sie sicher, dass stella desktop geöffnet und verbunden ist, und versuchen Sie es erneut.",
+      "errorPermissionsChanged": "stella hat die KI gestoppt, weil sie mehr hätte tun können, als Sie erlaubt haben. Was bereits erledigt ist, bleibt bestehen.",
+      "errorPermissionsNotKept": "Die KI hat nicht begonnen, weil sie mehr hätte tun können, als Sie erlaubt haben. Aktualisieren Sie stella desktop. Wenn das nicht hilft, wenden Sie sich an Ihre Administration.",
+      "errorPermissionsNotKeptBy": "Die KI hat nicht begonnen, weil sie mehr hätte tun können, als Sie erlaubt haben. Aktualisieren Sie stella desktop und das Programm, das die KI verwendet ({harness}). Wenn das nicht hilft, wenden Sie sich an Ihre Administration.",
       "errorRelinked": "stella desktop wurde auf Ihrem Computer neu verknüpft, daher wurde diese Antwort angehalten. Senden Sie sie erneut.",
       "errorRestoring": "Ihr Computer macht noch Dateiänderungen rückgängig. Senden Sie dies gleich noch einmal.",
       "errorToolsUnavailable": "Die KI auf Ihrem Computer konnte keine Verbindung zu den Werkzeugen von stella herstellen, daher wurde diese Antwort nicht ausgeführt. Prüfen Sie, ob Ihr Computer stella erreichen kann, und versuchen Sie es erneut.",
@@ -476,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Eine weitere Akte, die Sie nicht öffnen können} other {# weitere Akten, die Sie nicht öffnen können}}",
       "whoHasAccess": "Wer hat Zugriff"
     },
+    "shareAnswer": "Antwort teilen",
     "shareRefusal": {
       "alreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
       "coworkUnavailableForLocalRun": "Dieser Chat läuft auf einem Computer und kann daher nur zum Lesen geteilt werden. Führen Sie ihn in der Cloud aus, um gemeinsam darin zu arbeiten.",
@@ -1251,6 +1255,10 @@
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },
+    "push": {
+      "offer": "Erhalten Sie diese auch auf Ihrem Telefon, selbst wenn stella geschlossen ist.",
+      "turnOn": "Aktivieren"
+    },
     "title": "Benachrichtigungen",
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
@@ -1271,7 +1279,7 @@
     "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
     "failed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen.",
     "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
-    "unavailable": "Es wurden noch keine Gruppen synchronisiert."
+    "unavailable": "Hier erscheinen die Gruppen angehefteter Einträge, die Sie in stella auf Ihrem Computer teilen."
   },
   "quickDictation": {
     "activityReady": "Diktat bereit",

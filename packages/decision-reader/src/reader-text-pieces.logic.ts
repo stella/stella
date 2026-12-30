@@ -23,6 +23,8 @@ import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   isHeadMatterBlock,
   parseDocumentAst,
+  plainTextOf,
+  startsDecisionBody,
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -32,6 +34,7 @@ import type {
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
 import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
   SUPPLEMENT_PIECE_IDS,
   type SupplementField,
@@ -261,15 +264,13 @@ const SECTION_FIELDS = {
   abstract: [SUPPLEMENT_PIECE_IDS.abstract],
 } as const satisfies Record<TopMatterSection, readonly SupplementField[]>;
 
-const sectionOf = (block: Block) =>
-  block.type === "paragraph" && isHeadMatterBlock(block) && block.role
-    ? SECTION_BY_BLOCK_ROLE[block.role]
-    : null;
-
-export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
+export const decisionBlockTextPieces = (
+  block: Block,
+  topMatter: DecisionTopMatter,
+): ReaderTextPiece[] => {
   const pieces = readerAnchorPiecesOf(block);
-  const section = sectionOf(block);
-  return section === null
+  const section = topMatter.sectionByBlock.get(block);
+  return section === undefined
     ? pieces
     : pieces.map((piece) => ({
         ...piece,
@@ -288,6 +289,8 @@ export type TopMatterSource =
     };
 
 export type DecisionTopMatter = {
+  /** Only primary paragraphs can stand in for a publisher field. */
+  sectionByBlock: ReadonlyMap<Block, TopMatterSection>;
   abstract: TopMatterSource | null;
   legalSentence: TopMatterSource | null;
   /**
@@ -313,17 +316,6 @@ const decisionTextFieldText = (field: TextField): string | null => {
   }
 };
 
-const paragraphsForSection = (
-  blocks: readonly Block[],
-  section: TopMatterSection,
-): ParagraphBlock[] =>
-  blocks.filter(
-    (block): block is ParagraphBlock => sectionOf(block) === section,
-  );
-
-const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
-  blocks.length === 0 ? null : { blocks, type: "blocks" };
-
 const textSource = (
   pieceId: SupplementField,
   field: TextField,
@@ -339,10 +331,13 @@ const textSource = (
       };
 };
 
-const firstAvailable = (
-  candidates: readonly (TopMatterSource | null)[],
-): TopMatterSource | null =>
-  candidates.find((candidate) => candidate !== null) ?? null;
+const publisherSection = (block: ParagraphBlock) =>
+  block.role && isHeadMatterBlock(block)
+    ? SECTION_BY_BLOCK_ROLE[block.role]
+    : null;
+
+const hasReadableWords = (block: ParagraphBlock) =>
+  plainTextOf(block.inlines).replaceAll(OBJECT_SIGN, "").trim().length > 0;
 
 /**
  * What the reader shows above the decision: the headnote it is cited by, and
@@ -350,47 +345,70 @@ const firstAvailable = (
  *
  * The sources, best first, are the ones the results table's headnote resolves
  * over, so a decision that shows a headnote in the table shows one here too.
- * Within a section the marked-up paragraphs win over the fields copied out of
- * the same publisher payload, and a field is read only where the parser marked
- * nothing.
+ * Only marked paragraphs with visible text in the primary edition take
+ * precedence over a field. Leading ones move above the body, later ones stay
+ * in place.
  */
 export const decisionTopMatter = ({
-  blocks,
+  primary,
   textFields,
 }: {
-  blocks: readonly Block[];
+  primary: readonly Block[];
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
-  const legalSentence = firstAvailable([
-    blockSource(paragraphsForSection(blocks, "legalSentence")),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.legalSentence,
-      textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
-    ),
-    textSource(
-      SUPPLEMENT_PIECE_IDS.summary,
-      textFields[DECISION_TEXT_FIELD.SUMMARY],
-    ),
-  ]);
-  const abstract = firstAvailable([
-    blockSource(paragraphsForSection(blocks, "abstract")),
+  const sectionByBlock = new Map<Block, TopMatterSection>();
+  const liftedBlockIds = new Set<string>();
+  const leading: Record<TopMatterSection, ParagraphBlock[]> = {
+    legalSentence: [],
+    abstract: [],
+  };
+  let bodyStarted = false;
+  for (const block of primary) {
+    bodyStarted ||= startsDecisionBody(block);
+    if (block.type !== "paragraph") {
+      continue;
+    }
+    const section = publisherSection(block);
+    if (section === null || !hasReadableWords(block)) {
+      continue;
+    }
+    sectionByBlock.set(block, section);
+    if (!bodyStarted) {
+      leading[section].push(block);
+      liftedBlockIds.add(block.id);
+    }
+  }
+  const served = new Set(sectionByBlock.values());
+  const sectionSource = (
+    section: TopMatterSection,
+    fallback: () => TopMatterSource | null,
+  ): TopMatterSource | null => {
+    const blocks = leading[section];
+    if (blocks.length > 0) {
+      return { type: "blocks", blocks };
+    }
+    return served.has(section) ? null : fallback();
+  };
+  const legalSentence = sectionSource(
+    "legalSentence",
+    () =>
+      textSource(
+        SUPPLEMENT_PIECE_IDS.legalSentence,
+        textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
+      ) ??
+      textSource(
+        SUPPLEMENT_PIECE_IDS.summary,
+        textFields[DECISION_TEXT_FIELD.SUMMARY],
+      ),
+  );
+  const abstract = sectionSource("abstract", () =>
     textSource(
       SUPPLEMENT_PIECE_IDS.abstract,
       textFields[DECISION_TEXT_FIELD.ABSTRACT],
     ),
-  ]);
+  );
 
-  const liftedBlockIds = new Set<string>();
-  for (const source of [legalSentence, abstract]) {
-    if (source?.type !== "blocks") {
-      continue;
-    }
-    for (const block of source.blocks) {
-      liftedBlockIds.add(block.id);
-    }
-  }
-
-  return { abstract, legalSentence, liftedBlockIds };
+  return { abstract, legalSentence, liftedBlockIds, sectionByBlock };
 };
 
 /** One body projection for the detail response and the rendered reader. */
@@ -404,7 +422,7 @@ export const decisionBodyContent = ({
   textFields: ReadDecisionTextFields;
 }) => {
   const { primary, visibleBlocks } = visibleDecisionParts(ast);
-  const topMatter = decisionTopMatter({ blocks: primary, textFields });
+  const topMatter = decisionTopMatter({ primary, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
@@ -454,8 +472,21 @@ export const decisionBodyWithFulltext = (
     ? fulltextBlocksBelow(projection.visibleBlocks, fulltext)
     : [];
   const baselineContent = (() => {
-    // A case number alone is no judgment text: the plaintext still joins it.
-    if (!projection.bodyBlocks.every(isCaseNumberLine)) {
+    const editionBlocks = new Set(
+      projection.ast?.furtherEditions?.flatMap(({ blocks }) => blocks),
+    );
+    // Keep pictures in the drawing order even when the judgment needs plaintext.
+    // Further editions never supply a field, so each of their blocks is body.
+    if (
+      projection.bodyBlocks.some(
+        (block) =>
+          !isCaseNumberLine(block) &&
+          (block.type !== "paragraph" ||
+            editionBlocks.has(block) ||
+            publisherSection(block) === null ||
+            hasReadableWords(block)),
+      )
+    ) {
       return { type: "ast" as const };
     }
     if (!additionalRead && projection.visibleBlocks.length === 0 && fulltext) {
@@ -567,9 +598,7 @@ export const decisionBodyTextPieces = ({
     ...supplements,
     // Existing saved selections use the publisher's original block order.
     ...visibleBlocks.flatMap((block) =>
-      topMatter.liftedBlockIds.has(block.id)
-        ? decisionBlockTextPieces(block)
-        : readerAnchorPiecesOf(block),
+      decisionBlockTextPieces(block, topMatter),
     ),
     ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
@@ -582,7 +611,7 @@ export const decisionBodyTextPieces = ({
  * followed by the body, which is what the page actually shows.
  */
 export const topMatterBlocks = (
-  topMatter: DecisionTopMatter,
+  topMatter: Pick<DecisionTopMatter, "legalSentence" | "abstract">,
 ): ParagraphBlock[] =>
   [topMatter.legalSentence, topMatter.abstract].flatMap((source) =>
     source?.type === "blocks" ? source.blocks : [],

@@ -1,0 +1,172 @@
+/* The one definition of stella's see-through surfaces. Every blur in the
+   product reads its values here; no other file sets a backdrop filter.
+
+   Plain CSS: it needs neither Tailwind nor React, so any host can import
+   `@stll/ui/soft-surface.css`. `theme.css` already does.
+
+   - `soft-surface`: a bar, card or notice that floats over content.
+   - `soft-surface soft-band`: a bar attached to an edge; content passes under
+     it, so it keeps the host's own border and has no softened end.
+   - `soft-surface soft-solid`: the same edge and shadow on solid ground, for
+     a surface people read in.
+   - `soft-veil`: quiets the text behind controls that have a surface of their
+     own. The host shapes it with a mask.
+   - `soft-scrim`: the dimmed layer behind a dialog.
+
+   The host defines `--background`, `--border` and `--color-black`.
+
+   A host may set `--soft-surface-fill` to the colour of its own surface, and
+   `--soft-surface-line` to 0px when it draws its own border.
+
+   The values start solid and turn see-through only where the blur exists and
+   is wanted: text over an unblurred page would not be readable. A native
+   window cannot blur what lies behind it, so it never wears this. */
+@layer components {
+  :root {
+    --soft-surface-blur: 0px;
+    --soft-surface-saturation: 100%;
+    --soft-surface-tint: 100%;
+    --soft-surface-edge: 100%;
+    --soft-surface-fade: 0px;
+    --soft-surface-line: 1px;
+    --soft-surface-shadow:
+      0 1px 2px color-mix(in srgb, var(--color-black) 5%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 8%, transparent);
+    --soft-veil-tint: 75%;
+    --soft-scrim-blur: 0px;
+    --soft-scrim-tint: 32%;
+  }
+
+  .dark {
+    --soft-surface-shadow:
+      0 1px 2px color-mix(in srgb, var(--color-black) 20%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 30%, transparent);
+  }
+
+  @supports (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    :root {
+      --soft-surface-blur: 16px;
+      --soft-surface-saturation: 110%;
+      --soft-surface-tint: 70%;
+      --soft-surface-edge: 60%;
+      --soft-surface-fade: 3px;
+      --soft-veil-tint: 40%;
+      --soft-scrim-blur: 8px;
+    }
+
+    .dark {
+      /* Quiet text keeps 4.5:1 over a white page. */
+      --soft-surface-tint: 78%;
+      --soft-surface-edge: 100%;
+    }
+  }
+
+  /* On paper, or asked for less transparency: the same rules, solid. Written
+     as the request, not its absence: an engine without the query would drop a
+     negated block and with it the blur. */
+  @media print, (prefers-reduced-transparency: reduce) {
+    :root,
+    .dark {
+      --soft-surface-blur: 0px;
+      --soft-surface-saturation: 100%;
+      --soft-surface-tint: 100%;
+      --soft-surface-edge: 100%;
+      --soft-surface-fade: 0px;
+      --soft-veil-tint: 100%;
+      --soft-scrim-blur: 0px;
+    }
+  }
+
+  /* The surface is a layer of its own: a filter or a mask on the host would
+     also catch its text and its menus. The host is positioned; `:where` lets
+     any placement of its own win. */
+  :where(.soft-surface) {
+    position: relative;
+  }
+
+  .soft-surface {
+    isolation: isolate;
+    box-shadow: var(--soft-surface-shadow);
+  }
+
+  .soft-surface::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: var(--soft-surface-line) solid
+      color-mix(in srgb, var(--border) var(--soft-surface-edge), transparent);
+    border-radius: inherit;
+    background: color-mix(
+      in srgb,
+      var(--soft-surface-fill, var(--background)) var(--soft-surface-tint),
+      transparent
+    );
+    -webkit-backdrop-filter: blur(var(--soft-surface-blur))
+      saturate(var(--soft-surface-saturation));
+    backdrop-filter: blur(var(--soft-surface-blur))
+      saturate(var(--soft-surface-saturation));
+    -webkit-mask-image: linear-gradient(
+      CanvasText calc(100% - var(--soft-surface-fade)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      CanvasText calc(100% - var(--soft-surface-fade)),
+      transparent
+    );
+    pointer-events: none;
+  }
+
+  .soft-solid {
+    --soft-surface-tint: 100%;
+  }
+
+  .soft-band {
+    --soft-surface-line: 0px;
+    box-shadow: none;
+  }
+
+  .soft-solid::before,
+  .soft-band::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .soft-solid::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .soft-veil {
+    background: color-mix(
+      in srgb,
+      var(--background) var(--soft-veil-tint),
+      transparent
+    );
+    -webkit-backdrop-filter: blur(var(--soft-surface-blur));
+    backdrop-filter: blur(var(--soft-surface-blur));
+  }
+
+  .soft-scrim {
+    background: color-mix(
+      in srgb,
+      var(--color-black) var(--soft-scrim-tint),
+      transparent
+    );
+    -webkit-backdrop-filter: blur(var(--soft-scrim-blur));
+    backdrop-filter: blur(var(--soft-scrim-blur));
+  }
+
+  @media (forced-colors: active) {
+    .soft-surface::before {
+      border-color: CanvasText;
+      background: Canvas;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+}

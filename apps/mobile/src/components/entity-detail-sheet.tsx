@@ -9,7 +9,10 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { LoadFailedCard } from "@/components/load-failure";
 import { TaskEditor } from "@/components/task-editor";
+import { createTaskReads } from "@/components/task-reads";
+import type { TaskReads } from "@/components/task-reads";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
@@ -47,7 +50,7 @@ export const EntityDetailSheet = ({
 }) => {
   const colors = useAppColors();
   const { end } = useSession();
-  const [load] = useState(async () => {
+  const read = async () => {
     const result = await readEntityDetail({
       fetch,
       source,
@@ -58,7 +61,12 @@ export const EntityDetailSheet = ({
       end(source);
     }
     return result;
-  });
+  };
+  const [load, setLoad] = useState(read);
+  // Held here, above the boundary below, whose content can start over.
+  const [reads] = useState(() =>
+    createTaskReads({ end, matterId: workspaceId, source, taskId: entityId }),
+  );
 
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const content = useRef<React.ComponentRef<typeof View>>(null);
@@ -104,6 +112,10 @@ export const EntityDetailSheet = ({
           inline={inline}
           transition={transition}
           onDeleted={onDeleted}
+          onReload={() => {
+            setLoad(read());
+          }}
+          reads={reads}
           source={source}
           workspaceId={workspaceId}
         />
@@ -120,6 +132,8 @@ const LoadedEntity = ({
   inline = false,
   transition,
   onDeleted,
+  onReload,
+  reads,
   source,
   workspaceId,
 }: {
@@ -130,6 +144,8 @@ const LoadedEntity = ({
   inline?: boolean;
   transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
+  onReload: () => void;
+  reads: TaskReads;
   source: AccessTokenSource;
   workspaceId: string;
 }) => {
@@ -143,9 +159,12 @@ const LoadedEntity = ({
     return result.error._tag === "SignedOutError" ? null : (
       <>
         {fallbackHeader}
-        <Text style={[styles.failed, { color: colors.muted }]}>
-          {t("loadFailed")}
-        </Text>
+        <LoadFailedCard
+          error={result.error}
+          onRetry={onReload}
+          retryLabel={matter("retry")}
+          title={t("loadFailed")}
+        />
       </>
     );
   }
@@ -162,6 +181,7 @@ const LoadedEntity = ({
         inline={inline}
         transition={transition}
         onClose={onDeleted}
+        reads={reads}
         source={source}
         taskId={entity.entityId}
       />
@@ -251,9 +271,6 @@ const styles = StyleSheet.create({
   },
   facts: {
     borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  failed: {
-    fontSize: 15,
   },
   loading: {
     padding: 32,

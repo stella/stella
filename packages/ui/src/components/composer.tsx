@@ -107,7 +107,7 @@ export type ComposerPickerOption<Value extends string> = {
 };
 
 type ComposerPickerProps<Value extends string> = {
-  /** The accessible name of the choice, e.g. "Jurisdiction". */
+  /** What is being chosen, e.g. "Jurisdiction"; read before the current choice. */
   ariaLabel: string;
   /** The glyph before the current choice, sized `size-3` by the trigger. */
   icon: ReactNode;
@@ -129,15 +129,19 @@ export const ComposerPicker = <Value extends string>({
   options,
   value,
 }: ComposerPickerProps<Value>) => {
-  const current = options.find((option) => option.value === value);
+  const currentLabel =
+    options.find((option) => option.value === value)?.label ?? value;
 
   return (
     <Menu>
-      <MenuTrigger appearance="caption" aria-label={ariaLabel}>
+      <MenuTrigger
+        appearance="caption"
+        aria-label={`${ariaLabel} · ${currentLabel}`}
+      >
         <span className="flex size-3 shrink-0 items-center justify-center [&>svg]:size-3">
           {icon}
         </span>
-        <TruncatedText hint={false}>{current?.label ?? value}</TruncatedText>
+        <TruncatedText hint={false}>{currentLabel}</TruncatedText>
         <ChevronDownIcon
           aria-hidden="true"
           className="size-3 shrink-0 opacity-70"
@@ -147,6 +151,7 @@ export const ComposerPicker = <Value extends string>({
         <MenuRadioGroup value={value}>
           {options.map((option) => (
             <MenuRadioItem
+              closeOnClick
               key={option.value}
               onClick={() => onChange(option.value)}
               value={option.value}

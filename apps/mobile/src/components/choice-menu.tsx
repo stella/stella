@@ -12,8 +12,9 @@ import {
 } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
+import { ChoiceIcon } from "@/components/direction-icons";
 import { PickerCard, PickerRow } from "@/components/picker-row";
-import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
+import { CheckIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 export type ChoiceMenuProps<Value extends string> = {
@@ -31,7 +32,8 @@ export type ChoiceMenuProps<Value extends string> = {
 /**
  * A choice in words beside a list's heading: it says what the list shows now
  * and opens the other choices, the current one ticked. On Android a sheet
- * holds them; an iPhone opens the system's menu (./choice-menu.ios.tsx).
+ * holds them; an iPhone opens the system's menu (./choice-menu.ios.tsx). Its
+ * mark points both ways: one that points down folds a group (`DisclosureIcon`).
  */
 export const ChoiceMenu = <Value extends string>({
   action,
@@ -52,7 +54,7 @@ export const ChoiceMenu = <Value extends string>({
       <ListGroupAction
         accessibilityLabel={title}
         accessibilityValue={{ text: label }}
-        mark={<ChevronDownIcon color={ui.mutedForeground} size={16} />}
+        mark={<ChoiceIcon color={ui.mutedForeground} size={16} />}
         onPress={() => {
           setOpen(true);
         }}

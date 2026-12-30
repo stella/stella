@@ -1,9 +1,5 @@
 import { useRef } from "react";
 
-import {
-  announce,
-  cleanup,
-} from "@atlaskit/pragmatic-drag-and-drop-live-region";
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,6 +16,66 @@ import {
   getDragAnnouncementSubject,
   getDropAnnouncementDestination,
 } from "./drag-and-drop-live-region.logic";
+
+const ANNOUNCE_DELAY_MS = 1000;
+
+let liveRegionNode: HTMLDivElement | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearPendingTimer = (): void => {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+};
+
+const ensureLiveRegionNode = (): HTMLDivElement => {
+  if (!liveRegionNode || !liveRegionNode.isConnected) {
+    const node = document.createElement("div");
+    // role="status" queues announcements reliably across focus changes;
+    // role="alert" is often dropped when focus shifts immediately after.
+    node.setAttribute("role", "status");
+    Object.assign(node.style, {
+      border: "0",
+      clip: "rect(1px, 1px, 1px, 1px)",
+      height: "1px",
+      marginTop: "-1px",
+      overflow: "hidden",
+      padding: "0",
+      pointerEvents: "none",
+      position: "absolute",
+      whiteSpace: "nowrap",
+      width: "1px",
+    });
+    document.body.append(node);
+    liveRegionNode = node;
+  }
+  return liveRegionNode;
+};
+
+const announce = (message: string): void => {
+  if (typeof document === "undefined") {
+    return;
+  }
+  // Create the node before setting text so it is already in the accessibility
+  // tree; delay the text update so an immediate focus change does not swallow
+  // the announcement.
+  const node = ensureLiveRegionNode();
+  clearPendingTimer();
+  if (node.textContent === message) {
+    node.textContent = "";
+  }
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    ensureLiveRegionNode().textContent = message;
+  }, ANNOUNCE_DELAY_MS);
+};
+
+const cleanup = (): void => {
+  clearPendingTimer();
+  liveRegionNode?.remove();
+  liveRegionNode = null;
+};
 
 type MovedItem = { name: string; index: number; total: number };
 

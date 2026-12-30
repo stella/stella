@@ -504,6 +504,17 @@ export const LIMITS = {
    * cold index costs the request this much rather than its whole budget.
    */
   caseLawProvisionScopeStatementBudgetMs: 1500,
+  /**
+   * The withdrawal status read of a list a person waits for. Past it the list
+   * is answered with its decision text hidden.
+   */
+  caseLawWithdrawalStatusListBudgetMs: 2000,
+  /**
+   * The same read with its wait for a connection. Longer than the statement
+   * limit, so a statement that runs too long is reported as itself and not as
+   * a spent budget.
+   */
+  caseLawWithdrawalStatusListWaitMs: 2500,
   /** Physical citation rows examined by one correlated provision probe. */
   caseLawProvisionLinkProbeMax: 128,
   /**

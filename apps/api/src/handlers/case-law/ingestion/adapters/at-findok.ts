@@ -1,3 +1,4 @@
+// parser-output-unchanged: [at-findok] Crawl failures carry the manifest slice. The decision and its replay are unchanged.
 // parser-output-unchanged: [at-findok] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Manifest and archive readers retain their accepted inputs and reject non-data responses before parsing.
@@ -67,7 +68,11 @@ import type {
   SourceSurfaceDisposition,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import {
+  crawlDecision,
+  DETAIL_IDENTITY,
+  ITEM_BUILD_FAILURE_KIND,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
@@ -854,8 +859,8 @@ const findokTitleField = (raw: string | undefined) => {
 
 const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
-  IDENTITY_MISMATCH: "detail-identity-mismatch",
-  IDENTITY_MISSING: "detail-identity-missing",
+  IDENTITY_MISMATCH: DETAIL_IDENTITY.MISMATCH,
+  IDENTITY_MISSING: DETAIL_IDENTITY.MISSING,
   PARTIAL: "detail-partial",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
@@ -896,8 +901,6 @@ type FindokIdentityCheck =
         { type: "partial" }
       >["value"];
     };
-
-const CONSECUTIVE_IDENTITY_MISMATCH_STOP = 3;
 
 type StoredFindokOccurrence = Extract<
   ReturnType<typeof parseFindokFiscalEntry>["fiscalFields"],
@@ -2290,6 +2293,7 @@ const listFindokSourceFields = (parts: SourceRawParts): readonly string[] => {
 };
 
 type BuildFindokPageItemsOptions = {
+  slice: string;
   collection: FindokCollection;
   cursor: string | null;
   dependencies: AtFindokDependencies;
@@ -2305,6 +2309,7 @@ type FindokDocumentWalk = {
 };
 
 const buildFindokPageItems = async ({
+  slice,
   collection,
   cursor,
   dependencies,
@@ -2313,7 +2318,6 @@ const buildFindokPageItems = async ({
   signal,
 }: BuildFindokPageItemsOptions): Promise<FindokDocumentWalk> => {
   const out: FindokDocumentWalk = { decisions: [], failures: [] };
-  let consecutiveIdentityFailures = 0;
   for (const item of pageItems) {
     const payload = { collection, item };
     const listing = () => buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
@@ -2382,25 +2386,7 @@ const buildFindokPageItems = async ({
       return { ...out, hold };
     }
     const { decision, failed } = outcome.value.value;
-    const status = decision.metadata["detailStatus"];
-    if (
-      status === DETAIL_STATUS.IDENTITY_MISMATCH ||
-      status === DETAIL_STATUS.IDENTITY_MISSING
-    ) {
-      consecutiveIdentityFailures += 1;
-      if (consecutiveIdentityFailures >= CONSECUTIVE_IDENTITY_MISMATCH_STOP) {
-        return await Promise.reject(
-          new AdapterFetchError({
-            message: `Findok returned ${consecutiveIdentityFailures} consecutive detail identity failures`,
-            adapterKey: ADAPTER_KEYS.AT_FINDOK,
-            cursor,
-          }),
-        );
-      }
-    } else {
-      consecutiveIdentityFailures = 0;
-    }
-    out.decisions.push(decision);
+    out.decisions.push(crawlDecision(decision, slice));
     if (failed) {
       out.failures.push({
         kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
@@ -2590,6 +2576,7 @@ const createFindokPageFetcher =
           }
 
           const { decisions, failures, hold } = await buildFindokPageItems({
+            slice: state.slice,
             collection: parts.collection,
             cursor,
             dependencies: pageDependencies,

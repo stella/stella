@@ -1689,6 +1689,8 @@ const PROVIDER_OWNED_ERROR_KIND = {
   local_runner_model_unavailable: false,
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
+  local_runner_permissions_not_kept: false,
+  local_runner_permissions_changed: false,
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,

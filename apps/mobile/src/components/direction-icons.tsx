@@ -2,7 +2,12 @@ import type { ComponentProps } from "react";
 
 import { I18nManager } from "react-native";
 
-import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon } from "@/icons.gen";
+import {
+  ArrowLeftIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsUpDownIcon,
+} from "@/icons.gen";
 
 type DirectionIconProps = Pick<
   ComponentProps<typeof ChevronRightIcon>,
@@ -24,6 +29,11 @@ export const OnwardIcon = (props: DirectionIconProps) => (
 /** The way back within a screen. */
 export const BackIcon = (props: DirectionIconProps) => (
   <ArrowLeftIcon {...props} style={alongReading()} />
+);
+
+/** The mark of a control that shows what is chosen and opens the choices. */
+export const ChoiceIcon = (props: DirectionIconProps) => (
+  <ChevronsUpDownIcon {...props} />
 );
 
 /** Whether what a heading folds is open: down when it is, onward when not. */

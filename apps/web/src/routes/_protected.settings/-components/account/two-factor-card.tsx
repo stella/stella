@@ -262,6 +262,7 @@ const downloadBackupCodes = (codes: readonly string[]) => {
   downloadFile(
     new Blob([codes.join("\n")], { type: "text/plain" }),
     BACKUP_CODES_FILE_NAME,
+    "non-word",
   );
 };
 

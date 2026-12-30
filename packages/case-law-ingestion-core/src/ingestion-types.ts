@@ -83,7 +83,7 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
-import type { ItemBuildFailure } from "./item-build-failure";
+import type { IdentityFailure, ItemBuildFailure } from "./item-build-failure";
 import type {
   CanaryPublisherPart,
   OrderedDocumentHoldState,
@@ -419,6 +419,7 @@ export type IngestionResult = Omit<
 > &
   PlainTextResultFields & {
     plainTextOutcome: PlainTextOutcome;
+    identityFailure?: IdentityFailure;
     /** Publisher headnotes travel with the write, outside the decision metadata. */
     linkedMassime?: readonly PlainTextMetadataValue[];
   };

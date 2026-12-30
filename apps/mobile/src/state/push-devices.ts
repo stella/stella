@@ -93,9 +93,9 @@ const unregisterPushDevice = async ({
  * The one owner of whether the server alerts this phone for a sign-in: it
  * alone sends the registration and its removal, one at a time.
  *
- * Started, it registers the phone in the app's language, asking the person's
- * leave, and tries again each time the app comes back to the front until
- * that worked. A return during an attempt that then fails counts, and so
+ * Started, it registers the phone in the app's language once the person has
+ * allowed alerts, and tries again each time the app comes back to the front
+ * until that worked. A return during an attempt that then fails counts, and so
  * does a language changed meanwhile. Ended, it starts no registration, waits
  * for one already sent or cancels it, and only then removes the phone. That
  * is best effort within `END_TIMEOUT_MS`: a sign-out never hangs on it.
@@ -106,10 +106,11 @@ export const createPushRegistration = ({
   source,
   timer,
 }: {
-  /** This phone, or null without the person's leave or a device token. */
-  readonly currentDevice: (options: {
-    readonly ask: boolean;
-  }) => Promise<PushAddress | null>;
+  /**
+   * This phone, or null without the person's leave or a device token. It takes
+   * no order to ask them: only a tap on what alerts are for may do that.
+   */
+  readonly currentDevice: () => Promise<PushAddress | null>;
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
   readonly timer: Timer;
@@ -129,13 +130,11 @@ export const createPushRegistration = ({
   const wanted = (): string | null =>
     phase === "active" && locale !== registeredLocale ? locale : null;
 
-  const findDevice = async (ask: boolean): Promise<PushAddress | null> =>
-    (
-      await Result.tryPromise(async () => await currentDevice({ ask }))
-    ).unwrapOr(null);
+  const findDevice = async (): Promise<PushAddress | null> =>
+    (await Result.tryPromise(currentDevice)).unwrapOr(null);
 
-  const attempt = async (ask: boolean) => {
-    const device = await findDevice(ask);
+  const attempt = async () => {
+    const device = await findDevice();
     // Read after the lookup: it can outlast the sign-in or the language.
     const target = wanted();
     if (device === null || target === null) {
@@ -157,7 +156,7 @@ export const createPushRegistration = ({
     }
   };
 
-  const run = async (ask: boolean): Promise<void> => {
+  const run = async (): Promise<void> => {
     if (attempts !== "idle") {
       attempts = "again";
       return;
@@ -166,11 +165,11 @@ export const createPushRegistration = ({
       return;
     }
     attempts = "running";
-    await attempt(ask);
+    await attempt();
     const again = isAgain(attempts);
     attempts = "idle";
     if (again) {
-      await run(false);
+      await run();
     }
   };
 
@@ -185,9 +184,9 @@ export const createPushRegistration = ({
       readonly onForeground: (listener: () => void) => () => void;
     }): (() => void) => {
       locale = next;
-      void run(true);
+      void run();
       const stopListening = onForeground(() => {
-        void run(false);
+        void run();
       });
       return () => {
         stopListening();
@@ -207,7 +206,7 @@ export const createPushRegistration = ({
             work: async () => {
               // Either way it is settled; the token it sent is what counts.
               (await writing)?.unwrapOr(undefined);
-              return sentToken ?? (await findDevice(false))?.token;
+              return sentToken ?? (await findDevice())?.token;
             },
           });
           // Still unanswered, a registration must not follow the removal.
@@ -226,7 +225,7 @@ export const createPushRegistration = ({
     /** The sign-out did not go through, so the phone registers again. */
     resume: (): void => {
       phase = "active";
-      void run(false);
+      void run();
     },
   };
 };

@@ -4,6 +4,7 @@ import {
   MOBILE_SCOPES,
   mobileRedirectUri,
 } from "@stll/api-contract/mobile-client";
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
 
 import { buildAuthorizeUrl, readAuthorizationCallback } from "./authorize";
 import type { AuthorizationServerMetadata } from "./discovery";
@@ -68,46 +69,23 @@ describe("authorization request", () => {
     });
   });
 
-  test("attaches stella_provider when a social or SSO provider is pre-selected, and omits it for email", () => {
-    const googleUrl = new URL(
-      buildAuthorizeUrl({
-        clientId: "client",
-        codeChallenge: "challenge",
-        metadata,
-        provider: "google",
-        redirectUri: REDIRECT_URI,
-        resource: "https://stella.example.com/v1",
-        state: "attempt-state",
-      }),
-    );
-    expect(googleUrl.searchParams.get("stella_provider")).toBe("google");
-
-    const ssoUrl = new URL(
-      buildAuthorizeUrl({
-        clientId: "client",
-        codeChallenge: "challenge",
-        metadata,
-        provider: "sso",
-        redirectUri: REDIRECT_URI,
-        resource: "https://stella.example.com/v1",
-        state: "attempt-state",
-      }),
-    );
-    expect(ssoUrl.searchParams.get("stella_provider")).toBe("sso");
-
-    const emailUrl = new URL(
-      buildAuthorizeUrl({
-        clientId: "client",
-        codeChallenge: "challenge",
-        metadata,
-        provider: "email",
-        redirectUri: REDIRECT_URI,
-        resource: "https://stella.example.com/v1",
-        state: "attempt-state",
-      }),
-    );
-    expect(emailUrl.searchParams.has("stella_provider")).toBe(false);
-  });
+  test.each(SIGN_IN_OPTIONS)(
+    "tells the sign-in page that %s was chosen",
+    (provider) => {
+      const url = new URL(
+        buildAuthorizeUrl({
+          clientId: "client",
+          codeChallenge: "challenge",
+          metadata,
+          provider,
+          redirectUri: REDIRECT_URI,
+          resource: "https://stella.example.com/v1",
+          state: "attempt-state",
+        }),
+      );
+      expect(url.searchParams.get("stella_provider")).toBe(provider);
+    },
+  );
 });
 
 describe("authorization callback", () => {

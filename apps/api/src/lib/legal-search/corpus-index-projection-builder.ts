@@ -6,7 +6,7 @@ import {
   isLegislationDocumentStatus,
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import {
   type CorpusDocumentLanguageUndeclaredError,
   corpusDocumentStemLanguage,
@@ -984,7 +984,7 @@ const buildLegislationDocuments = <TDocument extends LegislationDocument>(
   const chunks = Result.try({
     try: () =>
       chunkLegislationDocument({
-        ast: hasUsableAst(payload.ast) ? payload.ast : null,
+        ast: hasReadableAst(payload.ast) ? payload.ast : null,
         fallbackText: payload.text,
       }),
     catch: (cause: unknown) => cause,

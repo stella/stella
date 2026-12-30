@@ -44,6 +44,8 @@ export type FakeStep =
       expect: string;
       result?: unknown;
       error?: { code: number; message: string; data?: unknown };
+      /** Never answered. */
+      unanswered?: true;
     }
   | { notify: string; params: unknown }
   /**
@@ -225,6 +227,32 @@ const freshTurn = (startedAt: number | null = 1): FakeStep[] => [
   { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
   ...startTurn(startedAt),
 ];
+
+/** What a newer Codex could say to a policy it no longer takes by name. */
+const FAKE_POLICY_REFUSAL =
+  "Invalid request: unknown variant `untrusted`, expected `on-request` or `never`";
+const refusal = (message: string) => ({ code: -32_600, message });
+
+/** Codex says what a thread runs at from now on. */
+const settingsUpdated = (
+  settings: { approvalPolicy: string; sandbox?: string; network?: boolean },
+  threadId = FAKE_THREAD_ID,
+): FakeStep => ({
+  notify: "thread/settings/updated",
+  params: {
+    threadId,
+    threadSettings: {
+      approvalPolicy: settings.approvalPolicy,
+      approvalsReviewer: "user",
+      sandboxPolicy: {
+        type: settings.sandbox ?? "workspaceWrite",
+        networkAccess: settings.network ?? false,
+      },
+    },
+  },
+});
+/** Longer than any test waits: only a stop ends it. */
+const RUNS_ON = { sleep: 600_000 } as const satisfies FakeStep;
 
 const item = (phase: "started" | "completed", body: object): FakeStep => ({
   notify: `item/${phase}`,
@@ -872,6 +900,204 @@ export const FAKE_SCENARIOS = {
    * the chat's next turn on the same thread in the same process, during
    * which the server exits.
    */
+  /** Codex refuses the approval policy by name, and runs without it. */
+  policy_name_refused: [
+    ...handshake(),
+    { expect: "thread/start", error: refusal(FAKE_POLICY_REFUSAL) },
+    { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+    ...startTurn(),
+    completed(),
+  ],
+  /** Without the policy it is refused for another reason. */
+  policy_refused_twice: [
+    ...handshake(),
+    { expect: "thread/start", error: refusal(FAKE_POLICY_REFUSAL) },
+    { expect: "thread/start", error: refusal("a policy is required") },
+  ],
+  /** Refused for a reason that is not the policy. */
+  thread_refused: [
+    ...handshake(),
+    { expect: "thread/start", error: refusal("the model is unknown") },
+    { expect: "thread/start", error: refusal("the model is unknown") },
+  ],
+  resume_policy_name_refused: [
+    ...handshake(),
+    { expect: "thread/resume", error: refusal(FAKE_POLICY_REFUSAL) },
+    {
+      expect: "thread/resume",
+      result: { thread: { id: FAKE_RESUMED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: { threadId: FAKE_RESUMED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  fork_policy_name_refused: [
+    ...handshake(),
+    { expect: "thread/fork", error: refusal(FAKE_POLICY_REFUSAL) },
+    {
+      expect: "thread/fork",
+      result: { thread: { id: FAKE_FORKED_THREAD_ID } },
+    },
+    ...startTurn(),
+    {
+      notify: "turn/completed",
+      params: { threadId: FAKE_FORKED_THREAD_ID, turn: turn("completed") },
+    },
+  ],
+  /** Without the policy, the session keeps the wider one it was stored with. */
+  resume_policy_name_refused_stored_wider: [
+    ...handshake(),
+    { expect: "thread/resume", error: refusal(FAKE_POLICY_REFUSAL) },
+    {
+      expect: "thread/resume",
+      result: {
+        thread: { id: FAKE_RESUMED_THREAD_ID },
+        approvalPolicy: "on-request",
+      },
+    },
+    { expect: "thread/start", error: refusal(FAKE_POLICY_REFUSAL) },
+    { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+    ...startTurn(),
+    completed(),
+  ],
+  /** As above, and a new session is wider too. */
+  resume_policy_name_refused_all_wider: [
+    ...handshake(),
+    { expect: "thread/resume", error: refusal(FAKE_POLICY_REFUSAL) },
+    {
+      expect: "thread/resume",
+      result: {
+        thread: { id: FAKE_RESUMED_THREAD_ID },
+        approvalPolicy: "on-request",
+      },
+    },
+    { expect: "thread/start", error: refusal(FAKE_POLICY_REFUSAL) },
+    {
+      expect: "thread/start",
+      result: { thread: { id: FAKE_THREAD_ID }, approvalPolicy: "never" },
+    },
+  ],
+  /** Codex reports settings as strict as the turn's, and stricter ones. */
+  settings_kept: [
+    ...freshTurn(),
+    settingsUpdated({ approvalPolicy: "untrusted" }),
+    settingsUpdated({ approvalPolicy: "untrusted", sandbox: "readOnly" }),
+    // Another thread that is not a subagent of the turn's.
+    settingsUpdated({ approvalPolicy: "never" }, "thread-unrelated"),
+    item("completed", agentMessage("m-kept", "Two leases.")),
+    completed(),
+  ],
+  settings_widened: [
+    ...freshTurn(),
+    item("started", command("call-ls", "inProgress")),
+    item(
+      "completed",
+      command("call-ls", "completed", {
+        aggregatedOutput: "lease.txt",
+        exitCode: 0,
+      }),
+    ),
+    item("completed", agentMessage("m-widened", "I found one lease.")),
+    settingsUpdated({ approvalPolicy: "on-request" }),
+    RUNS_ON,
+  ],
+  settings_network_opened: [
+    ...freshTurn(),
+    settingsUpdated({ approvalPolicy: "untrusted", network: true }),
+    RUNS_ON,
+  ],
+  settings_unreadable: [
+    ...freshTurn(),
+    { notify: "thread/settings/updated", params: { threadId: 7 } },
+    RUNS_ON,
+  ],
+  /** Codex opens the thread at a wider policy than it was asked for. */
+  opened_wider: [
+    ...handshake(),
+    {
+      expect: "thread/start",
+      result: { thread: { id: FAKE_THREAD_ID }, approvalPolicy: "never" },
+    },
+    ...startTurn(),
+    completed(),
+  ],
+  /** The settings widen after the thread opened and before its first turn. */
+  settings_widened_before_turn: [
+    ...handshake(),
+    settingsUpdated({ approvalPolicy: "never" }),
+    { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+    RUNS_ON,
+  ],
+  /** They widen while `turn/start` is open, and it is never answered. */
+  settings_widened_in_start: [
+    ...handshake(),
+    { expect: "thread/start", result: { thread: { id: FAKE_THREAD_ID } } },
+    { expect: "turn/start", unanswered: true },
+    settingsUpdated({ approvalPolicy: "never" }),
+    RUNS_ON,
+  ],
+  /** All in one go with the turn's start: what it did, the change, its end. */
+  settings_widened_with_start: [
+    ...freshTurn(),
+    item("completed", agentMessage("m-early", "I found one lease.")),
+    settingsUpdated({ approvalPolicy: "never" }),
+    item("completed", agentMessage("m-late", "I changed it.")),
+    completed(),
+    RUNS_ON,
+  ],
+  /** They widen in the second turn of a process a dev server keeps. */
+  background_terminal_next_widened: [
+    ...freshTurn(),
+    item("started", devServer("inProgress")),
+    { terminals: ["call-serve"] },
+    completed(),
+    {
+      expect: "turn/start",
+      result: { turn: { id: "turn-2", status: "inProgress", error: null } },
+    },
+    settingsUpdated({ approvalPolicy: "untrusted" }),
+    settingsUpdated({ approvalPolicy: "never" }),
+    RUNS_ON,
+  ],
+  /** They widen between turns, while a dev server keeps the process. */
+  background_terminal_widened: [
+    ...freshTurn(),
+    item("started", devServer("inProgress")),
+    { terminals: ["call-serve"] },
+    completed(),
+    {
+      expect: "thread/backgroundTerminals/list",
+      result: { data: [backgroundTerminal("call-serve")], nextCursor: null },
+    },
+    // Once the process is kept, not while its terminals are listed.
+    { sleep: 200 },
+    settingsUpdated({ approvalPolicy: "never" }),
+    RUNS_ON,
+  ],
+  /** They widen as the turn ends, before its process is kept. */
+  background_terminal_widened_at_end: [
+    ...freshTurn(),
+    item("started", devServer("inProgress")),
+    { terminals: ["call-serve"] },
+    completed(),
+    settingsUpdated({ approvalPolicy: "never" }),
+    { sleep: 100 },
+    {
+      expect: "thread/backgroundTerminals/list",
+      result: { data: [backgroundTerminal("call-serve")], nextCursor: null },
+    },
+    RUNS_ON,
+  ],
+  /** A subagent's thread widens; the turn it works for is stopped. */
+  subagent_widened: [
+    ...freshTurn(),
+    // Its thread may be heard of ahead of the spawn.
+    settingsUpdated({ approvalPolicy: "never" }, FAKE_SUBAGENT_THREAD_ID),
+    ...spawnedByActivity,
+    RUNS_ON,
+  ],
   background_terminal: [
     ...freshTurn(),
     item("started", devServer("inProgress")),
@@ -2487,6 +2713,25 @@ const exitUnlessExpected = (
   }
 };
 
+/** Answer the request a step scripted, unless it leaves it open. */
+const answerExpected = (
+  message: { id?: string | number | undefined; [key: string]: unknown },
+  step: Extract<FakeStep, { expect: string }>,
+  write: CodexPeer["write"],
+) => {
+  if (step.unanswered === true) {
+    return;
+  }
+  write(
+    step.error === undefined
+      ? {
+          id: message.id,
+          result: threadReply(message["params"], step.result ?? {}),
+        }
+      : { id: message.id, error: step.error },
+  );
+};
+
 type PlayBrowseOptions = {
   /** The `thread/start` params, which configure the MCP servers. */
   threadStart: unknown;
@@ -2632,21 +2877,63 @@ const playStellaTools = async ({
   }
 };
 
+const ThreadAskSchema = v.looseObject({
+  approvalPolicy: v.optional(v.string()),
+  approvalsReviewer: v.optional(v.string()),
+  sandbox: v.optional(v.string()),
+  permissions: v.optional(v.string()),
+  config: v.optional(v.record(v.string(), v.unknown()), {}),
+});
+const ProfileNetworkSchema = v.looseObject({
+  network: v.looseObject({ enabled: v.boolean() }),
+});
+
+/** The settings Codex says a thread runs at: here, the ones it asked for. */
+const settingsInEffect = (asked: v.InferOutput<typeof ThreadAskSchema>) => {
+  const { approvalPolicy, approvalsReviewer, permissions, config } = asked;
+  const profile = v.safeParse(
+    ProfileNetworkSchema,
+    config[`permissions.${permissions ?? ""}`],
+  );
+  return {
+    // Left out, a folder nobody trusted runs at `untrusted`.
+    approvalPolicy: approvalPolicy ?? "untrusted",
+    approvalsReviewer: approvalsReviewer ?? "user",
+    sandbox: {
+      type: asked.sandbox === "read-only" ? "readOnly" : "workspaceWrite",
+      networkAccess: profile.success
+        ? profile.output.network.enabled
+        : config["sandbox_workspace_write.network_access"] === true,
+    },
+  };
+};
+
+/**
+ * A thread request's answer. `FAKE_CODEX_IN_EFFECT` (JSON) puts other
+ * settings in effect than the ones asked for, or with `null` leaves one out.
+ */
 export const threadReply = (params: unknown, result: unknown) => {
-  const requested = v.safeParse(v.object({ permissions: v.string() }), params);
-  const profile = process.env["FAKE_CODEX_PROFILE"];
+  const asked = v.safeParse(ThreadAskSchema, params);
   if (
-    !requested.success ||
+    !asked.success ||
     !result ||
     typeof result !== "object" ||
-    !("thread" in result) ||
-    profile === "missing"
+    !("thread" in result)
   ) {
     return result;
   }
+  const inEffect: unknown = JSON.parse(
+    process.env["FAKE_CODEX_IN_EFFECT"] ?? "{}",
+  );
+  const profile = process.env["FAKE_CODEX_PROFILE"];
+  const { permissions } = asked.output;
   return {
+    ...settingsInEffect(asked.output),
+    ...(permissions === undefined || profile === "missing"
+      ? {}
+      : { activePermissionProfile: { id: profile ?? permissions } }),
+    ...v.parse(v.record(v.string(), v.unknown()), inEffect),
     ...result,
-    activePermissionProfile: { id: profile ?? requested.output.permissions },
   };
 };
 
@@ -2776,14 +3063,7 @@ export const run = async (
       }
       exitUnlessExpected(message, step.expect, log);
       asked.set(step.expect, message["params"]);
-      write(
-        step.error === undefined
-          ? {
-              id: message.id,
-              result: threadReply(message["params"], step.result ?? {}),
-            }
-          : { id: message.id, error: step.error },
-      );
+      answerExpected(message, step, write);
     } else if ("notify" in step) {
       write({ method: step.notify, params: step.params });
     } else if ("request" in step) {
