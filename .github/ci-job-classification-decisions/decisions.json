@@ -1023,6 +1023,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/windows-dictation-proof.yml/proof": {
+    "kind": "ordinary",
+    "qualifier": "Builds and drives the desktop app on a disposable runner with read access; no publication, tag creation, or deployment."
+  },
   "supplier23:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
