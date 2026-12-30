@@ -66,10 +66,13 @@ export const EndingTextQuestion = ({ view }: { view: EndingTextView }) => {
   const text = shownEndingText(view);
   if (text === null) {
     return (
-      <QueryViewFeedback
-        message={t("workspaces.endingText.failed")}
-        view={view}
-      />
+      // The retry's own padding would indent it once it wraps below the words.
+      <div className="[&_button]:-ms-2">
+        <QueryViewFeedback
+          message={t("workspaces.endingText.failed")}
+          view={view}
+        />
+      </div>
     );
   }
   const { documents, kept, keptDays, lost } = text;
