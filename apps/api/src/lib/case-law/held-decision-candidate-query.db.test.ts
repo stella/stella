@@ -12,7 +12,10 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import type { RawIngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  normalizeStructuredDecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -21,6 +24,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   relations,
@@ -564,7 +568,11 @@ test("dated attachment lookup can use both docket indexes", async () => {
   `);
   await db.execute(sql`ANALYZE ${caseLawDecisions}`);
   const queries: { text: string; params: unknown[] }[] = [];
-  const ecliValues = ["ECLI:CZ:VSPH:2003:8.TO.90.2003.1"];
+  const ecliIdentity = heldDecisionEcliIdentity(
+    "CZE",
+    "ECLI:CZ:VSPH:2003:8.TO.90.2003.1",
+  );
+  expect(ecliIdentity).not.toBeNull();
   const captured = drizzle({
     client,
     logger: {
@@ -587,7 +595,7 @@ test("dated attachment lookup can use both docket indexes", async () => {
           decisionDate: czech.decisionDate,
           caseNumber: "8 To 90/03",
           statedOrder: undefined,
-          ecliValues,
+          ecliIdentity,
           docketKeys: ["8to90/03"],
         },
       }),
@@ -669,5 +677,42 @@ test("a retired copy without an ECLI never attaches a record to a decision whose
   expect(await f.match(incoming)).toMatchObject({
     type: "one",
     host: { id: silent },
+  });
+});
+
+test("an ECLI kept only among a decision's identifiers still rules out another year spelling", async () => {
+  const f = await fixture(35);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.98.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 98/03",
+    ecli: ecli(1),
+  };
+  const heldUnder = async (value: string) => {
+    const decisionId = await f.host({
+      ...czech,
+      caseNumber: "8 To 98/2003",
+      docketFamilyKey: "8to98/2003",
+      ecli: null,
+    });
+    await db.insert(caseLawDecisionIdentifiers).values({
+      decisionId,
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value,
+      normalizedValue: normalizeStructuredDecisionIdentifier({
+        type: DECISION_IDENTIFIER_TYPES.ECLI,
+        value,
+      }),
+    });
+    return decisionId;
+  };
+  await heldUnder(ecli(2));
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const named = await heldUnder(ecli(1));
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: named },
   });
 });

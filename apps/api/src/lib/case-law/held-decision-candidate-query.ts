@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
@@ -80,6 +80,11 @@ export const heldDecisionEcliIdentity = (
 const canonical = alias(caseLawDecisions, "held_candidate_canonical");
 const publisher = alias(caseLawSources, "held_candidate_publisher");
 
+type EcliIdentity = {
+  readonly keys: readonly string[];
+  readonly primaryValues: readonly string[];
+};
+
 type CandidateIdentityPath =
   | { basis: "ecli"; keys: readonly string[]; primaryValues: readonly string[] }
   | {
@@ -90,7 +95,7 @@ type CandidateIdentityPath =
       /** The sheet or part the record states, whether or not it is compared. */
       statedOrder: string | undefined;
       /** Spellings of the ECLI the record states, null where it states none. */
-      ecliValues: readonly string[] | null;
+      ecliIdentity: EcliIdentity | null;
       /** Set where the record states which order of the docket it is. */
       orderMark?: CandidateOrderMark | null | undefined;
     }
@@ -166,15 +171,26 @@ const docketSpelledAs = (
     ]),
   });
 
-/** The row states one of these ECLIs, or none at all. */
-const statesNoOtherEcli = (ecli: AnyPgColumn, values: readonly string[]) =>
-  or(
-    isNull(ecli),
-    inArray(
-      sql`upper(${ecli})`,
-      values.map((value) => value.toLocaleUpperCase("und")),
-    ),
+/**
+ * The row states one of these ECLIs, or none at all. Its own ECLI decides;
+ * without one, the ECLIs kept among its identifiers do.
+ */
+const statesNoOtherEcli = (
+  { id, ecli }: { id: AnyPgColumn; ecli: AnyPgColumn },
+  { keys, primaryValues }: EcliIdentity,
+) => {
+  const ownEcliAgrees = inArray(
+    sql`upper(${ecli})`,
+    primaryValues.map((value) => value.toLocaleUpperCase("und")),
   );
+  const identifiersAgree = sql`(
+    SELECT bool_or(${ecliKeyAmongSql(caseLawDecisionIdentifiers.normalizedValue, keys)})
+    FROM ${caseLawDecisionIdentifiers}
+    WHERE ${caseLawDecisionIdentifiers.decisionId} = ${id}
+      AND ${caseLawDecisionIdentifiers.type} = ${DECISION_IDENTIFIER_TYPES.ECLI})`;
+  // Both are null where nothing is stated.
+  return sql`coalesce(${ownEcliAgrees}, ${identifiersAgree}, true)`;
+};
 
 const candidateDocketPredicate = (
   path: Exclude<CandidateIdentityPath, { basis: "ecli" }>,
@@ -202,11 +218,11 @@ const candidateDocketPredicate = (
         docketFamilyKeysToRead(alternate, country, "same_case"),
         country,
       ),
-      path.ecliValues === null
+      path.ecliIdentity === null
         ? undefined
         : and(
-            statesNoOtherEcli(caseLawDecisions.ecli, path.ecliValues),
-            statesNoOtherEcli(canonical.ecli, path.ecliValues),
+            statesNoOtherEcli(caseLawDecisions, path.ecliIdentity),
+            statesNoOtherEcli(canonical, path.ecliIdentity),
           ),
     ),
   );
