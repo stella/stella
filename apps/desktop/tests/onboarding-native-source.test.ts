@@ -7,10 +7,10 @@ const source = readFileSync(
   "utf-8",
 );
 
-test("the shortcut cannot advance before Try it has been shown", () => {
-  expect(source).toContain(
-    "input == Input::ShortcutPressed && onboarding.shown != Some(Step::TryIt)",
-  );
+test("the shortcut capture checks live window focus and Try it visibility", () => {
+  expect(source).toContain("window.is_visible().unwrap_or(false)");
+  expect(source).toContain("window.is_focused().unwrap_or(false)");
+  expect(source).toContain("matches!(shown, Some(Step::TryIt))");
 });
 
 test("the pending check does not keep a temporary state handle alive", () => {

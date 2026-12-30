@@ -288,9 +288,10 @@ impl ClipboardShortcut {
 }
 
 fn on_pressed(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
-  if event.state == ShortcutState::Pressed {
+  if event.state == ShortcutState::Pressed
+    && !crate::onboarding::try_capture_shortcut(app)
+  {
     crate::clipboard_window::toggle(app);
-    crate::onboarding::shortcut_pressed(app);
   }
 }
 

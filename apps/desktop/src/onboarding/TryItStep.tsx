@@ -8,6 +8,8 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
+import { clipboardTimelineKeyAction } from "../clipboard/clipboard-logic";
+import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { Keycaps } from "../shared/Keycaps";
 import type { Keycap } from "../shared/Keycaps";
 import {
@@ -31,7 +33,12 @@ import {
 } from "../shared/use-clipboard-shortcut";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
-import { ClipboardScene } from "./SetupScenes";
+import { ONBOARDING_CLIPBOARD_SHORTCUT_EVENT } from "./onboarding-types";
+import {
+  ClipboardScene,
+  SAMPLE_CLIP_COUNT,
+  useSampleClipLabels,
+} from "./SetupScenes";
 import type { StepProps } from "./step-props";
 import { StepFooter } from "./StepFooter";
 import { feedbackForKey, feedbackForModifiers } from "./try-shortcut";
@@ -64,7 +71,7 @@ export const TryItStep = ({ onBack, onContinue }: StepProps) => {
 
   return (
     <>
-      {recording ? <ClipboardScene pressed={false} /> : null}
+      {recording ? <ClipboardScene open={false} /> : null}
       <div className="flex flex-1 flex-col items-start gap-3">
         <Heading level={1} variant="display">
           {t("tryTitle")}
@@ -127,10 +134,29 @@ type ShortcutTryoutProps = {
  */
 const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
   const t = useTranslations("onboarding");
+  const clipLabels = useSampleClipLabels();
   const locale = useLocale();
   const [held, setHeld] = useState<ShortcutModifier[]>([]);
   const [feedback, setFeedback] = useState<TryFeedback>({ type: "idle" });
   const [focused, setFocused] = useState(() => document.hasFocus());
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [pastedIndex, setPastedIndex] = useState<number | null>(null);
+
+  useExternalSyncEffect(
+    () =>
+      subscribeDesktopEvent({
+        event: ONBOARDING_CLIPBOARD_SHORTCUT_EVENT,
+        handler: () => {
+          setHeld([]);
+          setFeedback({ type: "idle" });
+          setSelectedIndex(0);
+          setSampleOpen(true);
+        },
+        onError: reportOnboardingFailure,
+      }),
+    [],
+  );
 
   useExternalSyncEffect(() => {
     const focusTimer = window.setTimeout(() => {
@@ -148,6 +174,44 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const modifiers = heldModifiers(event);
+      if (sampleOpen && modifiers.length === 0) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setSampleOpen(false);
+          showFeedback({ type: "idle" });
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          setPastedIndex(selectedIndex);
+          setSampleOpen(false);
+          showFeedback({ type: "idle" });
+          return;
+        }
+        if (
+          event.key === "ArrowLeft" ||
+          event.key === "ArrowRight" ||
+          event.key === "ArrowUp" ||
+          event.key === "ArrowDown"
+        ) {
+          event.preventDefault();
+          const direction =
+            document.documentElement.dir === "rtl" ? "rtl" : "ltr";
+          const action = clipboardTimelineKeyAction({
+            direction,
+            key: event.key,
+          });
+          if (action === "next") {
+            setSelectedIndex((current) =>
+              Math.min(SAMPLE_CLIP_COUNT - 1, current + 1),
+            );
+          } else if (action === "previous") {
+            setSelectedIndex((current) => Math.max(0, current - 1));
+          }
+          showFeedback({ type: "idle" });
+          return;
+        }
+      }
       if (
         event.key === "Tab" ||
         event.key === "Escape" ||
@@ -194,16 +258,38 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
     };
-  }, [keys]);
+  }, [keys, sampleOpen, selectedIndex]);
+
+  const hintText = () => {
+    if (!focused) {
+      return t("tryUnfocused");
+    }
+    if (sampleOpen) {
+      return t("tryPickClip");
+    }
+    if (pastedIndex !== null && feedback.type === "idle") {
+      return t("tryPasted");
+    }
+    return feedbackMessage({ feedback, keys, layout, locale, t });
+  };
 
   return (
     <>
-      <ClipboardScene pressed={held.length > 0} />
+      <ClipboardScene
+        onSelectClip={(index) => {
+          setSelectedIndex(index);
+          setFeedback({ type: "idle" });
+        }}
+        open={sampleOpen}
+        pastedIndex={pastedIndex}
+        selectedIndex={selectedIndex}
+      />
       <div
         className={cn(
           "rounded-2xl border border-dashed p-4 transition-opacity motion-reduce:transition-none",
           focused ? "opacity-100" : "opacity-50",
         )}
+        data-try-done={pastedIndex !== null ? "true" : "false"}
       >
         <Keycaps
           caps={liveKeycaps({ feedback, held, keys, layout, locale })}
@@ -214,15 +300,27 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
         aria-live="polite"
         className={cn(
           "min-h-10 max-w-md text-sm",
-          isHint(feedback) && focused
+          isHint(feedback) && focused && !sampleOpen
             ? "text-destructive-foreground"
             : "text-muted-foreground",
         )}
       >
-        {focused
-          ? feedbackMessage({ feedback, keys, layout, locale, t })
-          : t("tryUnfocused")}
+        {hintText()}
       </p>
+      <span
+        aria-label={t("trySampleClipboard")}
+        aria-live="polite"
+        className="sr-only"
+        role="status"
+      >
+        {sampleOpen && clipLabels.at(selectedIndex) !== undefined
+          ? t("tryClipSelected", {
+              clip: clipLabels.at(selectedIndex) ?? "",
+              index: selectedIndex + 1,
+              total: clipLabels.length,
+            })
+          : ""}
+      </span>
       <Button className="-ms-3" onClick={onChange} variant="ghost">
         {t("tryChange")}
       </Button>

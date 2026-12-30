@@ -24,6 +24,10 @@ use crate::window_placement::WorkArea;
 pub const ONBOARDING_WINDOW_LABEL: &str = "onboarding";
 /// Payload-free: the window re-reads the snapshot.
 pub const CHANGED_EVENT: &str = "onboarding-changed";
+/// Emitted to the setup window when the clipboard shortcut is pressed while
+/// Try it is in front, so the practice scene opens instead of the real
+/// clipboard window.
+pub const SHORTCUT_PRACTICE_EVENT: &str = "onboarding-clipboard-shortcut";
 const PROGRESS_FILE_NAME: &str = "onboarding-v1.json";
 const HISTORY_FILE_NAME: &str = "onboarding-history-v1.json";
 /// The setup window's size. The browser harness reads these lines and
@@ -113,8 +117,6 @@ pub fn visible_steps(context: FlowContext, current: Step) -> Vec<Step> {
 pub enum Input {
   Continue,
   Back,
-  /// The clipboard shortcut fired: the only way Try it succeeds.
-  ShortcutPressed,
 }
 
 /// The step after `input`. A step that is not visible (a stale resume point)
@@ -130,10 +132,6 @@ pub fn next_step(current: Step, input: Input, context: FlowContext) -> Step {
       .checked_sub(1)
       .and_then(|previous| steps.get(previous).copied())
       .unwrap_or(current),
-    Input::ShortcutPressed if current == Step::TryIt => {
-      steps.get(index + 1).copied().unwrap_or(current)
-    }
-    Input::ShortcutPressed => current,
   }
 }
 
@@ -725,24 +723,47 @@ fn close_window(app: &AppHandle) -> Result<(), String> {
   }
 }
 
-/// Called by the shortcut handler. Only an open setup window on Try it takes
-/// the press; with setup closed the shortcut is ordinary use, not the tour.
-pub fn shortcut_pressed(app: &AppHandle) {
-  if window_state() == SetupWindow::Closed {
-    return;
+/// Pure decision for whether a clipboard shortcut press belongs to the
+/// Try it practice step rather than the real clipboard window.
+pub(crate) const fn should_capture_shortcut(
+  is_tour: bool,
+  progress: Progress,
+  shown: Option<Step>,
+) -> bool {
+  is_tour
+    && !matches!(progress, Progress::Completed)
+    && matches!(shown, Some(Step::TryIt))
+}
+
+/// Called by the shortcut handler. While the setup window is visible,
+/// focused, and showing Try it, the press opens the practice clipboard on
+/// that page instead of the real clipboard window. Live window and step state
+/// are read on every press, so closing, crashing, reloading, or losing focus
+/// ends the capture by itself.
+pub fn try_capture_shortcut(app: &AppHandle) -> bool {
+  let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
+    return false;
+  };
+  if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
+    return false;
   }
-  let app = app.clone();
-  tauri::async_runtime::spawn(async move {
-    if apply(&app, Step::TryIt, Input::ShortcutPressed)
-      .await
-      .is_ok()
-    {
-      crate::logging::best_effort(
-        app.emit_to(ONBOARDING_WINDOW_LABEL, CHANGED_EVENT, ()),
-        "emit onboarding change",
-      );
-    }
+  let Some(state) = app.try_state::<OnboardingState>() else {
+    return false;
+  };
+  let captured = state.lock().is_ok_and(|onboarding| {
+    should_capture_shortcut(
+      onboarding.mode == Mode::Tour,
+      onboarding.progress,
+      onboarding.shown,
+    )
   });
+  if captured {
+    crate::logging::best_effort(
+      app.emit_to(ONBOARDING_WINDOW_LABEL, SHORTCUT_PRACTICE_EVENT, ()),
+      "emit onboarding clipboard shortcut practice",
+    );
+  }
+  captured
 }
 
 async fn apply(app: &AppHandle, from: Step, input: Input) -> Result<(), String> {
@@ -755,14 +776,14 @@ async fn apply(app: &AppHandle, from: Step, input: Input) -> Result<(), String> 
   if onboarding.progress == Progress::Completed {
     return Ok(());
   }
-  if input == Input::ShortcutPressed && onboarding.shown != Some(Step::TryIt) {
-    return Ok(());
-  }
   let current = on_screen(onboarding.step(), onboarding.shown, context);
   let next = resolve(current, from, input, context);
   let progress = resumed(onboarding.progress, next);
   if progress != onboarding.progress {
     onboarding.save(progress);
+  }
+  if next != current {
+    onboarding.shown = Some(next);
   }
   drop(onboarding);
   Ok(())
@@ -1094,7 +1115,7 @@ mod tests {
       Step::TryIt
     }
   }
-  const INPUTS: [Input; 3] = [Input::Continue, Input::Back, Input::ShortcutPressed];
+  const INPUTS: [Input; 2] = [Input::Continue, Input::Back];
 
   /// Every input sequence of length `depth` from Welcome, deterministically.
   fn walks(depth: usize) -> Vec<Vec<Input>> {
@@ -1150,19 +1171,56 @@ mod tests {
   }
 
   #[test]
-  fn try_it_succeeds_only_by_the_shortcut_or_an_explicit_continue() {
+  fn try_it_advances_on_explicit_continue() {
     for context in CONTEXTS {
-      assert_eq!(
-        next_step(Step::TryIt, Input::ShortcutPressed, context),
-        after_try_it(context)
-      );
       assert_eq!(
         next_step(Step::TryIt, Input::Continue, context),
         after_try_it(context)
       );
-      for step in Step::ALL.into_iter().filter(|step| *step != Step::TryIt) {
-        assert_eq!(next_step(step, Input::ShortcutPressed, context), step);
-      }
+    }
+  }
+
+  #[test]
+  fn shortcut_capture_applies_only_while_tour_shows_try_it() {
+    assert!(should_capture_shortcut(
+      true,
+      Progress::FirstRun {
+        resume: Step::TryIt
+      },
+      Some(Step::TryIt),
+    ));
+    assert!(should_capture_shortcut(
+      true,
+      Progress::Replaying {
+        resume: Step::TryIt
+      },
+      Some(Step::TryIt),
+    ));
+    assert!(!should_capture_shortcut(
+      false,
+      Progress::FirstRun {
+        resume: Step::TryIt
+      },
+      Some(Step::TryIt),
+    ));
+    assert!(!should_capture_shortcut(
+      true,
+      Progress::Completed,
+      Some(Step::TryIt),
+    ));
+    assert!(!should_capture_shortcut(
+      true,
+      Progress::FirstRun {
+        resume: Step::TryIt
+      },
+      None,
+    ));
+    for step in Step::ALL.into_iter().filter(|step| *step != Step::TryIt) {
+      assert!(!should_capture_shortcut(
+        true,
+        Progress::FirstRun { resume: step },
+        Some(step),
+      ));
     }
   }
 
@@ -1207,23 +1265,6 @@ mod tests {
           step = resolve(step, from, input, context);
           assert_eq!(resolve(step, from, input, context), step, "{context:?}");
         }
-      }
-    }
-  }
-
-  #[test]
-  fn the_shortcut_moves_the_flow_only_from_try_it() {
-    for context in CONTEXTS {
-      for step in Step::ALL {
-        let expected = if step == Step::TryIt {
-          after_try_it(context)
-        } else {
-          step
-        };
-        assert_eq!(
-          resolve(step, Step::TryIt, Input::ShortcutPressed, context),
-          expected
-        );
       }
     }
   }
