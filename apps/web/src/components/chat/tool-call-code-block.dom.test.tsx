@@ -213,6 +213,7 @@ describe("ToolCallCodeBlock", () => {
 
     const tsUnclosed = [
       `"${'\\"'.repeat(200)}\\`,
+      `"${'\\"'.repeat(500)}\\\r`,
       `'${"\\'".repeat(200)}\\`,
       `/* ${"unclosed comment ".repeat(100)}`,
     ].join("\n");
@@ -227,7 +228,7 @@ describe("ToolCallCodeBlock", () => {
       </IntlProvider>,
     );
     const tsRows = tsRender.container.querySelectorAll("pre > span");
-    expect(tsRows.length).toBe(3);
+    expect(tsRows.length).toBe(4);
     for (const row of tsRows) {
       expect(row.querySelectorAll("span").length).toBe(1);
     }

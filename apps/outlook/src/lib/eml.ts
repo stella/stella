@@ -79,17 +79,23 @@ const stripAngleBrackets = (value: string): string => {
   return value.slice(start, end);
 };
 
+const MAX_EMAIL_LENGTH = 254;
+const MAX_MEDIA_TYPE_LENGTH = 255;
+
 const parseEmailAddress = (
   value: string,
 ): { address: string; fellBack: boolean } => {
   const stripped = stripAngleBrackets(
     value.replace(/\p{Cc}+/gu, "").trim(),
   ).trim();
+  const atIndex = stripped.indexOf("@");
   if (
     stripped.length === 0 ||
-    !stripped.includes("@") ||
+    stripped.length > MAX_EMAIL_LENGTH ||
+    atIndex <= 0 ||
+    atIndex === stripped.length - 1 ||
     /[^\x21-\x7e]/u.test(stripped) ||
-    /[<>,]/u.test(stripped)
+    /[<>,:;]/u.test(stripped)
   ) {
     return { address: FALLBACK_SENDER, fellBack: true };
   }
@@ -211,7 +217,8 @@ const encodeRfc2231Param = (paramName: string, rawValue: string): string => {
 
 const sanitizeMediaType = (value: string): string => {
   const clean = sanitizeHeaderValue(value).split(";")[0]?.trim() ?? "";
-  return /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u.test(clean)
+  return clean.length <= MAX_MEDIA_TYPE_LENGTH &&
+    /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u.test(clean)
     ? clean
     : "application/octet-stream";
 };

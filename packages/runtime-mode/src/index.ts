@@ -152,6 +152,12 @@ export const currentBuildKind = (): BuildKind =>
     ? BUILD_KIND.release
     : BUILD_KIND.source;
 
+/** Raw NODE_ENV for build scripts that only gate output optimization. */
+export const readBuildNodeEnv = (): string | undefined => {
+  const runtimeEnv = process.env;
+  return runtimeEnv.NODE_ENV;
+};
+
 /**
  * The runtime mode of this process. Both keys are read through an alias of
  * the environment object: a bundler inlines `process.env.NODE_ENV` at build

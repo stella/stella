@@ -68,11 +68,14 @@ const expectedMailbox = ({ email, name }: MailAddress) => {
   const stripped = stripAngleBrackets(
     email.replace(/\p{Cc}+/gu, "").trim(),
   ).trim();
+  const atIndex = stripped.indexOf("@");
   const fellBack =
     stripped.length === 0 ||
-    !stripped.includes("@") ||
+    stripped.length > 254 ||
+    atIndex <= 0 ||
+    atIndex === stripped.length - 1 ||
     /[^\x21-\x7e]/u.test(stripped) ||
-    /[<>,]/u.test(stripped);
+    /[<>,:;]/u.test(stripped);
   const address = fellBack ? FALLBACK_SENDER : stripped;
   const explicitName = name ? sanitizeExpectedHeader(name) : "";
   const resolvedName =
@@ -82,7 +85,7 @@ const expectedMailbox = ({ email, name }: MailAddress) => {
 
 const expectedMediaType = (value: string): string => {
   const clean = sanitizeExpectedHeader(value).split(";")[0]?.trim() ?? "";
-  return EXPECTED_MEDIA_TYPE.test(clean)
+  return clean.length <= 255 && EXPECTED_MEDIA_TYPE.test(clean)
     ? clean.toLowerCase()
     : "application/octet-stream";
 };
@@ -256,6 +259,11 @@ const emailArb = fc.oneof(
   fc.constantFrom(
     "<wrapped@example.com>",
     "a@x.com>, <b@y.com",
+    "group:member@example.com",
+    "a;b@example.com",
+    "@example.com",
+    "user@",
+    `${"a".repeat(250)}@example.com`,
     "",
     "   ",
     "bad\x07@example.com",
@@ -274,6 +282,7 @@ const mediaTypeArb = fc.constantFrom(
   "text/plain",
   "text/plain; charset=utf-8",
   "application/pdf; name=ignored",
+  `text/${"a".repeat(255)}`,
   "image/png",
   "application/octet-stream",
   "",

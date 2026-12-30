@@ -14,7 +14,7 @@ import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plu
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
-import { NODE_ENV, readRuntimeMode } from "../../runtime-mode/src/index";
+import { NODE_ENV, readBuildNodeEnv } from "../../runtime-mode/src/index";
 import { assembleMcpAppDocument } from "../src/app-document";
 import type { McpAppDocumentParts } from "../src/app-document";
 import {
@@ -124,7 +124,7 @@ const tailwindBuild = Bun.spawnSync([
   "tailwindcss",
   "-i",
   styleInput,
-  ...(readRuntimeMode().nodeEnv === NODE_ENV.production ? ["--minify"] : []),
+  ...(readBuildNodeEnv() === NODE_ENV.production ? ["--minify"] : []),
 ]);
 if (!tailwindBuild.success) {
   panic(
