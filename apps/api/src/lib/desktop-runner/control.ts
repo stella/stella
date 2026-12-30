@@ -277,6 +277,13 @@ type StartCompletionRunInput = {
    */
   attachments?: readonly LocalRunAttachment[];
   outputSchema?: CompletionRunStart["outputSchema"];
+  /**
+   * Matters whose content the completion draws on (for example a matter-scoped
+   * chat's own workspace and referenced matters). Recording them lets
+   * `runReachesItsMattersSql` revoke the completion run before attachment
+   * links are signed or redelivered if matter access changes.
+   */
+  workspaceIds?: readonly SafeId<"workspace">[];
   /** Optional override for interactive consult runs so they do not starve background actions. */
   maxOpenCompletions?: number;
 };
@@ -752,8 +759,12 @@ const startCompletionRun = async (
             ? {}
             : { maxOpenCompletions: input.maxOpenCompletions }),
         },
-        // No MCP token reaches a completion run, so it reaches no workspace.
-        workspaceIds: [],
+        // No MCP token reaches a completion run, but chat-originated
+        // completions may still carry matter-derived content and attachments.
+        workspaceIds:
+          input.workspaceIds === undefined
+            ? []
+            : [...new Set(input.workspaceIds)],
         linkedFolderId: null,
         chat: null,
         payload: { plain: message, withNote: message },
