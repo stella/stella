@@ -535,6 +535,24 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["apps/mobile/src/components/window-overlay.tsx"],
     },
   ],
+  "no-raw-use-effect": [
+    {
+      messageId: "noRawUseEffect",
+      message:
+        "Direct useEffect is banned. Most effects are unnecessary: derive " +
+        "state in render, do the work in the event handler, fetch with " +
+        "TanStack Query, or reset with `key`. For genuine external-system " +
+        "sync use useMountEffect or useExternalSyncEffect from " +
+        "@stll/ui/effects. See the convention: /conventions-use-effect.",
+      modules: [packageWithSubpaths("react")],
+      restriction: {
+        type: "exports",
+        names: new Set(["useEffect"]),
+        hit: EXPORT_HIT.call,
+      },
+      owners: ["packages/ui/src/effects/effects.ts"],
+    },
+  ],
   "no-strict-stored-ast": [
     {
       messageId: "strictStoredAst",
@@ -568,24 +586,6 @@ const RESTRICTED_IMPORT_RULES = {
         "apps/api/src/lib/legal-search/decision-body-state.ts",
         "scripts/parser-output-fixtures.ts",
       ],
-    },
-  ],
-  "no-raw-use-effect": [
-    {
-      messageId: "noRawUseEffect",
-      message:
-        "Direct useEffect is banned. Most effects are unnecessary: derive " +
-        "state in render, do the work in the event handler, fetch with " +
-        "TanStack Query, or reset with `key`. For genuine external-system " +
-        "sync use useMountEffect or useExternalSyncEffect from " +
-        "@stll/ui/effects. See the convention: /conventions-use-effect.",
-      modules: [packageWithSubpaths("react")],
-      restriction: {
-        type: "exports",
-        names: new Set(["useEffect"]),
-        hit: EXPORT_HIT.call,
-      },
-      owners: ["packages/ui/src/effects/effects.ts"],
     },
   ],
   // A layout effect blocks paint, and one that writes state renders twice
