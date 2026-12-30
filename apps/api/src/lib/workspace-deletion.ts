@@ -219,6 +219,30 @@ const refuseUnseenEnding = async ({
   });
 };
 
+const isKeptForBilling = async ({
+  tx,
+  organizationId,
+  workspaceId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+}): Promise<boolean> =>
+  (await tx.$count(
+    workspaces,
+    and(
+      eq(workspaces.id, workspaceId),
+      workspaceRetainsBillingHistory({ organizationId, workspaceId }),
+    ),
+  )) > 0;
+
+const keptForBilling = (workspaceId: SafeId<"workspace">) =>
+  new WorkspaceBillingHistoryError({
+    message:
+      "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
+    workspaceId,
+  });
+
 /**
  * Reauthorize and complete one matter deletion in the owner transaction. Root
  * access stays contained in this command, which proves the actor and exact
@@ -350,6 +374,10 @@ export const executeAuthorizedWorkspaceDeletion = async (
             workspaceId,
           });
           if (endingText !== null) {
+            // No yes to the question could delete a matter kept for billing.
+            if (await isKeptForBilling({ tx, organizationId, workspaceId })) {
+              return Result.err(keptForBilling(workspaceId));
+            }
             return Result.ok({
               error: endingText,
               status: "unpublished-text",
@@ -365,13 +393,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
             ),
           });
           if (fenced.length === 0) {
-            return Result.err(
-              new WorkspaceBillingHistoryError({
-                message:
-                  "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
-                workspaceId,
-              }),
-            );
+            return Result.err(keptForBilling(workspaceId));
           }
 
           const teardown = await completeWorkspaceDeletion({

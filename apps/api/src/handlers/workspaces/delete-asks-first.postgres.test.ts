@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
@@ -18,6 +19,7 @@ import {
   desktopEditSessions,
   entities,
   entityVersions,
+  timeEntries,
   unsavedDocumentCopies,
   workspaceMembers,
   workspaces,
@@ -34,6 +36,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
@@ -119,6 +122,26 @@ const prepare = async () => {
         entityId,
         baseVersionId: entityVersionId,
         onExpiry: "finalize",
+      });
+    },
+    /** Recorded time, which a matter is kept for. */
+    recordTime: async () => {
+      await rootDb.insert(timeEntries).values({
+        id: createSafeId<"timeEntry">(),
+        userId: f.userId,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        activityGroup: TIME_ENTRY_ACTIVITY_GROUP.CLIENT,
+        dateWorked: "2026-10-15",
+        timezoneId: "UTC",
+        durationMinutes: 0,
+        billedMinutes: 0,
+        rateAtEntry: cents(0),
+        currency: "EUR",
+        billable: true,
+        narrative: "",
+        source: "timer",
+        timerStartedAt: new Date("2026-10-15T09:00:00Z"),
       });
     },
     /** A draft that stayed for its author when its document was deleted. */
@@ -427,6 +450,17 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
       expect(await matter.isThere()).toBe(toolName === "delete_document");
     },
   );
+
+  test("a matter kept for its billing records is refused without the question", async () => {
+    await matter.unsavedCopy();
+    await matter.recordTime();
+
+    const refused = await matter.remove();
+
+    expect(refused?.message).toContain("Archive it");
+    expect(refused?.endingText).toBeUndefined();
+    expect(await matter.isThere()).toBe(true);
+  });
 
   test("the dialog and the deletion ask about the same text", async () => {
     expect(await matter.ask()).toBeNull();

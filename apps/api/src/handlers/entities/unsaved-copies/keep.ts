@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { UNSAVED_COPY_FORMATS, UNSAVED_COPY_MIME_TYPES } from "@/api/db/schema";
 import type { UnsavedCopyFormat } from "@/api/db/schema";
 import {
@@ -225,6 +225,19 @@ const writeCopyObject = async ({
   );
 };
 
+/**
+ * The matter can close before the upload or during it. Either way the answer
+ * is a clear no, and the editor offers the text as a download.
+ */
+const refusalOfClosedMatter = (error: SafeDbError) =>
+  isBufferIntentWorkspaceUnavailableError(error)
+    ? new HandlerError({
+        status: 409,
+        code: "workspace_not_active",
+        message: "Workspace is not active",
+      })
+    : error;
+
 const keepUnsavedCopyHandler = createSafeHandler(
   config,
   async function* ({
@@ -257,16 +270,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
       safeDb,
       workspaceId,
     });
-    // A clear no: the editor then offers the text as a download.
-    const intentId = yield* reserved.mapError((error) =>
-      isBufferIntentWorkspaceUnavailableError(error)
-        ? new HandlerError({
-            status: 409,
-            code: "workspace_not_active",
-            message: "Workspace is not active",
-          })
-        : error,
-    );
+    const intentId = yield* reserved.mapError(refusalOfClosedMatter);
     const object = { safeDb, organizationId, key, intentId };
     const written = await writeCopyObject({
       ...object,
@@ -304,7 +308,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
     );
     if (Result.isError(stored)) {
       await discardCopyObject(object, written.value);
-      return Result.err(stored.error);
+      return Result.err(refusalOfClosedMatter(stored.error));
     }
     if (stored.value !== KEEP_COPY_OUTCOME.kept) {
       await discardCopyObject(object, written.value);

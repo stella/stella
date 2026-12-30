@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
@@ -20,6 +21,7 @@ import {
   organizationFileUsage,
   unsavedDocumentCopies,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
@@ -620,6 +622,23 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     }
     expect(await writing).toBe(404);
     expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
+  });
+
+  test("a matter closed during the upload is a clear no", async () => {
+    const { colleagueId, f, keep, rows, store } = fixture;
+    const held = store.holdNext({ method: "PUT", keyIncludes: "/" });
+    const keeping = keep(colleagueId, copyId(), 1, first);
+    await held.reached;
+    try {
+      await rootDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, f.workspaceId));
+    } finally {
+      held.release();
+    }
+    expect(await keeping).toBe(409);
+    expect(await rows()).toEqual([]);
   });
 
   test("a file whose row never came is recorded for removal", async () => {
