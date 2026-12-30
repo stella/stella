@@ -320,15 +320,33 @@ const acceptsEcli = (court: DirectoryCourt, code: string) => {
   );
 };
 
+// Expand shared numbers for evidence only. Keep the published docket intact.
+const docketParts = ({ caseNumber, additionalCaseNumbers }: Dockets) =>
+  [caseNumber, ...additionalCaseNumbers].flatMap((value) =>
+    value.split(/,\s*(?=[^,]*\p{L})/u).flatMap((part) => {
+      const match =
+        /^(\d* *(\p{L}+)\.?) (\d+(?:, *\d+)*)\/(\d{2}(?:\d{2})?)$/u.exec(part);
+      const [, prefix, mark, numbers, year] = match ?? [];
+      if (!prefix || !mark || !numbers || !year) {
+        return [{ key: part, mark: "", year: "" }];
+      }
+      return numbers.split(/, */u).map((number) => ({
+        key: `${prefix} ${number}`,
+        mark: mark.toUpperCase(),
+        year,
+      }));
+    }),
+  );
+
 type CitationIdentity = {
-  caseNumber: string;
+  parts: ReturnType<typeof docketParts>;
   decisionDate: string | undefined;
   title: TitleParts;
 };
 
 const ownCitationHead = (
   text: string,
-  { caseNumber, decisionDate }: CitationIdentity,
+  { parts, decisionDate }: CitationIdentity,
 ) => {
   const groups = CITATION.exec(text)?.groups;
   const head = groups?.["head"];
@@ -337,26 +355,39 @@ const ownCitationHead = (
   if (!date || !docket || !decisionDate || !decisionTypeOfTitle(head)) {
     return undefined;
   }
-  return parseCeDate(date) === decisionDate &&
-    czNsSbirkaDockets(docket.replace(TITLE_DOCKET_MARK, "")).caseNumber ===
-      caseNumber
+  if (parseCeDate(date) !== decisionDate) {
+    return undefined;
+  }
+  const cited = czNsSbirkaDockets(docket.replace(TITLE_DOCKET_MARK, ""));
+  return docketParts(cited).every(({ key, year }) =>
+    parts.some(
+      (part) =>
+        part.key === key &&
+        (part.year === year ||
+          (year.length === 2 && part.year.endsWith(year)) ||
+          (part.year.length === 2 && year.endsWith(part.year))),
+    ),
+  )
     ? head
     : undefined;
 };
 
-// The docket grammar recognizes marks, not jurisdiction. Only a recorded
-// lower-court register invalidates NS evidence. Unknown marks stay neutral.
-const supremeRegisters = new Set(["CDO", "CPJN", "CZ", "TDO"]);
-const lowerRegisters = new Set(["CO", "TO", "TMO", "CMO"]);
+// Only a unanimous recorded mark establishes jurisdiction.
+const registers = {
+  supreme: new Set(["CDO", "CPJN", "CZ", "TDO"]),
+  lower: new Set(["CO", "TO", "TMO", "CMO"]),
+};
+type Register = keyof typeof registers | "unknown";
 
-const registerOf = (docket: string) => {
-  const mark = /^\d* *(?<mark>\p{L}+)\.? \d+\//u
-    .exec(docket)
-    ?.groups?.["mark"]?.toUpperCase();
-  if (mark && supremeRegisters.has(mark)) {
+const registerOf = (parts: CitationIdentity["parts"]): Register => {
+  const mark = parts.at(0)?.mark;
+  if (!mark || parts.some((part) => part.mark !== mark)) {
+    return "unknown";
+  }
+  if (registers.supreme.has(mark)) {
     return "supreme";
   }
-  return mark && lowerRegisters.has(mark) ? "lower" : "unknown";
+  return registers.lower.has(mark) ? "lower" : "unknown";
 };
 
 // undefined means no own citation, null means the citations forbid a match.
@@ -390,10 +421,32 @@ const citedCourt = (
   return court;
 };
 
+const printedCourts = (
+  names: (string | undefined)[],
+  register: Register,
+  supreme: boolean,
+) => {
+  const courts = new Map<string, DirectoryCourt | undefined>();
+  for (const name of names) {
+    if (!name) {
+      continue;
+    }
+    const historical = historicalSupreme.test(name);
+    const candidate = uniqueCourt(
+      supreme && historical ? "Nejvyšší soud" : name,
+    );
+    if (register !== "lower" || !(historical || candidate?.id === "NS")) {
+      courts.set(candidate?.name ?? "", candidate);
+    }
+  }
+  return courts;
+};
+
 // An empty court triggers court_unrecognized before host matching.
 const courtEvidence = (page: CzNsSbirkaPage, identity: CitationIdentity) => {
-  const { title, caseNumber } = identity;
-  const lower = registerOf(caseNumber) === "lower";
+  const { title, parts } = identity;
+  const register = registerOf(parts);
+  const lower = register === "lower";
   const issuer = czCourtFromEcli(title.ecli);
   const supreme = issuer.type === "named" && issuer.code === "NS";
   const ecli = lower && supreme ? undefined : title.ecli;
@@ -406,22 +459,26 @@ const courtEvidence = (page: CzNsSbirkaPage, identity: CitationIdentity) => {
     return { court: valid ? cited.name : "", ecli };
   }
 
-  const courts = new Set<string>();
-  for (const name of [headingName(title.head ?? ""), rowText(page, "Soud")]) {
-    if (!name || (historicalSupreme.test(name) && (lower || supreme))) {
-      continue;
-    }
-    const candidate = uniqueCourt(name);
-    if (lower && candidate?.id === "NS") {
-      continue;
-    }
-    courts.add(candidate?.name ?? "");
+  const names = [headingName(title.head ?? ""), rowText(page, "Soud")];
+  const courts = printedCourts(names, register, supreme);
+  if (ecli && issuer.type === "named") {
+    const matches = [...courts.values()].filter(
+      (court) => court && acceptsEcli(court, issuer.code),
+    );
+    const [branch, sibling] = matches.filter((court) => court?.branch);
+    const supported = courts.size === 0 || matches.length > 0;
+    return {
+      court: supported && !sibling ? (branch?.name ?? issuer.court) : "",
+      ecli,
+    };
   }
-  if (ecli) {
-    courts.add(issuer.type === "named" ? issuer.court : "");
-  }
-  const [court] = courts;
-  return { court: courts.size === 1 && court ? court : "", ecli };
+  const [only] = courts.values();
+  const unsupported =
+    only?.id === "NS" && parts.length > 0 && register === "unknown";
+  return {
+    court: !ecli && courts.size === 1 && !unsupported ? (only?.name ?? "") : "",
+    ecli,
+  };
 };
 
 /** "Rok 1971" and "Sešit č. 1/1971" in the breadcrumb. */
@@ -684,7 +741,10 @@ export const buildCzNsSbirkaDecision = ({
   const decisionType = decisionTypeOf(page, title);
   const statedCourt = rowText(page, "Soud");
   const { court, ecli } = courtEvidence(page, {
-    caseNumber: dockets.caseNumber,
+    parts:
+      dockets.reading === CASE_NUMBER_READING.PLACEHOLDER
+        ? []
+        : docketParts(dockets),
     decisionDate,
     title,
   });

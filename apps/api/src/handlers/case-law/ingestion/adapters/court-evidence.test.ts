@@ -1,71 +1,150 @@
 import { expect, test } from "bun:test";
 
+import {
+  ADAPTER_MANIFESTS,
+  IMPORT_SOURCE_MANIFESTS,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+
 import { listSourceRegistrations } from "./adapter-registry";
 import type { SourceRegistrationKey } from "./adapter-registry";
+import { buildCzNsSbirkaDecision } from "./cz-ns-sbirka";
+import { assembleCzRegionalDecision } from "./cz-regional";
 
-type CourtEvidence = "single-authority" | "document-evidence";
+const manifests = { ...ADAPTER_MANIFESTS, ...IMPORT_SOURCE_MANIFESTS };
 
-const COURT_EVIDENCE = {
-  "cz-ns": "document-evidence",
-  "cz-nss": "document-evidence",
-  "cz-us": "document-evidence",
-  "br-tst": "document-evidence",
-  "cz-regional": "document-evidence",
-  "cz-ns-sbirka": "document-evidence",
-  "cz-uohs": "single-authority",
-  "sk-courts": "document-evidence",
-  "sk-us": "single-authority",
-  "pl-courts": "document-evidence",
-  "pl-sn": "single-authority",
-  "pl-kio": "single-authority",
+type DocumentEvidence = {
+  name: string;
+  court: string;
+  read: (name: string) => string | undefined;
+};
+
+const documentEvidence = {
+  "cz-ns-sbirka": {
+    name: "Nejvyššího soudu",
+    court: "Nejvyšší soud",
+    read: (name: string) =>
+      buildCzNsSbirkaDecision({
+        postId: "1",
+        detailHtml: `<h1>Rozsudek ${name} ze dne 20.02.2019, sp. zn. 26 Cdo 4795/2017</h1>`,
+      })?.court,
+  },
+  "cz-regional": {
+    name: "Krajský soud v Hradci Králové",
+    court: "Krajský soud v Hradci Králové",
+    read: (soud: string) => {
+      const result = assembleCzRegionalDecision({
+        item: {
+          jednaciCislo: "26 Co 43/2026-49",
+          soud,
+          datumVydani: "2026-03-11",
+        },
+        document: null,
+        chain: null,
+      });
+      if (result.type === "built") {
+        return result.decision.court;
+      }
+      return result.type === "unkeyable" ? "" : undefined;
+    },
+  },
+} satisfies Record<string, DocumentEvidence>;
+
+// These sources still lack a source-specific court map or a paired page.
+// Remove a key when its evidence is established.
+const existingUnproven = [
+  "at-asylgh",
+  "at-bks",
+  "at-bvwg",
+  "at-ubas",
+  "at-umse",
+  "at-vfgh",
+  "at-vwgh",
+  "br-tjdft",
+  "cz-uohs",
+  "pl-kio",
+  "pl-kis",
+  "pl-sn",
+  "pl-tk",
+  "pl-uodo",
+  "pl-uokik",
+  "sk-us",
+  "sk-nss-index",
+  "sk-nss-sentences",
+  "at-courts",
+  "at-findok",
+  "at-lvwg",
+  "at-uvs",
+  "at-verg",
+  "br-tst",
+  "cz-isir",
+  "cz-ns",
+  "cz-nss",
+  "cz-us",
+  "eu-ecj",
+  "hu-bhgy",
+  "pl-courts",
+  "pl-ncourt",
+  "pl-nsa",
+  "sk-courts",
+  "uk-fcl",
+  "us-courtlistener",
+] as const satisfies readonly SourceRegistrationKey[];
+
+type SingleAuthority = Exclude<
+  SourceRegistrationKey,
+  (typeof existingUnproven)[number] | keyof typeof documentEvidence
+>;
+
+const singleAuthority = {
   "es-tc-boe": "single-authority",
-  "pl-tk": "single-authority",
-  "pl-nsa": "document-evidence",
-  "pl-ncourt": "document-evidence",
-  "at-courts": "document-evidence",
   "it-constitutional": "single-authority",
-  "at-vfgh": "single-authority",
-  "at-vwgh": "single-authority",
-  "at-bvwg": "single-authority",
-  "at-lvwg": "document-evidence",
-  "at-asylgh": "single-authority",
-  "at-ubas": "single-authority",
-  "at-uvs": "document-evidence",
-  "at-verg": "document-evidence",
-  "at-umse": "single-authority",
-  "at-bks": "single-authority",
-  "at-findok": "document-evidence",
-  "eu-ecj": "document-evidence",
   "coe-echr": "single-authority",
-  "hu-bhgy": "document-evidence",
-  "uk-fcl": "document-evidence",
-  "pl-kis": "single-authority",
-  "pl-uodo": "single-authority",
-  "pl-uokik": "single-authority",
-  "br-tjdft": "single-authority",
-  "cz-isir": "document-evidence",
-  "us-courtlistener": "document-evidence",
-  "sk-nss-index": "single-authority",
-  "sk-nss-sentences": "single-authority",
-} as const satisfies Record<SourceRegistrationKey, CourtEvidence>;
+} as const satisfies Record<SingleAuthority, "single-authority">;
+
+test("every authority has independent evidence or an existing exception", () => {
+  expect(
+    [
+      ...Object.keys(singleAuthority),
+      ...Object.keys(documentEvidence),
+      ...existingUnproven,
+    ].toSorted(),
+  ).toEqual(
+    listSourceRegistrations()
+      .map(({ key }) => key)
+      .toSorted(),
+  );
+  for (const { key } of listSourceRegistrations()) {
+    if (Object.hasOwn(singleAuthority, key)) {
+      expect(new Set(Object.values(manifests[key].ecliCourtCodes)).size).toBe(
+        1,
+      );
+    }
+  }
+});
+
+test.each(Object.values(documentEvidence))(
+  "document-evidence for $court disappears with the printed name",
+  ({ name, court, read }: DocumentEvidence) => {
+    expect(read(name)).toBe(court);
+    expect(read("")).toBe("");
+  },
+);
 
 // Count sites as well as sources so another fallback in a listed adapter fails.
 // Remove each entry when its last default goes away.
 const existingDefaults = {
+  "cz-uohs": 3, // Fixed authority labels, without a manifest court code.
   "cz-ns": 1,
   "cz-nss": 1,
   "cz-us": 2,
   "br-tst": 1, // Quarantined listing only.
 };
 
-test("every registered source declares court evidence and mixed collections have no new publisher defaults", async () => {
+test("mixed and unproven collections have no new publisher defaults", async () => {
   const sources = listSourceRegistrations();
-  expect(sources.map(({ key }) => key).toSorted()).toEqual(
-    Object.keys(COURT_EVIDENCE).toSorted(),
-  );
   const defaults = await Promise.all(
     sources.map(async ({ key }) => {
-      if (COURT_EVIDENCE[key] === "single-authority") {
+      if (Object.hasOwn(singleAuthority, key)) {
         return [];
       }
       const local = Bun.file(
