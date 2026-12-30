@@ -42,6 +42,7 @@ import {
 import type {
   MicrophoneLevel,
   MicrophonesSnapshot,
+  MicrophoneTestOutcome,
 } from "./dictation-microphone";
 import { DictationDetail } from "./DictationDetail";
 
@@ -130,7 +131,7 @@ type MicrophoneChoiceParts = {
   message: ReactNode;
   /** The live level; `null` unless a test runs. */
   meter: ReactNode;
-  outcome: ReturnType<typeof testMessage>;
+  outcome: MicrophoneTestOutcome;
   select: ReactNode;
   /** Starts the test, and stops it. */
   test: ReactNode;
@@ -220,6 +221,13 @@ export const DictationMicrophoneChoice = ({
   ) : null;
 };
 
+type TestReading =
+  | { kind: "none" }
+  | { kind: "level"; level: MicrophoneLevel }
+  | { kind: "interrupted" };
+
+const NO_READING: TestReading = { kind: "none" };
+
 const useMicrophoneTest = ({
   pendingStop,
   telemetryWindow,
@@ -230,9 +238,9 @@ const useMicrophoneTest = ({
   /** The microphone under test; a new object starts a new test. */
   const [test, setTest] = useState<{
     id: string | null;
-    testId?: string;
+    testId: string;
   } | null>(null);
-  const [level, setLevel] = useState<MicrophoneLevel | null>(null);
+  const [reading, setReading] = useState<TestReading>(NO_READING);
   const reducedMotion = useLatest(usePrefersReducedMotion());
   const lastShown = useRef(0);
   /** Settles once the test before is over, so a new one is not stopped. */
@@ -248,20 +256,14 @@ const useMicrophoneTest = ({
     let disposed = false;
     let started: Promise<boolean> | null = null;
     let ready = 0;
-    const endWithOutcome = () => {
+    const endFromNative = () => {
       if (disposed) {
         return;
       }
-      setLevel((current) =>
-        testMessage(current) === null
-          ? {
-              device: current?.device ?? null,
-              finished: true,
-              levelDb: SILENT_DBFS,
-              peakDb: SILENT_DBFS,
-              status: "silent",
-            }
-          : current,
+      setReading((current) =>
+        current.kind === "level" && testMessage(current.level) !== null
+          ? current
+          : { kind: "interrupted" },
       );
       setTest(null);
     };
@@ -276,7 +278,7 @@ const useMicrophoneTest = ({
         test,
       );
       if (!running) {
-        endWithOutcome();
+        endFromNative();
       }
       return running;
     };
@@ -288,7 +290,7 @@ const useMicrophoneTest = ({
     };
     const onError = (rejection: unknown) => {
       reportChoiceFailure(telemetryWindow, rejection);
-      endWithOutcome();
+      endFromNative();
     };
     const onSubscribed = () => {
       ready += 1;
@@ -302,7 +304,7 @@ const useMicrophoneTest = ({
         if (
           disposed ||
           !isMicrophoneLevel(payload) ||
-          (test.testId !== undefined && payload.testId !== test.testId)
+          payload.testId !== test.testId
         ) {
           return;
         }
@@ -316,7 +318,7 @@ const useMicrophoneTest = ({
           return;
         }
         lastShown.current = now;
-        setLevel(payload);
+        setReading({ kind: "level", level: payload });
       },
       onError,
       onSubscribed,
@@ -324,8 +326,8 @@ const useMicrophoneTest = ({
     const stopEnded = subscribeDesktopEvent({
       event: MICROPHONE_TEST_ENDED_EVENT,
       handler: ({ payload }) => {
-        if (test.testId === undefined || test.testId === payload) {
-          endWithOutcome();
+        if (payload === test.testId) {
+          endFromNative();
         }
       },
       onError,
@@ -347,7 +349,7 @@ const useMicrophoneTest = ({
     };
   }, [reducedMotion, stopping, telemetryWindow, test]);
 
-  return { level, setLevel, setTest, testing: test !== null };
+  return { reading, setReading, setTest, testing: test !== null };
 };
 
 const ActiveMicrophoneChoice = ({
@@ -375,7 +377,7 @@ const ActiveMicrophoneChoice = ({
     runCommand(name, telemetryWindow, args);
   const trigger = useRef<HTMLButtonElement>(null);
   const { snapshot, setSnapshot } = devices;
-  const { level, setLevel, setTest, testing } = useMicrophoneTest({
+  const { reading, setReading, setTest, testing } = useMicrophoneTest({
     pendingStop,
     telemetryWindow,
   });
@@ -431,18 +433,18 @@ const ActiveMicrophoneChoice = ({
   };
 
   const startTest = () => {
-    setLevel(null);
+    setReading(NO_READING);
     // A native stop returns before the recorder thread sends its last
     // events. Only accept events from this test.
-    const id = microphoneChoice(value);
-    setTest(
-      telemetryWindow === DESKTOP_TELEMETRY_WINDOWS.main
-        ? { id, testId: crypto.randomUUID() }
-        : { id },
-    );
+    setTest({
+      id: microphoneChoice(value),
+      testId: crypto.randomUUID(),
+    });
   };
 
-  const message = testMessage(level);
+  const level = reading.kind === "level" ? reading.level : null;
+  const message: MicrophoneTestOutcome =
+    reading.kind === "interrupted" ? "interrupted" : testMessage(level);
   const selectedDeviceName =
     snapshot.devices.find(({ id }) => id === value)?.name ??
     snapshot.chosenMissing ??
@@ -452,6 +454,8 @@ const ActiveMicrophoneChoice = ({
     switch (message) {
       case "hearing":
         return t("hearing");
+      case "interrupted":
+        return t("interrupted");
       case "lidClosed":
         return tNotice("lidClosedBody");
       case "noSound":

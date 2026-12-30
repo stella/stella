@@ -345,7 +345,7 @@ impl MicrophoneTest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LevelEvent<'a> {
-  test_id: Option<&'a str>,
+  test_id: &'a str,
   #[serde(flatten)]
   reading: LevelReading,
   /// The device the test listens to.
@@ -355,7 +355,7 @@ struct LevelEvent<'a> {
 /// Sent to the window that started the test (Settings or setup) about 25
 /// times a second while it runs.
 const LEVEL_EVENT: &str = "dictation-microphone-level";
-/// The optional id of the test that stopped, on its own or when asked.
+/// The id of the test that stopped, on its own or when asked.
 const ENDED_EVENT: &str = "dictation-microphone-test-ended";
 
 /// Stops a running test; nothing when none runs.
@@ -370,7 +370,7 @@ pub fn stop_test(app: &tauri::AppHandle) {
 fn run_test(
   app: &tauri::AppHandle,
   target: &str,
-  test_id: Option<&str>,
+  test_id: &str,
   choice: Option<Choice>,
   stopped: &std::sync::mpsc::Receiver<()>,
 ) {
@@ -448,7 +448,7 @@ fn run_test(
 /// while a dictation records.
 #[tauri::command]
 pub async fn dictation_test_microphone_start(
-  test_id: Option<String>,
+  test_id: String,
   app: tauri::AppHandle,
   window: tauri::WebviewWindow,
   id: Option<String>,
@@ -469,7 +469,7 @@ pub async fn dictation_test_microphone_start(
     let target = window.label().to_string();
     std::thread::Builder::new()
       .name("dictation-microphone-test".to_string())
-      .spawn(move || run_test(&test_app, &target, test_id.as_deref(), choice, &stopped))
+      .spawn(move || run_test(&test_app, &target, &test_id, choice, &stopped))
       .map(|_| ())
       .map_err(crate::logging::with_cause_logged(
         "the microphone test could not start",

@@ -1135,6 +1135,7 @@
       "checkAccess": "Mikrofonzugriff prüfen",
       "hearing": "Wir hören Sie.",
       "hint": "Bluetooth-Headsets brauchen einen Moment, um auf ihr Mikrofon umzuschalten, und nehmen in geringerer Qualität auf. Das eingebaute Mikrofon ist meist klarer.",
+      "interrupted": "Der Test wurde vorzeitig beendet. Versuchen Sie es erneut.",
       "level": "Eingangspegel",
       "noSound": "Kein Ton von {device}.",
       "notConnected": "{name} (nicht verbunden)",

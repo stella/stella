@@ -144,12 +144,20 @@ test("the first screen picks the microphone and tests it with its level", async 
   );
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { id: null },
+      args: { id: null, testId: expect.any(String) },
       command: "dictation_test_microphone_start",
     });
   });
+  const startCall = native.calls.find(
+    ({ command }) => command === "dictation_test_microphone_start",
+  );
+  const testId =
+    typeof startCall?.args === "object" && startCall.args !== null
+      ? Reflect.get(startCall.args, "testId")
+      : undefined;
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: false,
       levelDb: -20,
@@ -160,6 +168,7 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(dictation.microphone.hearing);
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: true,
       levelDb: -90,
@@ -170,6 +179,60 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(
     dictation.microphone.noSound.replace("{device}", "AirPods Pro 3"),
   );
+});
+
+test("a late ended from the previous test does not stop a new microphone test in onboarding", async () => {
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  const startButton = { name: dictation.microphone.test };
+  const stopButton = { name: dictation.microphone.stopTest };
+
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(1);
+  });
+  const firstId = ((): unknown => {
+    const args = native.calls.find(
+      ({ command }) => command === "dictation_test_microphone_start",
+    )?.args;
+    return typeof args === "object" && args !== null
+      ? Reflect.get(args, "testId")
+      : undefined;
+  })();
+
+  fireEvent.click(view.getByRole("button", stopButton));
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(2);
+  });
+
+  await act(async () => {
+    await emit("dictation-microphone-level", {
+      testId: firstId,
+      device: "AirPods Pro 3",
+      finished: false,
+      levelDb: -20,
+      peakDb: -14,
+      status: "hearing",
+    });
+    await emit("dictation-microphone-test-ended", firstId);
+    await emit("dictation-microphone-test-ended", undefined);
+  });
+
+  expect(view.getByRole("button", stopButton)).toBeTruthy();
+  expect(view.queryByText(dictation.microphone.hearing)).toBeNull();
+  expect(view.queryByText(dictation.microphone.interrupted)).toBeNull();
 });
 
 test("without dictation on this computer the step offers only to skip it", async () => {
