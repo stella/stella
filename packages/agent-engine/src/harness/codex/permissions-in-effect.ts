@@ -65,10 +65,13 @@ const WritesSchema = v.object({
 
 /**
  * A folder's name as the computer reads it, or null for one that depends on
- * where it is read. Windows takes either slash, ignores case, and has a long
- * form of every path.
+ * where it is read, or on where a link before a `..` leads. Windows takes
+ * either slash, ignores case, and has a long form of every path.
  */
 const folderName = (folder: string): string | null => {
+  if (folder.split(/[/\\]/u).includes("..")) {
+    return null;
+  }
   if (process.platform !== "win32") {
     return path.isAbsolute(folder) ? path.resolve(folder) : null;
   }

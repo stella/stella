@@ -69,6 +69,12 @@ const OPENED_AS = {
 } as const;
 const REPLY = { type: "answer", text: "Done." } as const;
 
+/** An unread version is a failure: it would leave out the profiles. */
+const codexVersion = (codex: string): string =>
+  /^codex-cli (\S+)$/mu.exec(
+    Bun.spawnSync([codex, "--version"]).stdout.toString().trim(),
+  )?.[1] ?? panic("Codex did not say its version");
+
 /** One spelling of a folder, whatever its case, slashes or Windows form. */
 const plainName = (folder: string) =>
   path.toNamespacedPath(path.resolve(folder)).toLowerCase();
@@ -216,13 +222,7 @@ describe.skipIf(executable === null)(
     // Below 0.177.0 Codex takes no permission profile.
     const profiles =
       executable !== null &&
-      Bun.semver.satisfies(
-        Bun.spawnSync([executable, "--version"])
-          .stdout.toString()
-          .trim()
-          .replace("codex-cli ", ""),
-        ">=0.177.0",
-      );
+      Bun.semver.satisfies(codexVersion(executable), ">=0.177.0");
     test.each(
       SPELLINGS.flatMap(([name, spelled]) =>
         [false, ...(profiles ? [true] : [])].map(

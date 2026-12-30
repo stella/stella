@@ -146,6 +146,7 @@ describe("what Codex reports", () => {
     ["only another folder", [OTHER]],
     ["the folder above", [root]],
     ["a link in the chat to another folder", [LINK_OUT]],
+    ["the folder above a link's target", [`${LINK_OUT}${path.sep}..`]],
     ["the whole computer", [path.parse(root).root]],
     ["a folder named from nowhere", ["cache"]],
     ["no list", undefined],
