@@ -6939,6 +6939,7 @@ jobs:
 
       - name: Exercise Windows desktop release build
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
+        timeout-minutes: 55
         uses: ./.github/actions/desktop-windows-build
         with:
           dry-run: "true"
