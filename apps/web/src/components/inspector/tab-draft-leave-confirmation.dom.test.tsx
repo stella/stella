@@ -29,6 +29,7 @@ const {
   keepMarkdownDraft,
   markdownDraft,
 } = await import("@/components/inspector/markdown-drafts");
+const { useTabDraftLeave } = await import("@/components/inspector/tab-drafts");
 const { TabDraftLeaveConfirmation } =
   await import("./tab-draft-leave-confirmation");
 
@@ -156,8 +157,7 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   ).toBeDefined();
   expect(view.getByText("You will lose your unsaved changes.")).toBeDefined();
   expect(
-    view.getByRole("button", { name: "Leave without saving", exact: true })
-      .className,
+    view.getByRole("button", { name: "Leave without saving" }).className,
   ).toContain("text-destructive");
   expect(openTabs()).toEqual(["first", "second"]);
   fireEvent.click(view.getByRole("button", { name: STAY }));
@@ -169,6 +169,38 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   expect(openTabs()).toEqual(["second"]);
 });
 
+// DOM events do not supply the native keyboard click for a focused button.
+const pressEnter = (button: HTMLElement) => {
+  expect(document.activeElement === button).toBe(true);
+  if (fireEvent.keyDown(button, { key: "Enter", code: "Enter" })) {
+    fireEvent.click(button, { detail: 0 });
+  }
+};
+
+test("a single leave returns focus to the control that opened the question", async () => {
+  const view = await mount(() => (
+    <>
+      <button type="button" onClick={() => store().closeTab("first")}>
+        {englishMessages.common.close}
+      </button>
+      <TabDraftLeaveConfirmation />
+    </>
+  ));
+  act(() => keepMarkdownDraft("first", "Typed"));
+  const trigger = view.getByRole("button", {
+    name: englishMessages.common.close,
+  });
+  trigger.focus();
+  pressEnter(trigger);
+  const back = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === back).toBe(true));
+  const leave = view.getByRole("button", { name: LEAVE });
+  leave.focus();
+  pressEnter(leave);
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  expect(openTabs()).toEqual(["second", "clean"]);
+});
+
 test("closing every tab asks for each file with unsaved text", async () => {
   const view = await mount();
   act(() => {
@@ -177,9 +209,18 @@ test("closing every tab asks for each file with unsaved text", async () => {
   });
 
   act(() => store().closeAll());
-  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  const firstBack = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === firstBack).toBe(true));
+  const leave = view.getByRole("button", { name: LEAVE });
+  leave.focus();
+  expect(useTabDraftLeave.getState()).toMatchObject({ tabId: "first" });
+  pressEnter(leave);
+  expect(useTabDraftLeave.getState()).toMatchObject({ tabId: "second" });
   expect(openTabs()).toEqual(["first", "second", "clean"]);
-  fireEvent.click(await view.findByRole("button", { name: STAY }));
+  const secondBack = await view.findByRole("button", { name: STAY });
+  await waitFor(() => expect(document.activeElement === secondBack).toBe(true));
+  pressEnter(secondBack);
+  expect(markdownDraft("second")).toBe("Typed too");
   expect(openTabs()).toEqual(["first", "second", "clean"]);
 
   act(() => store().closeOthers("clean"));

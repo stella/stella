@@ -67,6 +67,9 @@ export const UnsavedWorkDialog = ({
                 variant={losesChanges ? "destructive" : "default"}
                 onClick={() => {
                   if (blocker.status === "blocked") {
+                    // Closing several tabs can ask about the next draft in
+                    // this same open dialog, without running initialFocus again.
+                    backRef.current?.focus();
                     blocker.proceed();
                   }
                 }}
