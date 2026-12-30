@@ -170,7 +170,7 @@
         },
         "3": {
           "body": "L’IA vous demande votre accord avant d’agir. Vous décidez de ce qu’elle peut faire sans vous le demander et pouvez changer d’avis à tout moment.",
-          "title": "Validation avant chaque action"
+          "title": "Validation avant d’agir"
         },
         "4": {
           "body": "Voyez ce que l’IA lit grâce à un aperçu de la source derrière chaque étape.",
