@@ -41,13 +41,35 @@ test(
       page.getByRole("button", { name, exact: true });
     await button("Continue to details").click(ready);
     await pressNext(button("Continue to issue"), ready);
-    const method = page.getByRole("combobox", { name: "Payment method" });
+    const method = page.getByRole("group", { name: "Payment method" });
     await expect(method).toHaveAccessibleDescription(
-      /cash or card.*XML.*ABRA Flexi.*Peppol.*reference.*PDF.*spreadsheet/iu,
+      "The invoice uses the seller’s saved payment details. You can’t change the method after saving. Cash and card in XML",
       ready,
     );
-    await method.click(ready);
-    await page.getByRole("option", { name: "Cash", exact: true }).click(ready);
+    await expect(button("Not specified")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const formats = button("Cash and card in XML");
+    await formats.press("Enter", ready);
+    const formatList = page.getByRole("dialog", {
+      name: "Cash and card in XML",
+    });
+    await expect(formatList).toContainText(
+      "invoice number and any separate reference",
+      ready,
+    );
+    await expect(formatList).toContainText("These exports are unavailable.");
+    await expect(formatList).toContainText("ABRA Flexi needs a matching entry");
+    await expect(formatList).toContainText("Slovak Peppol");
+    await expect(formatList).toContainText("PDFs and spreadsheets");
+    await page.keyboard.press("Escape");
+    await expect(formats).toBeFocused();
+    await button("Cash").click(ready);
+    await expect(button("Cash")).toHaveAttribute("aria-pressed", "true");
+    await expect(method).toHaveAccessibleDescription(
+      /bank details.*QR code.*Cash and card in XML/u,
+    );
     await expect(button("Issue invoice")).toHaveCount(0);
     await pressNext(button("Save as draft"), ready);
     await expect(
@@ -65,14 +87,19 @@ test(
       .click(ready);
     await page.waitForURL(`**/invoices/${id}`, ready);
     await page.reload({ waitUntil: "commit" });
-    await button("Finalize").click(ready);
+    await button("Issue invoice").click(ready);
     const review = page.getByRole("alertdialog", { name: "Cash" });
     await expect(review).toBeVisible(ready);
     await expect(review).toContainText(
       "Confirm the payment method saved on this draft.",
     );
-    await expect(review).toContainText("Some XML formats are unavailable.");
-    await expect(review).toContainText("No payment is recorded.");
+    await expect(review).toContainText("no bank details or payment QR code");
+    await expect(review).toContainText("Issuing it won’t record a payment.");
+    await page.keyboard.press("Escape");
+    await expect(review).toBeHidden();
+    await expect(button("Issue invoice")).toBeFocused();
+    await button("Issue invoice").press("Enter", ready);
+    await expect(review).toBeVisible(ready);
     const saved = await apiGet<
       ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">
     >(request, `/invoices/${matter.id}/${id}`);

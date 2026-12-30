@@ -628,7 +628,7 @@ export const InvoiceComposer = ({
           <ComposerFooter
             canSave={hasItems && vat.reason !== "no_vat_rate"}
             reviewDraft={payment.reviewDraft}
-            unavailable={payment.unavailable}
+            unavailableReason={payment.unavailableReason}
             issueBlocker={prefill.issueBlockers.at(0)}
             hasItems={hasItems}
             onSave={send}
@@ -710,24 +710,22 @@ export const InvoiceComposer = ({
         />
       )}
       {step === "issue" && (
-        <>
-          <IssueStep
-            blockers={prefill.issueBlockers}
-            clientId={prefill.clientId}
-            onDetails={
-              note.editing || submit.isPending
-                ? undefined
-                : () => goTo("details")
-            }
-            buyerName={prefill.buyer.buyerName}
-            dueDate={dueDate}
-            lineCount={includedEntryIds.length + includedExpenses.length}
-          />
+        <InvoiceIssueStep
+          reviewDraft={payment.reviewDraft}
+          blockers={prefill.issueBlockers}
+          clientId={prefill.clientId}
+          onDetails={
+            note.editing || submit.isPending ? undefined : () => goTo("details")
+          }
+          buyerName={prefill.buyer.buyerName}
+          dueDate={dueDate}
+          lineCount={includedEntryIds.length + includedExpenses.length}
+        >
           {payment.control({
             pending: submit.isPending,
             editing: note.editing,
           })}
-        </>
+        </InvoiceIssueStep>
       )}
       {step === "issue" && !submit.isPending && note.editor}
     </ComposerFrame>
@@ -1897,7 +1895,9 @@ const IssueBlockerNotes = ({
   );
 };
 
-type IssueStepProps = {
+type InvoiceIssueStepProps = {
+  children: ReactNode;
+  reviewDraft: boolean;
   /** Why issuing would be refused; empty when it can succeed. */
   blockers: readonly InvoiceIssueBlocker[];
   clientId: string | null;
@@ -1907,26 +1907,34 @@ type IssueStepProps = {
   lineCount: number;
 };
 
-const IssueStep = ({
+export const InvoiceIssueStep = ({
+  children,
+  reviewDraft,
   blockers,
   clientId,
   onDetails,
   buyerName,
   dueDate,
   lineCount,
-}: IssueStepProps) => {
+}: InvoiceIssueStepProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const ready = blockers.length === 0;
+  const title = reviewDraft
+    ? "billing.invoices.statuses.draft"
+    : "billing.invoiceComposer.readyTitle";
+  const issueNote = ready
+    ? "billing.invoiceComposer.readyDescription"
+    : "billing.invoiceComposer.notReadyDescription";
   return (
     <BillingCard
       note={
         <>
           <p className="text-muted-foreground text-sm">
             {t(
-              ready
-                ? "billing.invoiceComposer.readyDescription"
-                : "billing.invoiceComposer.notReadyDescription",
+              reviewDraft
+                ? "billing.invoiceComposer.instructionNotice"
+                : issueNote,
             )}
           </p>
           <IssueBlockerNotes
@@ -1936,11 +1944,7 @@ const IssueStep = ({
           />
         </>
       }
-      title={t(
-        ready
-          ? "billing.invoiceComposer.readyTitle"
-          : "billing.invoiceComposer.notReadyTitle",
-      )}
+      title={t(ready ? title : "billing.invoiceComposer.notReadyTitle")}
     >
       <BillingCardBody>
         <DetailsGrid variant="list">
@@ -1956,6 +1960,7 @@ const IssueStep = ({
               : format.dateTime(plainDateEpoch(dueDate), MEDIUM_DATE)}
           </DetailsItem>
         </DetailsGrid>
+        {children}
       </BillingCardBody>
     </BillingCard>
   );
@@ -1963,7 +1968,7 @@ const IssueStep = ({
 
 type ComposerFooterProps = {
   reviewDraft: boolean;
-  unavailable: boolean;
+  unavailableReason: string | undefined;
   step: ComposerStep;
   hasItems: boolean;
   /** False while nothing is billable or no VAT rate is in force. */
@@ -2004,9 +2009,47 @@ const invoiceDraftDisabledReason = ({
   return undefined;
 };
 
+type InvoiceIssueActionsProps = Pick<
+  ComposerFooterProps,
+  "reviewDraft" | "onSave"
+> & {
+  draftDisabledReason?: string | undefined;
+  issueDisabledReason?: string | undefined;
+};
+
+export const InvoiceIssueActions = ({
+  reviewDraft,
+  onSave,
+  draftDisabledReason,
+  issueDisabledReason,
+}: InvoiceIssueActionsProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      <Button
+        disabled={draftDisabledReason !== undefined}
+        disabledReason={draftDisabledReason}
+        onClick={onSingleClick(() => onSave(false))}
+        variant={reviewDraft ? "default" : "outline"}
+      >
+        {t("billing.invoiceComposer.saveDraft")}
+      </Button>
+      {!reviewDraft && (
+        <Button
+          disabled={issueDisabledReason !== undefined}
+          disabledReason={issueDisabledReason}
+          onClick={onSingleClick(() => onSave(true))}
+        >
+          {t("billing.invoiceComposer.issueInvoice")}
+        </Button>
+      )}
+    </>
+  );
+};
+
 const ComposerFooter = ({
   reviewDraft,
-  unavailable,
+  unavailableReason,
   step,
   hasItems,
   canSave,
@@ -2019,14 +2062,14 @@ const ComposerFooter = ({
   const index = COMPOSER_STEPS.findIndex(({ id }) => id === step);
   const previous = COMPOSER_STEPS[index - 1]?.id;
   const next = COMPOSER_STEPS[index + 1]?.id;
-  const draftDisabledReason = unavailable
-    ? t("billing.invoiceComposer.instructionUnavailable")
-    : invoiceDraftDisabledReason({
-        pending,
-        hasItems,
-        canSave,
-        t,
-      });
+  const draftDisabledReason =
+    unavailableReason ??
+    invoiceDraftDisabledReason({
+      pending,
+      hasItems,
+      canSave,
+      t,
+    });
   const issueDisabledReason =
     draftDisabledReason ??
     (issueBlocker === undefined
@@ -2046,25 +2089,12 @@ const ComposerFooter = ({
         </Button>
       )}
       {next === undefined ? (
-        <>
-          <Button
-            disabled={draftDisabledReason !== undefined}
-            disabledReason={draftDisabledReason}
-            onClick={onSingleClick(() => onSave(false))}
-            variant="outline"
-          >
-            {t("billing.invoiceComposer.saveDraft")}
-          </Button>
-          {!reviewDraft && (
-            <Button
-              disabled={issueDisabledReason !== undefined}
-              disabledReason={issueDisabledReason}
-              onClick={onSingleClick(() => onSave(true))}
-            >
-              {t("billing.invoiceComposer.issueInvoice")}
-            </Button>
-          )}
-        </>
+        <InvoiceIssueActions
+          reviewDraft={reviewDraft}
+          onSave={onSave}
+          draftDisabledReason={draftDisabledReason}
+          issueDisabledReason={issueDisabledReason}
+        />
       ) : (
         <Button
           disabled={!hasItems}
@@ -2207,6 +2237,56 @@ const useComposedTitle = (invoice: ComposedInvoice): string => {
   }
 };
 
+type InvoiceSaveResultProps = {
+  title: string;
+  status: "saved" | "notice";
+  buyerName: string | null;
+  invoice: Pick<ComposedInvoiceDetails, "totalAmount" | "currency" | "dueDate">;
+  children: ReactNode;
+};
+
+export const InvoiceSaveResult = ({
+  title,
+  status,
+  buyerName,
+  invoice,
+  children,
+}: InvoiceSaveResultProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const summary = [
+    buyerName,
+    invoice.totalAmount === null
+      ? null
+      : formatCurrencyAmount(invoice.totalAmount, invoice.currency),
+    invoice.dueDate === null
+      ? null
+      : t("billing.invoiceComposer.dueOn", {
+          date: format.dateTime(plainDateEpoch(invoice.dueDate), MEDIUM_DATE),
+        }),
+  ].filter((part) => part !== null);
+  return (
+    <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
+      <span className="bg-muted flex size-14 items-center justify-center rounded-full">
+        {status === "notice" ? (
+          <InfoIcon aria-hidden className="size-7" />
+        ) : (
+          <CircleCheckIcon aria-hidden className="size-7" />
+        )}
+      </span>
+      <div className="flex flex-col gap-1">
+        <Heading level={2} variant="section">
+          {title}
+        </Heading>
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {summary.join(" · ")}
+        </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">{children}</div>
+    </div>
+  );
+};
+
 export const IssuedState = ({
   grant,
   workspaceId,
@@ -2215,7 +2295,6 @@ export const IssuedState = ({
   actions,
 }: IssuedStateProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const detail = useQuery({
     ...invoiceByIdOptions(grant, { workspaceId, invoiceId: composed.id }),
     enabled: needsReading(composed),
@@ -2249,72 +2328,49 @@ export const IssuedState = ({
   const title = unconfirmed
     ? t("billing.invoices.statusUnconfirmed")
     : composedTitle;
-  const summary = [
-    buyerName,
-    invoice.totalAmount === null
-      ? null
-      : formatCurrencyAmount(invoice.totalAmount, invoice.currency),
-    invoice.dueDate === null
-      ? null
-      : t("billing.invoiceComposer.dueOn", {
-          date: format.dateTime(plainDateEpoch(invoice.dueDate), MEDIUM_DATE),
-        }),
-  ].filter((part) => part !== null);
   return (
-    <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
-      <span className="bg-muted flex size-14 items-center justify-center rounded-full">
-        {unconfirmed || invoice.status === "void" ? (
-          <InfoIcon aria-hidden className="size-7" />
-        ) : (
-          <CircleCheckIcon aria-hidden className="size-7" />
-        )}
-      </span>
-      <div className="flex flex-col gap-1">
-        <Heading level={2} variant="section">
-          {title}
-        </Heading>
-        <p className="text-muted-foreground text-sm tabular-nums">
-          {summary.join(" · ")}
-        </p>
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        {needsRefresh && (
-          <Button
-            loading={transition.check.pending}
-            onClick={transition.check.run}
-          >
-            {t("common.refresh")}
-          </Button>
-        )}
-        {!unconfirmed &&
-          invoice.status === "draft" &&
-          invoice.reason === "not_issued" && (
-            <InvoiceTransitionButton action="finalize" transition={transition}>
-              {t("billing.invoiceComposer.issueInvoice")}
-            </InvoiceTransitionButton>
-          )}
-        <InvoicePdfDownloadButton
-          invoiceId={invoice.id}
-          workspaceId={workspaceId}
-        />
+    <InvoiceSaveResult
+      buyerName={buyerName}
+      invoice={invoice}
+      status={unconfirmed || invoice.status === "void" ? "notice" : "saved"}
+      title={title}
+    >
+      {needsRefresh && (
         <Button
-          render={
-            <Link
-              params={{ workspaceId, invoiceId: invoice.id }}
-              to="/workspaces/$workspaceId/invoices/$invoiceId"
-            />
-          }
-          variant={
-            unconfirmed ||
-            (invoice.status === "draft" && invoice.reason === "not_issued")
-              ? "outline"
-              : "default"
-          }
+          loading={transition.check.pending}
+          onClick={transition.check.run}
         >
-          {t("billing.invoiceComposer.openInvoice")}
+          {t("common.refresh")}
         </Button>
-        {actions}
-      </div>
-    </div>
+      )}
+      {!unconfirmed &&
+        invoice.status === "draft" &&
+        invoice.reason === "not_issued" && (
+          <InvoiceTransitionButton action="finalize" transition={transition}>
+            {t("billing.invoiceComposer.issueInvoice")}
+          </InvoiceTransitionButton>
+        )}
+      <InvoicePdfDownloadButton
+        invoiceId={invoice.id}
+        workspaceId={workspaceId}
+      />
+      <Button
+        render={
+          <Link
+            params={{ workspaceId, invoiceId: invoice.id }}
+            to="/workspaces/$workspaceId/invoices/$invoiceId"
+          />
+        }
+        variant={
+          unconfirmed ||
+          (invoice.status === "draft" && invoice.reason === "not_issued")
+            ? "outline"
+            : "default"
+        }
+      >
+        {t("billing.invoiceComposer.openInvoice")}
+      </Button>
+      {actions}
+    </InvoiceSaveResult>
   );
 };
