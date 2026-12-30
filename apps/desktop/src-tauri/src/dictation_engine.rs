@@ -391,8 +391,6 @@ struct StopSignals {
   keying: Keying,
   /// Whether any stop phrase is listened for.
   listening: bool,
-  /// Whether new speech has been captured since the last resume.
-  speech_since_resume: bool,
   /// How long the audio has been quiet at its end.
   quiet: Duration,
   /// Whether the background thread answered that the text ends with one,
@@ -409,7 +407,6 @@ const fn stop_step(signals: StopSignals) -> StopStep {
   let StopSignals {
     keying,
     listening,
-    speech_since_resume,
     quiet,
     heard,
     speech_held,
@@ -418,11 +415,7 @@ const fn stop_step(signals: StopSignals) -> StopStep {
     Keying::Held | Keying::Pausing | Keying::Paused | Keying::Resuming => {
       StopStep::Wait
     }
-    Keying::Locked
-      if !listening
-        || !speech_since_resume
-        || quiet.as_nanos() < STOP_PAUSE.as_nanos() =>
-    {
+    Keying::Locked if !listening || quiet.as_nanos() < STOP_PAUSE.as_nanos() => {
       StopStep::Wait
     }
     Keying::Locked if heard && !speech_held => StopStep::Finish,
@@ -431,32 +424,19 @@ const fn stop_step(signals: StopSignals) -> StopStep {
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
-/// answer while paused or waiting for new speech after a resume.
+/// answer while paused.
 fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
-  awaiting_speech_after_resume: &mut Option<u64>,
   recorded: Duration,
 ) -> bool {
-  let speech_since_resume = match *awaiting_speech_after_resume {
-    None => true,
-    Some(before)
-      if matches!(keying, Keying::Locked | Keying::Resuming)
-        && segmenter.loud_frames() > before =>
-    {
-      *awaiting_speech_after_resume = None;
-      true
-    }
-    Some(_) => false,
-  };
-  // Drain any outstanding answer even when paused or awaiting resumed speech.
-  // The resumed stream must not act on a stop phrase heard before the pause.
+  // Drain any outstanding answer even when paused. The next stream must
+  // not act on a stop phrase heard before the microphone closed.
   let step = stop_step(StopSignals {
     keying,
     listening,
-    speech_since_resume,
     quiet: segmenter.quiet_for(),
     heard: live.stop_heard(),
     speech_held: segmenter.holds_speech(),
@@ -649,7 +629,7 @@ fn act(
       };
       // Before the owner can open the microphone, never after.
       if capture.keying == Keying::Resuming {
-        capture.arm_stop_gate_after_resume();
+        capture.on_resume();
         dictation_preview::paused(app, false);
       }
       if capture.recorder.stop.0.send(signal).is_err() {
@@ -719,7 +699,7 @@ fn tick(
   }
   if let Some(signal) = signal {
     if capture.keying == Keying::Resuming {
-      capture.arm_stop_gate_after_resume();
+      capture.on_resume();
     }
     if capture.recorder.stop.0.send(signal).is_err() {
       lock(&capture.recorder.tape).lost = true;
@@ -888,9 +868,6 @@ struct Capture {
   keying: Keying,
   /// A pause/resume click received while the previous transition is in flight.
   pending_pause: Option<PauseRequest>,
-  /// Loud-frame count at the last resume; stop phrases stay quiet until new
-  /// speech arrives on the resumed recording.
-  awaiting_speech_after_resume: Option<u64>,
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
   /// The account the dictation started for, and its custom words.
@@ -914,11 +891,15 @@ impl Capture {
     }
   }
 
-  /// Drains any pre-pause samples still on the tape before snapshotting
-  /// `loud_frames()` so a trailing loud frame cannot clear the resume gate.
-  fn arm_stop_gate_after_resume(&mut self) {
+  /// Drains any pre-pause samples on the closed microphone's tape, flushes
+  /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
+  /// boundary so only post-resume text can finish the dictation.
+  fn on_resume(&mut self) {
     self.listen();
-    self.awaiting_speech_after_resume = Some(self.segmenter.loud_frames());
+    if let Some(rest) = self.segmenter.cut_for_resume() {
+      self.live.send_rest(rest);
+    }
+    self.live.resume();
   }
 
   /// Whether a hands-free dictation's last words were a stop phrase and
@@ -930,7 +911,6 @@ impl Capture {
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
-      &mut self.awaiting_speech_after_resume,
       Duration::from_secs_f64(
         self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
       ),
@@ -1042,7 +1022,6 @@ fn begin(
     media: None,
     keying: Keying::Held,
     pending_pause: None,
-    awaiting_speech_after_resume: None,
     stop_phrases,
     account,
     custom_words,
@@ -4034,19 +4013,11 @@ mod tests {
     let heard = StopSignals {
       keying: Keying::Locked,
       listening: true,
-      speech_since_resume: true,
       quiet: STOP_PAUSE,
       heard: true,
       speech_held: false,
     };
     assert_eq!(stop_step(heard), StopStep::Finish);
-    assert_eq!(
-      stop_step(StopSignals {
-        speech_since_resume: false,
-        ..heard
-      }),
-      StopStep::Wait
-    );
     for keying in [
       Keying::Held,
       Keying::Pausing,
@@ -4090,8 +4061,8 @@ mod tests {
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {
       if let Some((entered, release)) = self.gate.take() {
-        entered.send(()).ok();
-        release.recv().ok();
+        entered.send(()).expect("test gate entered receiver");
+        release.recv().expect("test gate release sender");
       }
       Some(self.replies.pop_front().unwrap_or_default().to_string())
     }
@@ -4102,19 +4073,26 @@ mod tests {
     segmenter: Segmenter,
     live: Live<ScriptedTranscriber>,
     keying: Keying,
-    awaiting_speech_after_resume: Option<u64>,
     recorded: usize,
   }
 
   impl StopHarness {
     fn new(replies: &[&'static str], gate: Option<(Sender<()>, Receiver<()>)>) -> Self {
+      Self::with_destination(Destination::Local, replies, gate)
+    }
+
+    fn with_destination(
+      destination: Destination,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
       let rate = 16_000;
       let transcription = Transcription::new(
         ScriptedTranscriber {
           replies: replies.iter().copied().collect(),
           gate,
         },
-        Destination::Local,
+        destination,
         true,
       )
       .listening_for(vec!["stop dictation".to_string()]);
@@ -4124,7 +4102,6 @@ mod tests {
         segmenter: Segmenter::new(rate),
         live,
         keying: Keying::Locked,
-        awaiting_speech_after_resume: None,
         recorded: 0,
       }
     }
@@ -4158,15 +4135,21 @@ mod tests {
         &mut self.live,
         self.keying,
         true,
-        &mut self.awaiting_speech_after_resume,
         Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate)),
       )
+    }
+
+    fn resume_cut(&mut self) {
+      if let Some(rest) = self.segmenter.cut_for_resume() {
+        self.live.send_rest(rest);
+      }
+      self.live.resume();
     }
 
     fn pause_and_resume(&mut self) {
       self.keying = Keying::Paused;
       assert!(!self.tick());
-      self.awaiting_speech_after_resume = Some(self.segmenter.loud_frames());
+      self.resume_cut();
       self.keying = Keying::Resuming;
       assert!(!self.tick());
       self.keying = Keying::Locked;
@@ -4349,9 +4332,9 @@ mod tests {
           advance_pause_state(&mut harness.keying, &mut pending, tape_paused);
         assert!(matches!(signal, Some(CaptureSignal::Resume)));
         assert_eq!(harness.keying, Keying::Resuming);
-        // Drain-and-snapshot mirrors `arm_stop_gate_after_resume`.
+        // Drain-and-cut mirrors `on_resume`.
         drain_tape(&mut harness, &mut mixer);
-        harness.awaiting_speech_after_resume = Some(harness.segmenter.loud_frames());
+        harness.resume_cut();
       } else {
         // (b) Pause settles, then Resume is clicked while a loud tail frame is on the tape.
         harness.keying = Keying::Paused;
@@ -4359,9 +4342,9 @@ mod tests {
           apply_pause_action(&mut harness.keying, &mut pending, Action::Resume),
           Some(CaptureSignal::Resume)
         ));
-        // `act()` drains the closed microphone's tape before snapshotting `loud_frames()`.
+        // `act()` drains the closed microphone's tape and cuts before resuming.
         drain_tape(&mut harness, &mut mixer);
-        harness.awaiting_speech_after_resume = Some(harness.segmenter.loud_frames());
+        harness.resume_cut();
       }
 
       // Microphone reopens -> Locked.
@@ -4379,6 +4362,60 @@ mod tests {
       assert!(!harness.push_audio(1_200, 0.4));
       assert!(!harness.push_silence_ticks(2_000));
       assert_eq!(harness.finish_text(), "stop dictation words after resume");
+    }
+  }
+
+  #[test]
+  fn stop_phrase_without_pause_still_finishes() {
+    for destination in [Destination::Local, Destination::Cloud] {
+      let mut harness =
+        StopHarness::with_destination(destination, &["hello stop dictation"], None);
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(harness.push_silence_ticks(2_500));
+    }
+  }
+
+  #[test]
+  fn noise_after_resume_does_not_finish_with_pre_pause_stop_phrase() {
+    for destination in [Destination::Local, Destination::Cloud] {
+      // (a) 100 ms loud noise (click/bump, skipped by holds_speech) after resume.
+      let mut harness = StopHarness::with_destination(
+        destination,
+        &["stop dictation", "words after click"],
+        None,
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(800));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(100, 0.4));
+      assert!(
+        !harness.push_silence_ticks(2_000),
+        "100 ms noise on {destination:?} must not finish dictation"
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "stop dictation words after click");
+
+      // (b) 1 s loud noise that transcribes to empty text after resume.
+      let mut harness = StopHarness::with_destination(
+        destination,
+        &["we should stop dictation", "", "words after cough"],
+        None,
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(800));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(1_000, 0.4));
+      assert!(
+        !harness.push_silence_ticks(2_000),
+        "1 s empty-transcript noise on {destination:?} must not finish dictation"
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(
+        harness.finish_text(),
+        "we should stop dictation words after cough"
+      );
     }
   }
 

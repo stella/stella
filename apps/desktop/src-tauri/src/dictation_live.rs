@@ -294,6 +294,15 @@ impl Transcripts {
     self.get(index).is_some_and(str::is_empty)
   }
 
+  /// Index of the latest stretch with non-empty text, if any.
+  fn last_non_empty_index(&self) -> Option<usize> {
+    self
+      .0
+      .iter()
+      .rev()
+      .find_map(|(&index, text)| (!text.is_empty()).then_some(index))
+  }
+
   /// Replaces the chunks in `window` with a single re-decoded transcript.
   fn splice_window(&mut self, window: &[usize], text: &str) {
     let Some((&first, rest)) = window.split_first() else {
@@ -381,6 +390,8 @@ pub struct Transcription<T> {
   previewed: String,
   /// The stop phrases a pause looks for; none outside hands-free use.
   stop_phrases: Vec<String>,
+  /// Earliest stretch index whose non-empty text may trigger a stop phrase.
+  stop_phrase_from: usize,
 }
 
 impl<T: Transcribe> Transcription<T> {
@@ -409,6 +420,7 @@ impl<T: Transcribe> Transcription<T> {
       speech_samples: 0,
       previewed: String::new(),
       stop_phrases: Vec::new(),
+      stop_phrase_from: 0,
     }
   }
 
@@ -426,6 +438,17 @@ impl<T: Transcribe> Transcription<T> {
     self
   }
 
+  /// Marks stretches before `from_index` as predating a pause/resume: only a
+  /// non-empty stretch at or after `from_index` may trigger a stop phrase.
+  pub fn resume(&mut self, from_index: usize) {
+    self.stop_phrase_from = self.stop_phrase_from.max(from_index);
+    // Upload any buffered pre-pause cloud audio under its pre-resume index so
+    // post-resume stretches never merge into it or inherit its index.
+    if self.waiting.is_some() {
+      self.upload();
+    }
+  }
+
   /// The speaker paused after `recorded` of recording: sends stella AI
   /// what waits while the request budget allows, then whether the text so
   /// far, with nothing left waiting, ends with a stop phrase.
@@ -437,8 +460,13 @@ impl<T: Transcribe> Transcription<T> {
     if self.waiting.is_some() && (self.tally.requests as u128) < budget {
       self.upload();
     }
+    let fresh_text = self
+      .texts
+      .last_non_empty_index()
+      .is_some_and(|index| index >= self.stop_phrase_from);
     self.waiting.is_none()
       && self.wants_audio()
+      && fresh_text
       && dictation_voice_commands::ends_with_phrase(
         &self.texts.joined(),
         &self.stop_phrases,
@@ -937,6 +965,8 @@ enum Input {
   Stretch(usize, Vec<f32>, Speech),
   /// The speaker paused after this much recording.
   Pause(Duration),
+  /// The recording resumed; stretches before this index cannot trigger a stop phrase.
+  Resume(usize),
   #[cfg(test)]
   Sync(Sender<()>),
 }
@@ -945,6 +975,8 @@ enum Input {
 pub struct Live<T> {
   inputs: Sender<Input>,
   next: usize,
+  /// Earliest stretch index that may satisfy a stop-phrase answer.
+  stop_phrase_from: usize,
   cancelled: Arc<AtomicBool>,
   /// How many stretches the text ended with a stop phrase after, answered
   /// at a pause.
@@ -993,9 +1025,14 @@ impl<T: Transcribe + Send + 'static> Live<T> {
                   tracing::debug!("dictation ended before its stop phrase was heard");
                 }
               }
+              Input::Resume(from_index) => {
+                transcription.resume(from_index);
+              }
               #[cfg(test)]
               Input::Sync(done) => {
-                done.send(()).ok();
+                if done.send(()).is_err() {
+                  tracing::debug!("dictation sync receiver dropped");
+                }
               }
             }
           }
@@ -1022,6 +1059,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     Ok(Self {
       inputs,
       next: 0,
+      stop_phrase_from: 0,
       cancelled,
       heard,
       thread,
@@ -1051,6 +1089,15 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     self.next += 1;
   }
 
+  /// Marks that recording resumed at the next stretch index so pre-pause
+  /// text or late answers cannot finish the resumed dictation.
+  pub fn resume(&mut self) {
+    self.stop_phrase_from = self.next;
+    if self.inputs.send(Input::Resume(self.next)).is_err() {
+      tracing::warn!("dictation transcription stopped early");
+    }
+  }
+
   /// Tells the thread the speaker paused after `recorded` of recording.
   pub fn pause(&self, recorded: Duration) {
     if self.inputs.send(Input::Pause(recorded)).is_err() {
@@ -1062,19 +1109,20 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   #[cfg(test)]
   pub(crate) fn sync(&self) {
     let (tx, rx) = mpsc::channel();
-    if self.inputs.send(Input::Sync(tx)).is_ok() {
-      rx.recv().ok();
+    if self.inputs.send(Input::Sync(tx)).is_ok() && rx.recv().is_err() {
+      tracing::debug!("dictation sync thread exited");
     }
   }
 
   /// Whether the text ended with a stop phrase at the latest pause the
-  /// thread answered, with no stretch queued since.
+  /// thread answered, with no stretch queued since and at least one stretch
+  /// queued since the last resume.
   pub fn stop_heard(&self) -> bool {
     self
       .heard
       .try_iter()
       .last()
-      .is_some_and(|taken| taken == self.next)
+      .is_some_and(|taken| taken == self.next && taken > self.stop_phrase_from)
   }
 
   /// [`Self::finish_tallied`] without the tally.

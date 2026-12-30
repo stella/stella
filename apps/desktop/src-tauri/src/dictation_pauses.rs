@@ -50,8 +50,6 @@ pub struct Segmenter {
   gate: FrameGate,
   /// Samples of quiet frames since the last loud one, across cuts.
   quiet_run: usize,
-  /// Total loud frames judged so far, across cuts.
-  loud_frames: u64,
   /// Absolute sample offset of `pending[0]` from the start of the stream.
   offset: u64,
 }
@@ -109,7 +107,6 @@ impl Segmenter {
       signal: false,
       gate: FrameGate::default(),
       quiet_run: 0,
-      loud_frames: 0,
       offset: 0,
     }
   }
@@ -156,7 +153,6 @@ impl Segmenter {
       self.drop_front(start.saturating_sub(self.lead));
     }
     self.heard = true;
-    self.loud_frames += 1;
     self.loud_run += self.frame;
     self.max_loud_run = self.max_loud_run.max(self.loud_run);
     self.quiet_since = None;
@@ -222,9 +218,24 @@ impl Segmenter {
     self.heard
   }
 
-  /// Total loud frames judged so far, across cuts.
-  pub const fn loud_frames(&self) -> u64 {
-    self.loud_frames
+  /// Cuts any speech still held when resuming from a pause so pre-pause audio
+  /// is transcribed as an earlier stretch; discards silence-only pending audio.
+  pub fn cut_for_resume(&mut self) -> Option<Rest> {
+    let start_sample = self.offset;
+    let samples = std::mem::take(&mut self.pending);
+    self.offset = start_sample.saturating_add(samples.len() as u64);
+    self.judged = 0;
+    self.quiet_since = None;
+    self.loud_run = 0;
+    let heard = self.max_loud_run >= self.gated_speech;
+    self.max_loud_run = 0;
+    let had_speech = std::mem::replace(&mut self.heard, false);
+    had_speech.then_some(Rest {
+      samples,
+      start_sample,
+      signal: true,
+      heard,
+    })
   }
 
   /// Hands out the speech held since the last cut once a pause follows it,
