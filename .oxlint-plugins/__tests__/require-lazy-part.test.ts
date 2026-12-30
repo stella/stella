@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 
 import { lintRuleAcrossFiles } from "./lint-single-rule.ts";
 
-test("the frame exception covers only the page owner and aliases keep their import identity", async () => {
+test("the frame exception covers only the page owner and quiet auth pickers and aliases keep their import identity", async () => {
   const part =
     'import {lazy as load} from "react";\nconst LazyProtectedAppFrame = load(loader);\n';
   const frame = "apps/web/src/routes/-app-frame-host.tsx";
   const owner = "apps/web/src/components/lazy-part.tsx";
   const sidebar = "apps/web/src/components/sidebar.tsx";
   const calls = await lintRuleAcrossFiles("require-lazy-part", {
-    [frame]: `${part}const Pickers = load(loader);`,
+    [frame]: `${part}const Pickers = load(loader);\nconst AuthFramePickers = load(loader);`,
     [owner]: part,
     [sidebar]: part,
     "timer.ts": 'import React from "react";\nReact.lazy(loader);',

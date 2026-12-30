@@ -102,7 +102,7 @@ const EntityDeletionDialog = frameDialog(async () => {
 const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-}, controlledDialog("common.partSearch"));
+}, controlledDialog("workspaces.partSearch"));
 
 // Loaded lazily so its authed deps (the browser auth client via
 // use-sign-out, and the organization query module) never enter the

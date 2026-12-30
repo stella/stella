@@ -2,14 +2,13 @@ import { lazy, Suspense, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
 
 import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
-import { LazyPart } from "@/components/lazy-part";
 import { FrameHasMainContext, PageMain } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { PageNoticeSlot } from "@/features/session/page-notice-slot";
@@ -54,9 +53,9 @@ const LazyProtectedAppFrame = lazy(async () => {
   return { default: module.ProtectedAppFrame };
 });
 
-const loadPickers = async () => ({
+const AuthFramePickers = lazy(async () => ({
   default: (await import("@/routes/-auth-frame-pickers")).AuthFramePickers,
-});
+}));
 
 const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser =>
   typeof value === "object" &&
@@ -371,12 +370,11 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
           note={<AuthFrameNote />}
           notice={<PageNoticeSlot />}
           pickers={
-            <LazyPart
-              load={loadPickers}
-              props={{}}
-              pending={<AuthPickersPending />}
-              failure={() => null}
-            />
+            <CatchBoundary getResetKey={() => 0} errorComponent={() => null}>
+              <Suspense fallback={<AuthPickersPending />}>
+                <AuthFramePickers />
+              </Suspense>
+            </CatchBoundary>
           }
           wordmark={StellaWordmark}
         >

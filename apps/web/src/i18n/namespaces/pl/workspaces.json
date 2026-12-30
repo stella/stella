@@ -1388,6 +1388,10 @@
       "totalThisWeek": "Razem w tym tygodniu",
       "upcomingTasks": "Nadchodząca agenda"
     },
+    "partLoadNamed": "Nie udało się wczytać: {name}",
+    "partReload": "Odśwież stronę.",
+    "partSaveReload": "Zapisz swoją pracę i odśwież stronę.",
+    "partSearch": "Wyszukiwanie",
     "parties": {
       "addParty": "Dodaj stronę",
       "changeClient": "Zmień klienta",

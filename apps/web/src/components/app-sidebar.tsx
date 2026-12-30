@@ -195,7 +195,7 @@ const GuideHelpDrawer = frameDialog(async () => {
 const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-}, controlledDialog("common.partSearch"));
+}, controlledDialog("workspaces.partSearch"));
 
 // Hide scrollbars in the collapsed icon rail, where a track over the narrow
 // icon strip reads as an artifact rather than chrome.

@@ -43,14 +43,14 @@ const PartFailure = ({
       message={
         <>
           {layout?.partLabel
-            ? t("common.partLoadNamed", { name: t(layout.partLabel) })
+            ? t("workspaces.partLoadNamed", { name: t(layout.partLabel) })
             : t("common.partLoadFailed")}
           {!retry && (
             <>
               {" "}
               {hasUnsavedWork()
-                ? t("common.partSaveReload")
-                : t("common.partReload")}
+                ? t("workspaces.partSaveReload")
+                : t("workspaces.partReload")}
             </>
           )}
         </>

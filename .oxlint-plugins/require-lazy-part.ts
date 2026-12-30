@@ -90,10 +90,13 @@ export default {
             }
             // This member frame owns the page itself. Catching here would
             // replace the page, so leave frame startup to the router.
+            // The optional auth pickers have a quiet CatchBoundary here so
+            // sign-in never depends on the signed-in frame's recovery code.
             if (
               isFileIn(context, ["apps/web/src/routes/-app-frame-host.tsx"]) &&
               parent.type === "VariableDeclarator" &&
-              isIdentifier(parent.id, "LazyProtectedAppFrame")
+              (isIdentifier(parent.id, "LazyProtectedAppFrame") ||
+                isIdentifier(parent.id, "AuthFramePickers"))
             ) {
               return;
             }

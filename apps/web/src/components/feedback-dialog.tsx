@@ -150,6 +150,19 @@ export const FeedbackDialog = ({
   </Dialog>
 );
 
+// Only signed-in members can report an error from the route error page.
+export const RouteFeedbackDialog = (
+  props: Pick<FeedbackDialogProps, "open" | "onOpenChange"> & {
+    errorReference: ErrorReference;
+  },
+) => (
+  <FeedbackDialog
+    {...props}
+    channel={FEEDBACK_CHANNELS.account}
+    source="route_error"
+  />
+);
+
 type FeedbackReportProps = {
   channel: FeedbackChannel;
   errorReference: ErrorReference | undefined;

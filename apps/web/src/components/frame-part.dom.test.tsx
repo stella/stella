@@ -18,12 +18,12 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const { common } = messages;
+const { common, workspaces } = messages;
 const failed = () =>
   new TypeError("Failed to fetch dynamically imported module");
 
 const mount = (
-  place: "inline" | "quiet" | { partLabel: "common.partSearch" },
+  place: "inline" | "quiet" | { partLabel: "workspaces.partSearch" },
   dirty = true,
 ) => {
   const load = mock(async () => ({ default: () => <div>{common.done}</div> }));
@@ -61,7 +61,7 @@ for (const { place } of [
     );
     try {
       const { page, editor, saved, captureError, load } = mount(
-        place === "named" ? { partLabel: "common.partSearch" } : place,
+        place === "named" ? { partLabel: "workspaces.partSearch" } : place,
       );
       await waitFor(() => expect(captureError).toHaveBeenCalledTimes(1));
       if (place === "quiet") {
@@ -69,12 +69,12 @@ for (const { place } of [
       } else {
         const alert = await page.findByRole("alert");
         expect(alert.textContent).toContain(
-          place === "inline" ? common.partLoadFailed : common.partSearch,
+          place === "inline" ? common.partLoadFailed : workspaces.partSearch,
         );
         fireEvent.click(page.getByRole("button", { name: common.retry }));
         const again = await page.findByRole("button", { name: common.reload });
         expect(page.getByRole("alert").textContent).toContain(
-          common.partSaveReload,
+          workspaces.partSaveReload,
         );
         expect(load).toHaveBeenCalledTimes(2);
         expect(captureError).toHaveBeenCalledTimes(2);
@@ -96,9 +96,9 @@ test("a second failed load without unsaved changes asks only for a reload", asyn
   const { page } = mount("inline", false);
   fireEvent.click(await page.findByRole("button", { name: common.retry }));
   await page.findByRole("button", { name: common.reload });
-  expect(page.getByRole("alert").textContent).toContain(common.partReload);
+  expect(page.getByRole("alert").textContent).toContain(workspaces.partReload);
   expect(page.getByRole("alert").textContent).not.toContain(
-    common.partSaveReload,
+    workspaces.partSaveReload,
   );
 });
 
@@ -166,7 +166,7 @@ test("closing the notice restores focus and the same opener loads the dialog afr
     }) => (open ? <div>{common.done}</div> : null),
   }));
   load.mockRejectedValueOnce(failed());
-  const Dialog = frameDialog(load, controlledDialog("common.partSearch"));
+  const Dialog = frameDialog(load, controlledDialog("workspaces.partSearch"));
   const Page = () => {
     const [open, setOpen] = useState<boolean | null>(null);
     const [slot, setSlot] = useState<HTMLDivElement | null>(null);
@@ -174,7 +174,7 @@ test("closing the notice restores focus and the same opener loads the dialog afr
       <FrameNoticeTarget value={slot}>
         <header>
           <button type="button" onClick={() => setOpen(true)}>
-            {common.partSearch}
+            {workspaces.partSearch}
           </button>
           <div ref={setSlot} />
         </header>

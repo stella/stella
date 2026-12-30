@@ -19,10 +19,9 @@ import { cn } from "@stll/ui/utils";
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
-import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import type * as Feedback from "@/components/feedback-dialog";
 import { focusHeading } from "@/components/focus-heading";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
-import { LazyPart } from "@/components/lazy-part";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
@@ -48,11 +47,6 @@ import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feat
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
-
-// Lazy so the form stack is fetched only when someone reports the error.
-const loadFeedback = async () => ({
-  default: (await import("@/components/feedback-dialog")).FeedbackDialog,
-});
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
@@ -372,10 +366,11 @@ const UnexpectedRouteError = ({
   const errorReference: ErrorReference | null = hydrated
     ? clientErrorReference
     : null;
-  const [reportOpen, setReportOpen] = useState<boolean | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [dialog, setDialog] = useState<typeof Feedback>();
+  const [failures, setFailures] = useState(0);
+  const [opening, startOpening] = useTransition();
   const recoveryStarted = useRef(false);
-  const [retriedReport, setRetriedReport] = useState(false);
-  const reportTrigger = useRef<HTMLButtonElement>(null);
   const authStatus = useClientAuthStatus();
   const recovery = resolveRouteErrorRecovery(routeError);
   const support = resolveRouteErrorSupport({
@@ -464,52 +459,49 @@ const UnexpectedRouteError = ({
           </div>
           {support.type === "report" && errorReference !== null && (
             <>
-              <Button
-                disabled={reportOpen === true}
-                disabledReason={t("routeError.reportProblem")}
-                onClick={(event) => {
-                  reportTrigger.current = event.currentTarget;
-                  analytics.captureFeedbackDialogOpened({
-                    source: "route_error",
-                  });
-                  setReportOpen(true);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {t("routeError.reportProblem")}
-              </Button>
-              {reportOpen !== null && (
-                <LazyPart
-                  load={loadFeedback}
-                  props={{
-                    channel: FEEDBACK_CHANNELS.account,
-                    errorReference,
-                    onOpenChange: setReportOpen,
-                    finalFocus: () => reportTrigger.current,
-                    open: reportOpen,
-                    source: "route_error" as const,
-                  }}
-                  failure={(retryReport) => (
-                    <RecoverableErrorStatus
-                      className="flex items-center gap-2 text-sm"
-                      message={t("common.partLoadFailed")}
-                      actions={
-                        !retriedReport && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setRetriedReport(true);
-                              retryReport();
-                            }}
-                          >
-                            {t("common.retry")}
-                          </Button>
-                        )
+              {failures > 0 && (
+                <RecoverableErrorStatus
+                  className="text-sm"
+                  message={t("common.partLoadFailed")}
+                  actions={null}
+                />
+              )}
+              {failures < 2 && (
+                <Button
+                  loading={opening}
+                  onClick={() =>
+                    startOpening(async () => {
+                      try {
+                        setDialog(await import("@/components/feedback-dialog"));
+                      } catch (error) {
+                        setFailures(failures + 1);
+                        analytics.captureError(error, {
+                          fingerprintKey: "route-error:feedback",
+                          scope: {
+                            type: "handler",
+                            handlerId: "route-error.feedback",
+                          },
+                        });
+                        return;
                       }
-                    />
-                  )}
+                      setFailures(0);
+                      analytics.captureFeedbackDialogOpened({
+                        source: "route_error",
+                      });
+                      setReportOpen(true);
+                    })
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  {failures ? t("common.retry") : t("routeError.reportProblem")}
+                </Button>
+              )}
+              {dialog && (
+                <dialog.RouteFeedbackDialog
+                  errorReference={errorReference}
+                  onOpenChange={setReportOpen}
+                  open={reportOpen}
                 />
               )}
             </>
