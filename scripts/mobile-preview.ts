@@ -167,7 +167,13 @@ type Preview = {
   requested?: string | undefined;
 };
 
-type Choice = { candidate?: string | undefined; reason: string };
+/**
+ * `settled`: production and every delivery were read, and no preview is left to
+ * send. `blocked`: whether one is outstanding is unknown, or it cannot go out.
+ */
+type Choice =
+  | { status: "ready"; candidate: string; reason: string }
+  | { status: "settled" | "blocked"; candidate?: never; reason: string };
 
 export const choosePreview = ({
   main,
@@ -176,12 +182,15 @@ export const choosePreview = ({
   requested,
 }: Preview): Choice => {
   if (!live || !stable.test(live.tag)) {
-    return { reason: "Preview waits for a published production server." };
+    return {
+      status: "blocked",
+      reason: "Preview waits for a published production server.",
+    };
   }
   const newest = newestEligible(live.commit, main);
   const wait = `Preview waits for server changes after ${live.tag}.`;
   if (!newest) {
-    return { reason: wait };
+    return { status: "settled", reason: wait };
   }
   const candidate = requested ?? newest;
   if (
@@ -189,12 +198,13 @@ export const choosePreview = ({
     !samePhone(candidate, newest) ||
     (candidate !== newest && !serverMatches(live.commit, candidate))
   ) {
-    return { reason: wait };
+    return { status: "settled", reason: wait };
   }
   let latest: string | undefined;
   for (const prior of delivered) {
     if (!includes(candidate, prior)) {
       return {
+        status: "blocked",
         reason:
           "A newer preview was delivered. Check the server release before continuing.",
       };
@@ -205,10 +215,12 @@ export const choosePreview = ({
   }
   if (latest && samePhone(latest, candidate)) {
     return {
+      status: "settled",
       reason: newest === main ? "This preview was already delivered." : wait,
     };
   }
   return {
+    status: "ready",
     candidate,
     reason: `Preview ${candidate} matches server ${live.tag}.`,
   };
@@ -243,15 +255,19 @@ const check = async (): Promise<Choice> => {
     !expected &&
     process.env["GITHUB_EVENT_NAME"] === "workflow_dispatch"
   ) {
-    return {
-      candidate: process.env["GITHUB_SHA"],
-      reason: "Manual plan only.",
-    };
+    const candidate = process.env["GITHUB_SHA"];
+    const reason = "Manual plan only.";
+    return candidate
+      ? { status: "ready", candidate, reason }
+      : { status: "blocked", reason };
   }
   const live = await production();
   const promotion = stage === "plan" ? expected : undefined;
   if (promotion && live && promotion !== live.tag) {
-    return { reason: "The completed release is not the live server." };
+    return {
+      status: "blocked",
+      reason: "The completed release is not the live server.",
+    };
   }
   const platform = process.argv[4];
   const delivered = live
@@ -274,6 +290,7 @@ const check = async (): Promise<Choice> => {
     });
     if (Boolean(android.candidate) !== Boolean(result.candidate)) {
       return {
+        status: "blocked",
         reason:
           "Preview delivery differs by platform. Select the outstanding platform separately.",
       };
@@ -282,15 +299,15 @@ const check = async (): Promise<Choice> => {
   if (stage === "checkout" && result.candidate) {
     const temp = process.env["RUNNER_TEMP"];
     if (!temp) {
-      return { reason: "Missing runner directory." };
+      return { status: "blocked", reason: "Missing runner directory." };
     }
     keepGate(temp);
     git("checkout", "--quiet", "--detach", result.candidate);
   }
   if (stage === "upload" && git("rev-parse", "HEAD") !== result.candidate) {
-    return {
-      reason: result.candidate ? "Preview checkout changed." : result.reason,
-    };
+    return result.candidate
+      ? { status: "blocked", reason: "Preview checkout changed." }
+      : result;
   }
   if (
     stage === "upload" &&
@@ -298,37 +315,31 @@ const check = async (): Promise<Choice> => {
     result.candidate &&
     !(await staysReady(live.commit))
   ) {
-    return { reason: "Preview waits for a consistent production version." };
+    return {
+      status: "blocked",
+      reason: "Preview waits for a consistent production version.",
+    };
   }
   return result;
 };
 
 // Checkout and upload runs are delivery receipts, so they succeed only with a
-// candidate. A dispatch with nothing to send ends cleanly, unless its inputs
-// were unreadable. A plan only reports.
+// candidate. A dispatch also ends cleanly when nothing is left to send. A plan
+// only reports.
 export const stageSucceeds = (
   stage: string | undefined,
-  {
-    candidate,
-    readable,
-  }: { candidate?: string | undefined; readable: boolean },
-) => {
-  if (candidate || stage === "plan") {
-    return true;
-  }
-  return stage === "dispatch" && readable;
-};
+  { status }: Pick<Choice, "status">,
+) =>
+  status === "ready" ||
+  stage === "plan" ||
+  (stage === "dispatch" && status === "settled");
 
 if (import.meta.main) {
-  const result = await check().then(
-    (choice) => ({ ...choice, readable: true }),
-    () => ({
-      reason:
-        "Preview waits for a readable production version, release history and workspace graph.",
-      candidate: undefined,
-      readable: false,
-    }),
-  );
+  const result = await check().catch((): Choice => ({
+    status: "blocked",
+    reason:
+      "Preview waits for a readable production version, release history and workspace graph.",
+  }));
   console.log(result.reason);
   appendFileSync(
     process.env["GITHUB_STEP_SUMMARY"] ?? "/dev/stdout",

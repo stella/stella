@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { DEPLOY_ENV_CONTRACT } from "../apps/api/src/deploy-env-contract";
 import {
   choosePreview,
   deliveredSha,
@@ -258,13 +259,90 @@ test("upload waits if a subsequent readiness probe sees a different server", asy
   expect(reads).toBe(5);
 });
 
-test("a dispatch without a candidate ends cleanly only when its inputs were readable", () => {
-  const candidate = "a".repeat(40);
-  expect(stageSucceeds("dispatch", { readable: true })).toBe(true);
-  expect(stageSucceeds("dispatch", { readable: false })).toBe(false);
-  expect(stageSucceeds("plan", { readable: false })).toBe(true);
-  for (const stage of ["checkout", "upload"]) {
-    expect(stageSucceeds(stage, { readable: true })).toBe(false);
-    expect(stageSucceeds(stage, { candidate, readable: true })).toBe(true);
-  }
-});
+test("a dispatch without a candidate ends cleanly only when no preview is left to send", () =>
+  repo((base) => {
+    const ready = commit({ "apps/mobile/index.ts": "ready" });
+    const main = commit({
+      [floor]: '{"minimumVersion":"1.0.1","supportDays":60}',
+      "apps/mobile/index.ts": "requires server",
+    });
+    const live = { tag: "v1.0.0", commit: base };
+    const promoted = { tag: "v1.0.1", commit: main };
+    const outcomes = {
+      outstanding: choosePreview({ main, live, delivered: [base] }),
+      "waits for server changes": choosePreview({
+        main,
+        live,
+        requested: main,
+        delivered: [base],
+      }),
+      delivered: choosePreview({ main, live: promoted, delivered: [main] }),
+      "no live server": choosePreview({
+        main,
+        live: undefined,
+        requested: ready,
+        delivered: [],
+      }),
+      "no stable release": choosePreview({
+        main,
+        live: { ...live, tag: "v1.0.0-rc.1" },
+        requested: ready,
+        delivered: [],
+      }),
+      "newer delivery": choosePreview({ main, live, delivered: [main] }),
+    };
+    const green = (stage: string) =>
+      Object.entries(outcomes)
+        .filter(([, choice]) => stageSucceeds(stage, choice))
+        .map(([name]) => name);
+    expect(green("dispatch")).toEqual([
+      "outstanding",
+      "waits for server changes",
+      "delivered",
+    ]);
+    expect(green("checkout")).toEqual(["outstanding"]);
+    expect(green("upload")).toEqual(["outstanding"]);
+    expect(green("plan")).toEqual(Object.keys(outcomes));
+  }));
+
+test("a dispatch fails while the live server answers but is not ready", () =>
+  repo((base) => {
+    git("update-ref", "refs/remotes/origin/main", base);
+    git("tag", "v1.0.0");
+    const readiness = {
+      status: "starting",
+      commit: base,
+      ...Object.fromEntries(
+        DEPLOY_ENV_CONTRACT.flatMap(({ readinessField }) =>
+          readinessField === undefined ? [] : [[readinessField, "production"]],
+        ),
+      ),
+    };
+    writeFileSync("output", "");
+    writeFileSync(
+      "preload.ts",
+      `globalThis.fetch = async () => Response.json(${JSON.stringify(readiness)});\n`,
+    );
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "--preload",
+        "./preload.ts",
+        path.join(import.meta.dir, "mobile-preview.ts"),
+        "dispatch",
+        base,
+      ],
+      {
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: "output",
+          GITHUB_STEP_SUMMARY: "summary",
+        },
+      },
+    );
+    expect(readFileSync("summary", "utf-8")).toBe(
+      "Preview waits for a published production server.\n",
+    );
+    expect(readFileSync("output", "utf-8")).toBe("");
+    expect(run.exitCode).toBe(1);
+  }));
