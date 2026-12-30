@@ -1,7 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
-  lazy,
-  Suspense,
   useCallback,
   useOptimistic,
   useRef,
@@ -28,6 +26,7 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { FramePart } from "@/components/frame-part";
 import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
@@ -84,10 +83,10 @@ import {
 
 // Off the startup path: the panel opens with every document, while the
 // section is a collapsed list most readers never expand.
-const SimilarDocumentsSection = lazy(async () => {
+const loadSimilarDocuments = async () => {
   const m = await import("@/components/inspector/similar-documents-section");
   return { default: m.SimilarDocumentsSection };
-});
+};
 
 type AiFieldClickArgs = {
   fieldId: string;
@@ -660,20 +659,18 @@ const EntityMetadataContent = ({
         />
         {fileFieldId !== null && (
           <>
-            <Suspense
-              fallback={
+            <FramePart
+              load={loadSimilarDocuments}
+              place="quiet"
+              pending={
                 <MetadataFold
                   title={t("inspector.metadata.similarDocuments.heading")}
                 >
                   {null}
                 </MetadataFold>
               }
-            >
-              <SimilarDocumentsSection
-                entityId={entity.entityId}
-                workspaceId={workspaceId}
-              />
-            </Suspense>
+              props={{ entityId: entity.entityId, workspaceId }}
+            />
             <HiddenTextSection
               entityId={entity.entityId}
               fieldId={fileFieldId}

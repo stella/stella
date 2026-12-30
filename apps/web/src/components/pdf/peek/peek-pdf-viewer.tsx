@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef } from "react";
+import { Suspense, useCallback, useRef } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import {
 import { Separator } from "@stll/ui/separator";
 
 import { useShownDocument } from "@/components/docx/use-shown-document";
+import { framePart } from "@/components/frame-part";
 import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
 import "@stll/folio-react/editor.css";
 
@@ -84,10 +85,14 @@ import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import { searchTextQueryKey } from "@/lib/search-text";
 import type { SearchTextQuery } from "@/lib/search-text";
 
-const DocxEditor = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
 const SEARCH_HIGHLIGHT_MAX_ANIMATION_FRAMES = 120;
 

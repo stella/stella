@@ -1,11 +1,10 @@
+import * as React from "react";
 /**
  * AVT verification screen: the document's text in the shared legal reader
  * with its claims underlined by verdict, the filter and triage toolbar, and
  * the claim detail panel. Sentence granularity and one two-column layout
  * (stacked below `md`).
  */
-
-import * as React from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -30,6 +29,7 @@ import type { TextMarkState } from "@stll/ui/text-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { framePart } from "@/components/frame-part";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { ClaimDetailPanel } from "@/features/avt/claim-detail-panel";
 import {
@@ -80,14 +80,22 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 
 // Folio and the file viewer load only when someone opens the original.
-const OriginalDocxView = React.lazy(async () => {
-  const m = await import("@/features/avt/original-docx-view");
-  return { default: m.OriginalDocxView };
-});
-const OriginalPdfView = React.lazy(async () => {
-  const m = await import("@/features/avt/original-pdf-view");
-  return { default: m.OriginalPdfView };
-});
+const OriginalDocxView = framePart(
+  async () => {
+    const m = await import("@/features/avt/original-docx-view");
+    return { default: m.OriginalDocxView };
+  },
+  "inline",
+  () => <Skeleton className="h-full w-full" />,
+);
+const OriginalPdfView = framePart(
+  async () => {
+    const m = await import("@/features/avt/original-pdf-view");
+    return { default: m.OriginalPdfView };
+  },
+  "inline",
+  () => <Skeleton className="h-full w-full" />,
+);
 
 /** The reader's text of the stored blocks, or the file as it is laid out. */
 type DocumentView = "reading" | "original";
@@ -124,13 +132,11 @@ const OriginalDocument = ({
   ...props
 }: OriginalDocumentProps) => (
   <div className="min-h-0 flex-1">
-    <React.Suspense fallback={<Skeleton className="h-full w-full" />}>
-      {kind === "pdf" ? (
-        <OriginalPdfView {...props} />
-      ) : (
-        <OriginalDocxView {...props} scrollTarget={scrollTarget} />
-      )}
-    </React.Suspense>
+    {kind === "pdf" ? (
+      <OriginalPdfView {...props} />
+    ) : (
+      <OriginalDocxView {...props} scrollTarget={scrollTarget} />
+    )}
   </div>
 );
 

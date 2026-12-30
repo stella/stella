@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   getRouteApi,
@@ -17,6 +17,7 @@ import {
 
 import { useRequireAccount } from "@/components/auth/use-require-account";
 import type { DecisionReaderAIGate } from "@/components/authenticated-decision-tools";
+import { framePart } from "@/components/frame-part";
 import { createCaseDecisionDetailsTab } from "@/components/inspector/case-decision-details-view";
 import {
   CASE_DECISION_PLACEMENT,
@@ -78,12 +79,12 @@ import {
   WIDE_HEADER_ACTION_CLASS,
 } from "./-case-detail.pending";
 
-const AuthenticatedDecisionTools = lazy(async () => {
+const AuthenticatedDecisionTools = framePart(async () => {
   const module = await import("@/components/authenticated-decision-tools");
   return {
     default: module.AuthenticatedDecisionTools,
   };
-});
+}, "inline");
 
 const decisionRouteApi = getRouteApi("/law/$country/cases/$court/$slug");
 const languageDecisionRouteApi = getRouteApi(
@@ -447,12 +448,10 @@ const DecisionReader = ({
         <DecisionWorkspace {...reader} {...aiMode} />
       </DecisionReaderColumn>
       {audience.type === "member" && (
-        <Suspense fallback={null}>
-          <AuthenticatedDecisionTools
-            decisionId={reader.decisionId}
-            ref={setAIGate}
-          />
-        </Suspense>
+        <AuthenticatedDecisionTools
+          decisionId={reader.decisionId}
+          ref={setAIGate}
+        />
       )}
     </AuthenticatedUserProvider>
   );

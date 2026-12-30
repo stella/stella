@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import "@/routes/knowledge/-components/catalogue/tool-detail-inspector-registration";
 
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";

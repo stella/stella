@@ -88,6 +88,9 @@ export default {
                 return;
               }
             }
+            // The signal and tool-detail inspector registrations stay covered:
+            // a restored signal needs its member pane, a tool needs its route.
+            // Both use inspectorViewPart so a failed tab still has Back.
             // This member frame owns the page itself. Catching here would
             // replace the page, so leave frame startup to the router.
             // The optional auth pickers have a quiet CatchBoundary here so

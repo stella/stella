@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 
+import { framePart } from "@/components/frame-part";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -28,13 +29,13 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { PublicLawListFailure } from "@/routes/law/-components/public-law-list-failure";
 
-const LazyDecisionFilterPopover = lazy(async () => {
+const LazyDecisionFilterPopover = framePart(async () => {
   const module =
     await import("@/features/case-law/components/decision-filter-popover");
   return { default: module.DecisionFilterPopover };
-});
+}, "quiet");
 
-const LazyCaseLawErrorSearch = lazy(async () => {
+const LazyCaseLawErrorSearch = framePart(async () => {
   const [{ PublicLawSearch }, { useCaseLawAskScope }] = await Promise.all([
     import("@/components/public-law-search"),
     import("@/features/case-law/components/case-law-search"),
@@ -70,7 +71,7 @@ const LazyCaseLawErrorSearch = lazy(async () => {
     );
   };
   return { default: CaseLawErrorSearch };
-});
+}, "quiet");
 
 /** The route boundary reads only URL controls and independent corpus facets. */
 export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
@@ -126,37 +127,35 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
         />
       </QuerySuspenseBoundary>
       <QueryViewFeedback view={facetsView} />
-      <Suspense fallback={null}>
-        <LazyDecisionFilterPopover
-          activeFilterCount={activeCaseLawFilterCount(search)}
-          dateRange={decisionDateRange(search)}
-          rail={{ type: "ready", facets }}
-          onDateRangeChange={(range) =>
-            recoverSearch({
-              ...dropCaseLawFilters(withQuery(search, query), [
-                "from",
-                "to",
-                "year",
-              ]),
-              from: validDecisionDate(range.from),
-              to: validDecisionDate(range.to),
-            })
-          }
-          onSelect={(key, value) =>
-            recoverSearch(
-              value === undefined
-                ? dropCaseLawFilters(withQuery(search, query), [key])
-                : { ...withQuery(search, query), [key]: value },
-            )
-          }
-          selection={{
-            court: search.court,
-            lang: search.lang,
-            sourceId: search.sourceId,
-            type: search.type,
-          }}
-        />
-      </Suspense>
+      <LazyDecisionFilterPopover
+        activeFilterCount={activeCaseLawFilterCount(search)}
+        dateRange={decisionDateRange(search)}
+        rail={{ type: "ready", facets }}
+        onDateRangeChange={(range) =>
+          recoverSearch({
+            ...dropCaseLawFilters(withQuery(search, query), [
+              "from",
+              "to",
+              "year",
+            ]),
+            from: validDecisionDate(range.from),
+            to: validDecisionDate(range.to),
+          })
+        }
+        onSelect={(key, value) =>
+          recoverSearch(
+            value === undefined
+              ? dropCaseLawFilters(withQuery(search, query), [key])
+              : { ...withQuery(search, query), [key]: value },
+          )
+        }
+        selection={{
+          court: search.court,
+          lang: search.lang,
+          sourceId: search.sourceId,
+          type: search.type,
+        }}
+      />
       <PublicLawListFailure
         {...props}
         reset={() => {

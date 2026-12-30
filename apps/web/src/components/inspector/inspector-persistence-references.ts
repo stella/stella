@@ -12,7 +12,7 @@ import {
 import {
   isProvisionViewPayload,
   PROVISION_VIEW,
-} from "@/features/statutes/provision-inspector.logic";
+} from "@/features/statutes/provision-inspector-contract";
 import {
   isStatuteViewPayload,
   STATUTE_VIEW,
