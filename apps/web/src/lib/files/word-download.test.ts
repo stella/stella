@@ -288,3 +288,39 @@ test("a non-Word export cannot save DOCX by name or by content type", () => {
     "Word files require prepareDownload",
   );
 });
+
+test("dismissing a failed prompt's notice releases the same file for a fresh decision", async () => {
+  const prompt = Promise.withResolvers<DownloadQuestion>();
+  let next = prompt;
+  const notice = Promise.withResolvers<(yes: boolean) => void>();
+  const saved: Blob[] = [];
+  const visit = createDownloadVisit(
+    (question) => {
+      if (question) {
+        next.resolve(question);
+      }
+    },
+    (_file, answer) => {
+      notice.resolve(answer);
+      return () => undefined;
+    },
+    async () => changed,
+    (bytes) => {
+      saved.push(bytes);
+    },
+  );
+  const first = visit.offer(matter, doc, name);
+  (await prompt.promise).answer("unavailable");
+  expect(await first).toBe(false);
+  const close = await notice.promise;
+  close(false);
+  next = Promise.withResolvers<DownloadQuestion>();
+  const second = visit.offer(matter, doc, name);
+  const question = await next.promise;
+  close(true);
+  expect(saved).toEqual([]);
+  question.answer(true);
+  expect(await second).toBe(true);
+  expect(saved).toEqual([doc]);
+  visit.close();
+});
