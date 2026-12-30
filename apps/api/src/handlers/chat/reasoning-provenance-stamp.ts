@@ -30,7 +30,7 @@ export const stampReasoningProvenance = <
   type ThinkingPart = Extract<ChatPart, { type: "thinking" }>;
   const previousThinkingBySignature = new Map<string, ThinkingPart>();
   const owningMessageThinking: ThinkingPart[] = [];
-  const owningUnsignedByContent = new Map<string, ThinkingPart>();
+  const owningUnsignedByContent = new Map<string, ThinkingPart[]>();
   /** Each earlier call with the provenance it is stored under, if any. */
   const previousCalls = new Map<string, unknown>();
   for (const initial of initialMessages) {
@@ -56,11 +56,10 @@ export const stampReasoningProvenance = <
       }
       if (isOwning) {
         owningMessageThinking.push(part);
-        if (
-          part.signature === undefined &&
-          !owningUnsignedByContent.has(part.content)
-        ) {
-          owningUnsignedByContent.set(part.content, part);
+        if (part.signature === undefined) {
+          const same = owningUnsignedByContent.get(part.content) ?? [];
+          same.push(part);
+          owningUnsignedByContent.set(part.content, same);
         }
       }
     }
@@ -102,6 +101,11 @@ export const stampReasoningProvenance = <
     }
     const ownedPrevious = owningMessageThinking.at(thinkingIndex);
     thinkingIndex += 1;
+    // Each stored part answers for one: the same words again are a new thought.
+    const sameWords =
+      part.signature === undefined
+        ? owningUnsignedByContent.get(part.content)?.shift()
+        : undefined;
     if (part.provenance !== undefined) {
       return part;
     }
@@ -110,7 +114,7 @@ export const stampReasoningProvenance = <
     // parts adopt provenance only from the message that owns them.
     const previous =
       part.signature === undefined
-        ? (owningUnsignedByContent.get(part.content) ??
+        ? (sameWords ??
           (ownedPrevious?.signature !== undefined ? undefined : ownedPrevious))
         : previousThinkingBySignature.get(part.signature);
     if (previous !== undefined) {

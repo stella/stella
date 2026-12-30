@@ -218,6 +218,43 @@ describe("reasoning provenance survives transcript boundaries", () => {
     expect(parts.at(0)).toMatchObject({ provenance: { model: first.modelId } });
   });
 
+  test("the same words of two models keep each model", () => {
+    const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const words = { type: "thinking", content: "Let me think." } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(second);
+    answers.beforeChunk(() => message([words, words]));
+    const { parts } = answers.stamp(message([words, words, words]), second);
+    expect(
+      parts.map((part) =>
+        part.type === "thinking" ? part.provenance?.model : part.type,
+      ),
+    ).toEqual([first.modelId, first.modelId, second.modelId]);
+  });
+
+  test("the same words after a labelled thought are the new model's", () => {
+    const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+    const words = { type: "thinking", content: "Let me think." } as const;
+    const labelled = {
+      ...words,
+      provenance: knownProvenance({
+        provider: "google",
+        modelId: "gemini-3.6-flash",
+      }),
+    };
+    const { parts } = stampReasoningProvenance({
+      message: message([labelled, words]),
+      model: second,
+      initialMessages: [message([labelled])],
+    });
+    expect(parts.at(0)).toEqual(labelled);
+    expect(parts.at(1)).toMatchObject({
+      provenance: { model: second.modelId },
+    });
+  });
+
   test("a signed call keeps the model that made it when another goes on", () => {
     const first = { provider: "google", modelId: "gemini-3.6-flash" } as const;
     const second = { provider: "google", modelId: "gemini-3.8-flash" } as const;
