@@ -41,8 +41,15 @@ const statedOn = (invoice: Invoice) => ({
   net: invoice.netAmount,
   vat: invoice.vatAmount,
   total: invoice.totalAmount,
-  // A credit note adds its link to the line it names, without changing it.
-  lines: invoice.lines.map(({ creditedById: _creditedById, ...line }) => line),
+  // A credit note, a draft included, adds its link to the line it names and
+  // uses up the net left to credit there. Neither changes what the line states.
+  lines: invoice.lines.map(
+    ({
+      creditedById: _creditedById,
+      unreservedLineNet: _unreservedLineNet,
+      ...line
+    }) => line,
+  ),
   timeEntries: invoice.timeEntries,
   finalizedAt: invoice.finalizedAt,
   sentAt: invoice.sentAt,
@@ -103,6 +110,10 @@ test(
         vatRateBps: 2100,
       },
     ]);
+    expect(original).toMatchObject({
+      creditNotes: { type: "complete", rows: [] },
+      lines: [{ creditedById: null, unreservedLineNet: null }],
+    });
 
     const invoicePath = (invoiceId: string) =>
       `/workspaces/${matter.id}/invoices/${invoiceId}`;
@@ -162,6 +173,11 @@ test(
       status: "sent",
       outstandingAmount: TOTAL,
     });
+    // The draft holds the line's whole net, so no other credit note can take
+    // any. It credits an amount, and only a full credit is named on the line.
+    expect(uncredited).toMatchObject({
+      lines: [{ creditedById: null, unreservedLineNet: 0 }],
+    });
 
     // The corrected draft cannot be issued yet: where the button would be, the
     // page says what comes first and leads there.
@@ -180,6 +196,18 @@ test(
     const creditNoteId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The credit note's address names no invoice");
+    expect(uncredited).toMatchObject({
+      creditNotes: {
+        type: "complete",
+        rows: [{ id: creditNoteId, status: "draft" }],
+      },
+    });
+    expect(await read(creditNoteId)).toMatchObject({
+      status: "draft",
+      documentType: "credit_note",
+      originalInvoiceId: originalId,
+      lines: [{ netAmount: -NET }],
+    });
 
     // The original is corrected once.
     await backToOriginal.click(ready);
