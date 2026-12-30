@@ -693,6 +693,8 @@ const settleResolvedIdentity = (
         type: SETTLED_BEFORE_WRITE,
         step: absorbedStep(inputProvenance),
       };
+    case DECISION_IDENTITY_OUTCOME.HELD_CONFLICT:
+      return { type: SETTLED_BEFORE_WRITE, step: KEPT_RULING_IDENTITY };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
     default:
@@ -1059,6 +1061,9 @@ const runDecisionAttempt = async <
     return admitted;
   }
   if (admitted.value.type === "settled") {
+    if (admitted.value.step === KEPT_RULING_IDENTITY) {
+      return await parkHeldConflict(options);
+    }
     return Result.ok(admitted.value.step);
   }
   const { identity, prepared, rawOptions } = admitted.value;
@@ -1150,6 +1155,7 @@ const runDecisionAttempt = async <
         composition,
         persistedSourceDocumentId: identity.persistedSourceDocumentId,
         ecliIdentity: identity.ecliIdentity,
+        printedCaseNumber: prepared.observation.printedCaseNumber,
         persistedDecisionDate: prepared.observation.persistedDecisionDate,
         unreadDetailIdentities: prepared.observation.sourceIdentityCandidates,
         ...prepared.datePolicyWrite,
@@ -1200,12 +1206,7 @@ const runDecisionAttempt = async <
   const { write, writeStatus } = rowWrite.value;
   if (writeStatus === DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT) {
     await abandonRawWrite();
-    const parked = await parkDecisionInput(options, {
-      errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-      errorMessage:
-        "Ruling identity differs from a decision with an attachment",
-    });
-    return parked.map(() => KEPT_RULING_IDENTITY);
+    return await parkHeldConflict(options);
   }
   if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
@@ -1273,6 +1274,14 @@ const unstatedUnreadCourt = (input: ProcessDecisionAttemptOptions["input"]) => {
 const UNREAD_COURT_PARK = {
   errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
   errorMessage: "Listed decision detail is unread",
+};
+
+const parkHeldConflict = async (options: ProcessDecisionAttemptOptions) => {
+  const parked = await parkDecisionInput(options, {
+    errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+    errorMessage: "Ruling identity differs from a decision with an attachment",
+  });
+  return parked.map(() => KEPT_RULING_IDENTITY);
 };
 
 const parkDecisionInput = async (

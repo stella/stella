@@ -4,15 +4,18 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
+  storedDecisionDocketOf,
 } from "@stll/api-contract/decision-docket-grammar";
 import {
   attachmentYearAlternative,
   docketFamilyKeysToRead,
   readDecisionDocketReference,
 } from "@stll/api-contract/decision-docket-reference";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { resolveDecisionCourtId } from "@/api/lib/case-law/decision-court-identity";
+import { ecliPublisherSpellings } from "@/api/lib/case-law/ecli-spellings";
 import { fallbackEcliComparisonKey } from "@/api/lib/case-law/fallback-decision-identity";
 
 type RepublishedRulingCourtColumns = {
@@ -58,6 +61,7 @@ type RulingIdentity = {
   court: string;
   courtId?: string | null | undefined;
   caseNumber: string;
+  metadata?: Record<string, unknown> | null;
   ecli?: string | null | undefined;
 };
 
@@ -80,10 +84,10 @@ const sameCourt = (stored: RulingIdentity, incoming: RulingIdentity) =>
   ((stored.courtId ?? null) === null &&
     courtName(stored) === courtName(incoming));
 
-// A consolidated Czech pair can print the year only after the second number.
+// A consolidated Czech list can print the year only after the last number.
 // Reconstruct just the leading reference and let the grammar validate it.
 const sharedYear =
-  /^(?<first>\d{1,3}\s*\p{L}{1,6}\s+\d{1,6}),\s*\d{1,6}(?<year>\/(?:\d{4}|\d{2}))$/u;
+  /^(?<first>\d{1,3}\s*\p{L}{1,6}\s+\d{1,6})(?:,\s*\d{1,6})+(?<year>\/(?:\d{4}|\d{2}))$/u;
 
 const leadingDocket = ({ country, caseNumber }: RulingIdentity) => {
   const grammar = decisionDocketGrammarForJurisdiction(country);
@@ -103,18 +107,111 @@ const leadingDocket = ({ country, caseNumber }: RulingIdentity) => {
   return first ? readDecisionDocketReference(first, { grammar }) : null;
 };
 
+// The storage grammar already validates the entire removed tail, including
+// bracketed numerals and sets. A consolidated label can state it at either end.
+const printedParts = (country: string, label: string) => {
+  const entries = label.split(/[,;](?=\s*\d)/u);
+  const parts = new Set<string>();
+  for (const entry of new Set([entries.at(0), entries.at(-1)])) {
+    if (!entry) {
+      continue;
+    }
+    const docket = storedDecisionDocketOf(entry.trim(), country);
+    if (docket.type === "trimmed") {
+      for (const numeral of docket.removed.toUpperCase().matchAll(/[IVX]+/gu)) {
+        parts.add(numeral[0]);
+      }
+    }
+  }
+  return parts;
+};
+
+type StoredRuling = RulingIdentity & {
+  decisionDate: string | null;
+  identifiers?: readonly {
+    type: string;
+    value: string;
+    normalizedValue: string;
+  }[];
+};
+
+const storedParts = ({
+  country,
+  caseNumber,
+  metadata,
+  identifiers = [],
+}: StoredRuling) => {
+  const parts = printedParts(country, caseNumber);
+  if (parts.size) {
+    return parts;
+  }
+  // Additional case numbers can be aliases. Only a printed spelling that
+  // storage actually reduces to this primary docket can supply its part.
+  const labels = [
+    metadata?.["caseNumber"],
+    ...identifiers
+      .filter(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
+      .map(({ value }) => value),
+  ];
+  for (const label of labels) {
+    if (typeof label !== "string" || label === caseNumber) {
+      continue;
+    }
+    const docket = storedDecisionDocketOf(label, country);
+    if (
+      docket.type === "trimmed" &&
+      folded(docket.caseNumber) === folded(caseNumber)
+    ) {
+      const printed = printedParts(country, label);
+      if (printed.size) {
+        return printed;
+      }
+    }
+  }
+  return parts;
+};
+
+type IncomingRuling = RulingIdentity & { legacyEcli?: string | undefined };
+
+// As in the attachment query, the primary ECLI wins. Without one,
+// any matching stated identifier suffices.
+const sameEcli = (
+  { ecli, identifiers = [], country }: StoredRuling,
+  incoming: IncomingRuling,
+) => {
+  if (!incoming.ecli) {
+    return true;
+  }
+  const keys = ecli
+    ? [fallbackEcliComparisonKey(ecli)]
+    : identifiers
+        .filter(({ type }) => type === DECISION_IDENTIFIER_TYPES.ECLI)
+        .map(({ normalizedValue }) => normalizedValue);
+  const agrees = (value: string) =>
+    (ecli ? [value] : ecliPublisherSpellings(country, value)).some((spelling) =>
+      keys.includes(fallbackEcliComparisonKey(spelling)),
+    );
+  return (
+    keys.length === 0 ||
+    agrees(incoming.ecli) ||
+    (incoming.legacyEcli !== undefined && agrees(incoming.legacyEcli))
+  );
+};
+
 type RulingWriteOptions = {
+  printedCaseNumber?: string | undefined;
   decisionDate?: string | null | undefined;
   replayCaseNumber?: string | undefined;
 };
 
 /** A missing date in an update keeps the stored date. An explicit null clears it. */
 export const keepsRulingIdentity = (
-  stored: RulingIdentity & { decisionDate: string | null },
-  incoming: RulingIdentity & { legacyEcli?: string | undefined },
+  stored: StoredRuling,
+  incoming: IncomingRuling,
   {
     decisionDate = stored.decisionDate,
     replayCaseNumber,
+    printedCaseNumber,
   }: RulingWriteOptions = {},
 ): boolean => {
   const { country: jurisdiction } = stored;
@@ -127,37 +224,40 @@ export const keepsRulingIdentity = (
   if ((stored.courtId || stored.court.trim()) && !sameCourt(stored, incoming)) {
     return false;
   }
-  if (stored.ecli && incoming.ecli) {
-    const key = fallbackEcliComparisonKey(stored.ecli);
-    if (
-      key !== fallbackEcliComparisonKey(incoming.ecli) &&
-      (!incoming.legacyEcli ||
-        key !== fallbackEcliComparisonKey(incoming.legacyEcli))
-    ) {
-      return false;
-    }
+  if (!sameEcli(stored, incoming)) {
+    return false;
   }
-  if (folded(incoming.caseNumber) === folded(stored.caseNumber)) {
+  const proved = replayCaseNumber === stored.caseNumber;
+  const priorParts = storedParts(stored);
+  // Where no part survived storage, compare the forms storage can distinguish.
+  const label = priorParts.size
+    ? (printedCaseNumber ?? incoming.caseNumber)
+    : incoming.caseNumber;
+  const nextParts = printedParts(jurisdiction, label);
+  if (
+    priorParts.size
+      ? !priorParts.isSubsetOf(nextParts) || priorParts.size !== nextParts.size
+      : nextParts.size > 0 && !proved
+  ) {
+    return false;
+  }
+  if (folded(label) === folded(stored.caseNumber)) {
     return true;
   }
 
-  // A replay can decode an unreadable label or restore a missing part.
-  // Even a publisher listing can name the old docket in second place.
-  const proved = replayCaseNumber === stored.caseNumber;
   const prior = leadingDocket(stored);
-  const next = leadingDocket(incoming);
+  const next = leadingDocket({ ...incoming, caseNumber: label });
   if (!prior || !next) {
-    return proved;
-  }
-  if (prior.selector.kind === "part") {
-    if (
-      next.selector.kind !== "part" ||
-      prior.selector.value !== next.selector.value
-    ) {
-      return false;
-    }
-  } else if (next.selector.kind === "part" && !proved) {
-    return false;
+    const aliases = incoming.metadata?.["additionalCaseNumbers"];
+    const first =
+      stored.caseNumber.split(/[,;]/u, 1).at(0) ?? stored.caseNumber;
+    const matchesStored = (value: unknown) =>
+      typeof value === "string" && folded(value) === folded(first);
+    return (
+      proved &&
+      !label.split(/[,;]/u).slice(1).some(matchesStored) &&
+      !(Array.isArray(aliases) && aliases.some(matchesStored))
+    );
   }
   // Only the leading docket survives every expansion and contraction of a list.
   const keys = (caseNumber: string) =>

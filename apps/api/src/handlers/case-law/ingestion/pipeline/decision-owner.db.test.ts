@@ -1158,6 +1158,7 @@ describe("an observation reaching another source's decision", () => {
       decisionId: existing.id,
       sourceId: foreign.id,
       result: observed.observed,
+      printedCaseNumber: observed.printedCaseNumber,
       persistedDecisionDate: observed.persistedDecisionDate,
       storageIdentity: observed.storageIdentity,
       composedSupplements: [],
@@ -1322,7 +1323,10 @@ describe("a record that declares a held-decision attachment", () => {
       ],
     });
 
-  const heldSources = async (docket = HELD_DOCKET) => {
+  const heldSources = async (
+    docket = HELD_DOCKET,
+    fields: Partial<ObservationOptions> = {},
+  ) => {
     const host = await createSource("court");
     const collection = await createSource("collection");
     await store({
@@ -1332,6 +1336,7 @@ describe("a record that declares a held-decision attachment", () => {
         caseNumber: docket,
         decisionDate: HELD_DATE,
         ecli: docket === HELD_DOCKET ? HELD_ECLI : undefined,
+        ...fields,
       }),
       order: HOST_ORDER,
     });
@@ -1478,6 +1483,41 @@ describe("a record that declares a held-decision attachment", () => {
     );
   });
 
+  test("replay cannot move a docket behind an unreadable leader", () => {
+    const stored = ruling("CZE", "1 Cdo 1/2003");
+    expect(
+      keepsRulingIdentity(
+        stored,
+        ruling("CZE", `2021-34, ${stored.caseNumber}`),
+        { replayCaseNumber: stored.caseNumber },
+      ),
+    ).toBe(false);
+  });
+
+  test("replay also checks a separately listed second docket", () => {
+    const stored = ruling("CZE", "1 Cdo 1/2003");
+    expect(
+      keepsRulingIdentity(
+        stored,
+        {
+          ...stored,
+          caseNumber: "2021-34",
+          metadata: { additionalCaseNumbers: [stored.caseNumber] },
+        },
+        { replayCaseNumber: stored.caseNumber },
+      ),
+    ).toBe(false);
+  });
+
+  test("three dockets can share a year", () => {
+    expect(
+      keepsRulingIdentity(
+        ruling("CZE", "25 Co 498, 499, 500/97"),
+        ruling("CZE", "25 Co 498/97, 25 Co 499/97, 25 Co 500/97"),
+      ),
+    ).toBe(true);
+  });
+
   test("the shared year belongs to the leading Czech docket", () => {
     const joined = ruling("CZE", "25 Co 498, 499/97");
     expect(
@@ -1518,7 +1558,14 @@ describe("a record that declares a held-decision attachment", () => {
 
   let ordinal = 6000;
   const corrections = ["alone", "supplement"];
-  const compatible = ["same", "sheet", "year", "empty"];
+  const compatible = [
+    "same-part",
+    "unknown-part",
+    "same",
+    "sheet",
+    "year",
+    "empty",
+  ];
   const conflicts = [
     "ecli",
     "court",
@@ -1527,14 +1574,25 @@ describe("a record that declares a held-decision attachment", () => {
     "alias",
     "attached",
     "rekey",
+    "other-part",
+    "printed-part",
+    "identifier-ecli",
   ];
   test.each([...corrections, ...compatible, ...conflicts])(
     "protects only attached ruling identity (%s)",
     async (kind) => {
       const docket = `2 Cdon ${++ordinal}/1997`;
       const ecliBase = `ECLI:CZ:NS:1999:2.CDON.${ordinal}.1997`;
-      const { host, collection, declaration, hostRow } =
-        await heldSources(docket);
+      const { host, collection, declaration, hostRow } = await heldSources(
+        docket,
+        {
+          ...(kind.endsWith("-part") && { caseNumber: `${docket} - I.` }),
+          ...(kind === "printed-part" && {
+            metadata: { caseNumber: `${docket} - I.` },
+          }),
+          ...(kind === "identifier-ecli" && { ecli: `${ecliBase}.1` }),
+        },
+      );
       const sourceDocumentId = HOST_DOCUMENT_ID;
       const original = observation({
         sourceDocumentId,
@@ -1582,12 +1640,21 @@ describe("a record that declares a held-decision attachment", () => {
         .set({
           sourceRawS3Key,
           ...(kind === "empty" && empty),
+          ...(kind === "identifier-ecli" && { ecli: null }),
+          ...((kind === "same-part" || kind === "other-part") && {
+            caseNumber: `${docket} - I.`,
+          }),
           ...(kind === "ecli" && { ecli: `${ecliBase}.1` }),
         })
         .where(eq(caseLawDecisions.sourceId, sourceId));
       const before = await onlyRow(sourceId);
       expect(before.sourceDocumentId).toBe(HOST_DOCUMENT_ID);
       const spellings: Record<string, string> = {
+        "same-part": `${docket} - I.`,
+        "other-part": `${docket} - II.`,
+        "printed-part": `${docket} - II.`,
+        "unknown-part": `${docket} - II.`,
+        "identifier-ecli": docket,
         ecli: docket,
         same: docket,
         empty: docket,
@@ -1606,7 +1673,10 @@ describe("a record that declares a held-decision attachment", () => {
         sourceDocumentId,
         caseNumber,
         ...(kind === "rekey" && rename),
-        ecli: kind === "ecli" ? `${ecliBase}.2` : undefined,
+        ecli:
+          kind === "ecli" || kind === "identifier-ecli"
+            ? `${ecliBase}.2`
+            : undefined,
         court: kind === "court" ? "Krajský soud v Brně" : COURT,
         decisionDate: kind === "date" ? DECISION_DATE : HELD_DATE,
         text: "Nové znění rozhodnutí.",
@@ -1640,7 +1710,7 @@ describe("a record that declares a held-decision attachment", () => {
         expect(after).toMatchObject({
           court: COURT,
           decisionDate: HELD_DATE,
-          caseNumber,
+          caseNumber: kind.endsWith("-part") ? docket : caseNumber,
           sourceObservationOrder: 20n,
         });
         return;
@@ -1648,12 +1718,8 @@ describe("a record that declares a held-decision attachment", () => {
       expect(await failureKindsOf(sourceId)).toEqual([
         INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
       ]);
-      expect(after).toEqual({
-        ...before,
-        sourceDocumentId: kind === "rekey" ? "new" : HOST_DOCUMENT_ID,
-        contentChangedAt:
-          kind === "rekey" ? after.contentChangedAt : before.contentChangedAt,
-      });
+      expect(after).toEqual(before);
+      expect(await identityOwner(sourceId, "new")).toEqual([]);
       const next = observation({ sourceDocumentId: "next" });
       await store({ sourceId, input: next, order: 21 });
       expect(await rowsOf(sourceId)).toHaveLength(2);

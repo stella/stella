@@ -43,10 +43,10 @@ import type {
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { hasAttachmentTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
-  hasAttachmentTx,
   lockRefreshedStatisticsTx,
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
@@ -807,6 +807,7 @@ const writeDecisionRow = async (
         !staleDatePolicyBasis &&
         replacedState &&
         !keepsRulingIdentity(replacedState, result, {
+          printedCaseNumber: write.printedCaseNumber,
           decisionDate: persistedDecisionDate,
           replayCaseNumber,
         }) &&

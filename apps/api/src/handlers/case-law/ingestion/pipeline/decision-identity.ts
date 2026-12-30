@@ -35,6 +35,10 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { normalizeDecisionIdentifier } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
+  hasAttachmentTx,
+  replacedDecisionState,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
+import {
   DECISION_DATE_OUT_OF_BOUNDS,
   DECISION_DOCKET_NOT_CANONICAL,
   DECISION_ECLI_IDENTITY_AMBIGUOUS,
@@ -73,6 +77,7 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   lockCaseLawDecisionRows,
@@ -97,6 +102,7 @@ const ecliComparisonKey = (ecli: string): string | undefined =>
 /** The adapter's observation, sanitized, and the publisher identities it names. */
 export type ObservedDecision = {
   observed: IngestionResult;
+  printedCaseNumber: string;
   /**
    * The decision date the row is written with: the observed date, null when
    * a stated date was unusable, undefined when none was stated.
@@ -252,12 +258,11 @@ export const readObservedDecision = ({
   };
   report?.(observed);
   const docket = observedDocketOf(input);
+  const printedCaseNumber = input.caseNumber.replace(DANGEROUS_CHARS, "");
   const legacyCaseNumbers = [
     ...new Set([
       observed.caseNumber,
-      ...(docket.type === "trimmed"
-        ? [input.caseNumber.replace(DANGEROUS_CHARS, "")]
-        : []),
+      ...(docket.type === "trimmed" ? [printedCaseNumber] : []),
       ...(input.legacyCaseNumber === undefined
         ? []
         : [input.legacyCaseNumber.replace(DANGEROUS_CHARS, "")]),
@@ -308,6 +313,7 @@ export const readObservedDecision = ({
   }
   return Result.ok({
     observed,
+    printedCaseNumber,
     storageIdentity: storageIdentity.value,
     persistedDecisionDate,
     exactSourceIdentityCandidates,
@@ -1256,6 +1262,7 @@ const foreignOwnedDecision = (
 export const DECISION_IDENTITY_OUTCOME = {
   /** The observation writes its own source's decision or a new one. */
   RESOLVED: "resolved",
+  HELD_CONFLICT: "held-conflict",
   /** The observation's identity names a decision another source owns. */
   FOREIGN_OWNER,
   /**
@@ -1875,6 +1882,36 @@ const bindCanonicalSourceDocumentIdTx = async (
     );
 };
 
+// A publisher binding commits before payload preparation. Check the locked
+// host here as well as at refresh, before reserving even an alias.
+const conflictsWithAttachedRulingTx = async (
+  tx: Transaction,
+  id: SafeId<"caseLawDecision">,
+  {
+    exactSourceIdentityCandidates,
+    observed,
+    printedCaseNumber,
+    persistedDecisionDate,
+    storedFence,
+  }: ResolveDecisionIdentityOptions,
+) => {
+  if (
+    exactSourceIdentityCandidates.length === 0 ||
+    !(await hasAttachmentTx(tx, eq(caseLawDecisions.id, id)))
+  ) {
+    return false;
+  }
+  const stored = await replacedDecisionState(tx, id);
+  if (!stored) {
+    return panic("Locked decision disappeared during identity resolution");
+  }
+  return !keepsRulingIdentity(stored, observed, {
+    printedCaseNumber,
+    decisionDate: persistedDecisionDate,
+    replayCaseNumber: storedFence?.replayCaseNumber,
+  });
+};
+
 /**
  * Decide which decision this observation writes, and reserve its publisher
  * identities for it, in one transaction.
@@ -1985,6 +2022,12 @@ const resolveDecisionIdentityOnceTx = async (
   // must leave the canonical id and its reservations untouched.
   const protectedReplacement = storedFence?.replacement;
   if (protectedReplacement === undefined) {
+    if (
+      existing &&
+      (await conflictsWithAttachedRulingTx(tx, existing.id, options))
+    ) {
+      return { type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT } as const;
+    }
     if (
       existing &&
       incomingSupersedesExisting &&

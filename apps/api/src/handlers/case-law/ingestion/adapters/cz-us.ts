@@ -399,6 +399,9 @@ const buildEcli = (
 /** A NALUS ECLI printed without its trailing counter segment. */
 const UNCOUNTED_ECLI = /^ECLI:CZ:US:\d{4}:[^.:]+\.US\.\d+\.\d{2}$/iu;
 
+const counterOfSz = (sz: string | undefined) =>
+  parseCounter(/_(?<counter>\d+)$/u.exec(sz ?? "")?.groups?.["counter"]);
+
 /**
  * The counted ECLI earlier releases built for a record NALUS now lists
  * without the counter: the listed spelling plus the record's own counter.
@@ -408,9 +411,11 @@ const UNCOUNTED_ECLI = /^ECLI:CZ:US:\d{4}:[^.:]+\.US\.\d+\.\d{2}$/iu;
 const countedLegacyEcli = (
   listedEcli: string | undefined,
   counter: number | undefined,
+  sz: string | undefined,
 ): string | undefined =>
   listedEcli !== undefined &&
   counter !== undefined &&
+  (counterOfSz(sz) ?? counter) === counter &&
   UNCOUNTED_ECLI.test(listedEcli)
     ? `${listedEcli}.${counter}`
     : undefined;
@@ -1220,7 +1225,8 @@ const parseDecisionPage = ({
     // counter; only that exact counted form of the listed spelling counts.
     legacyEcli:
       builtEcli !== undefined &&
-      countedLegacyEcli(listedEcli, ecliCounter)?.toUpperCase() ===
+      (listedCounter === undefined || listedCounter === ecliCounter) &&
+      countedLegacyEcli(listedEcli, ecliCounter, nalusSz)?.toUpperCase() ===
         builtEcli.toUpperCase()
         ? builtEcli
         : undefined,
@@ -2729,7 +2735,7 @@ const listedOnlyDecision = (
       listed.counter,
       listed.sz,
     ),
-    legacyEcli: countedLegacyEcli(listed.ecli, listed.counter),
+    legacyEcli: countedLegacyEcli(listed.ecli, listed.counter, listed.sz),
     ecli: listed.ecli,
     court,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_US].country,

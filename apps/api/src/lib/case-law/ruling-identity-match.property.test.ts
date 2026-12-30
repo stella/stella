@@ -83,6 +83,51 @@ for (const [country, { registers, docket }] of Object.entries(COUNTRIES)) {
         : `ECLI:XX:C:${ruling.year}:${ruling.number}.${ruling.ordinal}`,
   });
 
+  test(`${country}: printed parts survive storage normalization`, async () => {
+    await assertProperty(
+      `${country}: printed parts survive storage normalization`,
+      fc.property(
+        rulingOf(registers),
+        rulingOf(registers),
+        (ruling, joined) => {
+          const base = docket(ruling);
+          const stored = printed({ ...ruling, part: "I" });
+          const incoming = { ...stored, caseNumber: base };
+          for (const label of [
+            base,
+            `${base}-33`,
+            `${base}, ${docket(joined)}`,
+          ]) {
+            for (const tail of [" - I.", " I.", " (I)"]) {
+              const printedCaseNumber = label + tail;
+              expect(
+                keepsRulingIdentity(stored, incoming, { printedCaseNumber }),
+              ).toBe(true);
+              expect(
+                keepsRulingIdentity(
+                  { ...stored, caseNumber: printedCaseNumber },
+                  incoming,
+                  { printedCaseNumber: label + tail.replace("I", "II") },
+                ),
+              ).toBe(false);
+            }
+          }
+          const pair = { ...stored, caseNumber: `${base} - I., II.` };
+          expect(
+            keepsRulingIdentity(pair, incoming, {
+              printedCaseNumber: `${base} - II., I.`,
+            }),
+          ).toBe(true);
+          expect(
+            keepsRulingIdentity(pair, incoming, {
+              printedCaseNumber: `${base} - II., III.`,
+            }),
+          ).toBe(false);
+        },
+      ),
+    );
+  });
+
   test(`${country}: another ruling is never taken for the stored one`, async () => {
     await assertProperty(
       `${country}: another ruling is never taken for the stored one`,
