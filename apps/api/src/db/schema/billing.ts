@@ -22,6 +22,7 @@ import {
   BILLING_CODE_MAX_LENGTH,
   BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
+  INVOICE_PAYMENT_INSTRUCTIONS,
   RATE_TABLE_SCOPES,
   TIME_ENTRY_BILLABLE_DEFAULT,
 } from "@stll/api-contract/billing";
@@ -1133,6 +1134,10 @@ export const expenses = p.pgTable(
 export { INVOICE_STATUS, INVOICE_STATUSES };
 export type { InvoiceStatus };
 
+const PAYMENT_INSTRUCTION_VALUES = INVOICE_PAYMENT_INSTRUCTIONS.map(
+  (instruction) => sql.raw(`'${instruction}'`),
+);
+
 export const invoices = p.pgTable(
   "invoices",
   {
@@ -1182,6 +1187,11 @@ export const invoices = p.pgTable(
     // payer's, NULL once any issue's status is unknown (an invoice issued
     // before it was recorded, or without a seller) and before issue.
     issuedSellerVatPayer: p.boolean("issued_seller_vat_payer"),
+    // Requested payment on the document, independent of recorded receipts.
+    // Null leaves the seller's usual payment details in effect.
+    paymentInstruction: p.text("payment_instruction", {
+      enum: INVOICE_PAYMENT_INSTRUCTIONS,
+    }),
     // An issued invoice whose number an earlier invoice of the same seller and
     // document type already held before numbers were unique per seller. It
     // keeps its number, which stays taken. Only the online repair sets this.
@@ -1226,6 +1236,10 @@ export const invoices = p.pgTable(
   },
   (table) => [
     ...importProvenanceConstraints("invoices", table),
+    p.check(
+      "invoices_payment_instruction_check",
+      sql`${table.paymentInstruction} IS NULL OR (${table.documentType} = 'invoice' AND ${table.paymentInstruction} IN (${sql.join(PAYMENT_INSTRUCTION_VALUES, sql`, `)}))`,
+    ),
     p
       .index("invoices_client_backfill_idx")
       .on(table.id)

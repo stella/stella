@@ -4,6 +4,7 @@ import { encode } from "uqr";
 
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import { INVOICE_PDF_LABELS } from "@stll/invoicing";
 import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
@@ -641,6 +642,22 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
   });
 
   describe("Typst payment block", () => {
+    test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+      "prints a %s request without a remittance slip",
+      async (paymentInstruction) => {
+        const fixture = invoiceFixture(1, layout);
+        const text = await textOfInvoice({
+          ...fixture,
+          invoice: { ...fixture.invoice, paymentInstruction },
+        });
+        expect(text).toContain(INVOICE_PDF_LABELS.cs[paymentInstruction]);
+        expect(text).not.toContain("IBAN");
+        expect(text).not.toContain("2970297/0100");
+        expect(text).not.toContain(INVOICE_PDF_LABELS.cs.variableSymbol);
+        expect(text).not.toContain(INVOICE_PDF_LABELS.cs.paid);
+      },
+    );
+
     test("groups the IBAN in fours and orders the details as the language reads them", () => {
       const fixture = invoiceFixture(1, layout);
       const seller = { ...fixture.seller, iban: "CZ3301000000000002970297" };

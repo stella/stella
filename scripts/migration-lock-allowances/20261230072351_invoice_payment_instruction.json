@@ -1,0 +1,4 @@
+{
+  "add-column": "The nullable instruction has no default, so adding it to invoices needs no table rewrite. Lock acquisition is bounded by 1s and the statement by 5s.",
+  "add-constraint": "The check is NOT VALID and applies to the new nullable field. The online repair validates existing rows after deployment, outside the 1s migration lock budget."
+}

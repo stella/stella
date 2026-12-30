@@ -1191,7 +1191,9 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
-  await installPgliteInvoiceLinks(db);
+  await db.transaction(async (tx) => {
+    await installPgliteInvoiceLinks(tx);
+  });
   await installPgliteInvoiceLinkSeller(db);
   await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);

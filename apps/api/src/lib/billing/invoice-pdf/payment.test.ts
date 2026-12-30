@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
+import { INVOICE_PDF_LABELS } from "@stll/invoicing";
 import {
   invoiceAmountDue,
   invoicePaymentAmounts,
@@ -54,6 +56,58 @@ for (const { paidAmount, creditedAmount, due } of balances) {
     });
   });
 }
+
+test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+  "a %s request changes neither the seller nor the balance",
+  (paymentInstruction) => {
+    const fixture = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
+    Object.freeze(fixture.seller);
+    const labels = INVOICE_PDF_LABELS.cs;
+    for (const { paidAmount, creditedAmount } of balances) {
+      const settlement = invoicePaymentState({
+        totalAmount: 756_250,
+        paidAmount,
+        creditedAmount,
+        status: "finalized",
+        documentType: "invoice",
+      });
+      const standard = { ...fixture, settlement };
+      const selected = {
+        ...standard,
+        invoice: { ...fixture.invoice, paymentInstruction },
+      };
+      const before = buildInvoiceTemplateData(standard).unwrap().payment;
+      const after = buildInvoiceTemplateData(selected).unwrap().payment;
+      expect(buildInvoicePaymentPayload(selected)).toBeNull();
+      if (before?.status === "due") {
+        expect(before.qr).not.toBeNull();
+        expect(after).toEqual({
+          status: "due",
+          amountDue: before.amountDue,
+          dueDate: before.dueDate,
+          accountNumber: null,
+          details: [
+            { label: labels.paymentMethod, value: labels[paymentInstruction] },
+          ],
+          qr: null,
+        });
+      } else if (before?.status === "settled") {
+        expect(after).toEqual({
+          status: "settled",
+          statement: labels.paid,
+          variableSymbol: null,
+        });
+      } else {
+        expect(after).toEqual({ status: "not_payable" });
+      }
+    }
+    expect(fixture.seller).toMatchObject({
+      iban: "CZ33 0100 0000 0000 0297 0297",
+      bic: "KOMBCZPP",
+      accountNumber: "2970297/0100",
+    });
+  },
+);
 
 test("an unpaid credit note with a seller account requests no payment", () => {
   const fixture = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
