@@ -290,7 +290,7 @@ test.describe("lockless DOCX collaboration", () => {
         return response;
       };
       const checkpointEcho =
-        /^console\.error: \[action-failure\] reported \(http:\/\/localhost:\d+\/@vite\/client\)$/u;
+        /^console\.error: \[action-failure\] reported(?: \(|$)/u;
       const echoCount = () =>
         browserErrors.entries().filter((entry) => checkpointEcho.test(entry))
           .length;
