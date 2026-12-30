@@ -2350,6 +2350,10 @@ export const createApprovalHarness = ({
      */
     close: async () =>
       await measure("close", async () => {
+        for (const held of heldTurnReads.values()) {
+          held.resolve();
+        }
+        heldTurnReads.clear();
         try {
           // A run another file of this process left open never ends.
           const ended = await Result.tryPromise(

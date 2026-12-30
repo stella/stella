@@ -1248,17 +1248,22 @@ test.each(["its turn", "an attempt"] as const)(
             threadId,
           }),
         );
-      for (const foreign of [
-        { ...own, approvalId: "approval_of-another-call" },
+      for (const { answer, code } of [
         {
-          ...own,
-          interruptedRunId: otherRunId ?? panic("The other turn has a run"),
-          messageId: otherAsked.id,
+          answer: { ...own, approvalId: "approval_of-another-call" },
+          code: 400,
+        },
+        {
+          answer: {
+            ...own,
+            interruptedRunId: otherRunId ?? panic("The other turn has a run"),
+            messageId: otherAsked.id,
+          },
+          // Another chat's message is no part of this one.
+          code: 409,
         },
       ]) {
-        expect(await answerWith(foreign)).toMatchObject({
-          code: expect.any(Number),
-        });
+        expect(await answerWith(answer)).toMatchObject({ code });
         expect(harness.executions).toEqual([]);
         expect((await latestTurnOf(threadId)).status).toBe("awaiting-user");
       }
