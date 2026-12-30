@@ -7582,6 +7582,8 @@
   "settings.organization.sso.active.providerDeleted": "Identity provider removed",
   "settings.organization.sso.active.providerDomains": "Domains",
   "settings.organization.sso.active.providerRemoval": "Members will no longer be able to sign in through {provider}.",
+  "settings.organization.sso.active.providerRemovalAccess": "Anyone who signed in through {provider} loses access to this organization immediately, including you if you did.",
+  "settings.organization.sso.active.providerRemovalCode": "They can sign in again with a code sent by email.",
   "settings.organization.sso.active.provisioningDescription": "What happens when someone who is not yet a member signs in through SSO for the first time.",
   "settings.organization.sso.active.provisioningTitle": "New people from your domain",
   "settings.organization.sso.active.provisioningUpdated": "Settings for new people updated",

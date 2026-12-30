@@ -1269,6 +1269,8 @@
           "providerDeleted": "تمت إزالة موفر الهوية",
           "providerDomains": "النطاقات",
           "providerRemoval": "لن يتمكن الأعضاء من تسجيل الدخول عبر {provider} بعد الآن.",
+          "providerRemovalAccess": "يفقد كل من سجّل الدخول عبر {provider} إمكانية الوصول إلى هذه المؤسسة فورًا. يشملك ذلك أيضًا إذا سجّلت الدخول بهذه الطريقة.",
+          "providerRemovalCode": "يمكن تسجيل الدخول مجددًا باستخدام رمز يُرسل عبر البريد الإلكتروني.",
           "provisioningDescription": "ما يحدث عندما يسجل شخص ليس عضوا بعد الدخول عبر SSO لأول مرة.",
           "provisioningTitle": "الأشخاص الجدد من نطاقك",
           "provisioningUpdated": "تم تحديث إعدادات الأشخاص الجدد",

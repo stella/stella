@@ -1269,6 +1269,8 @@
           "providerDeleted": "Tapatybės teikėjas pašalintas",
           "providerDomains": "Domenai",
           "providerRemoval": "Nariai nebegalės prisijungti per {provider}.",
+          "providerRemovalAccess": "Visi, kurie prisijungė per {provider}, iš karto neteks prieigos prie šios organizacijos. Tai taikoma ir jums, jei prisijungėte šiuo būdu.",
+          "providerRemovalCode": "Vėl prisijungti galima el. paštu gautu kodu.",
           "provisioningDescription": "Kas nutinka, kai asmuo, kuris dar nėra narys, pirmą kartą prisijungia per SSO.",
           "provisioningTitle": "Nauji asmenys iš jūsų domeno",
           "provisioningUpdated": "Naujų asmenų nustatymai atnaujinti",

@@ -1269,6 +1269,8 @@
           "providerDeleted": "Identitātes nodrošinātājs noņemts",
           "providerDomains": "Domēni",
           "providerRemoval": "Dalībnieki vairs nevarēs pieslēgties ar {provider} starpniecību.",
+          "providerRemovalAccess": "Visi, kas pieslēdzās ar {provider} starpniecību, nekavējoties zaudēs piekļuvi šai organizācijai. Tas attiecas arī uz jums, ja pieslēdzāties šādi.",
+          "providerRemovalCode": "Var pieslēgties vēlreiz ar e-pastā saņemtu kodu.",
           "provisioningDescription": "Kas notiek, kad kāds, kurš vēl nav dalībnieks, pirmo reizi pieslēdzas ar SSO.",
           "provisioningTitle": "Jauni cilvēki no jūsu domēna",
           "provisioningUpdated": "Jauno cilvēku iestatījumi atjaunināti",
