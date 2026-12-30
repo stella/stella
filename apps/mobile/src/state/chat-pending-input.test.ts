@@ -425,6 +425,15 @@ describe("an answer the server refuses", () => {
     );
     expect(pendingInputKey(other)).not.toBe(pendingInputKey(asked));
   });
+
+  test("is a new card once a step is added to the same pause", () => {
+    const asked = answerable(
+      pendingOfPage(exchange(recorded("approvals-in-one-step"), 0)),
+    );
+    expect(asked.approvals.length).toBeGreaterThan(1);
+    const before = { ...asked, approvals: asked.approvals.slice(0, -1) };
+    expect(pendingInputKey(asked)).not.toBe(pendingInputKey(before));
+  });
 });
 
 describe("a turn waiting for the model's questions", () => {

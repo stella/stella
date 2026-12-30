@@ -10,6 +10,9 @@ import { readWaitingCallInput } from "@/state/chat-waiting-call-input";
 /** How long a card waits for the server before it draws its buttons. */
 export const WAITING_CALL_READ_LIMIT_MS = 3000;
 
+/** How long it waits again once the person asks to have a call read again. */
+export const WAITING_CALL_RETRY_LIMIT_MS = 10_000;
+
 type WaitingCall = { toolCallId: string; toolName: string };
 
 /** What the server says of a waiting call to a connected service; `null`
@@ -18,7 +21,7 @@ export type WaitingCallRead = ChatWaitingCallInput | null;
 
 /**
  * Reads waiting calls to connected services. A card draws its buttons from
- * the first read, so `readInTime` settles once and drops a later answer.
+ * what is read in time: a read settles once and drops a later answer.
  */
 export const useWaitingCallRead = ({
   source,
@@ -43,13 +46,14 @@ export const useWaitingCallRead = ({
   const readInTime = async (
     call: WaitingCall,
     timer: Timer,
+    timeoutMs: number = WAITING_CALL_READ_LIMIT_MS,
   ): Promise<WaitingCallRead> =>
     (
       await withDeadline({
-        timeoutMs: WAITING_CALL_READ_LIMIT_MS,
+        timeoutMs,
         timer,
         work: async () => await read(call),
       })
     ).unwrapOr(null);
-  return { read, readInTime };
+  return { readInTime };
 };

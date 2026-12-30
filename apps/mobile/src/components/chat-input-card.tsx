@@ -58,6 +58,7 @@ import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
 import {
   useWaitingCallRead,
+  WAITING_CALL_RETRY_LIMIT_MS,
   type WaitingCallRead,
 } from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
@@ -283,10 +284,10 @@ export const StepsCard = ({
   );
   return approvals.some(isServiceCall) ? (
     <Suspense fallback={<StepsWaiting approvals={approvals} />}>
-      <ReadSteps {...props} reads={reads} />
+      <ReadSteps {...props} reads={reads} timer={timer} />
     </Suspense>
   ) : (
-    <StepsForm {...props} firstReads={{}} />
+    <StepsForm {...props} firstReads={{}} timer={timer} />
   );
 };
 
@@ -317,15 +318,24 @@ const StepsWaiting = ({
 
 type WaitingCallReads = Readonly<Record<string, WaitingCallRead>>;
 
+type StepsReading = {
+  reads: WaitingCallReads;
+  /** The person's newest try to have a call read again, while it runs. */
+  retry: symbol | null;
+};
+
 const ReadSteps = ({
   reads,
   ...props
-}: StepsCardProps & { reads: Promise<WaitingCallReads> }) => (
+}: StepsCardProps & { reads: Promise<WaitingCallReads>; timer: Timer }) => (
   <StepsForm {...props} firstReads={use(reads)} />
 );
 
-/** The card once it knows what to offer: its buttons then stay in place,
- *  unless the person has a call read again. */
+/**
+ * The card once it knows what to offer. Its buttons then stay in place: while
+ * the person has a call read again the whole card waits without a button, and
+ * then draws them all at once. What was answered and typed is kept.
+ */
 const StepsForm = ({
   busy,
   firstReads,
@@ -333,11 +343,35 @@ const StepsForm = ({
   pending,
   source,
   threadId,
-}: StepsCardProps & { firstReads: WaitingCallReads }) => {
+  timer,
+}: StepsCardProps & { firstReads: WaitingCallReads; timer: Timer }) => {
   const t = useTranslations("chat");
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
-  const [reads, setReads] = useState(firstReads);
+  const { readInTime } = useWaitingCallRead({ source, threadId });
+  const [{ reads, retry }, setReading] = useState<StepsReading>({
+    reads: firstReads,
+    retry: null,
+  });
+  const waiting = retry !== null;
+  const readAgain = async ({
+    call,
+    interruptId,
+    toolName,
+  }: PendingApproval) => {
+    const started = Symbol("retry");
+    setReading((current) => ({ ...current, retry: started }));
+    const read = await readInTime(
+      { toolCallId: call.id, toolName },
+      timer,
+      WAITING_CALL_RETRY_LIMIT_MS,
+    );
+    setReading((current) =>
+      current.retry === started
+        ? { reads: { ...current.reads, [interruptId]: read }, retry: null }
+        : current,
+    );
+  };
   const shown = Object.entries(reads).flatMap(([id, read]) =>
     read?.type === "kept" ? [id] : [],
   );
@@ -444,21 +478,20 @@ const StepsForm = ({
             }
             setAllowed(granted);
           }}
-          onRead={(read) => {
-            setReads((current) => ({
-              ...current,
-              [approval.interruptId]: read,
-            }));
+          onReadAgain={() => {
+            void readAgain(approval);
           }}
           read={reads[approval.interruptId] ?? null}
           source={source}
           threadId={threadId}
+          waiting={waiting}
         />
       ))}
-      {asks.length === 0 ? null : (
+      {waiting ? <Loader size="sm" /> : null}
+      {waiting || asks.length === 0 ? null : (
         <Text variant="label">{t("questionTitle")}</Text>
       )}
-      {asks.flatMap(({ interruptId, questions }) =>
+      {(waiting ? [] : asks).flatMap(({ interruptId, questions }) =>
         questions.map((question, index) => (
           <AskUserField
             busy={busy}
@@ -488,7 +521,7 @@ const StepsForm = ({
       ))}
       {/* A lone approval is answered with its buttons; drafts alone are sent
           as the card shows, and Submit sends them again after a failure. */}
-      {loneApproval ? null : (
+      {waiting || loneApproval ? null : (
         <Button
           className="self-start"
           disabled={busy || !complete}
@@ -623,11 +656,13 @@ type ApprovalRowProps = {
   decision: boolean | undefined;
   onDecide: (approved: boolean) => void;
   onGranted: () => void;
-  onRead: (read: WaitingCallRead) => void;
+  onReadAgain: () => void;
   /** What the server says of a call to a connected service. */
   read: WaitingCallRead;
   source: AccessTokenSource;
   threadId: string;
+  /** The card waits: only what the call is stays on screen. */
+  waiting: boolean;
 };
 
 /** Whether a stored approval may answer the call: a connected service's only
@@ -664,10 +699,11 @@ const ApprovalRow = ({
   decision,
   onDecide,
   onGranted,
-  onRead,
+  onReadAgain,
   read,
   source,
   threadId,
+  waiting,
 }: ApprovalRowProps) => {
   const t = useTranslations("chat");
   const localRunSubtitleText = useLocalRunSubtitleText();
@@ -711,6 +747,10 @@ const ApprovalRow = ({
   const held = busy || granting !== undefined;
   const allowHeld = held || unread;
 
+  // The row stays mounted, so a choice on its way to the server goes on.
+  if (waiting) {
+    return <ApprovalHeading approval={approval} />;
+  }
   return (
     <View className="gap-2">
       <ApprovalHeading approval={approval} />
@@ -723,12 +763,7 @@ const ApprovalRow = ({
         </Text>
       ) : null}
       {unread ? (
-        <ReadAgain
-          approval={approval}
-          onRead={onRead}
-          source={source}
-          threadId={threadId}
-        />
+        <ReadAgain onReadAgain={onReadAgain} />
       ) : (
         rows.map((row) => (
           <View className="gap-0.5" key={row.key}>
@@ -798,35 +833,14 @@ const ApprovalRow = ({
 /**
  * What a call to a connected service sends is not always what the
  * conversation shows, so one that could not be read is read again before it
- * can be allowed. The person asks for it, so it may take its time.
+ * can be allowed.
  */
-const ReadAgain = ({
-  approval,
-  onRead,
-  source,
-  threadId,
-}: Pick<ApprovalRowProps, "approval" | "onRead" | "source" | "threadId">) => {
+const ReadAgain = ({ onReadAgain }: Pick<ApprovalRowProps, "onReadAgain">) => {
   const t = useTranslations("chat");
-  const { read } = useWaitingCallRead({ source, threadId });
-  const [reading, startReading] = useTransition();
   return (
     <View className="flex-row items-center gap-2">
       <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
-      <Button
-        loading={reading}
-        onPress={() => {
-          startReading(async () => {
-            onRead(
-              await read({
-                toolCallId: approval.call.id,
-                toolName: approval.toolName,
-              }),
-            );
-          });
-        }}
-        size="sm"
-        variant="ghost"
-      >
+      <Button onPress={onReadAgain} size="sm" variant="ghost">
         {t("retry")}
       </Button>
     </View>
