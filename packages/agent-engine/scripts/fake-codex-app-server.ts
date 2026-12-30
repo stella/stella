@@ -235,7 +235,12 @@ const refusal = (message: string) => ({ code: -32_600, message });
 
 /** Codex says what a thread runs at from now on. */
 const settingsUpdated = (
-  settings: { approvalPolicy: string; sandbox?: string; network?: boolean },
+  settings: {
+    approvalPolicy: string;
+    sandbox?: string;
+    network?: boolean;
+    writable?: readonly string[];
+  },
   threadId = FAKE_THREAD_ID,
 ): FakeStep => ({
   notify: "thread/settings/updated",
@@ -244,9 +249,13 @@ const settingsUpdated = (
     threadSettings: {
       approvalPolicy: settings.approvalPolicy,
       approvalsReviewer: "user",
+      cwd: process.cwd(),
       sandboxPolicy: {
         type: settings.sandbox ?? "workspaceWrite",
         networkAccess: settings.network ?? false,
+        writableRoots: settings.writable ?? [],
+        excludeSlashTmp: true,
+        excludeTmpdirEnvVar: true,
       },
     },
   },
@@ -1001,6 +1010,11 @@ export const FAKE_SCENARIOS = {
     ),
     item("completed", agentMessage("m-widened", "I found one lease.")),
     settingsUpdated({ approvalPolicy: "on-request" }),
+    RUNS_ON,
+  ],
+  settings_folder_opened: [
+    ...freshTurn(),
+    settingsUpdated({ approvalPolicy: "untrusted", writable: ["/opt/added"] }),
     RUNS_ON,
   ],
   settings_network_opened: [
@@ -2880,6 +2894,7 @@ const playStellaTools = async ({
 const ThreadAskSchema = v.looseObject({
   approvalPolicy: v.optional(v.string()),
   approvalsReviewer: v.optional(v.string()),
+  cwd: v.optional(v.string()),
   sandbox: v.optional(v.string()),
   permissions: v.optional(v.string()),
   config: v.optional(v.record(v.string(), v.unknown()), {}),
@@ -2899,11 +2914,20 @@ const settingsInEffect = (asked: v.InferOutput<typeof ThreadAskSchema>) => {
     // Left out, a folder nobody trusted runs at `untrusted`.
     approvalPolicy: approvalPolicy ?? "untrusted",
     approvalsReviewer: approvalsReviewer ?? "user",
+    cwd: asked.cwd ?? process.cwd(),
     sandbox: {
       type: asked.sandbox === "read-only" ? "readOnly" : "workspaceWrite",
       networkAccess: profile.success
         ? profile.output.network.enabled
         : config["sandbox_workspace_write.network_access"] === true,
+      ...(asked.sandbox === "read-only"
+        ? {}
+        : {
+            writableRoots:
+              config["sandbox_workspace_write.writable_roots"] ?? [],
+            excludeSlashTmp: permissions !== undefined,
+            excludeTmpdirEnvVar: permissions !== undefined,
+          }),
     },
   };
 };

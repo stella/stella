@@ -2739,6 +2739,10 @@ describe("the permissions Codex runs a session at", () => {
 
   test.each([
     "settings_widened",
+    // Not refused on Windows yet (`REFUSES_OTHER_FOLDERS`).
+    ...(process.platform === "win32"
+      ? []
+      : (["settings_folder_opened"] as const)),
     "settings_network_opened",
     "settings_unreadable",
     "subagent_widened",

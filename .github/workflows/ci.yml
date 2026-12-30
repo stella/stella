@@ -7073,6 +7073,14 @@ jobs:
 
       - *configure_quarantine_after_retry
 
+      # The agent engine's tests read which folders Codex reports, as Windows
+      # names them.
+      - name: Install the pinned Codex
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        shell: bash
+        timeout-minutes: 7
+        run: bash scripts/ci/install-windows-codex.sh "$RUNNER_TEMP/harness-clis"
+
       - name: Test dev runner and process tree cleanup
         if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
         shell: pwsh
