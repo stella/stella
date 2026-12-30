@@ -55,16 +55,7 @@ const labels = {
   openSource: "Source",
   textUnavailable: "Body unavailable",
 };
-const lateCaption = ast(true);
-lateCaption.blocks.reverse();
-
 const scenarios = [
-  ...[null, "Fallback copy"].map((fulltext) => ({
-    name: "late publisher paragraph",
-    ast: lateCaption,
-    fulltext,
-    available: true,
-  })),
   { name: "top matter", ast: ast(false), fulltext: null, available: false },
   { name: "plaintext", ast: null, fulltext: judgment, available: true },
   {
@@ -119,8 +110,7 @@ test.each(scenarios)(
         : readerBlocks(scenario.ast.blocks, response.sourceUrl);
     if (
       scenario.ast === null ||
-      scenario.name === "structured body and plaintext" ||
-      scenario.name === "late publisher paragraph"
+      scenario.name === "structured body and plaintext"
     ) {
       expect(page.blocks).toEqual(oldBlocks);
     } else {

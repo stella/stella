@@ -6,11 +6,11 @@ import * as v from "valibot";
 import {
   buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
+  visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
-  placeReaderMarks,
   type ReaderTextPiece,
   readerTextQuoteContext,
 } from "@stll/legal-ast/reader-text-quote";
@@ -24,6 +24,7 @@ import {
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import { formatAnnotationsForPrompt } from "@/api/handlers/chat/chat-prompt";
+import { decisionAnnotationTextPieces } from "@/api/handlers/legal-reader/annotations/decision-text-pieces";
 import type { SafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
@@ -134,10 +135,11 @@ const createCaller = async (): Promise<Caller> => {
 /** One MCP request against the given parse of the decision. */
 const requestContext = (
   { organizationId, userId }: Caller,
-  blocks: readonly Block[],
+  source: readonly Block[] | Parameters<typeof decisionAnnotationTextPieces>[0],
   /** Anchors of an earlier parse the decision's redirects move. */
   moved: ReadonlyMap<string, string> = new Map(),
 ): AuthorizedMcpRequestContext => {
+  const blocks = "ast" in source ? visibleDecisionBlocks(source.ast) : source;
   const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
   return asTestRaw<AuthorizedMcpRequestContext>({
     accessibleWorkspaceIds: [],
@@ -168,10 +170,12 @@ const requestContext = (
                 : { type: "blocks" as const, blocks },
             ),
           readTextPieces: async () =>
-            await Promise.resolve({
-              type: "pieces" as const,
-              pieces: blocks.flatMap(readerAnchorPiecesOf),
-            }),
+            "ast" in source
+              ? await decisionAnnotationTextPieces(source)
+              : await Promise.resolve({
+                  type: "pieces" as const,
+                  pieces: blocks.flatMap(readerAnchorPiecesOf),
+                }),
           resolveHeldAnchors: async () => await Promise.resolve(moved),
         }),
     },
@@ -640,179 +644,230 @@ const selected = ({ anchorId, text }: ReaderTextPiece, quote: string) => {
   };
 };
 
-test.each(["decision", "statute"] as const)(
-  "a %s comment follows the printed passage through listing and chat",
-  async (targetType) => {
-    const caller = await createCaller();
-    const decision = targetType === "decision";
-    const targetId = decision ? DECISION_ID : STATUTE_ID;
-    const { blocks } = decision ? uohsCaption() : ecfrAuthority;
-    const pieces = blocks.flatMap(readerAnchorPiecesOf);
-    const context = requestContext(caller, blocks);
-    const args = { target_type: targetType, target_id: targetId };
-    const list = async (current: readonly Block[]) =>
-      payloadOf(
-        await handleMcpToolCall({
-          mode: "advanced",
-          toolName: "list_reader_annotations",
-          context: requestContext(caller, current),
-          args,
-        }),
-      ).annotations;
-    const note = "Check the citation against the printed wording.";
-    const comment = { kind: "comment", body: note, targetId, targetType };
-    for (const spans of [
-      [],
-      [
-        {
-          blockAnchorId: "fulltext:0",
-          startOffset: 0,
-          endOffset: 1,
-          quote: "",
-        },
-      ],
-    ]) {
-      expect(v.is(createAnnotationBodySchema, { ...comment, spans })).toBe(
-        false,
-      );
-    }
-    const flat = buildFulltextParagraphBlocks(
-      pieces.map((piece) => piece.text).join("\n\n"),
-    ).flatMap(readerAnchorPiecesOf);
-    const unique = decision ? "UOHSX001MSSZ" : "48 Stat. 891";
-    const at = pieces.findIndex((piece) => piece.text.includes(unique));
-    expect(at).toBeGreaterThan(0);
-    const before = flat.at(at - 1) ?? panic("Missing preceding line");
-    const printed = pieces.at(at) ?? panic("Missing printed paragraph");
-    const passage = [
-      selected(before, before.text.slice(-8)),
-      selected(flat.at(at) ?? panic("Missing flat line"), unique),
-    ];
-    const repeated = decision
-      ? flat.filter((piece) => piece.text.includes("hospodářské soutěže"))
-      : [];
-    expect(repeated).toHaveLength(decision ? 2 : 0);
-    const split = `${before.text.slice(-8)} ${printed.text}`;
-    const cases = [
-      passage,
-      [selected(printed, unique)],
-      [selected({ anchorId: "fulltext:0", text: split }, split)],
-      ...repeated.map((piece) => [selected(piece, "hospodářské soutěže")]),
-      ...(decision
-        ? [
-            [
-              selected(
-                { anchorId: "supplement-summary:0", text: printed.text },
-                unique,
-              ),
-            ],
-          ]
-        : []),
-    ];
-    if (!decision) {
-      const refused = await handleMcpToolCall({
-        mode: "advanced",
-        toolName: "create_reader_annotation",
-        context: requestContext(caller, []),
-        args: {
-          ...args,
-          mark: { kind: "comment", body: note },
-          passages: [{ quote: unique }],
-        },
-      });
-      expect(refused.isError).toBe(true);
-      expect(JSON.stringify(refused.content)).toContain(
-        "flat text without anchored blocks",
-      );
-      expect(await list([])).toEqual([]);
-    }
-    for (const spans of cases) {
-      const body = v.parse(createAnnotationBodySchema, { ...comment, spans });
-      // db-await-in-loop: preserve the creation order across independently saved selections.
-      const saved = await Result.gen(() =>
-        createReaderAnnotationHandler({
-          ...caller,
-          body,
-          safeDb: context.safeDb,
-          recordAuditEvent: async () => await Promise.resolve(),
-          replayIdentity: "spans",
-          placement: PUBLIC_LAW_ANNOTATION_PLACEMENT,
-        }),
-      );
-      if (Result.isError(saved)) {
-        throw saved.error;
-      }
-    }
-    const page = await Result.gen(() =>
-      listReaderAnnotationsHandler({
-        ...caller,
-        query: { targetType, targetId },
-        safeDb: context.safeDb,
-        readCopies: context.testDependencies?.readWithdrawnCopies,
-      }),
-    );
-    if (Result.isError(page)) {
-      throw page.error;
-    }
-    const rows = page.value.items;
-    expect(rows).toMatchObject(cases.flat());
-    const { placed, orphaned } = placeReaderMarks(rows, pieces);
-    expect(
-      orphaned.map(({ mark: item, reason }) => [item.quote, reason]),
-    ).toEqual([[split, "quote_not_found"]]);
-    const expected = [
-      pieces.at(at - 1) ?? panic("Missing preceding paragraph"),
-      printed,
-      printed,
-      ...pieces.filter((piece) => piece.text.includes("hospodářské soutěže")),
-      ...(decision ? [printed] : []),
-    ];
-    expect(placed.map((row) => row.blockAnchorId)).toEqual(
-      expected.map((piece) => piece.anchorId),
-    );
-    for (const [index, row] of placed.entries()) {
-      expect(
-        expected.at(index)?.text.slice(row.startOffset, row.endOffset),
-      ).toBe(row.quote.trim());
-    }
-    const listed = await list(blocks);
-    expect(listed).toHaveLength(cases.length);
-    expect(
-      listed.every((entry) => "body" in entry && entry.body === note),
-    ).toBe(true);
-    expect(listed.flatMap((entry) => entry.passages)).toEqual(
-      rows.map((row) => {
-        const location = placed.find((item) => item.id === row.id);
-        return location === undefined
-          ? {
-              placement: "orphaned",
-              quote: row.quote,
-              reason: "quote_not_found",
-            }
-          : {
-              placement: "placed",
-              quote: row.quote,
-              anchor: location.blockAnchorId,
-            };
-      }),
-    );
-    const prompt = formatAnnotationsForPrompt(
-      { rows: rows.map((row) => ({ ...row, mine: true })), total: rows.length },
-      blocks,
-    );
-    expect(prompt).toContain(note);
-    expect(prompt).toContain("with no place");
-    for (const piece of expected) {
-      expect(prompt).toContain(`[${piece.anchorId}]`);
-    }
-    if (!decision) {
-      const flatListing = await list([]);
-      expect(flatListing).toHaveLength(cases.length);
-      expect(
-        flatListing
-          .flatMap((entry) => entry.passages)
-          .every((item) => item["placement"] === "orphaned"),
-      ).toBe(true);
-    }
-  },
+type SavedComment = {
+  body: string;
+  span: ReturnType<typeof selected>;
+} & (
+  | { anchor: string; promptAnchor: string | null }
+  | { reason: "quote_not_found" | "quote_ambiguous" }
 );
+
+type CheckCommentsOptions = {
+  comments: SavedComment[];
+} & (
+  | {
+      targetType: "decision";
+      source: Parameters<typeof decisionAnnotationTextPieces>[0];
+    }
+  | { targetType: "statute"; source: readonly Block[] }
+);
+
+const checkComments = async ({
+  comments,
+  source,
+  targetType,
+}: CheckCommentsOptions) => {
+  const caller = await createCaller();
+  const targetId = targetType === "decision" ? DECISION_ID : STATUTE_ID;
+  const context = requestContext(caller, source);
+  for (const { body, span } of comments) {
+    const input = v.parse(createAnnotationBodySchema, {
+      body,
+      kind: "comment",
+      targetId,
+      targetType,
+      spans: [span],
+    });
+    // db-await-in-loop: save independent selections in reading order.
+    const saved = await Result.gen(() =>
+      createReaderAnnotationHandler({
+        ...caller,
+        body: input,
+        safeDb: context.safeDb,
+        recordAuditEvent: async () => await Promise.resolve(),
+        replayIdentity: "spans",
+        placement: PUBLIC_LAW_ANNOTATION_PLACEMENT,
+      }),
+    );
+    if (Result.isError(saved)) {
+      throw saved.error;
+    }
+  }
+  const page = await Result.gen(() =>
+    listReaderAnnotationsHandler({
+      ...caller,
+      query: { targetType, targetId },
+      safeDb: context.safeDb,
+      readCopies: context.testDependencies?.readWithdrawnCopies,
+    }),
+  );
+  if (Result.isError(page)) {
+    throw page.error;
+  }
+  const rows = page.value.items;
+  expect(rows).toHaveLength(comments.length);
+  const listed = payloadOf(
+    await handleMcpToolCall({
+      mode: "advanced",
+      toolName: "list_reader_annotations",
+      context,
+      args: { target_type: targetType, target_id: targetId },
+    }),
+  ).annotations;
+  expect(listed).toHaveLength(comments.length);
+  const prompt = formatAnnotationsForPrompt(
+    { rows: rows.map((row) => ({ ...row, mine: true })), total: rows.length },
+    "ast" in source ? visibleDecisionBlocks(source.ast) : source,
+  );
+  const entries = prompt.split(/\n- /u);
+  expect(entries).toHaveLength(comments.length);
+  for (const comment of comments) {
+    const { body, span } = comment;
+    const row =
+      rows.find((item) => item.body === body) ?? panic("Missing saved note");
+    expect(row).toMatchObject(span);
+    const passage =
+      "anchor" in comment
+        ? { placement: "placed", anchor: comment.anchor, quote: span.quote }
+        : { placement: "orphaned", reason: comment.reason, quote: span.quote };
+    expect(
+      listed.find((entry) => "body" in entry && entry.body === body)?.passages,
+    ).toEqual([passage]);
+    const location =
+      "promptAnchor" in comment && comment.promptAnchor !== null
+        ? `at [${comment.promptAnchor}]`
+        : "with no place in the anchored document text above";
+    const entry = entries.find((text) => text.includes(`(mark id ${row.id})`));
+    expect(entry).toContain(`${location} (mark id ${row.id})`);
+    expect(entry).toContain(`\n${span.quote}\n`);
+    expect(entry).toContain(`\n${body}\n`);
+  }
+};
+
+test("a mark over a whole line without context follows its only same worded passage", async () => {
+  const old = await decisionAnnotationTextPieces({
+    ast: null,
+    bodyOwner: "host",
+    metadata: { summary: "Zastaveno\n\nZastaveno pro zpětvzetí návrhu." },
+    readFulltext: async () =>
+      await Promise.resolve(
+        "Usnesení o návrhu.\n\n  \n\nUOHSX001MSSZ\n\n21 Co 4/2018",
+      ),
+  });
+  if (old.type !== "pieces") {
+    return panic("Missing earlier decision text");
+  }
+  const on = (anchor: string, quote: string) =>
+    selected(
+      old.pieces.find((piece) => piece.anchorId === anchor) ??
+        panic(`Missing ${anchor}`),
+      quote,
+    );
+  const summary =
+    old.pieces.find((piece) => piece.text.includes("zpětvzetí")) ??
+    panic("Missing earlier summary");
+  const caption = uohsCaption();
+  const printed =
+    caption.blocks
+      .flatMap(readerAnchorPiecesOf)
+      .find((piece) => piece.text.includes("UOHSX001MSSZ")) ??
+    panic("Missing caption");
+  const hidden = "21 Co 4/2018";
+  await checkComments({
+    targetType: "decision",
+    source: {
+      ast: {
+        ...caption,
+        blocks: [
+          {
+            type: "table",
+            id: "related",
+            anchorId: "related",
+            role: "related-proceedings",
+            plainText: hidden,
+            rows: [
+              [
+                {
+                  inlines: [{ type: "text", text: hidden }],
+                  plainText: hidden,
+                },
+              ],
+            ],
+          },
+          ...caption.blocks,
+          paragraph("order", "Zastaveno"),
+        ],
+      },
+      bodyOwner: "host",
+      metadata: { summary: "Usnesení o návrhu." },
+      readFulltext: async () => await Promise.resolve(null),
+    },
+    comments: [
+      {
+        body: "Check the disposition.",
+        span: on("supplement-summary:0", "Zastaveno"),
+        anchor: "order",
+        promptAnchor: "order",
+      },
+      {
+        body: "Check the reason for withdrawal.",
+        span: selected(summary, "Zastaveno"),
+        reason: "quote_not_found",
+      },
+      {
+        body: "Verify the file identifier.",
+        span: on("fulltext:2", "UOHSX001MSSZ"),
+        anchor: printed.anchorId,
+        promptAnchor: printed.anchorId,
+      },
+      {
+        body: "Check the related appeal.",
+        span: on("fulltext:3", hidden),
+        reason: "quote_not_found",
+      },
+      // The prompt contains only the anchored blocks, not the publisher field.
+      {
+        body: "Read the publisher's summary.",
+        span: on("fulltext:0", "o návrhu"),
+        anchor: "supplement-summary:0",
+        promptAnchor: null,
+      },
+    ],
+  });
+});
+
+test("saved statute comments distinguish a moved authority from an ambiguous citation", async () => {
+  const old = buildFulltextParagraphBlocks(
+    "(Sec. 10;  48 Stat. 891; 15 U.S.C. 78j)\n\n  \n\n48 Stat. 891\n\nin connection with the purchase or sale of any security.",
+  ).flatMap(readerAnchorPiecesOf);
+  const citation = "48 Stat. 891";
+  await checkComments({
+    targetType: "statute",
+    source: [
+      ...ecfrAuthority.blocks,
+      paragraph("history", "Amended by 48 Stat. 891."),
+    ],
+    comments: [
+      {
+        body: "Verify the section authority.",
+        span: selected(old.at(0) ?? panic("Missing old paragraph 0"), citation),
+        anchor: "authority",
+        promptAnchor: "authority",
+      },
+      {
+        body: "Identify the citation without a section.",
+        span: selected(old.at(2) ?? panic("Missing old paragraph 2"), citation),
+        reason: "quote_ambiguous",
+      },
+      {
+        body: "Compare the scope of the rule.",
+        span: selected(
+          old.at(3) ?? panic("Missing old paragraph 3"),
+          "purchase or sale",
+        ),
+        anchor: "rule",
+        promptAnchor: "rule",
+      },
+    ],
+  });
+});

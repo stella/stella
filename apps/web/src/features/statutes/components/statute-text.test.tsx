@@ -2,6 +2,12 @@ import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
@@ -9,17 +15,20 @@ import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-an
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
-import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
-import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
 import {
-  statuteAnnotationBlocks,
-  StatuteText,
-} from "@/features/statutes/components/statute-text";
+  type ReaderAnnotation,
+  readerAnnotationsOptions,
+} from "@/components/legal-reader/annotations/reader-annotations-query";
+import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
+import { AnnotatedStatuteText } from "@/features/statutes/components/annotated-statute-text";
+import { StatuteText } from "@/features/statutes/components/statute-text";
 import { citingDecisionKeys } from "@/features/statutes/queries/citing-decisions";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import { toSafeId } from "@/lib/safe-id";
 
 // A statute is cited by provision, so `/law/<country>/statutes/<id>#<anchorId>`
 // is the address of a paragraph. The link only resolves if the renderer puts
@@ -463,52 +472,105 @@ describe("StatuteText", () => {
   });
 });
 
-test("a plain statute selection is drawn again on its printed authority", () => {
+test("a mark with context goes to the notice when its passage is gone", () => {
+  const user = {
+    activeOrganizationId: "firm",
+    email: "reader@example.test",
+    id: "reader",
+    image: null,
+    name: "Reader",
+    preferredName: null,
+    timezoneId: "UTC",
+    wordEditShortcut: null,
+  };
   const quote = "48 Stat. 891";
-  const text = "(Sec. 10; 48 Stat. 891; 15 U.S.C. 78j)";
-  const fulltext = `in connection with the purchase or sale of any security.\n\n${text}`;
-  const startOffset = text.indexOf(quote);
-  const endOffset = startOffset + quote.length;
+  const quotePrefix = "(Sec. 10;  ";
   const mark = {
-    blockAnchorId: "fulltext:1",
-    quote,
-    startOffset,
-    endOffset,
-    quotePrefix: text.slice(0, startOffset),
-    quoteSuffix: text.slice(endOffset),
+    id: toSafeId<"legalReaderAnnotation">(
+      "019b0121-9dd7-7000-8000-0000000000aa",
+    ),
+    groupId: null,
+    authorId: user.id,
+    authorName: user.name,
+    authorImage: null,
+    mine: true,
+    body: null,
     color: "yellow",
-    kind: "highlight",
     style: "highlight",
-    id: "019b0121-9dd7-7000-8000-0000000000aa",
-  } as const;
+    kind: "highlight",
+    visibility: "private",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    blockAnchorId: "fulltext:0",
+    quote,
+    quotePrefix,
+    quoteSuffix: "; 15 U.S.C. 78j)",
+    startOffset: quotePrefix.length,
+    endOffset: quotePrefix.length + quote.length,
+  } as const satisfies ReaderAnnotation;
+  const client = new QueryClient();
+  client.setQueryData(
+    readerAnnotationsOptions({
+      activeOrganizationId: user.activeOrganizationId,
+      userId: user.id,
+      targetType: "statute",
+      targetId: DOCUMENT_ID,
+    }).queryKey,
+    [mark],
+  );
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const render = (text: Block[], fulltext: string | null) =>
+    renderWithIntl(
+      <QueryClientProvider client={client}>
+        <RouterContextProvider router={router}>
+          <AuthenticatedUserProvider user={user}>
+            <AnnotatedStatuteText
+              blocks={text}
+              citationWork={null}
+              country="USA"
+              documentId={DOCUMENT_ID}
+              documentType={null}
+              eli="/title-17/section-240.10b-5"
+              fulltext={fulltext}
+              language="en"
+              masthead={null}
+              officialTitle="Employment of manipulative and deceptive devices"
+              provisionCitationCounts={new Map()}
+              scrollContainerRef={{ current: null }}
+              statuteTitle="Rule 10b-5"
+              versionCount={1}
+              versionValidFrom="2024-01-01"
+            />
+          </AuthenticatedUserProvider>
+        </RouterContextProvider>
+      </QueryClientProvider>,
+    );
   const authority = {
     type: "paragraph",
     role: "apparatus",
     anchorId: "authority",
     id: "authority",
-    plainText: text,
-    inlines: inlineText(text),
+    plainText: "(Sec. 10; 48 Stat. 891; 15 U.S.C. 78j)",
+    inlines: inlineText("(Sec. 10; 48 Stat. 891; 15 U.S.C. 78j)"),
   } satisfies Block;
-  for (const document of [
-    { blocks: [], fulltext },
-    { blocks: [authority], fulltext: null },
+  const other = "Historical reference to 48 Stat. 891 in the prior rule.";
+  const notice = "1 highlight or comment no longer matches the text";
+  for (const markup of [
+    render([], `${other}\n\n(Sec. 10;  48 Stat. 891; 15 U.S.C. 78j)`),
+    render([authority], null),
   ]) {
-    const pieces = statuteAnnotationBlocks(
-      document.blocks,
-      document.fulltext,
-    ).flatMap(readerAnchorPiecesOf);
-    const { placed, orphaned } = placeReaderMarks([mark], pieces);
-    expect(orphaned).toEqual([]);
-    const anchor =
-      document.fulltext === null ? authority.anchorId : mark.blockAnchorId;
-    expect(placed).toHaveLength(1);
-    expect(placed.at(0)).toMatchObject({
-      blockAnchorId: anchor,
-      startOffset,
-      endOffset,
-    });
-    const markup = renderStatute({ ...document, annotationAnchors: placed });
-    expect(markup).toContain(`data-anchor="${anchor}"`);
-    expect(markup).toContain(`data-annotation-id="${mark.id}"`);
+    const drawn = [
+      ...markup.matchAll(/data-annotation-id="([^"]+)"[^>]*>([^<]*)</gu),
+    ];
+    expect(drawn.map(([, id, words]) => [id, words])).toEqual([
+      [mark.id, quote],
+    ]);
+    expect(markup).not.toContain(notice);
   }
+  const removed = render([], other);
+  expect(removed).toContain(notice);
+  expect(removed).not.toContain("data-annotation-id");
 });
