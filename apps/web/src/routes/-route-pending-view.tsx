@@ -1,7 +1,13 @@
 import type { ComponentType, ReactElement } from "react";
 
-import { Navigate, useRouter, useRouterState } from "@tanstack/react-router";
+import {
+  Navigate,
+  useMatch,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
+import { panic } from "better-result";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
 import { InPlaceOfPage } from "@/components/page-main";
@@ -57,17 +63,19 @@ import type { FileRouteTypes } from "@/routeTree.gen";
  */
 export type RouteState = "pending" | "loaded";
 
-type RedirectRouteComponent = RouteComponent & {
-  /** The route this one sends every visitor to. */
-  readonly redirectTarget: string;
+/**
+ * Where a route that only redirects leads, from its static data: the router's
+ * build wraps the component itself, so nothing on it can be read before it
+ * has loaded.
+ */
+const redirectTargetOf = (route: AnyRoute): string | undefined => {
+  const staticData: unknown = route.options.staticData;
+  if (typeof staticData !== "object" || staticData === null) {
+    return undefined;
+  }
+  const target: unknown = Reflect.get(staticData, "redirectTarget");
+  return typeof target === "string" ? target : undefined;
 };
-
-const hasRedirectTarget = (
-  component: unknown,
-): component is RedirectRouteComponent =>
-  typeof component === "function" &&
-  "redirectTarget" in component &&
-  typeof component.redirectTarget === "string";
 
 const routeByPath = (
   routesById: object,
@@ -100,11 +108,11 @@ const leafPageRoute = (
     if (route === undefined || route.isRoot) {
       return undefined;
     }
-    const { component } = route.options;
-    if (!hasRedirectTarget(component)) {
+    const target = redirectTargetOf(route);
+    if (target === undefined) {
       return route;
     }
-    route = routeByPath(routesById, component.redirectTarget);
+    route = routeByPath(routesById, target);
   }
   return undefined;
 };
@@ -164,10 +172,7 @@ export const leafRedirectFrameScope = (
   const leaf = matches.at(-1);
   const leafRoute =
     leaf === undefined ? undefined : routeById(routesById, leaf.routeId);
-  if (
-    leafRoute === undefined ||
-    !hasRedirectTarget(leafRoute.options.component)
-  ) {
+  if (leafRoute === undefined || redirectTargetOf(leafRoute) === undefined) {
     return undefined;
   }
   for (
@@ -283,35 +288,52 @@ export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => (
   <View />
 );
 
+/** A redirect-only route's `staticData.redirectTarget`: a route there is. The
+ *  static data's own type cannot name the routes, which are typed by it. */
+export const redirectTarget = (to: FileRouteTypes["to"]): string => to;
+
 type RedirectRoute = {
-  /** The route the visitor is sent to: its pending view (and its frame)
-   *  stands while the navigation runs. */
-  to: FileRouteTypes["to"];
   /**
    * Runs the navigation itself and renders nothing, for a target whose
    * params are made at the time (a new chat's id) or one a read decides
    * (the root, which sends a visitor without a session to sign in). Without
-   * it, the route navigates to `to`.
+   * it, the route navigates to its `redirectTarget`.
    */
   navigator?: ComponentType | undefined;
 };
 
+const RedirectNavigator = (): ReactElement => {
+  const { routesById } = useRouter();
+  // The match's own id: while another page loads, this route is not the leaf.
+  const routeId: string | undefined = useMatch({
+    strict: false,
+    select: (match): string | undefined => match.routeId,
+  });
+  const route =
+    routeId === undefined ? undefined : routeById(routesById, routeId);
+  const target = route === undefined ? undefined : redirectTargetOf(route);
+  return target === undefined ? (
+    panic("A route that only redirects names its `redirectTarget`.")
+  ) : (
+    <Navigate replace to={target} />
+  );
+};
+
 /**
  * The component of a route whose only job is to send the visitor to another
- * route. It names its target, and while the navigation runs it shows the
- * target's pending view, so the redirect is no blank step on the way in.
- * The `route-pending-component` rule accepts it in place of a page.
+ * route. The route names that page in `staticData.redirectTarget`, and while
+ * the navigation runs its pending view (and its frame) stands, so the redirect
+ * is no blank step on the way in. The `route-pending-component` rule accepts
+ * it in place of a page.
  */
 export const redirectRouteComponent = ({
-  navigator: Navigator,
-  to,
-}: RedirectRoute): RedirectRouteComponent => {
+  navigator: Navigator = RedirectNavigator,
+}: RedirectRoute = {}): RouteComponent => {
   const RedirectRoute = () => (
     <>
-      {Navigator === undefined ? <Navigate replace to={to} /> : <Navigator />}
+      <Navigator />
       <LeafPendingView />
     </>
   );
-  RedirectRoute.redirectTarget = to;
   return RedirectRoute;
 };

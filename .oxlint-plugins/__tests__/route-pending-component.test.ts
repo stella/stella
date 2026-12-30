@@ -83,9 +83,17 @@ test("a layout delegates to its page, and only a layout may", async () => {
 test("a redirect names its target instead of a page", async () => {
   expect(
     await routeRule(
-      'createFileRoute("/settings/")({ component: redirectRouteComponent({ to: "/settings/account/profile" }) });',
+      'createFileRoute("/settings/")({ staticData: { redirectTarget: redirectTarget("/settings/account/profile") }, component: redirectRouteComponent() });',
     ),
   ).toEqual([]);
+  expect(
+    await routeRule(
+      [
+        'createFileRoute("/a")({ component: redirectRouteComponent() });',
+        'createFileRoute("/b")({ staticData: { appFrame: "none" }, component: redirectRouteComponent() });',
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2]);
 });
 
 test("routes without a component are not pages", async () => {
