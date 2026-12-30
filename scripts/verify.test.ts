@@ -789,6 +789,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/product-frontend-files.ts",
     "scripts/verify-fast.ts",
     "scripts/ratchet-sources.ts",
+    "scripts/shell-format.ts",
     "scripts/workflow-actions.ts",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",

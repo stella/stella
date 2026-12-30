@@ -15,7 +15,7 @@ export const MCP_APP_OWNERS = OWNER_IDS.map(
 );
 
 /** Scripts whose own import graphs are part of the build. */
-const BUILD_SCRIPTS = [
+export const BUILD_SCRIPTS = [
   "scripts/prepare-mcp-apps.ts",
   "apps/api/scripts/generate-mcp-app-contracts.ts",
   "packages/mcp-apps/scripts/build-mcp-apps.ts",

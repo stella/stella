@@ -100,7 +100,7 @@ pre-push:
       run: bash scripts/pre-push-checkout.sh --report bun scripts/changeset-guard.ts
     source-guards:
       files: git diff --no-renames --name-only origin/main...HEAD
-      glob: "{.github/workflows/**,.github/actions/**,.github/ci-checks/**,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}"
+      glob: "{.github/workflows/**,.github/actions/**,.github/ci-checks/**,apps/api/docker/collab,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}"
       use_stdin: true
       run: bash scripts/pre-push-checkout.sh bun scripts/pre-push-guards.ts
     # Compare source blobs from the pushed commit, even in a dirty checkout.

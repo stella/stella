@@ -3021,6 +3021,24 @@ test("the files of the Windows CLI compile select it and its job", () => {
   ).toEqual(["false", "false"]);
 });
 
+test("the Windows installer steps run only for the installers and their tests", () => {
+  const outputs = [
+    "windows_scripts_required",
+    "windows_cli_required",
+    "windows_installer_required",
+  ];
+  for (const [file, expected] of Object.entries({
+    "apps/landing/public/install.ps1": ["true", "false", "true"],
+    "scripts/ci/test-windows-installer.ps1": ["true", "false", "true"],
+    "packages/cli/src/commands/update.ts": ["true", "true", "true"],
+    "packages/cli/src/commands/update.test.ts": ["true", "true", "true"],
+    "packages/cli/src/cli.ts": ["true", "true", "false"],
+    "apps/landing/public/install.sh": ["false", "false", "false"],
+  })) {
+    expect(runSelector([file], outputs), file).toEqual(expected);
+  }
+});
+
 test("the Windows CLI steps run the release's commands with its values", () => {
   const release = v.parse(
     v.looseObject({
