@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -14,6 +15,7 @@ import {
 } from "./reader-text-quote.js";
 import type {
   ReaderTextPiece,
+  ReaderTextQuoteLocator,
   ReaderTextQuotePlacement,
   ReaderTextQuoteSelector,
 } from "./reader-text-quote.js";
@@ -682,14 +684,37 @@ test("a separate summary and a body line both count in the reader", () => {
   );
 });
 
-test("now here and nowhere have different word boundaries", () => {
-  for (const [from, to] of [
-    ["now here", "nowhere"],
-    ["nowhere", "now here"],
-  ] as const) {
-    expect(createReaderTextQuoteLocator([line(to)])(whole(from)).status).toBe(
-      "orphaned",
-    );
+test("whitespace-only context counts as no context under either position policy", () => {
+  for (const policy of ["prefer-stored", "require-unique"] as const) {
+    for (const [quotePrefix, quoteSuffix] of [
+      ["  ", ""],
+      ["", "\t"],
+      [" ", "\n"],
+    ] as const) {
+      const mark = { ...whole("Dismissed", summary), quotePrefix, quoteSuffix };
+      expect(
+        createReaderTextQuoteLocator(
+          [line("Dismissed with costs")],
+          policy,
+        )(mark).status,
+      ).toBe("orphaned");
+      expect(
+        createReaderTextQuoteLocator([line("Dismissed")], policy)(mark).status,
+      ).toBe("orphaned");
+    }
+  }
+});
+
+test("a matching start cannot retain a short mark after its stored span changes", () => {
+  for (const text of ["AB costs", "ABcosts"]) {
+    const pieces = [
+      { ...line(text), anchorId: "p-1" },
+      { ...line("A B"), anchorId: "p-2" },
+    ];
+    expect(createReaderTextQuoteLocator(pieces)(whole("A B", "p-1"))).toEqual({
+      status: "orphaned",
+      reason: "quote_ambiguous",
+    });
   }
 });
 
@@ -731,8 +756,13 @@ test("stored context still matches across blocks, inside words and beside other 
   });
 });
 
-test("letter spaced headings and spaces before punctuation keep their marks", () => {
+test("spacing alone never separates two whole blocks, as on main", () => {
   for (const [from, to] of [
+    ["now here", "nowhere"],
+    ["nowhere", "now here"],
+    ["V   J M É N U", "V JMÉNU"],
+    ["« Motifs »", "«Motifs»"],
+    ["č. j.", "č.j."],
     ["Order:", "Order :"],
     ["الحكم:", "الحكم\u00a0:"],
     ["ACT", "A C T"],
@@ -816,51 +846,272 @@ test("a long line can still follow its only surviving copy", () => {
   ).toBe("placed");
 });
 
-// Main's search for spans starting on a non-space character. The matching
-// stored start wins under prefer-stored, otherwise context must select one hit.
-const originalPlacement = (
-  pieces: ReaderTextPiece[],
-  mark: ReaderTextQuoteSelector,
-  policy: "prefer-stored" | "require-unique",
-): ReaderTextQuotePlacement => {
-  const stream = pieces.map(({ text }) => readerTextQuoteKey(text)).join("");
-  const prefix = readerTextQuoteKey(mark.quotePrefix);
-  const suffix = readerTextQuoteKey(mark.quoteSuffix);
-  let offset = 0;
-  const matches = [];
-  for (const { anchorId, text } of pieces) {
-    for (const span of readerTextQuoteOccurrences(text, mark.quote)) {
-      const start =
-        offset + readerTextQuoteKey(text.slice(0, span.startOffset)).length;
-      const end = start + readerTextQuoteKey(mark.quote).length;
-      if (
-        stream.slice(0, start).endsWith(prefix) &&
-        stream.slice(end).startsWith(suffix)
-      ) {
-        const match = {
-          status: "placed",
-          blockAnchorId: anchorId,
-          ...span,
-        } as const;
-        if (
-          policy === "prefer-stored" &&
-          anchorId === mark.blockAnchorId &&
-          span.startOffset === mark.startOffset
-        ) {
-          return match;
+// Frozen locator and private helpers from 009fd2f4 for differential testing.
+type CompactText = {
+  text: string;
+  /** UTF-16 offset in the raw text of every compact code unit. */
+  rawIndex: number[];
+};
+
+const WHITESPACE = /\s/u;
+
+/**
+ * The text with every whitespace character dropped, one entry per UTF-16
+ * code unit (the unit a browser selection measures, and the unit `indexOf`
+ * returns). Both sides are read as Unicode scalar values first: an isolated
+ * surrogate becomes U+FFFD (one unit, so offsets are unchanged) and can never
+ * match half of a surrogate pair. Every whitespace character is in the BMP,
+ * so dropping one never splits a pair.
+ */
+const compact = (raw: string): CompactText => {
+  const wellFormed = raw.toWellFormed();
+  let text = "";
+  const rawIndex: number[] = [];
+  for (let index = 0; index < wellFormed.length; index += 1) {
+    const unit = wellFormed.charAt(index);
+    if (WHITESPACE.test(unit)) {
+      continue;
+    }
+    text += unit;
+    rawIndex.push(index);
+  }
+  return { text, rawIndex };
+};
+
+const compactText = (raw: string): string => compact(raw).text;
+
+type CompactSpan = { start: number; end: number };
+
+const compactOccurrences = (haystack: string, needle: string): number[] => {
+  const occurrences: number[] = [];
+  if (needle.length === 0) {
+    return occurrences;
+  }
+  for (
+    let at = haystack.indexOf(needle);
+    at !== -1;
+    at = haystack.indexOf(needle, at + 1)
+  ) {
+    occurrences.push(at);
+  }
+  return occurrences;
+};
+
+/** Raw offsets of a compact match: its first and past its last character. */
+const rawSpanOf = (
+  { rawIndex }: CompactText,
+  { start, end }: CompactSpan,
+): { startOffset: number; endOffset: number } => {
+  const startOffset = rawIndex[start];
+  const last = rawIndex[end - 1];
+  if (startOffset === undefined || last === undefined) {
+    return panic("A compact match lies outside its own text");
+  }
+  return { startOffset, endOffset: last + 1 };
+};
+
+const contextAgrees = (
+  stored: string,
+  actual: string,
+  side: "before" | "after",
+): boolean =>
+  side === "before" ? actual.endsWith(stored) : actual.startsWith(stored);
+
+type IndexedPiece = {
+  anchorId: string;
+  compact: CompactText;
+  /** Where the piece's compact text starts in the document's. */
+  streamStart: number;
+};
+
+type StoredQuote = { needle: string; prefix: string; suffix: string };
+
+/** The first compact unit at or after a raw offset, by binary search. */
+const compactIndexAtOrAfter = (rawIndex: number[], offset: number): number => {
+  let low = 0;
+  let high = rawIndex.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((rawIndex[middle] ?? Number.POSITIVE_INFINITY) < offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+};
+
+/** The compact span a stored raw position covers, if it is the quote. */
+const storedSpanIn = (
+  { rawIndex, text }: CompactText,
+  { startOffset, endOffset }: ReaderTextQuoteSelector,
+  needle: string,
+): CompactSpan | null => {
+  const start = compactIndexAtOrAfter(rawIndex, startOffset);
+  if (start === rawIndex.length) {
+    return null;
+  }
+  const end = start + needle.length;
+  const last = rawIndex[end - 1];
+  const next = rawIndex[end];
+  // The stored span holds exactly the quote: no word of it falls outside,
+  // and no other word falls inside.
+  if (
+    last === undefined ||
+    last >= endOffset ||
+    (next !== undefined && next < endOffset)
+  ) {
+    return null;
+  }
+  return text.slice(start, end) === needle ? { start, end } : null;
+};
+
+const placed = (
+  { anchorId, compact: text }: Pick<IndexedPiece, "anchorId" | "compact">,
+  span: CompactSpan,
+): ReaderTextQuotePlacement => ({
+  status: "placed",
+  blockAnchorId: anchorId,
+  ...rawSpanOf(text, span),
+});
+
+type PositionPolicy = "prefer-stored" | "require-unique";
+
+const originalLocator = (
+  pieces: readonly ReaderTextPiece[],
+  positionPolicy: PositionPolicy = "prefer-stored",
+): ReaderTextQuoteLocator => {
+  // Each block is compacted once, on first use, and read by both paths: a
+  // text nobody re-parsed reads only the blocks its marks name, however many
+  // marks a block holds.
+  const compacted = new Map<ReaderTextPiece, CompactText>();
+  const compactOf = (piece: ReaderTextPiece): CompactText => {
+    const existing = compacted.get(piece);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const text = compact(piece.text);
+    compacted.set(piece, text);
+    return text;
+  };
+  let indexed: { pieces: IndexedPiece[]; stream: string } | null = null;
+  const index = () => {
+    if (indexed !== null) {
+      return indexed;
+    }
+    let stream = "";
+    const indexedPieces = pieces.map((piece) => {
+      const indexedPiece = {
+        anchorId: piece.anchorId,
+        compact: compactOf(piece),
+        streamStart: stream.length,
+      };
+      stream += indexedPiece.compact.text;
+      return indexedPiece;
+    });
+    indexed = { pieces: indexedPieces, stream };
+    return indexed;
+  };
+  const byAnchor = new Map<string, ReaderTextPiece>();
+  for (const piece of pieces) {
+    if (!byAnchor.has(piece.anchorId)) {
+      byAnchor.set(piece.anchorId, piece);
+    }
+  }
+
+  /** Whether the stored context agrees with the run around a span. */
+  const agreesInStream = (
+    stream: string,
+    at: number,
+    { needle, prefix, suffix }: StoredQuote,
+  ): boolean =>
+    contextAgrees(
+      prefix,
+      stream.slice(Math.max(0, at - prefix.length), at),
+      "before",
+    ) &&
+    contextAgrees(
+      suffix,
+      stream.slice(at + needle.length, at + needle.length + suffix.length),
+      "after",
+    );
+
+  /**
+   * The stored position, when it holds the quote and its own block holds
+   * the whole stored context around it: the document run there is that
+   * block's text, so no other block need be read.
+   */
+  const inPlace = (
+    selector: ReaderTextQuoteSelector,
+    quote: StoredQuote,
+  ): ReaderTextQuotePlacement | null => {
+    const raw = byAnchor.get(selector.blockAnchorId);
+    if (raw === undefined) {
+      return null;
+    }
+    const piece = { anchorId: raw.anchorId, compact: compactOf(raw) };
+    const span = storedSpanIn(piece.compact, selector, quote.needle);
+    if (
+      span === null ||
+      span.start < quote.prefix.length ||
+      piece.compact.text.length - span.end < quote.suffix.length ||
+      !agreesInStream(piece.compact.text, span.start, quote)
+    ) {
+      return null;
+    }
+    return placed(piece, span);
+  };
+
+  return (selector) => {
+    const quote: StoredQuote = {
+      needle: compactText(selector.quote),
+      prefix: compactText(selector.quotePrefix),
+      suffix: compactText(selector.quoteSuffix),
+    };
+    if (quote.needle.length === 0) {
+      return { status: "orphaned", reason: "quote_not_found" };
+    }
+    const stayed =
+      positionPolicy === "prefer-stored" ? inPlace(selector, quote) : null;
+    if (stayed !== null) {
+      return stayed;
+    }
+
+    const { pieces: indexedPieces, stream } = index();
+    const candidates: { piece: IndexedPiece; span: CompactSpan }[] = [];
+    for (const piece of indexedPieces) {
+      for (const start of compactOccurrences(
+        piece.compact.text,
+        quote.needle,
+      )) {
+        if (agreesInStream(stream, piece.streamStart + start, quote)) {
+          candidates.push({
+            piece,
+            span: { start, end: start + quote.needle.length },
+          });
         }
-        matches.push(match);
       }
     }
-    offset += readerTextQuoteKey(text).length;
-  }
-  const [only, ...others] = matches;
-  if (!only) {
-    return { status: "orphaned", reason: "quote_not_found" };
-  }
-  return others.length === 0
-    ? only
-    : { status: "orphaned", reason: "quote_ambiguous" };
+    const atStoredPosition =
+      positionPolicy === "prefer-stored"
+        ? candidates.find(
+            ({ piece, span }) =>
+              piece.anchorId === selector.blockAnchorId &&
+              rawSpanOf(piece.compact, span).startOffset ===
+                selector.startOffset,
+          )
+        : undefined;
+    if (atStoredPosition !== undefined) {
+      return placed(atStoredPosition.piece, atStoredPosition.span);
+    }
+    const [only, ...others] = candidates;
+    if (only === undefined) {
+      return { status: "orphaned", reason: "quote_not_found" };
+    }
+    return others.length === 0
+      ? placed(only.piece, only.span)
+      : { status: "orphaned", reason: "quote_ambiguous" };
+  };
 };
 
 test("a mark with any stored context gets exactly main's answer", async () => {
@@ -873,9 +1124,16 @@ test("a mark with any stored context gets exactly main's answer", async () => {
     fc.property(
       context,
       context,
-      fc.constantFrom("rent", "paid", "costs due", "判決", "a".repeat(32)),
+      fc.constantFrom(
+        "rent",
+        " rent",
+        "paid",
+        "costs due",
+        "判決",
+        "a".repeat(32),
+      ),
       (quotePrefix, quoteSuffix, quote) => {
-        fc.pre(quotePrefix !== "" || quoteSuffix !== "");
+        fc.pre(readerTextQuoteKey(quotePrefix + quoteSuffix) !== "");
         const text = quotePrefix + quote + quoteSuffix;
         const mark = {
           ...whole(quote, summary),
@@ -892,6 +1150,7 @@ test("a mark with any stored context gets exactly main's answer", async () => {
           [line(text)],
           [line(quote)],
           [line(text), stored],
+          [stored, line(text)],
           [line("different"), stored],
           [
             line(quotePrefix),
@@ -901,7 +1160,7 @@ test("a mark with any stored context gets exactly main's answer", async () => {
         ]) {
           for (const policy of ["prefer-stored", "require-unique"] as const) {
             expect(createReaderTextQuoteLocator(pieces, policy)(mark)).toEqual(
-              originalPlacement(pieces, mark, policy),
+              originalLocator(pieces, policy)(mark),
             );
           }
         }

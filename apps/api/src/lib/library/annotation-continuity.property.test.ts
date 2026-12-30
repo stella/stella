@@ -99,14 +99,8 @@ describe("placeInheritedLibraryMarks", () => {
               continue;
             }
             if (mark.placement.status === "unplaced") {
-              // Context or a long quote still tolerates changed word breaks.
-              if (
-                !isForeign &&
-                mark.groupId === null &&
-                (mark.quotePrefix !== "" ||
-                  mark.quoteSuffix !== "" ||
-                  readerTextQuoteKey(mark.quote).length >= 32)
-              ) {
+              // Other spaces alone never lose the words of a mark.
+              if (!isForeign && mark.groupId === null) {
                 expect(mark.placement.reason).toBe("quote_ambiguous");
               }
               continue;

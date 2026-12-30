@@ -23,7 +23,6 @@ import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   isHeadMatterBlock,
   parseDocumentAst,
-  PUBLISHER_SUMMARY_ROLES,
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -262,12 +261,14 @@ const SECTION_FIELDS = {
   abstract: [SUPPLEMENT_PIECE_IDS.abstract],
 } as const satisfies Record<TopMatterSection, readonly SupplementField[]>;
 
+const sectionOf = (block: Block) =>
+  block.type === "paragraph" && isHeadMatterBlock(block) && block.role
+    ? SECTION_BY_BLOCK_ROLE[block.role]
+    : null;
+
 export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
   const pieces = readerAnchorPiecesOf(block);
-  if (block.type !== "paragraph" || !isHeadMatterBlock(block) || !block.role) {
-    return pieces;
-  }
-  const section = SECTION_BY_BLOCK_ROLE[block.role];
+  const section = sectionOf(block);
   return section === null
     ? pieces
     : pieces.map((piece) => ({
@@ -275,13 +276,6 @@ export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
         kind: { fields: SECTION_FIELDS[section] },
       }));
 };
-
-const rolesForSection = (
-  section: TopMatterSection,
-): readonly PublisherSummaryRole[] =>
-  PUBLISHER_SUMMARY_ROLES.filter(
-    (role) => TOP_MATTER_SECTION_BY_ROLE[role] === section,
-  );
 
 /** Where a section's text comes from: the document itself, or a field. */
 export type TopMatterSource =
@@ -319,19 +313,13 @@ const decisionTextFieldText = (field: TextField): string | null => {
   }
 };
 
-const paragraphsWithRole = (
+const paragraphsForSection = (
   blocks: readonly Block[],
-  roles: readonly PublisherSummaryRole[],
-): ParagraphBlock[] => {
-  const wanted = new Set<string>(roles);
-  return blocks.filter(
-    (block): block is ParagraphBlock =>
-      block.type === "paragraph" &&
-      isHeadMatterBlock(block) &&
-      block.role !== undefined &&
-      wanted.has(block.role),
+  section: TopMatterSection,
+): ParagraphBlock[] =>
+  blocks.filter(
+    (block): block is ParagraphBlock => sectionOf(block) === section,
   );
-};
 
 const blockSource = (blocks: ParagraphBlock[]): TopMatterSource | null =>
   blocks.length === 0 ? null : { blocks, type: "blocks" };
@@ -374,7 +362,7 @@ export const decisionTopMatter = ({
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
   const legalSentence = firstAvailable([
-    blockSource(paragraphsWithRole(blocks, rolesForSection("legalSentence"))),
+    blockSource(paragraphsForSection(blocks, "legalSentence")),
     textSource(
       SUPPLEMENT_PIECE_IDS.legalSentence,
       textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
@@ -385,7 +373,7 @@ export const decisionTopMatter = ({
     ),
   ]);
   const abstract = firstAvailable([
-    blockSource(paragraphsWithRole(blocks, rolesForSection("abstract"))),
+    blockSource(paragraphsForSection(blocks, "abstract")),
     textSource(
       SUPPLEMENT_PIECE_IDS.abstract,
       textFields[DECISION_TEXT_FIELD.ABSTRACT],
@@ -578,7 +566,11 @@ export const decisionBodyTextPieces = ({
   return [
     ...supplements,
     // Existing saved selections use the publisher's original block order.
-    ...visibleBlocks.flatMap(decisionBlockTextPieces),
+    ...visibleBlocks.flatMap((block) =>
+      topMatter.liftedBlockIds.has(block.id)
+        ? decisionBlockTextPieces(block)
+        : readerAnchorPiecesOf(block),
+    ),
     ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };

@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import {
   fulltextBlocksBelow,
+  readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
@@ -409,14 +410,17 @@ export type ReferenceReaderPiece = ReaderTextPiece & {
   type: "heading" | "paragraph" | "table-cell";
 };
 
-const bodyPieces = (blocks: readonly Block[]): ReferenceReaderPiece[] => {
+const bodyPieces = (
+  blocks: readonly Block[],
+  piecesOf = readerAnchorPiecesOf,
+): ReferenceReaderPiece[] => {
   const pieces: ReferenceReaderPiece[] = [];
   for (const block of blocks) {
     if (block.type === "image") {
       continue;
     }
     const type = block.type === "table" ? "table-cell" : block.type;
-    for (const piece of decisionBlockTextPieces(block)) {
+    for (const piece of piecesOf(block)) {
       pieces.push({ ...piece, field: "body", blockId: block.id, type });
     }
   }
@@ -452,7 +456,10 @@ export const projectReferenceReaderPieces = (
           continue;
         }
         if (source.type === "blocks") {
-          for (const piece of bodyPieces(source.blocks)) {
+          for (const piece of bodyPieces(
+            source.blocks,
+            decisionBlockTextPieces,
+          )) {
             pieces.push(piece);
           }
           continue;

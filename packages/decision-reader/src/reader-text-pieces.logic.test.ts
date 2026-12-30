@@ -408,6 +408,41 @@ test("a short publisher mark can follow its field into the matching section only
   }
 });
 
+test("headnotes in a further edition stay in the body for publisher marks", () => {
+  const pieces = decisionReaderTextPieces({
+    documentAst: {
+      ...summaryAst(["summary"]),
+      furtherEditions: [
+        {
+          sourceRowId: "2",
+          blocks: summaryAst(["headnotes"]).blocks.map((block) => ({
+            ...block,
+            plainText: "Dismissed",
+            inlines: [{ type: "text", text: "Dismissed" }],
+          })),
+        },
+      ],
+    },
+    fulltext: null,
+    textFields,
+  });
+  expect(pieces).toContainEqual({
+    anchorId: "headnotes",
+    text: "Dismissed",
+    kind: "body",
+  });
+  expect(
+    createReaderTextQuoteLocator(pieces)({
+      blockAnchorId: "supplement-legal-sentence:0",
+      quote: "Dismissed",
+      startOffset: 0,
+      endOffset: 9,
+      quotePrefix: "",
+      quoteSuffix: "",
+    }).status,
+  ).toBe("orphaned");
+});
+
 test("every block role has an explicit placement decision", () => {
   expectTypeOf<keyof typeof SECTION_BY_BLOCK_ROLE>().toEqualTypeOf<
     HeadingRole | ParagraphRole | TableRole

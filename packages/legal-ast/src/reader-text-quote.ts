@@ -15,8 +15,7 @@
  *
  * Matching ignores whitespace: a plain space for a non-breaking one, a line
  * break a re-parse turned into a paragraph boundary or a space, a
- * letter-spaced heading. Every other character must agree. Short quotes
- * without context also need matching word breaks when relocated.
+ * letter-spaced heading. Every other character must agree.
  */
 
 import { panic } from "better-result";
@@ -79,7 +78,6 @@ export type ReaderTextQuotePlacement =
   | { status: "orphaned"; reason: ReaderTextQuoteOrphanReason };
 
 type CompactText = {
-  raw: string;
   text: string;
   /** UTF-16 offset in the raw text of every compact code unit. */
   rawIndex: number[];
@@ -107,14 +105,14 @@ const compact = (raw: string): CompactText => {
     text += unit;
     rawIndex.push(index);
   }
-  return { raw: wellFormed, text, rawIndex };
+  return { text, rawIndex };
 };
 
 const compactText = (raw: string): string => compact(raw).text;
 
 /**
  * What identifies a quote's words, whatever whitespace they were spelled
- * with. Different word breaks can yield the same key.
+ * with: two quotes with the same key are the same words.
  */
 export const readerTextQuoteKey = (quote: string): string => compactText(quote);
 
@@ -298,17 +296,6 @@ const samePlace = (anchorId: string, kind: ReaderTextPiece["kind"]) => {
     : kind.fields.includes(field);
 };
 
-const words = (text: string) =>
-  text
-    .toWellFormed()
-    .trim()
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(/ (?=\p{P})/gu, "")
-    .replaceAll(
-      /(?<![\p{L}\p{M}\p{N}])\p{L}\p{M}*(?: \p{L}\p{M}*)+(?![\p{L}\p{M}\p{N}])/gu,
-      (word) => word.replaceAll(" ", ""),
-    );
-
 /**
  * A locator over the document's anchored pieces, in reading order.
  *
@@ -328,8 +315,8 @@ const words = (text: string) =>
  *   changed, several mean nothing the mark holds tells them apart.
  *
  * Without stored context a short quote must also be unique across block
- * boundaries and fill a compatible block with the same word breaks when
- * relocated. Identical replacement passages can still be indistinguishable.
+ * boundaries and fill a compatible block when relocated.
+ * Identical replacement passages can still be indistinguishable.
  */
 export const createReaderTextQuoteLocator = (
   pieces: readonly ReaderTextPiece[],
@@ -399,9 +386,15 @@ export const createReaderTextQuoteLocator = (
   const inPlace = (
     selector: ReaderTextQuoteSelector,
     quote: StoredQuote,
+    needsWholeBlock: boolean,
   ): ReaderTextQuotePlacement | null => {
     const raw = byAnchor.get(selector.blockAnchorId);
-    if (raw === undefined) {
+    if (
+      raw === undefined ||
+      (needsWholeBlock &&
+        raw.text.slice(selector.startOffset, selector.endOffset) !==
+          selector.quote)
+    ) {
       return null;
     }
     const piece = { anchorId: raw.anchorId, compact: compactOf(raw) };
@@ -426,8 +419,14 @@ export const createReaderTextQuoteLocator = (
     if (quote.needle.length === 0) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
+    const needsWholeBlock =
+      quote.prefix === "" &&
+      quote.suffix === "" &&
+      quote.needle.length < SHORT_QUOTE_LIMIT;
     const stayed =
-      positionPolicy === "prefer-stored" ? inPlace(selector, quote) : null;
+      positionPolicy === "prefer-stored"
+        ? inPlace(selector, quote, needsWholeBlock)
+        : null;
     if (stayed !== null) {
       return stayed;
     }
@@ -448,7 +447,7 @@ export const createReaderTextQuoteLocator = (
       }
     }
     const atStoredPosition =
-      positionPolicy === "prefer-stored"
+      positionPolicy === "prefer-stored" && !needsWholeBlock
         ? candidates.find(
             ({ piece, span }) =>
               piece.anchorId === selector.blockAnchorId &&
@@ -467,18 +466,13 @@ export const createReaderTextQuoteLocator = (
       return { status: "orphaned", reason: "quote_ambiguous" };
     }
     const { piece, span } = only;
-    if (
-      selector.quotePrefix === "" &&
-      selector.quoteSuffix === "" &&
-      quote.needle.length < SHORT_QUOTE_LIMIT
-    ) {
+    if (needsWholeBlock) {
       if (stream.indexOf(quote.needle) !== stream.lastIndexOf(quote.needle)) {
         return { status: "orphaned", reason: "quote_ambiguous" };
       }
       if (
         piece.compact.text !== quote.needle ||
-        !samePlace(selector.blockAnchorId, piece.kind) ||
-        words(piece.compact.raw) !== words(selector.quote)
+        !samePlace(selector.blockAnchorId, piece.kind)
       ) {
         return { status: "orphaned", reason: "quote_not_found" };
       }
