@@ -1944,13 +1944,29 @@
     }
   },
   "growth": {
+    "counts/common/any/none/first/member#pages@documents": {
+      "most": 191597,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "counts/common/any/none/first/member#rowsRead@documents": {
+      "most": 276590,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "counts/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.23,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "counts/common/document/mimeType/first/member#pages@documents": {
+      "most": 193754,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "counts/common/document/mimeType/first/member#pages@hidden": {
       "ratio": 1.11,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "counts/common/document/mimeType/first/member#rowsRead@documents": {
+      "most": 273101,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "counts/common/document/mimeType/first/member#rowsRead@hidden": {
       "ratio": 2.23,
@@ -1972,13 +1988,37 @@
       "ratio": 2.05,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "counts/fileName/any/none/first/member#pages@documents": {
+      "most": 431595,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "counts/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 336502,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "counts/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.01,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "counts/name/any/editor/first/member#pages@documents": {
+      "most": 30674,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "counts/name/any/editor/first/member#rowsRead@documents": {
+      "most": 231860,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "counts/name/any/none/first/member#pages@documents": {
+      "most": 31675,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "counts/name/any/none/first/member#pages@matters": {
       "ratio": 1.19,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "counts/name/any/none/first/member#rowsRead@documents": {
+      "most": 236414,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "counts/name/any/none/first/member#rowsRead@matters": {
       "ratio": 1.25,
@@ -2000,17 +2040,37 @@
       "ratio": 2.06,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "counts/noHit/any/none/first/member#pages@documents": {
+      "most": 26178,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "counts/noHit/any/none/first/member#pages@matters": {
       "ratio": 1.17,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "counts/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 104268,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "counts/noHit/any/none/first/member#rowsRead@matters": {
       "ratio": 1.21,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
     },
+    "counts/none/any/date/first/member#pages@documents": {
+      "most": 297765,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
+    "counts/none/any/date/first/member#rowsRead@documents": {
+      "most": 302713,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "counts/none/any/date/first/member#rowsRead@hidden": {
       "ratio": 2.13,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "counts/phrase/any/none/first/member#pages@documents": {
+      "most": 42441,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "counts/phrase/any/none/first/member#pages@hidden": {
       "ratio": 1.12,
@@ -2020,6 +2080,10 @@
       "ratio": 1.14,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
     },
+    "counts/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 110749,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "counts/phrase/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.11,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2028,9 +2092,17 @@
       "ratio": 1.23,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
     },
+    "counts/rare/any/none/first/member#pages@documents": {
+      "most": 31635,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "counts/rare/any/none/first/member#pages@matters": {
       "ratio": 1.19,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "counts/rare/any/none/first/member#rowsRead@documents": {
+      "most": 236404,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "counts/rare/any/none/first/member#rowsRead@matters": {
       "ratio": 1.2,
@@ -2052,21 +2124,45 @@
       "ratio": 1.58,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "counts/several/any/none/first/member#pages@documents": {
+      "most": 191597,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "counts/several/any/none/first/member#rowsRead@documents": {
+      "most": 276590,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "counts/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.23,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "facetEditor/common/any/none/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetEditor/common/any/none/first/member#pages@hidden": {
       "ratio": 1.42,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetEditor/common/any/none/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetEditor/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.53,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetEditor/fileName/any/none/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetEditor/fileName/any/none/first/member#pages@hidden": {
       "ratio": 1.42,
       "owner": "search/index-global.ts: the editor facet reads the editor once per document"
+    },
+    "facetEditor/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetEditor/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.53,
@@ -2087,6 +2183,14 @@
     "facetEditor/fileName/chat/matter/first/member#rowsRead@matters": {
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetEditor/name/any/none/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/name/any/none/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "facetEditor/name/contact/matterAndDate/first/owner#pages@hidden": {
       "ratio": 3.15,
@@ -2120,21 +2224,85 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetEditor/noHit/any/none/first/member#pages@documents": {
+      "most": 25295,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 101815,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/none/any/date/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "facetEditor/none/any/date/first/member#pages@hidden": {
       "ratio": 1.42,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "facetEditor/none/any/date/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "facetEditor/none/any/date/first/member#rowsRead@hidden": {
       "ratio": 2.53,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetEditor/phrase/any/mimeType/first/member#pages@documents": {
+      "most": 41386,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetEditor/phrase/any/mimeType/first/member#rowsRead@documents": {
+      "most": 104833,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetEditor/phrase/any/none/first/member#pages@documents": {
+      "most": 33344,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetEditor/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 103828,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetEditor/rare/any/none/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/rare/any/none/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/rare/document/editor/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/rare/document/editor/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetEditor/several/any/none/first/member#pages@documents": {
+      "most": 30511,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetEditor/several/any/none/first/member#pages@hidden": {
       "ratio": 1.42,
       "owner": "search/index-global.ts: the editor facet reads the editor once per document"
     },
+    "facetEditor/several/any/none/first/member#rowsRead@documents": {
+      "most": 231828,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetEditor/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.53,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "facetMimeType/common/any/none/first/member#pages@documents": {
+      "most": 197429,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetMimeType/common/any/none/first/member#rowsRead@documents": {
+      "most": 301825,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetMimeType/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.28,
@@ -2156,17 +2324,41 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetMimeType/fileName/any/editor/first/member#pages@documents": {
+      "most": 163882,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetMimeType/fileName/any/editor/first/member#rowsRead@documents": {
+      "most": 265159,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetMimeType/fileName/any/editor/first/member#rowsRead@hidden": {
       "ratio": 2.31,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "facetMimeType/fileName/any/none/first/member#pages@documents": {
+      "most": 437429,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetMimeType/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 361825,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetMimeType/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.02,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetMimeType/fileName/document/matterAndDate/first/owner#pages@documents": {
+      "most": 42336,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetMimeType/fileName/document/matterAndDate/first/owner#pages@hidden": {
       "ratio": 1.41,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "facetMimeType/fileName/document/matterAndDate/first/owner#rowsRead@documents": {
+      "most": 148499,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetMimeType/fileName/document/matterAndDate/first/owner#rowsRead@hidden": {
       "ratio": 3.59,
@@ -2188,9 +2380,49 @@
       "ratio": 1.8,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetMimeType/name/any/mimeType/first/member#pages@documents": {
+      "most": 30626,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/name/any/mimeType/first/member#rowsRead@documents": {
+      "most": 231845,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/name/any/none/first/member#pages@documents": {
+      "most": 30626,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/name/any/none/first/member#rowsRead@documents": {
+      "most": 231845,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/noHit/any/none/first/member#pages@documents": {
+      "most": 25295,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 101815,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/none/any/date/first/member#pages@documents": {
+      "most": 304113,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
+    "facetMimeType/none/any/date/first/member#rowsRead@documents": {
+      "most": 328484,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "facetMimeType/none/any/date/first/member#rowsRead@hidden": {
       "ratio": 2.15,
       "owner": "search/index-global.ts: document reads pass over documents the caller may not open"
+    },
+    "facetMimeType/phrase/any/none/first/member#pages@documents": {
+      "most": 41379,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetMimeType/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 105825,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetMimeType/phrase/contact/matter/first/member#pages@hidden": {
       "ratio": 1.6,
@@ -2208,13 +2440,37 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetMimeType/rare/any/none/first/member#pages@documents": {
+      "most": 30586,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/rare/any/none/first/member#rowsRead@documents": {
+      "most": 231835,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetMimeType/several/any/none/first/member#pages@documents": {
+      "most": 197429,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "facetMimeType/several/any/none/first/member#rowsRead@documents": {
+      "most": 301825,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetMimeType/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 2.28,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "facetWorkspace/common/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetWorkspace/common/any/none/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/common/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetWorkspace/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.16,
@@ -2224,9 +2480,17 @@
       "ratio": 1.2,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/fileName/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetWorkspace/fileName/any/none/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetWorkspace/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.16,
@@ -2236,25 +2500,49 @@
       "ratio": 1.2,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/name/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "facetWorkspace/name/any/none/first/member#pages@matters": {
       "ratio": 1.13,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "facetWorkspace/name/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "facetWorkspace/name/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.16,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/noHit/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "facetWorkspace/noHit/any/none/first/member#pages@matters": {
       "ratio": 1.11,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "facetWorkspace/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "facetWorkspace/noHit/any/none/first/member#rowsRead@matters": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/none/any/date/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "facetWorkspace/none/any/date/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/none/any/date/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "facetWorkspace/none/any/date/first/member#rowsRead@hidden": {
       "ratio": 1.16,
@@ -2264,9 +2552,17 @@
       "ratio": 1.2,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/phrase/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetWorkspace/phrase/any/none/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetWorkspace/phrase/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.16,
@@ -2292,9 +2588,17 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/phrase/document/editor/first/owner#pages@documents": {
+      "most": 33577,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetWorkspace/phrase/document/editor/first/owner#pages@hidden": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/phrase/document/editor/first/owner#rowsRead@documents": {
+      "most": 106285,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetWorkspace/phrase/document/editor/first/owner#rowsRead@hidden": {
       "ratio": 1.15,
@@ -2304,17 +2608,41 @@
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/rare/any/mimeType/first/member#pages@documents": {
+      "most": 25534,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetWorkspace/rare/any/mimeType/first/member#rowsRead@documents": {
+      "most": 103650,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "facetWorkspace/rare/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "facetWorkspace/rare/any/none/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "search/index-global.ts: matter counts and facets read every open matter"
+    },
+    "facetWorkspace/rare/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "facetWorkspace/rare/any/none/first/member#rowsRead@matters": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "facetWorkspace/several/any/none/first/member#pages@documents": {
+      "most": 25669,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "facetWorkspace/several/any/none/first/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "facetWorkspace/several/any/none/first/member#rowsRead@documents": {
+      "most": 104625,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "facetWorkspace/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.16,
@@ -2356,6 +2684,10 @@
       "ratio": 2.32,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/date/second/member#pages@documents": {
+      "most": 25753,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/date/second/member#pages@hidden": {
       "ratio": 1.33,
       "owner": "search/index-global.ts: document reads pass over documents the caller may not open"
@@ -2363,6 +2695,10 @@
     "hits/common/any/date/second/member#pages@matters": {
       "ratio": 1.12,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/common/any/date/second/member#rowsRead@documents": {
+      "most": 81816,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/common/any/date/second/member#rowsRead@hidden": {
       "ratio": 1.61,
@@ -2372,13 +2708,25 @@
       "ratio": 1.16,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/editor/far/external#pages@documents": {
+      "most": 31106,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/editor/far/external#pages@hidden": {
       "ratio": 1.41,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "hits/common/any/editor/far/external#rowsRead@documents": {
+      "most": 191470,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/editor/far/external#rowsRead@hidden": {
       "ratio": 2.95,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "hits/common/any/matterAndDate/second/member#pages@documents": {
+      "most": 10895,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/common/any/matterAndDate/second/member#pages@hidden": {
       "ratio": 1.14,
@@ -2388,6 +2736,10 @@
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/matterAndDate/second/member#rowsRead@documents": {
+      "most": 12170,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/matterAndDate/second/member#rowsRead@hidden": {
       "ratio": 1.51,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2395,6 +2747,10 @@
     "hits/common/any/matterAndDate/second/member#rowsRead@matters": {
       "ratio": 1.34,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/common/any/none/first/member#pages@documents": {
+      "most": 26572,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/common/any/none/first/member#pages@hidden": {
       "ratio": 1.11,
@@ -2404,6 +2760,10 @@
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/none/first/member#rowsRead@documents": {
+      "most": 105696,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2412,6 +2772,10 @@
       "ratio": 1.19,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/common/any/none/second/member#pages@documents": {
+      "most": 26572,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/common/any/none/second/member#pages@hidden": {
       "ratio": 1.11,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2419,6 +2783,10 @@
     "hits/common/any/none/second/member#pages@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/common/any/none/second/member#rowsRead@documents": {
+      "most": 105696,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/common/any/none/second/member#rowsRead@hidden": {
       "ratio": 1.14,
@@ -2444,13 +2812,29 @@
       "ratio": 1.45,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/fileName/any/mimeType/first/member#pages@documents": {
+      "most": 431072,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
+    "hits/fileName/any/mimeType/first/member#rowsRead@documents": {
+      "most": 356955,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/fileName/any/mimeType/first/member#rowsRead@hidden": {
       "ratio": 1.94,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "hits/fileName/any/none/first/member#pages@documents": {
+      "most": 26570,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/fileName/any/none/first/member#pages@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 105608,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.15,
@@ -2460,13 +2844,37 @@
       "ratio": 1.19,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/name/any/none/first/member#pages@documents": {
+      "most": 26522,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "hits/name/any/none/first/member#pages@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/name/any/none/first/member#rowsRead@documents": {
+      "most": 103696,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "hits/name/any/none/first/member#rowsRead@matters": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/noHit/any/editor/first/member#pages@documents": {
+      "most": 25295,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/editor/first/member#rowsRead@documents": {
+      "most": 101815,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/matter/first/member#pages@documents": {
+      "most": 10341,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/matter/first/member#rowsRead@documents": {
+      "most": 12194,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "hits/noHit/any/matter/first/member#rowsRead@hidden": {
       "ratio": 1.51,
@@ -2476,6 +2884,14 @@
       "ratio": 1.34,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/noHit/any/matterAndDate/first/member#pages@documents": {
+      "most": 10294,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/matterAndDate/first/member#rowsRead@documents": {
+      "most": 12122,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "hits/noHit/any/matterAndDate/first/member#rowsRead@hidden": {
       "ratio": 1.53,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2483,6 +2899,22 @@
     "hits/noHit/any/matterAndDate/first/member#rowsRead@matters": {
       "ratio": 1.35,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/noHit/any/mimeType/first/member#pages@documents": {
+      "most": 25295,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/mimeType/first/member#rowsRead@documents": {
+      "most": 101815,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/none/first/member#pages@documents": {
+      "most": 25877,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "hits/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 103254,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "hits/noHit/any/none/first/member#rowsRead@matters": {
       "ratio": 1.14,
@@ -2520,17 +2952,33 @@
       "ratio": 1.84,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/none/any/editor/first/member#pages@documents": {
+      "most": 31030,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "hits/none/any/editor/first/member#pages@hidden": {
       "ratio": 1.41,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "hits/none/any/editor/first/member#rowsRead@documents": {
+      "most": 231950,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "hits/none/any/editor/first/member#rowsRead@hidden": {
       "ratio": 2.52,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "hits/none/any/mimeType/first/member#pages@documents": {
+      "most": 45835,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "hits/none/any/mimeType/first/member#pages@hidden": {
       "ratio": 1.4,
       "owner": "search/index-global.ts: document reads pass over documents the caller may not open"
+    },
+    "hits/none/any/mimeType/first/member#rowsRead@documents": {
+      "most": 17278,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "hits/none/any/mimeType/first/member#rowsRead@hidden": {
       "ratio": 1.86,
@@ -2572,9 +3020,17 @@
       "ratio": 1.53,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/none/document/matter/second/owner#pages@documents": {
+      "most": 18226,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "hits/none/document/matter/second/owner#pages@hidden": {
       "ratio": 1.31,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/none/document/matter/second/owner#rowsRead@documents": {
+      "most": 18928,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "hits/none/document/matter/second/owner#rowsRead@hidden": {
       "ratio": 2.36,
@@ -2612,17 +3068,33 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/phrase/any/none/first/member#pages@documents": {
+      "most": 26609,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/phrase/any/none/first/member#pages@matters": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 104075,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/phrase/any/none/first/member#rowsRead@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/rare/any/none/first/member#pages@documents": {
+      "most": 26352,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "hits/rare/any/none/first/member#pages@matters": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/rare/any/none/first/member#rowsRead@documents": {
+      "most": 103646,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "hits/rare/any/none/first/member#rowsRead@matters": {
       "ratio": 1.14,
@@ -2644,13 +3116,25 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/several/any/mimeType/far/owner#pages@documents": {
+      "most": 186581,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/several/any/mimeType/far/owner#pages@hidden": {
       "ratio": 1.14,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "hits/several/any/mimeType/far/owner#rowsRead@documents": {
+      "most": 280459,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/several/any/mimeType/far/owner#rowsRead@hidden": {
       "ratio": 2.3,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "hits/several/any/none/first/member#pages@documents": {
+      "most": 26572,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/several/any/none/first/member#pages@hidden": {
       "ratio": 1.11,
@@ -2659,6 +3143,10 @@
     "hits/several/any/none/first/member#pages@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "hits/several/any/none/first/member#rowsRead@documents": {
+      "most": 105696,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "hits/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.14,
@@ -2684,13 +3172,25 @@
       "ratio": 1.7,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "hits/several/document/date/far/member#pages@documents": {
+      "most": 25284,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/several/document/date/far/member#pages@hidden": {
       "ratio": 1.32,
       "owner": "search/index-global.ts: document reads pass over documents the caller may not open"
     },
+    "hits/several/document/date/far/member#rowsRead@documents": {
+      "most": 78616,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "hits/several/document/date/far/member#rowsRead@hidden": {
       "ratio": 1.59,
       "owner": "search/index-global.ts: document reads pass over documents the caller may not open"
+    },
+    "inMatter/common/any/none/first/member#pages@documents": {
+      "most": 11002,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "inMatter/common/any/none/first/member#pages@hidden": {
       "ratio": 1.15,
@@ -2700,6 +3200,10 @@
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/common/any/none/first/member#rowsRead@documents": {
+      "most": 12343,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/common/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.46,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2708,6 +3212,10 @@
       "ratio": 1.32,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/fileName/any/none/first/member#pages@documents": {
+      "most": 10957,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/fileName/any/none/first/member#pages@hidden": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2715,6 +3223,10 @@
     "inMatter/fileName/any/none/first/member#pages@matters": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/fileName/any/none/first/member#rowsRead@documents": {
+      "most": 12337,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "inMatter/fileName/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.47,
@@ -2740,6 +3252,10 @@
       "ratio": 1.61,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/name/any/none/first/member#pages@documents": {
+      "most": 10985,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "inMatter/name/any/none/first/member#pages@hidden": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2747,6 +3263,10 @@
     "inMatter/name/any/none/first/member#pages@matters": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/name/any/none/first/member#rowsRead@documents": {
+      "most": 12337,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "inMatter/name/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.47,
@@ -2756,6 +3276,14 @@
       "ratio": 1.32,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/noHit/any/none/first/member#pages@documents": {
+      "most": 10341,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
+    "inMatter/noHit/any/none/first/member#rowsRead@documents": {
+      "most": 12194,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "inMatter/noHit/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.51,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2764,9 +3292,17 @@
       "ratio": 1.34,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/none/any/date/first/member#pages@documents": {
+      "most": 18010,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
+    },
     "inMatter/none/any/date/first/member#pages@matters": {
       "ratio": 1.13,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/none/any/date/first/member#rowsRead@documents": {
+      "most": 19122,
+      "owner": "search/index-global.ts: a list without a text reads every document its filter admits"
     },
     "inMatter/none/any/date/first/member#rowsRead@hidden": {
       "ratio": 1.6,
@@ -2776,6 +3312,10 @@
       "ratio": 1.47,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/phrase/any/none/first/member#pages@documents": {
+      "most": 11032,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/phrase/any/none/first/member#pages@hidden": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2783,6 +3323,10 @@
     "inMatter/phrase/any/none/first/member#pages@matters": {
       "ratio": 1.14,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/phrase/any/none/first/member#rowsRead@documents": {
+      "most": 12357,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "inMatter/phrase/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.46,
@@ -2808,6 +3352,10 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/rare/any/none/first/member#pages@documents": {
+      "most": 10815,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
+    },
     "inMatter/rare/any/none/first/member#pages@hidden": {
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2815,6 +3363,10 @@
     "inMatter/rare/any/none/first/member#pages@matters": {
       "ratio": 1.16,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/rare/any/none/first/member#rowsRead@documents": {
+      "most": 12287,
+      "owner": "search/index-global.ts: the row policy applies before the text match, so a text search reads every open document"
     },
     "inMatter/rare/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.48,
@@ -2840,13 +3392,25 @@
       "ratio": 1.79,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/several/any/editor/second/member#pages@documents": {
+      "most": 15950,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/several/any/editor/second/member#pages@hidden": {
       "ratio": 2.9,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
     },
+    "inMatter/several/any/editor/second/member#rowsRead@documents": {
+      "most": 141956,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/several/any/editor/second/member#rowsRead@matters": {
       "ratio": 1.24,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
+    },
+    "inMatter/several/any/none/first/member#pages@documents": {
+      "most": 11002,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "inMatter/several/any/none/first/member#pages@hidden": {
       "ratio": 1.15,
@@ -2856,6 +3420,10 @@
       "ratio": 1.15,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/several/any/none/first/member#rowsRead@documents": {
+      "most": 12343,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/several/any/none/first/member#rowsRead@hidden": {
       "ratio": 1.46,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
@@ -2864,9 +3432,17 @@
       "ratio": 1.32,
       "owner": "workspaces/authorized-workspace-ids.ts: every call lists all matters its caller may open"
     },
+    "inMatter/several/document/mimeType/second/external#pages@documents": {
+      "most": 55926,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
+    },
     "inMatter/several/document/mimeType/second/external#pages@hidden": {
       "ratio": 1.76,
       "owner": "search/index-global.ts: counts, facets and filters read every entity to join the matching ones"
+    },
+    "inMatter/several/document/mimeType/second/external#rowsRead@documents": {
+      "most": 156903,
+      "owner": "search/index-global.ts: counts and ranking read every match, and matches grow with the documents"
     },
     "inMatter/several/document/mimeType/second/external#rowsRead@matters": {
       "ratio": 1.18,

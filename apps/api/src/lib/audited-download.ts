@@ -75,6 +75,13 @@ type AuditedPresignDownloadOptions = AuditedGrantTarget & {
   organizationId?: SafeId<"organization"> | null;
   s3Keyspace?: S3SigningKeyspace;
   workspaceId?: SafeId<"workspace"> | null;
+  /**
+   * Optional override for the workspace segment in the S3 signing scope.
+   * Use `null` for org-prefixed objects (such as user files stored at
+   * `${organizationId}/${fileId}.ext`) while keeping `workspaceId` on the
+   * audit row. Defaults to `workspaceId ?? null` when omitted.
+   */
+  signingWorkspaceId?: SafeId<"workspace"> | null;
   signDownload?: typeof issueDownloadLink;
 };
 
@@ -105,6 +112,7 @@ export const auditedDownloadLink = async (
     organizationId,
     s3Keyspace,
     workspaceId,
+    signingWorkspaceId,
     signDownload = issueDownloadLink,
   } = options;
   const { tx, resourceId } = grantTransaction(options);
@@ -135,7 +143,10 @@ export const auditedDownloadLink = async (
       ? {
           scope: {
             organizationId,
-            workspaceId: workspaceId ?? null,
+            workspaceId:
+              signingWorkspaceId === undefined
+                ? (workspaceId ?? null)
+                : signingWorkspaceId,
             ...(s3Keyspace === undefined ? {} : { keyspace: s3Keyspace }),
           },
         }

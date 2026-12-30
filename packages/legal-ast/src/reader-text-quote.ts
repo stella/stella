@@ -1,4 +1,5 @@
 // parser-output-unchanged: Only library revision recovery opts into unique placement. Existing readers still prefer stored positions.
+// parser-output-unchanged: Short mark placement runs when a mark is read. Parsers use only readerTextQuoteKey, which is the same.
 /**
  * Where a reader's mark sits in a document whose structure may have changed
  * since it was made.
@@ -20,6 +21,14 @@
 
 import { panic } from "better-result";
 
+import {
+  type ReaderTextField,
+  type SupplementField,
+  supplementFieldOf,
+} from "./reader-text-fields.js";
+
+const SHORT_QUOTE_LIMIT = 32;
+
 /**
  * How much text either side of a quote is kept to tell its occurrences
  * apart, in UTF-16 code units. The W3C selector's own default.
@@ -27,7 +36,12 @@ import { panic } from "better-result";
 export const READER_TEXT_QUOTE_CONTEXT_LENGTH = 32;
 
 /** A run of text the reader anchors marks in, with its anchor. */
-export type ReaderTextPiece = { anchorId: string; text: string };
+export type ReaderTextPiece = {
+  anchorId: string;
+  text: string;
+  /** A separate field, ordinary body text, or body text serving these fields. */
+  kind: ReaderTextField | { fields: readonly SupplementField[] };
+};
 
 /** A stored mark's position and the words it was made on. */
 export type ReaderTextQuoteSelector = {
@@ -44,7 +58,8 @@ export type ReaderTextQuoteSelector = {
 /**
  * Why a mark has no place in the current text: its words are not there (or
  * only where the text around them contradicts the stored context), or they
- * are in several places the stored context cannot tell apart.
+ * are in several places the stored context cannot tell apart. Short quotes
+ * without context may also lack a compatible whole block.
  */
 export const READER_TEXT_QUOTE_ORPHAN_REASONS = [
   "quote_not_found",
@@ -207,6 +222,7 @@ const contextAgrees = (
   side === "before" ? actual.endsWith(stored) : actual.startsWith(stored);
 
 type IndexedPiece = {
+  kind: ReaderTextPiece["kind"];
   anchorId: string;
   compact: CompactText;
   /** Where the piece's compact text starts in the document's. */
@@ -264,12 +280,28 @@ const placed = (
   ...rawSpanOf(text, span),
 });
 
-type PositionPolicy = "prefer-stored" | "require-unique";
+/**
+ * What a stored position is worth. `prefer-stored` keeps it while its words
+ * agree and asks more of a short quote without context. `trust-stored` is for
+ * marks already compared with this text. `require-unique` ignores it.
+ */
+export type PositionPolicy =
+  "prefer-stored" | "trust-stored" | "require-unique";
 
 /** Places stored marks in one version of a document's text. */
 export type ReaderTextQuoteLocator = (
   selector: ReaderTextQuoteSelector,
 ) => ReaderTextQuotePlacement;
+
+const samePlace = (anchorId: string, kind: ReaderTextPiece["kind"]) => {
+  const field = supplementFieldOf(anchorId);
+  if (field === undefined) {
+    return kind === "body" || typeof kind !== "string";
+  }
+  return typeof kind === "string"
+    ? kind === field
+    : kind.fields.includes(field);
+};
 
 /**
  * A locator over the document's anchored pieces, in reading order.
@@ -289,10 +321,10 @@ export type ReaderTextQuoteLocator = (
  * - nowhere otherwise: no candidate means the words or the text around them
  *   changed, several mean nothing the mark holds tells them apart.
  *
- * Context is what tells repeated wording apart, so a mark made without one
- * (an empty prefix and suffix) is placed by its stored position and its
- * words alone, and two passages identical in their words and their whole
- * context cannot be told apart by anything a mark holds.
+ * Without stored context a short quote must also be unique across block
+ * boundaries and fill a compatible block when relocated, under the default
+ * policy.
+ * Identical replacement passages can still be indistinguishable.
  */
 export const createReaderTextQuoteLocator = (
   pieces: readonly ReaderTextPiece[],
@@ -320,6 +352,7 @@ export const createReaderTextQuoteLocator = (
     const indexedPieces = pieces.map((piece) => {
       const indexedPiece = {
         anchorId: piece.anchorId,
+        kind: piece.kind,
         compact: compactOf(piece),
         streamStart: stream.length,
       };
@@ -361,9 +394,15 @@ export const createReaderTextQuoteLocator = (
   const inPlace = (
     selector: ReaderTextQuoteSelector,
     quote: StoredQuote,
+    needsWholeBlock: boolean,
   ): ReaderTextQuotePlacement | null => {
     const raw = byAnchor.get(selector.blockAnchorId);
-    if (raw === undefined) {
+    if (
+      raw === undefined ||
+      (needsWholeBlock &&
+        raw.text.slice(selector.startOffset, selector.endOffset) !==
+          selector.quote)
+    ) {
       return null;
     }
     const piece = { anchorId: raw.anchorId, compact: compactOf(raw) };
@@ -388,8 +427,22 @@ export const createReaderTextQuoteLocator = (
     if (quote.needle.length === 0) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
+    const storedPiece =
+      positionPolicy !== "require-unique"
+        ? byAnchor.get(selector.blockAnchorId)
+        : undefined;
+    const needsWholeBlock =
+      positionPolicy === "prefer-stored" &&
+      quote.prefix === "" &&
+      quote.suffix === "" &&
+      quote.needle.length < SHORT_QUOTE_LIMIT &&
+      // A block that is still exactly the quote was not replaced or extended.
+      (storedPiece === undefined ||
+        compactOf(storedPiece).text !== quote.needle);
     const stayed =
-      positionPolicy === "prefer-stored" ? inPlace(selector, quote) : null;
+      positionPolicy !== "require-unique"
+        ? inPlace(selector, quote, needsWholeBlock)
+        : null;
     if (stayed !== null) {
       return stayed;
     }
@@ -410,7 +463,7 @@ export const createReaderTextQuoteLocator = (
       }
     }
     const atStoredPosition =
-      positionPolicy === "prefer-stored"
+      positionPolicy !== "require-unique" && !needsWholeBlock
         ? candidates.find(
             ({ piece, span }) =>
               piece.anchorId === selector.blockAnchorId &&
@@ -425,9 +478,22 @@ export const createReaderTextQuoteLocator = (
     if (only === undefined) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
-    return others.length === 0
-      ? placed(only.piece, only.span)
-      : { status: "orphaned", reason: "quote_ambiguous" };
+    if (others.length > 0) {
+      return { status: "orphaned", reason: "quote_ambiguous" };
+    }
+    const { piece, span } = only;
+    if (needsWholeBlock) {
+      if (stream.indexOf(quote.needle) !== stream.lastIndexOf(quote.needle)) {
+        return { status: "orphaned", reason: "quote_ambiguous" };
+      }
+      if (
+        piece.compact.text !== quote.needle ||
+        !samePlace(selector.blockAnchorId, piece.kind)
+      ) {
+        return { status: "orphaned", reason: "quote_not_found" };
+      }
+    }
+    return placed(piece, span);
   };
 };
 

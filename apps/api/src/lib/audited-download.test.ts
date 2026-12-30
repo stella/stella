@@ -60,15 +60,23 @@ const recorderFor = (organizationId: SafeId<"organization">) =>
 
 type RequestLinkOptions = {
   fileName?: string;
+  organizationId?: SafeId<"organization"> | null;
   recordAuditEvent?: AuditRecorder;
+  s3Key?: string;
   signDownload?: Parameters<typeof auditedPresignDownload>[0]["signDownload"];
+  signingWorkspaceId?: SafeId<"workspace"> | null;
+  workspaceId?: SafeId<"workspace"> | null;
 };
 
 /** Ask for a link to one stored file, in the transaction of the request. */
 const requestLink = async ({
   fileName,
+  organizationId,
   recordAuditEvent = recorderFor(ids.orgA),
+  s3Key = "fixture-key",
   signDownload,
+  signingWorkspaceId,
+  workspaceId,
 }: RequestLinkOptions) => {
   const fileId = createSafeId<"userFile">();
   const signedFor: unknown[] = [];
@@ -81,13 +89,16 @@ const requestLink = async ({
       recordAuditEvent,
       resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
       resourceId: fileId,
-      s3Key: "fixture-key",
+      s3Key,
       expiresInSeconds: 60,
       ...(fileName === undefined ? {} : { fileName }),
+      ...(organizationId === undefined ? {} : { organizationId }),
+      ...(workspaceId === undefined ? {} : { workspaceId }),
+      ...(signingWorkspaceId === undefined ? {} : { signingWorkspaceId }),
       signDownload:
         signDownload ??
-        (async (key, { source, fileName: savedAs }) => {
-          signedFor.push({ key, source, savedAs });
+        (async (key, { source, fileName: savedAs, scope }) => {
+          signedFor.push({ key, source, savedAs, scope });
           return await Promise.resolve(LINK);
         }),
     });
@@ -109,6 +120,7 @@ const requestLink = async ({
     .select({
       action: auditLogs.action,
       userId: auditLogs.userId,
+      workspaceId: auditLogs.workspaceId,
       metadata: auditLogs.metadata,
     })
     .from(auditLogs)
@@ -155,12 +167,14 @@ describe("signed content delivery", () => {
           key: "fixture-key",
           source: { kind: "request", sessionId: "fixture-session" },
           savedAs: fileName,
+          scope: undefined,
         },
       ]);
       expect(history).toEqual([
         {
           action,
           userId: ids.userA1,
+          workspaceId: null,
           metadata: expect.objectContaining({
             disposition: opened,
             s3Key: "fixture-key",
@@ -193,5 +207,60 @@ describe("signed content delivery", () => {
 
     expect(outcome).toEqual(expect.objectContaining({ error: failure }));
     expect(history).toEqual([]);
+  });
+
+  test("signingWorkspaceId: null uses org-level signing while preserving workspaceId in the audit row", async () => {
+    const orgKey = `${ids.orgA}/user-file.pdf`;
+    const { outcome, history, signedFor } = await requestLink({
+      s3Key: orgKey,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      signingWorkspaceId: null,
+    });
+
+    expect(outcome).toEqual({ url: LINK.url, unrecorded: undefined });
+    expect(signedFor).toEqual([
+      {
+        key: orgKey,
+        source: { kind: "request", sessionId: "fixture-session" },
+        savedAs: undefined,
+        scope: { organizationId: ids.orgA, workspaceId: null },
+      },
+    ]);
+    expect(history).toEqual([
+      {
+        action: AUDIT_ACTION.ACCESS,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+        metadata: expect.objectContaining({ s3Key: orgKey }),
+      },
+    ]);
+  });
+
+  test("omitting signingWorkspaceId keeps workspaceId in both signing scope and audit row", async () => {
+    const workspaceKey = `${ids.orgA}/${ids.wsA1}/doc.pdf`;
+    const { outcome, history, signedFor } = await requestLink({
+      s3Key: workspaceKey,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+    });
+
+    expect(outcome).toEqual({ url: LINK.url, unrecorded: undefined });
+    expect(signedFor).toEqual([
+      {
+        key: workspaceKey,
+        source: { kind: "request", sessionId: "fixture-session" },
+        savedAs: undefined,
+        scope: { organizationId: ids.orgA, workspaceId: ids.wsA1 },
+      },
+    ]);
+    expect(history).toEqual([
+      {
+        action: AUDIT_ACTION.ACCESS,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+        metadata: expect.objectContaining({ s3Key: workspaceKey }),
+      },
+    ]);
   });
 });

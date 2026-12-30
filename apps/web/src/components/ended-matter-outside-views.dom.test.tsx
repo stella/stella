@@ -179,7 +179,7 @@ test.each([
       preview: {
         shows: () => <Preview />,
         before: "Draft lease",
-        after: "Retry",
+        after: messages.common.retry,
       },
       link: { shows: () => <Link />, before: "resolved", after: "missing" },
     }[view];

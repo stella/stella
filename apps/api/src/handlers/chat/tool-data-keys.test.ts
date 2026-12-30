@@ -34,6 +34,10 @@ import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import {
+  connectorAccountsOf,
+  NO_WAITING_CALLS,
+} from "@/api/tests/helpers/connector-accounts";
+import {
   asTestExecutable,
   asTestToolSet,
 } from "@/api/tests/helpers/test-tool-set";
@@ -457,10 +461,15 @@ describe("the keys of a tool call", () => {
       received.push(input);
       return await Promise.resolve({});
     });
-    const source = Result.unwrap(
+    const { source } = Result.unwrap(
       await prepareMcpToolSourceForThirdParty({
         boundary: boundaryOf(recogniseNames(["1"])),
-        source: { close: async () => {}, tools: async () => [lookup] },
+        source: {
+          accounts: connectorAccountsOf([lookup.name]),
+          close: async () => {},
+          tools: async () => [lookup],
+        },
+        waitingInputs: NO_WAITING_CALLS,
       }),
     );
     const [prepared] = await source.tools();

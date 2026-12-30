@@ -183,12 +183,15 @@
       "continueToIssue": "Przejdź do wystawienia",
       "datesAndPayment": "Daty i płatność",
       "days": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+      "defaultInstruction": "Standardowe dane faktury",
       "draftSavedTitle": "Szkic faktury zapisany",
       "dueIn": "Termin płatności",
       "dueOn": "płatna do {date}",
       "flatFee": "Ta sprawa ma wynagrodzenie ryczałtowe: faktura obejmuje uzgodnione {amount}, a czas poniżej jest nim pokryty.",
       "flatFeeLine": "Uzgodnione wynagrodzenie ryczałtowe",
       "include": "Uwzględnij na tej fakturze",
+      "instructionNotice": "Zapisz szkic i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
+      "instructionUnavailable": "Dla tej waluty lub tego nabywcy wybierz standardowe dane faktury.",
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
       "issuedTitle": "Faktura {number} wystawiona",
@@ -239,7 +242,9 @@
         "reverseCharge": "Numer VAT klienta jest zarejestrowany w innym kraju",
         "sellerNotVatPayer": "Sprzedawca nie jest czynnym podatnikiem VAT"
       },
-      "vatSummary": "Netto {net} · VAT {vat}"
+      "vatSummary": "Netto {net} · VAT {vat}",
+      "xmlBlocked": "Faktury blokujące eksport XML",
+      "xmlLimits": "Faktur z żądaniem płatności gotówką lub kartą nie można eksportować jako e-faktur ani księgowych plików XML. Pliki PDF i arkusze kalkulacyjne pozostają dostępne."
     },
     "invoiceNarrative": "Opis na fakturze",
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",

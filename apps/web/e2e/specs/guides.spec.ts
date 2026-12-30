@@ -432,7 +432,9 @@ for (const availability of [
         drawer.locator("li").filter({ hasText: availability.title }),
       ).toHaveCount(0);
       await page.unroute(availability.path);
-      await drawer.getByRole("button", { name: "Retry", exact: true }).click();
+      await drawer
+        .getByRole("button", { name: messages.common.retry, exact: true })
+        .click();
       await expect(drawer.getByRole("alert")).toHaveCount(0);
       await expect(
         drawer.locator("li").filter({ hasText: availability.title }),

@@ -7,13 +7,14 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
+import { pageNotices } from "@/lib/account/page-notices";
 import type { UnsavedCopy } from "@/lib/workspaces/queries/unsaved-copies";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { stellaToast } = await import("@stll/ui/toast");
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -166,10 +167,23 @@ test("opening without a copy needs only the document read", async () => {
 test.each([{ refuseOnce: "document" }, { refuseOnce: "list" }] as const)(
   "a failed $refuseOnce check offers another try",
   async ({ refuseOnce }) => {
-    const { button, view } = mount({ refuseOnce });
+    const { view } = mount({ refuseOnce });
     await view.findByText(folio.unsavedCopyCheckFailed);
     expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
-    fireEvent.click(await button(messages.common.retry));
+    // A held page refuses the check as well; its own notice says the way on.
+    act(() =>
+      pageNotices.setState({
+        held: { title: "Held", description: undefined },
+      }),
+    );
+    expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
+    act(() => pageNotices.setState({ held: null }));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: messages.common.retry,
+        description: folio.unsavedCopyCheckFailed,
+      }),
+    );
     await view.findByText(folio.unsavedCopySafe);
     expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
   },

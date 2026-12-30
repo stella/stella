@@ -376,6 +376,9 @@
     "lastPageReached": "Você está na última página.",
     "lastUpdated": "Última atualização",
     "layoutResetAfterProblem": "O layout foi redefinido após um problema.",
+    "leaveUnsavedAction": "Sair sem salvar",
+    "leaveUnsavedDescription": "Você perderá as alterações que não salvou.",
+    "leaveUnsavedTitle": "Sair sem salvar?",
     "legalDatabase": "Base de dados jurídica",
     "legislation": "Legislação",
     "letterhead": {
@@ -1096,6 +1099,8 @@
     "endedDescription": "Depois de entrar, você volta para esta página.",
     "expired": "Sua sessão expirou",
     "expiredDescription": "Sua sessão foi encerrada. Seu texto fica aqui.",
+    "leaveAction": "Sair mesmo assim",
+    "leaveTitle": "Sair mesmo assim?",
     "noOrganization": {
       "description": "Seu texto ainda está aqui. Se precisar dele, copie-o antes de continuar.",
       "title": "Você não pode mais salvar nesta página"

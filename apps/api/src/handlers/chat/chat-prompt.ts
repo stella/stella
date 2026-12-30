@@ -72,10 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { decisionBlockTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
 import { isFolioAIContentBlock } from "@stll/folio-core/server";
 import { load } from "@stll/html";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
   createReaderTextQuoteLocator,
@@ -3244,7 +3244,7 @@ const promptMarksHeading = (document: "decision" | "act"): string =>
 
 /** The anchored text a mark is placed in: what the prompt prints. */
 const promptTextPieces = (blocks: readonly Block[]) =>
-  blocks.flatMap(readerAnchorPiecesOf);
+  blocks.flatMap(decisionBlockTextPieces);
 
 /**
  * What the model reads of a highlight's look. The reader draws a style as

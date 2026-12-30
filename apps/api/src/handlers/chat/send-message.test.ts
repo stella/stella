@@ -118,6 +118,7 @@ const loadExternalMcpToolsForUserMock = mock(async () => {
     close,
     connectors: [],
     source: externalMcpToolsModule.createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: close,
       sourceTools: {},
     }),
@@ -1608,6 +1609,7 @@ describe("send message disconnect handling", () => {
             close,
             connectors: [],
             source: externalMcpToolsModule.createStellaMcpToolSource({
+              accounts: new Map(),
               closeClients: close,
               sourceTools: {},
             }),

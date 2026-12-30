@@ -15,10 +15,15 @@ import {
   INVOICE_EXPORT_FORMATS,
 } from "@/api/lib/billing/invoice-export-file";
 import {
+  invoiceAccountingRecords,
   loadInvoiceExport,
   MAX_EXPORT_INVOICES,
-  toExportRecords,
+  validateInvoiceSelection,
 } from "@/api/lib/billing/invoice-export-records";
+import {
+  invoiceXmlConflicts,
+  invoiceXmlRefusal,
+} from "@/api/lib/billing/invoice-xml-review";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -93,6 +98,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       body,
       request,
       recordAuditEvent,
+      memberRole,
     }) {
       const organizationId = session.activeOrganizationId;
       const loaded = yield* Result.await(
@@ -105,7 +111,26 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             }),
         ),
       );
-      const records = yield* toExportRecords(loaded, body.invoiceIds);
+      const selected = yield* validateInvoiceSelection(loaded, body.invoiceIds);
+      const conflicts = invoiceXmlConflicts(body.format, selected.invoices);
+      if (conflicts.length > 0) {
+        const refusal = yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await invoiceXmlRefusal(tx, {
+                conflicts,
+                organizationId,
+                userId: user.id,
+                memberRole,
+                workspaceIds: [
+                  ...new Set([workspaceId, ...loaded.matters.keys()]),
+                ],
+              }),
+          ),
+        );
+        return Result.err(refusal);
+      }
+      const records = yield* invoiceAccountingRecords(selected);
       const file = yield* Result.await(
         buildInvoiceExportFile({
           format: body.format,

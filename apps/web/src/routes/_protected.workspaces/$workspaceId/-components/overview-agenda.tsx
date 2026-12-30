@@ -266,7 +266,7 @@ const AgendaRow = ({
             >
               <TruncatedText
                 className={cn(
-                  "min-w-0 text-start",
+                  "min-w-0",
                   isLead
                     ? HEADING_VARIANT_CLASS_NAMES.title
                     : "text-sm font-medium",

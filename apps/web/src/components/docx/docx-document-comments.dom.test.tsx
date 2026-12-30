@@ -782,6 +782,20 @@ const offerDecision = async (
   return bar;
 };
 
+// The draft's alert and actions are siblings. The recovery copy check
+// can offer its own retry in a separate status above this panel.
+const draftRetry = () => {
+  const panel =
+    screen
+      .getByText(englishMessages.fileDetail.displayUnavailable)
+      .closest<HTMLElement>('[role="alert"]')?.parentElement ??
+    panic("Draft alert missing");
+  return within(panel).getByRole("button", {
+    name: englishMessages.common.tryAgain,
+    description: englishMessages.fileDetail.displayUnavailable,
+  });
+};
+
 const decisionStatus = () =>
   useReviewStore.getState().sessions[ENTITY_ID]?.[0]?.status;
 const decide = (bar: HTMLElement, label: string) => {
@@ -908,9 +922,7 @@ describe("suggestion review while opening a stored draft", () => {
       expect(opened.decisions).toHaveLength(0);
       expect(opened.uploads).toHaveLength(0);
       new Uint8Array(draft).set(new Uint8Array(PLAIN));
-      fireEvent.click(
-        screen.getByRole("button", { name: englishMessages.common.tryAgain }),
-      );
+      fireEvent.click(draftRetry());
       await waitFor(() => expect(opened.registration().editable).toBeTrue());
       const bar = await screen.findByRole("toolbar", {
         name: englishMessages.docxReview.barLabel,
@@ -1348,9 +1360,7 @@ describe("a change asked for while the document is locked", () => {
     });
     expect(opened.answersPosted()).toBe(0);
     expect(opened.uploads).toHaveLength(0);
-    const retry = screen.getByRole("button", {
-      name: englishMessages.common.tryAgain,
-    });
+    const retry = draftRetry();
     await act(async () => {
       retry.click();
     });
@@ -1675,4 +1685,61 @@ test("every comment that is not deleted is in the saved file, whatever the edits
     await editsKeepComments("viewing"),
     COMMENT_RUNS,
   );
+});
+
+test("a Word file that cannot open keeps its original and offers a retry", async () => {
+  const { DocumentUnavailable } =
+    await import("@/components/viewer/document-unavailable");
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  let retries = 0;
+  const view = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <DocumentUnavailable
+          file={{
+            workspaceId: WORKSPACE_ID,
+            entityId: ENTITY_ID,
+            fieldId: FIELD_ID,
+            fileName: "letter.docx",
+          }}
+          word
+          error={new Error("Invalid ZIP header")}
+          retry={() => {
+            retries++;
+          }}
+        />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    const notice = within(view.getByRole("alert"));
+    expect(
+      notice.getByRole("heading", {
+        name: englishMessages.fileDetail.wordOpenFailed,
+      }),
+    ).toBeDefined();
+    expect(
+      notice.getByText(englishMessages.fileDetail.fileUnchanged),
+    ).toBeDefined();
+    expect(view.queryByText("Invalid ZIP header")).toBeNull();
+    expect(
+      view.getByRole("button", { name: englishMessages.common.download }),
+    ).toBeDefined();
+    fireEvent.click(
+      view.getByRole("button", {
+        name: englishMessages.common.tryAgain,
+        description: `${englishMessages.fileDetail.wordOpenFailed} ${englishMessages.fileDetail.fileUnchanged}`,
+      }),
+    );
+    expect(retries).toBe(1);
+    fireEvent.click(
+      view.getByRole("button", { name: englishMessages.common.details }),
+    );
+    expect(view.getByText("Invalid ZIP header")).toBeDefined();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
 });

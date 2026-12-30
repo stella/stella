@@ -283,7 +283,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--document-id` — Document ID (string)
 - `stella document delete`
   - `--document-id` — Document ID to delete (string)
-  - optional: --version-id
+  - optional: --version-id, --confirmed-unsaved-text
 - `stella document field set`
   - `--document-id` — Document ID whose cell to set (string)
   - `--property-id` — Property ID, as returned by list_properties (string)

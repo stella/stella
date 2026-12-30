@@ -106,7 +106,7 @@ const AVATAR_RULE = "no-raw-user-avatar-primitive/no-raw-user-avatar-primitive";
 export const NO_NATIVE_UI_REGISTRY = {
   ".": notComponent("the package barrel; each module has its own row"),
   accordion: native(
-    "Collapsible from @stll/ui/collapsible for one disclosure, or Accordion " +
+    "Disclosure from @stll/ui/disclosure or Collapsible from @stll/ui/collapsible for one disclosure, or Accordion " +
       "from @stll/ui/accordion for a set of sections",
     { elements: ["details", "summary"] },
   ),
@@ -259,6 +259,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
   "disabled-control": notComponent("a disabled-state check for DOM tests"),
+  disclosure: owned(
+    nativeRuleId("accordion"),
+    "a single native disclosure shares the accordion rule for details and summary",
+  ),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
@@ -506,6 +510,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",
   ),
+  "speech-level": notComponent("speech level and colour calculations"),
   "split-button": noNative(
     "a Button and a Menu side by side; each part has its own rule",
   ),
@@ -829,6 +834,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
   ),
+  disclosure: webOnly("the browser owns the native details element"),
   "dotted-detail": renderer("DottedDetail from @stll/ui/dotted-detail", []),
   "document-identity-badge": webOnly(
     "a web review badge the app does not show",

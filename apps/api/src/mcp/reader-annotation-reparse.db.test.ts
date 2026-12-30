@@ -286,8 +286,8 @@ describe("reader marks across a re-parse of their decision", () => {
       // The stored `p-reasons-2` now names "Skarga została oddalona.".
       [
         {
-          placement: "placed",
-          anchor: "p-reasons-1",
+          placement: "orphaned",
+          reason: "quote_not_found",
           quote: "przepisy ustawy.",
         },
       ],
@@ -592,14 +592,14 @@ describe("reader marks across a re-parse of their decision", () => {
       [{ placement: "placed", anchor: "p-reasons-3", quote: "oddalona" }],
       [{ placement: "placed", anchor: "p-reasons-5", quote: "art. 5 ustawy" }],
     ]);
-    // Re-parsed: words that occur once follow; a repeat whose stored
+    // The short mark now lacks evidence for its edges. A repeat whose stored
     // position is gone has nothing to tell its occurrences apart.
     expect(
       (await listAfterReparse(caller, SECOND_PARSE)).annotations.map(
         (listed) => listed.passages,
       ),
     ).toEqual([
-      [{ placement: "placed", anchor: "p-reasons-2", quote: "oddalona" }],
+      [{ placement: "orphaned", reason: "quote_not_found", quote: "oddalona" }],
       [
         {
           placement: "orphaned",

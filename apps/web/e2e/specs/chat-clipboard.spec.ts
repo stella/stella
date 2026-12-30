@@ -1,3 +1,4 @@
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -17,7 +18,9 @@ test("a word copied from a transcript pastes only that selection", async ({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   const transcript = page.getByRole("log");
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 

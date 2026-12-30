@@ -108,6 +108,7 @@ const raise = (shown: PageHeldNotice) => {
           label: t("session.otherOrganization.continueIn", {
             organization: continueInOther.organizationName,
           }),
+          name: continueInOther.organizationName,
           onClick: continueInOther.open,
         };
   const back =

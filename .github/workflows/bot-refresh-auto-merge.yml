@@ -12,6 +12,7 @@ on:
         chore/provenance-update,
         bot/model-catalog-refresh,
         bot/upstream-pins-refresh,
+        chore/refresh-api-test-memory,
       ]
     types: [completed]
 
@@ -31,7 +32,8 @@ jobs:
       && github.event.workflow_run.conclusion == 'success'
       && (github.event.workflow_run.head_branch == 'chore/provenance-update'
       || github.event.workflow_run.head_branch == 'bot/model-catalog-refresh'
-      || github.event.workflow_run.head_branch == 'bot/upstream-pins-refresh')
+      || github.event.workflow_run.head_branch == 'bot/upstream-pins-refresh'
+      || github.event.workflow_run.head_branch == 'chore/refresh-api-test-memory')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -97,7 +99,10 @@ jobs:
                 : pull.head.ref === 'bot/upstream-pins-refresh'
                   ? file => upstreamPinPaths.some(path => path.test(file.filename))
                     || (upstreamPinSources.has(file.filename) && changesOnlyPins(file))
-                  : () => false;
+                  : pull.head.ref === 'chore/refresh-api-test-memory'
+                    ? file => file.filename === 'apps/api/scripts/test-peak-rss.json'
+                      && file.status === 'modified'
+                    : () => false;
             const files = await github.paginate('GET /repos/{owner}/{repo}/pulls/{pull_number}/files', {
               owner, repo, pull_number: pull.number, per_page: 100,
             });
@@ -108,6 +113,16 @@ jobs:
             // An upstream pin refresh also needs its own run's passing verdict.
             if (latest.head.ref === 'bot/upstream-pins-refresh' && !(latest.body ?? '').split('\n')
               .includes('Every moved generator and the tests of each package it feeds passed in the refresh run.')) return;
+            // Arming, labels and new heads start CI runs too, so a pull request
+            // that ever left the queue is not armed again. A failed read fails
+            // this step, which also arms nothing.
+            const timeline = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/timeline', {
+              owner, repo, issue_number: pull.number, per_page: 100,
+            });
+            if (timeline.some(({ event }) => event === 'removed_from_merge_queue')) {
+              await core.summary.addRaw(`Pull request #${pull.number} left the queue before, a person has to look.`).write();
+              return;
+            }
             core.setOutput('number', String(pull.number));
             core.setOutput('head', run.head_sha);
 

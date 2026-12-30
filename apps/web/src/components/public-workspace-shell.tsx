@@ -66,6 +66,7 @@ import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
 const SignInDialog = lazy(async () => {
   const module = await import("@/components/auth/sign-in-dialog");
@@ -80,6 +81,11 @@ const AppSidebar = lazy(async () => {
 const CreateMatterDialog = lazy(async () => {
   const module = await import("@/components/workspaces/create-matter-dialog");
   return { default: module.CreateMatterDialog };
+});
+
+const EntityDeletionDialog = lazy(async () => {
+  const module = await import("@/components/workspaces/entity-deletion-dialog");
+  return { default: module.EntityDeletionDialog };
 });
 
 const SearchDialog = lazy(async () => {
@@ -128,6 +134,9 @@ export const PublicWorkspaceShell = ({
   const audience = usePublicAudience();
   const createMatterDialogMounted = useCreateMatterStore(
     (state) => state.dialog.status !== "closed",
+  );
+  const deletionAsked = useEntityDeletionStore(
+    (state) => state.requests.length > 0,
   );
   const [authRedirectTo, setAuthRedirectTo] = useState<string | null>(null);
   const requestAuth = (redirectTo: string) => {
@@ -180,6 +189,11 @@ export const PublicWorkspaceShell = ({
                     open
                     redirectTo={authRedirectTo}
                   />
+                </Suspense>
+              )}
+              {audience.type === "member" && deletionAsked && (
+                <Suspense fallback={null}>
+                  <EntityDeletionDialog />
                 </Suspense>
               )}
               {authStatus.isAuthenticated && createMatterDialogMounted && (

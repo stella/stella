@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "Kopiju neizdevās dzēst",
     "unsavedCopyNotKeptDescription": "Jūsu pēdējās izmaiņas ir tikai šajā logā. Atstājiet to atvērtu un mēģiniet vēlreiz.",
     "unsavedCopyNotKeptTitle": "Vēl nav saglabāts",
+    "unsavedCopyOnlyInWindow": "Jūsu pēdējās izmaiņas ir tikai šajā logā. Atstājiet to atvērtu.",
     "unsavedCopyPrivate": "Šīs izmaiņas ir jūsu privātajā kopijā, nevis dokumentā.",
     "unsavedCopyReopen": "Atkārtoti atverot dokumentu, varēsiet saglabāt kopiju kā jaunu versiju.",
     "unsavedCopySafe": "Jūsu izmaiņas ir drošībā",

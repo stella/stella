@@ -183,7 +183,8 @@ globalThis.fetch = Object.assign(
     requests.push(`${request.method} ${path}`);
     if (
       request.method === "PUT" &&
-      path.endsWith(`/invoices/${WORKSPACE_ID}`)
+      (path.endsWith(`/invoices/${WORKSPACE_ID}`) ||
+        path.endsWith(`/invoices/${WORKSPACE_ID}/payment-instructions`))
     ) {
       drafts.push(await request.json());
       await holdDraft;
@@ -904,6 +905,57 @@ const addedExpense = (currency: string) => ({
   category: "other" as const,
   description: "Court fee",
   invoiceDescription: null,
+});
+
+test("a cash request is saved for review without issuing or recording a payment", async () => {
+  const base = opened();
+  await mountRefreshable({
+    ...base,
+    currency: "CZK",
+    paymentInstructionCurrency: "CZK",
+    buyer: { ...base.buyer, buyerCountry: "CZ" },
+    timeEntries: [{ ...openedEntry(), currency: "CZK" }],
+  });
+  const copy = messages.billing.invoiceComposer;
+  await click(copy.continueToDetails);
+  await click(copy.continueToIssue);
+  const method = messages.billing.invoices.payments;
+  const select = await screen.findByRole("combobox", { name: method.method });
+  const warning = screen.getByText(copy.xmlLimits);
+  expect(warning.id).toBeTruthy();
+  expect(select.getAttribute("aria-describedby")).toBe(warning.id);
+  await act(async () => {
+    fireEvent.mouseDown(select, { button: 0 });
+  });
+  const cash = await screen.findByRole("option", { name: method.methods.cash });
+  await act(async () => {
+    fireEvent.pointerDown(cash, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(cash, { button: 0, pointerType: "mouse" });
+    fireEvent.click(cash, { button: 0, detail: 1 });
+  });
+  expect(await screen.findByText(copy.instructionNotice)).toBeDefined();
+  expect(screen.queryByRole("button", { name: copy.issueInvoice })).toBeNull();
+  await click(copy.saveDraft);
+  await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(
+    requests.some((req) =>
+      req.endsWith(`/invoices/${WORKSPACE_ID}/payment-instructions`),
+    ),
+  ).toBe(true);
+  expect(
+    requests.some((req) => req.endsWith(`/invoices/${WORKSPACE_ID}`)),
+  ).toBe(false);
+  expect(drafts).toMatchObject([
+    {
+      currency: "CZK",
+      paymentInstruction: { method: "cash", xml: "unavailable" },
+    },
+  ]);
+  expect(
+    requests.some(
+      (req) => req.endsWith("/transition") || req.endsWith("/payments"),
+    ),
+  ).toBe(false);
 });
 
 test("work a refresh adds is listed and billed only once ticked", async () => {

@@ -48,7 +48,8 @@ const { createUnconfirmedEdits } =
   await import("@/components/docx/unconfirmed-edits");
 
 const messages = await loadLocaleMessages("en");
-const { confirm: LEAVE, goBackToEditing: STAY } = messages.common;
+const LEAVE = messages.session.leaveAction;
+const { goBackToEditing: STAY } = messages.common;
 
 const histories: ReturnType<typeof createBrowserHistory>[] = [];
 afterEach(async () => {
@@ -319,7 +320,7 @@ for (const {
   name,
   options,
   isAsked,
-  question = messages.common.unsavedLeaveConfirm,
+  question = messages.common.leaveUnsavedDescription,
 } of [
   {
     name: "a parked editor with unsaved text",
@@ -827,7 +828,7 @@ test.each([
       await upload;
     });
 
-    await screen.findByText(messages.common.unsavedLeaveConfirm);
+    await screen.findByText(messages.common.leaveUnsavedDescription);
     expect(change).not.toHaveBeenCalled();
     await press(STAY);
     expect(await outcome).toEqual({ type: "stayed" });
