@@ -281,6 +281,8 @@ const attachmentArb = fc.record({
         "契約書_最終版.pdf",
         "brief_⚖️📄.txt",
         'quote "and" \\ slash.txt',
+        "100%20percent%2Fsign_č.txt",
+        "=?UTF-8?B?SGVsbG8=?=.txt",
         "line\r\nbreak.txt",
         `${"Příliš_žluťoučký_kůň_العربية_日本語_⚖️_".repeat(3)}.pdf`,
       ),

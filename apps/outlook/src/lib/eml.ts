@@ -191,8 +191,10 @@ const encodeRfc2231Param = (paramName: string, rawValue: string): string => {
     segments.push(current);
   }
 
+  const rfc2047Param = `${paramName}="${encodeRfc2047(clean)}"`;
+
   if (segments.length === 1) {
-    return `${paramName}*=UTF-8''${segments[0] ?? ""}`;
+    return `${rfc2047Param};${CRLF} ${paramName}*=UTF-8''${segments[0] ?? ""}`;
   }
 
   const parts = segments.map((segment, index) =>
@@ -200,7 +202,7 @@ const encodeRfc2231Param = (paramName: string, rawValue: string): string => {
       ? `${paramName}*0*=UTF-8''${segment}`
       : `${paramName}*${index}*=${segment}`,
   );
-  return parts.join(`;${CRLF} `);
+  return `${rfc2047Param};${CRLF} ${parts.join(`;${CRLF} `)}`;
 };
 
 const sanitizeMediaType = (value: string): string => {
