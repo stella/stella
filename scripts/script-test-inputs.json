@@ -431,6 +431,7 @@
     "scripts/migration-commute.test.ts": ["**"],
     "scripts/migration-lock-census.test.ts": ["**"],
     "scripts/migration-order-refs.test.ts": ["**"],
+    "scripts/migration-rehearsal-base.test.ts": ["**"],
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp-targets.test.ts": ["**"],
