@@ -134,6 +134,7 @@
       "DialogTrigger",
       "DialogViewport",
       "DirectionalIcon",
+      "Disclosure",
       "DiscordLogoIcon",
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -861,6 +862,7 @@
       "DialogViewport"
     ],
     "./components/directional-icon": ["DirectionalIcon"],
+    "./components/disclosure": ["Disclosure"],
     "./components/field": [
       "Field",
       "FieldControl",
@@ -1228,6 +1230,7 @@
     ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
+    "./disclosure": ["Disclosure"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
