@@ -422,7 +422,7 @@ test.each(letters)(
         });
         expect(
           view.someProp("handlePaste", (handler) =>
-            handler(view, event, slice),
+            handler(view, event, slice, false),
           ),
         ).toBe(true);
       });
