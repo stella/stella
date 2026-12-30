@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Banguota linija",
       "styleStrikethrough": "Perbraukimas",
       "visibilityShared": "Bendrinama su organizacija",
-      "visibilitySharedWithMatter": "Bendrinama su byla"
+      "visibilitySharedWithMatter": "Bendrinama su byla",
+      "wordsUnavailable": "Paryškinimų ir komentarų šiuo metu negalima parodyti tekste. Jie išsaugoti ir vėl atsiras."
     },
     "contents": {
       "aiSection": "{section} (DI sugeneruota dalis)",

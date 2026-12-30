@@ -30,11 +30,20 @@ import type { ReaderAnnotationWrites } from "@/components/legal-reader/annotatio
 import { readerAnnotationTargetKey } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import {
+  isUnavailableReaderAnnotation,
+  readableReaderAnnotations,
   readerAnnotationKeys,
   readerAnnotationsOptions,
 } from "@/components/legal-reader/annotations/reader-annotations-query";
-import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
-import { useOptimisticAnnotationMutations } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
+import type {
+  ListedReaderAnnotation,
+  ReaderAnnotation,
+  UnavailableReaderAnnotation,
+} from "@/components/legal-reader/annotations/reader-annotations-query";
+import {
+  pendingReaderAnnotationRows,
+  useOptimisticMarkMutations,
+} from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { useReaderAnnotationHistory } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useSessionStorage } from "@/hooks/use-session-storage";
@@ -127,7 +136,14 @@ type ReaderAnnotations = {
   /** Marks this tab holds that no account owns yet. */
   guestCount: number;
   mode: "authenticated" | "guest";
+  /** Marks whose words the server could not give just now. */
+  unavailable: readonly UnavailableReaderAnnotation[];
 };
+
+const listedMarks = (listed: readonly ListedReaderAnnotation[]) => ({
+  annotations: readableReaderAnnotations(listed),
+  unavailable: listed.filter(isUnavailableReaderAnnotation),
+});
 
 const annotationRoute = (id: string) =>
   api.reader.annotations({
@@ -165,7 +181,9 @@ export const useReaderAnnotations = (
   useQueryViewError(dataView, `useReaderAnnotations.${target.type}:query`);
   const data = dataView.type === "items" ? dataView.items : undefined;
 
-  const { create, remove, update } = useOptimisticAnnotationMutations({
+  const listed = optionalArray(data);
+
+  const { create, remove, update } = useOptimisticMarkMutations({
     deleteErrorOwner: "toast",
     handlerId: `reader-annotations.${target.type}`,
     create: async (input: CreateAnnotationInput) => {
@@ -176,7 +194,7 @@ export const useReaderAnnotations = (
       });
       return unwrapApiResponse(response);
     },
-    pendingInput: (input) => input,
+    pendingRows: pendingReaderAnnotationRows,
     queryKey,
     remove: async (id: string) =>
       unwrapApiResponse(await annotationRoute(id).delete()),
@@ -281,6 +299,8 @@ export const useReaderAnnotations = (
   };
 
   const guestWrites: ReaderAnnotationWrites = {
+    // This tab holds the words of its own marks.
+    unavailableIds: () => [],
     create: async (input: CreateAnnotationInput) => {
       const before = currentGuestStore();
       if (before.items.length >= GUEST_ANNOTATIONS_MAX_ITEMS) {
@@ -330,16 +350,16 @@ export const useReaderAnnotations = (
         ? guestWrites
         : accountAnnotationWrites({
             mutations: { create, remove, update },
-            openedRows: optionalArray(data),
+            openedRows: listed,
             // The cache, not this render: it already holds what a write just
             // stored.
-            rows: () => optionalArray(queryClient.getQueryData(queryKey)),
+            listed: () => optionalArray(queryClient.getQueryData(queryKey)),
           }),
   });
 
   if (user !== null) {
     return {
-      annotations: optionalArray(data),
+      ...listedMarks(listed),
       controller,
       guestCount: 0,
       mode: "authenticated",
@@ -355,6 +375,7 @@ export const useReaderAnnotations = (
     controller,
     guestCount: guestAnnotationsOnTarget(guestStore, targetKey).length,
     mode: "guest",
+    unavailable: [],
   };
 };
 
@@ -387,8 +408,8 @@ type AccountAnnotationWritesOptions = {
       input: UpdateAnnotationInput & { expectedUpdatedAt: string },
     ) => Promise<unknown>;
   };
-  openedRows: readonly ReaderAnnotation[];
-  rows: () => readonly ReaderAnnotation[];
+  openedRows: readonly ListedReaderAnnotation[];
+  listed: () => readonly ListedReaderAnnotation[];
 };
 
 /** A failed write has already rolled the cache back and told the reader why
@@ -396,7 +417,7 @@ type AccountAnnotationWritesOptions = {
 function accountAnnotationWrites({
   mutations: { create, remove, update },
   openedRows,
-  rows,
+  listed,
 }: AccountAnnotationWritesOptions): ReaderAnnotationWrites {
   return {
     create: async (input) =>
@@ -405,7 +426,11 @@ function accountAnnotationWrites({
       ),
     remove: async (id) =>
       (await Result.tryPromise(async () => remove(id))).map(() => undefined),
-    rows,
+    rows: () => readableReaderAnnotations(listed()),
+    unavailableIds: () =>
+      listed()
+        .filter(isUnavailableReaderAnnotation)
+        .map(({ id }) => id),
     update: async (input) => {
       const opened = openedRows.find((row) => row.id === input.id);
       if (!opened) {

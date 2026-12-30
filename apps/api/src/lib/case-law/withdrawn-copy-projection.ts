@@ -117,6 +117,11 @@ export class WithdrawnCopyProjection {
     return this.label;
   }
 
+  /** Whether nothing is known about any decision, rather than who is hidden. */
+  get statusUnread(): boolean {
+    return this.hidden.type === "status-unread";
+  }
+
   private hides(decisionId: string): boolean {
     switch (this.hidden.type) {
       case "withdrawn":

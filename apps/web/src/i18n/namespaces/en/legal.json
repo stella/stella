@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Squiggly",
       "styleStrikethrough": "Strikethrough",
       "visibilityShared": "Shared with organization",
-      "visibilitySharedWithMatter": "Shared with the matter"
+      "visibilitySharedWithMatter": "Shared with the matter",
+      "wordsUnavailable": "Highlights and comments can't be shown in the text right now. They are saved and will appear again."
     },
     "contents": {
       "aiSection": "{section} (AI-generated section)",

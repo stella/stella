@@ -351,6 +351,7 @@ export const publicFixtureResponse = (
     case "/v1/reader/annotations":
       return Response.json({
         items: [],
+        unavailableItems: [],
         limit: 100,
         nextCursor: null,
       } satisfies NonNullable<
