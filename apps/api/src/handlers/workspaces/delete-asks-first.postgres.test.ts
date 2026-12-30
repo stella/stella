@@ -11,6 +11,7 @@ import * as v from "valibot";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { PermissionInput } from "@stll/permissions";
 import { createTestClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
 
@@ -42,7 +43,11 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  type AuthorizedMemberRole,
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import type { UnpublishedText } from "@/api/lib/workspace-deletion";
@@ -99,6 +104,35 @@ const prepare = async () => {
         where: { workspaceId: { eq: f.workspaceId } },
       })
     )?.id ?? panic("The matter has no file column");
+
+  const askAs = async (
+    memberRole: AuthorizedMemberRole,
+    about: "matter" | "document",
+  ) => {
+    const identity = {
+      organizationId: f.organizationId,
+      serverValidatedWorkspaceIds: [f.workspaceId],
+      userId: f.userId,
+    };
+    return await readEndingText.handler(
+      createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
+        scopedDb: createMembershipScopedDb(rlsDb, identity),
+        safeDb: createMembershipSafeDb(rlsDb, identity),
+        // The question writes nothing, so nothing is recorded either.
+        audit: async () => await Promise.resolve(panic("Nothing to record")),
+        workspaceId: f.workspaceId,
+        memberRole,
+        session: { activeOrganizationId: f.organizationId },
+        user: { id: f.userId },
+        request: new Request("https://example.test/ending-text"),
+        body:
+          about === "matter"
+            ? { type: "matter" }
+            : { type: "items", entityIds: [entityId] },
+        params: { workspaceId: f.workspaceId },
+      }),
+    );
+  };
 
   const draftOf = (createdBy: SafeId<"user">) => {
     const id = createSafeId<"desktopEditSession">();
@@ -248,29 +282,12 @@ const prepare = async () => {
     },
     /** The question as the dialog asks it, with the rights of a request. */
     ask: async () => {
-      const identity = {
-        organizationId: f.organizationId,
-        serverValidatedWorkspaceIds: [f.workspaceId],
-        userId: f.userId,
-      };
-      const answer = await readEndingText.handler(
-        createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
-          scopedDb: createMembershipScopedDb(rlsDb, identity),
-          safeDb: createMembershipSafeDb(rlsDb, identity),
-          // The question writes nothing, so nothing is recorded either.
-          audit: async () => await Promise.resolve(panic("Nothing to record")),
-          workspaceId: f.workspaceId,
-          session: { activeOrganizationId: f.organizationId },
-          user: { id: f.userId },
-          request: new Request("https://example.test/ending-text"),
-          body: { type: "matter" },
-          params: { workspaceId: f.workspaceId },
-        }),
-      );
+      const answer = await askAs(sessionMemberRole("owner"), "matter");
       return isHttpStatusResponse(answer)
         ? panic("The question was refused")
         : answer.endingText;
     },
+    askAs,
     /** The deletion itself, with whose rights it had before and after. */
     execute: async ({
       before = async () => await Promise.resolve(),
@@ -489,6 +506,32 @@ describe.skipIf(!enabled)("deleting a matter asks first (PostgreSQL)", () => {
     expect(refused?.message).toContain("Archive it");
     expect(refused?.endingText).toBeUndefined();
     expect(await matter.isThere()).toBe(true);
+  });
+
+  test("the right to delete a document answers about it, not about the matter", async () => {
+    await matter.openDraft();
+    const limitedTo = (permissions: PermissionInput) =>
+      authorizedMemberRole({
+        role: "member",
+        credential: { type: "attenuated", permissions },
+      });
+    const documents = limitedTo({ workspace: ["read"], entity: ["delete"] });
+    const matters = limitedTo({ workspace: ["read", "delete"] });
+
+    expect(await matter.askAs(documents, "document")).toMatchObject({
+      endingText: { kept: { names: [COLLEAGUE] } },
+    });
+    expect(await matter.askAs(matters, "matter")).toMatchObject({
+      endingText: { lost: { names: [COLLEAGUE] } },
+    });
+    for (const refused of [
+      await matter.askAs(documents, "matter"),
+      await matter.askAs(matters, "document"),
+      await matter.askAs(sessionMemberRole("external"), "matter"),
+    ]) {
+      expect(refused).toMatchObject({ code: 403 });
+      expect(JSON.stringify(refused)).not.toContain(COLLEAGUE);
+    }
   });
 
   test("the dialog and the deletion ask about the same text", async () => {
