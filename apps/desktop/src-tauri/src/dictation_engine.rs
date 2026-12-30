@@ -1477,12 +1477,18 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>, generation: Option<u6
       | Failure::PasteUnreadInsert
       | Failure::PasteReplaced),
     ) => {
-      dictation::report_failure(
+      let still_held = match last.source {
+        LastSource::Temporary { generation, .. } => Some(generation),
+        LastSource::History(_) => None,
+      };
+      dictation::report_input_failure_with_retype(
         app,
         Failed {
           failure,
           kept_in_history: matches!(last.source, LastSource::History(_)),
         },
+        None,
+        still_held,
       );
     }
     Err(failure) => tracing::info!(?failure, "dictation retype: nothing typed"),

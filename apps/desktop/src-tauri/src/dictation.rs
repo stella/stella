@@ -2254,6 +2254,8 @@ fn stop(app: &AppHandle) {
   if let Some(history_listener) = history_listener {
     app.unlisten(history_listener);
   }
+  // An open notice offers held text again only while it is held.
+  crate::dictation_notice::refresh_panel(app);
 }
 
 /// Called once the desktop app has finished starting up so preview warm-up

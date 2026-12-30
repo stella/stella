@@ -9,7 +9,7 @@ stella keeps the previous clipboard in memory and restores it after a read,
 unless another copy has taken its place. If no read arrives within three
 seconds, the text stays available for manual paste. A notice gives the
 shortcut. A late read can still restore the earlier copy. Quitting while a
-paste is pending leaves the dictated text available and discards the backup.
+paste is pending restores the earlier copy.
 
 Remote desktops, virtual machines and Windows terminals without a known
 paste shortcut receive keystrokes instead. stella also types when it cannot
