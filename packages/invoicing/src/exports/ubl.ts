@@ -6,6 +6,7 @@ import { invoiceTransferScheme } from "../transfer-scheme";
 import type { InvoiceParty, VatTreatment } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   countryCodeOf,
   effectiveVatRateBps,
   exportFileNamer,
@@ -430,8 +431,9 @@ const document = (
 export const buildUblFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  if (records.length === 0) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
   // EN 16931 requires both parties' country codes (BR-09, BR-11).
   for (const record of records) {

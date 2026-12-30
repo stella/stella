@@ -275,6 +275,8 @@ const readInvoiceById = createSafeHandler(
       // The answers about the invoice are of the invoice as it is returned.
       readInSnapshot(safeDb, async (tx) => {
         const invoice = await tx.query.invoices.findFirst({
+          // Document readers carry the instruction before draft editing supports it.
+          columns: { paymentInstruction: false },
           where: {
             id: { eq: params.invoiceId },
             RAW: (table) => invoiceInMatter(table, workspaceId),

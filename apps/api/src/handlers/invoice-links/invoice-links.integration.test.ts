@@ -8,6 +8,7 @@ import {
   INVOICE_LINE_SOURCE,
   INVOICE_SEND_LIMITS,
 } from "@stll/api-contract";
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import { compareCodeUnit } from "@stll/collation";
 import {
   buildCzechQrPaymentPayload,
@@ -138,6 +139,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { replacePgliteInvoiceLinkDocument } from "@/api/tests/pglite-schema";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -376,7 +378,9 @@ const seedInvoice = async ({
   tenant = "A",
   status,
   lineCount = 1,
+  paymentInstruction = null,
 }: {
+  paymentInstruction?: (typeof INVOICE_PAYMENT_INSTRUCTIONS)[number] | null;
   tenant?: Tenant;
   status: InvoiceStatus;
   lineCount?: number;
@@ -389,6 +393,7 @@ const seedInvoice = async ({
     organizationId,
     workspaceId,
     invoiceNumber: numberOf(invoiceId),
+    paymentInstruction,
     invoiceDate: "2026-10-01",
     taxableSupplyDate: "2026-10-01",
     dueDate: "2026-10-15",
@@ -2529,6 +2534,25 @@ describe("invoice send row security", () => {
 });
 
 describe("opening an invoice link", () => {
+  test("replacing the document projection refuses changed privileges and rolls back", async () => {
+    const { token } = await sentInvoice("access-check@example.test");
+    const replacement = await Result.tryPromise(
+      async () =>
+        await testDb.transaction(async (tx) => {
+          await tx.execute(
+            sql`REVOKE EXECUTE ON FUNCTION public.invoice_link_invoice(text) FROM stella`,
+          );
+          await replacePgliteInvoiceLinkDocument(tx);
+          return tx.rollback();
+        }),
+    );
+    expect(replacement.isErr()).toBe(true);
+    if (replacement.isErr()) {
+      expect(getPgErrorCode(replacement.error)).toBe("P0001");
+    }
+    expect((await post(server, "view", { token })).status).toBe(200);
+  });
+
   test("public token scopes have no matter authority while authenticated matter reads remain available", async () => {
     const { token } = await sentInvoice("narrow-public-scope@example.test");
     const base = tokenDb();
@@ -3806,6 +3830,51 @@ describe("the amount a client page and email state as due", () => {
     return { amountDue: message.amountDue, token: tokenSentTo(to) };
   };
 
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "a link requests %s for the remaining amount without bank details",
+    async (paymentInstruction) => {
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        paymentInstruction,
+      });
+      await addPayment(invoiceId, { amount: 60_000, paidOn: "2026-10-02" });
+      const { token, amountDue } = await sendTo(
+        invoiceId,
+        `terms-${paymentInstruction}@example.test`,
+      );
+      expect(amountDue).toBe(money(40_000));
+      expect(await memberBalance(invoiceId)).toBe(40_000);
+      const response = await post(server, "view", { token });
+      expect(response.status).toBe(200);
+      const page: unknown = await response.json();
+      const labels = INVOICE_PDF_LABELS.cs;
+      expect(page).toMatchObject({
+        settlement: { kind: "open" },
+        outstandingAmount: 40_000,
+        payment: {
+          amountDue: { value: money(40_000) },
+          details: [
+            { label: labels.paymentMethod, value: labels[paymentInstruction] },
+          ],
+          qrSvg: null,
+        },
+        files: { eInvoice: null },
+      });
+      expect(JSON.stringify(page)).not.toContain("IBAN");
+      const unsupported = await post(server, "download", {
+        token,
+        file: "e_invoice",
+      });
+      expect(unsupported.status).toBe(409);
+      expect(await unsupported.json()).toMatchObject({
+        code: "e_invoice_not_buildable",
+      });
+      expect(
+        (await post(server, "download", { token, file: "pdf" })).status,
+      ).toBe(200);
+    },
+  );
+
   test("a fully credited invoice states nothing due and requests no payment, and the link stays open", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     const { token } = await sendTo(invoiceId, "credited-full@example.test");
@@ -3979,6 +4048,22 @@ describe("invoice exports state a payment only for money received", () => {
       authenticated: records(authenticated),
     };
   };
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "member and link export readers preserve %s without asserting payment",
+    async (paymentInstruction) => {
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        paymentInstruction,
+      });
+      const exports = await exportRecords(invoiceId);
+      for (const records of [exports.authenticated, exports.public]) {
+        expect(records).toMatchObject([{ paymentInstruction, paidDate: null }]);
+        expect(buildIsdocFiles(records).isErr()).toBe(true);
+        expect(buildUblFiles(records).isErr()).toBe(true);
+        expect(buildMoneyS3Xml(records).isErr()).toBe(true);
+      }
+    },
+  );
   const paidOnColumn = (table: ReturnType<typeof buildInvoiceSummaryTable>) => {
     const column = table.headers.indexOf("Paid on");
     return table.rows.map((row) => {

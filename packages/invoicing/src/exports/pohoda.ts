@@ -8,6 +8,7 @@ import {
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   clip,
   countryCodeOf,
   czechVatBandOf,
@@ -190,10 +191,11 @@ export const buildPohodaXml = (
   records: readonly InvoiceExportRecord[],
   packageId: string,
 ): InvoiceExportResult<string> => {
-  const first = records[0];
-  if (!first) {
-    return invalidInput("There are no issued invoices to export");
+  const batch = checkXmlInvoices(records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
   }
+  const first = batch.value;
   const deducting = refuseAdvanceDeductions({
     records,
     format: "pohoda",
