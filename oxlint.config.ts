@@ -2139,6 +2139,7 @@ const config = {
     "no-chat-turn-ordinal-write/no-chat-turn-ordinal-write": "error",
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
+    "no-strict-stored-ast/no-strict-stored-ast": "error",
     "docs-source-policy/docs-source-policy": "error",
     // Code or data ported from a named third-party project is backed by a
     // notice file that names it, and a published package ships that notice.
@@ -2557,6 +2558,7 @@ const config = {
     "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
+    "./.oxlint-plugins/no-strict-stored-ast.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
     "./.oxlint-plugins/no-raw-api-url.ts",
     "./.oxlint-plugins/no-raw-resource-uri.ts",

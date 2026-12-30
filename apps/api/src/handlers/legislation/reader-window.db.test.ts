@@ -20,11 +20,13 @@ import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-b
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readStatuteBySlugQuerySchema } from "@/api/handlers/legislation/by-slug";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
+import { statuteReaderSuccessResponseSchema } from "@/api/handlers/legislation/reader-response";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -38,6 +40,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
 let legislationDb: LegislationReadDb;
 
 const sourceId = createSafeId<"legislationSource">();
+const regulation = createSafeId<"legislationDocument">();
 const longAct = createSafeId<"legislationDocument">();
 const shortAct = createSafeId<"legislationDocument">();
 const plainAct = createSafeId<"legislationDocument">();
@@ -146,13 +149,16 @@ beforeAll(async () => {
   await db
     .insert(legislationSources)
     .values([{ id: sourceId, adapterKey: "window-open", name: "Open" }]);
-  await db
-    .insert(legislationDocuments)
-    .values([
-      seed(longAct, "CZ/2020/1", { documentAst: LONG_AST }),
-      seed(shortAct, "CZ/2020/2", { documentAst: SHORT_AST }),
-      seed(plainAct, "CZ/2020/3", { fulltext: LONG_TEXT }),
-    ]);
+  await db.insert(legislationDocuments).values([
+    // Exercise the stored excerpt on the suite's published synthetic source.
+    seed(regulation, "CZ/2020/4", {
+      documentAst: ecfrAuthority,
+      fulltext: "fallback",
+    }),
+    seed(longAct, "CZ/2020/1", { documentAst: LONG_AST }),
+    seed(shortAct, "CZ/2020/2", { documentAst: SHORT_AST }),
+    seed(plainAct, "CZ/2020/3", { fulltext: LONG_TEXT }),
+  ]);
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
       db,
@@ -185,6 +191,21 @@ const headWindowOf = (window: DocumentWindow): DocumentHeadWindow =>
   window.kind === DOCUMENT_WINDOW_KIND.head
     ? window
     : panic("Expected a head window");
+
+test("the eCFR authority stays after the rule in the statute answer", async () => {
+  const read = statuteOf(
+    await readPublicLegislationHandler(regulation, legislationDb, "pages", {
+      window: "head",
+    }),
+  );
+  expect(read.fulltext).toBeNull();
+  expect(
+    v.parse(
+      statuteReaderSuccessResponseSchema.entries.documentAst,
+      read.documentAst,
+    ),
+  ).toEqual(ecfrAuthority);
+});
 
 describe("a head read", () => {
   test("of a long act stays within the window, cut at a block, with its later headings", async () => {

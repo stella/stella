@@ -571,6 +571,41 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["packages/ui/src/effects/effects.ts"],
     },
   ],
+  "no-strict-stored-ast": [
+    {
+      messageId: "strictStoredAst",
+      message:
+        "Use hasReadableAst for stored documents. {{name}} enforces parser output order.",
+      modules: [
+        "@stll/legal-ast",
+        "@stll/legal-ast/document-ast",
+        "packages/legal-ast/src/document-ast",
+        "packages/legal-ast/src",
+      ],
+      restriction: {
+        type: "exports",
+        names: new Set(["hasUsableAst", "isDocumentAst", "documentAstSchema"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: [
+        "packages/legal-ast/src/index.ts",
+        "packages/case-law-ingestion-core/src/document-stage-observation.ts",
+        "apps/api/scripts/seed-case-law-provisions.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts",
+        "apps/api/src/handlers/case-law/ingestion/retention/retention-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
+        "apps/api/src/handlers/case-law/ingestion/portal-document-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/replay.ts",
+        "apps/api/src/handlers/case-law/decisions/transient-document.ts",
+        "apps/api/src/lib/case-law/corpus-ast-census.ts",
+        "apps/api/src/lib/legal-search/collection-document-part.ts",
+        "apps/api/src/lib/legal-search/decision-body-state.ts",
+        "scripts/parser-output-fixtures.ts",
+      ],
+    },
+  ],
   // A layout effect blocks paint, and one that writes state renders twice
   // before the user sees anything. The few things that must happen before
   // paint go through named wrappers, so each is a greppable host write. Hit
