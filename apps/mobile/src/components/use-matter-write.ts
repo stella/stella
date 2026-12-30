@@ -36,8 +36,9 @@ export const useMatterWrite = (source: AccessTokenSource) => {
     running.current = true;
     startSaving(async () => {
       setFailure(null);
-      const saved = await save();
-      running.current = false;
+      const saved = await save().finally(() => {
+        running.current = false;
+      });
       if (Result.isOk(saved)) {
         changed("matters");
         then(saved.value);
