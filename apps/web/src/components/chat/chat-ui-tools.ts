@@ -88,6 +88,7 @@ import type {
   SharedChatUITools,
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
+import { withLocalRunHarness } from "@/features/chat/chat-local-run-harness";
 import { withLocalRunLimitResetsAt } from "@/features/chat/chat-local-run-limit";
 import type { TranslationKey } from "@/i18n/types";
 import type {
@@ -1344,12 +1345,15 @@ export const getChatAssistantTurnError = (
   switch (outcome.type) {
     case "failed":
       return outcome.refusal === undefined
-        ? withLocalRunLimitResetsAt(
-            withProviderDiagnostic(
-              new Error(outcome.error),
-              outcome.providerDiagnostic,
+        ? withLocalRunHarness(
+            withLocalRunLimitResetsAt(
+              withProviderDiagnostic(
+                new Error(outcome.error),
+                outcome.providerDiagnostic,
+              ),
+              outcome.limitResetsAt,
             ),
-            outcome.limitResetsAt,
+            outcome.harness,
           )
         : toAPIError({
             status: ACTION_ADMISSION_REFUSALS[outcome.refusal.code].status,

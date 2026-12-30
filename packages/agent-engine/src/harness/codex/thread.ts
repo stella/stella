@@ -32,8 +32,14 @@ import type { AppServerClient } from "./app-server-client";
 import { readableCodexMessage } from "./errors";
 import type { GitConfigFolder } from "./git-identity";
 import {
+  type CodexPermissionsAsked,
+  keepsPermissions,
+  keepsProfile,
+} from "./permissions-in-effect";
+import {
   CODEX_APPROVALS_REVIEWER,
   type CodexFolderTrust,
+  type CodexThreadRequest,
   type CodexThreadSettings,
   SkillsListResponseSchema,
   ThreadResponseSchema,
@@ -47,6 +53,11 @@ import {
  * and the outcome says why, so the turn falls back to the portable
  * transcript visibly; a session another Codex process holds open fails the
  * turn instead.
+ *
+ * Every request names the approval policy. A Codex that refuses the request
+ * is asked once more without it, and no thread is used, however it was opened,
+ * unless Codex reports it at the permissions asked for or stricter
+ * (`permissions-in-effect.ts`).
  */
 
 const SANDBOX_MODE = {
@@ -413,7 +424,7 @@ const threadParams = (
     projects: CodexFolderTrust;
     gitConfig: GitConfigFolder | null;
   },
-): Result<CodexThreadSettings, HarnessStartError> => {
+): Result<ThreadAsk, HarnessStartError> => {
   if (
     !MCP_SERVER_NAME.test(input.mcp.serverName) ||
     (input.browser !== null && !MCP_SERVER_NAME.test(input.browser.serverName))
@@ -436,7 +447,7 @@ const threadParams = (
   if (profile && Result.isError(profile)) {
     return profile;
   }
-  return Result.ok({
+  const settings: CodexThreadSettings = {
     model: input.model,
     cwd: input.workspaceDir,
     approvalPolicy: level.approvalPolicy,
@@ -486,53 +497,152 @@ const threadParams = (
       // policy, containment, budgets and the sign-in handoff.
       ...(input.browser === null ? {} : browserServers(input.browser)),
     },
+  };
+  return Result.ok({ settings, asked: askedOf(settings, network) });
+};
+
+/** A thread's settings, and what Codex's report of it is compared with. */
+type ThreadAsk = {
+  settings: CodexThreadSettings;
+  asked: CodexPermissionsAsked;
+};
+
+const askedOf = (
+  settings: CodexThreadSettings,
+  networkAccess: boolean,
+): CodexPermissionsAsked => ({
+  approvalPolicy: settings.approvalPolicy,
+  sandbox: settings.sandbox ?? null,
+  permissions: settings.permissions ?? null,
+  networkAccess,
+});
+
+export const permissionsNotKept = () =>
+  new HarnessStartError({
+    reason: "sandbox_unavailable",
+    message: "Codex did not keep to the permissions chosen for this run.",
+  });
+
+type ThreadRequestFailure = {
+  reason: "rejected" | "other";
+  message: string;
+  /** The request was refused with the approval policy and without it. */
+  policyRefused: boolean;
+};
+
+type ThreadAnswer = {
+  raw: unknown;
+  /** Codex refused the approval policy by name, and this is without it. */
+  unnamed: boolean;
+};
+
+/**
+ * Send a thread request, and once more without the approval policy if Codex
+ * refuses it: a release that no longer takes the policy by name may still run
+ * at it, which its answer says. `isAnswer` tells a refusal that is about the
+ * session, not the settings, and is not asked again.
+ */
+const requestThread = async (
+  send: (
+    settings: CodexThreadRequest,
+  ) => ReturnType<AppServerClient["request"]>,
+  settings: CodexThreadSettings,
+  isAnswer: (message: string) => boolean = () => false,
+): Promise<Result<ThreadAnswer, ThreadRequestFailure>> => {
+  const named = await send(settings);
+  if (Result.isOk(named)) {
+    return Result.ok({ raw: named.value, unnamed: false });
+  }
+  const { reason, message } = named.error;
+  if (reason !== "rejected" || isAnswer(message)) {
+    return Result.err({
+      reason: reason === "rejected" ? "rejected" : "other",
+      message,
+      policyRefused: false,
+    });
+  }
+  const { approvalPolicy: _refused, ...unnamedSettings } = settings;
+  const unnamed = await send(unnamedSettings);
+  if (Result.isOk(unnamed)) {
+    return Result.ok({ raw: unnamed.value, unnamed: true });
+  }
+  return Result.err({
+    reason: unnamed.error.reason === "rejected" ? "rejected" : "other",
+    message: unnamed.error.message,
+    // The same words both times: the refusal is about something else.
+    policyRefused:
+      unnamed.error.reason === "rejected" && unnamed.error.message !== message,
   });
 };
 
-const threadIdOf = (raw: unknown, params: CodexThreadSettings) => {
+type OpenedAt =
+  | { status: "kept"; threadId: string }
+  | { status: "malformed" | "profile_missing" | "not_kept" };
+
+/** The thread an answer opened, if Codex runs it at what was asked. */
+const openedAt = (raw: unknown, asked: CodexPermissionsAsked): OpenedAt => {
   const parsed = v.safeParse(ThreadResponseSchema, raw);
   if (!parsed.success) {
-    return null;
+    return { status: "malformed" };
   }
-  const active = parsed.output.activePermissionProfile;
-  if (
-    params.permissions !== undefined &&
-    (active?.id !== params.permissions ||
-      (active.extends !== null && active.extends !== undefined))
-  ) {
-    return null;
+  if (!keepsProfile(parsed.output.activePermissionProfile, asked.permissions)) {
+    return { status: "profile_missing" };
   }
-  return parsed.output.thread.id;
+  return keepsPermissions(parsed.output, asked)
+    ? { status: "kept", threadId: parsed.output.thread.id }
+    : { status: "not_kept" };
 };
 
 type OpenedThread = {
   threadId: string;
   continuation: HarnessContinuation;
+  asked: CodexPermissionsAsked;
 };
 
 const startThread = async (
   client: AppServerClient,
-  params: CodexThreadSettings,
+  { settings, asked }: ThreadAsk,
   continuation: HarnessContinuation,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
-  const started = await client.request("thread/start", params);
-  const threadId = Result.isOk(started)
-    ? threadIdOf(started.value, params)
-    : null;
-  if (threadId === null) {
-    if (params.permissions !== undefined) {
-      return Result.err(profileUnavailable());
+  const started = await requestThread(
+    async (params) => await client.request("thread/start", params),
+    settings,
+  );
+  if (Result.isError(started)) {
+    if (started.error.policyRefused) {
+      return Result.err(permissionsNotKept());
     }
     return Result.err(
-      new HarnessStartError({
-        reason: "start_rejected",
-        message: Result.isError(started)
-          ? readableCodexMessage(started.error.message)
-          : "The harness answered thread/start with an unexpected shape.",
-      }),
+      settings.permissions === undefined
+        ? new HarnessStartError({
+            reason: "start_rejected",
+            message: readableCodexMessage(started.error.message),
+          })
+        : profileUnavailable(),
     );
   }
-  return Result.ok({ threadId, continuation });
+  const opened = openedAt(started.value.raw, asked);
+  switch (opened.status) {
+    case "kept":
+      return Result.ok({ threadId: opened.threadId, continuation, asked });
+    case "not_kept":
+      return Result.err(permissionsNotKept());
+    case "profile_missing":
+      return Result.err(profileUnavailable());
+    case "malformed":
+      return Result.err(
+        settings.permissions === undefined
+          ? new HarnessStartError({
+              reason: "start_rejected",
+              message:
+                "The harness answered thread/start with an unexpected shape.",
+            })
+          : profileUnavailable(),
+      );
+    default:
+      opened satisfies never;
+      return panic("Unknown thread answer");
+  }
 };
 
 /**
@@ -544,15 +654,18 @@ const startThread = async (
 const completionThreadParams = (
   input: HarnessCompletionInput,
   projects: CodexFolderTrust,
-): CodexThreadSettings => ({
-  model: input.model,
-  cwd: input.workspaceDir,
-  approvalPolicy: "never",
-  approvalsReviewer: CODEX_APPROVALS_REVIEWER,
-  sandbox: "read-only",
-  developerInstructions: input.instructions,
-  config: { projects, web_search: WEB_SEARCH_MODE.off },
-});
+): ThreadAsk => {
+  const settings: CodexThreadSettings = {
+    model: input.model,
+    cwd: input.workspaceDir,
+    approvalPolicy: "never",
+    approvalsReviewer: CODEX_APPROVALS_REVIEWER,
+    sandbox: "read-only",
+    developerInstructions: input.instructions,
+    config: { projects, web_search: WEB_SEARCH_MODE.off },
+  };
+  return { settings, asked: askedOf(settings, false) };
+};
 
 /** Open a fresh thread for a completion. */
 export const openCompletionThread = async (
@@ -585,20 +698,31 @@ type Reopening = {
  * the thread from its rollout with this turn's settings, never the stored
  * ones, and an archived thread is unarchived first. A refusal starts a new
  * thread and says why, so the turn falls back to the transcript visibly,
- * except for a thread another Codex process holds open.
+ * except for a thread another Codex process holds open. So does a thread that
+ * opened only without the approval policy and kept the wider one it was
+ * stored with.
  */
 const reopenThread = async (
   client: AppServerClient,
-  params: CodexThreadSettings,
+  ask: ThreadAsk,
   { method, threadId, params: extra, opened }: Reopening,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
+  const { settings, asked } = ask;
   const reopen = async () =>
-    await client.request(method, {
-      threadId,
-      ...extra,
-      excludeTurns: true,
-      ...params,
-    });
+    await requestThread(
+      async (params) =>
+        await client.request(method, {
+          threadId,
+          ...extra,
+          excludeTurns: true,
+          ...params,
+        }),
+      settings,
+      (message) =>
+        ARCHIVED.test(message) ||
+        ACTIVE_WRITER.test(message) ||
+        SESSION_MISSING.test(message),
+    );
   let reopened = await reopen();
   if (Result.isError(reopened) && ARCHIVED.test(reopened.error.message)) {
     const unarchived = await client.request("thread/unarchive", { threadId });
@@ -607,19 +731,38 @@ const reopenThread = async (
     }
   }
   if (Result.isOk(reopened)) {
-    const reopenedId = threadIdOf(reopened.value, params);
-    if (reopenedId === null) {
-      if (params.permissions !== undefined) {
+    const at = openedAt(reopened.value.raw, asked);
+    switch (at.status) {
+      case "kept":
+        return Result.ok({
+          threadId: at.threadId,
+          continuation: opened,
+          asked,
+        });
+      case "not_kept":
+        return reopened.value.unnamed
+          ? startThread(client, ask, {
+              type: "resume_unavailable",
+              reason: "resume_rejected",
+              message:
+                "Codex reopened the session at other permissions than chosen.",
+            })
+          : Result.err(permissionsNotKept());
+      case "profile_missing":
         return Result.err(profileUnavailable());
-      }
-      return Result.err(
-        new HarnessStartError({
-          reason: "protocol_violation",
-          message: `The harness answered ${method} with an unexpected shape.`,
-        }),
-      );
+      case "malformed":
+        return Result.err(
+          settings.permissions === undefined
+            ? new HarnessStartError({
+                reason: "protocol_violation",
+                message: `The harness answered ${method} with an unexpected shape.`,
+              })
+            : profileUnavailable(),
+        );
+      default:
+        at satisfies never;
+        return panic("Unknown thread answer");
     }
-    return Result.ok({ threadId: reopenedId, continuation: opened });
   }
   // Only a refusal falls back to a new session: a closed or silent harness
   // cannot start one either.
@@ -642,7 +785,7 @@ const reopenThread = async (
       }),
     );
   }
-  return startThread(client, params, {
+  return startThread(client, ask, {
     type: "resume_unavailable",
     reason: SESSION_MISSING.test(reopened.error.message)
       ? "session_not_found"
@@ -664,15 +807,15 @@ export const openThread = async (
   if (Result.isError(projects)) {
     return Result.err(projects.error);
   }
-  const settings = threadParams(input, {
+  const ask = threadParams(input, {
     disabledSkills: disabledSkills.value,
     projects: projects.value,
     gitConfig,
   });
-  if (Result.isError(settings)) {
-    return Result.err(settings.error);
+  if (Result.isError(ask)) {
+    return Result.err(ask.error);
   }
-  const params = settings.value;
+  const params = ask.value;
   const { continuation } = input;
   switch (continuation.type) {
     case "fresh":
