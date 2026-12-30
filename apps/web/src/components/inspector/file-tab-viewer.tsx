@@ -529,6 +529,18 @@ const FileTabViewerComponent = ({
     <SignatureProbe fallback={fallback} onDownload={handleDownload} tab={tab} />
   );
 
+  // Keep the floating controls inside the page area, below any marking notice.
+  const markingPreview =
+    env.VITE_FEATURE_PDF_AREA_REDACTION &&
+    (nativePreviewKind === "pdf" || nativePreviewKind === null) &&
+    entity.conversionRefusal === undefined;
+  const previewControls =
+    isZoomOverlayVisible &&
+    nativePreviewKind !== "docx" &&
+    (tab.mimeType !== PDF_MIME_TYPE || hasPages)
+      ? zoomOverlay(pdfColorControl)
+      : null;
+
   // Explicit ReactNode: a probed fallback is typed ReactNode, whose React 19
   // Promise<AwaitedReactNode> member promise-function-async would flag.
   const fileViewer = ((): ReactNode => {
@@ -675,11 +687,15 @@ const FileTabViewerComponent = ({
               />
             );
           }
-          if (!env.VITE_FEATURE_PDF_AREA_REDACTION) {
+          if (!markingPreview) {
             return renderPdf();
           }
           return (
-            <ManualRedactionPreview key={tab.id} fieldId={tab.id}>
+            <ManualRedactionPreview
+              key={tab.id}
+              controls={previewControls}
+              fieldId={tab.id}
+            >
               {renderPdf}
             </ManualRedactionPreview>
           );
@@ -722,14 +738,7 @@ const FileTabViewerComponent = ({
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           {fileViewer}
-          {/* Floating preview-only toolbar mounted on top of the
-              viewer body — zoom controls only. The edit-mode exit
-              (Save / Create version) lives in the tab header. */}
-          {isZoomOverlayVisible &&
-          nativePreviewKind !== "docx" &&
-          (tab.mimeType !== PDF_MIME_TYPE || hasPages)
-            ? zoomOverlay(pdfColorControl)
-            : null}
+          {!markingPreview && previewControls}
         </div>
       </div>
     </div>

@@ -39,9 +39,14 @@ test("a document offers one retry for its marking tools and keeps all pages moun
     new TypeError("Failed to fetch dynamically imported module"),
   );
   const report = mock(() => undefined);
+  const zoom = messages.common.zoomIn;
   const page = render(
     <IntlProvider locale="en" messages={messages}>
-      <ManualRedactionPreview fieldId="file" load={load}>
+      <ManualRedactionPreview
+        controls={<button type="button">{zoom}</button>}
+        fieldId="file"
+        load={load}
+      >
         {(overlay) => (
           <article>
             {["1", "2", "3"].map((id) => (
@@ -62,6 +67,11 @@ test("a document offers one retry for its marking tools and keeps all pages moun
   expect(page.getByRole("alert").textContent).toContain(
     messages.workspaces.manualRedactionTitle,
   );
+  // Zoom is positioned over the reader, never over the retry button.
+  const body = reader.parentElement;
+  const zoomButton = page.getByRole("button", { name: zoom });
+  expect(body?.contains(zoomButton)).toBe(true);
+  expect(body?.contains(retry)).toBe(false);
   expect(report).toHaveBeenCalledTimes(1);
   expect(load).toHaveBeenCalledTimes(1);
   fireEvent.click(retry);

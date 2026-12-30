@@ -19,10 +19,12 @@ type Overlay = (pageId: string) => ReactNode;
 // pages are mounted. Retrying never replaces the viewer or its chat.
 export const ManualRedactionPreview = ({
   children,
+  controls,
   fieldId,
   load = loadTools,
 }: {
   children: (overlay: Overlay | undefined) => ReactNode;
+  controls: ReactNode;
   fieldId: string;
   load?: typeof loadTools;
 }) => {
@@ -40,6 +42,7 @@ export const ManualRedactionPreview = ({
             ? (pageId) => <layers.PageLayer fieldId={fieldId} pageId={pageId} />
             : undefined,
         )}
+        {controls}
       </div>
     </div>
   );
