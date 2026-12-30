@@ -183,8 +183,8 @@ struct Shown {
   /// The chosen microphone that was not connected.
   missing: Option<String>,
   /// Offer the "Type last dictation again" button on `PasteReplaced` only
-  /// when a temporary in-memory dictation was kept for this refusal.
-  retype: bool,
+  /// while this temporary in-memory dictation generation is still held.
+  retype_generation: Option<u64>,
 }
 
 /// The gate, the start of its clock, and the notice on screen, kept for the
@@ -456,18 +456,29 @@ fn notify(app: &AppHandle, shown: &Shown) -> bool {
     .is_ok()
 }
 
+/// Notifies an open notice panel to re-read its state (for example, when a
+/// temporary in-memory dictation is dropped so the Retype button disappears).
+pub fn refresh_panel(app: &AppHandle) {
+  if app.get_webview_window(NOTICE_WINDOW_LABEL).is_some() {
+    crate::logging::best_effort(
+      app.emit_to(NOTICE_WINDOW_LABEL, CHANGED_EVENT, ()),
+      "emit dictation notice refresh",
+    );
+  }
+}
+
 /// Called with every failed dictation; tells the speaker when the gate
 /// admits it: a notification, else the panel, or an open panel brought up to
 /// date.
 pub fn on_failure(app: &AppHandle, failure: Failure, input_device: Option<String>) {
-  on_failure_with_retype(app, failure, input_device, false);
+  on_failure_with_retype(app, failure, input_device, None);
 }
 
 pub fn on_failure_with_retype(
   app: &AppHandle,
   failure: Failure,
   input_device: Option<String>,
-  retype: bool,
+  retype_generation: Option<u64>,
 ) {
   if let Some(kind) = NoticeKind::of(failure) {
     tell(
@@ -476,7 +487,8 @@ pub fn on_failure_with_retype(
         kind,
         input_device: if kind.is_paste() { None } else { input_device },
         missing: None,
-        retype: retype && kind == NoticeKind::PasteReplaced,
+        retype_generation: retype_generation
+          .filter(|_| kind == NoticeKind::PasteReplaced),
       },
     );
   }
@@ -491,7 +503,7 @@ pub fn on_model_withdrawn(app: &AppHandle) {
       kind: NoticeKind::ModelWithdrawn,
       input_device: None,
       missing: None,
-      retype: false,
+      retype_generation: None,
     },
   );
 }
@@ -505,7 +517,7 @@ pub fn on_length_limit(app: &AppHandle) {
       kind: NoticeKind::LengthLimit,
       input_device: None,
       missing: None,
-      retype: false,
+      retype_generation: None,
     },
   );
 }
@@ -519,7 +531,7 @@ pub fn on_instruction_not_applied(app: &AppHandle) {
       kind: NoticeKind::InstructionNotApplied,
       input_device: None,
       missing: None,
-      retype: false,
+      retype_generation: None,
     },
   );
 }
@@ -533,7 +545,7 @@ pub fn on_missing_microphone(app: &AppHandle, missing: &str, using: Option<Strin
       kind: NoticeKind::MicrophoneMissing,
       input_device: using,
       missing: Some(missing.to_string()),
-      retype: false,
+      retype_generation: None,
     },
   );
 }
@@ -543,7 +555,7 @@ fn tell(app: &AppHandle, shown: Shown) {
   if notice.admit(shown.kind).is_none() {
     return;
   }
-  let notified = !shown.retype && notify(app, &shown);
+  let notified = shown.retype_generation.is_none() && notify(app, &shown);
   notice.set_shown(shown);
   if notified {
     return;
@@ -604,6 +616,7 @@ fn snapshot_for(
   requested: Option<NoticeKind>,
   permission: PermissionStatus,
   has_settings_page: bool,
+  generation_held: impl FnOnce(u64) -> bool,
 ) -> NoticeSnapshot {
   let kind = requested.unwrap_or_else(|| {
     shown
@@ -612,7 +625,10 @@ fn snapshot_for(
   });
   let matching = shown.filter(|shown| shown.kind == kind);
   let fix = if kind == NoticeKind::PasteReplaced
-    && matching.as_ref().is_some_and(|shown| shown.retype)
+    && matching
+      .as_ref()
+      .and_then(|shown| shown.retype_generation)
+      .is_some_and(generation_held)
   {
     Some(NoticeFix::Retype)
   } else {
@@ -642,6 +658,17 @@ pub async fn dictation_notice_get_state(
     kind,
     permissions::status(&app, Permission::Microphone),
     HAS_SETTINGS_PAGE,
+    |generation| {
+      #[cfg(dictation)]
+      {
+        crate::dictation::is_temporary_generation_held(&app, generation)
+      }
+      #[cfg(not(dictation))]
+      {
+        let _ = generation;
+        false
+      }
+    },
   ))
 }
 
@@ -660,7 +687,9 @@ pub async fn dictation_notice_respond(
     }
     NoticeAction::Fix => {}
   }
-  let kind = action_kind(app.state::<DictationNotice>().shown().as_ref(), kind);
+  let shown = app.state::<DictationNotice>().shown();
+  let kind = action_kind(shown.as_ref(), kind);
+  let retype_generation = shown.and_then(|s| s.retype_generation);
   let fix_app = app.clone();
   tauri::async_runtime::spawn_blocking(move || match kind {
     NoticeKind::Microphone => permissions::request(&fix_app, Permission::Microphone),
@@ -677,7 +706,11 @@ pub async fn dictation_notice_respond(
     }
     NoticeKind::PasteReplaced => {
       #[cfg(dictation)]
-      crate::dictation::retype_from_tray(&fix_app);
+      if let Some(generation) = retype_generation {
+        crate::dictation::retype_temporary_generation(&fix_app, generation);
+      }
+      #[cfg(not(dictation))]
+      let _ = retype_generation;
       Ok(())
     }
     // Offers nothing to fix.
@@ -1053,7 +1086,7 @@ mod tests {
           kind,
           input_device: device.map(str::to_string),
           missing: None,
-          retype: false,
+          retype_generation: None,
         });
       }
     };
@@ -1073,6 +1106,7 @@ mod tests {
       Some(NoticeKind::LidClosed),
       PermissionStatus::Granted,
       true,
+      |_| false,
     );
     assert_eq!(
       snapshot,
@@ -1090,31 +1124,49 @@ mod tests {
   }
 
   #[test]
-  fn paste_replaced_offers_retype_only_when_marked() {
+  fn paste_replaced_offers_retype_only_while_its_generation_is_held() {
     let without = snapshot_for(
       Some(Shown {
         kind: NoticeKind::PasteReplaced,
         input_device: None,
         missing: None,
-        retype: false,
+        retype_generation: None,
       }),
       None,
       PermissionStatus::Granted,
       true,
+      |_| true,
     );
     assert_eq!(without.fix, None);
 
-    let with_retype = snapshot_for(
+    let with_held = snapshot_for(
       Some(Shown {
         kind: NoticeKind::PasteReplaced,
         input_device: None,
         missing: None,
-        retype: true,
+        retype_generation: Some(42),
       }),
       None,
       PermissionStatus::Granted,
       true,
+      |generation| generation == 42,
     );
-    assert_eq!(with_retype.fix, Some(NoticeFix::Retype));
+    assert_eq!(with_held.fix, Some(NoticeFix::Retype));
+
+    // Once that generation is dropped or replaced by another generation, the
+    // button disappears at once.
+    let after_drop = snapshot_for(
+      Some(Shown {
+        kind: NoticeKind::PasteReplaced,
+        input_device: None,
+        missing: None,
+        retype_generation: Some(42),
+      }),
+      None,
+      PermissionStatus::Granted,
+      true,
+      |generation| generation == 43,
+    );
+    assert_eq!(after_drop.fix, None);
   }
 }

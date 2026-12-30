@@ -527,16 +527,22 @@ pub fn current() -> UpdaterSnapshot {
   UPDATER.snapshot()
 }
 
+#[cfg(dictation)]
+fn before_exit_clipboard() {
+  // Keep the Windows clipboard owner window alive in case ShellExecuteW fails
+  // and the app resumes.
+  crate::dictation_paste::delivery::restore_pending();
+}
+
 fn build_updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
   let exit_handle = handle.clone();
   crate::http_client::updater_builder(handle)
     .on_before_exit(move || {
-      // This exit skips the app's own exit event. Keep the Windows clipboard
-      // owner window alive in case ShellExecuteW fails and the app resumes.
+      // This exit skips the app's own exit event.
       #[cfg(dictation)]
       {
         crate::dictation::drop_temporary_last(&exit_handle);
-        crate::dictation_paste::delivery::restore_pending();
+        before_exit_clipboard();
       }
       crate::dictation_worker::quit();
       crate::desktop_crash::clean_exit(&exit_handle);
@@ -2241,5 +2247,16 @@ mod tests {
     assert!(check_due(last, last + 24 * 60 * 60));
     assert!(check_due(last, last - 1));
     assert!(check_due(0, last));
+  }
+
+  #[cfg(dictation)]
+  #[test]
+  fn updater_before_exit_restores_clipboard_without_closing_owner() {
+    crate::dictation_paste::delivery::reset_quit_called_for_test();
+    before_exit_clipboard();
+    assert!(
+      !crate::dictation_paste::delivery::quit_called_for_test(),
+      "updater before-exit must call restore_pending(), never quit()"
+    );
   }
 }

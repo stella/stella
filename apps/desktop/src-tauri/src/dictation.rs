@@ -1442,7 +1442,9 @@ pub fn remember_temporary_last(
       if !still_held {
         break;
       }
-      let locked = stella_desktop_macos::screen_state()
+      let locked = tokio::task::spawn_blocking(stella_desktop_macos::screen_state)
+        .await
+        .unwrap_or(stella_desktop_macos::ScreenState::On)
         == stella_desktop_macos::ScreenState::Locked;
       if locked || std::time::Instant::now() >= expires_at {
         drop_temporary_generation(&watch_app, generation);
@@ -1473,6 +1475,7 @@ fn drop_temporary_generation(app: &AppHandle, generation: u64) {
   });
   if dropped {
     crate::activity::refresh_tray(app);
+    crate::dictation_notice::refresh_panel(app);
   }
 }
 
@@ -1494,25 +1497,40 @@ pub fn drop_temporary_last(app: &AppHandle) {
   });
   if dropped {
     crate::activity::refresh_tray(app);
+    crate::dictation_notice::refresh_panel(app);
   }
 }
 
-/// Whether a live temporary in-memory `LastDictation` is currently held.
-pub fn has_temporary_last(app: &AppHandle) -> bool {
+/// The active temporary in-memory `LastDictation` generation, if still held
+/// and not expired or locked.
+pub fn temporary_last_generation(app: &AppHandle) -> Option<u64> {
   let source = app
     .state::<DictationState>()
-    .update(|inner| inner.last.as_ref().map(|last| last.source.clone()));
-  let Some(source @ LastSource::Temporary { .. }) = source else {
-    return false;
+    .update(|inner| inner.last.as_ref().map(|last| last.source.clone()))?;
+  let LastSource::Temporary { generation, .. } = source else {
+    return None;
   };
   let locked =
     stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked;
   if dictation_retype::should_drop_temporary(&source, std::time::Instant::now(), locked)
   {
-    drop_temporary_last(app);
-    return false;
+    drop_temporary_generation(app, generation);
+    return None;
   }
-  true
+  Some(generation)
+}
+
+/// Whether `generation` is still the active temporary `LastDictation`.
+pub fn is_temporary_generation_held(app: &AppHandle, generation: u64) -> bool {
+  temporary_last_generation(app) == Some(generation)
+}
+
+/// Runs the retype path only if `generation` is still the active temporary
+/// `LastDictation`; never types another dictation.
+pub fn retype_temporary_generation(app: &AppHandle, generation: u64) {
+  if is_temporary_generation_held(app, generation) {
+    retype_from_tray(app);
+  }
 }
 
 /// The last dictation, while clipboard history still holds it (or while a
@@ -1564,9 +1582,30 @@ fn forget_last_unless_held(app: &AppHandle) {
   let app = app.clone();
   tauri::async_runtime::spawn_blocking(move || {
     if !crate::clipboard::holds_dictation(&app, &id) {
-      forget_last(&app);
+      forget_last_history_id(&app, &id);
     }
   });
+}
+
+fn forget_last_history_id(app: &AppHandle, id: &str) {
+  let forgot = app.state::<DictationState>().update(|inner| {
+    let matches = matches!(
+      &inner.last,
+      Some(LastDictation {
+        source: LastSource::History(active),
+        ..
+      }) if active == id
+    );
+    if matches {
+      inner.last = None;
+      true
+    } else {
+      false
+    }
+  });
+  if forgot {
+    crate::activity::refresh_tray(app);
+  }
 }
 
 fn forget_last(app: &AppHandle) {
@@ -1715,11 +1754,16 @@ pub fn report_input_failure(
       input_device: input_device.clone(),
     });
   });
+  let retype_generation = if failed.failure == Failure::PasteReplaced {
+    temporary_last_generation(app)
+  } else {
+    None
+  };
   crate::dictation_notice::on_failure_with_retype(
     app,
     failed.failure,
     input_device,
-    failed.failure == Failure::PasteReplaced && has_temporary_last(app),
+    retype_generation,
   );
 }
 

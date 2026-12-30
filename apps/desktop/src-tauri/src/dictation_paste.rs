@@ -48,8 +48,9 @@ enum Next {
 }
 
 // Foreground progression after the shortcut. A read before the shortcut never
-// counts as the app's read; with several runs, a clipboard manager that reads
-// right after the shortcut looks like the app.
+// counts as the app's read; a read at or after the shortcut timestamp (taken
+// before checking the signal in `send_paste`) counts. With several runs, a
+// clipboard manager that reads right after the shortcut looks like the app.
 fn next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
   sent: T,
   read: Option<T>,
@@ -62,7 +63,7 @@ fn next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
     Ownership::Ours => {}
   }
   match read {
-    Some(at) if at > sent && now >= at + SETTLE => Next::Continue,
+    Some(at) if at >= sent && now >= at + SETTLE => Next::Continue,
     None if now >= sent + READ_TIMEOUT => Next::Unread,
     _ => Next::Wait,
   }
@@ -83,7 +84,7 @@ fn restore_next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
   }
   match read {
     None => Next::Unread,
-    Some(at) if now >= sent + RESTORE_HOLD && (at <= sent || now >= at + SETTLE) => {
+    Some(at) if now >= sent + RESTORE_HOLD && (at < sent || now >= at + SETTLE) => {
       Next::Continue
     }
     Some(_) => Next::Wait,
@@ -274,6 +275,19 @@ enum RestPublishOutcome {
   Failed,
 }
 
+fn retry_place_rest(
+  mut attempt: impl FnMut() -> Result<RestPublishOutcome, Failure>,
+  mut pause: impl FnMut(Duration),
+) -> Result<RestPublishOutcome, Failure> {
+  for delay in RESTORE_BACKOFF {
+    match attempt()? {
+      RestPublishOutcome::Failed => pause(Duration::from_millis(delay)),
+      done => return Ok(done),
+    }
+  }
+  attempt()
+}
+
 trait DeliveryOps {
   fn guard(&mut self) -> Result<(), Failure>;
   fn press_key(&mut self, key: &Stroke) -> Result<(), Failure>;
@@ -300,37 +314,71 @@ trait DeliveryOps {
   fn unread_failure(&self) -> Failure;
 }
 
-fn handle_mid_run_guard(
+/// Single recovery path whenever remaining strokes cannot be typed now:
+/// 1. Nothing pasted yet -> restore owned board (if ours) and return `err`.
+/// 2. Password field -> restore owned board (if ours), keep nothing in memory, return `err`.
+/// 3. Else, board still ours & rest has pastable text -> put rest on clipboard before restoring user's copy.
+/// 4. Else (foreign copy or clipboard unavailable) -> mark for temporary memory copy & return `PasteReplaced`.
+fn recover_untypable_rest(
   err: Failure,
   any_pasted: bool,
+  board_ours: bool,
   rest_strokes: &[Stroke],
   ops: &mut impl DeliveryOps,
 ) -> Result<(), Failure> {
-  if !any_pasted
-    || !matches!(
-      err,
-      Failure::FocusChanged | Failure::FocusUnconfirmed | Failure::ShortcutHeld
-    )
-    || !rest_strokes.iter().any(pastable)
-  {
+  if !any_pasted {
+    if board_ours {
+      ops.restore_owned();
+    }
     return Err(err);
   }
-  let rest_text = typed_text(rest_strokes);
-  match ops.place_rest_on_clipboard(&rest_text)? {
-    RestPublishOutcome::Published => {
-      ops.leave_unread();
-      Err(ops.unread_failure())
+  if err == Failure::PasswordField {
+    if board_ours {
+      ops.restore_owned();
     }
-    RestPublishOutcome::BoardReplaced => {
-      ops.mark_paste_replaced_refused();
-      Err(Failure::PasteReplaced)
-    }
-    RestPublishOutcome::Failed => Err(err),
+    return Err(err);
   }
+  if !rest_strokes.iter().any(pastable) {
+    return Err(if board_ours {
+      err
+    } else {
+      Failure::PasteReplaced
+    });
+  }
+  if board_ours {
+    let rest_text = typed_text(rest_strokes);
+    if let Ok(RestPublishOutcome::Published) = ops.place_rest_on_clipboard(&rest_text) {
+      ops.leave_unread();
+      return Err(ops.unread_failure());
+    }
+    ops.restore_owned();
+  }
+  ops.mark_paste_replaced_refused();
+  Err(Failure::PasteReplaced)
+}
+
+fn type_or_recover(
+  strokes: &[Stroke],
+  reason: TypingReason,
+  any_pasted: bool,
+  board_ours: bool,
+  ops: &mut impl DeliveryOps,
+) -> Result<(), Failure> {
+  if let Err(err) = ops.guard() {
+    return recover_untypable_rest(err, any_pasted, board_ours, strokes, ops);
+  }
+  if board_ours {
+    ops.restore_owned();
+  }
+  if let Err(err) = ops.type_strokes(strokes, reason) {
+    return recover_untypable_rest(err, any_pasted, false, strokes, ops);
+  }
+  Ok(())
 }
 
 /// Core multi-run paste state machine. Guarantees every word not yet inserted
-/// is either on the clipboard or typed, and never inserted twice.
+/// is either on the clipboard, typed, or marked for temporary in-memory retype
+/// (except on a password field), and never inserted twice.
 fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Failure> {
   let mut remaining = strokes;
   let mut any_pasted = false;
@@ -338,9 +386,11 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
     let text = match step {
       Step::Press(key) => {
         if let Err(err) = ops.guard() {
-          return handle_mid_run_guard(err, any_pasted, remaining, ops);
+          return recover_untypable_rest(err, any_pasted, true, remaining, ops);
         }
-        ops.press_key(key)?;
+        if let Err(err) = ops.press_key(key) {
+          return recover_untypable_rest(err, any_pasted, true, remaining, ops);
+        }
         remaining = &remaining[1..];
         continue;
       }
@@ -351,52 +401,46 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
     let after_run = &remaining[run_len..];
     let has_later_text = after_run.iter().any(pastable);
 
-    match ops.publish(&text)? {
-      PublishOutcome::Published => {}
-      PublishOutcome::Replaced => {
-        // Never touch the external copy; type this run and the rest if guard allows.
-        if let Err(err) = ops.guard() {
-          if any_pasted {
-            if err != Failure::PasswordField {
-              ops.mark_paste_replaced_refused();
-            }
-            return Err(Failure::PasteReplaced);
-          }
-          return Err(err);
-        }
-        return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
+    match ops.publish(&text) {
+      Ok(PublishOutcome::Published) => {}
+      Ok(PublishOutcome::Replaced) => {
+        return type_or_recover(
+          run_and_rest,
+          TypingReason::ClipboardReplaced,
+          any_pasted,
+          false,
+          ops,
+        );
       }
-      PublishOutcome::Fallback(reason) => {
-        ops.restore_owned();
-        ops.guard()?;
-        return ops.type_strokes(run_and_rest, reason);
+      Ok(PublishOutcome::Fallback(reason)) => {
+        return type_or_recover(run_and_rest, reason, any_pasted, true, ops);
+      }
+      Err(err) => {
+        return recover_untypable_rest(err, any_pasted, false, run_and_rest, ops);
       }
     }
 
-    match ops.send_paste(has_later_text)? {
-      PasteOutcome::Sent => {
+    match ops.send_paste(has_later_text) {
+      Ok(PasteOutcome::Sent) => {
         any_pasted = true;
       }
-      PasteOutcome::Replaced => {
-        // Shortcut was not sent; never touch the external copy.
-        if let Err(err) = ops.guard() {
-          if any_pasted {
-            if err != Failure::PasswordField {
-              ops.mark_paste_replaced_refused();
-            }
-            return Err(Failure::PasteReplaced);
-          }
-          return Err(err);
-        }
-        return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
+      Ok(PasteOutcome::Replaced) => {
+        return type_or_recover(
+          run_and_rest,
+          TypingReason::ClipboardReplaced,
+          any_pasted,
+          false,
+          ops,
+        );
       }
-      PasteOutcome::Fallback(reason) => {
-        ops.restore_owned();
-        ops.guard()?;
-        return ops.type_strokes(run_and_rest, reason);
+      Ok(PasteOutcome::Fallback(reason)) => {
+        return type_or_recover(run_and_rest, reason, any_pasted, true, ops);
       }
-      PasteOutcome::Failed(err) => {
-        return handle_mid_run_guard(err, any_pasted, run_and_rest, ops);
+      Ok(PasteOutcome::Failed(err)) => {
+        return recover_untypable_rest(err, any_pasted, true, run_and_rest, ops);
+      }
+      Err(err) => {
+        return recover_untypable_rest(err, any_pasted, false, run_and_rest, ops);
       }
     }
 
@@ -405,14 +449,14 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
       RunOutcome::Continued => {}
       RunOutcome::Replaced { read } => {
         let to_type = if read { after_run } else { run_and_rest };
-        if !to_type.is_empty() {
-          match ops.guard() {
-            Ok(()) => ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?,
-            Err(err) if err != Failure::PasswordField && any_pasted => {
-              ops.mark_paste_replaced_refused();
-            }
-            Err(_) => {}
-          }
+        if to_type.iter().any(pastable) {
+          type_or_recover(
+            to_type,
+            TypingReason::ClipboardReplaced,
+            any_pasted,
+            false,
+            ops,
+          )?;
         }
         return Err(Failure::PasteReplaced);
       }
@@ -422,29 +466,31 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
           return Err(ops.unread_failure());
         }
         let rest_text = typed_text(run_and_rest);
-        match ops.replace_unread(&rest_text)? {
-          UnreadReplaceOutcome::AlreadyRead => {}
-          UnreadReplaceOutcome::Replaced => {
+        match ops.replace_unread(&rest_text) {
+          Ok(UnreadReplaceOutcome::AlreadyRead) => {}
+          Ok(UnreadReplaceOutcome::Replaced) => {
             ops.leave_unread();
             return Err(ops.unread_failure());
           }
-          UnreadReplaceOutcome::BoardReplaced { read } => {
+          Ok(UnreadReplaceOutcome::BoardReplaced { read }) => {
             let to_type = if read { after_run } else { run_and_rest };
-            if !to_type.is_empty() {
-              match ops.guard() {
-                Ok(()) => ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?,
-                Err(err) if err != Failure::PasswordField && any_pasted => {
-                  ops.mark_paste_replaced_refused();
-                }
-                Err(_) => {}
-              }
+            if to_type.iter().any(pastable) {
+              type_or_recover(
+                to_type,
+                TypingReason::ClipboardReplaced,
+                any_pasted,
+                false,
+                ops,
+              )?;
             }
             return Err(Failure::PasteReplaced);
           }
-          UnreadReplaceOutcome::Failed(reason) => {
+          Ok(UnreadReplaceOutcome::Failed(reason)) => {
             ops.rollback_unread();
-            ops.guard()?;
-            return ops.type_strokes(run_and_rest, reason);
+            return type_or_recover(run_and_rest, reason, any_pasted, false, ops);
+          }
+          Err(err) => {
+            return recover_untypable_rest(err, any_pasted, false, run_and_rest, ops);
           }
         }
       }
@@ -615,9 +661,25 @@ pub mod delivery {
     }
   }
 
+  #[cfg(test)]
+  static QUIT_CALLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+  #[cfg(test)]
+  pub(crate) fn reset_quit_called_for_test() {
+    QUIT_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+  }
+
+  #[cfg(test)]
+  pub(crate) fn quit_called_for_test() -> bool {
+    QUIT_CALLED.load(std::sync::atomic::Ordering::SeqCst)
+  }
+
   /// Restores any pending dictation clipboard and closes the Windows owner
   /// window. Call only on paths where the process certainly ends.
   pub fn quit() {
+    #[cfg(test)]
+    QUIT_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
     restore_pending();
     #[cfg(target_os = "windows")]
     if !pasteboard::quit() {
@@ -924,7 +986,7 @@ pub mod delivery {
   impl RealOps<'_> {
     fn record_read(&mut self, sent: Instant, signal: &OnceLock<Instant>) {
       if let Some(&at) = signal.get() {
-        if at <= sent {
+        if at < sent {
           self.early_read = true;
         } else {
           self.read = self.read.max(Some(at - sent));
@@ -1021,6 +1083,7 @@ pub mod delivery {
             Ownership::Replaced => return Err(Failure::PasteReplaced),
             Ownership::Ours => {}
           }
+          let sent = Instant::now();
           if has_later_text && check_signal.get().is_some() {
             return Ok(PostAttempt::EarlyRead);
           }
@@ -1030,7 +1093,7 @@ pub mod delivery {
           if !dictation_input::paste(shortcut) {
             return Err(Failure::Accessibility);
           }
-          Ok(PostAttempt::Posted(Instant::now()))
+          Ok(PostAttempt::Posted(sent))
         })?;
         match posted {
           Ok(PostAttempt::Posted(at)) => break at,
@@ -1077,11 +1140,12 @@ pub mod delivery {
         return RunOutcome::Replaced { read: false };
       };
       loop {
-        if !has_later_text && run.signal.get().is_some_and(|&at| at <= sent) {
+        if !has_later_text && run.signal.get().is_some_and(|&at| at < sent) {
           self.record_read(sent, &run.signal);
           return RunOutcome::Continued;
         }
-        match foreground(run.poll(), sent.elapsed(), run.signal.get().is_some()) {
+        let read_at_or_after_sent = run.signal.get().is_some_and(|&at| at >= sent);
+        match foreground(run.poll(), sent.elapsed(), read_at_or_after_sent) {
           Next::Wait => thread::sleep(POLL),
           Next::Replaced => {
             let read = run.signal.get().is_some();
@@ -1184,48 +1248,46 @@ pub mod delivery {
       rest_text: &str,
     ) -> Result<RestPublishOutcome, Failure> {
       let text = Arc::new(rest_text.to_owned());
-      let mut retries = 0usize;
-      loop {
-        let new_signal = Arc::new(OnceLock::new());
-        let Some(published) =
-          publish(self.app, self.expected, &self.backup, &text, &new_signal)?
-        else {
-          return Ok(RestPublishOutcome::Failed);
-        };
-        match published {
-          Ok(new_count) => {
-            self.expected = new_count;
-            self.owned = Some(Run {
-              signal: new_signal,
-              sent: Some(Instant::now()),
-            });
-            return Ok(RestPublishOutcome::Published);
-          }
-          Err(WriteError::Replaced) => {
-            self.owned = None;
-            *self.method = Method::Pasted {
-              read: self.read,
-              early_read: self.early_read,
-              clipboard: ClipboardEnd::Replaced,
-            };
-            return Ok(RestPublishOutcome::BoardReplaced);
-          }
-          Err(error) => {
-            if let WriteError::Cleared(new_count) = error {
+      retry_place_rest(
+        || {
+          let new_signal = Arc::new(OnceLock::new());
+          let Some(published) =
+            publish(self.app, self.expected, &self.backup, &text, &new_signal)?
+          else {
+            return Ok(RestPublishOutcome::Failed);
+          };
+          match published {
+            Ok(new_count) => {
               self.expected = new_count;
               self.owned = Some(Run {
                 signal: new_signal,
-                sent: None,
+                sent: Some(Instant::now()),
               });
+              Ok(RestPublishOutcome::Published)
             }
-            let Some(&delay) = RESTORE_BACKOFF.get(retries) else {
-              return Ok(RestPublishOutcome::Failed);
-            };
-            retries += 1;
-            thread::sleep(Duration::from_millis(delay));
+            Err(WriteError::Replaced) => {
+              self.owned = None;
+              *self.method = Method::Pasted {
+                read: self.read,
+                early_read: self.early_read,
+                clipboard: ClipboardEnd::Replaced,
+              };
+              Ok(RestPublishOutcome::BoardReplaced)
+            }
+            Err(error) => {
+              if let WriteError::Cleared(new_count) = error {
+                self.expected = new_count;
+                self.owned = Some(Run {
+                  signal: new_signal,
+                  sent: None,
+                });
+              }
+              Ok(RestPublishOutcome::Failed)
+            }
           }
-        }
-      }
+        },
+        thread::sleep,
+      )
     }
 
     fn restore_owned(&mut self) {
@@ -1594,17 +1656,45 @@ mod tests {
   fn early_reader_never_counts_as_app_read_and_holds_for_three_seconds() {
     let early = Duration::ZERO;
     let sent = early + Duration::from_secs(2);
-    for read in [early, sent] {
-      // Early read never counts as the app's read in `next()`.
+    // Read before the check (`at < sent`) never counts as the app's read in `next()`.
+    assert_eq!(
+      next(sent, Some(early), sent + SETTLE, Ownership::Ours),
+      Next::Wait
+    );
+    assert_eq!(
+      next(sent, Some(early), sent + RESTORE_HOLD, Ownership::Ours),
+      Next::Wait
+    );
+    // `foreground()` receives read = "at or after sent" (false for an early read).
+    assert_eq!(foreground(Next::Wait, READ_TIMEOUT, false), Next::Unread);
+    // Background restore holds the clipboard until at least 3 s after shortcut.
+    assert_eq!(
+      restore_next(
+        sent,
+        Some(early),
+        sent + Duration::from_secs(2),
+        Ownership::Ours
+      ),
+      Next::Wait
+    );
+    assert_eq!(
+      restore_next(sent, Some(early), sent + RESTORE_HOLD, Ownership::Ours),
+      Next::Continue
+    );
+
+    // Read between the signal check and the return of the key press (`at == sent`)
+    // or right after (`at > sent`) counts as a post-shortcut read.
+    for read in [sent, sent + Duration::from_millis(50)] {
+      assert_eq!(next(sent, Some(read), read, Ownership::Ours), Next::Wait);
       assert_eq!(
-        next(sent, Some(read), sent + SETTLE, Ownership::Ours),
+        next(sent, Some(read), read + SETTLE, Ownership::Ours),
+        Next::Continue
+      );
+      assert_eq!(foreground(Next::Wait, READ_TIMEOUT, true), Next::Continue);
+      assert_eq!(
+        restore_next(sent, Some(read), read + SETTLE, Ownership::Ours),
         Next::Wait
       );
-      assert_eq!(
-        next(sent, Some(read), sent + RESTORE_HOLD, Ownership::Ours),
-        Next::Wait
-      );
-      // Background restore holds the clipboard until at least 3 s after shortcut.
       assert_eq!(
         restore_next(
           sent,
@@ -1619,35 +1709,6 @@ mod tests {
         Next::Continue
       );
     }
-    // Even a normal post-shortcut read holds until at least 3 s after shortcut.
-    let normal_read = sent + Duration::from_millis(50);
-    assert_eq!(
-      restore_next(
-        sent,
-        Some(normal_read),
-        normal_read + SETTLE,
-        Ownership::Ours
-      ),
-      Next::Wait
-    );
-    assert_eq!(
-      restore_next(
-        sent,
-        Some(normal_read),
-        sent + Duration::from_secs(2),
-        Ownership::Ours
-      ),
-      Next::Wait
-    );
-    assert_eq!(
-      restore_next(
-        sent,
-        Some(normal_read),
-        sent + RESTORE_HOLD,
-        Ownership::Ours
-      ),
-      Next::Continue
-    );
   }
 
   #[test]
@@ -1804,6 +1865,7 @@ mod tests {
     ReplacedAfterShortcutUnread,
     ReplacedAfterShortcutRead,
     EarlyReadBeforeShortcut,
+    PublishFallback(TypingReason),
   }
 
   struct FakeBoard {
@@ -1817,6 +1879,8 @@ mod tests {
     guard_errors: std::collections::VecDeque<Result<(), Failure>>,
     replace_calls: usize,
     place_rest_calls: usize,
+    place_rest_pauses: Vec<u128>,
+    fail_place_rest: bool,
     left_unread: bool,
     restored: bool,
     paste_replaced_refused: bool,
@@ -1835,6 +1899,8 @@ mod tests {
         guard_errors: std::collections::VecDeque::new(),
         replace_calls: 0,
         place_rest_calls: 0,
+        place_rest_pauses: Vec::new(),
+        fail_place_rest: false,
         left_unread: false,
         restored: false,
         paste_replaced_refused: false,
@@ -1894,6 +1960,9 @@ mod tests {
         self.external_clipboard = Some("external copy".into());
         return Ok(PublishOutcome::Replaced);
       }
+      if let RunScript::PublishFallback(reason) = script {
+        return Ok(PublishOutcome::Fallback(reason));
+      }
       self.clipboard = text.to_owned();
       Ok(PublishOutcome::Published)
     }
@@ -1932,7 +2001,9 @@ mod tests {
           self.external_clipboard = Some("external copy".into());
           RunOutcome::Replaced { read: true }
         }
-        RunScript::ReplacedBeforePublish | RunScript::ReplacedBeforeShortcut => {
+        RunScript::ReplacedBeforePublish
+        | RunScript::ReplacedBeforeShortcut
+        | RunScript::PublishFallback(_) => {
           unreachable!("handled before wait_run")
         }
       }
@@ -1962,12 +2033,25 @@ mod tests {
       &mut self,
       rest_text: &str,
     ) -> Result<RestPublishOutcome, Failure> {
-      self.place_rest_calls += 1;
-      if self.external_clipboard.is_some() {
-        return Ok(RestPublishOutcome::BoardReplaced);
-      }
-      self.clipboard = rest_text.to_owned();
-      Ok(RestPublishOutcome::Published)
+      let external = self.external_clipboard.is_some();
+      let fail = self.fail_place_rest;
+      let calls = &mut self.place_rest_calls;
+      let pauses = &mut self.place_rest_pauses;
+      let clipboard = &mut self.clipboard;
+      retry_place_rest(
+        || {
+          *calls += 1;
+          if external {
+            return Ok(RestPublishOutcome::BoardReplaced);
+          }
+          if fail {
+            return Ok(RestPublishOutcome::Failed);
+          }
+          *clipboard = rest_text.to_owned();
+          Ok(RestPublishOutcome::Published)
+        },
+        |d| pauses.push(d.as_millis()),
+      )
     }
 
     fn restore_owned(&mut self) {
@@ -2207,11 +2291,11 @@ mod tests {
     assert!(!after.restored);
     assert!(after.paste_replaced_refused);
 
-    // Password field refusal NEVER sets paste_replaced_refused.
+    // Password field refusal NEVER sets paste_replaced_refused and returns PasswordField.
     let mut pw =
       FakeBoard::new([RunScript::Continue, RunScript::ReplacedBeforePublish])
         .with_guards([Ok(()), Err(Failure::PasswordField)]);
-    assert_eq!(deliver_runs(&strokes, &mut pw), Err(Failure::PasteReplaced));
+    assert_eq!(deliver_runs(&strokes, &mut pw), Err(Failure::PasswordField));
     assert!(!pw.paste_replaced_refused);
 
     // First run: clipboard replaced before publish AND guard refuses typing -> nothing typed.
@@ -2449,5 +2533,124 @@ mod tests {
       assert_eq!(board.clipboard, "prior user clipboard");
       assert!(board.restored);
     }
+  }
+
+  #[test]
+  fn every_mid_run_outcome_and_guard_refusal_preserves_every_word_except_password() {
+    let strokes = three_formatted_runs();
+    let refusals = [
+      Failure::FocusChanged,
+      Failure::FocusUnconfirmed,
+      Failure::ShortcutHeld,
+      Failure::PasswordField,
+    ];
+    let cases: [(&str, RunScript, bool); 7] = [
+      (
+        "publish-fallback",
+        RunScript::PublishFallback(TypingReason::Preparation),
+        false,
+      ),
+      (
+        "publish-fallback-board-unavailable",
+        RunScript::PublishFallback(TypingReason::Preparation),
+        true,
+      ),
+      ("publish-replaced", RunScript::ReplacedBeforePublish, false),
+      (
+        "paste-fallback-early-read",
+        RunScript::EarlyReadBeforeShortcut,
+        false,
+      ),
+      (
+        "paste-fallback-board-unavailable",
+        RunScript::EarlyReadBeforeShortcut,
+        true,
+      ),
+      ("paste-replaced", RunScript::ReplacedBeforeShortcut, false),
+      (
+        "unread-replace-failed",
+        RunScript::UnreadReplaceFails(TypingReason::Preparation),
+        false,
+      ),
+    ];
+
+    for (label, script, fail_place_rest) in cases {
+      for refusal in refusals {
+        let mut board = FakeBoard::new([RunScript::Continue, script])
+          .with_guards([Ok(()), Err(refusal)]);
+        board.fail_place_rest = fail_place_rest;
+        let outcome = deliver_runs(&strokes, &mut board);
+        if refusal == Failure::PasswordField {
+          assert_eq!(outcome, Err(Failure::PasswordField), "{label}");
+          assert!(!board.left_unread, "{label} password left unread");
+          assert!(
+            !board.paste_replaced_refused,
+            "{label} password marked temporary memory"
+          );
+        } else if board.left_unread {
+          assert_eq!(outcome, Err(Failure::PasteUnread), "{label} {refusal:?}");
+          assert!(
+            !board.paste_replaced_refused,
+            "{label} {refusal:?} both clipboard and memory"
+          );
+          board.simulate_late_paste();
+          assert_eq!(
+            board.inserted_text, "alpha beta gamma ",
+            "{label} {refusal:?} word loss/dup"
+          );
+        } else {
+          assert_eq!(outcome, Err(Failure::PasteReplaced), "{label} {refusal:?}");
+          assert!(
+            board.paste_replaced_refused,
+            "{label} {refusal:?} rest lost nowhere"
+          );
+        }
+      }
+    }
+
+    // Trailing formatting key alone (no pastable stroke left) marks nothing.
+    let trailing_key_only = [
+      Stroke::Text(crate::dictation_format::TypedText::new("only")),
+      Stroke::Command(Key::B),
+    ];
+    let mut trailing =
+      FakeBoard::new([RunScript::Continue]).with_guards([Err(Failure::FocusChanged)]);
+    assert_eq!(
+      deliver_runs(&trailing_key_only, &mut trailing),
+      Err(Failure::FocusChanged)
+    );
+    assert!(!trailing.left_unread);
+    assert!(!trailing.paste_replaced_refused);
+  }
+
+  #[test]
+  fn clipboard_busy_through_all_retries_keeps_temporary_memory_except_password() {
+    let strokes = three_formatted_runs();
+    // Non-password guard refusal while clipboard stays busy through all retries:
+    // nothing typed again by itself, nothing left on clipboard, temporary memory kept.
+    let mut busy =
+      FakeBoard::new([RunScript::Continue]).with_guards([Err(Failure::FocusChanged)]);
+    busy.fail_place_rest = true;
+    assert_eq!(
+      deliver_runs(&strokes, &mut busy),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(busy.place_rest_calls, 5);
+    assert_eq!(busy.place_rest_pauses, [50, 100, 200, 400]);
+    assert_eq!(busy.inserted_text, "alpha ");
+    assert!(!busy.left_unread);
+    assert!(busy.restored);
+    assert_eq!(busy.clipboard, "prior user clipboard");
+    assert!(busy.paste_replaced_refused);
+
+    // Password field: nothing kept on clipboard or in memory.
+    let mut pw =
+      FakeBoard::new([RunScript::Continue]).with_guards([Err(Failure::PasswordField)]);
+    pw.fail_place_rest = true;
+    assert_eq!(deliver_runs(&strokes, &mut pw), Err(Failure::PasswordField));
+    assert_eq!(pw.inserted_text, "alpha ");
+    assert!(!pw.left_unread);
+    assert!(pw.restored);
+    assert!(!pw.paste_replaced_refused);
   }
 }

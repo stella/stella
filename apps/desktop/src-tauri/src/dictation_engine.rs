@@ -1294,7 +1294,7 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
         app,
         Failed {
           failure,
-          kept_in_history: true,
+          kept_in_history: matches!(last.source, LastSource::History(_)),
         },
       );
     }
