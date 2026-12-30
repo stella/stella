@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-chevron-owner.ts",
     "./.oxlint-plugins/mobile-sized-text-fixed.ts",
     "./.oxlint-plugins/mobile-header-items-owner.ts",
     "./.oxlint-plugins/mobile-empty-section.ts",
@@ -3733,6 +3734,14 @@ const config = {
       ],
       rules: {
         "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // Exercise mobile-chevron-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-chevron-owner.fixture.tsx"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
       },
     },
     {
@@ -6577,6 +6586,14 @@ const config = {
       excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
       rules: {
         "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // A chevron's meaning is named once, in direction-icons
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
       },
     },
     {

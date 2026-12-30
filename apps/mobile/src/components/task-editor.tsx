@@ -38,7 +38,7 @@ import { Text, textFontFamily } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { DetailFieldRow } from "@/components/detail-field-row";
-import { BackIcon } from "@/components/direction-icons";
+import { BackIcon, ChoiceIcon } from "@/components/direction-icons";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { LoadFailedCard } from "@/components/load-failure";
 import { MatterName } from "@/components/matter-name";
@@ -57,7 +57,6 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   CheckIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
   CircleIcon,
   EllipsisIcon,
@@ -697,7 +696,7 @@ const TaskChoiceRow = ({
             {value}
           </Text>
           {disabled ? null : (
-            <ChevronDownIcon color={ui.mutedForeground} size={14} />
+            <ChoiceIcon color={ui.mutedForeground} size={14} />
           )}
         </Button>
       ) : (
