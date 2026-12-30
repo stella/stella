@@ -12,6 +12,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 import type { AttachedTemplateUploadPrompt } from "@/lib/files/attached-template-upload-store";
 import {
@@ -112,12 +113,19 @@ const AttachedTemplateUploadDialogBody = ({
         </AlertDialogPanel>
 
         <AlertDialogFooter>
-          <Button onClick={cancel} variant="ghost">
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={approve}>
-            {t("workspaces.files.attachedTemplateUpload.confirm")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <Button onClick={cancel} variant="outline">
+                {t("common.cancel")}
+              </Button>
+            }
+            main={
+              <Button onClick={approve}>
+                {t("workspaces.files.attachedTemplateUpload.confirm")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

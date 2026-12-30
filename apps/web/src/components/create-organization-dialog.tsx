@@ -198,22 +198,7 @@ export const CreateOrganizationDialog = ({
                 {t("organization.startOverDescription")}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => owner.cancelRestart()}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => owner.confirmRestart()}
-              >
-                {t("organization.startOver")}
-              </Button>
-            </DialogFooter>
+            <RestartFooter owner={owner} />
           </>
         ) : (
           <>
@@ -352,5 +337,38 @@ export const CreateOrganizationDialog = ({
         )}
       </DialogPopup>
     </Dialog>
+  );
+};
+
+const RestartFooter = ({
+  owner,
+}: {
+  owner: ReturnType<typeof getOrganizationCreationOwner>;
+}) => {
+  const t = useTranslations();
+  return (
+    <DialogFooter>
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => owner.cancelRestart()}
+          >
+            {t("common.cancel")}
+          </Button>
+        }
+        main={
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => owner.confirmRestart()}
+          >
+            {t("organization.startOver")}
+          </Button>
+        }
+      />
+    </DialogFooter>
   );
 };

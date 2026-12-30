@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/sharepoint-file-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -474,20 +475,27 @@ const BrowseStep = ({
         />
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={location.type !== "folder"}
-          disabledReason={t("sharepoint.save.openFolderFirst")}
-          onClick={() => {
-            if (location.type === "folder") {
-              onChoose(location);
-            }
-          }}
-        >
-          {t("sharepoint.save.chooseFolder")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={location.type !== "folder"}
+              disabledReason={t("sharepoint.save.openFolderFirst")}
+              onClick={() => {
+                if (location.type === "folder") {
+                  onChoose(location);
+                }
+              }}
+            >
+              {t("sharepoint.save.chooseFolder")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );
@@ -590,22 +598,29 @@ const ConfirmStep = ({
         </p>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          disabled={pending}
-          disabledReason={t("common.saving")}
-          onClick={onBack}
-          variant="ghost"
-        >
-          {t("common.back")}
-        </Button>
-        <Button
-          disabled={nameError !== null}
-          disabledReason={nameError}
-          loading={pending}
-          onClick={onSave}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              onClick={onBack}
+              variant="outline"
+            >
+              {t("common.back")}
+            </Button>
+          }
+          main={
+            <Button
+              disabled={nameError !== null}
+              disabledReason={nameError}
+              loading={pending}
+              onClick={onSave}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

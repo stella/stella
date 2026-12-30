@@ -9,6 +9,7 @@ import type { ContactType } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -516,17 +517,24 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={!selectedContact}
-            disabledReason={t("workspaces.parties.chooseContact")}
-            loading={updateWorkspace.isPending}
-            onClick={handleSubmit}
-          >
-            {t("workspaces.parties.promoteCta")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!selectedContact}
+                disabledReason={t("workspaces.parties.chooseContact")}
+                loading={updateWorkspace.isPending}
+                onClick={handleSubmit}
+              >
+                {t("workspaces.parties.promoteCta")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -855,21 +863,28 @@ const AddPartyDialog = ({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={!selectedContact || !selectedRole}
-            disabledReason={
-              selectedContact
-                ? t("common.selectARole")
-                : t("workspaces.parties.chooseContact")
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            loading={addParty.isPending}
-            onClick={handleSubmit}
-          >
-            {t("workspaces.parties.addParty")}
-          </Button>
+            main={
+              <Button
+                disabled={!selectedContact || !selectedRole}
+                disabledReason={
+                  selectedContact
+                    ? t("common.selectARole")
+                    : t("workspaces.parties.chooseContact")
+                }
+                loading={addParty.isPending}
+                onClick={handleSubmit}
+              >
+                {t("workspaces.parties.addParty")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ListItem } from "@stll/ui/list";
@@ -449,17 +450,24 @@ function AIProviderRow({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {common("cancel")}
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              disabled={disabled}
-              disabledReason={common("saving")}
-              onClick={remove}
-            >
-              {t("removeProvider")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {common("cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  variant="destructive"
+                  disabled={disabled}
+                  disabledReason={common("saving")}
+                  onClick={remove}
+                >
+                  {t("removeProvider")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

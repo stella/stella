@@ -271,3 +271,21 @@ test("phone alternatives precede the way back and a sole action fills the footer
       ),
   ).toBe(true);
 });
+
+test("@webkit Cancel keeps focus as the main action appears and disappears", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?optional`);
+  const section = page.getByTestId("optional");
+  const controls = section.getByRole("button");
+  const cancel = section.getByRole("button", { name: "Cancel" });
+  await expect(controls).toHaveText(["Cancel"]);
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(controls).toHaveText(["Save", "Cancel"]);
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(controls).toHaveText(["Cancel"]);
+  await expect(cancel).toBeFocused();
+});

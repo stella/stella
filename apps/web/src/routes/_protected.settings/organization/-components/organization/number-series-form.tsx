@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { NUMBER_SERIES_LIMITS } from "@stll/api-contract/billing";
 import { MAX_NUMBER_SEQUENCE } from "@stll/api-contract/number-sequence";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
@@ -280,22 +281,29 @@ export const NumberSeriesForm = ({
         </fieldset>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-          type="button"
-          variant="outline"
-          onClick={onCancel}
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-          type="submit"
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+              type="button"
+              variant="outline"
+              onClick={onCancel}
+            >
+              {t("common.cancel")}
+            </Button>
+          }
+          main={
+            <Button
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+              type="submit"
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </Form>
   );

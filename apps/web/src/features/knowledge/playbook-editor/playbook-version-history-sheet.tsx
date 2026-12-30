@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { RotateCcwIcon } from "@stll/ui/icons";
 import {
   Sheet,
@@ -199,21 +200,28 @@ const VersionRow = ({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <Button
-                disabled={restoring}
-                disabledReason={t("common.restoring")}
-                loading={restoring}
-                onClick={() => {
-                  setConfirmOpen(false);
-                  onRestore();
-                }}
-                variant="destructive"
-              >
-                {t("common.restore")}
-              </Button>
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </AlertDialogClose>
+                }
+                main={
+                  <Button
+                    disabled={restoring}
+                    disabledReason={t("common.restoring")}
+                    loading={restoring}
+                    onClick={() => {
+                      setConfirmOpen(false);
+                      onRestore();
+                    }}
+                    variant="destructive"
+                  >
+                    {t("common.restore")}
+                  </Button>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

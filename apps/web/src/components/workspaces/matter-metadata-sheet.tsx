@@ -10,6 +10,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -557,15 +558,22 @@ const MatterMetadataForm = ({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              loading={duplicateWorkspace.isPending}
-              onClick={handleDuplicateWorkspace}
-            >
-              {t("common.duplicate")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  loading={duplicateWorkspace.isPending}
+                  onClick={handleDuplicateWorkspace}
+                >
+                  {t("common.duplicate")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>

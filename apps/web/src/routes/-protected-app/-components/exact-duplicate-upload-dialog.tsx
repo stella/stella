@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -159,10 +160,15 @@ const ExactDuplicateUploadDialogBody = ({
         </DialogPanel>
 
         <DialogFooter>
-          <Button onClick={skipDuplicates} variant="ghost">
-            {t("workspaces.files.duplicateUpload.skipAll")}
-          </Button>
-          <Button onClick={confirm}>{t("common.uploadFiles")}</Button>
+          <DecisionBar
+            footer
+            others={[
+              <Button key="skip" onClick={skipDuplicates} variant="outline">
+                {t("workspaces.files.duplicateUpload.skipAll")}
+              </Button>,
+            ]}
+            main={<Button onClick={confirm}>{t("common.uploadFiles")}</Button>}
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
