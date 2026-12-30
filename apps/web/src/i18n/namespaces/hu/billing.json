@@ -266,7 +266,8 @@
         "exceedsOriginalLastLine": "Az utolsó jóváírt tétel adó nélkül legfeljebb {amount} lehet. Nagyobb összeggel a jóváírások meghaladnák az eredeti számlát.",
         "exceedsOriginalNothingLeft": "A jóváírások már kimerítik az eredeti számla összegét, ezért több nem írható jóvá.",
         "full": "Teljes összegben",
-        "none": "Nincs jóváírás"
+        "none": "Nincs jóváírás",
+        "unreservedNet": "A tételen a jóváírások után fennmaradó nettó összeg a piszkozatokat is figyelembe véve: {amount}"
       },
       "creditExcess": "Túlfizetés {amount}",
       "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",

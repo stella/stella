@@ -266,7 +266,8 @@
         "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
         "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
-        "none": "Ei krediteerita"
+        "none": "Ei krediteerita",
+        "unreservedNet": "Reale pärast kreeditarveid ja nende mustandeid jäänud netosumma: {amount}"
       },
       "creditExcess": "Enammakse {amount}",
       "creditFor": "Kreeditarve arvele {invoiceNumber}",
