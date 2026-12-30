@@ -9,7 +9,7 @@ export const GUIDE_HEADING = "Instructions for AI apps";
 
 /** Heading anchors on the setup guide, the single source of the steps. */
 export const GUIDE_ANCHOR = {
-  agent: `#${GUIDE_HEADING.toLowerCase().replaceAll(" ", "-")}`,
+  agent: "#instructions-for-ai-apps",
   claude: "#connect-claude",
   generic: "#connect-your-assistant",
 } as const;

@@ -18,7 +18,9 @@ test("current and saved setup links target the same guide heading", async () => 
   ).text();
   const legacyAnchor = '<span id="instructions-for-ai-agents"></span>';
   expect(guide.split("\n")).toContain(`## ${GUIDE_HEADING}${legacyAnchor}`);
-  expect(new URL(connection.guideUrl).hash).toBe("#instructions-for-ai-apps");
+  expect(new URL(connection.guideUrl).hash.slice(1)).toBe(
+    GUIDE_HEADING.toLowerCase().replaceAll(" ", "-"),
+  );
 });
 
 test.each(UI_LOCALES)(
