@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   identifySsoBrand,
   ORGANIZATION_SSO_SEAT_LIMIT_MAX,
@@ -27,7 +28,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
-import { BidiText, isolateText } from "@stll/ui/bidi-text";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   DestructiveConfirm,
@@ -175,6 +176,7 @@ const SsoConnections = ({
     useState<OrganizationSsoProviderSummary | null>(null);
   const pendingDeleteLabel =
     pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
+  const providerName = isolatedText(pendingDeleteLabel);
   const capabilities = useQuery({
     ...authCapabilitiesOptions,
     enabled: pendingDelete !== null,
@@ -313,11 +315,11 @@ const SsoConnections = ({
         description={
           <>
             {t("settings.organization.sso.active.providerRemoval", {
-              provider: isolateText(pendingDeleteLabel),
+              provider: providerName,
             })}
             <span className="mt-1 block">
               {t("settings.organization.sso.active.providerRemovalAccess", {
-                provider: isolateText(pendingDeleteLabel),
+                provider: providerName,
               })}
             </span>
             {canSignInByCode && (
@@ -337,7 +339,7 @@ const SsoConnections = ({
           describeUserError(error, t("errors.actionFailed"))
         }
         inputLabel={t("admin.deleteTypeToConfirm", {
-          name: pendingDeleteLabel,
+          name: providerName,
         })}
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}

@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -17,7 +18,6 @@ const router = await import("@tanstack/react-router");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { createTranslator, IntlProvider } = await import("use-intl");
-const { isolateText } = await import("@stll/ui/bidi-text");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -415,7 +415,7 @@ test.each([
     const warning = t(
       "settings.organization.sso.active.providerRemovalAccess",
       {
-        provider: isolateText("sso_saml_example"),
+        provider: isolatedText("sso_saml_example"),
       },
     );
     expect(dialog.textContent).toContain(warning);
@@ -458,8 +458,11 @@ test("removing a provider members still need says to make SSO an option first", 
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog.textContent).toContain(
     t("settings.organization.sso.active.providerRemoval", {
-      provider: isolateText(provider.providerId),
+      provider: isolatedText(provider.providerId),
     }),
+  );
+  expect(dialog.textContent).toContain(
+    t("admin.deleteTypeToConfirm", { name: isolatedText(provider.providerId) }),
   );
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
