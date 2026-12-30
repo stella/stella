@@ -2,5 +2,16 @@ bun test packages/portable-path/src/index.test.ts apps/api/scripts/lib/compiler-
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The permissions a Codex turn is held to, with folders as Windows names them.
-bun test packages/agent-engine/src/harness/codex/adapter.test.ts --test-name-pattern "the permissions Codex runs a session at|profile before sending a prompt"
-exit $LASTEXITCODE
+# Bun passes a name that matches no test, so the report has to show one ran.
+$temporary = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
+$report = Join-Path $temporary 'codex-permissions.xml'
+foreach ($name in 'the permissions Codex runs a session at', 'profile before sending a prompt') {
+    Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
+    bun test packages/agent-engine/src/harness/codex/adapter.test.ts --test-name-pattern $name --reporter=junit --reporter-outfile=$report
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $suites = ([xml](Get-Content -Raw -LiteralPath $report)).testsuites
+    $ran = [int]$suites.tests - [int]$suites.skipped
+    Write-Host "$ran tests ran: $name"
+    if ($ran -lt 1) { exit 1 }
+}
+exit 0
