@@ -61,6 +61,8 @@ type ConfirmRun = {
   isOpen: boolean;
   describeFailure: DescribeFailure;
   onOpenChange: (open: boolean) => void;
+  /** Runs once an action left this very opening open without a message. */
+  onKeptOpen?: () => void;
 };
 
 /**
@@ -72,6 +74,7 @@ const useConfirmRun = ({
   isOpen,
   describeFailure,
   onOpenChange,
+  onKeptOpen,
 }: ConfirmRun) => {
   const [phase, setPhase] = useKeyedState<ConfirmPhase>(isOpen, IDLE);
   // Each opening has a setter of its own, which names it.
@@ -138,6 +141,7 @@ const useConfirmRun = ({
     switch (outcome) {
       case "keep-open":
         setPhase(IDLE);
+        onKeptOpen?.();
         return;
       case "done":
         changeOpen(false);
@@ -210,21 +214,22 @@ const DestructiveConfirmDialog = ({
     confirmation,
     value: typed,
   });
+  const nameField = React.useRef<HTMLInputElement>(null);
   const { changeOpen, phase, start } = useConfirmRun({
     isOpen: open,
     describeFailure,
     onOpenChange,
+    // Asked again, the person reads first: another Enter must not confirm.
+    // Focus that something outside the dialog took, such as a sign-in, stays.
+    onKeptOpen: () => {
+      const { activeElement, body } = document;
+      const dialog = nameField.current?.closest('[role="alertdialog"]');
+      if (activeElement === body || dialog?.contains(activeElement) === true) {
+        nameField.current?.focus();
+      }
+    },
   });
   const pending = phase.type === "pending";
-  const nameField = React.useRef<HTMLInputElement>(null);
-  // Asked again, the person reads first: another Enter must not confirm.
-  const confirm: ConfirmAction = async () => {
-    const outcome = await onConfirm();
-    if (outcome === "keep-open") {
-      nameField.current?.focus();
-    }
-    return outcome;
-  };
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup>
@@ -262,7 +267,7 @@ const DestructiveConfirmDialog = ({
                 disabled={disabledReason !== undefined || !confirmed}
                 disabledReason={disabledReason ?? inputLabel}
                 loading={loading || pending}
-                onClick={() => start("confirm", confirm)}
+                onClick={() => start("confirm", onConfirm)}
                 variant="destructive"
               >
                 {confirmLabel}

@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { onlineManager, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -69,7 +69,8 @@ export const endingTextOptions = ({
       // Without a network the question fails and says so; a paused one would
       // look like a check that never ends.
       networkMode: "always",
-      retry: shouldRetryAPIRequest,
+      retry: (failureCount, error) =>
+        onlineManager.isOnline() && shouldRetryAPIRequest(failureCount, error),
       queryFn: async ({ signal }) => {
         const matter = api.entities({
           workspaceId: toSafeId<"workspace">(workspaceId),

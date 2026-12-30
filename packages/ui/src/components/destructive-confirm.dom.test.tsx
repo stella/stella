@@ -308,6 +308,85 @@ describe("the other way on", () => {
   });
 });
 
+describe("where the focus goes when the dialog stays open", () => {
+  const typedDialog = (
+    item: string | null,
+    onConfirm: ControlledProps["onConfirm"],
+    signInOpen = false,
+  ) => (
+    <>
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation="Example matter"
+        confirmLabel="Delete matter"
+        describeFailure={() => "Not deleted."}
+        description="Its documents go with it."
+        inputLabel="Type the name"
+        onConfirm={onConfirm}
+        onOpenChange={() => undefined}
+        open={item !== null}
+        title={`Delete ${item ?? "nothing"}?`}
+      />
+      <DestructiveConfirm
+        cancelLabel="Not now"
+        confirmLabel="Sign in"
+        describeFailure={() => "Not signed in."}
+        description="Your session ended."
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={signInOpen}
+        title="Sign in again"
+      />
+    </>
+  );
+  const pressDelete = async () => {
+    const field = await page().findByRole("textbox", {
+      name: /Type the name/u,
+    });
+    fireEvent.change(field, { target: { value: "Example matter" } });
+    button("Delete matter").focus();
+    fireEvent.click(button("Delete matter"));
+    return field;
+  };
+
+  test("to the name, away from Delete", async () => {
+    render(typedDialog("first", async () => "keep-open"));
+    const field = await pressDelete();
+    await waitFor(() => expect(document.activeElement === field).toBe(true));
+  });
+
+  test("an answer for one item leaves the next item's focus alone", async () => {
+    const answer = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const first = async () => await answer.promise;
+    const { rerender } = render(typedDialog("first", first));
+    await pressDelete();
+    rerender(typedDialog(null, first));
+    rerender(typedDialog("second", first));
+    const cancel = await page().findByRole("button", { name: "Cancel" });
+    cancel.focus();
+    await act(async () => {
+      answer.resolve("keep-open");
+      await answer.promise;
+    });
+    expect(document.activeElement === cancel).toBe(true);
+  });
+
+  test("nowhere when another dialog took it", async () => {
+    const answer = Promise.withResolvers<DestructiveConfirmOutcome>();
+    const refusedSession = async () => await answer.promise;
+    const { rerender } = render(typedDialog("first", refusedSession));
+    await pressDelete();
+    rerender(typedDialog("first", refusedSession, true));
+    const signIn = await page().findByRole("button", { name: "Sign in" });
+    signIn.focus();
+    await act(async () => {
+      answer.resolve("keep-open");
+      await answer.promise;
+    });
+    expect(document.activeElement === signIn).toBe(true);
+  });
+});
+
 describe("DestructiveConfirmDialog", () => {
   test("runs once, stays open on a failure and forgets the typed name", async () => {
     const write = Promise.withResolvers<DestructiveConfirmOutcome>();

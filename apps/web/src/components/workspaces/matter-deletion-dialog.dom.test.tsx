@@ -77,6 +77,9 @@ const mount = ({ questions, accepts, answersAfter }: Server) => {
         const { pathname } = new URL(request.url);
         if (pathname === `/v1/entities/${MATTER.id}/ending-text`) {
           asked.push(await request.json());
+          if (!onlineManager.isOnline()) {
+            throw new TypeError("Failed to fetch");
+          }
           await answersAfter;
           const next = questions[Math.min(asked.length, questions.length) - 1];
           return next === "fails"
