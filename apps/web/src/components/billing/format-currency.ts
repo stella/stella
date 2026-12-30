@@ -1,9 +1,9 @@
-import { formatMoneyCents } from "@stll/money";
+import { currencyMinorUnitDigits, formatMoneyCents } from "@stll/money";
 
 import { getFormattingLocale } from "@/i18n/i18n-store";
 
 // The rendering lives in `@stll/money`, which owns the amounts; this module
-// binds the reader's formatting locale to it and names the two presets billing
+// binds the reader's formatting locale to it and names the presets billing
 // uses.
 
 /**
@@ -31,6 +31,21 @@ export const formatCurrencyCompact = (
     locale: getFormattingLocale(),
     fractionDigits: 0,
   });
+
+/** Suggestions omit a zero fraction, but never round away a part of a rate. */
+export const formatSuggestedRate = (
+  amountCents: number,
+  currency: string,
+  locale: string,
+) => {
+  const digits = currencyMinorUnitDigits(currency);
+  return formatMoneyCents({
+    amountCents,
+    currency,
+    locale,
+    fractionDigits: amountCents % 10 ** digits === 0 ? 0 : digits,
+  });
+};
 
 /** Fallback currency when no entries exist. */
 export const DEFAULT_CURRENCY = "USD";

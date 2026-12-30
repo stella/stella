@@ -3306,6 +3306,13 @@
     "title": "rates.resolve"
   },
   {
+    "access": "read",
+    "command": ["capability", "rates", "suggestions-list"],
+    "description": "Suggest up to three general hourly rates in integer minor units for an unpriced time entry. The person's usual rate across recent accessible matters comes first, then colleagues' rates in this matter.",
+    "name": "capability:rates.suggestions.list",
+    "title": "rates.suggestions.list"
+  },
+  {
     "access": "write",
     "command": ["capability", "rates", "update"],
     "description": "Rename a rate table, change its currency, or make it the matter's default, which clears the flag on the previous default. Unsetting the flag on the only default table is refused, so a matter that has a default keeps one; a matter whose tables were all created without the flag has none, and rate resolution handles that. Rates already recorded on time entries are not rewritten.",

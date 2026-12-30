@@ -72,6 +72,7 @@ const ASK_FOR_A_RATE = beside(messages.billing.rates.clearBillableOrAsk);
 
 type ServeOptions = {
   refuseRate?: boolean;
+  suggestions?: () => Response;
   beforeRate?: () => Promise<void>;
   savedRate?: number;
   first?: boolean;
@@ -95,6 +96,7 @@ const serve = ({
   matterHasRate,
   readsRate = matterHasRate,
   refuseRate = false,
+  suggestions,
   beforeRate,
   savedRate = HOURLY_RATE,
   first = false,
@@ -135,6 +137,10 @@ const serve = ({
       const request =
         input instanceof Request ? input : new Request(input, init);
       const path = new URL(request.url).pathname.replace(/^.*\/v1/u, "");
+      if (path.endsWith("/suggestions")) {
+        rateReads.push(path);
+        return suggestions ? suggestions() : Response.json({ items: [] });
+      }
       if (path === "/seller-profiles") {
         return Response.json({ items: [], nextCursor: null });
       }
@@ -586,6 +592,28 @@ test("closing with only a typed rate asks before discarding it, then reopens emp
   expect(rateWrites).toEqual([]);
   expect(saves).toEqual([]);
 });
+test("picking a suggestion alone asks before discarding the draft", async () => {
+  serve({
+    role: "owner",
+    matterHasRate: false,
+    suggestions: () =>
+      Response.json({
+        items: [
+          {
+            name: "Emma Grant",
+            usual: true,
+            hourlyRate: 25_000,
+            currency: "EUR",
+          },
+        ],
+      }),
+  });
+  await openTimeDialog();
+  fireEvent.click(await screen.findByRole("button", { name: /Emma Grant/u }));
+  closeTimeDialog();
+  await screen.findByText(messages.common.unsavedChangesClose);
+  expect(screen.getByDisplayValue("250.00")).toBeDefined();
+});
 test("an untouched rate field closes immediately", async () => {
   serve({ role: "owner", matterHasRate: false });
   await openTimeDialog();
@@ -693,6 +721,102 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
 
   const openRate = async () =>
     await screen.findByLabelText("Hourly rate (EUR)");
+  test("choosing a rate fills the field without saving and keeps the alternatives editable", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      suggestions: () =>
+        Response.json({
+          items: [
+            {
+              name: "Emma Grant",
+              usual: true,
+              hourlyRate: 25_000,
+              currency: "EUR",
+            },
+            {
+              name: "Daniel Chen",
+              usual: false,
+              hourlyRate: 30_050,
+              currency: "EUR",
+            },
+            {
+              name: "Alice Reed",
+              usual: false,
+              hourlyRate: 21_000,
+              currency: "EUR",
+            },
+          ],
+        }),
+    });
+    mount("owner").show();
+    const input = await openRate();
+    const usual = await screen.findByRole("button", { name: /Emma Grant/u });
+    fireEvent.click(usual);
+    expect(usual.getAttribute("aria-pressed")).toBe("true");
+    const colleague = screen.getByRole("button", { name: /Daniel Chen/u });
+    fireEvent.click(colleague);
+    expect(usual.getAttribute("aria-pressed")).toBe("false");
+    expect(colleague.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /Alice Reed/u })).toBeDefined();
+    fireEvent.change(input, { target: { value: "199" } });
+    expect(colleague.getAttribute("aria-pressed")).toBe("false");
+    expect(saves).toEqual([]);
+    expect(rateWrites).toEqual([]);
+  });
+  test("a usual rate supplies the first table's currency only when picked", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      first: true,
+      savedRate: 25_000,
+      suggestions: () =>
+        Response.json({
+          items: [
+            {
+              name: "Emma Grant",
+              usual: true,
+              hourlyRate: 25_000,
+              currency: "EUR",
+            },
+          ],
+        }),
+    });
+    mount("owner").show();
+    const pick = await screen.findByRole("button", { name: /Emma Grant/u });
+    const currency = screen.getByLabelText(messages.common.currency);
+    expect(currency.textContent).toContain(messages.common.choose);
+    fireEvent.click(pick);
+    expect(currency.textContent).toContain("EUR");
+    expect(saves).toEqual([]);
+    expect(rateWrites).toEqual([]);
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(rateWrites[0]).toMatchObject({
+      currency: "EUR",
+      hourlyRate: 25_000,
+    });
+  });
+  test("a failed suggestion read still allows a manually priced entry", async () => {
+    const { rateWrites, saves, rateReads } = serve({
+      role: "owner",
+      matterHasRate: false,
+      suggestions: () =>
+        Response.json({ message: "Unavailable" }, { status: 503 }),
+    });
+    mount("owner").show();
+    const field = await openRate();
+    await waitFor(() =>
+      expect(rateReads.some((path) => path.endsWith("/suggestions"))).toBe(
+        true,
+      ),
+    );
+    fireEvent.change(field, { target: { value: "100" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(rateWrites).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   test("the field is inline and cancel creates neither a rate nor time", async () => {
     const { rateWrites, saves } = serve({
       role: "owner",

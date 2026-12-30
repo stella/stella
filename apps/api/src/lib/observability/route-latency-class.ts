@@ -492,6 +492,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/rates/:workspaceId/:rateTableId/entries": "crud",
   "GET /v1/rates/:workspaceId/arrangement": "crud",
   "GET /v1/rates/:workspaceId/resolve": "crud",
+  "GET /v1/rates/:workspaceId/suggestions": "crud",
   "GET /v1/rates/:workspaceId/summary": "crud",
   "GET /v1/reader/annotations": "crud",
   "GET /v1/reader/answers": "crud",

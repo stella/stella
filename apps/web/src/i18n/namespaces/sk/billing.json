@@ -582,6 +582,7 @@
       "firstCardIsDefault": "Prvý sadzobník je predvolený.",
       "firstTableIsDefault": "Prvá tabuľka sadzieb v spise je predvolená.",
       "hourlyRate": "Hodinová sadzba",
+      "inThisMatter": "v tomto spise",
       "inlineFrom": "{name} zatiaľ nemá v tomto spise sadzbu. Nová bude platiť od {from}.",
       "inlineUntil": "{name} zatiaľ nemá v tomto spise sadzbu. Nová bude platiť od {from} do {to}.",
       "noRateCards": "Zatiaľ žiadne sadzobníky",
@@ -610,7 +611,8 @@
         "matter": "Z tabuľky sadzieb spisu",
         "organization": "Zo sadzobníka tímu"
       },
-      "tableNamePlaceholder": "napr. Štandard 2025"
+      "tableNamePlaceholder": "napr. Štandard 2025",
+      "usualRate": "obvyklá sadzba"
     },
     "refunds": {
       "confirmVoid": "Vratka zostane v evidencii ako stornovaná. Peniaze sa neprevedú.",

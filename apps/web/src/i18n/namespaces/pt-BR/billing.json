@@ -582,6 +582,7 @@
       "firstCardIsDefault": "O primeiro tarifário é o padrão.",
       "firstTableIsDefault": "A primeira tabela de taxas do caso é a padrão.",
       "hourlyRate": "Valor por hora",
+      "inThisMatter": "neste caso",
       "inlineFrom": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from}.",
       "inlineUntil": "{name} ainda não tem uma tarifa neste caso. A nova tarifa vale de {from} até {to}.",
       "noRateCards": "Ainda não há tarifários",
@@ -610,7 +611,8 @@
         "matter": "Da tabela de taxas do caso",
         "organization": "Do tarifário da equipe"
       },
-      "tableNamePlaceholder": "por exemplo Padrão 2025"
+      "tableNamePlaceholder": "por exemplo Padrão 2025",
+      "usualRate": "valor habitual"
     },
     "refunds": {
       "confirmVoid": "O reembolso continuará registrado como cancelado. Nenhum valor será transferido.",

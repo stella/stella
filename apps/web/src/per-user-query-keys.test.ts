@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { INBOX_ITEM_TYPE, INBOX_LISTS } from "@stll/api-contract/inbox";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { repoRelativePath } from "@stll/portable-path";
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
@@ -80,6 +81,7 @@ import {
 } from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
   searchAggregationsOptions,
@@ -114,6 +116,7 @@ import {
 } from "@/lib/workspaces/queries/legal-lists";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
+import { rateSuggestionsOptions } from "@/lib/workspaces/queries/rates";
 import { reportExportsKeys } from "@/lib/workspaces/queries/report-exports";
 import {
   taskCommentsOptions,
@@ -207,6 +210,13 @@ const SEARCH_PROBE = {
   userId: USER,
   workspaceIds: [],
 };
+
+const rateSuggestionKey = (viewerUserId: string) =>
+  rateSuggestionsOptions(ownerGrant(RATE_CARD_READ_PERMISSION), viewerUserId, {
+    workspaceId: WORKSPACE,
+    userId: "timekeeper-probe",
+    date: "2026-02-01",
+  }).queryKey;
 
 // Keyed by handler path under apps/api/src/handlers.
 const PER_USER_READS: Record<string, PerUserRead> = {
@@ -900,6 +910,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.playbooks.recent.get"],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [recentPlaybooksOptions(ORG, USER).queryKey],
+  },
+  "rates/suggestions/list.ts": {
+    kind: "keyed",
+    calls: ["api.rates().suggestions.get"],
+    files: ["lib/workspaces/queries/rates.ts"],
+    keys: () => [rateSuggestionKey(USER)],
   },
   "rates/entries/list.ts": { kind: "not-per-user", reason: JOINS_NAMES },
   "reports/exports/get.ts": {
@@ -2175,6 +2191,20 @@ describe("per-user reads", () => {
 
     expect(unkeyed).toEqual([]);
   });
+});
+
+test("the same timekeeper and matter have separate suggestions for each viewer in one cache", () => {
+  const client = new QueryClient();
+  const first = rateSuggestionKey(USER);
+  const second = rateSuggestionKey("other-viewer");
+  client.setQueryData(first, [
+    { hourlyRate: 25_000, currency: "EUR", name: "Emma", usual: true },
+  ]);
+  expect(client.getQueryData(second)).toBeUndefined();
+  client.setQueryData(second, []);
+  expect(client.getQueryData(first)).toHaveLength(1);
+  expect(client.getQueryData(second)).toEqual([]);
+  client.clear();
 });
 
 test("invoice send keys isolate caller reply-to metadata and retain invoice invalidation", async () => {

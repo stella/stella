@@ -582,6 +582,7 @@
       "firstCardIsDefault": "Il primo listino tariffe è quello predefinito.",
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
+      "inThisMatter": "in questa pratica",
       "inlineFrom": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from}.",
       "inlineUntil": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from} al {to}.",
       "noRateCards": "Ancora nessun listino tariffe",
@@ -610,7 +611,8 @@
         "matter": "Dalla tabella tariffe della pratica",
         "organization": "Dal listino tariffe del team"
       },
-      "tableNamePlaceholder": "es. Standard 2025"
+      "tableNamePlaceholder": "es. Standard 2025",
+      "usualRate": "tariffa abituale"
     },
     "refunds": {
       "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",

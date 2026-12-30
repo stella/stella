@@ -398,6 +398,7 @@
         "./capabilities/rates.first.create.json",
         "./capabilities/rates.list.json",
         "./capabilities/rates.resolve.json",
+        "./capabilities/rates.suggestions.list.json",
         "./capabilities/rates.update.json",
         "./capabilities/recording-transcriptions.runs.create.json",
         "./capabilities/recording-transcriptions.runs.get.json",

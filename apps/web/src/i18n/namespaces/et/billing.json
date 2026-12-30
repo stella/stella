@@ -582,6 +582,7 @@
       "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
+      "inThisMatter": "selles toimikus",
       "inlineFrom": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from}.",
       "inlineUntil": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from} kuni {to}.",
       "noRateCards": "Hinnakirju pole veel",
@@ -610,7 +611,8 @@
         "matter": "Toimiku määratabelist",
         "organization": "Meeskonna hinnakirjast"
       },
-      "tableNamePlaceholder": "nt Standard 2025"
+      "tableNamePlaceholder": "nt Standard 2025",
+      "usualRate": "tavapärane tunnitasu"
     },
     "refunds": {
       "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",

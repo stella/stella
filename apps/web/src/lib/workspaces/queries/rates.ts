@@ -33,6 +33,16 @@ const ratesKeys = {
     userId: string,
     date: string,
   ) => [...ratesKeys.entries(workspaceId, rateTableId), "period", userId, date],
+  suggestions: (
+    viewerUserId: string,
+    { workspaceId, userId, date }: Omit<ResolvedRateLookup, "activityCode">,
+  ) => [
+    ...ratesKeys.all(workspaceId),
+    "suggestions",
+    viewerUserId,
+    userId,
+    date,
+  ],
   resolve: ({
     workspaceId,
     userId,
@@ -282,6 +292,37 @@ type ResolvedRateLookup = {
 export type ResolvedRateOptions = ResolvedRateLookup & {
   grant: BillingReadGrant;
 };
+
+export const rateSuggestionsOptions = (
+  grant: RateCardReadGrant,
+  viewerUserId: string,
+  lookup: Omit<ResolvedRateLookup, "activityCode">,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ratesKeys.suggestions(viewerUserId, lookup),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .rates({ workspaceId: toSafeId<"workspace">(lookup.workspaceId) })
+          .suggestions.get({
+            grant,
+            query: {
+              userId: toSafeId<"user">(lookup.userId),
+              date: lookup.date,
+            },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response).items;
+      },
+      retry: false,
+      gcTime: 0,
+      staleTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      scope: { type: "workspace", workspaceId: lookup.workspaceId },
+    },
+  );
 
 export const resolvedRateOptions = (
   grant: BillingReadGrant,
