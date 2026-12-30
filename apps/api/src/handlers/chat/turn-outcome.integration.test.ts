@@ -852,6 +852,8 @@ const runSurface = async (
 
 // --- Tests --------------------------------------------------------------------
 
+// The allowed call ran, so no second model follows, however the chat picks its
+// model.
 const checkPinnedContinuationFallback = async (
   selection: "automatic" | "explicit",
 ) => {
@@ -899,23 +901,16 @@ const checkPinnedContinuationFallback = async (
         answersFor(provider, answer.exchanges, primaryModel),
       ).exchanges.at(0),
     );
-    replay.serve(
-      answersFor(
-        provider,
-        selection === "automatic" ? answer.exchanges : [],
-        fallbackModel,
-      ),
-    );
+    replay.serve(answersFor(provider, [], fallbackModel));
     await client.approve(CALL_UNDER_TEST, true);
     const sent = seam.sentRequests();
     expect(sent.some(({ model }) => model === primaryModel)).toBe(true);
-    expect(sent.some(({ model }) => model === fallbackModel)).toBe(
-      selection === "automatic",
-    );
+    expect(sent.some(({ model }) => model === fallbackModel)).toBe(false);
+    expect(harness.executions).toHaveLength(1);
     expect(
       await harness.checkWebClient({
         client,
-        expected: { runFailure: selection === "explicit" },
+        expected: { runFailure: true },
         threadId,
       }),
     ).toEqual([]);
@@ -925,9 +920,7 @@ const checkPinnedContinuationFallback = async (
       .where(eq(chatTurns.threadId, threadId))
       .orderBy(...NEWEST_CHAT_TURN_FIRST)
       .limit(1);
-    expect(turn?.status).toBe(
-      selection === "automatic" ? "completed" : "failed",
-    );
+    expect(turn?.status).toBe("failed");
   } finally {
     client.dispose();
     await harness.close();
@@ -937,7 +930,7 @@ const checkPinnedContinuationFallback = async (
 };
 
 test.each(["automatic", "explicit"] as const)(
-  "an empty pinned continuation follows %s model selection for fallback",
+  "an empty pinned continuation ends on its own model with %s model selection",
   checkPinnedContinuationFallback,
   TURN_TIMEOUT_MS,
 );
