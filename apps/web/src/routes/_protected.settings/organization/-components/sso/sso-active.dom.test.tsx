@@ -405,7 +405,7 @@ test.each([
     const pending = Promise.withResolvers<Response>();
     const requests = serve(
       () => panic("unexpected write"),
-      () => pending.promise,
+      async () => await pending.promise,
     );
     const { client } = await mount();
     fireEvent.click(
@@ -430,7 +430,7 @@ test.each([
       ).toBe(status),
     );
     await waitFor(() =>
-      expect(dialog.textContent?.includes(copy.providerRemovalCode)).toBe(
+      expect(dialog.textContent.includes(copy.providerRemovalCode)).toBe(
         visible,
       ),
     );
