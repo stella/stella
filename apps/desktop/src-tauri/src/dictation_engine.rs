@@ -1044,6 +1044,7 @@ fn begin(
     },
   };
   let mut transcription = Transcription::new(engines, destination, local_installed)
+    .with_budget(crate::dictation_live::CloudBudget::shared())
     .listening_for(stop_phrases.clone());
   if initial != destination {
     transcription.use_local_fallback();

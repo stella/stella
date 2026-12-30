@@ -36,7 +36,7 @@ use std::{
   collections::{BTreeMap, VecDeque},
   io, iter,
   sync::{
-    Arc,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, Sender},
   },
@@ -71,6 +71,8 @@ const CLOUD_REQUESTS_PER_MINUTE: usize = 30;
 const PAUSE_BUDGET_RESERVE: usize = 17;
 /// Slot reserved in the rolling 60 s window for the final upload at finish.
 const FINAL_UPLOAD_RESERVE: usize = 1;
+/// Maximum time the final upload waits for a slot to open in a full 60 s window.
+const FINAL_UPLOAD_MAX_WAIT: Duration = CLOUD_WINDOW;
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
@@ -358,13 +360,13 @@ fn spoken_length(text: &str) -> usize {
   text.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
-/// Rolling 60 s window over every cloud request made by one dictation.
-#[derive(Default)]
-struct CloudBudget {
+struct CloudBudgetInner {
   sent: VecDeque<Duration>,
+  retry_after: Duration,
+  clock: Box<dyn FnMut() -> Duration + Send>,
 }
 
-impl CloudBudget {
+impl CloudBudgetInner {
   fn prune(&mut self, now: Duration) {
     while self
       .sent
@@ -374,15 +376,93 @@ impl CloudBudget {
       let _ = self.sent.pop_front();
     }
   }
+}
 
-  fn can_send(&mut self, now: Duration, reserve: usize) -> bool {
-    self.prune(now);
-    self.sent.len().saturating_add(reserve) < CLOUD_REQUESTS_PER_MINUTE
+/// Shared rolling 60 s window over every cloud transcription HTTP request
+/// across an app run. Survives across dictations and account changes.
+#[derive(Clone)]
+pub(crate) struct CloudBudget {
+  inner: Arc<Mutex<CloudBudgetInner>>,
+}
+
+impl CloudBudget {
+  pub(crate) fn new() -> Self {
+    let started = Instant::now();
+    Self::with_clock_fn(move || started.elapsed())
   }
 
-  fn record(&mut self, now: Duration) {
-    self.prune(now);
-    self.sent.push_back(now);
+  fn with_clock_fn(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
+    Self {
+      inner: Arc::new(Mutex::new(CloudBudgetInner {
+        sent: VecDeque::new(),
+        retry_after: Duration::ZERO,
+        clock: Box::new(clock),
+      })),
+    }
+  }
+
+  #[cfg(test)]
+  pub(crate) fn with_clock(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
+    Self::with_clock_fn(clock)
+  }
+
+  /// App-wide shared budget for production dictations and recording uploads.
+  pub(crate) fn shared() -> Self {
+    static SHARED: OnceLock<CloudBudget> = OnceLock::new();
+    SHARED.get_or_init(Self::new).clone()
+  }
+
+  fn lock(&self) -> std::sync::MutexGuard<'_, CloudBudgetInner> {
+    self
+      .inner
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+  }
+
+  /// Reserves and records one cloud request if `reserve` other slots remain
+  /// in the rolling 60 s window and any server `Retry-After` has elapsed.
+  pub(crate) fn try_take(&self, reserve: usize) -> bool {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    if now < inner.retry_after
+      || inner.sent.len().saturating_add(reserve) >= CLOUD_REQUESTS_PER_MINUTE
+    {
+      return false;
+    }
+    inner.sent.push_back(now);
+    true
+  }
+
+  /// Records an HTTP request sent outside `try_take` (such as an extra WAV
+  /// piece, a model-refusal retry, or a recording-transcription piece).
+  pub(crate) fn record_now(&self) {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    inner.sent.push_back(now);
+  }
+
+  /// Honors a server `Retry-After` duration before any further cloud request.
+  pub(crate) fn note_retry_after(&self, delay: Duration) {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.retry_after = inner.retry_after.max(now + delay.min(CLOUD_WINDOW));
+  }
+
+  /// Time until a request with `reserve` other slots can be sent, or zero now.
+  pub(crate) fn wait_for_slot(&self, reserve: usize) -> Duration {
+    let mut inner = self.lock();
+    let now = (inner.clock)();
+    inner.prune(now);
+    let mut wait = inner.retry_after.saturating_sub(now);
+    if inner.sent.len().saturating_add(reserve) >= CLOUD_REQUESTS_PER_MINUTE
+      && let Some(&oldest) = inner.sent.front()
+    {
+      wait = wait.max((oldest + CLOUD_WINDOW).saturating_sub(now));
+    }
+    drop(inner);
+    wait
   }
 }
 
@@ -427,25 +507,29 @@ pub struct Transcription<T> {
   /// Own post-resume text of a stretch whose audio was spliced into an
   /// unresolved pre-resume gap, kept solely for stop-phrase matching.
   bridge_stop_text: Option<(usize, String)>,
-  /// Rolling 60 s window over all cloud requests from this dictation.
+  /// Rolling 60 s window over all cloud requests (shared across dictations).
   cloud_budget: CloudBudget,
-  /// Monotonic elapsed clock (ticks through pauses too), injectable for tests.
-  clock: Box<dyn FnMut() -> Duration + Send>,
+  /// Wait hook used when the final upload must wait for a slot in a full window.
+  sleep: Box<dyn FnMut(Duration) + Send>,
 }
 
 impl<T: Transcribe> Transcription<T> {
   pub fn new(transcriber: T, destination: Destination, local_installed: bool) -> Self {
-    let started = Instant::now();
-    Self::with_clock_fn(transcriber, destination, local_installed, move || {
-      started.elapsed()
-    })
+    Self::with_budget_and_sleep(
+      transcriber,
+      destination,
+      local_installed,
+      CloudBudget::new(),
+      thread::sleep,
+    )
   }
 
-  fn with_clock_fn(
+  fn with_budget_and_sleep(
     transcriber: T,
     destination: Destination,
     local_installed: bool,
-    clock: impl FnMut() -> Duration + Send + 'static,
+    cloud_budget: CloudBudget,
+    sleep: impl FnMut(Duration) + Send + 'static,
   ) -> Self {
     let attempt = dictation_cloud::attempts(destination, local_installed)
       .first()
@@ -473,9 +557,15 @@ impl<T: Transcribe> Transcription<T> {
       stop_phrases: Vec::new(),
       stop_phrase_from: 0,
       bridge_stop_text: None,
-      cloud_budget: CloudBudget::default(),
-      clock: Box::new(clock),
+      cloud_budget,
+      sleep: Box::new(sleep),
     }
+  }
+
+  /// Uses a shared app-wide cloud request budget across dictations.
+  pub(crate) fn with_budget(mut self, budget: CloudBudget) -> Self {
+    self.cloud_budget = budget;
+    self
   }
 
   #[cfg(test)]
@@ -483,12 +573,14 @@ impl<T: Transcribe> Transcription<T> {
     mut self,
     clock: impl FnMut() -> Duration + Send + 'static,
   ) -> Self {
-    self.clock = Box::new(clock);
+    self.cloud_budget = CloudBudget::with_clock(clock);
     self
   }
 
-  fn now(&mut self) -> Duration {
-    (self.clock)()
+  #[cfg(test)]
+  pub fn with_sleep(mut self, sleep: impl FnMut(Duration) + Send + 'static) -> Self {
+    self.sleep = Box::new(sleep);
+    self
   }
 
   /// Pre-warms an idle local speech model when this dictation targets local
@@ -627,8 +719,7 @@ impl<T: Transcribe> Transcription<T> {
     if self.waiting.is_empty() || !self.wants_audio() {
       return false;
     }
-    let now = self.now();
-    if !self.cloud_budget.can_send(now, reserve) {
+    if !self.cloud_budget.try_take(reserve) {
       return false;
     }
     let Some(Waiting {
@@ -639,7 +730,6 @@ impl<T: Transcribe> Transcription<T> {
     else {
       return false;
     };
-    self.cloud_budget.record(now);
     self.tally.requests += 1;
     match self.transcriber.cloud(&samples) {
       Some(text) => {
@@ -660,7 +750,9 @@ impl<T: Transcribe> Transcription<T> {
     }
   }
 
-  /// Sends all remaining waiting audio as one final request at finish.
+  /// Sends all remaining waiting audio as one final request at finish, waiting
+  /// up to [`FINAL_UPLOAD_MAX_WAIT`] if the rolling 60 s window is full rather
+  /// than sending into a full window and getting refused.
   fn upload_final(&mut self) {
     if self.waiting.len() > 1
       && let Some(mut merged) = self.waiting.pop_front()
@@ -671,7 +763,31 @@ impl<T: Transcribe> Transcription<T> {
       }
       self.waiting.push_front(merged);
     }
-    let _sent = self.upload_front(0);
+    let mut waited = Duration::ZERO;
+    while !self.waiting.is_empty() && self.wants_audio() {
+      if self.upload_front(0) {
+        return;
+      }
+      if self.waiting.is_empty() || !self.wants_audio() {
+        return;
+      }
+      let wait = self.cloud_budget.wait_for_slot(0);
+      let remaining = FINAL_UPLOAD_MAX_WAIT.saturating_sub(waited);
+      if wait.is_zero() || remaining.is_zero() {
+        if let Some(Waiting {
+          index,
+          samples,
+          gated_only,
+        }) = self.waiting.pop_front()
+        {
+          self.fall_back(index, samples, gated_only);
+        }
+        return;
+      }
+      let step = wait.min(remaining);
+      (self.sleep)(step);
+      waited += step;
+    }
   }
 
   fn clear_recovery(&mut self) {
@@ -920,11 +1036,9 @@ impl<T: Transcribe> Transcription<T> {
   fn decode_again(&mut self, clip: &[f32]) -> Option<String> {
     let text = match self.attempt {
       Attempt::Cloud => {
-        let now = self.now();
-        if !self.cloud_budget.can_send(now, 0) {
+        if !self.cloud_budget.try_take(0) {
           return None;
         }
-        self.cloud_budget.record(now);
         self.tally.requests += 1;
         self.transcriber.cloud(clip)
       }
@@ -2379,6 +2493,139 @@ mod tests {
     assert!(!transcription.pause());
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("earlier ordinary konec diktátu".to_string()));
+  }
+
+  #[test]
+  fn two_back_to_back_dictations_share_budget_and_keep_all_text() {
+    let (clock_ms, clock) = fake_clock();
+    let shared_budget = CloudBudget::with_clock(clock);
+    let sent_at = Arc::new(Mutex::new(Vec::<Duration>::new()));
+
+    struct SharedCloud {
+      clock: Arc<std::sync::atomic::AtomicU64>,
+      sent_at: Arc<Mutex<Vec<Duration>>>,
+      tag: &'static str,
+      count: usize,
+    }
+    impl Transcribe for SharedCloud {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        let now = Duration::from_millis(self.clock.load(Ordering::Relaxed));
+        self.sent_at.lock().unwrap().push(now);
+        let stretches = (samples.len() / SECOND).max(1);
+        let mut out = Vec::with_capacity(stretches);
+        for _ in 0..stretches {
+          self.count += 1;
+          out.push(format!("{}{}", self.tag, self.count));
+        }
+        Some(out.join(" "))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let sleep_clock = Arc::clone(&clock_ms);
+    let sleep_fn = move |d: Duration| {
+      sleep_clock.fetch_add(d.as_millis() as u64, Ordering::Relaxed);
+    };
+
+    // Dictation 1: sends 20 requests within the first 25 s.
+    let mut first = Transcription::new(
+      SharedCloud {
+        clock: Arc::clone(&clock_ms),
+        sent_at: Arc::clone(&sent_at),
+        tag: "a",
+        count: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_budget(shared_budget.clone())
+    .with_sleep(sleep_fn.clone());
+    for i in 0..20 {
+      clock_ms.store((i as u64 + 1) * 1_000, Ordering::Relaxed);
+      first.add(i, long(i + 1), Speech::Sustained);
+      first.upload_due();
+    }
+    let (res1, _) = first.finish();
+    assert!(res1.is_ok());
+    assert!(res1.unwrap().contains("a20"));
+
+    // Dictation 2 starts immediately at t = 25 s with 20 more stretches:
+    // shares the same budget, never exceeds 30 in any 60 s window, keeps all text.
+    let mut second = Transcription::new(
+      SharedCloud {
+        clock: Arc::clone(&clock_ms),
+        sent_at: Arc::clone(&sent_at),
+        tag: "b",
+        count: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["konec diktátu".to_string()])
+    .with_budget(shared_budget)
+    .with_sleep(sleep_fn);
+    for i in 0..20 {
+      clock_ms.store(25_000 + (i as u64 + 1) * 1_000, Ordering::Relaxed);
+      second.add(i, long(i + 1), Speech::Sustained);
+      second.upload_due();
+    }
+    let (res2, _) = second.finish();
+    let text2 = res2.unwrap();
+    assert!(text2.contains("b1"));
+    assert!(text2.contains("b20"));
+
+    let times = sent_at.lock().unwrap().clone();
+    assert!(times.len() >= 25);
+    for (i, &start) in times.iter().enumerate() {
+      let in_minute = times[i..]
+        .iter()
+        .take_while(|&&t| t < start + CLOUD_WINDOW)
+        .count();
+      assert!(
+        in_minute <= CLOUD_REQUESTS_PER_MINUTE,
+        "exceeded 30 requests/min across two dictations: {in_minute} at {start:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn final_upload_waits_for_full_window_and_retry_after_then_succeeds() {
+    let (clock_ms, clock) = fake_clock();
+    let budget = CloudBudget::with_clock(clock);
+    // Fill all 30 slots at t = 10 s..=39 s.
+    for i in 0..CLOUD_REQUESTS_PER_MINUTE {
+      clock_ms.store(10_000 + (i as u64) * 1_000, Ordering::Relaxed);
+      assert!(budget.try_take(0));
+    }
+    // Also set a server Retry-After of 5 s at t = 65 s -> blocks until t = 70 s.
+    clock_ms.store(40_000, Ordering::Relaxed);
+    let waited = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let waited_push = Arc::clone(&waited);
+    let sleep_clock = Arc::clone(&clock_ms);
+
+    let mut transcription =
+      Transcription::new(saying(vec![(1, "final words")]), Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_sleep(move |d| {
+          waited_push.lock().unwrap().push(d);
+          sleep_clock.fetch_add(d.as_millis() as u64, Ordering::Relaxed);
+        });
+    transcription.add(0, stretch(1), Speech::Sustained);
+    // Window is full (oldest at 10 s expires at 70 s): finish must wait 30 s then succeed.
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("final words".to_string()));
+    assert_eq!(*waited.lock().unwrap(), vec![Duration::from_secs(30)]);
+    assert_eq!(clock_ms.load(Ordering::Relaxed), 70_000);
+
+    // Server Retry-After also delays the next upload until it elapses.
+    budget.note_retry_after(Duration::from_secs(5));
+    assert!(!budget.try_take(0));
+    assert_eq!(budget.wait_for_slot(0), Duration::from_secs(5));
+    clock_ms.store(75_000, Ordering::Relaxed);
+    assert!(budget.try_take(0));
   }
 
   #[test]
