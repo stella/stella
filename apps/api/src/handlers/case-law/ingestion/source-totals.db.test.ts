@@ -85,6 +85,7 @@ test("stored count retry waits are bounded and monotone in time overdue", async 
         expect(hours === 24).toBe(ms >= 12 * hour);
       }
     }),
+    { numRuns: 100 },
   );
 });
 
