@@ -239,7 +239,9 @@ export const checkRefusals = (
         path,
       ).toContain(header);
     } else {
-      expect(header, path).toBe(member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED);
+      expect(header, path).toBe(
+        member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED,
+      );
     }
     // The spare chat may echo a console line, never the request.
     const key = `${organizationId}:${path}`;
