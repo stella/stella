@@ -1429,25 +1429,29 @@ describe("Austrian RIS detail identity verification", () => {
     expect(docketVariant.isListingOnly).not.toBe(true);
     expect(docketVariant.fulltext).toBeTruthy();
 
-    // 7. The same refusal applies to the administrative courts.
+    // 7. Unmeasured RIS source (at-bvwg) reports mismatches with mode "report-only" without refusing.
     const bvwgListing = listingItem(
       "BVWGT_20260115_W123_2123456_1_00",
       "Bundesverwaltungsgericht",
     );
     const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
     try {
-      const bvwgRefusal = assembleAtRisDecision(AT_BVWG_SOURCE, bvwgListing, {
-        documentXml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }),
-      });
-      expect(bvwgRefusal.isListingOnly).toBe(true);
-      expect(bvwgRefusal.fulltext).toBeFalsy();
+      const bvwgReportOnly = assembleAtRisDecision(
+        AT_BVWG_SOURCE,
+        bvwgListing,
+        {
+          documentXml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }),
+        },
+      );
+      expect(bvwgReportOnly.isListingOnly).not.toBe(true);
+      expect(bvwgReportOnly.fulltext).toBeTruthy();
       expect(warnSpy).toHaveBeenCalledWith(
         "case_law.ingestion.ris_detail_identity_mismatch",
         expect.objectContaining({
           adapterKey: "at-bvwg",
           sourceDocumentId: "BVWGT_20260115_W123_2123456_1_00",
           outcome: "mismatch",
-          mode: "enforce",
+          mode: "report-only",
         }),
       );
     } finally {

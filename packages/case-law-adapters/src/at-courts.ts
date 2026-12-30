@@ -1,3 +1,9 @@
+// parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-lvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-asylgh] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-uvs] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-verg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-bks] Identity findings remain report-only and preserve the parsed detail.
 // parser-output-unchanged: [at-courts] This source already refused unverified details. Only crawl settlement changes.
 // parser-output-unchanged: [at-vfgh] This source already refused unverified details. Only crawl settlement changes.
 // parser-output-unchanged: [at-vwgh] This source already refused unverified details. Only crawl settlement changes.
@@ -132,6 +138,19 @@ const RIS_DETAIL_COURT_SPELLING_DIFFERS =
 /** The received XML matches on ECLI, day, court, and kind, but spells the docket differently. */
 const RIS_DETAIL_DOCKET_SPELLING_DIFFERS =
   "case_law.ingestion.ris_detail_docket_spelling_differs";
+
+/**
+ * RIS sources with verified real RIS listing-row + real RIS XML pairs.
+ * Unmeasured sources (at-bvwg, at-lvwg, at-asylgh, at-uvs, at-verg, at-bks)
+ * report identity findings as warnings without refusing until real pairs are measured.
+ */
+const MEASURED_RIS_IDENTITY_SOURCES = new Set<string>([
+  ADAPTER_KEYS.AT_COURTS,
+  ADAPTER_KEYS.AT_VFGH,
+  ADAPTER_KEYS.AT_VWGH,
+  ADAPTER_KEYS.AT_UBAS,
+  ADAPTER_KEYS.AT_UMSE,
+]);
 
 const API_URL = "https://data.bka.gv.at/ris/api/v2.6/Judikatur";
 const LANGUAGE = "de";
@@ -1763,6 +1782,7 @@ const resolveRisIdentityDecision = ({
   item,
   documentXml,
   headnoteListing,
+  parseResult,
   identityCheck,
 }: {
   source: AtRisSourceDefinition;
@@ -1770,9 +1790,11 @@ const resolveRisIdentityDecision = ({
   item: RisListingItem;
   documentXml: string;
   headnoteListing: string | undefined;
+  parseResult: ReturnType<typeof parseRisDecisionXml>;
   identityCheck: RisIdentityCheck;
 }): ResolvedRisIdentity => {
   const { sourceDocumentId } = identity;
+  const enforcesIdentity = MEASURED_RIS_IDENTITY_SOURCES.has(source.key);
   switch (identityCheck.type) {
     case "not-a-decision":
       return {
@@ -1794,22 +1816,28 @@ const resolveRisIdentityDecision = ({
         sourceDocumentId,
         mismatchedFields: identityCheck.fields.join(","),
         outcome,
-        mode: "enforce",
+        mode: enforcesIdentity ? "enforce" : "report-only",
       });
-      return {
-        type: "refuse",
-        decision: buildListingOnly({
-          identity,
-          item,
-          reason:
-            outcome === "mismatch"
-              ? DETAIL_IDENTITY.MISMATCH
-              : DETAIL_IDENTITY.MISSING,
-          source,
-          rawDetail: documentXml,
-          headnoteListing,
-        }),
-      };
+      if (enforcesIdentity) {
+        return {
+          type: "refuse",
+          decision: buildListingOnly({
+            identity,
+            item,
+            reason:
+              outcome === "mismatch"
+                ? DETAIL_IDENTITY.MISMATCH
+                : DETAIL_IDENTITY.MISSING,
+            source,
+            rawDetail: documentXml,
+            headnoteListing,
+          }),
+        };
+      }
+      if (Result.isError(parseResult)) {
+        return panic("RIS identity finding requires a parsed XML result");
+      }
+      return { type: "accept", parsed: parseResult.value };
     }
     case "matched":
       if (identityCheck.courtSpellingDiffers) {
@@ -1882,6 +1910,7 @@ export const assembleAtRisDecision = (
     item,
     documentXml,
     headnoteListing,
+    parseResult,
     identityCheck: checkRisDetailIdentity(data, sourceDocumentId, parseResult),
   });
   if (resolved.type === "refuse") {

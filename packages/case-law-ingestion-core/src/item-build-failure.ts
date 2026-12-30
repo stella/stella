@@ -162,9 +162,7 @@ export const crawlDecision = (
 };
 
 export const IDENTITY_TAIL_KEY = "detailIdentityTail";
-const IDENTITY_RUN_LIMIT = 3;
-// Findok collects ten files per page, the smaller of the two publishers' page sizes.
-const UNVERIFIED_PAGE_MINIMUM = 10;
+const IDENTITY_RUN_LIMIT = 10;
 
 export const loadIdentityTail = (config: Record<string, unknown> | null) => {
   const stored = config?.[IDENTITY_TAIL_KEY];
@@ -175,7 +173,7 @@ export const loadIdentityTail = (config: Record<string, unknown> | null) => {
     typeof stored !== "number" ||
     !Number.isSafeInteger(stored) ||
     stored < 1 ||
-    stored > IDENTITY_RUN_LIMIT
+    stored >= IDENTITY_RUN_LIMIT
   ) {
     return panic("Invalid identity run at source checkpoint");
   }
@@ -191,46 +189,25 @@ export const planIdentityFailures = (
   if (prior === 0 && !decisions.some((decision) => decision.identityFailure)) {
     return { stop: false, tail: 0, ready: decisions, held: [], unsettled: [] };
   }
-  const pending = new Set<IngestionResult>();
-  let run: IngestionResult[] = [];
-  let crossed = false;
-  let proven = false;
-  let failures = 0;
-  for (const decision of decisions) {
-    if (decision.identityFailure) {
-      failures++;
-      run.push(decision);
-      if (!proven && prior > 0 && prior + run.length >= IDENTITY_RUN_LIMIT) {
-        crossed = true;
-      }
-      if (run.length === IDENTITY_RUN_LIMIT) {
-        for (const member of run) {
-          pending.add(member);
-        }
-      } else if (run.length > IDENTITY_RUN_LIMIT) {
-        pending.add(decision);
-      }
-    } else if (
-      !decision.isListingOnly &&
-      decision.plainTextOutcome.type === "accepted"
-    ) {
-      proven = true;
-      run = [];
-    }
-  }
-  const stop =
-    crossed ||
-    (failures > 0 && decisions.length >= UNVERIFIED_PAGE_MINIMUM && !proven);
-  const tail = Math.min(IDENTITY_RUN_LIMIT, run.length + (proven ? 0 : prior));
+  let tail = prior;
+  let stop = false;
   const ready: IngestionResult[] = [];
   const held: IngestionResult[] = [];
   const unsettled: ItemBuildFailure[] = [];
   for (const decision of decisions) {
     const failure = decision.identityFailure;
-    if (!failure || (!stop && !pending.has(decision))) {
+    if (!failure) {
+      if (
+        !decision.isListingOnly &&
+        decision.plainTextOutcome.type === "accepted"
+      ) {
+        tail = 0;
+      }
       ready.push(decision);
       continue;
     }
+    tail++;
+    stop ||= tail >= IDENTITY_RUN_LIMIT;
     held.push(decision);
     unsettled.push({
       kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,

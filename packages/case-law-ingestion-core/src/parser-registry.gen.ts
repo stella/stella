@@ -86,25 +86,25 @@ export const IMPORT_SOURCE_KEYS = {
   COURTLISTENER: "us-courtlistener",
 } as const;
 export const PARSER_VERSIONS = {
-  [ADAPTER_KEYS.AT_ASYLGH]: 18,
+  [ADAPTER_KEYS.AT_ASYLGH]: 17,
 
-  [ADAPTER_KEYS.AT_BKS]: 18,
+  [ADAPTER_KEYS.AT_BKS]: 17,
 
-  [ADAPTER_KEYS.AT_BVWG]: 18,
+  [ADAPTER_KEYS.AT_BVWG]: 17,
 
   [ADAPTER_KEYS.AT_COURTS]: 17,
 
   [ADAPTER_KEYS.AT_FINDOK]: 19,
 
-  [ADAPTER_KEYS.AT_LVWG]: 18,
+  [ADAPTER_KEYS.AT_LVWG]: 17,
 
   [ADAPTER_KEYS.AT_UBAS]: 17,
 
   [ADAPTER_KEYS.AT_UMSE]: 17,
 
-  [ADAPTER_KEYS.AT_UVS]: 18,
+  [ADAPTER_KEYS.AT_UVS]: 17,
 
-  [ADAPTER_KEYS.AT_VERG]: 18,
+  [ADAPTER_KEYS.AT_VERG]: 17,
 
   [ADAPTER_KEYS.AT_VFGH]: 17,
 
@@ -246,25 +246,25 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: 0,
 } as const satisfies Record<AdapterKey | ImportSourceKey, number>;
 export const PARSER_VERSION_SCOPES = {
-  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
-  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
-  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
   [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 
   [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Verify Findok decision and headnote XML identity against the manifest before attaching text or fiscal metadata; keep raw XMLs on refusal."} },
 
-  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
   [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 
   [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 
-  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
-  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Keep only the listing when the detail cannot establish its identity."} },
+  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 
   [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 

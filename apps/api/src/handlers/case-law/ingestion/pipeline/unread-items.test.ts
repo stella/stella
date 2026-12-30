@@ -206,9 +206,13 @@ describe("identity runs at crawl checkpoints", () => {
   test("nine are bounded, ten stop, and a verified file breaks a run", () => {
     const nine = Array.from({ length: 9 }, (_, i) => odd(String(i)));
     const bounded = planIdentityFailures(nine, 0);
+    expect(bounded.tail).toBe(9);
     expect(bounded.stop).toBe(false);
     expect(bounded.held).toEqual(nine);
     expect(planIdentityFailures([...nine, odd("9")], 0).stop).toBe(true);
+    expect(planIdentityFailures([good, ...nine, odd("9"), good], 0).stop).toBe(
+      true,
+    );
     const mixed = planIdentityFailures([...nine, good], 0);
     expect(mixed.stop).toBe(false);
     expect(mixed.tail).toBe(0);
@@ -220,7 +224,7 @@ describe("identity runs at crawl checkpoints", () => {
     expect(verify.tail).toBe(1);
     const short = planIdentityFailures([odd("2")], verify.tail);
     expect(short.stop).toBe(false);
-    expect(planIdentityFailures([odd("3"), good], short.tail).stop).toBe(true);
+    expect(planIdentityFailures([odd("3"), good], short.tail).stop).toBe(false);
     expect(planIdentityFailures([good, odd("3")], short.tail).stop).toBe(false);
   });
 });

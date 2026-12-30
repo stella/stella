@@ -1608,7 +1608,7 @@ const runScopedIngestionPipeline = async ({
       termination = failedCycleTermination(
         INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE,
       );
-      return "Publisher detail identity unproved across pages or throughout a full page";
+      return "Consecutive unverified publisher details reached the identity limit";
     }
     const unsettled = [
       ...unsettledItemBuildFailures(page),

@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_UVS",
   "key": "at-uvs",
-  "parserVersion": 18,
+  "parserVersion": 17,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Keep only the listing when the detail cannot establish its identity."
+    "reason": "Report detail identity differences without refusing."
   }
 }
