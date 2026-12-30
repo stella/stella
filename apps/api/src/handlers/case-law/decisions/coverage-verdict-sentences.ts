@@ -31,8 +31,8 @@ export const caseLawIngestionRunSentence = (
       return null;
     case "not-running":
       return run.lastEventAt === null
-        ? "Updates are not running."
-        : `Updates have not run since ${dayOf(run.lastEventAt)}.`;
+        ? "Scheduled updates are not running."
+        : `Scheduled updates have not run since ${dayOf(run.lastEventAt)}.`;
     default:
       run satisfies never;
       return panic("Unhandled case-law ingestion run state");
@@ -51,8 +51,18 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
       return "Switched off";
     case CASE_LAW_COVERAGE_HEALTH.SNAPSHOT:
       return "Fixed snapshot";
+    case CASE_LAW_COVERAGE_HEALTH.ON_REQUEST: {
+      const sentences = ["Checked on request"];
+      if (health.lastSyncAt !== null) {
+        sentences.push(`Last sync ${dayOf(health.lastSyncAt)}`);
+      }
+      if (health.failure !== null) {
+        sentences.push(`Updates failing since ${dayOf(health.failure.since)}`);
+      }
+      return sentences.join(". ");
+    }
     case CASE_LAW_COVERAGE_HEALTH.UNKNOWN:
-      return "Not loaded yet";
+      return "Update time unknown";
     case CASE_LAW_COVERAGE_HEALTH.FAILING:
       return `Updates failing since ${dayOf(health.since)}`;
     case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
@@ -101,7 +111,7 @@ export const caseLawCompletenessReasonSentence = (
     case CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED:
       return "Decisions not compared one by one with the publisher's listing";
     case CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT:
-      return "The source is not up to date";
+      return "We can’t confirm that the source is up to date";
     default:
       reason satisfies never;
       return panic("Unhandled case-law completeness reason");

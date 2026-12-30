@@ -138,6 +138,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/expenses/:workspaceId" },
   { method: "PUT", path: "/v1/firm-billing-codes" },
   { method: "PUT", path: "/v1/invoices/:workspaceId" },
+  { method: "PUT", path: "/v1/invoices/:workspaceId/payment-instructions" },
   { method: "PUT", path: "/v1/lists/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId/batch" },

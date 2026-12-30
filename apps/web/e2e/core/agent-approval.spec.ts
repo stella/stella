@@ -111,7 +111,7 @@ test(
         }),
       ).toBeVisible(ready);
       const code = page.getByRole("textbox", {
-        name: "Enter the code shown by your agent",
+        name: "Enter the code shown in your AI app",
         exact: true,
       });
       await expect(code).toHaveValue(claim.user_code);
@@ -130,7 +130,7 @@ test(
       ).toBeVisible(ready);
       await approve(page);
       const connected = page.getByRole("heading", {
-        name: "Your agent is connected",
+        name: "Your AI app is connected",
         exact: true,
       });
       await expect(

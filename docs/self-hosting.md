@@ -70,6 +70,26 @@ are rejected as invalid configuration. Removing the organization grant prevents 
 unavailable without deleting data. Public recipients need no account. Grant
 changes take effect when the configured parameter refresh is applied.
 
+Keep invoice payment instructions disabled for one full release after
+the readers and issue guards are present on all live and rollback targets.
+Check a rendered invoice, the warning before selection and the complete list
+of affected invoices in a refused XML export before enabling writes.
+
+Leave `FEATURE_INVOICE_PAYMENT_INSTRUCTIONS` off until every API instance
+and every rollback target supports the separate payment-instructions PUT,
+checks the requested method and reviewed version at issue, and preserves
+the method on replacement drafts. Install the invoice payment instruction
+migration and verify PDF and invoice link readers before enabling writes.
+A reader-only version can display these invoices but cannot enforce review
+when issuing one. Never roll back to that version once writes have begun.
+
+With time billing enabled, setting the flag to `true` lets members with
+billing and invoice permissions request cash or card on domestic CZK
+invoices for a single matter. The request replaces the bank details and
+payment QR code. It records no payment. XML exports are unavailable for
+these invoices. Turn the flag off to pause creation, issue and correction
+of invoices with these instructions. Existing documents remain readable.
+
 The optional layout preview for generated views is available only in stella's
 cloud; on a self-hosted instance the assistant is told the preview is
 unavailable and the view is still published.

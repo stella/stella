@@ -911,6 +911,74 @@ test("bytes with a lost reply are sent again before newer ones", async () => {
   expect(session().state).toMatchObject({ sessionToken: "newer" });
 });
 
+const documentOf = (text: string) =>
+  Uint8Array.from(new TextEncoder().encode(text)).buffer;
+
+test("a document stored when it was sent again is not uploaded once more", async () => {
+  const server = mount();
+  const session = await server.opened();
+  server.checkpointAnswers.push(
+    lostReply(),
+    lostReply(),
+    confirmed("recovered"),
+    confirmed("needless"),
+  );
+  await act(async () => {
+    await session().saveCheckpoint(documentOf("draft"), []);
+    expect(await session().saveCheckpoint(documentOf("draft"), [])).toEqual({
+      type: "saved",
+    });
+  });
+  expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+    "session-token",
+    "session-token",
+    "session-token",
+  ]);
+  expect(session().state).toMatchObject({ sessionToken: "recovered" });
+});
+
+for (const { change, text, suggestions } of [
+  { change: "one letter", text: "drift", suggestions: [] },
+  {
+    change: "an accepted suggestion",
+    text: "draft",
+    suggestions: [{ id: "suggestion", appliedMode: "direct" as const }],
+  },
+]) {
+  test(`${change} more than what was sent again is uploaded`, async () => {
+    const server = mount();
+    const session = await server.opened();
+    server.checkpointAnswers.push(
+      lostReply(),
+      lostReply(),
+      confirmed("recovered"),
+      confirmed("newer"),
+    );
+    await act(async () => {
+      await session().saveCheckpoint(documentOf("draft"), []);
+      expect(
+        await session().saveCheckpoint(documentOf(text), suggestions),
+      ).toEqual({ type: "saved" });
+    });
+    expect((await sentCheckpoints(server)).at(3)).toEqual(["recovered", 5]);
+    expect(session().state).toMatchObject({ sessionToken: "newer" });
+  });
+}
+
+test("a document refused when it was sent again does not count as saved", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const refused = () => Response.json({ message: "Refused." }, { status: 422 });
+  server.checkpointAnswers.push(lostReply(), lostReply(), refused(), refused());
+  await act(async () => {
+    await session().saveCheckpoint(documentOf("draft"), []);
+    expect(
+      await session().saveCheckpoint(documentOf("draft"), []),
+    ).toMatchObject({ type: "refused" });
+  });
+  expect(session().state).toMatchObject({ sessionToken: "session-token" });
+});
+
 for (const { refusal, status, code, judged } of [
   { refusal: "its content is refused", status: 422, judged: true },
   { refusal: "it is too large", status: 413, judged: true },
@@ -1656,12 +1724,39 @@ describe("a save the server ended with an error", () => {
       "session-token",
       "session-token",
       "session-token",
-      "recovered",
     ]);
+    expect(session().state).toMatchObject({ sessionToken: "recovered" });
 
     const sent = server.checkpoints.length;
     await passTime(10 * SAVE_RETRY_MAX_MS);
     expect(server.checkpoints).toHaveLength(sent);
+
+    // Leaving right after publishes the text that was sent again.
+    const { finished } = await startLeave(session);
+    await passTime(CLOCK_STEP_MS);
+    expect(await finished).toBe(true);
+    expect((await sentTexts()).at(-1)).toBe(EARLIER);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("leaves what is typed while it is sent again to a save of its own", async () => {
+    const { sentTexts, server, session, type } = await failedSave();
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise, confirmed("newer"));
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect(await sentTexts()).toEqual([EARLIER, EARLIER, EARLIER]);
+
+    type(LATE);
+    act(() => session().handleChange());
+    expect(asksBeforeClosing()).toBe(true);
+    answer.resolve(confirmed("recovered"));
+    await passTime(SAVE_RETRY_MAX_MS);
+
+    expect((await sentTexts()).slice(3)).toEqual([`${EARLIER}${LATE}`]);
+    expect((await sentCheckpoints(server)).at(3)?.at(0)).toBe("recovered");
+    expect(session().state).toMatchObject({ sessionToken: "newer" });
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(asksBeforeClosing()).toBe(false);
   });
 
   test("is followed by what was typed since", async () => {

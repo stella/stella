@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
     "displayProtected": "Este documento está protegido con contraseña. Quita la contraseña en Word y vuelve a subir el archivo.",
+    "displayTextPartial": "stella solo pudo leer una parte del texto. Las respuestas podrían ser incompletas.",
     "displayTextPending": "Leyendo el texto…",
     "displayTooLarge": "Este documento es demasiado grande para mostrarlo aquí.",
     "displayUnavailable": "No se puede mostrar este documento aquí. El archivo no ha cambiado.",
@@ -807,6 +808,18 @@
       "description": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
       "title": "Cree su primer asunto"
     },
+    "endingText": {
+      "deleteAnyway": "Eliminar de todos modos",
+      "documents": "{count, plural, one {Afecta a # documento.} many {Afecta a # de documentos.} other {Afecta a # documentos.}}",
+      "failed": "No se pudo comprobar si hay cambios sin publicar.",
+      "kept": "Aquí hay cambios sin publicar de {names}. Si continúas, {count, plural, one {esa persona podrá} many {esas personas podrán} other {esas personas podrán}} descargar sus cambios desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "keptOwn": "Aquí hay cambios tuyos sin publicar. Si continúas, podrás descargarlos desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "lost": "{count, plural, one {Una copia sin guardar de {names} se eliminará definitivamente. No se conserva.} many {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.} other {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.}}",
+      "lostOwn": "Tu copia sin guardar se eliminará definitivamente. No se conserva.",
+      "more": "{count, plural, one {# persona más} many {# de personas más} other {# personas más}}",
+      "nothingDeletedYet": "Todavía no se ha eliminado nada.",
+      "unnamed": "{count, plural, one {otra persona} many {otras # de personas} other {otras # personas}}"
+    },
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
     "fields": {
       "calculating": "Calculando…",
@@ -1274,8 +1287,8 @@
         "provenance": {
           "connected": "Mediante acceso conectado",
           "connectedBy": "Conectado por {user}",
-          "delegated": "Delegado por otro agente",
-          "delegatedBy": "Delegado por un agente para {user}",
+          "delegated": "Iniciada por otra tarea de IA",
+          "delegatedBy": "Iniciada por una tarea de IA para {user}",
           "dispatched": "Encargado por un usuario",
           "dispatchedBy": "Encargado por {user}",
           "dispatchedInChatBy": "Encargado por {user} en el chat",
@@ -1388,8 +1401,8 @@
           "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
         },
         "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
-        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
-        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
         "reasons": {
           "clipped": "Cortado por el borde de un marco",
           "covered": "Tapado por otro elemento",

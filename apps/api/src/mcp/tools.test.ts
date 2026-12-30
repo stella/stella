@@ -145,6 +145,7 @@ import {
   projectForChat,
 } from "@/api/lib/chat/projection-schema";
 import {
+  CASE_LAW_COVERAGE_PROJECTION,
   READ_STATUTE_PROJECTION,
   RELEASED_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
@@ -11301,7 +11302,8 @@ describe("OpenAI-compatible MCP tools", () => {
           state: "not-running",
           lastEventAt: "2026-09-28T06:00:00.000Z",
         },
-        ingestionRunSentence: "Updates have not run since 2026-09-28.",
+        ingestionRunSentence:
+          "Scheduled updates have not run since 2026-09-28.",
         countries: [
           {
             sources: [
@@ -11325,6 +11327,81 @@ describe("OpenAI-compatible MCP tools", () => {
           },
         ],
       });
+    });
+
+    test("MCP and chat preserve on-request dates and failures without claiming freshness", async () => {
+      const [country] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = country.sources;
+      const lastSyncAt = "2026-09-01T06:00:00.000Z";
+      const failure = { since: "2026-09-02T06:00:00.000Z", failedAttempts: 3 };
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...country,
+            health: "unknown",
+            sources: [
+              {
+                ...source,
+                edition: { type: "live" },
+                lastSyncAt,
+                health: { state: "on-request", lastSyncAt, failure },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-never-requested",
+                edition: { type: "live" },
+                lastSyncAt: null,
+                health: {
+                  state: "on-request",
+                  lastSyncAt: null,
+                  failure: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                lastSyncAt,
+                health: { state: "on-request", lastSyncAt, failure },
+                healthSentence:
+                  "Checked on request. Last sync 2026-09-01. Updates failing since 2026-09-02",
+              },
+              {
+                lastSyncAt: null,
+                health: {
+                  state: "on-request",
+                  lastSyncAt: null,
+                  failure: null,
+                },
+                healthSentence: "Checked on request",
+              },
+            ],
+          },
+        ],
+      });
+      expect(
+        projectForChat({
+          schema: CASE_LAW_COVERAGE_PROJECTION,
+          payload: result.structuredContent,
+          refRegistry: createChatRefRegistry(),
+          dehydration: {
+            args: { country: "CZ" },
+            resolvedMatterParams: {},
+            resolvedEntityParams: {},
+            dehydratedEntityRefs: new Map(),
+            inputTargets: [],
+          },
+          source: "run-registry-tool",
+          toolName: "case_law_coverage",
+        }),
+      ).toEqual(Result.ok(result.structuredContent));
     });
 
     test("states a source nothing asks, with its last attempt or none", async () => {
@@ -11458,7 +11535,7 @@ describe("OpenAI-compatible MCP tools", () => {
                   "Not verified",
                   "The total is a round figure and may be capped",
                   "No successful read of the publisher's total has been recorded",
-                  "The source is not up to date",
+                  "We can’t confirm that the source is up to date",
                   "The total is the hit count of the publisher's search",
                 ],
               },

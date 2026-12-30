@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi> ha eliminado el documento o la versión que estabas editando. Tu borrador guardado se conserva hasta el {keptUntil}.",
       "inboundEmailRefused": "No se ha archivado un correo de <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
-      "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
+      "localRunLimitReset": "La IA de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
       "reportExportFailed": "Error al exportar tu informe",
       "reportExportSucceeded": "Tu informe está listo",
@@ -162,8 +162,8 @@
           "title": "Elementos que te han pasado"
         },
         "localRunLimitReset": {
-          "description": "Cuando el agente de programación de tu computadora puede continuar un chat por el que preguntaste.",
-          "title": "El agente puede continuar"
+          "description": "Cuando la IA de tu computadora puede continuar un chat por el que preguntaste.",
+          "title": "La IA puede continuar"
         },
         "mention": {
           "description": "Cuando alguien te menciona en un comentario.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Comprobar los documentos de un asunto, afirmación por afirmación, frente a los hechos de una lista",
       "betaInbox": "Bandeja de entrada y notificaciones",
       "betaInboxDescription": "Mostrar la bandeja de entrada y la campana de notificaciones",
-      "betaLocalAgents": "Agentes en tu ordenador",
+      "betaLocalAgents": "IA en tu ordenador",
       "betaLocalAgentsDescription": "Ejecutar chats con Codex o Claude Code en tu ordenador mediante stella desktop",
       "betaRequiresFeatures": "Activa primero {features}",
       "betaTimeBillingDescription": "Mostrar el registro de tiempo, las facturas y los gastos",
@@ -725,9 +725,19 @@
       "mcpFullNote": "Acceso completo a tus asuntos y documentos.",
       "mcpLawLabel": "Endpoint del corpus jurídico",
       "mcpLawShortNote": "Solo jurisprudencia y legislación públicas, sin datos de asuntos.",
-      "mcpSetupHint": "Añade una URL como conector personalizado en Claude, Cursor u otro cliente MCP, inicia sesión y aprueba el acceso.",
+      "mcpSetupHint": "Añade una URL como conector personalizado en Claude u otra aplicación de IA. Después, inicia sesión y autoriza el acceso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
+      "permissions": {
+        "description": "Lo que la IA puede hacer en tu ordenador sin preguntarte.",
+        "empty": "No hay permisos guardados.",
+        "limited": "Estos permisos no están activos.",
+        "loadFailed": "No se pudieron cargar los permisos.",
+        "open": "Buscar en Internet y abrir las páginas encontradas",
+        "remove": "Quitar el permiso de {program}",
+        "removeFailed": "No se pudo quitar el permiso. Inténtalo de nuevo.",
+        "search": "Buscar en Internet"
+      },
       "privateCredentialOnly": "Solo credencial privada",
       "restricted": "Tu despacho solo permite conectar aplicaciones a determinados miembros. Consulta con un administrador.",
       "searchPlaceholder": "Buscar conexiones",
@@ -899,7 +909,7 @@
       "auditLogsSentenceIssued": "Emisión: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Se aplicó una retención legal",
       "auditLogsSentenceLegalHoldReleased": "Se levantó una retención legal",
-      "auditLogsSentenceNetworkPolicyRefused": "Se rechazó una ejecución del agente de programación por el límite de red",
+      "auditLogsSentenceNetworkPolicyRefused": "El límite de red impidió iniciar la IA en el ordenador de un miembro",
       "auditLogsSentenceRedeemed": "Canje: {resource}",
       "auditLogsSentenceRefused": "Rechazo: {resource}",
       "auditLogsSentenceReview": "Revisión: {resource}",
@@ -1208,7 +1218,7 @@
       "leaveSummary": "Perderás el acceso a los datos del despacho y tus tareas abiertas quedarán sin asignar.",
       "legalPractice": "Práctica jurídica",
       "localRuns": {
-        "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
+        "description": "Lo máximo que puede hacer el chat sin preguntar: la IA que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
         "title": "Qué puede hacer el chat sin preguntar",
         "updated": "Permisos del chat actualizados"
       },

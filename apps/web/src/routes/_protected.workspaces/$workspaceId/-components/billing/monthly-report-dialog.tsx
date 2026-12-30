@@ -73,6 +73,7 @@ import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 
 export const MonthlyReportDialog = ({
   grant,
@@ -216,6 +217,9 @@ const MonthlyReport = ({
     monthlyReportOptions(grant, { organizationId, userId, month, basis }),
   );
   const refresh = () => detached(report.refetch(), "invoice-reports.refresh");
+  const refusal = useInvoiceXmlRefusal(
+    JSON.stringify([month, basis, report.data?.revision]),
+  );
   const download = useMutation({
     mutationFn: async (
       request: Pick<InvoiceReport, "month" | "basis" | "revision"> & {
@@ -233,6 +237,9 @@ const MonthlyReport = ({
               fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
             },
           );
+          if (refusal.review(response.error)) {
+            return null;
+          }
           return unwrapApiResponse(response).downloadUrl;
         },
       ),
@@ -274,6 +281,7 @@ const MonthlyReport = ({
   const busy = download.isPending;
   return (
     <>
+      {refusal.dialog}
       <DialogHeader>
         <DialogTitle>{t("billing.accountant.title")}</DialogTitle>
         <DialogDescription>{t("billing.accountant.scope")}</DialogDescription>
@@ -392,7 +400,13 @@ const MonthlyReport = ({
                   revision: preview.revision,
                   format,
                 },
-                { onSuccess: downloadInvoiceFile },
+                {
+                  onSuccess: (url) => {
+                    if (url !== null) {
+                      downloadInvoiceFile(url);
+                    }
+                  },
+                },
               )
             }
           >

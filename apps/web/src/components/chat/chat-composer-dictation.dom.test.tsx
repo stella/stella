@@ -185,11 +185,11 @@ const advance = async (ms: number) => {
 const requestMic = async ({
   editor = null,
   send = () => undefined,
-  cancelBeforeGrant = false,
+  permission = "grant",
 }: {
   editor?: InstanceType<typeof Editor> | null;
   send?: () => void;
-  cancelBeforeGrant?: boolean;
+  permission?: "grant" | "cancel" | "deny";
 } = {}) => {
   asked = Promise.withResolvers<undefined>();
   granted = Promise.withResolvers<undefined>();
@@ -229,19 +229,25 @@ const requestMic = async ({
     await import("./dictation-session");
   });
   await asked.promise;
-  if (cancelBeforeGrant) {
+  if (permission === "cancel") {
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",
     });
   }
   jest.useFakeTimers();
   await act(async () => {
-    granted.resolve(undefined);
+    if (permission === "deny") {
+      granted.reject(new DOMException("Denied", "NotAllowedError"));
+    } else {
+      granted.resolve(undefined);
+    }
     await microtasks(50);
   });
-  if (cancelBeforeGrant) {
+  if (permission !== "grant") {
     expect(FakeRecorder.made).toHaveLength(0);
-    expect(track.stopped).toBe(true);
+    expect(track.stopped).toBe(permission === "cancel");
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
     view.unmount();
     return null;
   }
@@ -329,6 +335,37 @@ test("a dictation that was left or finished tells nothing", async () => {
   expect(told).toEqual([]);
 });
 
+test.each(["no data", "only headers"])(
+  "a recording with %s and no speech shows one explanation, including after retry",
+  async (kind) => {
+    Object.defineProperty(globalThis, "OfflineAudioContext", {
+      configurable: true,
+      value: class {
+        async decodeAudioData(audio: ArrayBuffer) {
+          decoded.push(audio.byteLength);
+          throw new DOMException("No audio packet", "EncodingError");
+        }
+      },
+    });
+    const { recorder, view } = await record();
+    if (kind === "no data") {
+      recorder.ondataavailable = null;
+    }
+    act(() => restoreRealTimers({ advanceMs: 0 }));
+    const bytes = kind === "no data" ? 0 : "recorded".length;
+    for (const action of [en.chat.dictationFinish, en.common.tryAgain]) {
+      fireEvent.click(view.getByRole("button", { name: action }));
+      expect(view.queryByRole("alert")).toBeNull();
+      expect((await view.findByRole("alert")).textContent).toBe(
+        en.chat.dictationSilent,
+      );
+      expect(view.queryByText(en.chat.dictationKept)).toBeNull();
+      expect(told).toEqual([]);
+    }
+    expect(decoded).toEqual([bytes, bytes]);
+  },
+);
+
 test("failed dictation keeps the same recording for saving and retry", async () => {
   Object.defineProperty(globalThis, "OfflineAudioContext", {
     configurable: true,
@@ -392,6 +429,8 @@ test("Escape drops a short take without starting transcription", async () => {
   expect(recorder.state).toBe("inactive");
   expect(track.stopped).toBe(true);
   expect(decoded).toEqual([]);
+  expect(told).toEqual([]);
+  expect(view.queryByRole("alert")).toBeNull();
   expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
 });
 
@@ -564,7 +603,13 @@ test("reconnecting a suspended composer keeps the failed take without asking for
 });
 
 test("Escape while waiting for microphone permission cancels the recording", async () => {
-  await requestMic({ cancelBeforeGrant: true });
+  await requestMic({ permission: "cancel" });
+  expect(told).toEqual([]);
+});
+
+test("denied microphone access shows only the permission message", async () => {
+  await requestMic({ permission: "deny" });
+  expect(told).toEqual([en.chat.dictationDenied]);
 });
 
 test("hiding a live microphone stops and retains the take without automatic transcription on return", async () => {

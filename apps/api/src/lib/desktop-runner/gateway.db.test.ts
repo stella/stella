@@ -140,6 +140,7 @@ import {
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
+import answerTurnRequest from "@/api/handlers/chat/turns/answer-request";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createResponseSet, type HttpServer } from "@/api/http/context";
 import { status as httpStatus } from "@/api/http/status";
@@ -5945,7 +5946,7 @@ describe("chat turns on a computer", () => {
     await read.turn.done;
   };
 
-  test("an approval waits beside the running turn, and its answer reaches the same run, which the same read streams on", async () => {
+  test("a running approval waits through another member's 404 and takes only its sender's answer on the same stream", async () => {
     const chatThreadId = await newThread();
     const chatTurnId = turnOf(chatThreadId);
     const { desktop } = shared();
@@ -6013,6 +6014,46 @@ describe("chat turns on a computer", () => {
       },
     ]);
     expect(turn.chunks.some(isAsk)).toBe(false);
+
+    // A second member names the exact request. Both the turn read and the
+    // runner lookup independently require its sender.
+    const other = { ...owner, userId: ids.userA2 };
+    const params = { threadId: chatThreadId, turnId: chatTurnId, requestId };
+    const refused = await answerTurnRequest.handler(
+      asTestRaw<never>({
+        params,
+        body: { answer: APPROVE },
+        safeDb: createMembershipSafeDb(db, {
+          ...other,
+          serverValidatedWorkspaceIds: [],
+        }),
+        session: { activeOrganizationId: other.organizationId },
+        user: { id: other.userId },
+        memberRole: sessionMemberRole("member"),
+        request: new Request("https://example.test/chat", { method: "POST" }),
+        route:
+          "/v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
+        set: createResponseSet(),
+        status: httpStatus,
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: 404,
+      response: expect.objectContaining({ message: "Chat turn not found" }),
+    });
+    expect(
+      (
+        await control.readChatRunForRequest({
+          owner: other,
+          chat: { threadId: chatThreadId, turnId: chatTurnId },
+          requestId,
+        })
+      ).unwrap(),
+    ).toBeNull();
+    expect(await commandsOf(runId, "run.approval")).toEqual([]);
+    expect(requestsOf(turn.chunks)).toMatchObject([
+      { requestId, status: "pending" },
+    ]);
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),

@@ -183,12 +183,15 @@
       "continueToIssue": "Weiter zum Ausstellen",
       "datesAndPayment": "Daten und Zahlung",
       "days": "{days, plural, one {# Tag} other {# Tagen}}",
+      "defaultInstruction": "Standardangaben der Rechnung",
       "draftSavedTitle": "Rechnungsentwurf gespeichert",
       "dueIn": "Fällig in",
       "dueOn": "fällig am {date}",
       "flatFee": "Für diese Akte gilt ein Pauschalhonorar: Die Rechnung berechnet die vereinbarten {amount}, die Zeit unten ist damit abgegolten.",
       "flatFeeLine": "Vereinbartes Pauschalhonorar",
       "include": "In diese Rechnung aufnehmen",
+      "instructionNotice": "Speichern Sie einen Entwurf und prüfen Sie die Zahlungsart vor der Ausstellung. Die Rechnung enthält weder Bankdaten noch einen Zahlungs-QR-Code. Ein XML-Export ist nicht verfügbar. Es wird keine Zahlung erfasst.",
+      "instructionUnavailable": "Wählen Sie für diese Währung oder diesen Empfänger die Standardangaben der Rechnung.",
       "issueFailed": "Der Entwurf wurde gespeichert, konnte aber nicht ausgestellt werden.",
       "issueInvoice": "Rechnung ausstellen",
       "issuedTitle": "Rechnung {number} ausgestellt",
@@ -239,7 +242,9 @@
         "reverseCharge": "Die Umsatzsteuer-ID des Mandanten ist in einem anderen Land registriert",
         "sellerNotVatPayer": "Der Verkäufer ist nicht umsatzsteuerpflichtig"
       },
-      "vatSummary": "Netto {net} · USt. {vat}"
+      "vatSummary": "Netto {net} · USt. {vat}",
+      "xmlBlocked": "Rechnungen, die den XML-Export verhindern",
+      "xmlLimits": "Rechnungen mit Bar- oder Kartenzahlung als Zahlungsanweisung lassen sich nicht als E-Rechnung oder Buchhaltungs-XML exportieren. PDF und Tabellen bleiben verfügbar."
     },
     "invoiceNarrative": "Rechnungstext",
     "invoiceNarrativePlaceholder": "Beschreibung für den Mandanten (optional)",

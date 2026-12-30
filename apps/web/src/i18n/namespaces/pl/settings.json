@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi>: usunięcie edytowanego przez Ciebie dokumentu lub wersji. Twoja zapisana wersja robocza będzie dostępna do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
-      "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
+      "localRunLimitReset": "AI na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
       "reportExportFailed": "Eksport raportu nie powiódł się",
       "reportExportSucceeded": "Twój raport jest gotowy",
@@ -162,8 +162,8 @@
           "title": "Elementy przekazane Tobie"
         },
         "localRunLimitReset": {
-          "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
-          "title": "Agent może kontynuować"
+          "description": "Gdy AI na Twoim komputerze może kontynuować czat, o który pytałeś.",
+          "title": "AI może kontynuować"
         },
         "mention": {
           "description": "Gdy ktoś wspomni o Tobie w komentarzu.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Sprawdzaj dokumenty sprawy twierdzenie po twierdzeniu z faktami z listy",
       "betaInbox": "Skrzynka i powiadomienia",
       "betaInboxDescription": "Pokaż skrzynkę i dzwonek powiadomień",
-      "betaLocalAgents": "Agenci na Twoim komputerze",
+      "betaLocalAgents": "AI na Twoim komputerze",
       "betaLocalAgentsDescription": "Uruchamiaj czaty z Codexem lub Claude Code na swoim komputerze przez stella desktop",
       "betaRequiresFeatures": "Najpierw włącz {features}",
       "betaTimeBillingDescription": "Pokaż śledzenie czasu, faktury i wydatki",
@@ -725,9 +725,19 @@
       "mcpFullNote": "Pełny dostęp do Twoich spraw i dokumentów.",
       "mcpLawLabel": "Punkt końcowy korpusu prawnego",
       "mcpLawShortNote": "Tylko publiczne orzecznictwo i przepisy, bez danych spraw.",
-      "mcpSetupHint": "Dodaj adres jako własny konektor w Claude, Cursorze lub innym kliencie MCP, a następnie zaloguj się i zatwierdź dostęp.",
+      "mcpSetupHint": "Dodaj adres URL jako niestandardowy łącznik w Claude lub innej aplikacji AI, a następnie zaloguj się i zezwól na dostęp.",
       "mcpTitle": "Serwer MCP",
       "mcpUrlLabel": "Adres URL serwera",
+      "permissions": {
+        "description": "Co AI może robić na Twoim komputerze bez pytania o zgodę.",
+        "empty": "Brak zapisanych uprawnień.",
+        "limited": "Te uprawnienia są teraz nieaktywne.",
+        "loadFailed": "Nie udało się wczytać uprawnień.",
+        "open": "Wyszukiwanie w internecie i otwieranie znalezionych stron",
+        "remove": "Cofnij uprawnienie dla programu {program}",
+        "removeFailed": "Nie udało się cofnąć uprawnienia. Spróbuj ponownie.",
+        "search": "Wyszukiwanie w internecie"
+      },
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
       "restricted": "Tylko wybrani członkowie kancelarii mogą łączyć aplikacje. Poproś administratora o dostęp.",
       "searchPlaceholder": "Szukaj połączeń",
@@ -899,7 +909,7 @@
       "auditLogsSentenceIssued": "Wydano: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nałożono obowiązek zachowania danych",
       "auditLogsSentenceLegalHoldReleased": "Zwolniono z obowiązku zachowania danych",
-      "auditLogsSentenceNetworkPolicyRefused": "Odrzucono uruchomienie agenta programistycznego z powodu ograniczenia sieci",
+      "auditLogsSentenceNetworkPolicyRefused": "Ograniczenie sieci uniemożliwiło uruchomienie AI na komputerze członka",
       "auditLogsSentenceRedeemed": "Zrealizowano: {resource}",
       "auditLogsSentenceRefused": "Odrzucono: {resource}",
       "auditLogsSentenceReview": "Sprawdzono: {resource}",
@@ -1208,7 +1218,7 @@
       "leaveSummary": "Utracisz dostęp do danych kancelarii, a Twoje otwarte zadania pozostaną bez przypisanej osoby.",
       "legalPractice": "Praktyka prawna",
       "localRuns": {
-        "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
+        "description": "Najwięcej, ile czat może zrobić bez pytania: AI prowadząca czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Co czat może zrobić bez pytania",
         "updated": "Uprawnienia czatu zostały zaktualizowane"
       },

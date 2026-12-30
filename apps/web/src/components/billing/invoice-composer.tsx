@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,11 @@ import { useTranslations } from "use-intl";
 
 import { INVOICE_DUE_DAY_PRESETS, INVOICE_LANGUAGES } from "@stll/api-contract";
 import type { InvoiceLanguage } from "@stll/api-contract";
-import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import {
+  INVOICE_PAYMENT_INSTRUCTIONS,
+  type InvoiceIssueBlocker,
+  type InvoicePaymentInstruction,
+} from "@stll/api-contract/billing";
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import type { InvoiceTotals, VatTreatment } from "@stll/invoicing";
 import { displayLanguageName } from "@stll/locales";
@@ -429,6 +433,89 @@ export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
   );
 };
 
+const usePaymentInstruction = (
+  offeredCurrency: string | undefined,
+  currency: string | null,
+) => {
+  const warningId = useId();
+  const offerInstruction =
+    offeredCurrency !== undefined && offeredCurrency === currency;
+  const [instruction, setInstruction] =
+    useState<InvoicePaymentInstruction | null>(null);
+  const instructionUnavailable = instruction !== null && !offerInstruction;
+  const text = useTranslations();
+
+  return {
+    unavailable: instructionUnavailable,
+    reviewDraft: instruction !== null,
+    allowed: (issue: boolean) =>
+      !instructionUnavailable && !(issue && instruction !== null),
+    request:
+      instruction === null
+        ? {}
+        : {
+            paymentInstruction: {
+              method: instruction,
+              xml: "unavailable" as const,
+            },
+          },
+    control: ({ pending, editing }: { pending: boolean; editing: boolean }) =>
+      !editing && (offerInstruction || instruction !== null) ? (
+        <div className="flex flex-col gap-2">
+          <p id={warningId} className="text-sm">
+            {text("billing.invoiceComposer.xmlLimits")}
+          </p>
+          <Select
+            disabled={pending}
+            value={instruction ?? "default"}
+            onValueChange={(value) => {
+              if (value === "default") {
+                setInstruction(null);
+              } else if (offerInstruction) {
+                const method = INVOICE_PAYMENT_INSTRUCTIONS.find(
+                  (entry) => entry === value,
+                );
+                if (method) {
+                  setInstruction(method);
+                }
+              }
+            }}
+          >
+            <SelectTrigger
+              aria-describedby={warningId}
+              aria-label={text("billing.invoices.payments.method")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="default">
+                {text("billing.invoiceComposer.defaultInstruction")}
+              </SelectItem>
+              {INVOICE_PAYMENT_INSTRUCTIONS.map((method) => (
+                <SelectItem
+                  key={method}
+                  value={method}
+                  disabled={!offerInstruction}
+                >
+                  {text(`billing.invoices.payments.methods.${method}`)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {instruction !== null && (
+            <p className="text-sm">
+              {text(
+                instructionUnavailable
+                  ? "billing.invoiceComposer.instructionUnavailable"
+                  : "billing.invoiceComposer.instructionNotice",
+              )}
+            </p>
+          )}
+        </div>
+      ) : null,
+  };
+};
+
 /**
  * Three steps from a matter's unbilled work to an issued invoice: choose and
  * adjust the items, check the prefilled details, then issue. Nothing is
@@ -480,6 +567,10 @@ export const InvoiceComposer = ({
   const [invoiceDate, setInvoiceDate] = useState(prefill.invoiceDate);
   const [dueDays, setDueDays] = useState(prefill.dueDays);
   const [language, setLanguage] = useState(prefill.language);
+  const payment = usePaymentInstruction(
+    client === undefined ? prefill.paymentInstructionCurrency : undefined,
+    currency,
+  );
   const [issued, setIssued] = useState<ComposedInvoice | null>(null);
 
   const selection = { entries, choices, expenses, includedExpenseIds };
@@ -570,7 +661,7 @@ export const InvoiceComposer = ({
   }
 
   const send = (issue: boolean) => {
-    if (hasDraft()) {
+    if (hasDraft() || !payment.allowed(issue)) {
       return;
     }
     onSaveProgress?.("saving");
@@ -587,6 +678,7 @@ export const InvoiceComposer = ({
         currency,
         language,
         ...(note.text ? { notes: note.text } : {}),
+        ...payment.request,
         // The seller the person reviewed, even if the default changes meanwhile.
         ...(prefill.seller === null
           ? {}
@@ -620,6 +712,8 @@ export const InvoiceComposer = ({
         note.editing ? null : (
           <ComposerFooter
             canSave={hasItems && vat.reason !== "no_vat_rate"}
+            reviewDraft={payment.reviewDraft}
+            unavailable={payment.unavailable}
             issueBlocker={prefill.issueBlockers.at(0)}
             hasItems={hasItems}
             onSave={send}
@@ -701,16 +795,24 @@ export const InvoiceComposer = ({
         />
       )}
       {step === "issue" && (
-        <IssueStep
-          blockers={prefill.issueBlockers}
-          clientId={prefill.clientId}
-          onDetails={
-            note.editing || submit.isPending ? undefined : () => goTo("details")
-          }
-          buyerName={prefill.buyer.buyerName}
-          dueDate={dueDate}
-          lineCount={includedEntryIds.length + includedExpenses.length}
-        />
+        <>
+          <IssueStep
+            blockers={prefill.issueBlockers}
+            clientId={prefill.clientId}
+            onDetails={
+              note.editing || submit.isPending
+                ? undefined
+                : () => goTo("details")
+            }
+            buyerName={prefill.buyer.buyerName}
+            dueDate={dueDate}
+            lineCount={includedEntryIds.length + includedExpenses.length}
+          />
+          {payment.control({
+            pending: submit.isPending,
+            editing: note.editing,
+          })}
+        </>
       )}
       {step === "issue" && !submit.isPending && note.editor}
     </ComposerFrame>
@@ -786,7 +888,15 @@ const TotalSoFar = ({ totals, currency }: TotalSoFarProps) => {
   );
 };
 
-type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
+type DraftEndpoint = ReturnType<typeof api.invoices>;
+type InstructedBody = Parameters<
+  DraftEndpoint["payment-instructions"]["put"]
+>[0];
+type CreateInvoiceBody = Omit<
+  Parameters<DraftEndpoint["put"]>[0],
+  "paymentInstruction"
+> &
+  Partial<Pick<InstructedBody, "paymentInstruction">>;
 
 /**
  * Creates the draft and, when asked, issues it. A refused issue keeps the
@@ -832,11 +942,60 @@ export const useComposerSubmit = ({
     const outcome = await submitComposedInvoice({
       issue,
       create: async () => {
+        const { paymentInstruction, ...standard } = body;
+        if (paymentInstruction !== undefined) {
+          const {
+            documentType,
+            originalInvoiceId,
+            creditLines,
+            ...instructed
+          } = standard;
+          if (
+            documentType !== undefined ||
+            originalInvoiceId !== undefined ||
+            creditLines !== undefined ||
+            client !== undefined ||
+            issue ||
+            body.currency !== "CZK" ||
+            !body.sellerProfileId
+          ) {
+            return panic(
+              "Payment instructions require a domestic draft for one matter",
+            );
+          }
+          const endpoint = api.invoices({
+            workspaceId: toSafeId<"workspace">(workspaceId),
+          });
+          return unwrapApiResponse(
+            await submit.run({
+              operation: `invoices.${workspaceId}.payment-instructions.create`,
+              body: {
+                ...instructed,
+                currency: body.currency,
+                sellerProfileId: body.sellerProfileId,
+                paymentInstruction,
+              } satisfies InstructedBody,
+              send: async (payload, replayRequest) =>
+                await invokeCapability(
+                  "invoices.payment-instructions.create",
+                  async (request) =>
+                    endpoint["payment-instructions"].put(payload, {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key":
+                          replayRequest.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    }),
+                ),
+            }),
+          );
+        }
         if (client === undefined) {
           return unwrapApiResponse(
             await submit.run({
               operation: `invoices.${workspaceId}.create`,
-              body,
+              body: standard,
               send: async (payload, replayRequest) =>
                 await invokeCapability("invoices.create", async (request) =>
                   api
@@ -861,7 +1020,7 @@ export const useComposerSubmit = ({
           await submit.run({
             operation: `client-invoices.${client.clientId}.create`,
             body: {
-              ...clientInvoiceDetails(body),
+              ...clientInvoiceDetails(standard),
               matters: client.matters.flatMap((matter) => {
                 const timeEntryIds = matter.prefill.timeEntries
                   .map((entry) => toSafeId<"timeEntry">(entry.id))
@@ -1886,6 +2045,8 @@ const IssueStep = ({
 };
 
 type ComposerFooterProps = {
+  reviewDraft: boolean;
+  unavailable: boolean;
   step: ComposerStep;
   hasItems: boolean;
   /** False while nothing is billable or no VAT rate is in force. */
@@ -1927,6 +2088,8 @@ const invoiceDraftDisabledReason = ({
 };
 
 const ComposerFooter = ({
+  reviewDraft,
+  unavailable,
   step,
   hasItems,
   canSave,
@@ -1939,12 +2102,14 @@ const ComposerFooter = ({
   const index = COMPOSER_STEPS.findIndex(({ id }) => id === step);
   const previous = COMPOSER_STEPS[index - 1]?.id;
   const next = COMPOSER_STEPS[index + 1]?.id;
-  const draftDisabledReason = invoiceDraftDisabledReason({
-    pending,
-    hasItems,
-    canSave,
-    t,
-  });
+  const draftDisabledReason = unavailable
+    ? t("billing.invoiceComposer.instructionUnavailable")
+    : invoiceDraftDisabledReason({
+        pending,
+        hasItems,
+        canSave,
+        t,
+      });
   const issueDisabledReason =
     draftDisabledReason ??
     (issueBlocker === undefined
@@ -1966,20 +2131,22 @@ const ComposerFooter = ({
       {next === undefined ? (
         <>
           <Button
-            disabled={!canSave || pending}
+            disabled={draftDisabledReason !== undefined}
             disabledReason={draftDisabledReason}
             onClick={onSingleClick(() => onSave(false))}
             variant="outline"
           >
             {t("billing.invoiceComposer.saveDraft")}
           </Button>
-          <Button
-            disabled={issueDisabledReason !== undefined}
-            disabledReason={issueDisabledReason}
-            onClick={onSingleClick(() => onSave(true))}
-          >
-            {t("billing.invoiceComposer.issueInvoice")}
-          </Button>
+          {!reviewDraft && (
+            <Button
+              disabled={issueDisabledReason !== undefined}
+              disabledReason={issueDisabledReason}
+              onClick={onSingleClick(() => onSave(true))}
+            >
+              {t("billing.invoiceComposer.issueInvoice")}
+            </Button>
+          )}
         </>
       ) : (
         <Button

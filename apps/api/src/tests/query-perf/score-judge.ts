@@ -226,11 +226,17 @@ export type ScorePair<Work extends string> = {
   maxRatio: Readonly<Record<Work, number>>;
 };
 
-/** A growth known to be over its limit: it may only shrink, and it has an owner. */
-export type ScoreGrowthOverLimit = {
-  ratio: number;
-  owner: string;
-};
+/**
+ * A growth known to be over its limit, with who brings it down. A `ratio` may
+ * only shrink. `most` bounds the larger count itself, for a fixture that pull
+ * requests do not measure: a call made cheaper on the small fixture alone
+ * raises its ratio, and nobody would see that before it merged.
+ */
+export type ScoreGrowthOverLimit =
+  { ratio: number; owner: string } | { most: number; owner: string };
+
+/** Up to 1 % more passes: plans differ by a few pages between runs of the same code. */
+const SCORE_MOST_SLACK = 1.01;
 
 export const scoreGrowthKey = ({
   shape,
@@ -250,10 +256,12 @@ const roundRatio = (ratio: number) => Math.ceil(ratio * 100 - 1e-9) / 100;
 
 const growthVerdict = ({
   ratio,
+  large,
   limit,
   recorded,
 }: {
   ratio: number;
+  large: number;
   limit: number;
   recorded: ScoreGrowthOverLimit | undefined;
 }): ScoreVerdict => {
@@ -261,15 +269,24 @@ const growthVerdict = ({
     return ratio > limit ? SCORE_VERDICT.grew : SCORE_VERDICT.ok;
   }
   // Back within its limit: the record is what has to go.
-  return ratio <= limit
-    ? SCORE_VERDICT.staleBaseline
-    : stageVerdict(recorded.ratio, ratio);
+  if (ratio <= limit) {
+    return SCORE_VERDICT.staleBaseline;
+  }
+  if ("ratio" in recorded) {
+    return stageVerdict(recorded.ratio, ratio);
+  }
+  if (large > recorded.most * SCORE_MOST_SLACK) {
+    return SCORE_VERDICT.rose;
+  }
+  return large < recorded.most ? SCORE_VERDICT.improved : SCORE_VERDICT.ok;
 };
 
 /**
  * How work grows between two sizes, whatever it costs at either. A count that
  * passes its limit fails, unless it is recorded as over it; a recorded growth
  * follows the baseline's rules: it may not rise, and a fall is written down.
+ * One recorded as `most` may rise by `SCORE_MOST_SLACK`; its fall is only
+ * reported, so lower it by hand after a call gets cheaper.
  * A stage's `smallestCount` stands in for a smaller count, so a handful of reads
  * does not read as growth.
  */
@@ -298,18 +315,24 @@ export const judgeScoreGrowth = <Work extends string>({
       rows.push({
         shape,
         stage: `${stage}@${dimension}`,
-        base: recorded?.ratio ?? limit,
-        branch: ratio,
-        verdict: growthVerdict({ ratio, limit, recorded }),
+        ...(recorded !== undefined && "most" in recorded
+          ? { base: recorded.most, branch: large[stage] }
+          : { base: recorded?.ratio ?? limit, branch: ratio }),
+        verdict: growthVerdict({
+          ratio,
+          large: large[stage],
+          limit,
+          recorded,
+        }),
       });
     }
   }
-  for (const [key, { ratio }] of Object.entries(overLimit)) {
+  for (const [key, recorded] of Object.entries(overLimit)) {
     if (!judged.has(key)) {
       rows.push({
         shape: key,
         stage: "shape",
-        base: ratio,
+        base: "ratio" in recorded ? recorded.ratio : recorded.most,
         branch: null,
         verdict: SCORE_VERDICT.staleBaseline,
       });

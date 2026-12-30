@@ -110,7 +110,7 @@
       "draftKept": "<bdi>{actorName}</bdi>: vymazanie dokumentu alebo verzie, ktorú ste upravovali. Váš uložený koncept zostane k dispozícii do {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebol uložený do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
-      "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
+      "localRunLimitReset": "AI vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
       "reportExportFailed": "Export správy zlyhal",
       "reportExportSucceeded": "Vaša správa je pripravená",
@@ -162,8 +162,8 @@
           "title": "Položky odovzdané vám"
         },
         "localRunLimitReset": {
-          "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
-          "title": "Agent môže pokračovať"
+          "description": "Keď AI vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
+          "title": "AI môže pokračovať"
         },
         "mention": {
           "description": "Keď vás niekto spomenie v komentári.",
@@ -492,7 +492,7 @@
       "betaAvtDescription": "Kontrolujte dokumenty spisu tvrdenie po tvrdení voči faktom zo zoznamu",
       "betaInbox": "Doručené a oznámenia",
       "betaInboxDescription": "Zobraziť Doručené a zvonček oznámení",
-      "betaLocalAgents": "Agenti na vašom počítači",
+      "betaLocalAgents": "AI vo vašom počítači",
       "betaLocalAgentsDescription": "Spúšťať chaty s Codexom alebo Claude Code na vašom počítači cez aplikáciu stella desktop",
       "betaRequiresFeatures": "Najprv zapnite {features}",
       "betaTimeBillingDescription": "Zobraziť sledovanie času, faktúry a výdavky",
@@ -725,9 +725,19 @@
       "mcpFullNote": "Plný prístup k vašim spisom a dokumentom.",
       "mcpLawLabel": "Koncový bod právneho korpusu",
       "mcpLawShortNote": "Len verejná judikatúra a legislatíva, bez údajov zo spisov.",
-      "mcpSetupHint": "Pridajte adresu ako vlastný konektor v Claude, Cursore alebo inom MCP klientovi, potom sa prihláste a schváľte prístup.",
+      "mcpSetupHint": "Pridajte adresu URL ako vlastný konektor v aplikácii Claude alebo inej AI aplikácii, potom sa prihláste a povoľte prístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL servera",
+      "permissions": {
+        "description": "Čo môže AI robiť na vašom počítači bez opýtania.",
+        "empty": "Nemáte žiadne uložené povolenia.",
+        "limited": "Tieto povolenia teraz neplatia.",
+        "loadFailed": "Povolenia sa nepodarilo načítať.",
+        "open": "Hľadať na webe a otvárať nájdené stránky",
+        "remove": "Odobrať povolenie pre {program}",
+        "removeFailed": "Povolenie sa nepodarilo odobrať. Skúste to znova.",
+        "search": "Hľadať na webe"
+      },
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "restricted": "Vaša kancelária umožňuje pripojiť aplikácie len vybraným členom. Požiadajte správcu.",
       "searchPlaceholder": "Hľadať pripojenia",
@@ -899,7 +909,7 @@
       "auditLogsSentenceIssued": "Vydané: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Nastavené právne zadržanie",
       "auditLogsSentenceLegalHoldReleased": "Uvoľnené právne zadržanie",
-      "auditLogsSentenceNetworkPolicyRefused": "Odmietnutý beh programovacieho agenta pre obmedzenie siete",
+      "auditLogsSentenceNetworkPolicyRefused": "Spustenie AI v počítači člena bolo zamietnuté pre obmedzenie siete",
       "auditLogsSentenceRedeemed": "Uplatnené: {resource}",
       "auditLogsSentenceRefused": "Odmietnuté: {resource}",
       "auditLogsSentenceReview": "Skontrolované: {resource}",
@@ -1208,7 +1218,7 @@
       "leaveSummary": "Stratíte prístup k údajom kancelárie a vaše otvorené úlohy zostanú bez riešiteľa.",
       "legalPractice": "Právna prax",
       "localRuns": {
-        "description": "Najviac, čo smie chat urobiť bez pýtania: programovací agent, ktorý spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
+        "description": "Najviac, čo smie chat urobiť bez pýtania: AI, ktorá spúšťa chat v počítači člena, a kroky v prehliadači člena. Nižší limit platí od ďalšej správy každého člena; beh, ktorý už prebieha, si svoje oprávnenia ponechá.",
         "title": "Čo smie chat bez pýtania",
         "updated": "Oprávnenia chatu boli aktualizované"
       },

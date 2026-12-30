@@ -236,6 +236,13 @@ memberTest(
         response.status() === 200,
       ready,
     );
+    const stored: string[] = [];
+    page.on("response", (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.endsWith("/checkpoint") && response.status() === 200) {
+        stored.push(pathname);
+      }
+    });
     unavailable = false;
     // Closing takes another snapshot. Check the automatic retry itself
     // before a final save could hide stale bytes.
@@ -262,6 +269,8 @@ memberTest(
         .filter({ hasText: messages.common.saved }),
     ).toBeVisible(ready);
     await expect(line).toContainText(typed);
+    // The retry stored the document; nobody typed, so nothing follows it.
+    expect(stored).toHaveLength(1);
     await page
       .locator('[data-slot="inspector-panel-header"]')
       .getByRole("button", { exact: true, name: "Close" })

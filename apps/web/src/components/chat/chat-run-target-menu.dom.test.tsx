@@ -29,6 +29,8 @@ const desktopBridge = await import("@/lib/desktop-bridge");
 const { DESKTOP_PING_URL } =
   await import("@/features/chat/desktop-launch.logic");
 const messages = (await import("@/i18n/langs/en.json")).default;
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const cs = await loadLocaleMessages("cs");
 
 afterEach(() => {
   cleanup();
@@ -108,14 +110,19 @@ const CODEX: ChatRunTarget = {
 const renderMenu = (
   selected: ChatRunTarget,
   readiness: LocalRunnersResponse = READINESS,
+  locale: "en" | "cs" = "en",
 ) => {
   const client = new QueryClient();
   client.setQueryData(localRunnersOptions(ORGANIZATION_ID).queryKey, readiness);
   const chosen: ChatRunTarget[] = [];
   const tree = (target: ChatRunTarget) => (
     <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
+      <IntlProvider
+        locale={locale}
+        messages={locale === "cs" ? cs : messages}
+        timeZone="UTC"
+      >
+        <FormattingProvider locale={locale} timeZone="UTC">
           <Menu open>
             <MenuTrigger />
             <MenuPopup>
@@ -206,6 +213,11 @@ const radioItem = async (view: ReturnType<typeof render>, label: string) =>
     }
     return item;
   });
+
+test("the Czech chat menu shows the computer heading without opening settings", async () => {
+  const { view } = renderMenu(LOCAL, READINESS, "cs");
+  expect(await view.findByText("AI ve vašem počítači")).toBeTruthy();
+});
 
 test("a local turn offers every permission mode, and the ones this computer cannot run are disabled with why", async () => {
   const { view } = renderMenu(LOCAL);

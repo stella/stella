@@ -240,6 +240,7 @@
     "descriptionPlaceholder": "Ajouter une note sur cette version…",
     "displayFailed": "Impossible d’afficher ce fichier.",
     "displayProtected": "Ce document est protégé par un mot de passe. Supprimez le mot de passe dans Word et importez à nouveau le fichier.",
+    "displayTextPartial": "stella n’a pu lire qu’une partie du texte. Les réponses risquent d’être incomplètes.",
     "displayTextPending": "Lecture du texte…",
     "displayTooLarge": "Ce document est trop volumineux pour être affiché ici.",
     "displayUnavailable": "Impossible d’afficher ce document ici. Le fichier reste inchangé.",
@@ -807,6 +808,18 @@
       "description": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
       "title": "Créez votre premier dossier"
     },
+    "endingText": {
+      "deleteAnyway": "Supprimer quand même",
+      "documents": "{count, plural, one {Cela concerne # document.} many {Cela concerne # de documents.} other {Cela concerne # documents.}}",
+      "failed": "Impossible de vérifier s’il y a des modifications non publiées.",
+      "kept": "Des modifications non publiées sont enregistrées ici ({count, plural, one {auteur : {names}} many {auteurs : {names}} other {auteurs : {names}}}). Si vous continuez, {count, plural, one {cette personne pourra télécharger ses propres modifications} many {ces personnes pourront télécharger leurs propres modifications} other {ces personnes pourront télécharger leurs propres modifications}} depuis Brouillons enregistrés dans ce dossier pendant {days, plural, one {# jour} many {# de jours} other {# jours}}. Ensuite, les modifications seront supprimées.",
+      "keptOwn": "Vos modifications non publiées sont enregistrées ici. Si vous continuez, vous pourrez les télécharger depuis Brouillons enregistrés dans ce dossier pendant {days, plural, one {# jour} many {# de jours} other {# jours}}. Ensuite, les modifications seront supprimées.",
+      "lost": "{count, plural, one {Une copie non enregistrée (auteur : {names}) sera définitivement supprimée. Elle n’est pas conservée.} many {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.} other {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.}}",
+      "lostOwn": "Votre copie non enregistrée sera définitivement supprimée. Elle n’est pas conservée.",
+      "more": "{count, plural, one {# autre personne} many {# d’autres personnes} other {# autres personnes}}",
+      "nothingDeletedYet": "Rien n’a encore été supprimé.",
+      "unnamed": "{count, plural, one {une autre personne} many {# d’autres personnes} other {# autres personnes}}"
+    },
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",
     "fields": {
       "calculating": "Calcul en cours…",
@@ -1274,8 +1287,8 @@
         "provenance": {
           "connected": "Via un accès connecté",
           "connectedBy": "Connecté par {user}",
-          "delegated": "Délégué par un autre agent",
-          "delegatedBy": "Délégué par un agent pour {user}",
+          "delegated": "Démarré par une autre tâche d’IA",
+          "delegatedBy": "Démarré par une tâche d’IA pour {user}",
           "dispatched": "Demandé par un utilisateur",
           "dispatchedBy": "Demandé par {user}",
           "dispatchedInChatBy": "Demandé par {user} dans une conversation",
@@ -1388,8 +1401,8 @@
           "unreadable": "La présence de texte masqué n’a pas pu être vérifiée, car le contenu de ce fichier est illisible. Importez de nouveau le fichier ou demandez une autre copie."
         },
         "notYetChecked": "La présence de texte masqué n’a pas encore été vérifiée.",
-        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
-        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’agent de code de votre ordinateur, lui, le lit.",
+        "onPage": "La page {page} contient du texte que vous ne voyez pas. stella ne l’utilise pas dans les réponses de l’IA. L’IA de votre ordinateur, elle, le lit.",
+        "onPages": "{count, plural, one {# page contient du texte que vous ne voyez pas.} many {# de pages contiennent du texte que vous ne voyez pas.} other {# pages contiennent du texte que vous ne voyez pas.}} stella ne l’utilise pas dans les réponses de l’IA. L’IA de votre ordinateur, elle, le lit.",
         "reasons": {
           "clipped": "Coupé par le bord d’un cadre",
           "covered": "Recouvert par un autre élément",

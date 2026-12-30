@@ -3849,6 +3849,7 @@ describe("the amount a client page and email state as due", () => {
       const page: unknown = await response.json();
       const labels = INVOICE_PDF_LABELS.cs;
       expect(page).toMatchObject({
+        title: expect.stringContaining(numberOf(invoiceId)),
         settlement: { kind: "open" },
         outstandingAmount: 40_000,
         payment: {
@@ -3866,9 +3867,10 @@ describe("the amount a client page and email state as due", () => {
         file: "e_invoice",
       });
       expect(unsupported.status).toBe(409);
-      expect(await unsupported.json()).toMatchObject({
-        code: "e_invoice_not_buildable",
-      });
+      const refusal: unknown = await unsupported.json();
+      expect(refusal).toMatchObject({ code: "e_invoice_not_buildable" });
+      expect(refusal).not.toHaveProperty("blockedInvoiceNumbers");
+      expect(JSON.stringify(refusal)).not.toContain(numberOf(invoiceId));
       expect(
         (await post(server, "download", { token, file: "pdf" })).status,
       ).toBe(200);
