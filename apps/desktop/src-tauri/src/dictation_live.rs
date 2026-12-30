@@ -995,7 +995,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
               }
               #[cfg(test)]
               Input::Sync(done) => {
-                drop(done.send(()));
+                done.send(()).ok();
               }
             }
           }
@@ -1063,7 +1063,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   pub(crate) fn sync(&self) {
     let (tx, rx) = mpsc::channel();
     if self.inputs.send(Input::Sync(tx)).is_ok() {
-      drop(rx.recv());
+      rx.recv().ok();
     }
   }
 

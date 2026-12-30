@@ -649,7 +649,7 @@ fn act(
       };
       // Before the owner can open the microphone, never after.
       if capture.keying == Keying::Resuming {
-        capture.awaiting_speech_after_resume = Some(capture.segmenter.loud_frames());
+        capture.arm_stop_gate_after_resume();
         dictation_preview::paused(app, false);
       }
       if capture.recorder.stop.0.send(signal).is_err() {
@@ -689,6 +689,10 @@ fn tick(
   mut active: Active,
   worker: &mut LocalSpeech,
 ) -> Option<Active> {
+  // Read pause state before draining the tape: once `pause.is_on()` is true
+  // the capture thread has already dropped the microphone, so `listen()`
+  // drains the complete pre-pause tail before any resume snapshot.
+  let tape_paused = lock(&active.capture.recorder.tape).pause.is_on();
   active.open(app, OpeningEvent::Listened);
   active.capture.listen();
   if let Some(Fallback { missing, using }) = active.capture.recorder.take_fallback() {
@@ -708,7 +712,6 @@ fn tick(
   }
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
-  let tape_paused = lock(&capture.recorder.tape).pause.is_on();
   let (signal, preview_paused) =
     advance_pause_state(&mut capture.keying, &mut capture.pending_pause, tape_paused);
   if let Some(paused) = preview_paused {
@@ -716,7 +719,7 @@ fn tick(
   }
   if let Some(signal) = signal {
     if capture.keying == Keying::Resuming {
-      capture.awaiting_speech_after_resume = Some(capture.segmenter.loud_frames());
+      capture.arm_stop_gate_after_resume();
     }
     if capture.recorder.stop.0.send(signal).is_err() {
       lock(&capture.recorder.tape).lost = true;
@@ -909,6 +912,13 @@ impl Capture {
     for stretch in self.segmenter.push(&mono) {
       self.live.send(stretch);
     }
+  }
+
+  /// Drains any pre-pause samples still on the tape before snapshotting
+  /// `loud_frames()` so a trailing loud frame cannot clear the resume gate.
+  fn arm_stop_gate_after_resume(&mut self) {
+    self.listen();
+    self.awaiting_speech_after_resume = Some(self.segmenter.loud_frames());
   }
 
   /// Whether a hands-free dictation's last words were a stop phrase and
@@ -4080,8 +4090,8 @@ mod tests {
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {
       if let Some((entered, release)) = self.gate.take() {
-        drop(entered.send(()));
-        drop(release.recv());
+        entered.send(()).ok();
+        release.recv().ok();
       }
       Some(self.replies.pop_front().unwrap_or_default().to_string())
     }
@@ -4285,6 +4295,91 @@ mod tests {
     assert!(signal.is_none());
     assert_eq!(preview, None);
     assert_eq!(keying, Keying::Locked);
+  }
+
+  #[test]
+  fn loud_tail_frame_on_tape_at_pause_does_not_clear_resume_stop_gate() {
+    fn wave(rate: u32, millis: usize, amplitude: f32) -> Vec<f32> {
+      let count = (rate as usize * millis) / 1_000;
+      (0..count)
+        .map(|i| if i % 2 == 0 { amplitude } else { -amplitude })
+        .collect()
+    }
+
+    for queued_resume in [true, false] {
+      let mut harness =
+        StopHarness::new(&["stop dictation", "words after resume"], None);
+      let tape = Shared::default();
+      let mut live_input = LiveInput::new((), lock(&tape).pause.clone());
+      let mut mixer = ChannelMixer::new(1, harness.rate);
+      let mut pending = None;
+
+      let drain_tape = |harness: &mut StopHarness, mixer: &mut ChannelMixer| {
+        let taken = std::mem::take(&mut lock(&tape).samples);
+        let mono = mixer.mix(&taken);
+        harness.recorded += mono.len();
+        for stretch in harness.segmenter.push(&mono) {
+          harness.live.send(stretch);
+        }
+      };
+
+      // Speak a stop phrase before pausing, leaving a loud tail frame on the tape
+      // as the microphone closes.
+      lock(&tape).samples.extend(wave(harness.rate, 1_100, 0.4));
+      drain_tape(&mut harness, &mut mixer);
+      assert!(!harness.tick());
+
+      assert!(matches!(
+        apply_pause_action(&mut harness.keying, &mut pending, Action::Pause),
+        Some(CaptureSignal::Pause)
+      ));
+      // The capture thread appends the last loud pre-pause tail frame and sets pause on.
+      lock(&tape).samples.extend(wave(harness.rate, 100, 0.4));
+      live_input.pause();
+
+      if queued_resume {
+        // (a) Resume clicked while Pausing: tick reads tape_paused before draining the tail.
+        assert!(
+          apply_pause_action(&mut harness.keying, &mut pending, Action::Resume)
+            .is_none()
+        );
+        let tape_paused = lock(&tape).pause.is_on();
+        drain_tape(&mut harness, &mut mixer);
+        let (signal, _) =
+          advance_pause_state(&mut harness.keying, &mut pending, tape_paused);
+        assert!(matches!(signal, Some(CaptureSignal::Resume)));
+        assert_eq!(harness.keying, Keying::Resuming);
+        // Drain-and-snapshot mirrors `arm_stop_gate_after_resume`.
+        drain_tape(&mut harness, &mut mixer);
+        harness.awaiting_speech_after_resume = Some(harness.segmenter.loud_frames());
+      } else {
+        // (b) Pause settles, then Resume is clicked while a loud tail frame is on the tape.
+        harness.keying = Keying::Paused;
+        assert!(matches!(
+          apply_pause_action(&mut harness.keying, &mut pending, Action::Resume),
+          Some(CaptureSignal::Resume)
+        ));
+        // `act()` drains the closed microphone's tape before snapshotting `loud_frames()`.
+        drain_tape(&mut harness, &mut mixer);
+        harness.awaiting_speech_after_resume = Some(harness.segmenter.loud_frames());
+      }
+
+      // Microphone reopens -> Locked.
+      live_input.resume();
+      let tape_paused = lock(&tape).pause.is_on();
+      drain_tape(&mut harness, &mut mixer);
+      let (signal, _) =
+        advance_pause_state(&mut harness.keying, &mut pending, tape_paused);
+      assert!(signal.is_none());
+      assert_eq!(harness.keying, Keying::Locked);
+
+      // 2 s of silence after resume must not finish the dictation.
+      assert!(!harness.push_silence_ticks(2_000));
+      // Words spoken afterwards all land in the same dictation.
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "stop dictation words after resume");
+    }
   }
 
   #[test]
