@@ -1,4 +1,5 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
+import { parsePlainDate } from "@stll/time";
 
 /** A classified invoice element, with direct text separate from its children. */
 export type InvoiceXmlNode = {
@@ -220,6 +221,21 @@ const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z\d]{11,30}$/u;
 /** Whether an account identifier is written as an IBAN, spaces aside. */
 export const isIbanShaped = (value: string): boolean =>
   IBAN_SHAPE.test(value.replace(/\s+/gu, "").toUpperCase());
+
+/** Only a complete calendar day can state a payment deadline. */
+export const paymentCalendarDate = (value: string | null) => {
+  if (value?.length !== 10) {
+    return null;
+  }
+  const date = parsePlainDate(value);
+  return date && date.year > 0 && date.toString() === value ? value : null;
+};
+
+/** An undated instalment also prevents a shared deadline. */
+export const sharedPaymentDate = (dates: readonly (string | null)[]) => {
+  const first = dates.at(0);
+  return first && dates.every((day) => day === first) ? first : null;
+};
 
 /** The stated values of a list, in order, without the empty ones. */
 export const statedValues = (values: (string | null)[]): string[] =>

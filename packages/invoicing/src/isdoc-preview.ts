@@ -10,6 +10,8 @@ import {
   type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedValues,
   textAt,
   textOf,
@@ -90,7 +92,19 @@ export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const lines = childrenOf(at(root, "InvoiceLines"), "InvoiceLine");
   const taxTotal = one(root, "TaxTotal");
   const total = one(root, "LegalMonetaryTotal");
-  const payments = childrenOf(at(root, "PaymentMeans"), "Payment");
+  const payments = all(one(root, "PaymentMeans"), "Payment").map((payment) => {
+    const details = one(payment, "Details");
+    return {
+      meansCode: textAt(payment, "PaymentMeansCode"),
+      dueDate: paymentCalendarDate(text(details, "PaymentDueDate")),
+      amount: textAt(payment, "PaidAmount"),
+      iban: textAt(details, "IBAN"),
+      bic: textAt(details, "BIC"),
+      accountNumber: textAt(details, "ID"),
+      bankCode: textAt(details, "BankCode"),
+      reference: textAt(details, "VariableSymbol"),
+    };
+  });
   const invoice: EInvoice = {
     documentType: documentTypeOf(typeCode),
     typeCode,
@@ -103,10 +117,7 @@ export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     ),
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
-    dueDate:
-      payments
-        .map((payment) => textAt(payment, "Details", "PaymentDueDate"))
-        .find((date) => date !== null) ?? null,
+    dueDate: sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
     currency: textAt(root, "LocalCurrencyCode"),
     seller: party(at(root, "AccountingSupplierParty", "Party")),
     buyer: party(at(root, "AccountingCustomerParty", "Party")),
@@ -143,19 +154,7 @@ export const readIsdocInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       prepaidAmount: text(total, "PaidDepositsAmount"),
       payableAmount: text(total, "PayableAmount"),
     },
-    payments: payments.map((payment) => {
-      const details = at(payment, "Details");
-      return {
-        meansCode: textAt(payment, "PaymentMeansCode"),
-        dueDate: textAt(details, "PaymentDueDate"),
-        amount: textAt(payment, "PaidAmount"),
-        iban: textAt(details, "IBAN"),
-        bic: textAt(details, "BIC"),
-        accountNumber: textAt(details, "ID"),
-        bankCode: textAt(details, "BankCode"),
-        reference: textAt(details, "VariableSymbol"),
-      };
-    }),
+    payments,
     notes: statedValues(childrenOf(root, "Note").map(textOf)),
   };
   return {

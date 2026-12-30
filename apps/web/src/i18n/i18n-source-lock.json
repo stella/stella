@@ -3911,6 +3911,7 @@
   "eInvoice.paymentDueDate": "Payment due date",
   "eInvoice.paymentMeansCode": "Payment means code",
   "eInvoice.paymentReference": "Payment reference",
+  "eInvoice.paymentTermDate": "Payment term due date",
   "eInvoice.precedingInvoice": "Preceding invoice",
   "eInvoice.prepaidAmount": "Paid in advance",
   "eInvoice.quantity": "Quantity and unit",

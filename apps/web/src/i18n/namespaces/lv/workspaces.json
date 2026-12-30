@@ -124,6 +124,7 @@
     "paymentDueDate": "Apmaksas termiņš",
     "paymentMeansCode": "Maksājuma veida kods",
     "paymentReference": "Maksājuma mērķis",
+    "paymentTermDate": "Maksājuma termiņš saskaņā ar apmaksas nosacījumiem",
     "precedingInvoice": "Iepriekšējais rēķins",
     "prepaidAmount": "Samaksāts avansā",
     "quantity": "Daudzums un mērvienība",

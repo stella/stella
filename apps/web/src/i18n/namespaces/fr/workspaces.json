@@ -124,6 +124,7 @@
     "paymentDueDate": "Date d’échéance",
     "paymentMeansCode": "Code du moyen de paiement",
     "paymentReference": "Référence de paiement",
+    "paymentTermDate": "Échéance selon les conditions de paiement",
     "precedingInvoice": "Facture précédente",
     "prepaidAmount": "Acompte versé",
     "quantity": "Quantité et unité",

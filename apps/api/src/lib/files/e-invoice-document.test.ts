@@ -91,6 +91,125 @@ describe("XML document routing", () => {
   });
 });
 
+describe("structured invoice payment dates", () => {
+  test.each<[string, string | null]>([
+    ["2026-03-16", "2026-03-16"],
+    ["2026-04-16", null],
+    ["", null],
+    ["2026-02-30", null],
+  ])(
+    "ISDOC shares a date only when each payment agrees (%s)",
+    async (date, expected) => {
+      const payment = `<Payment><PaidAmount>10.00</PaidAmount><Details><PaymentDueDate>${date}</PaymentDueDate></Details></Payment>`;
+      const documents = await Promise.all(
+        [
+          isdocXml().replace(
+            "<PaymentMeans>",
+            () => `<PaymentMeans>${payment}`,
+          ),
+          isdocXml().replace(
+            "</PaymentMeans>",
+            () => `${payment}</PaymentMeans>`,
+          ),
+        ].map(async (xml) => await read(xmlBytes(xml))),
+      );
+      for (const { preview } of documents) {
+        const invoice = preview.invoices.at(0);
+        expect(invoice?.dueDate).toBe(expected);
+        expect(invoice?.payments).toHaveLength(2);
+        expect(
+          invoice?.payments.find(({ amount }) => amount === "7260.00")?.dueDate,
+        ).toBe("2026-03-16");
+      }
+    },
+  );
+
+  test("Italian instalments stay beside their amounts and within their invoice", async () => {
+    const xml = fatturaPaXml({ bodies: 2 }).replace(
+      "</DatiPagamento>",
+      `
+      <DettaglioPagamento>
+        <DataScadenzaPagamento>2026-06-10</DataScadenzaPagamento>
+        <ImportoPagamento>50.00</ImportoPagamento>
+      </DettaglioPagamento></DatiPagamento>`,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices).toMatchObject([
+      {
+        dueDate: null,
+        payments: [
+          { dueDate: "2026-05-10", amount: "1220.00" },
+          { dueDate: "2026-06-10", amount: "50.00" },
+        ],
+      },
+      { dueDate: "2026-05-10" },
+    ]);
+  });
+
+  test("a stated UBL invoice date takes precedence over separate payment dates", async () => {
+    const xml = ublXml().replace(
+      "</cac:PaymentMeans>",
+      `
+      <cbc:PaymentDueDate>2026-05-18</cbc:PaymentDueDate></cac:PaymentMeans>
+      <cac:PaymentMeans><cbc:PaymentDueDate>2026-05-20</cbc:PaymentDueDate></cac:PaymentMeans>`,
+    );
+    const header = "<cbc:DueDate>2026-06-03</cbc:DueDate>";
+    await Promise.all(
+      [header, "", header + header].map(async (value) => {
+        const { preview } = await read(
+          xmlBytes(xml.replace(header, () => value)),
+        );
+        expect(preview.invoices.at(0)).toMatchObject({
+          dueDate: value === header ? "2026-06-03" : null,
+          payments: [{ dueDate: "2026-05-18" }, { dueDate: "2026-05-20" }],
+        });
+      }),
+    );
+  });
+
+  test.each(["", "20260230", "2026-07-07"])(
+    "a missing or malformed CII term (%s) keeps the valid date separate",
+    async (day) => {
+      const xml = ciiXml().replace(
+        "</ram:SpecifiedTradePaymentTerms>",
+        () => `
+      </ram:SpecifiedTradePaymentTerms>
+      <ram:SpecifiedTradePaymentTerms>
+        <ram:DueDateDateTime><udt:DateTimeString format="102">${day}</udt:DateTimeString></ram:DueDateDateTime>
+      </ram:SpecifiedTradePaymentTerms>`,
+      );
+      const { preview } = await read(xmlBytes(xml));
+      expect(preview.invoices.at(0)).toMatchObject({
+        dueDate: null,
+        paymentTermDates: ["2026-07-07"],
+        payments: [{ dueDate: null }],
+      });
+    },
+  );
+
+  test("CII terms with different dates do not assign a deadline to a bank account", async () => {
+    const xml = ciiXml().replace(
+      "</ram:SpecifiedTradePaymentTerms>",
+      `
+    </ram:SpecifiedTradePaymentTerms>
+    <ram:SpecifiedTradePaymentTerms>
+      <ram:DueDateDateTime><udt:DateTimeString format="102">20260807</udt:DateTimeString></ram:DueDateDateTime>
+    </ram:SpecifiedTradePaymentTerms>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      dueDate: null,
+      paymentTermDates: ["2026-07-07", "2026-08-07"],
+      payments: [{ dueDate: null, reference: "CII-0099" }],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Payment term due date: 2026-07-07");
+    expect(text).toContain("Payment term due date: 2026-08-07");
+    expect(text).not.toContain("Due date:");
+    expect(text).not.toContain("due 2026-07-07");
+  });
+});
+
 describe("structured invoice reading", () => {
   test("keeps ISDOC header references separate from line and payment identifiers", async () => {
     const xml = isdocXml().replace(

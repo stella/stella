@@ -91,6 +91,23 @@ globalThis.fetch = Object.assign(
     if (url.includes("/e-invoice/field-e-invoice-single")) {
       return Response.json({ type: "invoice", invoice: singleInvoicePreview });
     }
+    if (url.includes("/e-invoice/field-e-invoice-terms")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            {
+              ...sampleInvoice,
+              dueDate: null,
+              paymentTermDates: ["2026-02-12", "2026-03-12"],
+            },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
     if (url.includes("/e-invoice/field-e-invoice-batch")) {
       return Response.json({ type: "invoice", invoice: invoiceBatchPreview });
     }
@@ -1813,6 +1830,20 @@ test.each([
     ).toBeTruthy();
   },
 );
+
+test("shows CII term dates without a single payment deadline", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-terms"),
+    fileName: "terms.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("2026-02-12")).toBeTruthy();
+  expect(mounted.getByText("2026-03-12")).toBeTruthy();
+  expect(mounted.getAllByText("Payment term due date")).toHaveLength(2);
+  expect(mounted.queryByText("Payment due date")).toBeNull();
+  expect(mounted.getByText("TEST-REF-0001")).toBeTruthy();
+});
 
 test("shows each invoice of an Italian batch under its own heading", async () => {
   const mounted = renderFileTab({
