@@ -786,6 +786,8 @@ test.each([
       requestAbortRefusal(caller.signal, answered) ??
         publicReadTimeoutError(answered),
     ).toMatchObject(expected);
+    // An ended read is no defect of the server.
+    expect(logs.at("ERROR")).toEqual([]);
     expect(logs.records.map(({ message }) => message)).not.toContain(
       "legal_search.index_unavailable",
     );

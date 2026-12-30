@@ -5838,14 +5838,15 @@ const answerCorpusIndexSearch = async (
       ) {
         signal.throwIfAborted();
       }
+      const timeout = publicReadTimeoutError(outcome.error);
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
         answer:
-          publicReadTimeoutError(outcome.error) === null
+          timeout === null
             ? searchIndexUnavailableResponse(outcome.error)
             : publicReadTimeoutResponse({
                 sink: DESCRIPTION_TIMEOUT_SINK,
-                cause: outcome.error,
+                cause: timeout,
               }),
       };
     }
