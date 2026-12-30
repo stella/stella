@@ -153,7 +153,12 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
     const setReady = (ready: boolean) => {
       void Result.tryPromise(async () =>
         invoke("onboarding_set_try_it_ready", { ready }),
-      );
+      ).then((result) => {
+        if (ready && active && Result.isError(result)) {
+          reportOnboardingFailure(result.error);
+        }
+        return undefined;
+      });
     };
     const unsubscribe = subscribeDesktopEvent({
       event: ONBOARDING_CLIPBOARD_SHORTCUT_EVENT,

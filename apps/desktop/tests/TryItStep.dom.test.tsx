@@ -283,3 +283,41 @@ test("keys during IME composition are left alone, and ready state is reported on
     stage.remove();
   }
 });
+
+test("a refused ready call reports onboarding failure, while unmount refusal stays quiet", async () => {
+  const reported: unknown[] = [];
+  mockIPC(
+    async (command, args) => {
+      if (command === "shortcut_get_snapshot") {
+        return {
+          defaultKeys: { code: "KeyV", modifiers: ["control", "shift"] },
+          keys: { code: "KeyV", modifiers: ["control", "shift"] },
+          registration: "active",
+        };
+      }
+      if (command === "onboarding_set_try_it_ready") {
+        throw new TypeError("onboarding_set_try_it_ready not allowed");
+      }
+      if (command === "desktop_report_error") {
+        reported.push(args);
+        return null;
+      }
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const { stage, view } = renderWithStage();
+  try {
+    await settle();
+    await settle();
+    expect(reported).toHaveLength(1);
+
+    // Unmount refusal for ready: false must not report a false failure.
+    view.unmount();
+    await settle();
+    await settle();
+    expect(reported).toHaveLength(1);
+  } finally {
+    stage.remove();
+  }
+});
