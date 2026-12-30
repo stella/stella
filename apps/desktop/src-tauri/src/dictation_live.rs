@@ -424,6 +424,9 @@ pub struct Transcription<T> {
   stop_phrases: Vec<String>,
   /// Earliest stretch index whose text may match a stop phrase.
   stop_phrase_from: usize,
+  /// Own post-resume text of a stretch whose audio was spliced into an
+  /// unresolved pre-resume gap, kept solely for stop-phrase matching.
+  bridge_stop_text: Option<(usize, String)>,
   /// Rolling 60 s window over all cloud requests from this dictation.
   cloud_budget: CloudBudget,
   /// Monotonic elapsed clock (ticks through pauses too), injectable for tests.
@@ -469,6 +472,7 @@ impl<T: Transcribe> Transcription<T> {
       previewed: String::new(),
       stop_phrases: Vec::new(),
       stop_phrase_from: 0,
+      bridge_stop_text: None,
       cloud_budget: CloudBudget::default(),
       clock: Box::new(clock),
     }
@@ -515,6 +519,22 @@ impl<T: Transcribe> Transcription<T> {
     }
   }
 
+  /// Text spoken from the last resume on, preserving a post-resume stretch's
+  /// own text even if it was spliced into an unresolved pre-resume gap.
+  fn post_resume_text(&self) -> String {
+    let rest = self.texts.joined_from(self.stop_phrase_from);
+    match &self.bridge_stop_text {
+      Some((idx, own)) if *idx >= self.stop_phrase_from && !own.is_empty() => {
+        if rest.is_empty() {
+          own.clone()
+        } else {
+          format!("{own} {rest}")
+        }
+      }
+      _ => rest,
+    }
+  }
+
   /// The speaker paused: sends stella AI any waiting batches in order when
   /// post-resume audio waits and the rolling 60 s budget still keeps its
   /// reserve for regular and final uploads; then whether the text from the
@@ -539,7 +559,7 @@ impl<T: Transcribe> Transcription<T> {
       .is_none_or(|waiting| waiting.index < self.stop_phrase_from)
       && self.wants_audio()
       && dictation_voice_commands::ends_with_phrase(
-        &self.texts.joined_from(self.stop_phrase_from),
+        &self.post_resume_text(),
         &self.stop_phrases,
       )
   }
@@ -656,6 +676,7 @@ impl<T: Transcribe> Transcription<T> {
 
   fn clear_recovery(&mut self) {
     self.gap_window.clear();
+    self.bridge_stop_text = None;
     self.recovery_audio.clear();
     self.recovery_chunks = 0;
     self.recovery_overflow = false;
@@ -785,8 +806,37 @@ impl<T: Transcribe> Transcription<T> {
         .iter()
         .any(|span| span.index < self.stop_phrase_from)
     {
+      let trailing_gap = self
+        .gap_window
+        .last()
+        .filter(|span| self.texts.is_gap(span.index))
+        .map(|span| Span {
+          index: span.index,
+          samples: span.samples.clone(),
+        });
       self.repair_gaps();
       self.gap_window.clear();
+      if let Some(gap_span) = trailing_gap
+        && self.texts.is_gap(gap_span.index)
+        && !self.texts.is_gap(index)
+        && gap_span.samples.len().saturating_add(samples.len())
+          <= MAX_RECOVERY_AUDIO_SAMPLES
+      {
+        let own_text = self.texts.get(index).unwrap_or_default().to_string();
+        let mut clip = gap_span.samples;
+        clip.extend_from_slice(samples);
+        if let Some(text) = self.decode_again(&clip)
+          && spoken_length(&text) > spoken_length(&own_text)
+        {
+          self.texts.splice_window(&[gap_span.index, index], &text);
+          self.release_seam_audio(gap_span.index);
+          self.release_seam_audio(index);
+          self.retain_seam_audio(gap_span.index, &clip);
+          self.bridge_stop_text = Some((index, own_text));
+          self.refresh_preview();
+          return;
+        }
+      }
     }
     if !self.gap_window_fits(samples) {
       // The entry before a gap may already span several chunks; the gap then
@@ -1993,10 +2043,15 @@ mod tests {
     assert!(!transcription.pause());
   }
 
-  fn fake_clock() -> (Arc<std::sync::atomic::AtomicU64>, impl FnMut() -> Duration + Send + 'static) {
+  fn fake_clock() -> (
+    Arc<std::sync::atomic::AtomicU64>,
+    impl FnMut() -> Duration + Send + 'static,
+  ) {
     let ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let reader = Arc::clone(&ms);
-    (ms, move || Duration::from_millis(reader.load(Ordering::Relaxed)))
+    (ms, move || {
+      Duration::from_millis(reader.load(Ordering::Relaxed))
+    })
   }
 
   #[test]
@@ -2038,8 +2093,8 @@ mod tests {
   #[test]
   fn pausing_often_stays_within_fifteen_requests_a_minute() {
     let (clock_ms, clock) = fake_clock();
-    let mut transcription = listening(Fake::default(), Destination::Cloud)
-      .with_clock(clock);
+    let mut transcription =
+      listening(Fake::default(), Destination::Cloud).with_clock(clock);
     // A one-second stretch, then a pause, every two seconds over 58 s.
     for index in 0..30 {
       clock_ms.store((index as u64) * 2_000, Ordering::Relaxed);
@@ -2164,9 +2219,9 @@ mod tests {
     }
     impl Transcribe for RecordingCloud {
       fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-        self.at.push(Duration::from_millis(
-          self.clock.load(Ordering::Relaxed),
-        ));
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
         let count = (samples.len() / SECOND).max(1);
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
@@ -2240,13 +2295,10 @@ mod tests {
       }
     }
 
-    let mut transcription = Transcription::new(
-      QueueCloud { next: 0 },
-      Destination::Cloud,
-      false,
-    )
-    .listening_for(vec!["konec diktátu".to_string()])
-    .with_clock(clock);
+    let mut transcription =
+      Transcription::new(QueueCloud { next: 0 }, Destination::Cloud, false)
+        .listening_for(vec!["konec diktátu".to_string()])
+        .with_clock(clock);
     // 10 quick resumes, each with a pre-resume word that even says the stop phrase.
     for cycle in 0..10 {
       clock_ms.store((cycle as u64 + 1) * 500, Ordering::Relaxed);
@@ -2265,7 +2317,82 @@ mod tests {
   }
 
   #[test]
-  fn random_ten_minute_sequence_never_exceeds_thirty_requests_a_minute_or_loses_speech() {
+  fn unresolved_pre_resume_gap_recovers_with_post_resume_stretch_and_preserves_attribution()
+   {
+    struct ScriptedLocal {
+      replies: VecDeque<&'static str>,
+    }
+    impl Transcribe for ScriptedLocal {
+      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+        self.local(samples)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some(self.replies.pop_front().unwrap_or_default().to_string())
+      }
+    }
+
+    // Case 1: whole-clip retry disabled (overflow), pre-resume gap fails to
+    // repair with earlier neighbour, then recovers with post-resume stop phrase.
+    let mut transcription = Transcription::new(
+      ScriptedLocal {
+        replies: VecDeque::from([
+          // Pre-resume stretch 0.
+          "earlier",
+          // Pre-resume stretch 1: unresolved gap.
+          "",
+          // Post-resume stretch 2: own text is the stop phrase.
+          "konec diktátu",
+          // Pre-resume repair of [0, 1] fails to recover the gap.
+          "earlier",
+          // Cross-boundary repair of [1, 2] recovers the gap + stop phrase.
+          "recovered gap konec diktátu",
+        ]),
+      },
+      Destination::Local,
+      true,
+    )
+    .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.recovery_overflow = true;
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.resume(2);
+    transcription.add(2, stretch(3), Speech::Sustained);
+    assert!(transcription.pause());
+    let (result, _) = transcription.finish();
+    assert_eq!(
+      result,
+      Ok("earlier recovered gap konec diktátu".to_string())
+    );
+
+    // Case 2: recovered pre-resume gap text ends with the stop phrase, while
+    // post-resume stretch's own text does not: must NOT end the dictation.
+    let mut transcription = Transcription::new(
+      ScriptedLocal {
+        replies: VecDeque::from([
+          "earlier",
+          "",
+          "ordinary",
+          "earlier",
+          "ordinary konec diktátu",
+        ]),
+      },
+      Destination::Local,
+      true,
+    )
+    .listening_for(vec!["konec diktátu".to_string()]);
+    transcription.recovery_overflow = true;
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    transcription.resume(2);
+    transcription.add(2, stretch(3), Speech::Sustained);
+    assert!(!transcription.pause());
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("earlier ordinary konec diktátu".to_string()));
+  }
+
+  #[test]
+  fn random_ten_minute_sequence_never_exceeds_thirty_requests_a_minute_or_loses_speech()
+  {
     let (clock_ms, clock) = fake_clock();
     struct AccountingCloud {
       at: Vec<Duration>,
@@ -2274,9 +2401,9 @@ mod tests {
     }
     impl Transcribe for AccountingCloud {
       fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-        self.at.push(Duration::from_millis(
-          self.clock.load(Ordering::Relaxed),
-        ));
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
         self.samples_seen += samples.len();
         Some(format!("c{}", self.at.len()))
       }
@@ -2363,9 +2490,9 @@ mod tests {
     }
     impl Transcribe for CountingCloud {
       fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-        self.at.push(Duration::from_millis(
-          self.clock.load(Ordering::Relaxed),
-        ));
+        self
+          .at
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
         // Each 1 s stretch in `samples` contributes one word.
         let count = (samples.len() / SECOND).max(1);
         let mut out = Vec::with_capacity(count);
