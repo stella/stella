@@ -100,3 +100,34 @@ export const toLanguageCode = (value: string): LanguageCode | null => {
   }
   return isLanguageCode(prefix) ? prefix : null;
 };
+
+const languageDisplayNamesFormatters = new Map<string, Intl.DisplayNames>();
+
+/** `Intl.DisplayNames` (type: "language") for `locale`, cached per locale so
+ *  it isn't rebuilt on every {@link displayLanguageName} call. */
+const getLanguageDisplayNamesFormatter = (
+  locale: string,
+): Intl.DisplayNames => {
+  const cached = languageDisplayNamesFormatters.get(locale);
+  if (cached) {
+    return cached;
+  }
+
+  const formatter = new Intl.DisplayNames([locale], { type: "language" });
+  languageDisplayNamesFormatters.set(locale, formatter);
+  return formatter;
+};
+
+/** `Intl`'s name for `tag` in `displayLocale`; null when it has none. */
+export const localizedLanguageName = (
+  tag: string,
+  displayLocale: string,
+): string | null => {
+  try {
+    return getLanguageDisplayNamesFormatter(displayLocale).of(tag) ?? null;
+  } catch {
+    // A malformed tag or display locale makes Intl throw; the caller falls
+    // back to the canonical list or the tag itself.
+    return null;
+  }
+};
