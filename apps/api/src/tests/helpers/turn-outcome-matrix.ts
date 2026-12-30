@@ -587,7 +587,7 @@ const withReasoning = (
 };
 
 /** Every string `from` in the exchanges' events, as `to`. */
-const renamed = (
+export const renamed = (
   exchanges: readonly ProviderWireExchange[],
   from: string,
   to: string,

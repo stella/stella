@@ -21,7 +21,10 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import {
+  createAnswerReasoningStamp,
+  stampReasoningProvenance,
+} from "@/api/handlers/chat/reasoning-provenance-stamp";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildClosedTranscript } from "@/api/lib/chat/closed-transcript";
@@ -136,6 +139,49 @@ describe("reasoning provenance survives transcript boundaries", () => {
     });
     expect(stamped.parts.at(0)).toEqual({ ...thinking, provenance });
   });
+
+  test.each([
+    { signed: "signed", signature: "first-signature" },
+    { signed: "unsigned", signature: undefined },
+  ])(
+    "$signed reasoning carries the model that wrote it when another goes on",
+    ({ signature: firstSignature }) => {
+      const first = {
+        provider: "google",
+        modelId: "gemini-3.6-flash",
+      } as const;
+      const second = {
+        provider: "google",
+        modelId: "gemini-3.8-flash",
+      } as const;
+      const stored = { type: "thinking", content: "Stored" } as const;
+      const firstThought = {
+        type: "thinking",
+        content: "First",
+        ...(firstSignature === undefined ? {} : { signature: firstSignature }),
+      } as const;
+      const answers = createAnswerReasoningStamp([message([stored])]);
+      const neverRead = () => panic("One model writes the answer");
+      answers.answerWith(first);
+      answers.beforeChunk(neverRead);
+      answers.answerWith(second);
+      answers.beforeChunk(() => message([stored, firstThought]));
+      answers.beforeChunk(neverRead);
+      const { parts } = answers.stamp(
+        message([
+          stored,
+          firstThought,
+          { type: "thinking", content: "Second" },
+        ]),
+        second,
+      );
+      expect(
+        parts.map((part) =>
+          part.type === "thinking" ? part.provenance?.model : part.type,
+        ),
+      ).toEqual([undefined, first.modelId, second.modelId]);
+    },
+  );
 
   test("adopting an unsigned historical part during streaming never invents its provenance", () => {
     const initial = message([{ type: "thinking", content: "Historical" }]);

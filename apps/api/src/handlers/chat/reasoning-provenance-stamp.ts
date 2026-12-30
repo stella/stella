@@ -8,11 +8,13 @@ import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
 import { isRecord } from "@/api/lib/type-guards";
 
+type ProducingModel = { provider: OrganizationAIProvider; modelId: string };
+
 type StampReasoningProvenanceOptions<
   TMessage extends { id: string; parts: ChatPart[] },
 > = {
   message: TMessage;
-  model: { provider: OrganizationAIProvider; modelId: string };
+  model: ProducingModel;
   initialMessages: readonly ChatMessage[];
 };
 
@@ -111,3 +113,52 @@ export const stampReasoningProvenance = <
   });
   return { ...message, parts };
 };
+
+/**
+ * Stamps an answer that several models may write in turn. Each model's
+ * reasoning carries that model: what the answer holds when another model takes
+ * over is stamped before the new model adds to it.
+ */
+export const createAnswerReasoningStamp = (
+  initialMessages: readonly ChatMessage[],
+) => {
+  let answering: ProducingModel | undefined;
+  let relieved: ProducingModel | undefined;
+  let known = initialMessages;
+  return {
+    /** `model` writes the answer from here on. */
+    answerWith: (model: ProducingModel): void => {
+      relieved = answering;
+      answering = model;
+    },
+    /** Called before each new part of the stream joins the answer. */
+    beforeChunk: (readAnswer: () => ChatMessage | null): void => {
+      if (relieved === undefined) {
+        return;
+      }
+      const model = relieved;
+      relieved = undefined;
+      const answer = readAnswer();
+      if (answer === null) {
+        return;
+      }
+      known = [
+        ...known.filter(({ id }) => id !== answer.id),
+        stampReasoningProvenance({
+          message: answer,
+          model,
+          initialMessages: known,
+        }),
+      ];
+    },
+    stamp: <TMessage extends { id: string; parts: ChatPart[] }>(
+      message: TMessage,
+      model: ProducingModel,
+    ): TMessage =>
+      stampReasoningProvenance({ message, model, initialMessages: known }),
+  };
+};
+
+export type AnswerReasoningStamp = ReturnType<
+  typeof createAnswerReasoningStamp
+>;

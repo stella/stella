@@ -67,9 +67,14 @@ import {
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
 import {
+  REASONING_SIGNATURE,
+  REASONING_TEXT,
+} from "@/api/tests/helpers/provider-reasoning-answers";
+import {
   cassetteForModel,
   planCombinationRun,
   reasoningModelOf,
+  toolCallAnswerFor,
 } from "@/api/tests/helpers/provider-request-matrix";
 import {
   cassetteFor,
@@ -94,6 +99,7 @@ import {
   expectedSettlement,
   FINISH_REASON_SHAPES,
   INTERACTION_POSITIONS,
+  renamed,
   RESPONSE_SHAPE_NAMES,
   shapeAnswerOf,
   silentAnswerOf,
@@ -937,11 +943,30 @@ test.each(["automatic", "explicit"] as const)(
   TURN_TIMEOUT_MS,
 );
 
+/** What the first model thinks in these tests, apart from the second. */
+const FIRST_THOUGHT = {
+  text: "The draft may be one of two.",
+  signature: `First${REASONING_SIGNATURE}`.replace("EqQB", () => "Zz"),
+};
+
+/** `exchanges` with what their model thinks reworded as `FIRST_THOUGHT`. */
+const asFirstThought = (exchanges: readonly ProviderWireExchange[]) =>
+  renamed(
+    renamed(
+      renamed(exchanges, REASONING_TEXT, FIRST_THOUGHT.text),
+      REASONING_SIGNATURE,
+      FIRST_THOUGHT.signature,
+    ),
+    "rs_cassette_reasoning",
+    "rs_first_reasoning",
+  );
+
 // The chat model ends with `first`, which says nothing, so the second model
 // answers: with a call that asks first.
 const openSecondModelCall = async (
   provider: TanStackAIProvider,
   first: "empty" | "reasoning-only" = "empty",
+  second: "plain" | "reasoning" = "plain",
 ) => {
   const threadId = newThreadId();
   replay.forgetSignedCalls();
@@ -953,13 +978,14 @@ const openSecondModelCall = async (
   const chatModel = chatModelOf(cassettes, provider);
   const secondModel = otherModelOf(provider);
   const text = cassetteFor(cassettes, provider, "text");
+  const model = replayedHarnessModel({
+    prompts: createPromptPrefixLedger(),
+    provider,
+    replay,
+  });
   const harness = createApprovalHarness({
     ids,
-    model: replayedHarnessModel({
-      prompts: createPromptPrefixLedger(),
-      provider,
-      replay,
-    }),
+    model,
     organizationAIConfig: orgConfigOf(provider, { fallback: true }),
     safeDb,
     scopedDb,
@@ -968,9 +994,16 @@ const openSecondModelCall = async (
   const client = await harness.openWebClient(threadId);
   replay.takeFindings();
   replay.answerSideCalls(
-    answersFor(provider, silent.exchanges, chatModel).exchanges[0],
+    answersFor(provider, asFirstThought(silent.exchanges), chatModel)
+      .exchanges[0],
   );
-  replay.serve(answersFor(provider, answer.exchanges, secondModel));
+  replay.serve(
+    toolCallAnswerFor({
+      cassette: answersFor(provider, answer.exchanges, secondModel),
+      history: second,
+      provider,
+    }),
+  );
   await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the draft");
   await harness.expectSoundWebClient({ client, threadId });
   expect(harness.executions).toEqual([]);
@@ -987,6 +1020,7 @@ const openSecondModelCall = async (
       replay.takeFindings();
     },
     harness,
+    sentRequests: model.sentRequests,
     threadId,
   };
 };
@@ -1129,6 +1163,42 @@ test("a second model's call keeps the thinking before it, live and stored", asyn
     await close();
   }
 });
+
+// Which of the providers is sent what its own model thought before a call.
+const TAKES_ITS_OWN_THOUGHT = {
+  anthropic: true,
+  bedrock: false,
+  google: true,
+  mistral: false,
+  openai: true,
+  openrouter: false,
+} as const satisfies Record<TanStackAIProvider, boolean>;
+
+test.each(TANSTACK_AI_PROVIDERS)(
+  "a model is sent its own thinking alone, on %s",
+  async (provider) => {
+    const { callId, client, close, sentRequests } = await openSecondModelCall(
+      provider,
+      "reasoning-only",
+      "reasoning",
+    );
+    try {
+      const before = sentRequests().length;
+      await client.approve(callId, true);
+      expect(client.takeErrors()).toEqual([]);
+      const [request] = sentRequests().slice(before);
+      const body = request?.body ?? panic("The allowed call is answered");
+      expect({
+        first: Object.values(FIRST_THOUGHT).filter((of) => body.includes(of)),
+        own: [REASONING_TEXT, REASONING_SIGNATURE].some((of) =>
+          body.includes(of),
+        ),
+      }).toEqual({ first: [], own: TAKES_ITS_OWN_THOUGHT[provider] });
+    } finally {
+      await close();
+    }
+  },
+);
 
 test("a stored call whose binding names its attempt is answered on a page opened anew", async () => {
   const { callId, client, close, harness, threadId } =
