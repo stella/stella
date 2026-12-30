@@ -84,15 +84,20 @@ public static class WinProofNative {
   public const int SM_CYVIRTUALSCREEN = 79;
 
   public const int SW_MAXIMIZE = 3;
+  public const int SW_MINIMIZE = 6;
   public const uint WM_SETTEXT = 0x000C;
   public const uint WM_GETTEXT = 0x000D;
   public const uint WM_GETTEXTLENGTH = 0x000E;
   public const uint EM_GETSEL = 0x00B0;
   public const uint EM_SETSEL = 0x00B1;
 
+  public const uint CF_DIB = 8;
+  public const uint GMEM_MOVEABLE = 0x0002;
+
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
@@ -107,6 +112,65 @@ public static class WinProofNative {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool OpenClipboard(IntPtr hWndNewOwner);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseClipboard();
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool EmptyClipboard();
+  [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+  [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr GetClipboardData(uint uFormat);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern UIntPtr GlobalSize(IntPtr hMem);
+  [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalFree(IntPtr hMem);
+
+  public static bool SetClipboardCfDib(byte[] dibBytes) {
+    if (dibBytes == null || dibBytes.Length == 0) return false;
+    if (!OpenClipboard(IntPtr.Zero)) return false;
+    try {
+      if (!EmptyClipboard()) return false;
+      IntPtr hMem = GlobalAlloc(GMEM_MOVEABLE, (UIntPtr)dibBytes.Length);
+      if (hMem == IntPtr.Zero) return false;
+      IntPtr ptr = GlobalLock(hMem);
+      if (ptr == IntPtr.Zero) {
+        GlobalFree(hMem);
+        return false;
+      }
+      try {
+        Marshal.Copy(dibBytes, 0, ptr, dibBytes.Length);
+      } finally {
+        GlobalUnlock(hMem);
+      }
+      if (SetClipboardData(CF_DIB, hMem) == IntPtr.Zero) {
+        GlobalFree(hMem);
+        return false;
+      }
+      return true;
+    } finally {
+      CloseClipboard();
+    }
+  }
+
+  public static byte[] GetClipboardCfDib() {
+    if (!OpenClipboard(IntPtr.Zero)) return null;
+    try {
+      IntPtr hMem = GetClipboardData(CF_DIB);
+      if (hMem == IntPtr.Zero) return null;
+      ulong size = GlobalSize(hMem).ToUInt64();
+      if (size == 0 || size > 64 * 1024 * 1024) return null;
+      IntPtr ptr = GlobalLock(hMem);
+      if (ptr == IntPtr.Zero) return null;
+      try {
+        byte[] buf = new byte[(int)size];
+        Marshal.Copy(ptr, buf, 0, buf.Length);
+        return buf;
+      } finally {
+        GlobalUnlock(hMem);
+      }
+    } finally {
+      CloseClipboard();
+    }
+  }
 
   public static string GetTitle(IntPtr hWnd) {
     if (hWnd == IntPtr.Zero) return "";
@@ -132,7 +196,7 @@ public static class WinProofNative {
     return new RECT { Left = tl.X, Top = tl.Y, Right = br.X, Bottom = br.Y };
   }
 
-  public static List<IntPtr> VisibleWindowsForPid(uint targetPid) {
+  public static IntPtr[] VisibleWindowsForPid(uint targetPid) {
     var list = new List<IntPtr>();
     EnumWindows((hwnd, _) => {
       if (!IsWindowVisible(hwnd)) return true;
@@ -141,7 +205,7 @@ public static class WinProofNative {
       if (pid == targetPid) list.Add(hwnd);
       return true;
     }, IntPtr.Zero);
-    return list;
+    return list.ToArray();
   }
 
   public static void MoveMouseAbsolute(int x, int y) {
@@ -289,28 +353,62 @@ $script:focusLogPath = Join-Path $OutDir 'focus.log'
 $script:proofLogDir = Join-Path $env:LOCALAPPDATA 'dictation-proof'
 New-Item -ItemType Directory -Path $script:proofLogDir -Force | Out-Null
 $script:proofLogPath = Join-Path $script:proofLogDir 'dictation-proof.log'
+$script:desktopLogPath = Join-Path $env:APPDATA 'legal.stella.desktop\logs\desktop.log'
 $script:watcher = $null
 $script:appProc = $null
 $script:notepadProc = $null
+$script:collapsedBarWidth = 0.0
 $script:proofBaseText = 'Sample dictation text for verification.'
+
+function Capture-VirtualScreenBitmap {
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bounds.Size)
+  } finally {
+    $g.Dispose()
+  }
+  return [pscustomobject]@{
+    Bitmap = $bmp
+    OriginX = $bounds.Left
+    OriginY = $bounds.Top
+  }
+}
+
+function Compare-ScreenRegionChanged([object]$BeforeCap, [object]$AfterCap, [WinProofNative+RECT]$Rect) {
+  $bmpA = $BeforeCap.Bitmap
+  $bmpB = $AfterCap.Bitmap
+  $x0 = [Math]::Max(0, $Rect.Left - $BeforeCap.OriginX)
+  $y0 = [Math]::Max(0, $Rect.Top - $BeforeCap.OriginY)
+  $x1 = [Math]::Min($bmpA.Width, $Rect.Right - $BeforeCap.OriginX)
+  $y1 = [Math]::Min($bmpA.Height, $Rect.Bottom - $BeforeCap.OriginY)
+  if ($x1 -le $x0 -or $y1 -le $y0) {
+    return [pscustomobject]@{ Total = 0; Changed = 0 }
+  }
+  $total = 0
+  $changed = 0
+  for ($y = $y0; $y -lt $y1; $y += 2) {
+    for ($x = $x0; $x -lt $x1; $x += 2) {
+      $total++
+      if ($bmpA.GetPixel($x, $y).ToArgb() -ne $bmpB.GetPixel($x, $y).ToArgb()) {
+        $changed++
+      }
+    }
+  }
+  return [pscustomobject]@{ Total = $total; Changed = $changed }
+}
 
 function Save-Screenshot([string]$Label) {
   $script:shotIndex++
   $safe = ($Label -replace '[^a-zA-Z0-9_-]+', '-').Trim('-').ToLowerInvariant()
   $path = Join-Path $shotsDir ("{0:D2}-{1}.png" -f $script:shotIndex, $safe)
   try {
-    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-    $bmp = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+    $cap = Capture-VirtualScreenBitmap
     try {
-      $g = [System.Drawing.Graphics]::FromImage($bmp)
-      try {
-        $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bounds.Size)
-      } finally {
-        $g.Dispose()
-      }
-      $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+      $cap.Bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     } finally {
-      $bmp.Dispose()
+      $cap.Bitmap.Dispose()
     }
   } catch {
     Write-Host "  (screenshot failed for $Label : $($_.Exception.Message))"
@@ -340,18 +438,40 @@ function Start-FocusWatch([IntPtr]$ExpectedHwnd, [string]$InitialStep) {
 
 function Stop-FocusWatch {
   if ($null -eq $script:watcher) { return @() }
-  $v = $script:watcher.StopAndCollect()
+  $v = @($script:watcher.StopAndCollect())
   $script:watcher = $null
   return $v
 }
 
+function Get-FileLinesSafe([string]$Path) {
+  if (-not (Test-Path $Path)) { return @() }
+  $lines = @(Get-Content -Path $Path -ErrorAction SilentlyContinue)
+  return $lines
+}
+
 function Get-ProofLogLines {
-  if (-not (Test-Path $script:proofLogPath)) { return @() }
-  return @(Get-Content -Path $script:proofLogPath -ErrorAction SilentlyContinue)
+  return Get-FileLinesSafe $script:proofLogPath
+}
+
+function Get-DesktopLogLines {
+  return Get-FileLinesSafe $script:desktopLogPath
+}
+
+function Find-DesktopLogMatchSince([int]$StartLine, [string[]]$RequiredSubstrings) {
+  $lines = @(Get-DesktopLogLines)
+  for ($i = $StartLine; $i -lt $lines.Count; $i++) {
+    $line = $lines[$i]
+    $allMatch = $true
+    foreach ($sub in $RequiredSubstrings) {
+      if (-not $line.Contains($sub)) { $allMatch = $false; break }
+    }
+    if ($allMatch) { return $line }
+  }
+  return $null
 }
 
 function Get-LatestOpenStreamCount {
-  $lines = Get-ProofLogLines
+  $lines = @(Get-ProofLogLines)
   for ($i = $lines.Count - 1; $i -ge 0; $i--) {
     if ($lines[$i] -match 'open_streams=(\d+)') {
       return [int]$Matches[1]
@@ -361,7 +481,7 @@ function Get-LatestOpenStreamCount {
 }
 
 function Get-TranscribedSince([int]$StartLine) {
-  $lines = Get-ProofLogLines
+  $lines = @(Get-ProofLogLines)
   $parts = [System.Collections.Generic.List[string]]::new()
   for ($i = $StartLine; $i -lt $lines.Count; $i++) {
     if ($lines[$i] -match 'worker_transcribe samples=\d+ text=(.+)$') {
@@ -371,13 +491,14 @@ function Get-TranscribedSince([int]$StartLine) {
   return ($parts -join ' ')
 }
 
-function Get-LatestPreviewRegions {
-  $lines = Get-ProofLogLines
-  for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+function Get-LatestPreviewRegionsSince([int]$StartLine) {
+  $lines = @(Get-ProofLogLines)
+  for ($i = $lines.Count - 1; $i -ge $StartLine; $i--) {
     if ($lines[$i] -match 'preview_regions origin=([^ ]+) regions=(.*)$') {
       return [pscustomobject]@{
         Origin = $Matches[1]
         Regions = $Matches[2]
+        LineIndex = $i
       }
     }
   }
@@ -394,6 +515,50 @@ function Wait-Until([int]$TimeoutMs, [string]$StepLabel, [scriptblock]$Predicate
   return (& $Predicate)
 }
 
+function Wait-AppStartedAndMinimized([int]$DesktopLogStart) {
+  $started = Wait-Until 60000 'startup' {
+    $hasProof = (Test-Path $script:proofLogPath) -and ((Get-Content $script:proofLogPath -Raw -ErrorAction SilentlyContinue) -match 'proof_enabled')
+    $hasDesktop = $null -ne (Find-DesktopLogMatchSince $DesktopLogStart @('stella desktop started'))
+    $hasProof -and $hasDesktop
+  }
+  if (-not $started) {
+    return [pscustomobject]@{
+      Ok = $false
+      Reason = "App did not log both proof_enabled and 'stella desktop started' within 60s (exited=$($script:appProc.HasExited))"
+    }
+  }
+  $mainHwnd = [IntPtr]::Zero
+  $visible = Wait-Until 15000 'startup-window' {
+    $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+    foreach ($w in $wins) {
+      $r = [WinProofNative+RECT]::new()
+      if ([WinProofNative]::GetWindowRect($w, [ref]$r)) {
+        $wWidth = $r.Right - $r.Left
+        $wHeight = $r.Bottom - $r.Top
+        $title = [WinProofNative]::GetTitle($w)
+        if ($title -eq 'stella desktop' -or ($wWidth -ge 300 -and $wHeight -ge 250)) {
+          $script:foundMainHwnd = $w
+          return $true
+        }
+      }
+    }
+    return $false
+  }
+  if (-not $visible) {
+    return [pscustomobject]@{ Ok = $false; Reason = 'Main window did not become visible within 15s after startup' }
+  }
+  $mainHwnd = $script:foundMainHwnd
+  [void][WinProofNative]::ShowWindow($mainHwnd, [WinProofNative]::SW_MINIMIZE)
+  $minimized = Wait-Until 5000 'startup-minimize' {
+    [WinProofNative]::IsIconic($mainHwnd) -or (-not [WinProofNative]::IsWindowVisible($mainHwnd))
+  }
+  Start-Sleep -Milliseconds 300
+  if (-not $minimized) {
+    return [pscustomobject]@{ Ok = $false; Reason = "Main window hwnd=$mainHwnd did not minimize" }
+  }
+  return [pscustomobject]@{ Ok = $true; Reason = "Started and minimized main window hwnd=$mainHwnd" }
+}
+
 function Find-AppButtonByName([int]$AppPid, [string]$ButtonName) {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $pidCond = [System.Windows.Automation.PropertyCondition]::new(
@@ -406,7 +571,7 @@ function Find-AppButtonByName([int]$AppPid, [string]$ButtonName) {
       [System.Windows.Automation.AutomationElement]::NameProperty,
       $ButtonName)
   )
-  foreach ($win in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCond)) {
+  foreach ($win in @($root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCond))) {
     try {
       $btn = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
       if ($null -ne $btn) {
@@ -425,6 +590,31 @@ function Find-AppButtonByName([int]$AppPid, [string]$ButtonName) {
   return $null
 }
 
+function Get-AllAppButtonNames([int]$AppPid) {
+  $names = [System.Collections.Generic.List[string]]::new()
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $pidCond = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $AppPid)
+  $btnCond = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [System.Windows.Automation.ControlType]::Button)
+  foreach ($win in @($root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCond))) {
+    try {
+      foreach ($btn in @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond))) {
+        try {
+          $n = $btn.Current.Name
+          if (-not [string]::IsNullOrWhiteSpace($n)) { $names.Add($n) }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+          continue
+        }
+      }
+    } catch [System.Windows.Automation.ElementNotAvailableException] {
+      continue
+    }
+  }
+  return ($names -join ', ')
+}
+
 function Get-AllAppButtonRects([IntPtr]$BarHwnd) {
   $rects = [System.Collections.Generic.List[object]]::new()
   try {
@@ -432,7 +622,7 @@ function Get-AllAppButtonRects([IntPtr]$BarHwnd) {
     $btnCond = [System.Windows.Automation.PropertyCondition]::new(
       [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
       [System.Windows.Automation.ControlType]::Button)
-    foreach ($btn in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)) {
+    foreach ($btn in @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond))) {
       try {
         $r = $btn.Current.BoundingRectangle
         if (-not $r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0) {
@@ -444,7 +634,17 @@ function Get-AllAppButtonRects([IntPtr]$BarHwnd) {
     }
   } catch {
   }
-  return $rects
+  return $rects.ToArray()
+}
+
+function Move-PointerSmoothly([int]$FromX, [int]$FromY, [int]$ToX, [int]$ToY, [int]$Steps, [string]$StepLabel) {
+  Set-FocusStep $StepLabel
+  for ($i = 1; $i -le $Steps; $i++) {
+    $x = [int][Math]::Round($FromX + (($ToX - $FromX) * $i / $Steps))
+    $y = [int][Math]::Round($FromY + (($ToY - $FromY) * $i / $Steps))
+    [WinProofNative]::MoveMouseAbsolute($x, $y)
+    Start-Sleep -Milliseconds 35
+  }
 }
 
 function Click-ScreenPoint([int]$X, [int]$Y, [string]$StepLabel) {
@@ -453,6 +653,95 @@ function Click-ScreenPoint([int]$X, [int]$Y, [string]$StepLabel) {
   Start-Sleep -Milliseconds 180
   [WinProofNative]::ClickLeft()
   Start-Sleep -Milliseconds 120
+}
+
+function Parse-LoggedRegions([object]$LoggedRegions) {
+  $result = [System.Collections.Generic.List[object]]::new()
+  if ($null -eq $LoggedRegions -or [string]::IsNullOrWhiteSpace($LoggedRegions.Regions)) {
+    return $result.ToArray()
+  }
+  $ox = 0.0; $oy = 0.0; $scale = 1.0
+  if ($LoggedRegions.Origin -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
+    $ox = [double]$Matches[1]
+    $oy = [double]$Matches[2]
+    $scale = [double]$Matches[3]
+  }
+  foreach ($part in @($LoggedRegions.Regions -split ';')) {
+    if ($part -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
+      $rx = [double]$Matches[1]
+      $ry = [double]$Matches[2]
+      $rw = [double]$Matches[3]
+      $rh = [double]$Matches[4]
+      $result.Add([pscustomobject]@{
+        LocalX = $rx; LocalY = $ry; LocalW = $rw; LocalH = $rh
+        OriginX = $ox; OriginY = $oy; Scale = $scale
+        ScreenLeft = [int][Math]::Floor(($ox + $rx) * $scale)
+        ScreenTop = [int][Math]::Floor(($oy + $ry) * $scale)
+        ScreenRight = [int][Math]::Ceiling(($ox + $rx + $rw) * $scale)
+        ScreenBottom = [int][Math]::Ceiling(($oy + $ry + $rh) * $scale)
+      })
+    }
+  }
+  return $result.ToArray()
+}
+
+function Convert-LoggedRegionsToScreen([WinProofNative+RECT]$BarRect, [object]$LoggedRegions) {
+  $result = [System.Collections.Generic.List[object]]::new()
+  if ($null -eq $LoggedRegions -or [string]::IsNullOrWhiteSpace($LoggedRegions.Regions)) {
+    return $result.ToArray()
+  }
+  $scale = 1.0
+  if ($LoggedRegions.Origin -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
+    $scale = [double]$Matches[3]
+  }
+  foreach ($part in @($LoggedRegions.Regions -split ';')) {
+    if ($part -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
+      $rx = [double]$Matches[1]
+      $ry = [double]$Matches[2]
+      $rw = [double]$Matches[3]
+      $rh = [double]$Matches[4]
+      $result.Add([pscustomobject]@{
+        Left = [int][Math]::Floor($BarRect.Left + $rx * $scale)
+        Top = [int][Math]::Floor($BarRect.Top + $ry * $scale)
+        Right = [int][Math]::Ceiling($BarRect.Left + ($rx + $rw) * $scale)
+        Bottom = [int][Math]::Ceiling($BarRect.Top + ($ry + $rh) * $scale)
+      })
+    }
+  }
+  return $result.ToArray()
+}
+
+function Hover-BarToRevealControls([int]$PassLogStart, [string]$StepLabel) {
+  $initial = Get-LatestPreviewRegionsSince $PassLogStart
+  if ($null -eq $initial) { return [pscustomobject]@{ Expanded = $false; InitialWidth = 0; ExpandedWidth = 0 } }
+  $parsed = @(Parse-LoggedRegions $initial)
+  if ($parsed.Count -eq 0) { return [pscustomobject]@{ Expanded = $false; InitialWidth = 0; ExpandedWidth = 0 } }
+  $cap = $parsed[0]
+  if ($script:collapsedBarWidth -le 0.0) {
+    $script:collapsedBarWidth = $cap.LocalW
+  }
+  $cx = [int](($cap.ScreenLeft + $cap.ScreenRight) / 2)
+  $cy = [int](($cap.ScreenTop + $cap.ScreenBottom) / 2)
+  $initialW = $cap.LocalW
+  $targetW = $script:collapsedBarWidth + 30.0
+  Move-PointerSmoothly ($cx - 120) $cy $cx $cy 6 $StepLabel
+  Start-Sleep -Milliseconds 150
+  # Nudge inside the capsule after track_pointer enables cursor events so WebView2 gets pointerenter/:hover
+  Move-PointerSmoothly ($cx - 10) $cy ($cx + 10) $cy 4 $StepLabel
+  $script:latestExpandedWidth = $initialW
+  $expanded = Wait-Until 4000 $StepLabel {
+    $latest = Get-LatestPreviewRegionsSince $PassLogStart
+    if ($null -eq $latest) { return $false }
+    $cur = @(Parse-LoggedRegions $latest)
+    if ($cur.Count -eq 0) { return $false }
+    $script:latestExpandedWidth = $cur[0].LocalW
+    return ($cur[0].LocalW -gt $targetW)
+  }
+  return [pscustomobject]@{
+    Expanded = $expanded
+    InitialWidth = $initialW
+    ExpandedWidth = $script:latestExpandedWidth
+  }
 }
 
 function Read-NotepadText([IntPtr]$Hwnd) {
@@ -505,6 +794,50 @@ function Build-HtmlClipboardFragment([string]$HtmlBody) {
   $endHtml = $endFrag + $htmlEnd.Length
   $header = "Version:0.9`r`nStartHTML:{0:D10}`r`nEndHTML:{1:D10}`r`nStartFragment:{2:D10}`r`nEndFragment:{3:D10}`r`n" -f $startHtml, $endHtml, $startFrag, $endFrag
   return "$header$htmlStart$HtmlBody$htmlEnd"
+}
+
+function New-SyntheticCfDibBytes {
+  $w = 16
+  $h = 16
+  $pixelBytes = $w * $h * 4
+  $ms = [System.IO.MemoryStream]::new(40 + $pixelBytes)
+  $bw = [System.IO.BinaryWriter]::new($ms)
+  try {
+    $bw.Write([uint32]40)          # biSize
+    $bw.Write([int32]$w)           # biWidth
+    $bw.Write([int32]$h)           # biHeight
+    $bw.Write([uint16]1)           # biPlanes
+    $bw.Write([uint16]32)          # biBitCount
+    $bw.Write([uint32]0)           # biCompression (BI_RGB)
+    $bw.Write([uint32]$pixelBytes) # biSizeImage
+    $bw.Write([int32]0)            # biXPelsPerMeter
+    $bw.Write([int32]0)            # biYPelsPerMeter
+    $bw.Write([uint32]0)           # biClrUsed
+    $bw.Write([uint32]0)           # biClrImportant
+    for ($y = 0; $y -lt $h; $y++) {
+      for ($x = 0; $x -lt $w; $x++) {
+        if ((($x + $y) % 2) -eq 0) {
+          $bw.Write([byte]180); $bw.Write([byte]90); $bw.Write([byte]20); $bw.Write([byte]255)
+        } else {
+          $bw.Write([byte]240); $bw.Write([byte]230); $bw.Write([byte]220); $bw.Write([byte]255)
+        }
+      }
+    }
+    $bw.Flush()
+    return ,$ms.ToArray()
+  } finally {
+    $bw.Dispose()
+    $ms.Dispose()
+  }
+}
+
+function Compare-ByteArraysEqual([byte[]]$A, [byte[]]$B) {
+  if ($null -eq $A -or $null -eq $B) { return $false }
+  if ($A.Length -ne $B.Length) { return $false }
+  for ($i = 0; $i -lt $A.Length; $i++) {
+    if ($A[$i] -ne $B[$i]) { return $false }
+  }
+  return $true
 }
 
 function Get-BitmapPixelHash([System.Drawing.Image]$Img) {
@@ -568,32 +901,6 @@ function Start-FreshNotepad {
   return [IntPtr]::Zero
 }
 
-function Convert-LoggedRegionsToScreen([WinProofNative+RECT]$BarRect, [object]$LoggedRegions) {
-  $result = [System.Collections.Generic.List[object]]::new()
-  if ($null -eq $LoggedRegions -or [string]::IsNullOrWhiteSpace($LoggedRegions.Regions)) {
-    return $result
-  }
-  $scale = 1.0
-  if ($LoggedRegions.Origin -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
-    $scale = [double]$Matches[3]
-  }
-  foreach ($part in ($LoggedRegions.Regions -split ';')) {
-    if ($part -match '^([0-9.\-]+),([0-9.\-]+),([0-9.\-]+),([0-9.\-]+)$') {
-      $rx = [double]$Matches[1]
-      $ry = [double]$Matches[2]
-      $rw = [double]$Matches[3]
-      $rh = [double]$Matches[4]
-      $result.Add([pscustomobject]@{
-        Left = [int][Math]::Floor($BarRect.Left + $rx * $scale)
-        Top = [int][Math]::Floor($BarRect.Top + $ry * $scale)
-        Right = [int][Math]::Ceiling($BarRect.Left + ($rx + $rw) * $scale)
-        Bottom = [int][Math]::Ceiling($BarRect.Top + ($ry + $rh) * $scale)
-      })
-    }
-  }
-  return $result
-}
-
 function Point-InRect([int]$X, [int]$Y, [int]$L, [int]$T, [int]$R, [int]$B) {
   return ($X -ge $L -and $X -le $R -and $Y -ge $T -and $Y -le $B)
 }
@@ -632,15 +939,14 @@ try {
   New-ItemProperty -Path $policy -Name 'DisableUpdates' -PropertyType DWord -Value 1 -Force | Out-Null
   $builtHash = (Get-FileHash $exe).Hash
 
+  $desktopLogStart = @(Get-DesktopLogLines).Count
   $script:appProc = Start-Process -FilePath $exe -PassThru
-  $started = Wait-Until 20000 'startup' {
-    (Test-Path $script:proofLogPath) -and ((Get-Content $script:proofLogPath -Raw -ErrorAction SilentlyContinue) -match 'proof_enabled')
-  }
-  if (-not $started) {
-    Record-Step 'install' 'FAIL' "Installed app did not signal proof_enabled within 20s (exited=$($script:appProc.HasExited), log_exists=$(Test-Path $script:proofLogPath))"
+  $boot = Wait-AppStartedAndMinimized $desktopLogStart
+  if (-not $boot.Ok) {
+    Record-Step 'install' 'FAIL' $boot.Reason
     throw 'app startup failed'
   }
-  Record-Step 'install' 'PASS' "Installed and started $exe (pid=$($script:appProc.Id))"
+  Record-Step 'install' 'PASS' "Installed and started $exe (pid=$($script:appProc.Id)); $($boot.Reason)"
 
   # Pass 1: Full bar lifecycle + paste with plain text + HTML + RTF clipboard
   $hwnd = Start-FreshNotepad
@@ -658,7 +964,9 @@ try {
     [System.Windows.Forms.Clipboard]::SetDataObject($dataObj, $true)
     Start-Sleep -Milliseconds 200
     $pass1SeqBefore = [WinProofNative]::GetClipboardSequenceNumber()
-    $pass1LogStart = (Get-ProofLogLines).Count
+    $pass1LogStart = @(Get-ProofLogLines).Count
+    $pass1DesktopStart = @(Get-DesktopLogLines).Count
+    $beforeBarCap = Capture-VirtualScreenBitmap
     Record-Step 'pass1-setup' 'PASS' "Maximized foreground Notepad; seeded plain+HTML+RTF clipboard (seq=$pass1SeqBefore)"
 
     # Start hands-free dictation via Ctrl+Alt+Space double-tap
@@ -667,19 +975,42 @@ try {
     Start-Sleep -Milliseconds 120
     [WinProofNative]::PressCtrlAltSpace()
     $opened = Wait-Until 8000 'pass1-start' { (Get-LatestOpenStreamCount) -eq 1 }
-    $pauseHit = $null
+    $hasRegions = $false
     if ($opened) {
-      $null = Wait-Until 8000 'pass1-bar' {
+      $hasRegions = Wait-Until 8000 'pass1-bar' { $null -ne (Get-LatestPreviewRegionsSince $pass1LogStart) }
+    }
+    $hoverResult = $null
+    $pauseHit = $null
+    $whileBarCap = $null
+    if ($opened -and $hasRegions) {
+      $whileBarCap = Capture-VirtualScreenBitmap
+      $hoverResult = Hover-BarToRevealControls $pass1LogStart 'pass1-hover'
+      $null = Wait-Until 5000 'pass1-bar-buttons' {
         $script:foundPause = Find-AppButtonByName $script:appProc.Id 'Pause dictation'
         $null -ne $script:foundPause
       }
       $pauseHit = $script:foundPause
     }
     if ($opened -and $null -ne $pauseHit) {
-      Record-Step 'pass1-start-and-bar' 'PASS' 'Bar visible with Pause button and open_streams=1'
+      $barRectVis = [WinProofNative+RECT]::new()
+      $gotVisRect = [WinProofNative]::GetWindowRect($pauseHit.WindowHwnd, [ref]$barRectVis)
+      $visDiff = if ($gotVisRect -and $null -ne $whileBarCap) {
+        Compare-ScreenRegionChanged $beforeBarCap $whileBarCap $barRectVis
+      } else {
+        [pscustomobject]@{ Total = 0; Changed = 0 }
+      }
+      if ($visDiff.Changed -gt 0) {
+        Record-Step 'pass1-start-and-bar' 'PASS' "Bar visible (changed_px=$($visDiff.Changed)/$($visDiff.Total)), hover expanded $($hoverResult.InitialWidth)->$($hoverResult.ExpandedWidth), Pause found, open_streams=1"
+      } else {
+        Record-Step 'pass1-start-and-bar' 'FAIL' "Bar screen area did not change between before and while dictating (changed_px=$($visDiff.Changed)/$($visDiff.Total))"
+      }
     } else {
-      Record-Step 'pass1-start-and-bar' 'FAIL' "opened=$opened, pause_button=$($null -ne $pauseHit), open_streams=$(Get-LatestOpenStreamCount)"
+      $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
+      $hoverInfo = if ($null -ne $hoverResult) { "expanded=$($hoverResult.Expanded) width=$($hoverResult.InitialWidth)->$($hoverResult.ExpandedWidth)" } else { 'no-hover' }
+      Record-Step 'pass1-start-and-bar' 'FAIL' "opened=$opened has_regions=$hasRegions $hoverInfo pause_found=$($null -ne $pauseHit) buttons=[$allBtnNames] open_streams=$(Get-LatestOpenStreamCount)"
     }
+    if ($null -ne $beforeBarCap) { $beforeBarCap.Bitmap.Dispose() }
+    if ($null -ne $whileBarCap) { $whileBarCap.Bitmap.Dispose() }
 
     # Pause via real SendInput click and prove open_streams drops to 0 and stays 0
     $resumeHit = $null
@@ -697,7 +1028,7 @@ try {
           Start-Sleep -Milliseconds 100
         }
       }
-      $resumeFound = Wait-Until 3000 'pass1-pause' {
+      $resumeFound = Wait-Until 4000 'pass1-pause' {
         $script:foundResume = Find-AppButtonByName $script:appProc.Id 'Resume dictation'
         $null -ne $script:foundResume
       }
@@ -705,7 +1036,8 @@ try {
       if ($dropped -and $stayedClosed -and $resumeFound) {
         Record-Step 'pass1-pause-stream-closed' 'PASS' 'Clicked Pause via SendInput; open_streams=0 sustained 1.5s; Resume shown'
       } else {
-        Record-Step 'pass1-pause-stream-closed' 'FAIL' "dropped=$dropped stayed_closed=$stayedClosed resume_shown=$resumeFound open_streams=$(Get-LatestOpenStreamCount)"
+        $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
+        Record-Step 'pass1-pause-stream-closed' 'FAIL' "dropped=$dropped stayed_closed=$stayedClosed resume_shown=$resumeFound buttons=[$allBtnNames] open_streams=$(Get-LatestOpenStreamCount)"
       }
     } else {
       Record-Step 'pass1-pause-stream-closed' 'NOT DRIVEN' 'Pause button not located'
@@ -718,14 +1050,13 @@ try {
       $barRect = [WinProofNative+RECT]::new()
       $gotBarRect = [WinProofNative]::GetWindowRect($barHwnd, [ref]$barRect)
       $npClient = [WinProofNative]::GetClientScreenRect($hwnd)
-      $loggedRegions = Get-LatestPreviewRegions
-      $screenRegions = Convert-LoggedRegionsToScreen $barRect $loggedRegions
-      $regionsDesc = ($screenRegions | ForEach-Object { "($($_.Left),$($_.Top),$($_.Right),$($_.Bottom))" }) -join ' '
+      $loggedRegions = Get-LatestPreviewRegionsSince $pass1LogStart
+      $screenRegions = @(Convert-LoggedRegionsToScreen $barRect $loggedRegions)
+      $regionsDesc = (@($screenRegions | ForEach-Object { "($($_.Left),$($_.Top),$($_.Right),$($_.Bottom))" })) -join ' '
       $barDesc = "($($barRect.Left),$($barRect.Top),$($barRect.Right),$($barRect.Bottom))"
       $btnCx = [int]($resumeHit.Rect.Left + $resumeHit.Rect.Width / 2)
       $btnCy = [int]($resumeHit.Rect.Top + $resumeHit.Rect.Height / 2)
 
-      # Cross-check coordinate conversion: Resume/Pause UIA button center must lie inside a region
       $btnInRegion = $false
       foreach ($rg in $screenRegions) {
         if (Point-InRect $btnCx $btnCy $rg.Left $rg.Top $rg.Right $rg.Bottom) { $btnInRegion = $true; break }
@@ -737,7 +1068,6 @@ try {
         Record-Step 'pass1-click-beside-bar' 'FAIL' "Coordinate mismatch: UIA button center ($btnCx,$btnCy) not inside regions [$regionsDesc] for bar=$barDesc"
         Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' 'Coordinate conversion failed'
       } else {
-        # Find a point INSIDE barRect, OUTSIDE every region (8px margin), and INSIDE Notepad client rect
         $besidePt = $null
         for ($y = $barRect.Top + 6; $y -le $barRect.Bottom - 6 -and $null -eq $besidePt; $y += 8) {
           for ($x = $barRect.Left + 6; $x -le $barRect.Right - 6 -and $null -eq $besidePt; $x += 8) {
@@ -766,10 +1096,13 @@ try {
           }
         }
 
-        # Click ON the bar where there is no button: inside a region, outside every UIA button rect
-        $allButtons = Get-AllAppButtonRects $barHwnd
+        # Re-hover bar so buttons are visible again before finding a non-button point on the bar
+        $null = Hover-BarToRevealControls $pass1LogStart 'pass1-rehover-on-bar'
+        $loggedAfterHover = Get-LatestPreviewRegionsSince $pass1LogStart
+        $hoverRegions = @(Convert-LoggedRegionsToScreen $barRect $loggedAfterHover)
+        $allButtons = @(Get-AllAppButtonRects $barHwnd)
         $onBarPt = $null
-        foreach ($rg in $screenRegions) {
+        foreach ($rg in $hoverRegions) {
           for ($y = $rg.Top + 6; $y -le $rg.Bottom - 6 -and $null -eq $onBarPt; $y += 4) {
             for ($x = $rg.Left + 6; $x -le $rg.Right - 6 -and $null -eq $onBarPt; $x += 4) {
               $onBtn = $false
@@ -800,22 +1133,30 @@ try {
       Record-Step 'pass1-click-on-bar-nonbutton' 'NOT DRIVEN' 'Bar not in paused state'
     }
 
-    # Resume via real SendInput click
+    # Resume via real SendInput click (hover first to ensure buttons are expanded)
     if ($null -ne $resumeHit) {
-      $rx = [int]($resumeHit.Rect.Left + $resumeHit.Rect.Width / 2)
-      $ry = [int]($resumeHit.Rect.Top + $resumeHit.Rect.Height / 2)
-      Click-ScreenPoint $rx $ry 'pass1-resume'
-      $reopened = Wait-Until 5000 'pass1-resume' { (Get-LatestOpenStreamCount) -eq 1 }
-      if ($reopened) {
-        Record-Step 'pass1-resume' 'PASS' 'Clicked Resume via SendInput; open_streams=1'
+      $null = Hover-BarToRevealControls $pass1LogStart 'pass1-hover-resume'
+      $freshResume = Find-AppButtonByName $script:appProc.Id 'Resume dictation'
+      if ($null -eq $freshResume) {
+        $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
+        Record-Step 'pass1-resume' 'FAIL' "Resume button missing after hover; buttons=[$allBtnNames]"
       } else {
-        Record-Step 'pass1-resume' 'FAIL' "open_streams=$(Get-LatestOpenStreamCount) after clicking Resume"
+        $rx = [int]($freshResume.Rect.Left + $freshResume.Rect.Width / 2)
+        $ry = [int]($freshResume.Rect.Top + $freshResume.Rect.Height / 2)
+        Click-ScreenPoint $rx $ry 'pass1-resume'
+        $reopened = Wait-Until 5000 'pass1-resume' { (Get-LatestOpenStreamCount) -eq 1 }
+        if ($reopened) {
+          Record-Step 'pass1-resume' 'PASS' 'Clicked Resume via SendInput; open_streams=1'
+        } else {
+          Record-Step 'pass1-resume' 'FAIL' "open_streams=$(Get-LatestOpenStreamCount) after clicking Resume"
+        }
       }
     } else {
       Record-Step 'pass1-resume' 'NOT DRIVEN' 'Resume button not located'
     }
 
-    # Finish dictation and verify exact Notepad text + clipboard sequence changed + rich restore
+    # Finish dictation and verify exact Notepad text + clipboard sequence changed + desktop.log + rich restore
+    Start-Sleep -Milliseconds 600
     $finishHit = Find-AppButtonByName $script:appProc.Id 'Finish dictation'
     if ($null -ne $finishHit) {
       $fx = [int]($finishHit.Rect.Left + $finishHit.Rect.Width / 2)
@@ -825,21 +1166,23 @@ try {
       Set-FocusStep 'pass1-finish'
       [WinProofNative]::PressCtrlAltSpace()
     }
-    $textArrived = Wait-Until 10000 'pass1-paste' {
-      $t = Read-NotepadText $hwnd
-      -not [string]::IsNullOrEmpty($t)
-    }
+    $textArrived = Wait-Until 10000 'pass1-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
     Start-Sleep -Milliseconds 300
     $gotText = Read-NotepadText $hwnd
     $expectedText = Get-TranscribedSince $pass1LogStart
     $pass1SeqAfter = [WinProofNative]::GetClipboardSequenceNumber()
     $cmp = Compare-ExactDictatedText $gotText $expectedText
+    $pass1LogMatch = Wait-Until 6000 'pass1-desktop-log' {
+      $null -ne (Find-DesktopLogMatchSince $pass1DesktopStart @('method=pasted', 'clipboard=Restored'))
+    }
     if (-not $textArrived -or -not $cmp.Ok) {
       Record-Step 'pass1-paste-readback' 'FAIL' $cmp.Detail
     } elseif ($pass1SeqAfter -eq $pass1SeqBefore) {
       Record-Step 'pass1-paste-readback' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $pass1SeqBefore)"
+    } elseif (-not $pass1LogMatch) {
+      Record-Step 'pass1-paste-readback' 'FAIL' 'desktop.log missing method=pasted clipboard=Restored'
     } else {
-      Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); clipboard seq $pass1SeqBefore->$pass1SeqAfter"
+      Record-Step 'pass1-paste-readback' 'PASS' "$($cmp.Detail); clipboard seq $pass1SeqBefore->$pass1SeqAfter; desktop.log method=pasted clipboard=Restored"
     }
 
     # Wait for clipboard restore and compare plain, HTML, and RTF formats
@@ -861,7 +1204,7 @@ try {
       Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after restore: plain=$pOk html=$hOk rtf=$rOk"
     }
 
-    $v1 = Stop-FocusWatch
+    $v1 = @(Stop-FocusWatch)
     if ($v1.Count -eq 0) {
       Record-Step 'pass1-focus-invariant' 'PASS' 'Notepad kept foreground focus at every 5ms poll'
     } else {
@@ -869,12 +1212,67 @@ try {
     }
   }
 
-  # Pass 2a: Clipboard image restore
+  # Pass 2a: CF_DIB placed first on clipboard -> must be PASTED and bytes restored identically
   $hwnd = Start-FreshNotepad
   if ($hwnd -eq [IntPtr]::Zero) {
-    Record-Step 'pass2-clipboard-image-restore' 'NOT DRIVEN' 'Notepad did not become foreground window'
+    Record-Step 'pass2a-clipboard-dib-paste' 'NOT DRIVEN' 'Notepad did not become foreground window'
   } else {
-    Start-FocusWatch $hwnd 'pass2-img-setup'
+    Start-FocusWatch $hwnd 'pass2a-dib-setup'
+    $wantDib = New-SyntheticCfDibBytes
+    $setDibOk = [WinProofNative]::SetClipboardCfDib($wantDib)
+    Start-Sleep -Milliseconds 200
+    $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
+    $logStart = @(Get-ProofLogLines).Count
+    $deskStart = @(Get-DesktopLogLines).Count
+    if (-not $setDibOk) {
+      $v = @(Stop-FocusWatch)
+      Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' 'SetClipboardCfDib failed'
+    } else {
+      Set-FocusStep 'pass2a-dib-start'
+      [WinProofNative]::PressCtrlAltSpace()
+      Start-Sleep -Milliseconds 120
+      [WinProofNative]::PressCtrlAltSpace()
+      $startedRec = Wait-Until 8000 'pass2a-dib-record' { (Get-LatestOpenStreamCount) -eq 1 }
+      if (-not $startedRec) {
+        $v = @(Stop-FocusWatch)
+        Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+      } else {
+        Start-Sleep -Milliseconds 700
+        Set-FocusStep 'pass2a-dib-finish'
+        [WinProofNative]::PressCtrlAltSpace()
+        $arrived = Wait-Until 10000 'pass2a-dib-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
+        Start-Sleep -Milliseconds 300
+        $gotText = Read-NotepadText $hwnd
+        $expected = Get-TranscribedSince $logStart
+        $cmp = Compare-ExactDictatedText $gotText $expected
+        $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
+        $dibRestored = Wait-Until 6000 'pass2a-dib-restore' {
+          $gotDib = [WinProofNative]::GetClipboardCfDib()
+          Compare-ByteArraysEqual $gotDib $wantDib
+        }
+        $logOk = Wait-Until 6000 'pass2a-dib-log' {
+          $null -ne (Find-DesktopLogMatchSince $deskStart @('method=pasted', 'clipboard=Restored'))
+        }
+        $v = @(Stop-FocusWatch)
+        if (-not $arrived -or -not $cmp.Ok) {
+          Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' $cmp.Detail
+        } elseif ($seqAfter -eq $seqBefore) {
+          Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
+        } elseif (-not $dibRestored -or -not $logOk -or $v.Count -gt 0) {
+          Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "dib_restored=$dibRestored desktop_log=$logOk focus_violations=$($v.Count)"
+        } else {
+          Record-Step 'pass2a-clipboard-dib-paste' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; CF_DIB ($($wantDib.Length)B) restored; method=pasted clipboard=Restored; focus held"
+        }
+      }
+    }
+  }
+
+  # Pass 2b: SetImage (CF_BITMAP with no preceding DIB) -> must be TYPED, seq unchanged, image identical, reason=SnapshotUnavailable
+  $hwnd = Start-FreshNotepad
+  if ($hwnd -eq [IntPtr]::Zero) {
+    Record-Step 'pass2b-clipboard-bitmap-fallback' 'NOT DRIVEN' 'Notepad did not become foreground window'
+  } else {
+    Start-FocusWatch $hwnd 'pass2b-bmp-setup'
     $img = [System.Drawing.Bitmap]::new(16, 16)
     for ($y = 0; $y -lt 16; $y++) {
       for ($x = 0; $x -lt 16; $x++) {
@@ -887,50 +1285,55 @@ try {
     $img.Dispose()
     Start-Sleep -Milliseconds 200
     $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
-    $logStart = (Get-ProofLogLines).Count
-    Set-FocusStep 'pass2-img-start'
+    $logStart = @(Get-ProofLogLines).Count
+    $deskStart = @(Get-DesktopLogLines).Count
+    Set-FocusStep 'pass2b-bmp-start'
     [WinProofNative]::PressCtrlAltSpace()
     Start-Sleep -Milliseconds 120
     [WinProofNative]::PressCtrlAltSpace()
-    $startedRec = Wait-Until 8000 'pass2-img-record' { (Get-LatestOpenStreamCount) -eq 1 }
+    $startedRec = Wait-Until 8000 'pass2b-bmp-record' { (Get-LatestOpenStreamCount) -eq 1 }
     if (-not $startedRec) {
-      $v = Stop-FocusWatch
-      Record-Step 'pass2-clipboard-image-restore' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+      $v = @(Stop-FocusWatch)
+      Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
     } else {
       Start-Sleep -Milliseconds 700
-      Set-FocusStep 'pass2-img-finish'
+      Set-FocusStep 'pass2b-bmp-finish'
       [WinProofNative]::PressCtrlAltSpace()
-      $arrived = Wait-Until 10000 'pass2-img-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
-      Start-Sleep -Milliseconds 300
+      $arrived = Wait-Until 10000 'pass2b-bmp-type' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
+      Start-Sleep -Milliseconds 500
       $gotText = Read-NotepadText $hwnd
       $expected = Get-TranscribedSince $logStart
       $cmp = Compare-ExactDictatedText $gotText $expected
       $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-      $imgRestored = Wait-Until 6000 'pass2-img-restore' {
-        if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { return $false }
+      $imgStillSame = $false
+      if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
         $gotImg = [System.Windows.Forms.Clipboard]::GetImage()
-        if ($null -eq $gotImg) { return $false }
-        try { (Get-BitmapPixelHash $gotImg) -eq $wantImgHash } finally { $gotImg.Dispose() }
+        if ($null -ne $gotImg) {
+          try { $imgStillSame = ((Get-BitmapPixelHash $gotImg) -eq $wantImgHash) } finally { $gotImg.Dispose() }
+        }
       }
-      $v = Stop-FocusWatch
+      $logOk = Wait-Until 6000 'pass2b-bmp-log' {
+        $null -ne (Find-DesktopLogMatchSince $deskStart @('method=typed', 'reason=SnapshotUnavailable'))
+      }
+      $v = @(Stop-FocusWatch)
       if (-not $arrived -or -not $cmp.Ok) {
-        Record-Step 'pass2-clipboard-image-restore' 'FAIL' $cmp.Detail
-      } elseif ($seqAfter -eq $seqBefore) {
-        Record-Step 'pass2-clipboard-image-restore' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
-      } elseif (-not $imgRestored -or $v.Count -gt 0) {
-        Record-Step 'pass2-clipboard-image-restore' 'FAIL' "image_restored=$imgRestored focus_violations=$($v.Count)"
+        Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' $cmp.Detail
+      } elseif ($seqAfter -ne $seqBefore) {
+        Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "Expected typed fallback with unchanged clipboard, but seq changed $seqBefore->$seqAfter"
+      } elseif (-not $imgStillSame -or -not $logOk -or $v.Count -gt 0) {
+        Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "image_same=$imgStillSame desktop_log_snapshot_unavailable=$logOk focus_violations=$($v.Count)"
       } else {
-        Record-Step 'pass2-clipboard-image-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; 16x16 bitmap restored; focus held"
+        Record-Step 'pass2b-clipboard-bitmap-fallback' 'PASS' "$($cmp.Detail); seq unchanged ($seqBefore); bitmap identical; method=typed reason=SnapshotUnavailable; focus held"
       }
     }
   }
 
-  # Pass 2b: Clipboard file-drop restore
+  # Pass 2c: Clipboard file-drop restore
   $hwnd = Start-FreshNotepad
   if ($hwnd -eq [IntPtr]::Zero) {
-    Record-Step 'pass2-clipboard-files-restore' 'NOT DRIVEN' 'Notepad did not become foreground window'
+    Record-Step 'pass2c-clipboard-files-restore' 'NOT DRIVEN' 'Notepad did not become foreground window'
   } else {
-    Start-FocusWatch $hwnd 'pass2-files-setup'
+    Start-FocusWatch $hwnd 'pass2c-files-setup'
     $f1 = Join-Path $OutDir 'sample-a.txt'
     $f2 = Join-Path $OutDir 'sample-b.txt'
     Set-Content -Path $f1 -Value 'a' -NoNewline
@@ -941,44 +1344,48 @@ try {
     [System.Windows.Forms.Clipboard]::SetFileDropList($files)
     Start-Sleep -Milliseconds 200
     $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
-    $logStart = (Get-ProofLogLines).Count
-    Set-FocusStep 'pass2-files-start'
+    $logStart = @(Get-ProofLogLines).Count
+    $deskStart = @(Get-DesktopLogLines).Count
+    Set-FocusStep 'pass2c-files-start'
     [WinProofNative]::PressCtrlAltSpace()
     Start-Sleep -Milliseconds 120
     [WinProofNative]::PressCtrlAltSpace()
-    $startedRec = Wait-Until 8000 'pass2-files-record' { (Get-LatestOpenStreamCount) -eq 1 }
+    $startedRec = Wait-Until 8000 'pass2c-files-record' { (Get-LatestOpenStreamCount) -eq 1 }
     if (-not $startedRec) {
-      $v = Stop-FocusWatch
-      Record-Step 'pass2-clipboard-files-restore' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+      $v = @(Stop-FocusWatch)
+      Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
     } else {
       Start-Sleep -Milliseconds 700
-      Set-FocusStep 'pass2-files-finish'
+      Set-FocusStep 'pass2c-files-finish'
       [WinProofNative]::PressCtrlAltSpace()
-      $arrived = Wait-Until 10000 'pass2-files-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
+      $arrived = Wait-Until 10000 'pass2c-files-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
       Start-Sleep -Milliseconds 300
       $gotText = Read-NotepadText $hwnd
       $expected = Get-TranscribedSince $logStart
       $cmp = Compare-ExactDictatedText $gotText $expected
       $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-      $filesRestored = Wait-Until 6000 'pass2-files-restore' {
+      $filesRestored = Wait-Until 6000 'pass2c-files-restore' {
         if (-not [System.Windows.Forms.Clipboard]::ContainsFileDropList()) { return $false }
         $got = [System.Windows.Forms.Clipboard]::GetFileDropList()
         ($got.Count -eq 2) -and ($got[0] -eq $f1) -and ($got[1] -eq $f2)
       }
-      $v = Stop-FocusWatch
+      $logOk = Wait-Until 6000 'pass2c-files-log' {
+        $null -ne (Find-DesktopLogMatchSince $deskStart @('method=pasted', 'clipboard=Restored'))
+      }
+      $v = @(Stop-FocusWatch)
       if (-not $arrived -or -not $cmp.Ok) {
-        Record-Step 'pass2-clipboard-files-restore' 'FAIL' $cmp.Detail
+        Record-Step 'pass2c-clipboard-files-restore' 'FAIL' $cmp.Detail
       } elseif ($seqAfter -eq $seqBefore) {
-        Record-Step 'pass2-clipboard-files-restore' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
-      } elseif (-not $filesRestored -or $v.Count -gt 0) {
-        Record-Step 'pass2-clipboard-files-restore' 'FAIL' "files_restored=$filesRestored focus_violations=$($v.Count)"
+        Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "typed instead of pasted (GetClipboardSequenceNumber unchanged at $seqBefore)"
+      } elseif (-not $filesRestored -or -not $logOk -or $v.Count -gt 0) {
+        Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "files_restored=$filesRestored desktop_log=$logOk focus_violations=$($v.Count)"
       } else {
-        Record-Step 'pass2-clipboard-files-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored; focus held"
+        Record-Step 'pass2c-clipboard-files-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored; method=pasted clipboard=Restored; focus held"
       }
     }
   }
 
-  # Pass 3: Type insertion mode (clipboard sequence number must not change)
+  # Pass 3: Type insertion mode (clipboard sequence number must not change, desktop.log method=typed reason=Preference)
   if ([string]::IsNullOrWhiteSpace($InsertModePreferenceFile)) {
     Record-Step 'pass3-type-mode' 'NOT DRIVEN' 'Insert-mode preference file not configured'
   } else {
@@ -986,12 +1393,11 @@ try {
     Start-Sleep -Milliseconds 500
     Set-Content -Path (Join-Path $appData $InsertModePreferenceFile) -Value '"type"' -NoNewline
     if (Test-Path $script:proofLogPath) { Move-Item $script:proofLogPath (Join-Path $script:proofLogDir 'dictation-proof-paste.log') -Force }
+    $restartDesktopStart = @(Get-DesktopLogLines).Count
     $script:appProc = Start-Process -FilePath $exe -PassThru
-    $restarted = Wait-Until 20000 'pass3-startup' {
-      (Test-Path $script:proofLogPath) -and ((Get-Content $script:proofLogPath -Raw -ErrorAction SilentlyContinue) -match 'proof_enabled')
-    }
-    if (-not $restarted) {
-      Record-Step 'pass3-type-mode' 'FAIL' 'App did not restart with type insertion mode'
+    $reboot = Wait-AppStartedAndMinimized $restartDesktopStart
+    if (-not $reboot.Ok) {
+      Record-Step 'pass3-type-mode' 'FAIL' "Restart failed: $($reboot.Reason)"
     } else {
       $hwnd = Start-FreshNotepad
       if ($hwnd -eq [IntPtr]::Zero) {
@@ -1001,14 +1407,15 @@ try {
         [System.Windows.Forms.Clipboard]::SetText('Untouched clipboard text')
         Start-Sleep -Milliseconds 200
         $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
-        $logStart = (Get-ProofLogLines).Count
+        $logStart = @(Get-ProofLogLines).Count
+        $deskStart = @(Get-DesktopLogLines).Count
         Set-FocusStep 'pass3-type-start'
         [WinProofNative]::PressCtrlAltSpace()
         Start-Sleep -Milliseconds 120
         [WinProofNative]::PressCtrlAltSpace()
         $startedRec = Wait-Until 8000 'pass3-type-record' { (Get-LatestOpenStreamCount) -eq 1 }
         if (-not $startedRec) {
-          $v = Stop-FocusWatch
+          $v = @(Stop-FocusWatch)
           Record-Step 'pass3-type-mode' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
         } else {
           Start-Sleep -Milliseconds 700
@@ -1020,13 +1427,16 @@ try {
           $expected = Get-TranscribedSince $logStart
           $cmp = Compare-ExactDictatedText $gotText $expected
           $seqAfter = [WinProofNative]::GetClipboardSequenceNumber()
-          $v = Stop-FocusWatch
+          $logOk = Wait-Until 6000 'pass3-type-log' {
+            $null -ne (Find-DesktopLogMatchSince $deskStart @('method=typed', 'reason=Preference'))
+          }
+          $v = @(Stop-FocusWatch)
           if (-not $arrived -or -not $cmp.Ok) {
             Record-Step 'pass3-type-mode' 'FAIL' $cmp.Detail
-          } elseif ($seqAfter -ne $seqBefore -or $v.Count -gt 0) {
-            Record-Step 'pass3-type-mode' 'FAIL' "seq_before=$seqBefore seq_after=$seqAfter focus_violations=$($v.Count)"
+          } elseif ($seqAfter -ne $seqBefore -or -not $logOk -or $v.Count -gt 0) {
+            Record-Step 'pass3-type-mode' 'FAIL' "seq_before=$seqBefore seq_after=$seqAfter desktop_log_preference=$logOk focus_violations=$($v.Count)"
           } else {
-            Record-Step 'pass3-type-mode' 'PASS' "$($cmp.Detail); GetClipboardSequenceNumber unchanged ($seqBefore); focus held"
+            Record-Step 'pass3-type-mode' 'PASS' "$($cmp.Detail); GetClipboardSequenceNumber unchanged ($seqBefore); method=typed reason=Preference; focus held"
           }
         }
       }
