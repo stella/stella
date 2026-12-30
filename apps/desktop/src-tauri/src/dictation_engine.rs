@@ -298,13 +298,79 @@ enum Keying {
   Resuming,
 }
 
-/// What the pause and resume controls ask of the capture thread. The panel
-/// shows a pause only in [`Keying::Paused`].
-const fn pause_step(keying: Keying, action: Action) -> Option<(CaptureSignal, Keying)> {
-  match (keying, action) {
-    (Keying::Locked, Action::Pause) => Some((CaptureSignal::Pause, Keying::Pausing)),
-    (Keying::Paused, Action::Resume) => Some((CaptureSignal::Resume, Keying::Resuming)),
+/// Desired pause/resume state queued while a transition is already in flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PauseRequest {
+  Pause,
+  Resume,
+}
+
+/// Applies a Pause or Resume click to `(keying, pending)`. The last click wins
+/// while a transition is already in flight.
+fn apply_pause_action(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  action: Action,
+) -> Option<CaptureSignal> {
+  match (*keying, action) {
+    (Keying::Locked, Action::Pause) => {
+      *keying = Keying::Pausing;
+      *pending = None;
+      Some(CaptureSignal::Pause)
+    }
+    (Keying::Paused, Action::Resume) => {
+      *keying = Keying::Resuming;
+      *pending = None;
+      Some(CaptureSignal::Resume)
+    }
+    (Keying::Resuming, Action::Pause) => {
+      *pending = Some(PauseRequest::Pause);
+      None
+    }
+    (Keying::Resuming, Action::Resume) => {
+      *pending = None;
+      None
+    }
+    (Keying::Pausing, Action::Resume) => {
+      *pending = Some(PauseRequest::Resume);
+      None
+    }
+    (Keying::Pausing, Action::Pause) => {
+      *pending = None;
+      None
+    }
     _ => None,
+  }
+}
+
+/// Advances `keying` on a recording tick once the capture thread finishes a
+/// pause or resume, firing any queued request so the last click wins.
+/// Returns `(signal_to_send, preview_paused_update)`.
+fn advance_pause_state(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  tape_paused: bool,
+) -> (Option<CaptureSignal>, Option<bool>) {
+  match *keying {
+    Keying::Pausing if tape_paused => {
+      if pending.take() == Some(PauseRequest::Resume) {
+        *keying = Keying::Resuming;
+        (Some(CaptureSignal::Resume), None)
+      } else {
+        *keying = Keying::Paused;
+        (None, Some(true))
+      }
+    }
+    Keying::Resuming if !tape_paused => {
+      if pending.take() == Some(PauseRequest::Pause) {
+        *keying = Keying::Pausing;
+        (Some(CaptureSignal::Pause), None)
+      } else {
+        *keying = Keying::Locked;
+        (None, None)
+      }
+    }
+    _ => (None, None),
   }
 }
 
@@ -575,17 +641,19 @@ fn act(
     }
     Action::Pause | Action::Resume => {
       let capture = &mut active.capture;
-      let Some((signal, pending)) = pause_step(capture.keying, action) else {
+      let previous = capture.keying;
+      let Some(signal) =
+        apply_pause_action(&mut capture.keying, &mut capture.pending_pause, action)
+      else {
         return Some(active);
       };
       // Before the owner can open the microphone, never after.
-      if pending == Keying::Resuming {
+      if capture.keying == Keying::Resuming {
         capture.awaiting_speech_after_resume = Some(capture.segmenter.loud_frames());
         dictation_preview::paused(app, false);
       }
-      if capture.recorder.stop.0.send(signal).is_ok() {
-        capture.keying = pending;
-      } else {
+      if capture.recorder.stop.0.send(signal).is_err() {
+        capture.keying = previous;
         lock(&capture.recorder.tape).lost = true;
       }
       Some(active)
@@ -640,16 +708,22 @@ fn tick(
   }
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
-  match capture.keying {
-    Keying::Pausing if lock(&capture.recorder.tape).pause.is_on() => {
-      capture.keying = Keying::Paused;
-      dictation_preview::paused(app, true);
+  let tape_paused = lock(&capture.recorder.tape).pause.is_on();
+  let (signal, preview_paused) = advance_pause_state(
+    &mut capture.keying,
+    &mut capture.pending_pause,
+    tape_paused,
+  );
+  if let Some(paused) = preview_paused {
+    dictation_preview::paused(app, paused);
+  }
+  if let Some(signal) = signal {
+    if capture.keying == Keying::Resuming {
+      capture.awaiting_speech_after_resume = Some(capture.segmenter.loud_frames());
     }
-    // The panel stopped saying so when the speaker asked to go on.
-    Keying::Resuming if !lock(&capture.recorder.tape).pause.is_on() => {
-      capture.keying = Keying::Locked;
+    if capture.recorder.stop.0.send(signal).is_err() {
+      lock(&capture.recorder.tape).lost = true;
     }
-    _ => {}
   }
   if active.capture.stop_phrase_heard() {
     dictation::ended_without_key(app, active.id);
@@ -812,6 +886,8 @@ struct Capture {
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
   keying: Keying,
+  /// A pause/resume click received while the previous transition is in flight.
+  pending_pause: Option<PauseRequest>,
   /// Loud-frame count at the last resume; stop phrases stay quiet until new
   /// speech arrives on the resumed recording.
   awaiting_speech_after_resume: Option<u64>,
@@ -956,6 +1032,7 @@ fn begin(
     sounded: false,
     media: None,
     keying: Keying::Held,
+    pending_pause: None,
     awaiting_speech_after_resume: None,
     stop_phrases,
     account,
@@ -4180,6 +4257,49 @@ mod tests {
   }
 
   #[test]
+  fn pause_clicked_while_resuming_is_queued_and_last_click_wins() {
+    let mut keying = Keying::Paused;
+    let mut pending = None;
+
+    // Click Resume from Paused -> Resuming.
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    assert_eq!(keying, Keying::Resuming);
+
+    // Click Pause while microphone is still reopening -> queued, not dropped.
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Pause).is_none());
+    assert_eq!(keying, Keying::Resuming);
+    assert_eq!(pending, Some(PauseRequest::Pause));
+
+    // Once the microphone finishes reopening (!tape_paused), it immediately pauses.
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, false);
+    assert!(matches!(signal, Some(CaptureSignal::Pause)));
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Pausing);
+    assert_eq!(pending, None);
+
+    // Once the microphone drops (tape_paused), it settles in Paused and notifies the panel.
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, true);
+    assert!(signal.is_none());
+    assert_eq!(preview, Some(true));
+    assert_eq!(keying, Keying::Paused);
+
+    // Last click wins: Resume -> Pause -> Resume while still Resuming stays Locked.
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Pause).is_none());
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Resume).is_none());
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, false);
+    assert!(signal.is_none());
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Locked);
+  }
+
+  #[test]
   fn a_hold_that_heard_nothing_is_reported_unless_it_was_a_tap() {
     assert_eq!(heard_nothing(Duration::from_millis(200)), Ok(()));
     assert_eq!(
@@ -4737,6 +4857,7 @@ mod tests {
 
         let mut choices = Choices(seed);
         let mut keying = Keying::Locked;
+        let mut pending = None;
         for step in 0..24 {
           let action = match choices.below(12) {
             0..=3 => Some(Action::Pause),
@@ -4768,26 +4889,25 @@ mod tests {
             _ if step < 8 => None,
             _ => break,
           };
-          if let Some((signal, pending)) =
-            action.and_then(|action| pause_step(keying, action))
+          if let Some(signal) =
+            action.and_then(|action| apply_pause_action(&mut keying, &mut pending, action))
           {
-            if pending == Keying::Resuming {
+            if keying == Keying::Resuming {
               watched.shown_paused.store(false, Ordering::SeqCst);
             }
             drop(sender.send(signal));
-            keying = pending;
           }
           // Half the steps follow at once, the others after things settled.
           let settle = choices.below(2) == 0;
           loop {
             let paused = lock(tape).pause.is_on();
-            match keying {
-              Keying::Pausing if paused => {
-                keying = Keying::Paused;
-                watched.shown_paused.store(true, Ordering::SeqCst);
-              }
-              Keying::Resuming if !paused => keying = Keying::Locked,
-              _ => {}
+            let (signal, show_paused) =
+              advance_pause_state(&mut keying, &mut pending, paused);
+            if let Some(show) = show_paused {
+              watched.shown_paused.store(show, Ordering::SeqCst);
+            }
+            if let Some(signal) = signal {
+              drop(sender.send(signal));
             }
             let open = watched.open.load(Ordering::SeqCst);
             if keying == Keying::Paused {
