@@ -220,11 +220,17 @@ const Sidebar = ({
   collapsible = "offcanvas",
   mobileTitle = DEFAULT_MOBILE_TITLE,
   mobileDescription = DEFAULT_MOBILE_DESCRIPTION,
+  surface = "solid",
   className,
   style,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  /**
+   * What the panel is made of: its own colour, or the shared see-through
+   * surface over `--soft-surface-fill`.
+   */
+  surface?: "solid" | "soft";
   /**
    * Which edge the sidebar docks to. Despite the physical name, this is
    * applied as a *logical* position: `"left"` docks at the CSS inline-start
@@ -250,7 +256,8 @@ const Sidebar = ({
     return (
       <div
         className={cn(
-          "bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+          "text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+          surface === "soft" ? "soft-surface soft-band" : "bg-sidebar",
           className,
         )}
         data-slot="sidebar"
@@ -271,7 +278,11 @@ const Sidebar = ({
       <Sheet onOpenChange={setOpenMobile} open={openMobile}>
         <SheetPopup
           className={cn(
-            "bg-sidebar text-sidebar-foreground w-(--sidebar-width)",
+            "text-sidebar-foreground w-(--sidebar-width)",
+            // A sheet people read in stays solid, in the surface's own colour.
+            surface === "soft"
+              ? "bg-(--soft-surface-fill,var(--sidebar))"
+              : "bg-sidebar",
             // From either edge the page stays in sight to tap on.
             side === "right" &&
               "max-sm:w-(--sidebar-width) max-sm:border-s max-sm:ps-0",
@@ -352,7 +363,10 @@ const Sidebar = ({
         {...props}
       >
         <div
-          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
+          className={cn(
+            "group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm",
+            surface === "soft" ? "soft-surface soft-band" : "bg-sidebar",
+          )}
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
         >

@@ -300,6 +300,7 @@
     "./kanban-card-shell": "./src/kanban/card-shell.tsx",
     "./kanban-column-header-shell": "./src/kanban/column-header-shell.tsx",
     "./kanban-grouping": "./src/kanban/grouping.ts",
+    "./soft-surface.css": "./src/styles/soft-surface.css",
     "./theme.css": "./src/styles/theme.css",
     "./components/accordion": "./src/components/accordion.tsx",
     "./components/application-rail": "./src/components/application-rail.tsx",

@@ -101,8 +101,9 @@ type ComposerSurface = "page" | "document";
 
 const COMPOSER_SURFACE_CLASS = {
   page: "",
-  // Floating over a document: a shadow ring and the document's own paper.
-  document: cn("shadow-floating-ring", DOC_FLOAT_SURFACE_CLASS),
+  // Floating over a document: the document's own paper, see-through. The box
+  // draws the edge, because its colour tells the composer's state.
+  document: cn("[--soft-surface-line:0px]", DOC_FLOAT_SURFACE_CLASS),
 } as const satisfies Record<ComposerSurface, string>;
 
 type ComposerFrameProps = Omit<
