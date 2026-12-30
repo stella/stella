@@ -486,7 +486,7 @@ export const getChatToolTitleKey = (toolName: string): ChatToolTitleKey => {
 };
 
 /** The glyph a card leads with for a step of a tool. */
-export type ChatToolIcon = "browser" | "edit" | "web";
+export type ChatToolIcon = "browser" | "edit" | "memory" | "web";
 
 /**
  * Keyed by title, not tool name: tools that share a title (the web chat's
@@ -497,12 +497,19 @@ export type ChatToolIcon = "browser" | "edit" | "web";
 const CHAT_TOOL_ICON_BY_LABEL = {
   fetch_url: "web",
   harness_web_search: "web",
+  remember: "memory",
+  "search-memory": "memory",
   "use-browser": "browser",
   web_search: "web",
 } as const satisfies Record<
   Extract<
     ChatToolLabel,
-    "fetch_url" | "harness_web_search" | "use-browser" | "web_search"
+    | "fetch_url"
+    | "harness_web_search"
+    | "remember"
+    | "search-memory"
+    | "use-browser"
+    | "web_search"
   >,
   ChatToolIcon
 >;
