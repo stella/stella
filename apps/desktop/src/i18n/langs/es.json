@@ -1141,6 +1141,7 @@
       "checkAccess": "Comprobar el acceso al micrófono",
       "hearing": "Te oímos.",
       "hint": "Los auriculares Bluetooth tardan un momento en cambiar a su micrófono y graban con menos calidad. El micrófono integrado suele oírse mejor.",
+      "interrupted": "La prueba se detuvo antes de tiempo. Inténtalo de nuevo.",
       "level": "Nivel de entrada",
       "noSound": "No llega sonido de {device}.",
       "notConnected": "{name} (no conectado)",

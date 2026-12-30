@@ -1141,6 +1141,7 @@
       "checkAccess": "Sprawdź dostęp do mikrofonu",
       "hearing": "Słyszymy cię.",
       "hint": "Słuchawki Bluetooth potrzebują chwili, by przełączyć się na mikrofon, i nagrywają w niższej jakości. Wbudowany mikrofon jest zwykle wyraźniejszy.",
+      "interrupted": "Test zakończył się przedwcześnie. Spróbuj ponownie.",
       "level": "Poziom wejścia",
       "noSound": "Brak dźwięku z {device}.",
       "notConnected": "{name} (niepodłączone)",

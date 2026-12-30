@@ -1141,6 +1141,7 @@
       "checkAccess": "Check Microphone access",
       "hearing": "We hear you.",
       "hint": "Bluetooth headsets can take a moment to switch to their microphone and record at lower quality. The built-in microphone is usually clearer.",
+      "interrupted": "The test stopped early. Try again.",
       "level": "Input level",
       "noSound": "No sound from {device}.",
       "notConnected": "{name} (not connected)",

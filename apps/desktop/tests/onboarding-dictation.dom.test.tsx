@@ -136,6 +136,12 @@ test("setup names the silent input and opens the microphone choice", async () =>
       failure: "microphoneSilent",
       failureInputDevice: "AirPods Pro 3",
     },
+    dictationNotice: {
+      fix: "chooseMicrophone",
+      inputDevice: "AirPods Pro 3",
+      kind: "microphoneSilent",
+      missing: null,
+    },
     permissions: MICROPHONE_ALLOWED,
   });
   const view = await renderSetup(native);
@@ -147,11 +153,14 @@ test("setup names the silent input and opens the microphone choice", async () =>
   );
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { action: "chooseMicrophone" },
+      args: { action: "fix", kind: "microphoneSilent" },
       command: "dictation_notice_respond",
     });
   });
-  expect(sentCommands(native)).not.toContain("dictation_notice_get_state");
+  expect(native.calls).toContainEqual({
+    args: { kind: "microphoneSilent" },
+    command: "dictation_notice_get_state",
+  });
   expect(sentCommands(native)).not.toContain("permissions_open_settings");
 });
 
@@ -173,12 +182,20 @@ test("the first screen picks the microphone and tests it with its level", async 
   );
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { id: null },
+      args: { id: null, testId: expect.any(String) },
       command: "dictation_test_microphone_start",
     });
   });
+  const startCall = native.calls.find(
+    ({ command }) => command === "dictation_test_microphone_start",
+  );
+  const testId =
+    typeof startCall?.args === "object" && startCall.args !== null
+      ? Reflect.get(startCall.args, "testId")
+      : undefined;
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: false,
       levelDb: -20,
@@ -189,6 +206,7 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(dictation.microphone.hearing);
   await act(async () => {
     await emit("dictation-microphone-level", {
+      testId,
       device: "AirPods Pro 3",
       finished: true,
       levelDb: -90,
@@ -199,6 +217,60 @@ test("the first screen picks the microphone and tests it with its level", async 
   await view.findByText(
     dictation.microphone.noSound.replace("{device}", "AirPods Pro 3"),
   );
+});
+
+test("a late ended from the previous test does not stop a new microphone test in onboarding", async () => {
+  const native = nativeSide({
+    dictation: DICTATION_ON,
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+  const startButton = { name: dictation.microphone.test };
+  const stopButton = { name: dictation.microphone.stopTest };
+
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(1);
+  });
+  const firstId = ((): unknown => {
+    const args = native.calls.find(
+      ({ command }) => command === "dictation_test_microphone_start",
+    )?.args;
+    return typeof args === "object" && args !== null
+      ? Reflect.get(args, "testId")
+      : undefined;
+  })();
+
+  fireEvent.click(view.getByRole("button", stopButton));
+  fireEvent.click(await view.findByRole("button", startButton));
+  await waitFor(() => {
+    expect(
+      native.calls.filter(
+        ({ command }) => command === "dictation_test_microphone_start",
+      ),
+    ).toHaveLength(2);
+  });
+
+  await act(async () => {
+    await emit("dictation-microphone-level", {
+      testId: firstId,
+      device: "AirPods Pro 3",
+      finished: false,
+      levelDb: -20,
+      peakDb: -14,
+      status: "hearing",
+    });
+    await emit("dictation-microphone-test-ended", firstId);
+    await emit("dictation-microphone-test-ended", undefined);
+  });
+
+  expect(view.getByRole("button", stopButton)).toBeTruthy();
+  expect(view.queryByText(dictation.microphone.hearing)).toBeNull();
+  expect(view.queryByText(dictation.microphone.interrupted)).toBeNull();
 });
 
 test("without dictation on this computer the step offers only to skip it", async () => {
@@ -657,4 +729,53 @@ test("the introduction ends in Done on the same screens, with Settings one click
     expect(sentCommands(native)).toContain("onboarding_dismiss");
   });
   expect(sentCommands(native)).not.toContain("onboarding_advance");
+});
+
+test("in onboarding, a repeated closed-lid failure after a silent dictation keeps the choose-microphone button", async () => {
+  const native = nativeSide({
+    dictation: { ...DICTATION_ON, failure: "lidClosed" },
+    dictationNotice: {
+      kind: "lidClosed",
+      fix: "chooseMicrophone",
+      inputDevice: null,
+      missing: null,
+    },
+    permissions: MICROPHONE_ALLOWED,
+  });
+  const view = await renderSetup(native);
+
+  await view.findByRole("button", { name: dictation.notice.chooseMicrophone });
+
+  // A silent dictation updates the rate-limited notice panel to `nothingHeard`.
+  native.dictation = { ...DICTATION_ON, failure: "nothingHeard" };
+  native.dictationNotice = {
+    kind: "nothingHeard",
+    fix: "openSound",
+    inputDevice: "USB Mic",
+    missing: null,
+  };
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  await view.findByRole("button", { name: /Sound settings/u });
+
+  // Closed lid repeats within 30s: `dictationNotice` stays `nothingHeard`,
+  // yet onboarding must show "Choose microphone…" under the closed-lid line.
+  native.dictation = { ...DICTATION_ON, failure: "lidClosed" };
+  await act(async () => {
+    await emit("dictation-changed");
+  });
+  const chooseButton = await view.findByRole("button", {
+    name: dictation.notice.chooseMicrophone,
+  });
+  expect(view.queryByRole("button", { name: /Sound settings/u })).toBeNull();
+  expect(view.queryByText(/USB Mic/u)).toBeNull();
+
+  fireEvent.click(chooseButton);
+  await waitFor(() => {
+    expect(native.calls).toContainEqual({
+      args: { action: "fix", kind: "lidClosed" },
+      command: "dictation_notice_respond",
+    });
+  });
 });

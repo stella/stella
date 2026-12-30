@@ -203,7 +203,7 @@ const MicrophoneRow = ({
               {outcome === "hearing" ? message : null}
             </div>
           )}
-          {outcome === "noSound" || outcome === "lidClosed" ? message : null}
+          {outcome !== null && outcome !== "hearing" ? message : null}
         </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}

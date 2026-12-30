@@ -1025,6 +1025,7 @@
   "dictation.microphone.checkAccess": "Check Microphone access",
   "dictation.microphone.hearing": "We hear you.",
   "dictation.microphone.hint": "Bluetooth headsets can take a moment to switch to their microphone and record at lower quality. The built-in microphone is usually clearer.",
+  "dictation.microphone.interrupted": "The test stopped early. Try again.",
   "dictation.microphone.level": "Input level",
   "dictation.microphone.noSound": "No sound from {device}.",
   "dictation.microphone.notConnected": "{name} (not connected)",

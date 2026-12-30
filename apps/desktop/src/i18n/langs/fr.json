@@ -1141,6 +1141,7 @@
       "checkAccess": "Vérifier l'accès au micro",
       "hearing": "Nous vous entendons.",
       "hint": "Les casques Bluetooth mettent un moment à passer sur leur micro et enregistrent en qualité moindre. Le micro intégré est généralement plus clair.",
+      "interrupted": "Le test s’est arrêté plus tôt que prévu. Réessayez.",
       "level": "Niveau d'entrée",
       "noSound": "Aucun son de {device}.",
       "notConnected": "{name} (non connecté)",

@@ -1141,6 +1141,7 @@
       "checkAccess": "Kontrolli mikrofoni juurdepääsu",
       "hearing": "Kuuleme teid.",
       "hint": "Bluetooth-peakomplektid vajavad mikrofonile lülitumiseks hetke ja salvestavad madalama kvaliteediga. Sisseehitatud mikrofon on tavaliselt selgem.",
+      "interrupted": "Test lõppes enneaegselt. Proovige uuesti.",
       "level": "Sisendi tase",
       "noSound": "Seadmest {device} ei tule heli.",
       "notConnected": "{name} (pole ühendatud)",

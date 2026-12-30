@@ -177,6 +177,8 @@ test("the test ends when the native side says so", async ({ page }) => {
   await expect(
     row.getByRole("button", { name: "Test microphone" }),
   ).toBeVisible();
+  await expect(row).toContainText("The test stopped early. Try again.");
+  await expect(row).not.toContainText("No sound");
 });
 
 test("leaving Basics stops a running microphone test", async ({ page }) => {

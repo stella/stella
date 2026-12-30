@@ -1141,6 +1141,7 @@
       "checkAccess": "Pārbaudīt piekļuvi mikrofonam",
       "hearing": "Mēs jūs dzirdam.",
       "hint": "Bluetooth austiņām vajag brīdi, lai pārslēgtos uz mikrofonu, un tās ieraksta zemākā kvalitātē. Iebūvētais mikrofons parasti ir skaidrāks.",
+      "interrupted": "Tests beidzās priekšlaicīgi. Mēģiniet vēlreiz.",
       "level": "Ievades līmenis",
       "noSound": "No ierīces {device} nenāk skaņa.",
       "notConnected": "{name} (nav pievienota)",

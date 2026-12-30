@@ -207,16 +207,19 @@ test("once allowed, the microphone can be chosen and tested, and says whether it
   await card
     .getByRole("button", { name: en.dictation.microphone.test })
     .click();
-  await expect
-    .poll(async () =>
-      (await tauriInvocations(page)).filter(
-        ({ command }) => command === "dictation_test_microphone_start",
-      ),
-    )
-    .toEqual([
-      { args: { id: null }, command: "dictation_test_microphone_start" },
-    ]);
+  const testStarts = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "dictation_test_microphone_start",
+    );
+  await expect.poll(testStarts).toEqual([
+    {
+      args: { id: null, testId: expect.any(String) },
+      command: "dictation_test_microphone_start",
+    },
+  ]);
+  const testId = (await testStarts())[0]?.args["testId"];
   await emitTauriEvent(page, "dictation-microphone-level", {
+    testId,
     device: "AirPods Pro 3",
     finished: false,
     levelDb: -20,

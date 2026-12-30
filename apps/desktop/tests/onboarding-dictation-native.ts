@@ -124,6 +124,8 @@ const CLOUD_MODELS = {
 export type NativeSide = {
   /** The dictation snapshot, or what a native side without it answers. */
   dictation: DictationSnapshot | { access: "unavailable" };
+  /** The dictation notice snapshot returned by `dictation_notice_get_state`. */
+  dictationNotice: unknown;
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
   /** Settles when the native side has started a microphone test. */
@@ -138,6 +140,7 @@ export const nativeSide = (
 ): NativeSide => ({
   calls: [],
   dictation: DICTATION_OFF,
+  dictationNotice: null,
   dictationUnreadable: false,
   microphoneTestStarted: Promise.resolve(null),
   onboarding: DICTATION_STEP,
@@ -207,6 +210,10 @@ export const installNativeSide = (native: NativeSide) => {
         case "dictation_get_microphones":
         case "dictation_set_microphone":
           return MICROPHONES;
+        case "dictation_notice_get_state":
+          return native.dictationNotice;
+        case "dictation_notice_respond":
+          return null;
         case "dictation_test_microphone_start":
           return native.microphoneTestStarted;
         case "dictation_test_microphone_stop":

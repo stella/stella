@@ -1141,6 +1141,7 @@
       "checkAccess": "Controlla l’accesso al microfono",
       "hearing": "Ti sentiamo.",
       "hint": "Le cuffie Bluetooth possono impiegare un attimo a passare al microfono e registrano a qualità inferiore. Il microfono integrato di solito è più chiaro.",
+      "interrupted": "Il test si è interrotto prima del previsto. Riprova.",
       "level": "Livello di ingresso",
       "noSound": "Nessun suono da {device}.",
       "notConnected": "{name} (non connesso)",
