@@ -1,4 +1,4 @@
-import { use, useMemo, useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
 import {
@@ -245,10 +245,7 @@ export function ChatIndexPage() {
     groupedThreadPagesView.type === "items"
       ? groupedThreadPagesView.items
       : undefined;
-  const groupedThreads = useMemo(
-    () => mergeGroupedChatThreadPages(groupedThreadPages?.pages),
-    [groupedThreadPages?.pages],
-  );
+  const groupedThreads = mergeGroupedChatThreadPages(groupedThreadPages?.pages);
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   // Kept with the chat's draft, so they come back with its text.
@@ -387,50 +384,45 @@ export function ChatIndexPage() {
     seedDraftWebSearch,
   ]);
 
-  const pinnedMatters = useMemo(() => {
-    const workspaceById = new Map<string, PinnedMatter>();
-    if (workspaces) {
-      for (const workspace of workspaces) {
-        workspaceById.set(workspace.id, {
-          status: workspace.status,
-          color: workspace.color,
-          id: workspace.id,
-          lastActivityAt: workspace.lastActivityAt,
-          name: workspace.name,
-          client: workspace.client,
-        });
-      }
-    }
-    const matters: PinnedMatter[] = [];
-    for (const workspaceId of pinnedOrder) {
-      const workspace = workspaceById.get(workspaceId);
-      if (workspace) {
-        matters.push(workspace);
-      }
-    }
-    return matters.slice(0, 5);
-  }, [pinnedOrder, workspaces]);
-
-  const lastAccessedMatters = useMemo(() => {
-    if (!workspaces) {
-      return [];
-    }
-    return workspaces
-      .toSorted(
-        (left, right) =>
-          new Date(right.lastActivityAt).getTime() -
-          new Date(left.lastActivityAt).getTime(),
-      )
-      .slice(0, 5)
-      .map((workspace) => ({
+  const workspaceById = new Map<string, PinnedMatter>();
+  if (workspaces) {
+    for (const workspace of workspaces) {
+      workspaceById.set(workspace.id, {
         status: workspace.status,
         color: workspace.color,
         id: workspace.id,
         lastActivityAt: workspace.lastActivityAt,
         name: workspace.name,
         client: workspace.client,
-      }));
-  }, [workspaces]);
+      });
+    }
+  }
+  const foundPinnedMatters: PinnedMatter[] = [];
+  for (const workspaceId of pinnedOrder) {
+    const workspace = workspaceById.get(workspaceId);
+    if (workspace) {
+      foundPinnedMatters.push(workspace);
+    }
+  }
+  const pinnedMatters = foundPinnedMatters.slice(0, 5);
+
+  const lastAccessedMatters = workspaces
+    ? workspaces
+        .toSorted(
+          (left, right) =>
+            new Date(right.lastActivityAt).getTime() -
+            new Date(left.lastActivityAt).getTime(),
+        )
+        .slice(0, 5)
+        .map((workspace) => ({
+          status: workspace.status,
+          color: workspace.color,
+          id: workspace.id,
+          lastActivityAt: workspace.lastActivityAt,
+          name: workspace.name,
+          client: workspace.client,
+        }))
+    : [];
 
   const visibleMatters =
     pinnedMatters.length > 0 ? pinnedMatters : lastAccessedMatters;
@@ -450,10 +442,7 @@ export function ChatIndexPage() {
       ? t("chat.landing.pinnedMatters")
       : t("chat.landing.lastAccessedMatters");
 
-  const recentChats = useMemo(
-    () => listChatHistoryItems(groupedThreads).slice(0, 5),
-    [groupedThreads],
-  );
+  const recentChats = listChatHistoryItems(groupedThreads).slice(0, 5);
   const openChatThreadDecision = useOpenChatThreadDecision();
   const openDecisionChatOnClick =
     (chat: ChatHistoryItem) => (event: MouseEvent<HTMLAnchorElement>) => {
