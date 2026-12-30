@@ -554,7 +554,7 @@ test("without a standing offer even the matching grant stays", () => {
     view.getByRole("list", {
       name: messages.chat.localRun.approvalAlsoAllowsInConversation,
     }).textContent,
-  ).toContain("search_web");
+  ).toContain(messages.catalogue.toolNames.webSearch);
 });
 test("an unknown search scope stays visible", () => {
   const { view } = show(grant, true, () => Response.json({}), "sent", null, {

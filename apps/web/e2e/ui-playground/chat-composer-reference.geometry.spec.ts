@@ -122,6 +122,42 @@ test("the long draft scrolls above the composer's control row", async ({
   expect(await findControlsOverText(section)).toEqual([]);
 });
 
+test("a short skill name is never cut", async ({ page }) => {
+  await page.goto("/dev?visual=chat-composer-reference", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator(
+    '[data-playground-section="chat-composer-reference:short-skill"]',
+  );
+  const label = section.locator(`${CHIP} [data-slot="truncated-text"]`);
+  await expect(label).toHaveText("pravni-vyklad");
+  await waitForStableGeometry(page, section);
+  const widths = await label.evaluate((element) => ({
+    client: element.clientWidth,
+    scroll: element.scrollWidth,
+  }));
+  expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+});
+
+test("an empty composer has nothing to scroll", async ({ page }) => {
+  await page.goto("/dev?visual=chat-composer-reference", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator(
+    '[data-playground-section="chat-composer-reference:empty"]',
+  );
+  const viewport = section.locator('[data-slot="scroll-area-viewport"]');
+  await expect(
+    section.locator('[data-slot="composer-text"] [data-slot="truncated-text"]'),
+  ).toBeVisible();
+  await waitForStableGeometry(page, section);
+  const heights = await viewport.evaluate((element) => ({
+    client: element.clientHeight,
+    scroll: element.scrollHeight,
+  }));
+  expect(heights.scroll).toBe(heights.client);
+});
+
 // A chip clamped to the line still leaves room for the space and caret after
 // it, so typing continues beside the chip rather than on a line of its own.
 for (const state of ["compact-long", "compact-short"] as const) {

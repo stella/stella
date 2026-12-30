@@ -891,7 +891,7 @@
     "androidSetupEnable": "Pulsa Abrir ajustes del teclado y activa stella.",
     "androidSetupMic": "Permite el acceso al micrófono para que el teclado pueda grabar directamente.",
     "androidSetupSwitch": "Pulsa Cambiar teclado o el icono del teclado en cualquier app y elige stella.",
-    "fullAccessAudio": "Al mantener el micrófono activo o dictar en la app, el audio se envía al servidor para transcribirlo. El teclado no guarda lo que escribes.",
+    "fullAccessAudio": "El teclado no guarda ni envía lo que escribes. El audio del dictado se envía al servidor para transcribirlo. Mantener el micrófono en espera no envía audio.",
     "fullAccessBody": "El acceso total permite al teclado enviar órdenes a stella para controlar los temporizadores, usar los elementos fijados que habilites y comunicarse con la app al dictar.",
     "fullAccessMicOff": "Si el micrófono está apagado, elige «Dictar en stella» para empezar en la app.",
     "fullAccessNotSeen": "El teclado aún no se ha ejecutado con acceso total.",

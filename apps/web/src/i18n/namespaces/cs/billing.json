@@ -16,7 +16,8 @@
       "refunded": "Vráceno",
       "scope": "Všechny dostupné spisy. Platby a vratky se řídí vlastním datem.",
       "title": "Měsíční podklady pro účetní",
-      "unsupported": "Některé doklady nelze v tomto formátu importovat. Stáhněte podklady bez importu do účetnictví."
+      "unsupported": "Některé doklady nelze v tomto formátu importovat. Stáhněte podklady bez importu do účetnictví.",
+      "xmlRefusal": "Jediná faktura s požadavkem na platbu v hotovosti nebo kartou znemožní stažení celého měsíčního archivu ZIP s XML. Pro stažení archivu bez XML vyberte „{option}“."
     },
     "addEntry": "Přidat záznam",
     "amount": "Částka",
@@ -191,6 +192,7 @@
       "flatFeeLine": "Sjednaná paušální odměna",
       "include": "Zahrnout do této faktury",
       "instructionNotice": "Uložte koncept a před vystavením zkontrolujte způsob platby. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
+      "instructionReview": "Potvrďte způsob platby uložený v tomto konceptu. Faktura nebude obsahovat bankovní údaje ani platební QR kód. Export XML není k dispozici. Platba se nezaznamená.",
       "instructionUnavailable": "Pro tuto měnu nebo odběratele vyberte běžné údaje faktury.",
       "issueFailed": "Koncept byl uložen, ale fakturu se nepodařilo vystavit.",
       "issueInvoice": "Vystavit fakturu",
@@ -244,6 +246,7 @@
       },
       "vatSummary": "Bez DPH {net} · DPH {vat}",
       "xmlBlocked": "Faktury blokující export XML",
+      "xmlChoices": "Při volbě hotovosti nebo karty nelze fakturu uložit jako XML pro {formats}. PDF a tabulky zůstávají dostupné.",
       "xmlLimits": "Při volbě hotovosti nebo karty nelze fakturu uložit jako elektronickou fakturu ani jako účetní XML. PDF a tabulky zůstávají dostupné."
     },
     "invoiceNarrative": "Popis faktury",

@@ -16,7 +16,6 @@ import {
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
-  SkillIcon,
 } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -391,16 +390,12 @@ const ReferenceChipView = ({
       href={href}
 
       leadingIcon={
-        interactive && visual.glyph.type === "skill" ? (
-          <SkillIcon className={CHIP_ICON_CLASS[size]} />
-        ) : (
-          hasGlyph && (
-            <ReferenceGlyphIcon
-              glyph={visual.glyph}
-              matter={visual.matter}
-              size={size}
-            />
-          )
+        hasGlyph && (
+          <ReferenceGlyphIcon
+            glyph={visual.glyph}
+            matter={visual.matter}
+            size={size}
+          />
         )
       }
       onActivate={onActivate}

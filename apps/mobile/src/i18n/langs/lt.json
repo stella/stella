@@ -891,7 +891,7 @@
     "androidSetupEnable": "Bakstelėkite Atidaryti klaviatūros nustatymus ir įjunkite stella.",
     "androidSetupMic": "Leiskite prieigą prie mikrofono, kad klaviatūra galėtų įrašyti tiesiogiai.",
     "androidSetupSwitch": "Bakstelėkite Perjungti klaviatūrą arba klaviatūros piktogramą bet kurioje programoje ir pasirinkite stella.",
-    "fullAccessAudio": "Jei mikrofonas palaikomas parengtas arba diktuojate programėlėje, garsas siunčiamas į serverį transkribuoti. Klaviatūra neišsaugo to, ką įvedate.",
+    "fullAccessAudio": "Klaviatūra neišsaugo ir nesiunčia to, ką rašote. Diktuojamas garsas siunčiamas į serverį, kur paverčiamas tekstu. Kai mikrofonas veikia budėjimo režimu, garsas nesiunčiamas.",
     "fullAccessBody": "Visiška prieiga leidžia klaviatūrai siųsti laikmačių komandas programėlei stella, naudoti jūsų leistus prisegtus elementus ir susisiekti su programėle diktuojant.",
     "fullAccessMicOff": "Kai mikrofonas išjungtas, pasirinkite „Diktuoti programėlėje stella“ ir pradėkite diktuoti programėlėje.",
     "fullAccessNotSeen": "Klaviatūra dar neveikė su visiška prieiga.",

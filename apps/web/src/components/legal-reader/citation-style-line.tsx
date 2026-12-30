@@ -4,7 +4,8 @@ import { useTranslations } from "use-intl";
 
 import type { CitationStyleName } from "@stll/citations/citation-style";
 import { Button } from "@stll/ui/button";
-import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { CheckIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -45,10 +46,7 @@ export const CitationStyleLine = <TName extends CitationStyleName>({
       >
         <span className="text-muted-foreground hover:text-foreground text-2xs flex items-center gap-1 rounded-sm px-2 py-1">
           <TruncatedText hint={false}>{nameOf(style)}</TruncatedText>
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn("size-3 shrink-0", open && "rotate-180")}
-          />
+          <DisclosureChevron className="size-3" open={open} />
         </span>
       </Button>
       {open && (

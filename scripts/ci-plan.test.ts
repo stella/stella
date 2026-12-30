@@ -8361,6 +8361,111 @@ ${planner?.run ?? panic("Missing Postgres planner")}`,
   }
 });
 
+test("a merge group generates runtime sources unless the changed paths keep the full suite", () => {
+  const generator = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Select affected Postgres test files",
+  );
+  for (const [name, expression] of Object.entries({
+    EVENT_NAME: `\${{ github.event_name }}`,
+    API_SCOPE_UNKNOWN: `\${{ steps.changed-files.outputs.api_scope_unknown }}`,
+  })) {
+    expect(generator?.env?.[name], name).toBe(expression);
+    expect(planner?.env?.[name], name).toBe(expression);
+  }
+  const question = "scripts/ci-postgres-test-plan.ts --changed-paths-only";
+  const generation = [
+    "--cwd=packages/cli run codegen:runtime",
+    "--cwd=apps/api run generate:capability-runtime",
+  ];
+  const plan = "scripts/ci-postgres-test-plan.ts";
+  const notice = "API runtime sources not generated";
+  const directory = mkdtempSync(nodePath.join(tmpdir(), "runtime-sources-"));
+  try {
+    for (const { event, answer, exit, invoked, ready } of [
+      {
+        event: EVENT.mergeGroup,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [question, plan],
+        ready: "not-needed",
+      },
+      // A rule that does not decide, no answer, an unknown one, and a failure
+      // after an answer all generate.
+      ...(
+        [
+          ["graph", 0],
+          ["", 0],
+          ["full", 0],
+          ["", 1],
+          ["full-suite", 1],
+        ] as const
+      ).map(([text, code]) => ({
+        event: EVENT.mergeGroup,
+        answer: text,
+        exit: code,
+        invoked: [question, ...generation, plan],
+        ready: "true",
+      })),
+      // A pull request selects API tests by the same graph.
+      {
+        event: EVENT.pullRequest,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [...generation, plan],
+        ready: "true",
+      },
+    ]) {
+      const label = `${event}/${answer}/${exit}`;
+      const output = nodePath.join(directory, "output");
+      const trace = nodePath.join(directory, "trace");
+      writeFileSync(output, "");
+      writeFileSync(trace, "");
+      const result = Bun.spawnSync({
+        cmd: [
+          "bash",
+          "-e",
+          "-c",
+          `timeout() { shift 2; "$@"; }
+bun() {
+  printf '%s\\n' "$*" >> "$TRACE"
+  if [[ "$*" == "$QUESTION" ]]; then
+    printf '%s\\n' "$ANSWER"
+    return "$ANSWER_EXIT"
+  fi
+}
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
+${planner?.run ?? panic("Missing Postgres planner")}`,
+        ],
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          ANSWER: answer,
+          ANSWER_EXIT: String(exit),
+          EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+          QUESTION: question,
+          TRACE: trace,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode, label).toBe(0);
+      expect(readFileSync(trace, "utf-8").trim().split("\n"), label).toEqual(
+        invoked,
+      );
+      expect(readFileSync(output, "utf-8"), label).toBe(`ready=${ready}\n`);
+      expect(result.stdout.toString().split(notice).length - 1, label).toBe(
+        ready === "not-needed" ? 1 : 0,
+      );
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
 test("full Postgres failures trigger selector replay only on main-heavy", () => {
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(

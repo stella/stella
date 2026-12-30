@@ -105,6 +105,7 @@ const InlineScaleSamples = ({ dir }: { dir: "ltr" | "rtl" }) => (
   </div>
 );
 const SHORT_LABEL = "Plná moc.docx";
+const SHORT_SKILL_LABEL = "pravni-vyklad";
 // An unbreakable run, as a pasted link or file path arrives.
 const LONG_TOKEN = `https://example.test/spis/${"0123456789".repeat(8)}`;
 const DRAFT_POINTS = Array.from(
@@ -166,6 +167,20 @@ const DOCS = {
       },
     ],
   },
+  "short-skill": {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: pastedTextChipContent({
+          source: "skill",
+          label: SHORT_SKILL_LABEL,
+          text: SHORT_SKILL_LABEL,
+        }),
+      },
+    ],
+  },
+  empty: { type: "doc", content: [{ type: "paragraph" }] },
   "compact-long": mentionDoc(
     "00000000-0000-4000-8000-000000000701",
     LONG_LABEL,
@@ -196,7 +211,10 @@ const DOCS = {
     ],
   },
 } as const satisfies Record<
-  keyof typeof composerReferenceVariants | "pasted-reference-hints",
+  | keyof typeof composerReferenceVariants
+  | "empty"
+  | "pasted-reference-hints"
+  | "short-skill",
   JSONContent
 >;
 
@@ -315,6 +333,18 @@ export const ChatComposerReferencePlayground = () => {
           data-playground-section="pasted-reference-hints"
         >
           <DraftComposer state="pasted-reference-hints" variant="compact" />
+        </section>
+        <section
+          className="w-75"
+          data-playground-section="chat-composer-reference:short-skill"
+        >
+          <DraftComposer state="short-skill" variant="compact" />
+        </section>
+        <section
+          className="w-75"
+          data-playground-section="chat-composer-reference:empty"
+        >
+          <DraftComposer state="empty" variant="compact" />
         </section>
         <section
           className="flex w-75 flex-col items-start gap-2"

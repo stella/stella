@@ -891,7 +891,7 @@
     "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
     "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
     "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
-    "fullAccessAudio": "Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. A billentyűzet nem tárolja a begépelt szöveget.",
+    "fullAccessAudio": "A billentyűzet nem tárolja és nem küldi el a begépelt szöveget. A diktálás hanganyagát a szerver alakítja szöveggé. Készenlétben a mikrofon nem továbbít hangot.",
     "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással.",
     "fullAccessMicOff": "Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",

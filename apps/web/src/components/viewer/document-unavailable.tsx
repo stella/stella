@@ -5,9 +5,10 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
+import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
@@ -183,7 +184,7 @@ export const DocumentUnavailable = ({
               onClick={() => setExpanded(!expanded)}
             >
               {t("common.details")}
-              <ChevronDownIcon className={cn(expanded && "rotate-180")} />
+              <DisclosureChevron open={expanded} />
             </Button>
           )}
           {expanded && (

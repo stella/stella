@@ -4,8 +4,8 @@ import { useParams } from "@tanstack/react-router";
 
 import type { CorrespondenceHandlingState } from "@stll/api-contract/correspondence";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -166,7 +166,7 @@ const CorrespondencePendingBody = ({
         )}
         <ButtonFace className="-ms-2.5 self-start" size="sm" variant="muted">
           <PendingText id="common.details" />
-          <ChevronDownIcon />
+          <DisclosureChevron open={false} />
         </ButtonFace>
       </CorrespondenceHead>
       {channel !== "data_box" && (

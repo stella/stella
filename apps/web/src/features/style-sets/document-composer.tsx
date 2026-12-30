@@ -25,8 +25,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Field, FieldLabel } from "@stll/ui/field";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
@@ -295,12 +295,12 @@ const CompositionForm = ({
                         render={
                           <Button
                             variant="outline"
-                            className="group w-full justify-between"
+                            className="w-full justify-between"
                           />
                         }
                       >
                         {t("common.customize")}
-                        <ChevronDownIcon className="group-aria-expanded:rotate-180" />
+                        <DisclosureChevron />
                       </CollapsibleTrigger>
                       <CollapsiblePanel>
                         <div className="space-y-4 pt-4">

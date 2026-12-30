@@ -5,8 +5,8 @@ import { useTranslations } from "use-intl";
 
 import type { SkillCitationCheckState } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import {
   List,
   ListItem,
@@ -18,7 +18,6 @@ import {
 } from "@stll/ui/list";
 import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
-import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -204,7 +203,7 @@ export const SkillOverview = ({
           variant="muted"
         >
           {tOverview("text")}
-          <ChevronDownIcon className={cn(detailsOpen && "rotate-180")} />
+          <DisclosureChevron open={detailsOpen} />
         </Button>
         <Button
           onClick={onUse}

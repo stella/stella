@@ -891,7 +891,7 @@
     "androidSetupEnable": "Klepnite na Otvoriť nastavenia klávesnice a zapnite stella.",
     "androidSetupMic": "Povoľte prístup k mikrofónu, aby klávesnica mohla priamo nahrávať.",
     "androidSetupSwitch": "Klepnite na Prepnúť klávesnicu alebo na ikonu klávesnice v ľubovoľnej aplikácii a vyberte stella.",
-    "fullAccessAudio": "Ak mikrofón zostáva v pohotovosti alebo diktujete v aplikácii, zvuk sa odošle na prepis na server. Klávesnica neukladá, čo píšete.",
+    "fullAccessAudio": "Klávesnica neukladá ani neodosiela to, čo píšete. Zvuk z diktovania sa odosiela na server na prepis. V pohotovostnom režime mikrofón neodosiela žiadny zvuk.",
     "fullAccessBody": "Vďaka úplnému prístupu môže klávesnica posielať aplikácii stella pokyny pre časovače, používať pripnuté položky, ktoré sprístupníte, a komunikovať s aplikáciou pri diktovaní.",
     "fullAccessMicOff": "Keď je mikrofón vypnutý, vyberte „Diktovať v aplikácii stella“ a začnite diktovať v aplikácii.",
     "fullAccessNotSeen": "Klávesnica zatiaľ nebežala s úplným prístupom.",
