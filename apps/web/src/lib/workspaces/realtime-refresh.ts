@@ -14,6 +14,7 @@ import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { isPageHeld } from "@/lib/account/page-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
@@ -442,6 +443,13 @@ export const createRealtimeRefreshScheduler = (
       drop(query);
       return;
     }
+    if (isPageHeld()) {
+      // The document owner refreshes active queries when this firm reopens.
+      // Leave no timer behind to send the same read a second time.
+      drop(query);
+      query.invalidate();
+      return;
+    }
     if (isResourceQueryAwaitingAuthority(queryClient, query, context)) {
       query.invalidate();
       return;
@@ -590,6 +598,7 @@ export const createRealtimeRefreshScheduler = (
           // After a reconnect a save may still be on its way, and a read now
           // would answer with the value from before it.
           if (
+            isPageHeld() ||
             isResourceQueryAwaitingAuthority(
               queryClient,
               query,
