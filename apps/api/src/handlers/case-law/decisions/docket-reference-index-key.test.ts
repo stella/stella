@@ -549,16 +549,20 @@ test("attachment year alternatives reach the opposite stored key only for Czech 
         const alternate = (caseNumber: string, jurisdiction: string) =>
           attachmentYearAlternative({ caseNumber, jurisdiction, decisionDate });
         const short = stem + yy;
-        const full = `${stem}20${yy}`;
+        // Filed by 2004: 00 to 04 are of this century, the rest of the last.
+        const [century, otherCentury] =
+          digits <= 4 ? ["20", "19"] : ["19", "20"];
+        const full = `${stem}${century}${yy}`;
         for (const [incoming, stored] of [
           [short, full],
           [full, short],
         ] as const) {
-          const key = decisionDocketColumns({
-            caseNumber: stored,
-            country: "CZE",
-            caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-          }).docketFamilyKey;
+          const key =
+            decisionDocketColumns({
+              caseNumber: stored,
+              country: "CZE",
+              caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            }).docketFamilyKey ?? panic("Missing stored docket key");
           const spelling =
             alternate(incoming, "CZE") ?? panic("Missing year alternative");
           expect(
@@ -568,7 +572,7 @@ test("attachment year alternatives reach the opposite stored key only for Czech 
             docketFamilyKeysToRead(incoming, "CZE", "same_case"),
           ).not.toContain(key);
         }
-        expect(alternate(`${stem}19${yy}`, "CZE")).toBeNull();
+        expect(alternate(`${stem}${otherCentury}${yy}`, "CZE")).toBeNull();
         expect(alternate(`${full}/${yy}`, "CZE")).toBeNull();
         if (other.jurisdiction !== "CZE") {
           expect(alternate(other.entry, other.jurisdiction)).toBeNull();

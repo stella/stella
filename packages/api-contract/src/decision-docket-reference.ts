@@ -565,6 +565,17 @@ type AttachmentYearOptions = {
   decisionDate: string;
 };
 
+/** A case is filed no later than it is decided, so two digits name the latest
+ * such year: `/99` decided in 2001 was filed in 1999.
+ */
+const filingYearOf = (
+  digits: string,
+  decisionYear: string,
+): string | undefined =>
+  ["20", "19"]
+    .map((century) => century + digits)
+    .find((year) => year <= decisionYear);
+
 /** Only for an attachment constrained to the same court and decision date.
  * The Czech grammar ends the family in a filing year. Elsewhere a slash
  * can introduce a document number or another part of the case identifier.
@@ -585,11 +596,12 @@ export const attachmentYearAlternative = ({
   const { family, selector } = reference;
   const start = family.formatted.lastIndexOf("/") + 1;
   const year = family.formatted.slice(start);
-  const century = decisionDate.slice(0, 2);
-  if (year.length !== 2 && !year.startsWith(century)) {
+  const digits = year.slice(-2);
+  const filingYear = filingYearOf(digits, decisionDate.slice(0, 4));
+  if (filingYear === undefined || (year.length !== 2 && year !== filingYear)) {
     return null;
   }
-  const alternate = year.length === 2 ? century + year : year.slice(2);
+  const alternate = year.length === 2 ? filingYear : digits;
   const parsed = grammar.parse(family.formatted.slice(0, start) + alternate);
   return parsed === null
     ? null
