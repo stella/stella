@@ -1,5 +1,6 @@
-import type { Result } from "better-result";
+import { Result } from "better-result";
 
+import { CHAT_SHOWN_CALL_INPUTS_FIELD } from "@stll/api-contract/announced-request-fields";
 import {
   type ChatWaitingCallInput,
   chatWaitingCallInputSchema,
@@ -9,7 +10,11 @@ import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { type ApiError, requestApi } from "@/state/api-request";
 
-/** What a call to a connected service will send once it is allowed. */
+/**
+ * What a call to a connected service will send once it is allowed. A server
+ * that keeps nothing for a waiting call has no such answer and says so in its
+ * capabilities: there the call sends what the conversation shows.
+ */
 export const readWaitingCallInput = async ({
   fetch,
   source,
@@ -20,10 +25,22 @@ export const readWaitingCallInput = async ({
   readonly source: AccessTokenSource;
   readonly threadId: string;
   readonly toolCallId: string;
-}): Promise<Result<ChatWaitingCallInput, ApiError>> =>
-  await requestApi({
+}): Promise<Result<ChatWaitingCallInput, ApiError>> => {
+  const read = await requestApi({
     fetch,
     path: `/v1/chat/threads/${encodeURIComponent(threadId)}/waiting-calls/${encodeURIComponent(toolCallId)}/input`,
     schema: chatWaitingCallInputSchema,
     source,
   });
+  if (
+    Result.isOk(read) ||
+    read.error._tag !== "ApiRequestError" ||
+    read.error.status !== 404
+  ) {
+    return read;
+  }
+  await source.requestFields.read();
+  return source.requestFields.lacks(CHAT_SHOWN_CALL_INPUTS_FIELD)
+    ? Result.ok({ type: "none" })
+    : read;
+};
