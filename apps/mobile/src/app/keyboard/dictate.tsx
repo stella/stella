@@ -13,7 +13,7 @@ import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { DictationLevel } from "@/components/dictate-button";
+import { DictationLevel } from "@/components/dictation-signal";
 import { screenStyles } from "@/components/empty-state-screen";
 import { KeyboardCaptureButtons } from "@/components/keyboard-capture-buttons";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";

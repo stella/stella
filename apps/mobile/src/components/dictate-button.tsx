@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { useRouter } from "expo-router";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -8,13 +8,13 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
 import { CancelDictation } from "@/components/cancel-dictation";
+import { DictationSignal } from "@/components/dictation-signal";
 import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
 import type {
   DictationNotice,
   DictationWaiting,
 } from "@/components/use-dictation";
 import { CheckIcon, DictateIcon, XIcon } from "@/icons.gen";
-import { DictationMeter } from "@/native/dictation-meter";
 import type { Dictated } from "@/state/dictation";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import type { DictationField } from "@/state/dictation-kept";
@@ -74,21 +74,16 @@ export const DictateButton = ({
         }
       >
         {status === undefined ? null : (
-          <Text
-            accessibilityLiveRegion="polite"
-            className={main ? "text-center" : "flex-1"}
-            variant={
-              dictation.notice === undefined && !dictation.noSignal
-                ? "caption"
-                : "error"
-            }
-          >
-            {status}
-          </Text>
+          <View className={main ? "w-full" : "min-w-0 flex-1"}>
+            <DictationSignal
+              level={
+                dictation.phase === "recording" ? dictation.level : undefined
+              }
+              status={status}
+              warning={dictation.notice !== undefined || dictation.noSignal}
+            />
+          </View>
         )}
-        {dictation.phase === "recording" ? (
-          <DictationLevel level={dictation.level} />
-        ) : null}
         {dictation.phase === "idle" ? null : (
           <CancelDictation
             standalone={recordLabel !== undefined}
@@ -237,25 +232,6 @@ const useConfirmDiscard = (discard: () => void) => {
     ]);
   };
 };
-
-export const DictationLevel = ({ level }: { level: number }) => (
-  <View
-    accessibilityElementsHidden
-    className="h-6 w-16 overflow-hidden rounded-full"
-    importantForAccessibility="no-hide-descendants"
-  >
-    {DictationMeter === null ? (
-      <View className="bg-secondary my-auto h-1.5 overflow-hidden rounded-full">
-        <View
-          className="bg-foreground h-full"
-          style={{ width: `${Math.round(level * 100)}%` }}
-        />
-      </View>
-    ) : (
-      <DictationMeter level={level} style={StyleSheet.absoluteFill} />
-    )}
-  </View>
-);
 
 /** What the microphone says next to it: how long it listened, or why a dictation gave no text. */
 const useDictationStatus = ({

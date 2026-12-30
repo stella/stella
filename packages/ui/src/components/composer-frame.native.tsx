@@ -67,6 +67,9 @@ type ComposerFrameProps = Omit<ViewProps, "children"> &
      * only the bordered box.
      */
     Box?: ComponentType<PropsWithChildren> | undefined;
+    /** A temporary status in place of draft text keeps the controls beside
+     * it. Its height must never latch a multi-line layout for the next draft. */
+    inlineStatus?: boolean;
   };
 
 /**
@@ -89,6 +92,7 @@ export const ComposerFrame = ({
   attachments,
   Box,
   empty,
+  inlineStatus = false,
   leading,
   ring,
   stature,
@@ -96,7 +100,7 @@ export const ComposerFrame = ({
   trailing,
   ...viewProps
 }: ComposerFrameProps) => {
-  const { layout, measured } = useComposerLayout(stature, empty);
+  const { layout: draftLayout, measured } = useComposerLayout(stature, empty);
   // A line grows with the reader's text size, as the text does.
   const { fontScale } = useWindowDimensions();
   const measureText = (event: LayoutChangeEvent) => {
@@ -105,6 +109,7 @@ export const ComposerFrame = ({
       COMPOSER_NATIVE_LINE_HEIGHT * fontScale,
     );
   };
+  const layout = inlineStatus ? "bar" : draftLayout;
   const bar = layout === "bar";
 
   // The text cell keeps its place among the row's children in both layouts,
@@ -115,17 +120,27 @@ export const ComposerFrame = ({
     <>
       {above}
       {attachments}
-      <View className={COMPOSER_ROW_CLASS[layout]}>
+      <View
+        className={
+          inlineStatus
+            ? "flex-row items-center gap-2 px-2 py-2"
+            : COMPOSER_ROW_CLASS[layout]
+        }
+      >
         {bar ? (
           <View className={COMPOSER_BAR_SEAT_CLASS}>{leading}</View>
         ) : null}
-        <View className={COMPOSER_TEXT_CELL_CLASS[layout]}>
+        <View
+          className={
+            inlineStatus ? "min-w-0 flex-1" : COMPOSER_TEXT_CELL_CLASS[layout]
+          }
+        >
           <View
             className={cn(
               COMPOSER_TEXT_REGION_MAX_HEIGHT_CLASS,
               stature === "large" && COMPOSER_LARGE_TEXT_CLASS,
             )}
-            onLayout={measureText}
+            onLayout={inlineStatus ? undefined : measureText}
           >
             {text}
           </View>

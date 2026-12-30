@@ -55,7 +55,7 @@ export const DictationBubble = ({
           ))}
         </p>
         <DotScope
-          className="shrink-0"
+          className="h-6 w-[174px] min-w-0 shrink"
           loudnessRef={loudnessRef}
           phase={stage.phase}
         />

@@ -7,6 +7,11 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
+import {
+  paintSpeech,
+  recentSpeech,
+  SPEECH_FRAME_MS,
+} from "@stll/ui/speech-level";
 
 import {
   advanceDotScope,
@@ -118,17 +123,15 @@ const drawDotScope = (
   }
 };
 
-/**
- * DPR-aware dot-matrix speech visualizer for the dictation preview panel.
- * Reacts to live microphone loudness while listening, transitions to a smooth
- * cool sweep while finishing, and settles into a static braided dot field when
- * reduced motion is requested.
- */
 export const DotScope = (props: DotScopeProps | CapsuleProps) => {
   if (props.variant === "capsule") {
     return <Capsule {...props} />;
   }
-  return <DotMatrix {...props} />;
+  return props.phase === "listening" ? (
+    <RecentSpeech {...props} />
+  ) : (
+    <TransitionScope {...props} />
+  );
 };
 
 const Capsule = ({ muted, wave }: CapsuleProps) => (
@@ -149,7 +152,32 @@ const Capsule = ({ muted, wave }: CapsuleProps) => (
 
 const CAPSULE_HEIGHTS = [5, 11, 17, 9, 21, 14, 18, 8, 4] as const;
 
-const DotMatrix = ({ phase, loudnessRef, className }: DotScopeProps) => {
+const RecentSpeech = ({ loudnessRef, className }: DotScopeProps) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const still = useLatest(usePrefersReducedMotion());
+  useExternalSyncEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) {
+      return undefined;
+    }
+    const sample = recentSpeech();
+    const start = performance.now();
+    const tick = () => {
+      paintSpeech(
+        canvas,
+        sample(performance.now() - start, loudnessRef.current),
+        still.current,
+      );
+    };
+    tick();
+    const timer = window.setInterval(tick, SPEECH_FRAME_MS);
+    return () => window.clearInterval(timer);
+  }, [loudnessRef, still]);
+  return <canvas aria-hidden="true" className={className} ref={ref} />;
+};
+
+// Keep the cool finishing sweep and reduced-motion pose.
+const TransitionScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<DotScopeState | null>(null);
   const reduceMotion = usePrefersReducedMotion();
