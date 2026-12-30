@@ -24,6 +24,12 @@ const DETAIL_CLOSE_DELAY_MS = 120;
 export const DOTTED_DETAIL_RULE_CLASS =
   "decoration-foreground-placeholder hover:decoration-current data-popup-open:decoration-current focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-3 focus-visible:ring-2 focus-visible:outline-none";
 
+type DottedDetailProps = DottedDetailContract & {
+  /** Lists and other structured content are navigated item by item. Keep
+   * them out of the flat description read when the card opens. */
+  structured?: boolean;
+};
+
 /**
  * Words with a light dotted underline: point at them, and a small card says
  * more.
@@ -43,8 +49,9 @@ export const DottedDetail = ({
   children,
   title,
   detail,
+  structured = false,
   "data-slot": slot = "dotted-detail",
-}: DottedDetailContract) => (
+}: DottedDetailProps) => (
   <Popover>
     <PopoverTrigger
       className={cn(
@@ -69,9 +76,15 @@ export const DottedDetail = ({
       sideOffset={6}
     >
       <PopoverTitle size="sm">{title}</PopoverTitle>
-      <PopoverDescription className="text-pretty" render={<div />}>
-        {detail}
-      </PopoverDescription>
+      {structured ? (
+        <div className="text-muted-foreground text-sm text-pretty">
+          {detail}
+        </div>
+      ) : (
+        <PopoverDescription className="text-pretty" render={<div />}>
+          {detail}
+        </PopoverDescription>
+      )}
     </PopoverPanel>
   </Popover>
 );

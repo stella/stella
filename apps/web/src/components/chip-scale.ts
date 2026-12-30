@@ -1,51 +1,72 @@
+import "./chip-scale.css";
+
 import { TOUCH_TARGET_CLASS } from "@stll/ui/touch-target";
 import { cn } from "@stll/ui/utils";
 
 /**
- * The one size scale every chip draws with: the attachment chips of each
- * composer (pasted or quoted text, a file, an image, a slash command) and the
- * reference pills (a case, a document, an entity, a skill). A chip kind picks
- * its icon and label and never its own height, so a quotation sits at the
- * same size as the screenshot or case number beside it.
+ * - `row`: fixed 20px chips in a row of controls (attachment trays, context
+ *   lines, panels) so siblings share one height regardless of container text.
+ * - `text`: `em`-scaled chips in running text (messages, answers, composers,
+ *   comments) so the surrounding sentence sets size and weight.
  */
-// One height under every pointer: a chip is a label in a line of text or a
-// row of chips, so it never grows to a finger's size; its controls do, below.
+export type ChipScale = "row" | "text";
+
 // Single-line labels have the same normal leading as TruncatedText. At
 // text-xs the 18px line fits the 20px surface with a border on each side.
-export const CHIP_HEIGHT_CLASS = "h-5 leading-normal";
+export const CHIP_HEIGHT_CLASS = {
+  row: "h-5 leading-normal",
+  text: "h-(--chip-text-height)",
+} as const satisfies Record<ChipScale, string>;
 
-export const CHIP_ICON_CLASS = "size-3 shrink-0";
+// Non-truncating text pills (anonymized values) may wrap onto multiple lines.
+export const CHIP_WRAP_HEIGHT_CLASS = "min-h-(--chip-text-height)";
 
-/**
- * The touch target of a control in or on a chip that is not a `Button` (a
- * link title, a pill that opens or hints): the shared coarse-pointer reach
- * (`TOUCH_TARGET_CLASS`), which every `Button` already draws, so the chip's
- * box, its row's height and its neighbours' places stay as they are. A chip
- * with no control (a static label) takes no target at all.
- *
- * Targets never overlap, so a tap always reaches the control under it. A
- * target reaches 2px past its control; two 16px actions keep 24px between
- * their centres (`CHIP_GAP_CLASS`, WCAG 2.5.8 spacing), rows of chips wrap at
- * least 4px apart, and a pill in a line of text keeps its line 24px tall
- * (`CHIP_LINE_CLEARANCE_CLASS`), so the lines above and below it stay clear.
- */
+export const CHIP_ICON_CLASS = {
+  row: "size-3 shrink-0",
+  text: "size-[0.8em] shrink-0",
+} as const satisfies Record<ChipScale, string>;
+
+export const CHIP_TILE_CLASS = {
+  row: "size-4 shrink-0",
+  text: "size-[1.05em] shrink-0",
+} as const satisfies Record<ChipScale, string>;
+
+export const CHIP_PILL_CLASS = {
+  row: cn("gap-0.5 rounded-sm px-1 text-xs font-medium", CHIP_HEIGHT_CLASS.row),
+  text: CHIP_HEIGHT_CLASS.text,
+} as const satisfies Record<ChipScale, string>;
+
+// 16em matches 14rem at text-sm (14px) while keeping the same character budget
+// at text-base and text-xl; 1ch leaves room for the space and caret after it.
+export const CHIP_PILL_MAX_WIDTH_CLASS = {
+  row: "max-w-[min(14rem,calc(100%-1ch))]",
+  text: "max-w-[min(16em,calc(100%-1ch))]",
+} as const satisfies Record<ChipScale, string>;
+
+// Under a coarse pointer the 8px gap puts two action centres 24px apart
+// (WCAG 2.5.8 spacing) so their 2px touch targets never overlap.
+export const CHIP_ATTACHMENT_CLASS = {
+  row: cn(
+    "gap-1 rounded-md px-1.5 text-xs pointer-coarse:gap-2",
+    CHIP_HEIGHT_CLASS.row,
+  ),
+  text: cn("pointer-coarse:gap-2", CHIP_HEIGHT_CLASS.text),
+} as const satisfies Record<ChipScale, string>;
+
+export const CHIP_ATTACHMENT_ACTION_CLASS = {
+  row: "size-4 shrink-0",
+  text: "size-[1.15em] shrink-0",
+} as const satisfies Record<ChipScale, string>;
+
+export const CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS = {
+  row: "max-w-40",
+  text: "max-w-[16em]",
+} as const satisfies Record<ChipScale, string>;
+
+// Coarse-pointer touch reach for non-Button controls on a chip (`Button`
+// already draws `TOUCH_TARGET_CLASS`). Static chips take no target.
 export const CHIP_TOUCH_TARGET_CLASS = cn("relative", TOUCH_TARGET_CLASS);
 
-/**
- * The space between the parts of a chip. Under a coarse pointer it widens to
- * 8px, which puts two 16px actions' centres 24px apart: their touch targets
- * meet at the midpoint and never overlap.
- */
-export const CHIP_GAP_CLASS = "gap-1 pointer-coarse:gap-2";
-
-/**
- * A pill in a line of text holds the line at least 24px tall under a coarse
- * pointer, so its touch target ends where the next line's begins.
- */
+// Keeps an in-text interactive chip's line at least 24px tall under a coarse
+// pointer so adjacent lines' touch targets do not overlap.
 export const CHIP_LINE_CLEARANCE_CLASS = "pointer-coarse:my-0.5";
-
-/** An action inside a chip (expand, remove) fits within the chip's height. */
-export const CHIP_ACTION_CLASS = cn(
-  "hover:bg-accent focus-visible:outline-ring inline-flex size-4 shrink-0 items-center justify-center rounded-sm focus-visible:outline-2",
-  CHIP_TOUCH_TARGET_CLASS,
-);

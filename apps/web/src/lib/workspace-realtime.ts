@@ -565,6 +565,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createRateEntry: {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
+  createTimeEntryRate: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
   deleteRateEntry: {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },

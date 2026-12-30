@@ -1,5 +1,21 @@
 # @stll/cli
 
+## 11.2.0
+
+### Minor Changes
+
+- [#13283](https://github.com/stella/stella/pull/13283) [`1d53417`](https://github.com/stella/stella/commit/1d53417cf36224c10d6dfbb9428e37f217968fd1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability views update` accepts `removeUnknownFilters: true` on its own to remove filters that stella cannot apply. Ordinary layout edits keep those filters.
+
+- [#13393](https://github.com/stella/stella/pull/13393) [`6887bdb`](https://github.com/stella/stella/commit/6887bdbb350a7fe8f27427f45f4dab457ae81902) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability number-series create` and `update` accept a `nextSequence` the current period continues from. `stella capability number-series draft-preview` shows the next number and the numbers a higher start leaves unused before anything is saved, and `preview` steps over numbers already used.
+
+- [#13273](https://github.com/stella/stella/pull/13273) [`56d462e`](https://github.com/stella/stella/commit/56d462e80fd9493c22c15c8be09c255eba676470) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns emails sent to a matter that were not filed.
+
+### Patch Changes
+
+- [#13385](https://github.com/stella/stella/pull/13385) [`91e9d24`](https://github.com/stella/stella/commit/91e9d24a9cea46df239f81055f237bd1afbbedbd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability chat threads update` accepts the optional `expectedThread`: with `stored`, a chat that no longer exists answers 404 with `chat_thread_not_found` and is not created again.
+
+- [#13449](https://github.com/stella/stella/pull/13449) [`6e2ff91`](https://github.com/stella/stella/commit/6e2ff918a63bd3f5acc6e4076b37f87b7eb9d1b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe how the main practice country sets the default time zone in the organization settings reference.
+
 ## 11.1.0
 
 ### Minor Changes

@@ -12,6 +12,8 @@ import {
   type EInvoiceUnitName,
 } from "@stll/api-contract/e-invoice-codes";
 
+import { arrayOrEmpty } from "@/api/lib/array";
+
 /**
  * The invoice as text for search and AI reads: the same fields, in the same
  * order, as the Files preview shows them. Values are the file's own literals.
@@ -124,6 +126,11 @@ const invoiceText = (invoice: EInvoice): string[] => {
     ...field("Tax point date", invoice.taxPointDate),
     ...field("Due date", invoice.dueDate),
     ...field("Currency", invoice.currency),
+    ...arrayOrEmpty(invoice.precedingInvoices).map(({ number, issueDate }) =>
+      issueDate === null
+        ? `Preceding invoice: ${number}`
+        : `Preceding invoice: ${number} (${issueDate})`,
+    ),
     ...partyText("Seller", invoice.seller),
     ...partyText("Buyer", invoice.buyer),
     ...(invoice.lines.length === 0

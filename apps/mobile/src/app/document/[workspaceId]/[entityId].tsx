@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -405,6 +406,7 @@ const OpenedDocument = ({
   const [phase, setPhase] = useState<Phase>({ status: "opening" });
   const [ready, setReady] = useState(false);
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const search = useDocumentFind();
   const [zoom, setZoom] = useState(FIT_ZOOM);
   const [appearance, setAppearance] = useState<ViewerAppearance>("system");
@@ -662,7 +664,10 @@ const OpenedDocument = ({
       <Stack.Screen
         options={{
           headerRight: () => (
-            <View className="flex-row items-center gap-2">
+            <View
+              className="flex-row items-center gap-2"
+              style={{ maxWidth: windowWidth - HEADER_LEADING_WIDTH }}
+            >
               {searchable ? search.button : null}
               {editing.phase.status === "viewing" ? (
                 <Button
@@ -1150,8 +1155,15 @@ const LegalFilePreview = ({
 };
 
 /**
+ * The header's margins and back button. A native header does not hold its
+ * trailing side to the screen, so that side is given what they leave.
+ */
+const HEADER_LEADING_WIDTH = 84;
+
+/**
  * The header while a document is open for editing: whether the edits are
- * stored, and Done, which saves the rest as the document's new version.
+ * stored, and Done, which saves the rest as the document's new version. A
+ * long state wraps and shrinks; Done keeps its place.
  */
 const EditingStatus = ({
   phase,
@@ -1169,7 +1181,15 @@ const EditingStatus = ({
   }
   return (
     <View style={styles.editing}>
-      <Text variant="caption">{t(saveState)}</Text>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        numberOfLines={2}
+        style={styles.saveState}
+        variant="caption"
+      >
+        {t(saveState)}
+      </Text>
       <Button hitSlop={8} onPress={onDone} size="inline" variant="link">
         <Text style={{ color: colors.text }} variant="headline">
           {t("done")}
@@ -1188,7 +1208,11 @@ const styles = StyleSheet.create({
   editing: {
     alignItems: "center",
     flexDirection: "row",
+    flexShrink: 1,
     gap: 12,
+  },
+  saveState: {
+    flexShrink: 1,
   },
 });
 

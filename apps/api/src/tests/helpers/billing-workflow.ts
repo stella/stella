@@ -68,6 +68,7 @@ const makeScope = () => ({
   organizationId: mintAuthProviderId<"organization">(),
   workspaceId: createSafeId<"workspace">(),
   actors: {
+    admin: mintAuthProviderId<"user">(),
     owner: mintAuthProviderId<"user">(),
     member: mintAuthProviderId<"user">(),
     intern: mintAuthProviderId<"user">(),
@@ -147,6 +148,7 @@ const workflow = (
       | ""
       | "/batch"
       | "/arrangement"
+      | "/first"
       | {
           sellerProfileId: SafeId<"sellerProfile">;
           child?: "/logo" | "/default";

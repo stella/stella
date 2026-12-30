@@ -27,6 +27,7 @@ import {
   CircleCheckIcon,
 } from "@stll/ui/icons";
 import { PopoverPanel } from "@stll/ui/popover";
+import { Quote } from "@stll/ui/prose";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 
 import {
@@ -302,9 +303,7 @@ export const AnswerQuote = ({ children }: { children?: ReactNode }) => {
 
   return (
     <figure className="my-3" data-answer-quote={answerQuoteMarker(state)}>
-      <blockquote className="text-foreground-strong-muted border-border border-s-2 ps-3 italic [&>p]:my-1.5">
-        {children}
-      </blockquote>
+      <Quote variant="answer">{children}</Quote>
       <QuoteCaption quote={text} state={state} />
     </figure>
   );

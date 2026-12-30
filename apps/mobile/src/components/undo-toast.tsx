@@ -1,8 +1,7 @@
 import { createContext, use, useRef, useState } from "react";
 import type { PropsWithChildren } from "react";
 
-import { GlassView } from "expo-glass-effect";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
@@ -10,6 +9,7 @@ import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
+import { MessageSurface } from "@/components/message-surface";
 import { WindowOverlay } from "@/components/window-overlay";
 import { Undo2Icon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
@@ -125,18 +125,7 @@ const UndoToastPill = ({
   return (
     <WindowOverlay>
       <View pointerEvents="box-none" style={[styles.host, { bottom }]}>
-        {Platform.OS === "ios" ? (
-          <GlassView glassEffectStyle="regular" style={styles.pill}>
-            {content}
-          </GlassView>
-        ) : (
-          <View
-            className="border-border bg-card border shadow-md"
-            style={styles.pill}
-          >
-            {content}
-          </View>
-        )}
+        <MessageSurface style={styles.pill}>{content}</MessageSurface>
       </View>
     </WindowOverlay>
   );

@@ -197,87 +197,91 @@ const seededIndex = (name: string, length: number): number => {
 
 const cloneBlocks = (blocks: Block[]): Block[] => structuredClone(blocks);
 
-export const buildValidateAstInputs = async (): Promise<ValidateAstInput[]> => {
+/** One stored decision as parsed, and its deterministic malformed variants. */
+export const validateAstInputsOf = (
+  fixture: ValidateAstFixture,
+): ValidateAstInput[] => {
   const inputs: ValidateAstInput[] = [];
-  for (const fixture of await buildValidateAstFixtures()) {
-    const source = fixture.validationMarkup ?? fixture.markup;
-    const blocks = fixture.parse().blocks;
-    inputs.push({ name: `${fixture.name}#current`, source, blocks });
-    const paragraphs = blocks
-      .map((block, index) => ({ block, index }))
-      .filter(({ block }) => block.type === "paragraph");
-    if (paragraphs.length > 0) {
-      const selected = paragraphs.at(
-        seededIndex(`${fixture.name}:drop`, paragraphs.length),
-      );
-      if (selected === undefined) {
-        continue;
-      }
-      const dropped = cloneBlocks(blocks);
-      dropped.splice(selected.index, 1);
-      inputs.push({
-        name: `${fixture.name}#dropped-paragraph`,
-        source,
-        blocks: dropped,
-      });
-      const duplicate = cloneBlocks(blocks);
-      duplicate.splice(
-        selected.index,
-        0,
-        ...duplicate.slice(selected.index, selected.index + 1),
-      );
-      inputs.push({
-        name: `${fixture.name}#duplicated-paragraph`,
-        source,
-        blocks: duplicate,
-      });
-      const merged = cloneBlocks(blocks);
-      const target = merged.at(selected.index);
-      if (target !== undefined) {
-        target.plainText = target.plainText.replace(/\s+/u, "");
-      }
-      inputs.push({
-        name: `${fixture.name}#merged-words`,
-        source,
-        blocks: merged,
-      });
+  const source = fixture.validationMarkup ?? fixture.markup;
+  const blocks = fixture.parse().blocks;
+  inputs.push({ name: `${fixture.name}#current`, source, blocks });
+  const paragraphs = blocks
+    .map((block, index) => ({ block, index }))
+    .filter(({ block }) => block.type === "paragraph");
+  if (paragraphs.length > 0) {
+    const selected = paragraphs.at(
+      seededIndex(`${fixture.name}:drop`, paragraphs.length),
+    );
+    if (selected === undefined) {
+      return inputs;
     }
-    if (blocks.length > 1) {
-      const reordered = cloneBlocks(blocks);
-      const index = seededIndex(`${fixture.name}:reorder`, blocks.length - 1);
-      reordered.splice(
-        index,
-        2,
-        ...reordered.slice(index, index + 2).toReversed(),
-      );
-      inputs.push({
-        name: `${fixture.name}#reordered-blocks`,
-        source,
-        blocks: reordered,
-      });
+    const dropped = cloneBlocks(blocks);
+    dropped.splice(selected.index, 1);
+    inputs.push({
+      name: `${fixture.name}#dropped-paragraph`,
+      source,
+      blocks: dropped,
+    });
+    const duplicate = cloneBlocks(blocks);
+    duplicate.splice(
+      selected.index,
+      0,
+      ...duplicate.slice(selected.index, selected.index + 1),
+    );
+    inputs.push({
+      name: `${fixture.name}#duplicated-paragraph`,
+      source,
+      blocks: duplicate,
+    });
+    const merged = cloneBlocks(blocks);
+    const target = merged.at(selected.index);
+    if (target !== undefined) {
+      target.plainText = target.plainText.replace(/\s+/u, "");
     }
-    const footnotes = blocks
-      .map((block, index) => ({ block, index }))
-      .filter(
-        ({ block }) =>
-          (block.type === "paragraph" || block.type === "table") &&
-          block.note?.type === "footnote",
-      );
-    if (footnotes.length > 0) {
-      const selected = footnotes.at(
-        seededIndex(`${fixture.name}:footnote`, footnotes.length),
-      );
-      if (selected === undefined) {
-        continue;
-      }
-      const removed = cloneBlocks(blocks);
-      removed.splice(selected.index, 1);
-      inputs.push({
-        name: `${fixture.name}#removed-footnote`,
-        source,
-        blocks: removed,
-      });
+    inputs.push({
+      name: `${fixture.name}#merged-words`,
+      source,
+      blocks: merged,
+    });
+  }
+  if (blocks.length > 1) {
+    const reordered = cloneBlocks(blocks);
+    const index = seededIndex(`${fixture.name}:reorder`, blocks.length - 1);
+    reordered.splice(
+      index,
+      2,
+      ...reordered.slice(index, index + 2).toReversed(),
+    );
+    inputs.push({
+      name: `${fixture.name}#reordered-blocks`,
+      source,
+      blocks: reordered,
+    });
+  }
+  const footnotes = blocks
+    .map((block, index) => ({ block, index }))
+    .filter(
+      ({ block }) =>
+        (block.type === "paragraph" || block.type === "table") &&
+        block.note?.type === "footnote",
+    );
+  if (footnotes.length > 0) {
+    const selected = footnotes.at(
+      seededIndex(`${fixture.name}:footnote`, footnotes.length),
+    );
+    if (selected === undefined) {
+      return inputs;
     }
+    const removed = cloneBlocks(blocks);
+    removed.splice(selected.index, 1);
+    inputs.push({
+      name: `${fixture.name}#removed-footnote`,
+      source,
+      blocks: removed,
+    });
   }
   return inputs;
 };
+
+export const buildValidateAstInputs = async (): Promise<ValidateAstInput[]> =>
+  (await buildValidateAstFixtures()).flatMap(validateAstInputsOf);

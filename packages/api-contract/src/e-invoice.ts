@@ -51,6 +51,10 @@ export const eInvoiceSchema = v.object({
   /** The source's own type code, such as `380`, `TD01` or ISDOC `1`. */
   typeCode: stated,
   number: stated,
+  /** Document-level references in source order. No link to a stored invoice is implied. */
+  precedingInvoices: v.optional(
+    v.array(v.object({ number: v.string(), issueDate: stated })),
+  ),
   issueDate: stated,
   taxPointDate: stated,
   dueDate: stated,

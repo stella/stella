@@ -23,8 +23,11 @@ const PLAIN_XF =
 const HEADER_XF =
   '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>';
 
+/** Positions in the `<fonts>` list `styles.xml` writes. */
+const FONT_IDS = { plain: 0, bold: 1, link: 2 } as const;
+
 type BodyStyle = {
-  bold: boolean;
+  font: keyof typeof FONT_IDS;
   fill: string | undefined;
   /** `null` for text, which has no number format. */
   format: { id: number } | { code: string } | null;
@@ -65,7 +68,7 @@ export const createStyles = () => {
     );
   };
 
-  const bodyStyleId = ({ bold, fill, format }: BodyStyle): number => {
+  const bodyStyleId = ({ font, fill, format }: BodyStyle): number => {
     const fillId =
       fill === undefined
         ? NO_FILL_ID
@@ -74,16 +77,16 @@ export const createStyles = () => {
           );
     const applied = [
       format === null ? "" : ' applyNumberFormat="1"',
-      bold ? ' applyFont="1"' : "",
+      font === "plain" ? "" : ' applyFont="1"',
       fill === undefined ? "" : ' applyFill="1"',
     ].join("");
     return cellXfs.idOf(
-      `<xf numFmtId="${formatId(format)}" fontId="${bold ? 1 : 0}" fillId="${fillId}" borderId="1" xfId="0"${applied} applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`,
+      `<xf numFmtId="${formatId(format)}" fontId="${FONT_IDS[font]}" fillId="${fillId}" borderId="1" xfId="0"${applied} applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`,
     );
   };
 
   // Every workbook has a body and a header style, whatever its cells use.
-  bodyStyleId({ bold: false, fill: undefined, format: null });
+  bodyStyleId({ font: "plain", fill: undefined, format: null });
   const headerStyleId = cellXfs.idOf(HEADER_XF);
 
   const toXml = (): string => {
@@ -104,9 +107,10 @@ export const createStyles = () => {
         : "";
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-${formatsXml}  <fonts count="2">
+${formatsXml}  <fonts count="3">
     <font><sz val="11"/><color theme="1"/><name val="Aptos"/></font>
     <font><b/><sz val="11"/><color rgb="FF111827"/><name val="Aptos"/></font>
+    <font><u/><sz val="11"/><color rgb="FF1D4ED8"/><name val="Aptos"/></font>
   </fonts>
   <fills count="${fillsXml.length}">
     ${fillsXml.join("\n    ")}

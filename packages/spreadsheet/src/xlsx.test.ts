@@ -50,6 +50,8 @@ const read = async (table: SpreadsheetTable, options?: WriteOptions) => {
           shown:
             value.type === "number" ? SSF.format(format, value.number) : null,
           bold: fonts[xf.fontId]?.bold,
+          underline: fonts[xf.fontId]?.underline,
+          color: fonts[xf.fontId]?.color ?? null,
           fill: fills[xf.fillId]?.fgColor ?? null,
           formula,
         };
@@ -193,6 +195,24 @@ describe("a workbook read back by another parser", () => {
       expect.stringContaining("FDECEC"),
     ]);
     expect(rows.at(1)?.at(0)?.fill).toBeNull();
+  });
+
+  test("styles linked cells as links, except in the totals row", async () => {
+    const link: SpreadsheetCell = {
+      type: "text",
+      text: "Lease.docx",
+      hyperlink: "https://app.example.test/d",
+    };
+    const { rows } = await read({
+      columns: [{ header: "File" }, { header: "Note" }],
+      rows: [[link, text("plain")]],
+      totals: [link, text("")],
+    });
+
+    expect(rows.at(1)?.at(0)).toMatchObject({ underline: true, bold: false });
+    expect(rows.at(1)?.at(0)?.color?.toUpperCase()).toContain("1D4ED8");
+    expect(rows.at(1)?.at(1)).toMatchObject({ underline: false, bold: false });
+    expect(rows.at(2)?.at(0)).toMatchObject({ underline: false, bold: true });
   });
 
   test(

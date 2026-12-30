@@ -142,6 +142,9 @@ test.each(CASES)(
     await screen.findByRole("button", {
       name: messages.fileDetail.saveComparison,
     });
+    expect(
+      screen.queryAllByText(messages.fileDetail.compareVerified),
+    ).toHaveLength(sentences.length === 0 ? 1 : 0);
     expect(screen.queryAllByText(LEFT).map((node) => node.textContent)).toEqual(
       sentences,
     );
