@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { expectSavedTextTurns } from "../helpers/chat-history";
@@ -61,11 +62,11 @@ test(
 
     const thread = new URL(page.url()).pathname;
     const transcript = page.getByRole("log");
-    await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible(
-      {
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      },
-    );
+    await expect(
+      transcript.getByRole("button", { name: messages.common.regenerate }),
+    ).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
 
     // New-thread navigation settles after its first response, so exercise the
     // overlap on a second turn inside the stable thread route. The editor's
@@ -121,7 +122,9 @@ test(
     const followup = transcript.locator("[data-chat-turn-id]").filter({
       has: page.getByText(draftText, { exact: true }),
     });
-    const finished = followup.getByRole("button", { name: "Retry" });
+    const finished = followup.getByRole("button", {
+      name: messages.common.regenerate,
+    });
     await expect(finished).toBeVisible(ready);
     expect(new URL(page.url()).pathname).toBe(thread);
     const questions = [opening, MOCK_CHAT_PROMPT.continuous, draftText];
@@ -163,7 +166,9 @@ test("a streamed tool input does not re-render the page per delta", async ({
     { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
   );
   const transcript = page.getByRole("log");
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import runChatContinuation from "../agent/chat-continuation.flow";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect, test } from "../helpers/test";
@@ -24,7 +25,9 @@ test("reloading a running turn rejoins its answer without duplication", async ({
   });
   const transcript = page.getByRole("log");
   const stop = page.getByRole("button", { name: "Stop", exact: true });
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await expect(stop).toBeHidden({
@@ -122,7 +125,9 @@ test("Stop in another tab cancels a detached turn and settles both viewers", asy
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await expect(
-    page.getByRole("log").getByRole("button", { name: "Retry" }),
+    page
+      .getByRole("log")
+      .getByRole("button", { name: messages.common.regenerate }),
   ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
@@ -131,7 +136,9 @@ test("Stop in another tab cancels a detached turn and settles both viewers", asy
   try {
     await observer.goto(page.url(), { waitUntil: "commit" });
     await expect(
-      observer.getByRole("log").getByRole("button", { name: "Retry" }),
+      observer
+        .getByRole("log")
+        .getByRole("button", { name: messages.common.regenerate }),
     ).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -105,6 +105,7 @@ export const DocumentUnavailable = ({
   previewOnly?: boolean;
 }) => {
   const t = useTranslations();
+  const failureId = useId();
   const { entityId, fieldId, fileName, workspaceId } = file;
   const query = useQuery(entityOptions(workspaceId, entityId));
   useQueryViewError(queryView(query), "DocumentUnavailable:entity");
@@ -121,7 +122,11 @@ export const DocumentUnavailable = ({
     <ScrollArea className="h-full min-h-0 w-full">
       <div className="flex min-h-full flex-col p-6 text-center">
         <div className="my-auto flex flex-col items-center">
-          <p role="alert" className="max-w-[29rem] text-sm text-balance">
+          <p
+            id={failureId}
+            role="alert"
+            className="max-w-[29rem] text-sm text-balance"
+          >
             {message}
           </p>
           <div className="mt-4 w-fit max-w-full">
@@ -132,6 +137,7 @@ export const DocumentUnavailable = ({
                 retry && (
                   <Button
                     key="retry"
+                    aria-describedby={failureId}
                     size="sm"
                     variant="outline"
                     onClick={retry}

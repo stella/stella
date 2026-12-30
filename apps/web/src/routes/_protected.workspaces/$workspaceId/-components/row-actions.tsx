@@ -69,6 +69,7 @@ import {
 } from "@/components/inspector/pdf-sign-action";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import Tooltip from "@/components/tooltip";
+import { aiCellRetryLabelKey } from "@/components/workspaces/ai-cell-state.logic";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
 import {
   buildSelectionParentLookup,
@@ -1178,6 +1179,7 @@ export const RowActions = ({
             metadataTarget={cellMetadataTarget}
             onRetry={handleRetryCell}
             retryDisabled={retryDisabled}
+            retryLabelKey={aiCellRetryLabelKey(cellField)}
             workspaceId={workspaceId}
           />,
         )}
@@ -1542,6 +1544,7 @@ const RowCellMenuActions = ({
   metadataTarget,
   onRetry,
   retryDisabled,
+  retryLabelKey,
   workspaceId,
 }: {
   canRetry: boolean;
@@ -1550,6 +1553,7 @@ const RowCellMenuActions = ({
   metadataTarget: RowActionsProps["cellMetadataTarget"];
   onRetry: () => Promise<void>;
   retryDisabled: boolean;
+  retryLabelKey: ReturnType<typeof aiCellRetryLabelKey>;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -1564,7 +1568,7 @@ const RowCellMenuActions = ({
           onClick={() => detached(onRetry(), "row-actions.retry-cell")}
         >
           <RefreshCwIcon />
-          {t("common.retry")}
+          {t(retryLabelKey)}
         </MenuItem>
       )}
       <CellLockMenuItem

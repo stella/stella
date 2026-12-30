@@ -1273,6 +1273,7 @@
       "sourceCode": "Codice sorgente",
       "statusWaiting": "In attesa",
       "subagent": "Sottoattività in corso",
+      "subagentExplore": "Esamina i file",
       "toggleDetails": "Mostra o nascondi i dettagli",
       "unrestoredFields": "{count, plural, one {# campo non è stato compilato} many {# campi non sono stati compilati} other {# campi non sono stati compilati}} con valori reali in modalità anonimizzata. Controlla: {fields}",
       "updatePlan": "Aggiornamento del piano",

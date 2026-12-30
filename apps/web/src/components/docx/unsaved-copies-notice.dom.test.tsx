@@ -166,10 +166,15 @@ test("opening without a copy needs only the document read", async () => {
 test.each([{ refuseOnce: "document" }, { refuseOnce: "list" }] as const)(
   "a failed $refuseOnce check offers another try",
   async ({ refuseOnce }) => {
-    const { button, view } = mount({ refuseOnce });
+    const { view } = mount({ refuseOnce });
     await view.findByText(folio.unsavedCopyCheckFailed);
     expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
-    fireEvent.click(await button(messages.common.retry));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: messages.common.retry,
+        description: folio.unsavedCopyCheckFailed,
+      }),
+    );
     await view.findByText(folio.unsavedCopySafe);
     expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
   },

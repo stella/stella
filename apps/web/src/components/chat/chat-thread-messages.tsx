@@ -197,6 +197,7 @@ import type {
   ChatUITools,
   PersistedChatMessage,
   RegisteredChatUIToolCallPart,
+  ResolvedChatAssistantTurnOutcome,
 } from "@/components/chat/chat-ui-tools";
 import {
   getAwaitedAssistantMessageId,
@@ -205,6 +206,7 @@ import {
   isApprovalPart,
   isOpaquePersistedChatToolCallPart,
   isPendingApprovalPart,
+  resolveChatAssistantTurnOutcome,
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
@@ -2392,6 +2394,15 @@ const PausedTurnNotice = ({
   );
 };
 
+const answerRetryLabelKey = (
+  outcome: ResolvedChatAssistantTurnOutcome,
+  endedUnfinished: boolean,
+) =>
+  !endedUnfinished &&
+  (outcome.type === "completed" || outcome.type === "legacy-completed")
+    ? "common.regenerate"
+    : "common.retry";
+
 const AssistantMessageActions = ({
   latest,
   turnRunning,
@@ -2428,9 +2439,10 @@ const AssistantMessageActions = ({
   const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
-  const outcome = message.metadata?.turnOutcome;
+  const outcome = resolveChatAssistantTurnOutcome(message);
+  const retryLabel = t(answerRetryLabelKey(outcome, endedUnfinished));
   const stoppedByUser =
-    outcome?.type === "cancelled" && outcome.reason === "user-stop";
+    outcome.type === "cancelled" && outcome.reason === "user-stop";
 
   const unfinished = endedUnfinished && !stoppedByUser;
 
@@ -2472,7 +2484,7 @@ const AssistantMessageActions = ({
           {text && <ActionRowCopyControl text={text} />}
           {canRetry && (
             <ActionRowButton
-              aria-label={t("common.retry")}
+              aria-label={retryLabel}
               onClick={() => {
                 detached(
                   onResend?.({ messageId: message.id }),
@@ -2481,7 +2493,7 @@ const AssistantMessageActions = ({
               }}
             >
               <RotateCcwIcon />
-              {t("common.retry")}
+              {retryLabel}
             </ActionRowButton>
           )}
           {!turnRunning && comments === 0 && (

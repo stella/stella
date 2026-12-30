@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
@@ -111,14 +111,16 @@ type UnsavedCopiesNoticeProps = DocumentTarget & {
 };
 
 const CopyCheckFailed = ({ retry }: { retry: () => Promise<unknown> }) => {
+  const failureId = useId();
   const t = useTranslations();
   return (
     <div
       role="status"
       className="text-muted-foreground flex items-center gap-2 px-3 pt-3 text-sm"
     >
-      {t("folio.unsavedCopyCheckFailed")}
+      <span id={failureId}>{t("folio.unsavedCopyCheckFailed")}</span>
       <Button
+        aria-describedby={failureId}
         variant="ghost"
         size="sm"
         onClick={() => detached(retry(), "unsaved-copies-notice.retry")}

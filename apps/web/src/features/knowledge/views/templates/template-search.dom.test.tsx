@@ -153,7 +153,9 @@ describe("a list whose rows are away", () => {
     );
     // A page that failed is not asked for again unasked.
     expect(loadMore).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
     expect(retry).toHaveBeenCalledTimes(1);
   });
 });
