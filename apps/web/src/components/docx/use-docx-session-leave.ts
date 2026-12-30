@@ -27,6 +27,10 @@ class DocumentCopyUnavailableError extends TaggedError(
 }> {}
 
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
+  copySource: {
+    buffer: ArrayBuffer | undefined;
+    shapesAllowed: boolean | undefined;
+  };
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "canEditCollaboratively"
@@ -129,7 +133,14 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
 
   const saveCopy = async () => {
     const written = await Result.tryPromise({
-      try: async () => await writeDocumentCopy(editorRef.current),
+      try: async () =>
+        await writeDocumentCopy(editorRef.current, {
+          ...options.copySource,
+          changed:
+            hasUnsentText ||
+            options.editSession.isDirty ||
+            options.hasSessionChangesRef.current,
+        }),
       catch: (error) => error,
     });
     const saved = written.andThen((buffer) =>

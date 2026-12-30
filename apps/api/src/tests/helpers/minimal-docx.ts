@@ -66,3 +66,8 @@ export const minimalDocx = async (
   }
   return await zip.generate({ compression: "store" });
 };
+
+export const GROUPED_PICTURE = `<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml">
+<v:group><v:shape style="width:2in;height:1in"><v:textbox><w:txbxContent>
+<w:p><w:r><w:t>Rent</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape><v:line from="0,0" to="1,1"/></v:group>
+</w:pict></w:r></w:p>`;
