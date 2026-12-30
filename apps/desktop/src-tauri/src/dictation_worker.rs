@@ -465,6 +465,10 @@ mod engine {
       pcm: &[f32],
       run: super::Run<'_>,
     ) -> super::Transcribed {
+      #[cfg(feature = "proof-windows-dictation")]
+      if crate::dictation_proof::active() {
+        return crate::dictation_proof::transcribe(pcm, run.prewarm);
+      }
       let Some(loaded) = self.load(model_path) else {
         return (None, None);
       };

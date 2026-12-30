@@ -102,6 +102,8 @@ mod dictation_pacing;
 mod dictation_paste;
 mod dictation_pauses;
 mod dictation_preview;
+#[cfg(feature = "proof-windows-dictation")]
+mod dictation_proof;
 mod dictation_retype;
 #[cfg(dictation)]
 mod dictation_sounds;
@@ -516,6 +518,9 @@ pub fn run() {
 
       // Verify the linked account's picture once per start.
       account_avatar::refresh(&handle);
+
+      #[cfg(feature = "proof-windows-dictation")]
+      dictation_proof::enable_for_proof(&handle);
 
       // Handle tray menu events
       {

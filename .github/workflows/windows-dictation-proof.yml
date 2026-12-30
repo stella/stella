@@ -1,0 +1,121 @@
+name: Windows dictation proof
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [proof/windows-dictation]
+
+permissions: {}
+
+jobs:
+  proof:
+    name: Prove dictation bar and insertion on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - name: Checkout
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Bun with install cache
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
+
+      - name: Install dependencies
+        uses: ./.git/workflow-actions/.github/actions/ci-install
+        with:
+          cache-write: restore
+          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
+          log-file: "${{ runner.temp }}/bun-install/windows-dictation-proof.log"
+        env:
+          BUN_INSTALL_GLOBAL_STORE: "0"
+          NPM_TOKEN: ""
+
+      - name: Setup Rust
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-rust
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust dependencies and build artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: ${{ runner.os }}-desktop-rust-desktop-windows-dry-run-${{ env.TARGET }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-desktop-rust-desktop-windows-dry-run-${{ env.TARGET }}-
+
+      - name: Fetch Rust dependencies
+        timeout-minutes: 10
+        run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target "$TARGET"
+
+      - name: Install the Vulkan SDK
+        timeout-minutes: 20
+        uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: use
+
+      - name: Build Windows installer with proof feature
+        timeout-minutes: 40
+        working-directory: apps/desktop
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          echo '{"plugins":{"updater":{"endpoints":["https://127.0.0.1:9/latest.json"]}}}' \
+            > "$RUNNER_TEMP/no-updates.json"
+          bun --bun tauri build --target "$TARGET" --bundles nsis \
+            --features proof-windows-dictation \
+            --config "$RUNNER_TEMP/no-updates.json"
+
+      - name: Run Windows dictation proof
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/windows-dictation-proof.ps1 -OutDir "$env:RUNNER_TEMP\dictation-proof"
+
+      - name: Collect application logs
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dictation-proof/logs"
+          cp "$APPDATA"/legal.stella.desktop/logs/* "$RUNNER_TEMP/dictation-proof/logs/" || true
+
+      - name: Upload proof screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-dictation-proof-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/dictation-proof/
+            ${{ runner.temp }}/bun-install/*.log
+          retention-days: 7
+          if-no-files-found: warn
