@@ -591,12 +591,16 @@ describe("the judge a decision is signed by", () => {
     ],
     ["on one line with a colon", ["JUDr. Roman Fiala, předseda senátu:"]],
     [
-      "on one line with a capitalised title behind a degree",
-      ["Ing. Doc. JUDr. Roman Fiala předseda senátu"],
-    ],
-    [
       "on one line with a dash and the mark in brackets",
       ["JUDr. Roman Fiala - předseda senátu (v. r.)"],
+    ],
+    [
+      "above the docket the print repeats",
+      ["JUDr. Roman Fiala", "předseda senátu", "29 Odo 231/2002"],
+    ],
+    [
+      "on one line behind several degrees",
+      ["Ing. Doc. JUDr. Roman Fiala předseda senátu"],
     ],
     [
       "on one line with an engineer's degree first",
@@ -608,6 +612,9 @@ describe("the judge a decision is signed by", () => {
         "JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu",
         "JUDr. Ing. Pavla Horáka, Ph.D.,",
         "předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+        "JUDr. Jany Novákové, Ph.D., předsedkyně senátu.",
+        "JUDr. Jany Novákové, Ph.D.,",
+        "předsedkyně senátu v předmětném dovolacím řízení.",
         "JUDr. Jany Novákové, Ph.D., předsedkyně senátu",
         "23 Cdo v předmětném dovolacím řízení.",
         "JUDr. Jany Novákové, Ph.D.,",
