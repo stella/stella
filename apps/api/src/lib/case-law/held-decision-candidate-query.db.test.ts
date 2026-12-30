@@ -30,7 +30,7 @@ import {
   matchHostDecisionsTx,
   readHostMatch,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
@@ -564,6 +564,7 @@ test("dated attachment lookup can use both docket indexes", async () => {
   `);
   await db.execute(sql`ANALYZE ${caseLawDecisions}`);
   const queries: { text: string; params: unknown[] }[] = [];
+  const ecliValues = ["ECLI:CZ:VSPH:2003:8.TO.90.2003.1"];
   const captured = drizzle({
     client,
     logger: {
@@ -586,7 +587,7 @@ test("dated attachment lookup can use both docket indexes", async () => {
           decisionDate: czech.decisionDate,
           caseNumber: "8 To 90/03",
           statedOrder: undefined,
-          ecliValues: null,
+          ecliValues,
           docketKeys: ["8to90/03"],
         },
       }),
@@ -628,6 +629,43 @@ test("another year spelling never outweighs an ECLI that names a different decis
     host: { id: named },
   });
   const silent = await f.host({ ...full, ecli: null });
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: silent },
+  });
+});
+
+test("a retired copy without an ECLI never attaches a record to a decision whose ECLI differs", async () => {
+  const f = await fixture(34);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.97.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 97/03",
+    ecli: ecli(1),
+  };
+  const retiredCopyOf = async (
+    canonicalDecisionId: SafeId<"caseLawDecision">,
+  ) => {
+    const retiredDecisionId = await f.host({
+      ...czech,
+      caseNumber: "8 To 97/2003",
+      docketFamilyKey: "8to97/2003",
+      ecli: null,
+    });
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId,
+      canonicalDecisionId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+  };
+  // The live decision is reached through its retired copy only.
+  const live = { ...czech, caseNumber: "live copy", docketFamilyKey: null };
+  await retiredCopyOf(await f.host({ ...live, ecli: ecli(2) }));
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const silent = await f.host({ ...live, ecli: null });
+  await retiredCopyOf(silent);
   expect(await f.match(incoming)).toMatchObject({
     type: "one",
     host: { id: silent },

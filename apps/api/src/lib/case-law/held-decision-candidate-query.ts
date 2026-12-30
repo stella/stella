@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
   attachmentYearAlternative,
@@ -166,6 +166,16 @@ const docketSpelledAs = (
     ]),
   });
 
+/** The row states one of these ECLIs, or none at all. */
+const statesNoOtherEcli = (ecli: AnyPgColumn, values: readonly string[]) =>
+  or(
+    isNull(ecli),
+    inArray(
+      sql`upper(${ecli})`,
+      values.map((value) => value.toLocaleUpperCase("und")),
+    ),
+  );
+
 const candidateDocketPredicate = (
   path: Exclude<CandidateIdentityPath, { basis: "ecli" }>,
   country: string,
@@ -182,7 +192,8 @@ const candidateDocketPredicate = (
   if (path.basis !== "court-docket-date" || alternate === null) {
     return stated;
   }
-  // The other year spelling is weaker evidence than two ECLIs that differ.
+  // The other year spelling is weaker evidence than two ECLIs that differ,
+  // on the matched row and on the decision a retired copy stands for.
   return or(
     stated,
     and(
@@ -193,12 +204,9 @@ const candidateDocketPredicate = (
       ),
       path.ecliValues === null
         ? undefined
-        : or(
-            isNull(caseLawDecisions.ecli),
-            inArray(
-              sql`upper(${caseLawDecisions.ecli})`,
-              path.ecliValues.map((value) => value.toLocaleUpperCase("und")),
-            ),
+        : and(
+            statesNoOtherEcli(caseLawDecisions.ecli, path.ecliValues),
+            statesNoOtherEcli(canonical.ecli, path.ecliValues),
           ),
     ),
   );
