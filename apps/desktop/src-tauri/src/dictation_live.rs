@@ -937,6 +937,8 @@ enum Input {
   Stretch(usize, Vec<f32>, Speech),
   /// The speaker paused after this much recording.
   Pause(Duration),
+  #[cfg(test)]
+  Sync(Sender<()>),
 }
 
 /// The background thread of one dictation.
@@ -990,6 +992,10 @@ impl<T: Transcribe + Send + 'static> Live<T> {
                 if transcription.pause(recorded) && tell_heard.send(taken).is_err() {
                   tracing::debug!("dictation ended before its stop phrase was heard");
                 }
+              }
+              #[cfg(test)]
+              Input::Sync(done) => {
+                let _ = done.send(());
               }
             }
           }
@@ -1049,6 +1055,15 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   pub fn pause(&self, recorded: Duration) {
     if self.inputs.send(Input::Pause(recorded)).is_err() {
       tracing::warn!("dictation transcription stopped early");
+    }
+  }
+
+  /// Waits until the background thread has processed every input queued so far.
+  #[cfg(test)]
+  pub(crate) fn sync(&self) {
+    let (tx, rx) = mpsc::channel();
+    if self.inputs.send(Input::Sync(tx)).is_ok() {
+      let _ = rx.recv();
     }
   }
 

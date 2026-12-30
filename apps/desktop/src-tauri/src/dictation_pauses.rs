@@ -50,6 +50,8 @@ pub struct Segmenter {
   gate: FrameGate,
   /// Samples of quiet frames since the last loud one, across cuts.
   quiet_run: usize,
+  /// Total loud frames judged so far, across cuts.
+  loud_frames: u64,
   /// Absolute sample offset of `pending[0]` from the start of the stream.
   offset: u64,
 }
@@ -107,6 +109,7 @@ impl Segmenter {
       signal: false,
       gate: FrameGate::default(),
       quiet_run: 0,
+      loud_frames: 0,
       offset: 0,
     }
   }
@@ -153,6 +156,7 @@ impl Segmenter {
       self.drop_front(start.saturating_sub(self.lead));
     }
     self.heard = true;
+    self.loud_frames += 1;
     self.loud_run += self.frame;
     self.max_loud_run = self.max_loud_run.max(self.loud_run);
     self.quiet_since = None;
@@ -216,6 +220,11 @@ impl Segmenter {
   /// Whether speech since the last cut is still held.
   pub const fn holds_speech(&self) -> bool {
     self.heard
+  }
+
+  /// Total loud frames judged so far, across cuts.
+  pub const fn loud_frames(&self) -> u64 {
+    self.loud_frames
   }
 
   /// Hands out the speech held since the last cut once a pause follows it,

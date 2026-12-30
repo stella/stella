@@ -325,6 +325,8 @@ struct StopSignals {
   keying: Keying,
   /// Whether any stop phrase is listened for.
   listening: bool,
+  /// Whether new speech has been captured since the last resume.
+  speech_since_resume: bool,
   /// How long the audio has been quiet at its end.
   quiet: Duration,
   /// Whether the background thread answered that the text ends with one,
@@ -341,6 +343,7 @@ const fn stop_step(signals: StopSignals) -> StopStep {
   let StopSignals {
     keying,
     listening,
+    speech_since_resume,
     quiet,
     heard,
     speech_held,
@@ -349,11 +352,59 @@ const fn stop_step(signals: StopSignals) -> StopStep {
     Keying::Held | Keying::Pausing | Keying::Paused | Keying::Resuming => {
       StopStep::Wait
     }
-    Keying::Locked if !listening || quiet.as_nanos() < STOP_PAUSE.as_nanos() => {
+    Keying::Locked
+      if !listening
+        || !speech_since_resume
+        || quiet.as_nanos() < STOP_PAUSE.as_nanos() =>
+    {
       StopStep::Wait
     }
     Keying::Locked if heard && !speech_held => StopStep::Finish,
     Keying::Locked => StopStep::Ask,
+  }
+}
+
+/// Evaluates stop-phrase progress on a recording tick, draining any stale
+/// answer while paused or waiting for new speech after a resume.
+fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
+  segmenter: &mut Segmenter,
+  live: &mut Live<T>,
+  keying: Keying,
+  listening: bool,
+  awaiting_speech_after_resume: &mut Option<u64>,
+  recorded: Duration,
+) -> bool {
+  let speech_since_resume = match *awaiting_speech_after_resume {
+    None => true,
+    Some(before)
+      if matches!(keying, Keying::Locked | Keying::Resuming)
+        && segmenter.loud_frames() > before =>
+    {
+      *awaiting_speech_after_resume = None;
+      true
+    }
+    Some(_) => false,
+  };
+  // Drain any outstanding answer even when paused or awaiting resumed speech.
+  // The resumed stream must not act on a stop phrase heard before the pause.
+  let step = stop_step(StopSignals {
+    keying,
+    listening,
+    speech_since_resume,
+    quiet: segmenter.quiet_for(),
+    heard: live.stop_heard(),
+    speech_held: segmenter.holds_speech(),
+  });
+  match step {
+    StopStep::Wait => false,
+    StopStep::Ask => {
+      if let Some(stretch) = segmenter.cut_at_pause() {
+        live.send(stretch);
+      }
+      live.pause(recorded);
+      false
+    }
+    StopStep::Finish => true,
   }
 }
 
@@ -529,6 +580,7 @@ fn act(
       };
       // Before the owner can open the microphone, never after.
       if pending == Keying::Resuming {
+        capture.awaiting_speech_after_resume = Some(capture.segmenter.loud_frames());
         dictation_preview::paused(app, false);
       }
       if capture.recorder.stop.0.send(signal).is_ok() {
@@ -760,6 +812,9 @@ struct Capture {
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
   keying: Keying,
+  /// Loud-frame count at the last resume; stop phrases stay quiet until new
+  /// speech arrives on the resumed recording.
+  awaiting_speech_after_resume: Option<u64>,
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
   /// The account the dictation started for, and its custom words.
@@ -787,28 +842,14 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
-    // Drain any outstanding answer even when paused. The next stream must
-    // not act on a stop phrase heard before the microphone closed.
-    let step = stop_step(StopSignals {
-      keying: self.keying,
-      listening: !self.stop_phrases.is_empty(),
-      quiet: self.segmenter.quiet_for(),
-      heard: self.live.stop_heard(),
-      speech_held: self.segmenter.holds_speech(),
-    });
-    match step {
-      StopStep::Wait => false,
-      StopStep::Ask => {
-        if let Some(stretch) = self.segmenter.cut_at_pause() {
-          self.live.send(stretch);
-        }
-        self.live.pause(Duration::from_secs_f64(
-          self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
-        ));
-        false
-      }
-      StopStep::Finish => true,
-    }
+    check_stop_phrase(
+      &mut self.segmenter,
+      &mut self.live,
+      self.keying,
+      !self.stop_phrases.is_empty(),
+      &mut self.awaiting_speech_after_resume,
+      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1))),
+    )
   }
 
   /// Discards the dictation, texts in progress included, without waiting
@@ -915,6 +956,7 @@ fn begin(
     sounded: false,
     media: None,
     keying: Keying::Held,
+    awaiting_speech_after_resume: None,
     stop_phrases,
     account,
     custom_words,
@@ -3842,11 +3884,19 @@ mod tests {
     let heard = StopSignals {
       keying: Keying::Locked,
       listening: true,
+      speech_since_resume: true,
       quiet: STOP_PAUSE,
       heard: true,
       speech_held: false,
     };
     assert_eq!(stop_step(heard), StopStep::Finish);
+    assert_eq!(
+      stop_step(StopSignals {
+        speech_since_resume: false,
+        ..heard
+      }),
+      StopStep::Wait
+    );
     for keying in [
       Keying::Held,
       Keying::Pausing,
@@ -3876,6 +3926,187 @@ mod tests {
       ..heard
     };
     assert_eq!(stop_step(more), StopStep::Ask);
+  }
+
+  struct ScriptedTranscriber {
+    replies: std::collections::VecDeque<&'static str>,
+    gate: Option<(Sender<()>, Receiver<()>)>,
+  }
+
+  impl crate::dictation_live::Transcribe for ScriptedTranscriber {
+    fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
+      self.local(_samples)
+    }
+
+    fn local(&mut self, _samples: &[f32]) -> Option<String> {
+      if let Some((entered, release)) = self.gate.take() {
+        let _ = entered.send(());
+        let _ = release.recv();
+      }
+      Some(self.replies.pop_front().unwrap_or_default().to_string())
+    }
+  }
+
+  struct StopHarness {
+    rate: u32,
+    segmenter: Segmenter,
+    live: Live<ScriptedTranscriber>,
+    keying: Keying,
+    awaiting_speech_after_resume: Option<u64>,
+    recorded: usize,
+  }
+
+  impl StopHarness {
+    fn new(
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
+      let rate = 16_000;
+      let transcription = Transcription::new(
+        ScriptedTranscriber {
+          replies: replies.iter().copied().collect(),
+          gate,
+        },
+        Destination::Local,
+        true,
+      )
+      .listening_for(vec!["stop dictation".to_string()]);
+      let live = Live::start(transcription, rate, Arc::default()).unwrap();
+      Self {
+        rate,
+        segmenter: Segmenter::new(rate),
+        live,
+        keying: Keying::Locked,
+        awaiting_speech_after_resume: None,
+        recorded: 0,
+      }
+    }
+
+    fn push_audio(&mut self, millis: usize, amplitude: f32) -> bool {
+      let count = (self.rate as usize * millis) / 1_000;
+      let samples: Vec<f32> = (0..count)
+        .map(|i| if i % 2 == 0 { amplitude } else { -amplitude })
+        .collect();
+      self.recorded += samples.len();
+      for stretch in self.segmenter.push(&samples) {
+        self.live.send(stretch);
+      }
+      self.tick()
+    }
+
+    fn push_silence_ticks(&mut self, millis: usize) -> bool {
+      let ticks = millis / 100;
+      for _ in 0..ticks {
+        if self.push_audio(100, 0.0) {
+          return true;
+        }
+        self.live.sync();
+      }
+      false
+    }
+
+    fn tick(&mut self) -> bool {
+      check_stop_phrase(
+        &mut self.segmenter,
+        &mut self.live,
+        self.keying,
+        true,
+        &mut self.awaiting_speech_after_resume,
+        Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate)),
+      )
+    }
+
+    fn pause_and_resume(&mut self) {
+      self.keying = Keying::Paused;
+      assert!(!self.tick());
+      self.awaiting_speech_after_resume = Some(self.segmenter.loud_frames());
+      self.keying = Keying::Resuming;
+      assert!(!self.tick());
+      self.keying = Keying::Locked;
+    }
+
+    fn finish_text(mut self) -> String {
+      let rest = self.segmenter.finish();
+      if rest.signal {
+        self.live.send_rest(rest);
+      }
+      match self.live.finish().unwrap().0 {
+        Ended::Text(text) => text,
+        other => panic!("unexpected dictation outcome: {other:?}"),
+      }
+    }
+  }
+
+  #[test]
+  fn late_stop_phrase_answer_after_resume_does_not_finish() {
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let mut harness = StopHarness::new(
+      &["stop dictation"],
+      Some((entered_tx, release_rx)),
+    );
+    // Speak a stop phrase and wait for the stop-phrase ask to be queued.
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_audio(2_000, 0.0));
+    entered_rx.recv().unwrap();
+    // Pause and resume while the pre-pause stop-phrase answer is still in flight.
+    harness.pause_and_resume();
+    // Release the pre-pause transcription so its stop-phrase answer arrives after resume.
+    release_tx.send(()).unwrap();
+    harness.live.sync();
+    // Neither the late answer nor subsequent silence finishes the resumed dictation.
+    assert!(!harness.tick());
+    assert!(!harness.push_silence_ticks(2_000));
+  }
+
+  #[test]
+  fn resume_followed_only_by_silence_neither_asks_nor_finishes() {
+    let mut harness = StopHarness::new(&["stop dictation"], None);
+    // Speak a stop phrase, then pause before any stop-phrase check fires.
+    assert!(!harness.push_audio(1_200, 0.4));
+    harness.pause_and_resume();
+    // 5 s of silence after resume must not finish the dictation.
+    assert!(!harness.push_silence_ticks(5_000));
+    assert_eq!(harness.finish_text(), "stop dictation");
+  }
+
+  #[test]
+  fn stop_phrase_then_pause_resume_silence_and_more_speech_stays_one_dictation() {
+    for (first, second, expected) in [
+      (
+        "stop dictation",
+        "continue after pause",
+        "stop dictation continue after pause",
+      ),
+      (
+        "we should stop dictation",
+        "only after the hearing",
+        "we should stop dictation only after the hearing",
+      ),
+    ] {
+      let mut harness = StopHarness::new(&[first, second], None);
+      // Speak the first utterance (a stop phrase or sentence ending in one),
+      // pause, resume, stay silent for 2 s (and 5 s for the sentence), then speak more.
+      assert!(!harness.push_audio(1_200, 0.4));
+      harness.pause_and_resume();
+      assert!(!harness.push_silence_ticks(2_000));
+      assert!(!harness.push_silence_ticks(3_000));
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), expected);
+    }
+  }
+
+  #[test]
+  fn stop_phrase_said_after_resume_still_finishes() {
+    let mut harness = StopHarness::new(&["hello", "stop dictation"], None);
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_silence_ticks(1_000));
+    harness.pause_and_resume();
+    assert!(!harness.push_silence_ticks(2_000));
+    // Saying a stop phrase after resume still finishes once quiet.
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(harness.push_silence_ticks(2_500));
   }
 
   #[test]
