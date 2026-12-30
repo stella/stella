@@ -64,6 +64,7 @@ import {
   readPublisherTextPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
+// parser-output-unchanged: [cz-us] Only the unstored hint for matching an older identity is restricted. Stored fields, including the ECLI, are unchanged.
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import {
@@ -399,6 +400,9 @@ const buildEcli = (
 /** A NALUS ECLI printed without its trailing counter segment. */
 const UNCOUNTED_ECLI = /^ECLI:CZ:US:\d{4}:[^.:]+\.US\.\d+\.\d{2}$/iu;
 
+const counterOfSz = (sz: string | undefined) =>
+  parseCounter(/_(?<counter>\d+)$/u.exec(sz ?? "")?.groups?.["counter"]);
+
 /**
  * The counted ECLI earlier releases built for a record NALUS now lists
  * without the counter: the listed spelling plus the record's own counter.
@@ -408,11 +412,35 @@ const UNCOUNTED_ECLI = /^ECLI:CZ:US:\d{4}:[^.:]+\.US\.\d+\.\d{2}$/iu;
 const countedLegacyEcli = (
   listedEcli: string | undefined,
   counter: number | undefined,
+  sz: string | undefined,
 ): string | undefined =>
   listedEcli !== undefined &&
   counter !== undefined &&
+  (counterOfSz(sz) ?? counter) === counter &&
   UNCOUNTED_ECLI.test(listedEcli)
     ? `${listedEcli}.${counter}`
+    : undefined;
+
+type BuiltLegacyEcliOptions = {
+  listedEcli: string | undefined;
+  listedCounter: number | undefined;
+  ecliCounter: number | undefined;
+  sz: string | undefined;
+};
+
+/**
+ * Earlier releases built the ECLI from the docket and the record's counter;
+ * only that exact counted form of the listed spelling counts.
+ */
+const builtLegacyEcli = (
+  builtEcli: string | undefined,
+  { listedEcli, listedCounter, ecliCounter, sz }: BuiltLegacyEcliOptions,
+): string | undefined =>
+  builtEcli !== undefined &&
+  (listedCounter === undefined || listedCounter === ecliCounter) &&
+  countedLegacyEcli(listedEcli, ecliCounter, sz)?.toUpperCase() ===
+    builtEcli.toUpperCase()
+    ? builtEcli
     : undefined;
 
 const parseCounter = (raw: string | undefined): number | undefined => {
@@ -1216,14 +1244,12 @@ const parseDecisionPage = ({
       ecliCounter,
       nalusSz,
     ),
-    // Earlier releases built the ECLI from the docket and the record's
-    // counter; only that exact counted form of the listed spelling counts.
-    legacyEcli:
-      builtEcli !== undefined &&
-      countedLegacyEcli(listedEcli, ecliCounter)?.toUpperCase() ===
-        builtEcli.toUpperCase()
-        ? builtEcli
-        : undefined,
+    legacyEcli: builtLegacyEcli(builtEcli, {
+      listedEcli,
+      listedCounter,
+      ecliCounter,
+      sz: nalusSz,
+    }),
     ecli,
     court,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_US].country,
@@ -2729,7 +2755,7 @@ const listedOnlyDecision = (
       listed.counter,
       listed.sz,
     ),
-    legacyEcli: countedLegacyEcli(listed.ecli, listed.counter),
+    legacyEcli: countedLegacyEcli(listed.ecli, listed.counter, listed.sz),
     ecli: listed.ecli,
     court,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_US].country,
