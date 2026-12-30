@@ -4041,7 +4041,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
           ),
         {
           label: "list_status_read",
-          timeoutMs: LIMITS.caseLawWithdrawalStatusListWaitMs + 1000, // limit under test
+          timeoutMs: LIMITS.caseLawWithdrawalStatusListWaitMs + 1000, // timeout under test
         },
       );
       expect(projection.marker({ decisionId })).toBe(
