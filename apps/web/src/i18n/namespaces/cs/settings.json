@@ -728,14 +728,16 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
       "permissions": {
-        "description": "Když povolení odeberete, AI se začne ptát od vaší další zprávy.",
-        "empty": "Nemáte žádná uložená povolení.",
+        "description": "Když povolení odeberete, AI se začne znovu ptát od vaší další zprávy.",
         "limited": "Tato povolení teď neplatí.",
         "loadFailed": "Povolení se nepodařilo načíst.",
+        "more": "{count, plural, one {+ # další} few {+ # další} many {+ # dalšího} other {+ # dalších}}",
         "open": "Hledat na webu a otevírat nalezené stránky",
         "remove": "Odebrat povolení: {name}",
         "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
-        "search": "Hledat na webu"
+        "search": "Hledat na webu",
+        "serviceEverything": "Cokoli, i měnit a mazat",
+        "serviceReading": "Jen to, co služba označuje jako čtení"
       },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "restricted": "Vaše kancelář umožňuje připojit aplikace jen vybraným členům. Požádejte správce.",

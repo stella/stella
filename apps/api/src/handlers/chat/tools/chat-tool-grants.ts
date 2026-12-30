@@ -53,7 +53,16 @@ export type StoredChatToolGrant = {
   mcpConnectorToolNamespace: string | null;
   /** The connector's name as people read it; null for a tool grant. */
   mcpConnectorName: string | null;
+  /** What the grant covers of the connector while the user's connection keeps
+   *  its present setting; null for a tool grant or without a connection. */
+  mcpConnectorCovers: Exclude<ConnectorGrantCoverage, "nothing"> | null;
 };
+
+/** What a stored grant covers of a service, by the connection's setting. */
+const storedConnectorCoverage = (writePolicy: McpConnectionWritePolicy) =>
+  writePolicy === MCP_CONNECTION_WRITE_POLICY.allowWrites
+    ? "everything"
+    : "reading";
 
 /**
  * The user's `always` grants, plus the grants given in one conversation when
@@ -81,11 +90,20 @@ export const loadChatToolGrants = async ({
           mcpConnectorId: chatToolGrants.mcpConnectorId,
           mcpConnectorSlug: mcpConnectors.slug,
           mcpConnectorName: mcpConnectors.displayName,
+          writePolicy: mcpUserConnections.writePolicy,
         })
         .from(chatToolGrants)
         .leftJoin(
           mcpConnectors,
           eq(mcpConnectors.id, chatToolGrants.mcpConnectorId),
+        )
+        .leftJoin(
+          mcpUserConnections,
+          and(
+            eq(mcpUserConnections.connectorId, chatToolGrants.mcpConnectorId),
+            eq(mcpUserConnections.organizationId, organizationId),
+            eq(mcpUserConnections.userId, userId),
+          ),
         )
         .where(
           and(
@@ -106,8 +124,10 @@ export const loadChatToolGrants = async ({
         "Stored chat tool grants exceed their per-conversation bound",
       );
     }
-    return read.rows.map(({ mcpConnectorSlug, ...grant }) => ({
+    return read.rows.map(({ mcpConnectorSlug, writePolicy, ...grant }) => ({
       ...grant,
+      mcpConnectorCovers:
+        writePolicy === null ? null : storedConnectorCoverage(writePolicy),
       mcpConnectorToolNamespace:
         mcpConnectorSlug === null
           ? null

@@ -729,13 +729,15 @@
       "mcpUrlLabel": "URL du serveur",
       "permissions": {
         "description": "Si vous retirez une autorisation, l’IA vous la redemandera à partir de votre prochain message.",
-        "empty": "Aucune autorisation enregistrée.",
         "limited": "Ces autorisations sont actuellement inactives.",
         "loadFailed": "Impossible de charger les autorisations.",
+        "more": "{count, plural, one {+ # more} other {+ # more}}",
         "open": "Rechercher sur le Web et ouvrir les pages trouvées",
         "remove": "Retirer l’autorisation : {name}",
         "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
-        "search": "Rechercher sur le Web"
+        "search": "Rechercher sur le Web",
+        "serviceEverything": "Anything, including changing and deleting",
+        "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Identifiant privé uniquement",
       "restricted": "Votre cabinet ne permet qu’à certains membres de connecter des applications. Contactez un administrateur.",

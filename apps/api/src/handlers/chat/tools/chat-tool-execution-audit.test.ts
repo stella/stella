@@ -141,6 +141,7 @@ describe("chat tool execution audit", () => {
           mcpConnectorId: null,
           mcpConnectorToolNamespace: null,
           mcpConnectorName: null,
+          mcpConnectorCovers: null,
         },
       ],
       tools: audited,

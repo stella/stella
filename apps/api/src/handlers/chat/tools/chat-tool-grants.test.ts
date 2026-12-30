@@ -70,6 +70,7 @@ const grant = (
     chatThreadId: threadId,
     mcpConnectorToolNamespace: null,
     mcpConnectorName: null,
+    mcpConnectorCovers: null,
     ...subject,
   };
 };

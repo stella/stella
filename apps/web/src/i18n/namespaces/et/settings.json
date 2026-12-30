@@ -729,13 +729,15 @@
       "mcpUrlLabel": "Serveri URL",
       "permissions": {
         "description": "Kui eemaldate loa, hakkab AI alates Teie järgmisest sõnumist uuesti luba küsima.",
-        "empty": "Salvestatud lubasid pole.",
         "limited": "Need load praegu ei kehti.",
         "loadFailed": "Lubasid ei saanud laadida.",
+        "more": "{count, plural, one {+ # more} other {+ # more}}",
         "open": "Otsida veebist ja avada leitud lehti",
         "remove": "Eemalda luba: {name}",
         "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
-        "search": "Otsida veebist"
+        "search": "Otsida veebist",
+        "serviceEverything": "Anything, including changing and deleting",
+        "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",

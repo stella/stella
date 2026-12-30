@@ -729,13 +729,15 @@
       "mcpUrlLabel": "URL del server",
       "permissions": {
         "description": "Se revochi un’autorizzazione, l’AI tornerà a chiedertela dal tuo prossimo messaggio.",
-        "empty": "Nessuna autorizzazione salvata.",
         "limited": "Queste autorizzazioni non sono attive.",
         "loadFailed": "Impossibile caricare le autorizzazioni.",
+        "more": "{count, plural, one {+ # more} other {+ # more}}",
         "open": "Cercare sul web e aprire le pagine trovate",
         "remove": "Revoca l’autorizzazione: {name}",
         "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
-        "search": "Cercare sul web"
+        "search": "Cercare sul web",
+        "serviceEverything": "Anything, including changing and deleting",
+        "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Solo credenziale privata",
       "restricted": "Il tuo studio consente solo ad alcuni membri di collegare app. Chiedi a un amministratore.",

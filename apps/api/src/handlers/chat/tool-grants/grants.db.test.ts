@@ -14,7 +14,9 @@ import {
   auditLogs,
   chatThreads,
   chatToolGrants,
+  MCP_CONNECTION_WRITE_POLICY,
   mcpConnectors,
+  mcpUserConnections,
 } from "@/api/db/schema";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -207,6 +209,50 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
       ]),
     );
     expect(await listEveryChat(ownerB.cookieHeader)).toEqual({ grants: [] });
+
+    // What a service's approval covers follows the reader's own connection.
+    const coversNow = async () =>
+      v
+        .parse(
+          v.object({
+            grants: v.array(
+              v.object({
+                mcpConnectorId: v.nullable(v.string()),
+                mcpConnectorCovers: v.nullable(v.string()),
+              }),
+            ),
+          }),
+          await listEveryChat(ownerA.cookieHeader),
+        )
+        .grants.map((row) => row.mcpConnectorId && row.mcpConnectorCovers)
+        .filter((covers) => covers !== null);
+    const connection = {
+      organizationId: orgAId,
+      connectorId,
+      status: "connected",
+    } as const;
+    await db.insert(mcpUserConnections).values({
+      ...connection,
+      userId: toSafeId<"user">(ownerB.userId),
+      writePolicy: MCP_CONNECTION_WRITE_POLICY.allowWrites,
+    });
+    expect(await coversNow()).toEqual([]);
+    await db.insert(mcpUserConnections).values({
+      ...connection,
+      userId: userAId,
+      writePolicy: MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
+    });
+    for (const [writePolicy, covers] of [
+      [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, "reading"],
+      [MCP_CONNECTION_WRITE_POLICY.allowWrites, "everything"],
+      [MCP_CONNECTION_WRITE_POLICY.readOnly, "reading"],
+    ] as const) {
+      await db
+        .update(mcpUserConnections)
+        .set({ writePolicy })
+        .where(eq(mcpUserConnections.userId, userAId));
+      expect(await coversNow()).toEqual([covers]);
+    }
 
     // 5. Cross-tenant delete is a no-op (grant survives); owner delete removes the row.
     const crossTenantDelete = await api.fetch(

@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permissions";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
+import type { GrantableBuiltInChatToolName } from "@stll/api-contract/chat-tool-grants";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -26,6 +27,7 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { chatToolGrantsOptions } =
   await import("@/features/chat/chat-tool-grants");
+const { resourceMutation } = await import("@/lib/workspace-realtime");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const {
@@ -34,7 +36,7 @@ const {
   createRootRoute,
   createRouter,
 } = await import("@tanstack/react-router");
-const { AlwaysAllowed, PermissionList } =
+const { AlwaysAllowedGroup, useAlwaysAllowed } =
   await import("@/routes/_protected.settings/-components/account/connections/always-allowed");
 const original = globalThis.fetch;
 afterEach(async () => {
@@ -69,6 +71,7 @@ const stepGrant = {
   mcpConnectorId: null,
   mcpConnectorToolNamespace: null,
   mcpConnectorName: null,
+  mcpConnectorCovers: null,
 };
 const serviceGrant = {
   ...stepGrant,
@@ -77,6 +80,7 @@ const serviceGrant = {
   mcpConnectorId: "0199a3c4-5b6d-7e8f-9a0b-000000003003",
   mcpConnectorToolNamespace: "example_notes",
   mcpConnectorName: "Example Notes",
+  mcpConnectorCovers: "reading",
 };
 const fixture = (
   respond: (request: Request) => Promise<Response> | Response,
@@ -130,6 +134,27 @@ const fixture = (
   );
   return { calls, grantCalls, wrap, client };
 };
+/** The list as the Connections page draws it, filtered by its search. */
+const PermissionList = ({ query = "" }: { query?: string }) => (
+  <AlwaysAllowedGroup list={useAlwaysAllowed({ query, read: true })} />
+);
+const listTitle = messages.settings.connections.browserSiteAllowed;
+const nothingAllowed = () =>
+  Response.json({ permissions: [], organizationLimit: "none" });
+const steps = messages.chat.approval.steps;
+const GRANTABLE_STEPS = [
+  "add_comment",
+  "calendar_list_events",
+  "counterparty_check",
+  "create_matter_document",
+  "fetch_url",
+  "fill_template",
+  "reply_comment",
+  "web_search",
+] as const satisfies readonly GrantableBuiltInChatToolName[];
+/** Beside these, a card only reads whether there is a list to lead to. */
+const writes = (calls: readonly string[]) =>
+  calls.filter((call) => !call.startsWith("GET "));
 const searchScope = (...names: string[]): ChatLocalRunApprovalScope => ({
   type: "known",
   paths: [],
@@ -153,7 +178,7 @@ const show = (
   waiting = false,
   tool: "harness_web_search" | "mcp__registry__send" = "harness_web_search",
 ) => {
-  const { wrap, calls } = fixture(respond);
+  const { wrap, calls, client } = fixture(respond);
   const input = { query: "court fees" };
   const answers: string[] = [];
   const decisions: ("approve" | "approve_for_session" | "deny")[] = ["deny"];
@@ -216,7 +241,7 @@ const show = (
       </ChatApprovalContext>,
     ),
   );
-  return { view, answers, calls, id };
+  return { view, answers, calls, client, id };
 };
 test.each([
   { permission: grant, name: labels.alwaysAllow },
@@ -251,18 +276,42 @@ test.each([
   },
 );
 
-test("the permission list opens in a separate tab and leaves the request unanswered", () => {
-  const { view, calls, answers } = show(grant, true, () => Response.json({}));
-  const item = view.getByRole("link", {
-    name: messages.settings.connections.browserSiteAllowed,
-  });
+test("the permission list opens in a separate tab and leaves the request unanswered", async () => {
+  const { view, calls, answers } = show(grant, true, () =>
+    Response.json({ permissions: [stored], organizationLimit: "none" }),
+  );
+  const item = await view.findByRole("link", { name: listTitle });
   expect(item.getAttribute("href")).toBe(
     "/settings/account/connections#settings.connections.browserSiteAllowed",
   );
   expect(item.getAttribute("target")).toBe("_blank");
   expect(view.getByRole("button", { name: labels.allowOnce })).toBeDefined();
   expect(answers).toEqual([]);
-  expect(calls).toEqual([]);
+  expect(calls).toEqual([`GET ${path}`]);
+});
+test("a card leads to the list only while the list is there", async () => {
+  let respond = nothingAllowed;
+  const { view, calls, client } = show(grant, true, () => respond());
+  const link = () => view.queryByRole("link", { name: listTitle });
+  const readAgain = async () => {
+    const reads = calls.length;
+    await act(async () => await client.invalidateQueries());
+    expect(calls.length).toBeGreaterThan(reads);
+  };
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(link()).toBeNull();
+  // Given elsewhere, then removed again while the card is still open.
+  respond = () =>
+    Response.json({ permissions: [stored], organizationLimit: "none" });
+  await readAgain();
+  await waitFor(() => expect(link()).not.toBeNull());
+  respond = nothingAllowed;
+  await readAgain();
+  await waitFor(() => expect(link()).toBeNull());
+  // Settings says that the list could not be read, so there is a place to go.
+  respond = () => Response.json({}, { status: 503 });
+  await readAgain();
+  await waitFor(() => expect(link()).not.toBeNull());
 });
 test.each([null, undefined])(
   "no standing choice without an offer (%s)",
@@ -282,6 +331,9 @@ test.each([true, false])(
       grant,
       session,
       async (request) => {
+        if (request.method === "GET") {
+          return nothingAllowed();
+        }
         posted.push(await request.json());
         return await pending.promise;
       },
@@ -297,7 +349,7 @@ test.each([true, false])(
         (session ? "approve_for_session " : "approve ") + id,
       ]),
     );
-    expect(calls).toEqual([`POST ${path}`]);
+    expect(writes(calls)).toEqual([`POST ${path}`]);
   },
 );
 test("a refusal saves nothing and leaves Allow once available", async () => {
@@ -309,13 +361,14 @@ test("a refusal saves nothing and leaves Allow once available", async () => {
   expect(answers).toEqual([]);
   fireEvent.click(view.getByRole("button", { name: labels.allowOnce }));
   expect(answers).toEqual([`approve ${id}`]);
-  expect(calls).toEqual([`POST ${path}`]);
+  expect(writes(calls)).toEqual([`POST ${path}`]);
 });
 test("a failed answer after storage reports the saved permission and never resends itself", async () => {
   const { view, answers, calls, id } = show(
     grant,
     true,
-    () => Response.json(stored),
+    ({ method }) =>
+      method === "GET" ? nothingAllowed() : Response.json(stored),
     "not_sent",
   );
   fireEvent.click(view.getByRole("button", { name: labels.alwaysAllow }));
@@ -324,7 +377,7 @@ test("a failed answer after storage reports the saved permission and never resen
   expect(view.container.textContent).not.toContain("Antigravity");
   fireEvent.click(view.getByRole("button", { name: labels.allowOnce }));
   expect(answers).toEqual([`approve_for_session ${id}`, `approve ${id}`]);
-  expect(calls).toEqual([`POST ${path}`]);
+  expect(writes(calls)).toEqual([`POST ${path}`]);
 });
 test("Connections filters saved permissions by program and action in the same row", async () => {
   const { wrap, calls } = fixture(() =>
@@ -345,13 +398,7 @@ test("Connections filters saved permissions by program and action in the same ro
       organizationLimit: "none",
     }),
   );
-  const results = (query: string) =>
-    wrap(
-      <AlwaysAllowed
-        query={query}
-        noMatch={<span>{messages.common.noResults}</span>}
-      />,
-    );
+  const results = (query: string) => wrap(<PermissionList query={query} />);
   const view = render(results("Codex"));
   for (const [query, program] of [
     ["Codex", "Codex"],
@@ -368,7 +415,7 @@ test("Connections filters saved permissions by program and action in the same ro
     ).toHaveLength(1);
   }
   view.rerender(results("Claude open the pages"));
-  expect(view.getByText(messages.common.noResults)).toBeTruthy();
+  expect(view.queryByText(listTitle)).toBeNull();
   expect(calls).toEqual([`GET ${path}`]);
 });
 
@@ -386,7 +433,7 @@ test("the list names stella's steps and connected services and removes one", asy
     },
   );
   const view = render(wrap(<PermissionList />));
-  const step = messages.chat.tool.create_matter_document;
+  const step = steps.createDocument;
   await view.findByText(step);
   const openChat = chatToolGrantsOptions({
     activeOrganizationId: USER.activeOrganizationId,
@@ -399,11 +446,11 @@ test("the list names stella's steps and connected services and removes one", asy
   expect(view.getAllByText(words.description)).toHaveLength(1);
   expect(view.container.textContent).not.toContain("create_matter_document");
   expect(view.container.textContent).not.toContain("example_notes");
-  // The organization's limit is about programs, so it stands above theirs.
-  const text = view.container.textContent;
-  expect(text.indexOf(words.limited)).toBeGreaterThan(
-    text.indexOf("Example Notes"),
-  );
+  expect(view.getByText(words.serviceReading)).toBeTruthy();
+  // The organization's limit is about programs, so only theirs is marked.
+  expect(
+    view.getAllByText(messages.admin.toolHints.setByOrganization),
+  ).toHaveLength(1);
   fireEvent.click(
     view.getByRole("button", {
       name: words.remove.replace("{name}", () => step),
@@ -425,26 +472,17 @@ test("steps and services stand without any program's permission, and search find
     () => Response.json({ permissions: [], organizationLimit: "network" }),
     () => Response.json({ grants: [stepGrant, serviceGrant] }),
   );
-  const results = (query: string) =>
-    wrap(
-      <AlwaysAllowed
-        query={query}
-        noMatch={<span>{messages.common.noResults}</span>}
-      />,
-    );
+  const results = (query: string) => wrap(<PermissionList query={query} />);
   const view = render(results("example notes"));
   await view.findByText("Example Notes");
-  expect(
-    view.queryByText(messages.chat.tool.create_matter_document),
-  ).toBeNull();
+  expect(view.queryByText(steps.createDocument)).toBeNull();
   expect(view.queryByText(words.limited, { exact: false })).toBeNull();
-  view.rerender(results("creating document"));
-  await view.findByText(messages.chat.tool.create_matter_document);
+  view.rerender(results("new documents"));
+  await view.findByText(steps.createDocument);
   expect(view.queryByText("Example Notes")).toBeNull();
   for (const query of ["Codex", "web search"]) {
     view.rerender(results(query));
-    await view.findByText(messages.common.noResults);
-    expect(view.queryByText(words.empty)).toBeNull();
+    expect(view.queryByText(listTitle)).toBeNull();
   }
 });
 
@@ -459,50 +497,100 @@ test("steps that could not be read are a failure, never an empty list", async ()
   );
   const view = render(wrap(<PermissionList />));
   await view.findByText(words.loadFailed);
-  expect(view.queryByText(words.empty)).toBeNull();
+  expect(view.getByText(listTitle)).toBeTruthy();
   unavailable = false;
   fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
-  await view.findByText(messages.chat.tool.create_matter_document);
+  await view.findByText(steps.createDocument);
 });
 
-test("landing on a closed permission fold opens it once and leaves it under the reader's control", async () => {
+test("a link lands on the title once the list is read", async () => {
   const { landOnSetting } =
     await import("@/routes/_protected.settings/-components/settings-shell/setting-landing");
   const { wrap } = fixture(() =>
     Response.json({ permissions: [stored], organizationLimit: "none" }),
   );
-  const view = render(wrap(<AlwaysAllowed />));
-  const title = messages.settings.connections.browserSiteAllowed;
-  const trigger = view.getByRole("button", { name: title });
-  expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  const visit = () =>
-    landOnSetting({ content: view.container, titles: [title] });
-  const stop = visit();
+  const view = render(wrap(<PermissionList />));
+  const stop = landOnSetting({ content: view.container, titles: [listTitle] });
   try {
     await waitFor(() =>
-      expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+      expect(document.activeElement?.textContent).toBe(listTitle),
     );
-    expect(document.activeElement).toBe(trigger);
-    await view.findByRole("button", { name: /Remove.*Antigravity/u });
-    const revisit = visit();
-    try {
-      expect(trigger.getAttribute("aria-expanded")).toBe("true");
-      fireEvent.click(trigger);
-      await waitFor(() =>
-        expect(trigger.getAttribute("aria-expanded")).toBe("false"),
-      );
-    } finally {
-      revisit();
-    }
   } finally {
     stop();
   }
 });
 
+test("nothing allowed shows no list, and neither does an unanswered read", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { wrap, client } = fixture(async () => await pending.promise);
+  const view = render(wrap(<PermissionList />));
+  await waitFor(() => expect(client.isFetching()).toBe(1));
+  expect(view.container.textContent).toBe("");
+  pending.resolve(nothingAllowed());
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(view.container.textContent).toBe("");
+});
+
+test("more than five permissions show five and the rest on request", async () => {
+  const names = GRANTABLE_STEPS;
+  const { wrap } = fixture(nothingAllowed, () =>
+    Response.json({
+      grants: names.map((toolName, index) => ({
+        ...stepGrant,
+        id: `0199a3c4-5b6d-7e8f-9a0b-00000000400${index}`,
+        toolName,
+      })),
+    }),
+  );
+  const view = render(wrap(<PermissionList />));
+  const more = await view.findByRole("button", { name: "+ 3 more" });
+  const removals = () =>
+    view.getAllByRole("button", { name: /^Remove permission/u });
+  expect(removals()).toHaveLength(5);
+  fireEvent.click(more);
+  expect(removals()).toHaveLength(8);
+});
+
+test.each([
+  ["reading", words.serviceReading],
+  ["everything", words.serviceEverything],
+  [null, null],
+] as const)(
+  "a service that covers %s says so",
+  async (mcpConnectorCovers, line) => {
+    const { wrap } = fixture(nothingAllowed, () =>
+      Response.json({ grants: [{ ...serviceGrant, mcpConnectorCovers }] }),
+    );
+    const view = render(wrap(<PermissionList />));
+    const row = (await view.findByText("Example Notes")).closest("li");
+    for (const text of [words.serviceReading, words.serviceEverything]) {
+      expect(row?.textContent.includes(text)).toBe(text === line);
+    }
+  },
+);
+
+test("a changed connection reads the list again", async () => {
+  let grants = [serviceGrant];
+  const { wrap, client } = fixture(nothingAllowed, () =>
+    Response.json({ grants }),
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText("Example Notes");
+  grants = [];
+  const change = resourceMutation({
+    mutation: "updateMcpConnection",
+    scope: { type: "organization" },
+    queryClient: client,
+    mutationFn: async () => await Promise.resolve(null),
+  });
+  await act(async () => await change(undefined));
+  await waitFor(() => expect(view.container.textContent).toBe(""));
+});
+
 test("the list reads again on remount and never shows the previous member's rows", async () => {
   let reads = 0;
   const other = Promise.withResolvers<Response>();
-  const { wrap, calls } = fixture(async () =>
+  const { wrap, calls, client } = fixture(async () =>
     ++reads === 3
       ? await other.promise
       : Response.json({
@@ -511,13 +599,13 @@ test("the list reads again on remount and never shows the previous member's rows
         }),
   );
   const view = render(wrap(<PermissionList />));
-  await view.findByText(words.empty);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(view.container.textContent).toBe("");
   view.rerender(wrap(null));
   view.rerender(wrap(<PermissionList />));
   await view.findByText(/Antigravity/u);
   expect(calls).toEqual([`GET ${path}`, `GET ${path}`]);
   view.rerender(wrap(<PermissionList />, { ...USER, id: "member-two" }));
-  expect(view.queryByText(words.empty)).toBeNull();
   expect(view.queryByText(/Antigravity/u)).toBeNull();
   other.resolve(
     Response.json({
@@ -544,8 +632,11 @@ test.each(["network", "approvals"])(
     const view = render(wrap(<PermissionList />));
     await view.findByText(/Antigravity/u);
     expect(view.container.textContent).toContain(words.limited);
+    expect(
+      view.getByText(messages.admin.toolHints.setByOrganization),
+    ).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: /Remove.*Antigravity/u }));
-    await view.findByText(words.empty);
+    await waitFor(() => expect(view.container.textContent).toBe(""));
     expect(calls).toEqual([
       `GET ${path}`,
       `DELETE ${path}/${stored.id}`,
@@ -567,7 +658,7 @@ test("a read error offers retry and a failed removal leaves the permission visib
   });
   const view = render(wrap(<PermissionList />));
   await view.findByText(words.loadFailed);
-  expect(view.queryByText(words.empty)).toBeNull();
+  expect(view.getByText(listTitle)).toBeTruthy();
   unavailable = false;
   fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
   const remove = await view.findByRole("button", {

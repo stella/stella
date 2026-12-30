@@ -729,13 +729,15 @@
       "mcpUrlLabel": "URL do servidor",
       "permissions": {
         "description": "Se você remover uma permissão, a IA voltará a perguntar a partir da sua próxima mensagem.",
-        "empty": "Nenhuma permissão salva.",
         "limited": "Estas permissões estão inativas.",
         "loadFailed": "Não foi possível carregar as permissões.",
+        "more": "{count, plural, one {+ # more} other {+ # more}}",
         "open": "Pesquisar na web e abrir as páginas encontradas",
         "remove": "Remover a permissão: {name}",
         "removeFailed": "Não foi possível remover a permissão. Tente novamente.",
-        "search": "Pesquisar na web"
+        "search": "Pesquisar na web",
+        "serviceEverything": "Anything, including changing and deleting",
+        "serviceReading": "Only what the service marks as reading"
       },
       "privateCredentialOnly": "Somente credencial privada",
       "restricted": "Seu escritório só permite que determinados membros conectem aplicativos. Fale com um administrador.",

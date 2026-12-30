@@ -1,48 +1,42 @@
-import type { ReactElement } from "react";
-
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { getUiLocaleDirection } from "@stll/locales";
 import { Button } from "@stll/ui/button";
-import { GlobeIcon, LockIcon, PencilIcon, PlugIcon } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
-import { ItemRow } from "@stll/ui/rows";
-import { SettingsSection } from "@stll/ui/settings";
-import { cn } from "@stll/ui/utils";
+import { CappedItems } from "@stll/ui/capped-items";
+import { GlobeIcon, PencilIcon, PlugIcon } from "@stll/ui/icons";
+import { ItemRow, RowsPanel, RowsSection } from "@stll/ui/rows";
 
 import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu.logic";
-import {
-  getChatToolIcon,
-  getChatToolTitleKey,
-} from "@/components/chat/chat-ui-tools";
+import { getChatToolIcon } from "@/components/chat/chat-ui-tools";
+import { stepPermissionNameKey } from "@/components/chat/step-permission-names";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import {
-  agentPermissionsOptions,
   removeStandingPermission,
   type StandingPermission,
 } from "@/features/chat/chat-agent-permissions";
 import {
   removeStandingToolGrant,
   type StandingToolGrant,
-  standingToolGrantsOptions,
 } from "@/features/chat/chat-tool-grants";
+import { useStandingPermissions } from "@/features/chat/standing-permissions";
+import type { StandingPermissions } from "@/features/chat/standing-permissions.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
+import type { TranslationKey } from "@/i18n/types";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { type QueryView, queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
-import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
+
+const ROWS_SHOWN = 5;
+const STELLA = "stella";
 
 type PermissionItemProps = {
   icon: typeof GlobeIcon;
   title: string;
-  /** Who acts on the permission; a connected service is its own title. */
-  actor: string | undefined;
+  /** Who acts on the permission, or what it covers of a service. */
+  detail: string | undefined;
   /** Names the permission for a screen reader. */
   name: string;
+  limited: boolean;
   remove: { isError: boolean; isPending: boolean };
   onRemove: () => void;
 };
@@ -50,8 +44,9 @@ type PermissionItemProps = {
 const PermissionItem = ({
   icon,
   title,
-  actor,
+  detail,
   name,
+  limited,
   remove,
   onRemove,
 }: PermissionItemProps) => {
@@ -62,7 +57,15 @@ const PermissionItem = ({
       media={{ type: "icon", icon }}
       title={title}
       description={
-        actor !== undefined && direction === "rtl" ? `\u200F${actor}` : actor
+        detail !== undefined && direction === "rtl" ? `\u200F${detail}` : detail
+      }
+      status={
+        limited
+          ? {
+              tone: "inactive",
+              label: t("admin.toolHints.setByOrganization"),
+            }
+          : undefined
       }
       state={
         remove.isError
@@ -91,7 +94,13 @@ const actionKey = (permission: StandingPermission) =>
     : "settings.connections.permissions.search";
 
 /** What a program on the user's computer may do. */
-const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
+const ProgramRow = ({
+  permission,
+  limited,
+}: {
+  permission: StandingPermission;
+  limited: boolean;
+}) => {
   const t = useTranslations();
   const remove = useResourceMutation({
     resource: {
@@ -106,26 +115,51 @@ const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
     <PermissionItem
       icon={GlobeIcon}
       title={t(actionKey(permission))}
-      actor={program}
+      detail={program}
       name={program}
+      limited={limited}
       remove={remove}
       onRemove={() => remove.mutate(permission.id)}
     />
   );
 };
 
-const STELLA = "stella";
+const SERVICE_REACH_KEYS = {
+  everything: "settings.connections.permissions.serviceEverything",
+  reading: "settings.connections.permissions.serviceReading",
+} as const satisfies Record<
+  NonNullable<StandingToolGrant["mcpConnectorCovers"]>,
+  TranslationKey
+>;
 
-/** The step or the connected service a grant covers, as people read it. */
-const useGrantTitle = () => {
+/** The step or the connected service a grant covers, and who or how far. */
+const useGrantWords = () => {
   const t = useTranslations();
-  return (grant: StandingToolGrant) =>
-    grant.mcpConnectorName ?? t(getChatToolTitleKey(grant.toolName ?? ""));
+  return ({
+    mcpConnectorCovers: covers,
+    mcpConnectorName,
+    toolName,
+  }: StandingToolGrant) => {
+    if (toolName !== null) {
+      return { title: t(stepPermissionNameKey(toolName)), detail: STELLA };
+    }
+    return {
+      title: mcpConnectorName ?? "",
+      detail: covers === null ? undefined : t(SERVICE_REACH_KEYS[covers]),
+    };
+  };
+};
+
+const grantIcon = ({ toolName }: StandingToolGrant) => {
+  if (toolName === null) {
+    return PlugIcon;
+  }
+  return getChatToolIcon(toolName) === "web" ? GlobeIcon : PencilIcon;
 };
 
 /** What stella's own AI may do: one of its steps, or a connected service. */
 const GrantRow = ({ grant }: { grant: StandingToolGrant }) => {
-  const title = useGrantTitle()(grant);
+  const { title, detail } = useGrantWords()(grant);
   const remove = useResourceMutation({
     resource: {
       mutation: "removeStandingToolGrant",
@@ -138,207 +172,129 @@ const GrantRow = ({ grant }: { grant: StandingToolGrant }) => {
     <PermissionItem
       icon={grantIcon(grant)}
       title={title}
-      actor={grant.toolName === null ? undefined : STELLA}
+      detail={detail}
       name={title}
+      limited={false}
       remove={remove}
       onRemove={() => remove.mutate(grant.id)}
     />
   );
 };
 
-const grantIcon = ({ toolName }: StandingToolGrant) => {
-  if (toolName === null) {
-    return PlugIcon;
-  }
-  return getChatToolIcon(toolName) === "web" ? GlobeIcon : PencilIcon;
-};
-
-const usePermissionViews = () => {
-  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
-  const owner = { activeOrganizationId, userId };
-  const programs = queryView(useQuery(agentPermissionsOptions(owner)));
-  const steps = queryView(useQuery(standingToolGrantsOptions(owner)));
-  useQueryViewError(programs, "PermissionList:query");
-  useQueryViewError(steps, "PermissionList:query");
-  return { programs, steps };
-};
-
-type PermissionViews = ReturnType<typeof usePermissionViews>;
-
-/** A list that could not be read, also when older rows are still held. */
-const failedRead = <TData, TError>(view: QueryView<TData, TError>) =>
-  view.type === "error" ||
-  (view.type === "items" && view.refetchError !== undefined)
-    ? view.retry
-    : undefined;
-
-export const PermissionList = () => (
-  <PermissionContent views={usePermissionViews()} />
-);
-
-const PermissionContent = ({
-  views: { programs, steps },
+/** The permissions matching the page's search, by what they allow and whom. */
+export const useAlwaysAllowed = ({
+  query,
+  read,
 }: {
-  views: PermissionViews;
-}) => {
+  query: string;
+  read: boolean;
+}): StandingPermissions => {
   const t = useTranslations();
-  const retryPrograms = failedRead(programs);
-  const retrySteps = failedRead(steps);
-  if (retryPrograms !== undefined || retrySteps !== undefined) {
+  const grantWords = useGrantWords();
+  const list = useStandingPermissions({ read });
+  if (list.type !== "known") {
+    return list;
+  }
+  const listNames = [
+    t("settings.connections.browserSiteAllowed"),
+    t("chat.approval.alwaysAllow"),
+  ];
+  return {
+    ...list,
+    grants: list.grants.filter((grant) => {
+      const { title, detail } = grantWords(grant);
+      return matchesConnectionQuery(query, [
+        ...listNames,
+        title,
+        ...(detail === undefined ? [] : [detail]),
+      ]);
+    }),
+    permissions: list.permissions.filter((permission) =>
+      matchesConnectionQuery(query, [
+        ...listNames,
+        t("catalogue.toolNames.webSearch"),
+        CHAT_LOCAL_HARNESS_NAMES[permission.harness],
+        t(actionKey(permission)),
+      ]),
+    ),
+  };
+};
+
+/**
+ * What AI may do without asking, where each permission is taken back. Hidden
+ * while nothing is allowed; a list that could not be read says so.
+ */
+export const AlwaysAllowedGroup = ({ list }: { list: StandingPermissions }) => {
+  const t = useTranslations();
+  const title = t("settings.connections.browserSiteAllowed");
+  if (list.type === "unknown") {
+    return null;
+  }
+  if (list.type === "failed") {
     return (
-      <RecoverableErrorStatus
-        className="flex items-center justify-between gap-2 text-sm"
-        message={t("settings.connections.permissions.loadFailed")}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              detached(
-                Promise.all([retryPrograms?.(), retrySteps?.()]),
-                "chat-agent-permissions.retry",
-              )
+      <RowsSection title={title}>
+        <RowsPanel>
+          <RecoverableErrorStatus
+            className="flex items-center justify-between gap-2 text-sm"
+            message={t("settings.connections.permissions.loadFailed")}
+            actions={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  detached(list.retry(), "chat-agent-permissions.retry")
+                }
+              >
+                {t("common.tryAgain")}
+              </Button>
             }
-          >
-            {t("common.tryAgain")}
-          </Button>
-        }
-      />
+          />
+        </RowsPanel>
+      </RowsSection>
     );
   }
-  if (programs.type !== "items" || steps.type !== "items") {
-    return <Loader size="sm" label={t("common.loading")} />;
-  }
-  const { permissions, organizationLimit } = programs.items;
-  const { grants } = steps.items;
-  if (permissions.length === 0 && grants.length === 0) {
-    return (
-      <p className="text-muted-foreground pt-2 text-sm">
-        {t("settings.connections.permissions.empty")}
-      </p>
-    );
-  }
-  const limited = organizationLimit !== "none";
-  return (
-    <>
-      <p className="text-muted-foreground pt-2 text-sm">
-        {t("settings.connections.permissions.description")}
-      </p>
-      {grants.length > 0 && (
-        <ul className="-mx-4">
-          {grants.map((grant) => (
-            <GrantRow key={grant.id} grant={grant} />
-          ))}
-        </ul>
-      )}
-      {permissions.length > 0 && (
-        <>
-          {limited && (
-            <p className="text-muted-foreground flex items-center gap-2 text-sm">
-              <LockIcon aria-hidden="true" className="size-4 shrink-0" />
-              {t("admin.toolHints.setByOrganization")} ·{" "}
-              {t("settings.connections.permissions.limited")}
-            </p>
-          )}
-          <ul
-            className={cn(
-              "-mx-4",
-              limited && "[&_[data-slot=rows-title]]:text-muted-foreground",
-            )}
-          >
-            {permissions.map((permission) => (
-              <PermissionRow key={permission.id} permission={permission} />
-            ))}
-          </ul>
-        </>
-      )}
-    </>
-  );
-};
-
-type SearchProps = { query: string; noMatch: ReactElement | false };
-
-// Read once for the filter, including while its fold is closed.
-const PermissionMatches = ({ query, noMatch }: SearchProps) => {
-  const t = useTranslations();
-  const grantTitle = useGrantTitle();
-  const { programs, steps } = usePermissionViews();
-  const label = t("settings.connections.browserSiteAllowed");
-  const listNames = [label, t("chat.approval.alwaysAllow")];
-  const searchNames = [...listNames, t("catalogue.toolNames.webSearch")];
-  const permissions =
-    programs.type === "items"
-      ? programs.items.permissions.filter((permission) =>
-          matchesConnectionQuery(query, [
-            ...searchNames,
-            CHAT_LOCAL_HARNESS_NAMES[permission.harness],
-            t(actionKey(permission)),
-          ]),
-        )
-      : [];
-  const grants =
-    steps.type === "items"
-      ? steps.items.grants.filter((grant) =>
-          matchesConnectionQuery(query, [
-            ...listNames,
-            grantTitle(grant),
-            ...(grant.toolName === null ? [] : [STELLA]),
-          ]),
-        )
-      : [];
-  if (
-    programs.type === "items" &&
-    steps.type === "items" &&
-    failedRead(programs) === undefined &&
-    failedRead(steps) === undefined &&
-    permissions.length === 0 &&
-    grants.length === 0 &&
-    // Only a list that holds nothing at all may say so.
-    (programs.items.permissions.length > 0 ||
-      steps.items.grants.length > 0 ||
-      !matchesConnectionQuery(query, [
-        ...searchNames,
-        t("settings.connections.permissions.search"),
-      ]))
-  ) {
-    return noMatch;
-  }
-  return (
-    <SettingsSection>
-      <SettingsFold label={label} defaultOpen whenClosed="unmount">
-        <PermissionContent
-          views={{
-            programs:
-              programs.type === "items"
-                ? { ...programs, items: { ...programs.items, permissions } }
-                : programs,
-            steps:
-              steps.type === "items"
-                ? { ...steps, items: { ...steps.items, grants } }
-                : steps,
-          }}
+  const { programsLimited } = list;
+  const rows = [
+    ...list.grants.map((grant) => ({
+      id: grant.id,
+      row: <GrantRow key={grant.id} grant={grant} />,
+    })),
+    ...list.permissions.map((permission) => ({
+      id: permission.id,
+      row: (
+        <ProgramRow
+          key={permission.id}
+          limited={programsLimited}
+          permission={permission}
         />
-      </SettingsFold>
-    </SettingsSection>
-  );
-};
-
-export const AlwaysAllowed = (
-  props: { defaultOpen?: boolean } | SearchProps,
-) => {
-  const t = useTranslations();
-  if ("query" in props) {
-    return <PermissionMatches {...props} />;
+      ),
+    })),
+  ];
+  if (rows.length === 0) {
+    return null;
   }
   return (
-    <SettingsSection>
-      <SettingsFold
-        label={t("settings.connections.browserSiteAllowed")}
-        defaultOpen={props.defaultOpen}
-        whenClosed="unmount"
+    <RowsSection
+      title={title}
+      description={t("settings.connections.permissions.description")}
+      footnote={
+        programsLimited && list.permissions.length > 0
+          ? `${t("admin.toolHints.setByOrganization")} · ${t("settings.connections.permissions.limited")}`
+          : undefined
+      }
+    >
+      <CappedItems
+        items={rows}
+        limit={ROWS_SHOWN}
+        placement="list"
+        labels={{
+          showLess: t("common.showLess"),
+          showMore: (count) =>
+            t("settings.connections.permissions.more", { count }),
+        }}
       >
-        <PermissionList />
-      </SettingsFold>
-    </SettingsSection>
+        {({ row }) => row}
+      </CappedItems>
+    </RowsSection>
   );
 };

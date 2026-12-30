@@ -75,7 +75,8 @@ export const standingToolGrantsOptions = ({
       retry: false,
     }),
     {
-      resources: [RESOURCE_TYPE.USER],
+      // Disconnecting a service takes its permission along.
+      resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.MCP_CONNECTOR],
       scope: {
         type: "organization",
         organizationId: activeOrganizationId,
