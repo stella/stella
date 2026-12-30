@@ -50,6 +50,10 @@ export const ITALIAN_DECISION_TYPES = {
   S: "sentenza",
   O: "ordinanza",
 } as const;
+export const ITALIAN_HEADNOTES_STATE = {
+  PRESENT: "present",
+  PUBLISHER_STATES_NONE: "publisher-states-none",
+} as const;
 const isDecisionType = (
   type: string,
 ): type is keyof typeof ITALIAN_DECISION_TYPES =>
@@ -302,13 +306,30 @@ export const parseItalianMassime = (xml: string) =>
     );
     const records = [];
     const headers = [];
+    let emptyGroupCount = 0;
     const byDecision = new Map<string, Set<string>>();
     for (const { entry, head, identity } of entries) {
-      const items = many(entry, "massime").flatMap((group) =>
-        many(group, "massima"),
-      );
+      const groups = many(entry, "massime");
+      if (!groups.length) {
+        return invalid("Missing massime group");
+      }
+      if (
+        groups.some(
+          (group) =>
+            group.children.some((child) => child.tagName !== "massima") ||
+            group.childNodes.some(
+              (child) => isText(child) && (child.nodeValue ?? "").trim() !== "",
+            ),
+        )
+      ) {
+        return invalid("Unexpected massime child");
+      }
+      const items = groups.flatMap((group) => many(group, "massima"));
+      const headnotesState = items.length
+        ? ITALIAN_HEADNOTES_STATE.PRESENT
+        : ITALIAN_HEADNOTES_STATE.PUBLISHER_STATES_NONE;
       if (!items.length) {
-        return invalid("Empty massime group");
+        emptyGroupCount++;
       }
       // Preserve the publisher group intact. Its header and serialized
       // XML belong to the group, regardless of how many children it has.
@@ -317,6 +338,7 @@ export const parseItalianMassime = (xml: string) =>
         fields: {
           ...identity,
           tipologia_giudizio: field(head, "tipologia_giudizio"),
+          headnotesState,
         },
         sourceXml: yield* serialize(entry),
       });
@@ -339,5 +361,5 @@ export const parseItalianMassime = (xml: string) =>
         });
       }
     }
-    return Result.ok({ headers, records });
+    return Result.ok({ headers, records, emptyGroupCount });
   });

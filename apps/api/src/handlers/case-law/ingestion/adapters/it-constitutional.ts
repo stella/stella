@@ -49,6 +49,7 @@ import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapte
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   ITALIAN_DECISION_TYPES,
+  ITALIAN_HEADNOTES_STATE,
   italianProvisionCitations,
   parseItalianDecisions,
   parseItalianMassime,
@@ -279,7 +280,13 @@ export const openItalianArchive = ({
                   : "",
               };
             }),
-            massimaHeaders: annotations.headers.map(({ fields }) => fields),
+            massimaHeaders: annotations.headers.map(({ fields }) => ({
+              ...fields,
+              link: ids.has(fields.decisionId)
+                ? ("verified" as const)
+                : ("unresolved" as const),
+            })),
+            emptyMassimeGroupCount: annotations.emptyGroupCount,
             massime: annotations.records.map((record) => ({
               ...record,
               source: source("Massime", notes.path),
@@ -485,10 +492,13 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
         invalid("Expected one decision in its publication period"),
       );
     }
-    const { headers, records: massime } =
-      massimeXml === ""
-        ? { headers: [], records: [] }
-        : yield* parseItalianMassime(massimeXml);
+    const {
+      headers,
+      records: massime,
+      emptyGroupCount,
+    } = massimeXml === ""
+      ? { headers: [], records: [], emptyGroupCount: 0 }
+      : yield* parseItalianMassime(massimeXml);
     if (
       headers.some(({ fields }) => fields.decisionId !== decision.decisionId)
     ) {
@@ -567,6 +577,13 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
                 sections: decision.sections,
               },
               massimaHeaders: headers.map(({ fields }) => fields),
+              headnotesAvailability: {
+                status: massime.length
+                  ? ITALIAN_HEADNOTES_STATE.PRESENT
+                  : ITALIAN_HEADNOTES_STATE.PUBLISHER_STATES_NONE,
+                count: massime.length,
+                emptyGroups: emptyGroupCount,
+              },
               massime: massime.map((item) => ({
                 massimaId: item.massimaId,
                 headerIndex: item.headerIndex,
@@ -757,7 +774,10 @@ const archiveReader = () => {
       }
       const { archive, retrieval } = loaded;
       const snapshot = yield* Result.await(archive.read(year));
-      if (snapshot.massime.some((note) => note.link !== "verified")) {
+      if (
+        snapshot.massimaHeaders.some((header) => header.link !== "verified") ||
+        snapshot.massime.some((note) => note.link !== "verified")
+      ) {
         return Result.err(invalid("Unresolved massima parent"));
       }
       const rows = snapshot.decisions.map(

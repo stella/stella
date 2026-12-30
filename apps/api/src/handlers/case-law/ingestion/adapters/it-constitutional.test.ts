@@ -1207,3 +1207,112 @@ test("massima paragraphs delimit clauses while inline breaks keep the instrument
     expect(JSON.stringify(result.metadata)).not.toContain("Premessa");
   }
 });
+
+test("empty headnote group is accepted as publisher-states-none, counted, and updated when headnotes later arrive", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const emptyMassime = massime.replace(
+    `<massime>${note}</massime>`,
+    "<massime/>",
+  );
+  const parsedEmpty = parseItalianMassime(emptyMassime).unwrap();
+  expect(parsedEmpty.records).toEqual([]);
+  expect(parsedEmpty.emptyGroupCount).toBe(1);
+  expect(parsedEmpty.headers).toHaveLength(1);
+  expect(parsedEmpty.headers[0]?.fields.headnotesState).toBe(
+    "publisher-states-none",
+  );
+
+  // Broken groups are still refused.
+  expect(
+    parseItalianMassime(
+      massime.replace(`<massime>${note}</massime>`, ""),
+    ).isErr(),
+  ).toBe(true);
+  expect(
+    parseItalianMassime(
+      massime.replace(
+        `<massime>${note}</massime>`,
+        "<massime><nota/></massime>",
+      ),
+    ).isErr(),
+  ).toBe(true);
+  expect(
+    parseItalianMassime(massime.replace("<numero>1</numero>", "")).isErr(),
+  ).toBe(true);
+
+  const pronunce = await archive(
+    "Pronunce",
+    wrap(entry("<testo>Testo</testo>")),
+  );
+  const openedEmpty = openItalianArchive({
+    period: "2001_oggi",
+    asOf: "2001-12-31",
+    pronunce,
+    massime: await archive("Massime", emptyMassime),
+  }).unwrap();
+  const emptySnap = (await openedEmpty.read(2001)).unwrap();
+  expect(emptySnap.emptyMassimeGroupCount).toBe(1);
+  expect(emptySnap.massime).toEqual([]);
+
+  const firstRun = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2001-12-31",
+    decisionXml: wrap(entry("<testo>Testo</testo>")),
+    massimeXml: emptySnap.decisions[0]?.massimeXml ?? panic("Missing xml"),
+  }).unwrap();
+  expect(firstRun.linkedMassime).toEqual([]);
+  expect(firstRun.metadata).toMatchObject({
+    italianArchive: {
+      headnotesAvailability: {
+        status: "publisher-states-none",
+        count: 0,
+        emptyGroups: 1,
+      },
+      massimaCitationCount: 0,
+    },
+  });
+  const firstReplay = await reparse(storedInput(firstRun));
+  expect(firstReplay).toMatchObject({
+    type: "parsed",
+    result: { rawHash: firstRun.rawHash, metadata: firstRun.metadata },
+  });
+
+  // Next run: publisher adds a headnote for the same decision.
+  const openedPopulated = openItalianArchive({
+    period: "2001_oggi",
+    asOf: "2001-12-31",
+    pronunce,
+    massime: await archive("Massime", massime),
+  }).unwrap();
+  const populatedSnap = (await openedPopulated.read(2001)).unwrap();
+  expect(populatedSnap.emptyMassimeGroupCount).toBe(0);
+  expect(populatedSnap.massime).toHaveLength(1);
+
+  const secondRun = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2001-12-31",
+    decisionXml: wrap(entry("<testo>Testo</testo>")),
+    massimeXml: populatedSnap.decisions[0]?.massimeXml ?? panic("Missing xml"),
+  }).unwrap();
+  expect(secondRun.sourceDocumentId).toBe(firstRun.sourceDocumentId);
+  expect(secondRun.rawHash).not.toBe(firstRun.rawHash);
+  expect(secondRun.linkedMassime).toHaveLength(1);
+  expect(secondRun.metadata).toMatchObject({
+    italianArchive: {
+      headnotesAvailability: {
+        status: "present",
+        count: 1,
+        emptyGroups: 0,
+      },
+    },
+  });
+  const secondReplay = await reparse(storedInput(secondRun));
+  expect(secondReplay).toMatchObject({
+    type: "parsed",
+    result: {
+      rawHash: secondRun.rawHash,
+      linkedMassime: secondRun.linkedMassime,
+    },
+  });
+});

@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "IT_CONSTITUTIONAL",
   "key": "it-constitutional",
-  "parserVersion": 1,
+  "parserVersion": 2,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

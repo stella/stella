@@ -3111,6 +3111,38 @@ test("the owning Italian decision replaces only its linked massime under the obs
   await apply(first, 3);
   expect(await rows()).toEqual([]);
   expect((await onlyRow(sourceId)).fulltext).toBe(host.fulltext);
+
+  // An empty publisher headnote group stores 0 rows and accepts later headnotes on a subsequent run.
+  const emptyGroupXml =
+    "<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>05/06/1956</data_decisione><data_deposito>14/06/1956</data_deposito><tipologia_giudizio/></pronuncia_testata><massime/></pronuncia></corte_costituzionale_archiviomassime>";
+  const pendingHeadnotes = buildItalianDecision({
+    decisionXml,
+    massimeXml: emptyGroupXml,
+    period: "1956_1980",
+    asOf: "2026-12-19",
+  }).unwrap();
+  await apply(pendingHeadnotes, 5);
+  expect(await rows()).toEqual([]);
+  expect((await onlyRow(sourceId)).metadata).toMatchObject({
+    italianArchive: {
+      headnotesAvailability: {
+        status: "publisher-states-none",
+        count: 0,
+        emptyGroups: 1,
+      },
+    },
+  });
+  await apply(first, 6);
+  expect(await rows()).toEqual(stored);
+  expect((await onlyRow(sourceId)).metadata).toMatchObject({
+    italianArchive: {
+      headnotesAvailability: {
+        status: "present",
+        count: 1,
+        emptyGroups: 0,
+      },
+    },
+  });
 });
 
 // Frozen output of the v4 builder (parent of 48f01eaed7c1) on the enrolled
