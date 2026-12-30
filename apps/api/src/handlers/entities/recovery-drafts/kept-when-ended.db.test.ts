@@ -671,6 +671,31 @@ describe("before saved text ends", () => {
   );
 
   test.each(endings)(
+    "%s is refused when an edit saves its first text after the question found none",
+    async (ending) => {
+      const matter = await seed();
+      const { id } = await matter.edit("nothing-saved");
+      expect(await matter.ask(ending)).toEqual({ endingText: null });
+      await db
+        .update(desktopEditSessions)
+        .set({
+          checkpointSha256Hex: "b".repeat(64),
+          checkpointSizeBytes: 8,
+          checkpointUpdatedAt: dbClock.now(),
+        })
+        .where(eq(desktopEditSessions.id, id));
+
+      expect(questionOf(await matter.attempt[ending]())).toMatchObject({
+        status: 409,
+        code: "unsaved_text_would_end",
+        kept: { own: false, names: ["author"], others: 0 },
+      });
+      expect(await matter.isThere()).toBe(true);
+      expect((await readEdit(id))?.status).toBe("open");
+    },
+  );
+
+  test.each(endings)(
     "%s asks again when another person saved text since the question",
     async (ending) => {
       const matter = await seed();

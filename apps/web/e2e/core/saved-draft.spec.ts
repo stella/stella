@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readFile } from "node:fs/promises";
 
 import { watchColleague } from "../core/evidence";
@@ -91,9 +91,17 @@ test(
     await expect(typing(TYPED)).toBeVisible(ready);
     expect((await checkpoint).ok()).toBe(true);
 
-    // Leaving the page would finish the edit as a version. Closed without its
-    // leave handlers, the edit stays open and the deletion ends it.
+    // Closing the page can still finish the edit as a version. A crash runs no
+    // leave handler: the edit stays open and the deletion ends it.
+    const client = await interrupted.context().newCDPSession(interrupted);
+    const crashed = interrupted.waitForEvent("crash", ready);
+    const command = Result.tryPromise(
+      async () => await client.send("Page.crash"),
+    );
+    await crashed;
     await interrupted.close();
+    // Closing the crashed page may reject the command that is still out.
+    await command;
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "domcontentloaded",
     });
