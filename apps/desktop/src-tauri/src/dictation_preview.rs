@@ -141,7 +141,9 @@ pub struct Preview {
   snapshot: PreviewSnapshot,
   menu_pointer: u64,
   regions: Vec<PanelRegion>,
-  dragging: bool,
+  /// On the hint clock: until when the whole window follows a drag. Each
+  /// movement renews it, so a page that stops answering gives clicks back.
+  dragging_until: Option<Duration>,
   presentation: u64,
   switching: bool,
   floating_position: Option<FloatingPosition>,
@@ -216,7 +218,7 @@ impl Preview {
     let after = self.ready().then(|| self.interactive());
     if after != Some(true) || menu_open != self.snapshot.menu_open {
       self.regions.clear();
-      self.dragging = false;
+      self.dragging_until = None;
     }
     (
       changed,
@@ -583,6 +585,8 @@ pub fn dismiss_hint(app: &AppHandle) {
   apply(app, Preview::dismiss_hint);
 }
 
+/// How long a drag that stopped moving keeps clicks off the app underneath.
+const DRAG_HOLD: Duration = Duration::from_secs(5);
 const HINT_DURATION: Duration = Duration::from_secs(3);
 const HINT_FOCUS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -885,15 +889,16 @@ pub fn dictation_preview_regions(
   state.update(|preview| {
     if preview.snapshot.id == Some(id) && preview.interactive() && regions.len() <= 2 {
       preview.regions = regions;
-      preview.dragging =
-        dragging && preview.hands_free() && !preview.snapshot.menu_open;
+      preview.dragging_until =
+        (dragging && preview.hands_free() && !preview.snapshot.menu_open)
+          .then(|| hint_clock(Instant::now()) + DRAG_HOLD);
     }
   });
 }
 
 impl Preview {
-  fn pointer_target(&self, point: Option<(f64, f64)>) -> bool {
-    self.dragging
+  fn pointer_target(&self, point: Option<(f64, f64)>, now: Duration) -> bool {
+    self.dragging_until.is_some_and(|until| now < until)
       || point.is_some_and(|p| self.regions.iter().any(|region| region.contains(p)))
   }
 }
@@ -915,7 +920,7 @@ fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: boo
           {
             return None;
           }
-          let hit = preview.pointer_target(point);
+          let hit = preview.pointer_target(point, hint_clock(Instant::now()));
           let mut close = None;
           if preview.snapshot.menu_open {
             let now = pointer_now();
@@ -1042,6 +1047,45 @@ impl FloatingPosition {
   }
 }
 
+struct DragMovement {
+  area: WorkArea,
+  origin: LogicalPosition<f64>,
+  save: Option<(String, [f64; 2])>,
+}
+
+impl Preview {
+  fn drag(
+    &mut self,
+    id: DictationId,
+    dx: f64,
+    dy: f64,
+    end: bool,
+    now: Duration,
+  ) -> Option<DragMovement> {
+    if !self.hands_free()
+      || self.snapshot.menu_open
+      || self.snapshot.id != Some(id)
+      || !dx.is_finite()
+      || !dy.is_finite()
+    {
+      return None;
+    }
+    if end {
+      self.dragging_until = None;
+    } else if let Some(until) = self.dragging_until.as_mut() {
+      *until = now + DRAG_HOLD;
+    }
+    let position = self.floating_position.as_mut()?;
+    position.shift(dx, dy);
+    let save = end.then(|| (position.file.clone(), position.relative()));
+    Some(DragMovement {
+      area: position.area,
+      origin: position.origin,
+      save,
+    })
+  }
+}
+
 #[tauri::command]
 pub fn dictation_preview_drag(
   window: tauri::WebviewWindow,
@@ -1051,21 +1095,9 @@ pub fn dictation_preview_drag(
   dy: f64,
   end: bool,
 ) -> Result<(), String> {
-  let movement = state.update(|preview| {
-    if !preview.hands_free()
-      || preview.snapshot.menu_open
-      || preview.snapshot.id != Some(id)
-      || !dx.is_finite()
-      || !dy.is_finite()
-    {
-      return None;
-    }
-    let position = preview.floating_position.as_mut()?;
-    position.shift(dx, dy);
-    let save = end.then(|| (position.file.clone(), position.relative()));
-    Some((position.area, position.origin, save))
-  });
-  if let Some((area, origin, save)) = movement {
+  let movement =
+    state.update(|preview| preview.drag(id, dx, dy, end, hint_clock(Instant::now())));
+  if let Some(DragMovement { area, origin, save }) = movement {
     crate::window_placement::place_window(
       &window,
       area,
@@ -1370,15 +1402,30 @@ mod tests {
       (190., 220.),
       (300., 240.),
     ] {
-      assert!(!preview.pointer_target(Some(p)));
+      assert!(!preview.pointer_target(Some(p), Duration::ZERO));
     }
     for p in [(190., 245.), (190., 120.), (131., 246.)] {
-      assert!(preview.pointer_target(Some(p)));
+      assert!(preview.pointer_target(Some(p), Duration::ZERO));
     }
-    preview.dragging = true;
-    assert!(preview.pointer_target(Some((-10., 0.))));
-    preview.dragging = false;
-    assert!(!preview.pointer_target(Some((-10., 0.))));
+    preview.dragging_until = Some(DRAG_HOLD);
+    assert!(preview.pointer_target(Some((-10., 0.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((-10., 0.)), DRAG_HOLD));
+    assert!(preview.pointer_target(Some((190., 245.)), DRAG_HOLD));
+    let id = DictationId::for_tests(10);
+    preview.start_session(id, true);
+    preview.lock("fn".into());
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    let at = Duration::from_secs(2);
+    preview.dragging_until = Some(DRAG_HOLD);
+    assert!(preview.drag(id, 10., 0., false, at).is_some());
+    assert_eq!(preview.dragging_until, Some(at + DRAG_HOLD));
+    assert!(preview.drag(id, 0., 0., true, at + Duration::from_secs(1)).is_some());
+    assert_eq!(preview.dragging_until, None);
+    assert!(!preview.pointer_target(Some((-10., 0.)), at));
   }
 
   #[test]
