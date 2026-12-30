@@ -230,6 +230,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
@@ -2369,6 +2370,20 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       }
       case "built": {
         summary.built += 1;
+        if (
+          failureDisposition === "park" &&
+          builtWithoutListedDocument(built.decision) &&
+          (await listingRevisionStillOwed(scopedDb, {
+            item,
+            sourceId,
+            reconciliation,
+          }))
+        ) {
+          // The held row would take the new listing's revision and never be
+          // asked for the document again.
+          await park("listing-revision-unread");
+          return;
+        }
         const write = async (input: IngestionResult) =>
           await writeListedDecision({
             input,
@@ -3533,6 +3548,8 @@ const selectHeldListingItems = async (
   if (revisionKey === undefined) {
     return { held, revised };
   }
+  const storedRevisionOf =
+    reconciliation.storedListingRevisionOf ?? reconciliation.revisionOf;
   const byDocumentId = new Map(
     items.flatMap((item) =>
       item.identity.type === "document" && held.has(item.identityKey)
@@ -3567,11 +3584,17 @@ const selectHeldListingItems = async (
       if (item === undefined) {
         panic("Held listing revision does not match its document batch");
       }
+      // Reading an unchanged source rewrites no row, so a row without the
+      // field would be owed again on every walk.
+      if (
+        revision === null &&
+        reconciliation.storedListingRevisionOf !== undefined
+      ) {
+        continue;
+      }
       if (
         fingerprintReconciliationPayload(revision) !==
-        fingerprintReconciliationPayload(
-          reconciliation.revisionOf(item.payload),
-        )
+        fingerprintReconciliationPayload(storedRevisionOf(item.payload))
       ) {
         held.delete(item.identityKey);
         revised.add(item.identityKey);
@@ -3597,6 +3620,17 @@ const listingRevisionStillOwed = async (
       reconciliation,
     })
   ).revised.has(item.identityKey);
+
+/**
+ * An observation missing a listed document the publisher refused or did not
+ * serve, whatever its other documents gave. A listing-only one leaves the
+ * stored revision as it is.
+ */
+const builtWithoutListedDocument = ({
+  isListingOnly,
+  metadata,
+}: IngestionResult): boolean =>
+  isListingOnly !== true && metadata[READ_OUTCOME_METADATA_KEY] !== undefined;
 
 type RecheckTextlessHeldOptions = Pick<
   ReconciliationWorkUnitOptions,

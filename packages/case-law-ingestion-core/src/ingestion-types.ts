@@ -1728,6 +1728,7 @@ export type SourceSliceWalk = {
 };
 
 /** See `SourceSliceWalk.wholeSource`. */
+// parser-output-unchanged: a source may name what its rows keep of a listed payload; reconciliation alone reads it.
 // parser-output-unchanged: reconciliation declarations and the basis of a listing total; no decision a parser builds reads them.
 export type WholeSourceSlice = {
   readonly slice: string;
@@ -1873,8 +1874,18 @@ export type SourceReconciliation = SourceSliceWalk & {
   revisionCompatibility?: ReconciliationRevisionCompatibility | undefined;
   /** Secondary part failures participate in the ordered source hold. */
   deferredParts?: true;
-  /** Metadata field storing the last successful `revisionOf` for a document identity. */
+  /**
+   * Metadata field storing what the row's listing stated when it was last read:
+   * `storedListingRevisionOf` where declared, `revisionOf` otherwise.
+   */
   storedListingRevisionKey?: string | undefined;
+  /**
+   * The value a listed payload stores under `storedListingRevisionKey`, for a
+   * source whose rows keep only part of what `revisionOf` signs. Parked and
+   * owed items stay signed by `revisionOf`.
+   * A row without the field states nothing to compare and stays held.
+   */
+  storedListingRevisionOf?: ((payload: unknown) => unknown) | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.
@@ -2666,6 +2677,10 @@ export const defineSourceAdapter = <
   } = callbacks;
   const reconciliationCallbacks = {
     revisionOf: scoped(reconciliation.revisionOf),
+    storedListingRevisionOf:
+      reconciliation.storedListingRevisionOf === undefined
+        ? undefined
+        : scoped(reconciliation.storedListingRevisionOf),
     sliceOf: scoped(reconciliation.sliceOf),
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),

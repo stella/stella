@@ -7,6 +7,7 @@ import {
   type ReaderMiss,
   type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
+import { CZ_UOHS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-uohs.metadata-urls";
 import {
   inspectPublisherJson,
   readPublisherTextPage,
@@ -46,6 +47,7 @@ import {
   storedSourceSurface,
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadUnavailableCause } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -69,6 +71,7 @@ import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: [cz-uohs] the reconciliation compares a record's listed documents with those its row states; no decision it builds changes.
 // parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
@@ -244,6 +247,26 @@ const czUohsDocumentRequestsOf = (payload: unknown): number => {
           null,
       ).length
     : 0;
+};
+
+/**
+ * The documents a listed record states, as its row's metadata keeps them: the
+ * assembly makes every value plain text, then the write drops an address its
+ * URL contract refuses. A payload that is no storable record equals no row.
+ */
+const czUohsStoredDocumentsOf = (payload: unknown) => {
+  const parsed = v.safeParse(recordSchema, payload);
+  if (!parsed.success) {
+    return null;
+  }
+  const stored = toPlainTextMetadataObject({
+    documents: parsed.output.dokument,
+  }).andThen((assembled) =>
+    toPlainTextMetadataObject(assembled, {
+      documents: CZ_UOHS_METADATA_URL_SCHEMA.documents,
+    }),
+  );
+  return stored.isOk() ? stored.value["documents"] : null;
 };
 
 type CzUohsRecord = v.InferOutput<typeof recordSchema>;
@@ -2049,11 +2072,13 @@ export const czUohsAdapter = defineSourceAdapter({
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,
     },
-    // A listing-only row is a record whose documents were not read: it is
-    // listed again until they are. A record that lists no document, or whose
-    // documents are refused, absent or unreadable by format, is stored whole.
+    // A row that holds no text is owed again on every walk, whether its
+    // documents were not read, are unreadable, or are none. A row that holds
+    // text is owed again only when the documents its record lists changed.
     heldRequiresDetail: true,
     revisionOf: (payload) => payload,
+    storedListingRevisionKey: "documents",
+    storedListingRevisionOf: czUohsStoredDocumentsOf,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {
         return { items: [], totalPages: 0 };

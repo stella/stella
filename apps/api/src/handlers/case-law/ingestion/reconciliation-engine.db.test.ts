@@ -4193,7 +4193,7 @@ test.each(
     });
     const outcome = await runUnit(
       sourceId,
-      key === ADAPTER_KEYS.COE_ECHR
+      reconciliation.storedListingRevisionKey !== undefined
         ? {
             ...reconciliation,
             listSlicePage: async () => ({
