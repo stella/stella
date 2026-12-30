@@ -6,6 +6,10 @@ import type {
   IngestionResult,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  DETAIL_IDENTITY,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -190,5 +194,33 @@ describe("unread listed items", () => {
         },
       ),
     );
+  });
+});
+
+describe("identity runs at crawl checkpoints", () => {
+  const odd = (id: string) => ({
+    ...listing(id),
+    identityFailure: { reason: DETAIL_IDENTITY.MISSING, slice: "2024-01" },
+  });
+  const good = { ...listing("verified"), isListingOnly: false };
+  test("nine are bounded, ten stop, and a verified file breaks a run", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => odd(String(i)));
+    const bounded = planIdentityFailures(nine, 0);
+    expect(bounded.stop).toBe(false);
+    expect(bounded.held).toEqual(nine);
+    expect(planIdentityFailures([...nine, odd("9")], 0).stop).toBe(true);
+    const mixed = planIdentityFailures([...nine, good], 0);
+    expect(mixed.stop).toBe(false);
+    expect(mixed.tail).toBe(0);
+    expect(mixed.ready).toEqual([good]);
+  });
+  test("empty verification pages neither extend nor clear a suffix", () => {
+    const previous = planIdentityFailures([good, odd("1")], 0);
+    const verify = planIdentityFailures([], previous.tail);
+    expect(verify.tail).toBe(1);
+    const short = planIdentityFailures([odd("2")], verify.tail);
+    expect(short.stop).toBe(false);
+    expect(planIdentityFailures([odd("3"), good], short.tail).stop).toBe(true);
+    expect(planIdentityFailures([good, odd("3")], short.tail).stop).toBe(false);
   });
 });

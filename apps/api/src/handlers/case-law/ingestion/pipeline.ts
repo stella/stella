@@ -16,6 +16,10 @@ import type {
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  loadIdentityTail,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
+import {
   type CanaryPublisherPart,
   cooldownOf,
   heldDocumentReason,
@@ -158,6 +162,7 @@ const STOP_LOGGER = {
   [INGESTION_STOP_KIND.DEADLINE]: logger.info,
   [INGESTION_STOP_KIND.SOURCE_UNREACHABLE]: logger.error,
   [INGESTION_STOP_KIND.PUBLISHER_REFUSAL]: logger.error,
+  [INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE]: logger.error,
   [INGESTION_STOP_KIND.ADAPTER_ERROR]: logger.error,
   [INGESTION_STOP_KIND.INTERNAL_ERROR]: logger.error,
 } as const satisfies Record<IngestionStopKind, typeof logger.info>;
@@ -554,6 +559,8 @@ const runScopedIngestionPipeline = async ({
     adapterKey: adapter.key,
     config: source.config,
   });
+  const storedTail = loadIdentityTail(source.config);
+  let identityTail = storedTail;
   let orderedHold = orderedDocumentHoldState(source.config);
   // Only crawl-origin holds participate in the adapter's publication cursor.
   const sourceConfig = source.config ?? {};
@@ -1595,8 +1602,18 @@ const runScopedIngestionPipeline = async ({
   const settleItemBuildFailures = async (
     page: SyncPage,
     observation: { order: bigint; observedAt: Date },
+    identity: ReturnType<typeof planIdentityFailures>,
   ): Promise<string | null> => {
-    const unsettled = unsettledItemBuildFailures(page);
+    if (identity.stop) {
+      termination = failedCycleTermination(
+        INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE,
+      );
+      return "Publisher detail identity unproved across pages or throughout a full page";
+    }
+    const unsettled = [
+      ...unsettledItemBuildFailures(page),
+      ...identity.unsettled,
+    ];
     const plan = planItemBuildFailureHold({
       unsettled,
       prior: itemBuildFailureHold,
@@ -1614,6 +1631,16 @@ const runScopedIngestionPipeline = async ({
         return `${String(unsettled.length)} listed item(s) not built for ${String(plan.hold.cycles)} of ${String(UNAVAILABLE_CYCLES_BEFORE_MARKING)} consecutive cycles; cursor held for retry`;
       }
       case "advance": {
+        if (identity.held.length > 0) {
+          const halted = await applyPageDecisions({
+            decisions: identity.held,
+            requireStoredDecisions: true,
+            observation,
+          });
+          if (halted !== null) {
+            return halted;
+          }
+        }
         // Before the cursor moves: an unread item no row names is recovered
         // by the walk of its slices, so a mark that fails ends the cycle
         // with the cursor where it was. A mark is only ever a re-walk owed,
@@ -1673,17 +1700,19 @@ const runScopedIngestionPipeline = async ({
    * the cycle is held for those writes and does not count against an item.
    */
   const applyPage = async ({
+    identity,
     page,
     observation,
     canary,
   }: {
     page: SyncPage;
+    identity: ReturnType<typeof planIdentityFailures>;
     observation: { order: bigint; observedAt: Date };
     canary: DocumentCanaryOutcome | undefined;
   }): Promise<string | null> => {
     const s3FailuresBefore = s3UploadFailures;
     const halted = await applyPageDecisions({
-      decisions: page.decisions,
+      decisions: identity.ready,
       observation,
     });
     // After the page's packs are flushed, so a judgment written on this page
@@ -1704,7 +1733,7 @@ const runScopedIngestionPipeline = async ({
     if (page.excludedItems !== undefined && page.excludedItems.length > 0) {
       await retireExcludedItems(page.excludedItems, observation);
     }
-    const unbuilt = await settleItemBuildFailures(page, observation);
+    const unbuilt = await settleItemBuildFailures(page, observation, identity);
     if (unbuilt !== null) {
       return unbuilt;
     }
@@ -1769,7 +1798,9 @@ const runScopedIngestionPipeline = async ({
     const skippedBefore = skipped;
     const s3FailuresBefore = s3UploadFailures;
     try {
+      const identity = planIdentityFailures(page.decisions, identityTail);
       haltReason = await applyPage({
+        identity,
         page,
         observation: { order: observationOrder, observedAt },
         canary,
@@ -1821,6 +1852,7 @@ const runScopedIngestionPipeline = async ({
       progress.completeListingObserved ||=
         Number.isSafeInteger(completeListingCount) && completeListingCount > 0;
       cursor = cursorAfterPage(page, canary);
+      identityTail = identity.tail;
       return true;
     } finally {
       if (dbSlot && pageSlot === PAGE_SLOT.HELD) {
@@ -1880,6 +1912,7 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
+      ...(identityTail === storedTail ? {} : { identityTail }),
       publisherCheck: publisherCheckOf(
         publisherAnsweredPages,
         progress.completeListingObserved &&

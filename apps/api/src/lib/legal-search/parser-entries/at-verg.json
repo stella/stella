@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_VERG",
   "key": "at-verg",
-  "parserVersion": 17,
+  "parserVersion": 18,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Report detail identity differences without refusing."
+    "reason": "Keep only the listing when the detail cannot establish its identity."
   }
 }

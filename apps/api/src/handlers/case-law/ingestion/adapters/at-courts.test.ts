@@ -1429,29 +1429,25 @@ describe("Austrian RIS detail identity verification", () => {
     expect(docketVariant.isListingOnly).not.toBe(true);
     expect(docketVariant.fulltext).toBeTruthy();
 
-    // 7. Unmeasured RIS source (at-bvwg) reports mismatches with mode "report-only" without refusing.
+    // 7. The same refusal applies to the administrative courts.
     const bvwgListing = listingItem(
       "BVWGT_20260115_W123_2123456_1_00",
       "Bundesverwaltungsgericht",
     );
     const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
     try {
-      const bvwgReportOnly = assembleAtRisDecision(
-        AT_BVWG_SOURCE,
-        bvwgListing,
-        {
-          documentXml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }),
-        },
-      );
-      expect(bvwgReportOnly.isListingOnly).not.toBe(true);
-      expect(bvwgReportOnly.fulltext).toBeTruthy();
+      const bvwgRefusal = assembleAtRisDecision(AT_BVWG_SOURCE, bvwgListing, {
+        documentXml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }),
+      });
+      expect(bvwgRefusal.isListingOnly).toBe(true);
+      expect(bvwgRefusal.fulltext).toBeFalsy();
       expect(warnSpy).toHaveBeenCalledWith(
         "case_law.ingestion.ris_detail_identity_mismatch",
         expect.objectContaining({
           adapterKey: "at-bvwg",
           sourceDocumentId: "BVWGT_20260115_W123_2123456_1_00",
           outcome: "mismatch",
-          mode: "report-only",
+          mode: "enforce",
         }),
       );
     } finally {
@@ -1459,7 +1455,7 @@ describe("Austrian RIS detail identity verification", () => {
     }
   });
 
-  it("archives already-fetched headnote listing on refusal and stops a crawl page on three consecutive mismatches", async () => {
+  it("archives already-fetched headnote listing on refusal and returns all three identity failures", async () => {
     const otherXml = await rawFixtureXml();
     const headnoteJson = JSON.stringify({
       OgdSearchResult: { OgdDocumentResults: { Hits: { "#text": "0" } } },
@@ -1479,7 +1475,6 @@ describe("Austrian RIS detail identity verification", () => {
     expect(envelope?.["document-xml"]).toBe(otherXml);
     expect(envelope?.["headnote-listing"]).toBe(headnoteJson);
 
-    // Three consecutive mismatches on a page halt the crawl.
     const threeItems = [1, 2, 3].map((n) =>
       listingItem(`JJT_20260115_OGH0002_0010OB0000${n}_26A0000_000`),
     );
@@ -1496,6 +1491,12 @@ describe("Austrian RIS detail identity verification", () => {
       readText: massMismatch.readText,
       sleep: async () => {},
     });
-    expect((await massAdapter.fetchPage(null, {})).isErr()).toBe(true);
+    const result = await massAdapter.fetchPage(null, {});
+    const page = result.unwrap();
+    expect(page.decisions).toHaveLength(3);
+    for (const decision of page.decisions) {
+      expect(decision.identityFailure?.reason).toBe("detail-identity-mismatch");
+      expect(decision.identityFailure?.slice).toBeTruthy();
+    }
   });
 });

@@ -2141,5 +2141,41 @@
     "parserVersion": 5,
     "type": "pending-enrolment-wave",
     "wave": "stored-collection-court-evidence"
+  },
+  {
+    "source": "at-bvwg",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-lvwg",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-asylgh",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-uvs",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-verg",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-bks",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
   }
 ]
