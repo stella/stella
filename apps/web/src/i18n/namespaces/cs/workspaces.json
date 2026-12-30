@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Přetažením nahrajete jako novou verzi",
     "editLatestVersionDescription": "Tato verze není aktuální. Pokud ji chcete upravovat v prohlížeči, nejdřív z ní vytvořte nejnovější verzi a potom ji odemkněte pro úpravy.",
     "editLatestVersionTitle": "Pro úpravy je potřeba nejnovější verze",
+    "fileUnchanged": "Soubor zůstal beze změny.",
     "generatingRedline": "Generuji porovnání redline…",
     "hideVersionList": "Skrýt historii verzí",
     "inspectMode": "Prozkoumat",
@@ -289,6 +290,7 @@
     "versionHistory": "Historie verzí",
     "viewVersionHistory": "Zobrazit detail a historii",
     "viewing": "Zobrazeno",
+    "wordOpenFailed": "Tento dokument se tady nepodařilo otevřít.",
     "wordsAdded": "slov přidáno",
     "wordsRemoved": "slov odebráno"
   },

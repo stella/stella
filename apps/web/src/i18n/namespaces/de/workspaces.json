@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
     "editLatestVersionDescription": "Dies ist nicht die aktuelle Version. Um sie im Browser zu bearbeiten, machen Sie sie zuerst zur neuesten Version und entsperren Sie sie dann zur Bearbeitung.",
     "editLatestVersionTitle": "Zum Bearbeiten zur neuesten Version machen",
+    "fileUnchanged": "Die Datei ist unverändert.",
     "generatingRedline": "Vergleich der nachverfolgten Änderungen wird erstellt…",
     "hideVersionList": "Versionsverlauf ausblenden",
     "inspectMode": "Untersuchen",
@@ -289,6 +290,7 @@
     "versionHistory": "Versionsverlauf",
     "viewVersionHistory": "Details und Verlauf anzeigen",
     "viewing": "Ansicht",
+    "wordOpenFailed": "Dieses Dokument konnte hier nicht geöffnet werden.",
     "wordsAdded": "Wörter hinzugefügt",
     "wordsRemoved": "Wörter entfernt"
   },

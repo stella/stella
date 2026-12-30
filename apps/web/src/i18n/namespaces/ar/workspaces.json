@@ -250,6 +250,7 @@
     "dropToUploadVersion": "أفلِت للرفع كإصدار جديد",
     "editLatestVersionDescription": "هذا ليس الإصدار الحالي. لتعديله في المتصفح، اجعله أولاً أحدث إصدار، ثم ألغِ قفله للتعديل.",
     "editLatestVersionTitle": "اجعل هذا أحدث إصدار لتتمكن من تعديله",
+    "fileUnchanged": "لم يتغيّر الملف.",
     "generatingRedline": "جارٍ إنشاء مقارنة نسخة التتبّع…",
     "hideVersionList": "إخفاء سجل الإصدارات",
     "inspectMode": "فحص",
@@ -289,6 +290,7 @@
     "versionHistory": "سجل الإصدارات",
     "viewVersionHistory": "إظهار التفاصيل والسجل",
     "viewing": "قيد العرض",
+    "wordOpenFailed": "تعذّر فتح هذا المستند هنا.",
     "wordsAdded": "كلمات مُضافة",
     "wordsRemoved": "كلمات محذوفة"
   },
