@@ -174,6 +174,13 @@ enum PasswordBlock {
   Finishing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Transition {
+  changed: bool,
+  place: bool,
+  follow: bool,
+}
+
 impl Preview {
   fn prepare_hint(&mut self, hint: TapHint) {
     if self.password == PasswordBlock::Clear
@@ -219,8 +226,9 @@ impl Preview {
 
   fn transition(
     &mut self,
+    has_window: bool,
     change: impl FnOnce(&mut Self) -> bool,
-  ) -> (bool, bool, bool) {
+  ) -> Transition {
     let menu_open = self.snapshot.menu_open;
     let before = self.ready().then(|| self.interactive());
     let changed = change(self);
@@ -229,11 +237,14 @@ impl Preview {
       self.regions.clear();
       self.dragging_until = None;
     }
-    (
+    let retry_window = after.is_some() && !has_window;
+    Transition {
       changed,
-      after.is_some() && (before.is_none() || menu_open != self.snapshot.menu_open),
-      before != after,
-    )
+      place: retry_window
+        || (after.is_some()
+          && (before.is_none() || menu_open != self.snapshot.menu_open)),
+      follow: retry_window || before != after,
+    }
   }
 
   fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
@@ -539,15 +550,15 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
     return false;
   };
-  let (changed, opening, presentation_changed) =
-    state.update(|preview| preview.transition(change));
-  if !changed {
+  let has_window = app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some();
+  let step = state.update(|preview| preview.transition(has_window, change));
+  if !step.changed {
     return false;
   }
-  if opening {
+  if step.place {
     place(app);
   }
-  if presentation_changed {
+  if step.follow {
     follow(app);
   }
   crate::logging::best_effort(
@@ -1493,11 +1504,56 @@ mod tests {
       file: String::new(),
     });
     assert!(preview.ready());
-    let (_, _, follow) =
-      preview.transition(|p| p.start_session(DictationId::for_tests(9), true));
-    assert!(follow && !preview.ready());
-    let (_, _, follow) = preview.transition(Preview::end);
-    assert!(!follow && !preview.ready());
+    let step =
+      preview.transition(true, |p| p.start_session(DictationId::for_tests(9), true));
+    assert!(step.follow && !preview.ready());
+    let step = preview.transition(true, Preview::end);
+    assert!(!step.follow && !preview.ready());
+  }
+
+  #[test]
+  fn status_icon_text_update_retries_window_creation_until_window_exists() {
+    let mut preview = Preview::default();
+    let start =
+      preview.transition(false, |p| p.start_session(DictationId::for_tests(12), false));
+    assert!(!start.place && !start.follow);
+
+    // First text update tries to create and present the window; suppose build_window returned None.
+    let first = preview.transition(false, |p| p.text("first"));
+    assert_eq!(
+      first,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Unchanged text does not retry.
+    let duplicate = preview.transition(false, |p| p.text("first"));
+    assert!(!duplicate.changed);
+
+    // Later text update while the window is still missing retries creation and presentation.
+    let retry = preview.transition(false, |p| p.text("first second"));
+    assert_eq!(
+      retry,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Once the window exists, further text updates do not re-place or re-present it.
+    let steady = preview.transition(true, |p| p.text("first second third"));
+    assert_eq!(
+      steady,
+      Transition {
+        changed: true,
+        place: false,
+        follow: false,
+      }
+    );
   }
 
   #[test]
