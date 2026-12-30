@@ -249,7 +249,7 @@ describe("invoice export", () => {
       {
         ...source,
         id: cashId,
-        invoiceNumber: "20260017",
+        invoiceNumber: "20260015",
         paymentInstruction: "cash",
       },
       {
@@ -268,7 +268,7 @@ describe("invoice export", () => {
       );
       expect(deniedBeforeGrant).toMatchObject({ code: 404 });
       expect(JSON.stringify(deniedBeforeGrant)).not.toMatch(
-        /blockedInvoiceNumbers|20260017|20260018/u,
+        /blockedInvoiceNumbers|20260015|20260018/u,
       );
       await testDb
         .update(member)
@@ -281,7 +281,7 @@ describe("invoice export", () => {
         code: 409,
         response: {
           code: "invoice_report_import_unsupported",
-          blockedInvoiceNumbers: ["20260017", "20260018"],
+          blockedInvoiceNumbers: ["20260015", "20260018"],
         },
       });
       const subset = await handler.handler(
@@ -291,7 +291,7 @@ describe("invoice export", () => {
         code: 409,
         response: { blockedInvoiceNumbers: ["20260018"] },
       });
-      expect(JSON.stringify(subset)).not.toContain("20260017");
+      expect(JSON.stringify(subset)).not.toContain("20260015");
       const denied = await Promise.all([
         handler.handler(
           context(
@@ -310,7 +310,7 @@ describe("invoice export", () => {
       for (const response of denied) {
         expect(response).toHaveProperty("code");
         expect(JSON.stringify(response)).not.toMatch(
-          /blockedInvoiceNumbers|20260017|20260018/u,
+          /blockedInvoiceNumbers|20260015|20260018/u,
         );
       }
       expect(writes).toHaveLength(0);

@@ -437,6 +437,28 @@ describe("invoice prefill", () => {
       await refusal({ ...body, documentType: "credit_note" }),
     ).toMatchObject(invalid);
     expect(await refusal({ ...body, currency: "EUR" })).toMatchObject(invalid);
+    const adjustment = {
+      timeEntryId: createSafeId<"timeEntry">(),
+      billedMinutes: 45,
+      noCharge: false,
+    };
+    const adjusted = {
+      ...body,
+      timeEntryIds: [adjustment.timeEntryId],
+      entryAdjustments: [adjustment],
+    };
+    expect(await decodeRequestInput(draft, adjusted)).toEqual(adjusted);
+    const extra = [{ ...adjustment, unrelated: true }];
+    expect(
+      await refusal({ ...adjusted, entryAdjustments: extra }),
+    ).toMatchObject(invalid);
+    const { paymentInstruction: _instruction, ...legacy } = adjusted;
+    expect(
+      await decodeRequestInput(createInvoice.config.body, {
+        ...legacy,
+        entryAdjustments: extra,
+      }),
+    ).toEqual(legacy);
     const reviewed = {
       action: "finalize_with_payment_instruction",
       expectedUpdatedAt: "2026-10-12T10:00:00.000Z",
