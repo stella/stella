@@ -1755,10 +1755,18 @@ const {
   v.pipe(v.string(), v.maxLength(maxBytes)),
 );
 
+const caseLawStoredCountProjection = v.strictObject({
+  decisions: v.number(),
+  asOf: v.nullable(v.string()),
+});
+
 /** Coverage keeps grouped court rows explicit when the public data has no names. */
 const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
   v.strictObject({
     asOf: v.string(),
+    totals: v.strictObject({
+      stored: caseLawStoredCountProjection,
+    }),
     // refresh_pending: the figures are the last permitted answer, not a fresh one.
     freshness: v.strictObject({
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
@@ -1779,6 +1787,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
         latestSourceSyncAt: v.nullable(v.string()),
         sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
+        stored: caseLawStoredCountProjection,
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),
         decisionYearTo: v.nullable(v.number()),
@@ -1798,6 +1807,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            storedAsOf: v.nullable(v.string()),
             health: caseLawSourceHealthProjection,
             healthSentence: v.string(),
             completeness: caseLawSourceCompletenessProjection,

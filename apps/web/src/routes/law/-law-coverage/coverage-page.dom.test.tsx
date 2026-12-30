@@ -641,6 +641,63 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain("1 of 1");
   });
 
+  test.each([
+    {
+      verdict: messages.caseLaw.coverage.notMeasuredYet,
+      source: NEVER_MEASURED,
+    },
+    {
+      verdict: messages.caseLaw.coverage.countsAgree,
+      source: {
+        ...NEARLY_COMPLETE,
+        completeness: {
+          state: "complete" as const,
+          stored: 1000,
+          reported: 1000,
+          storedAsOf: "2026-09-12T12:00:00.000Z",
+          reportedAsOf: "2026-09-12T12:00:00.000Z",
+          reportedBy: "publisher" as const,
+          publisherStatement: { type: "stated-total" as const },
+        },
+        publisherCensus: NEVER_MEASURED.publisherCensus,
+      },
+    },
+  ])(
+    "a late count shows beside '$verdict' and its date opens in the details",
+    ({ verdict, source }) => {
+      const markup = render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                sources: [
+                  {
+                    ...source,
+                    courts: [],
+                    health: {
+                      state: "current",
+                      lastSyncAt: COVERAGE.generatedAt,
+                      storedCount: "stale",
+                    },
+                    storedAsOf: "2026-09-12T12:00:00.000Z",
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+      const row = markup.slice(
+        markup.lastIndexOf(verdict),
+        markup.indexOf('hidden=""', markup.lastIndexOf(verdict)),
+      );
+      expect(row).toContain(messages.common.outOfDate);
+      expect(markup).toContain("Our count dates from Sep 12, 2026");
+    },
+  );
+
   test("a source with no total yet still says since when its publisher cannot be read", () => {
     const markup = render(
       <CaseLawCoveragePage

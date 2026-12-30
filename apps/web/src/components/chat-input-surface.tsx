@@ -293,6 +293,7 @@ export const ChatInputSurface = ({
     if (
       shouldStopTurnOnComposerEscape({
         key: event.key,
+        repeat: event.repeat,
         defaultPrevented: event.defaultPrevented,
         isComposing: event.nativeEvent.isComposing,
         // The browser can clear isComposing before ProseMirror sees compositionend.
