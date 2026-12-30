@@ -58,3 +58,30 @@ test("counts parts within one picture and skips fallback pictures", async () => 
   ).toBe(true);
   expect(await canEditDocxShapes(new Uint8Array())).toBe(false);
 });
+
+test("checks a main part named document2.xml without requiring document.xml", async () => {
+  const zip = new ZipArchive();
+  zip.set(
+    "_rels/.rels",
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OOXML_NS.r}/officeDocument" Target="word/document2.xml"/></Relationships>`,
+  );
+  zip.set("word/document2.xml", part(`<word:pict>${shape}</word:pict>`));
+  expect(await canEditDocxShapes(await zip.generate())).toBe(true);
+  zip.set(
+    "word/document2.xml",
+    part(`<word:pict><d:group>${shape}<d:rect/></d:group></word:pict>`),
+  );
+  expect(await canEditDocxShapes(await zip.generate())).toBe(false);
+});
+
+test("uses the package reader for UTF-16 stories outside the usual paths", async () => {
+  const zip = new ZipArchive();
+  zip.set("word/document.xml", part(""));
+  for (const grouped of [false, true]) {
+    const xml = part(
+      `<word:pict>${shape}${grouped ? "<d:oval/>" : ""}</word:pict>`,
+    );
+    zip.set("custom/story.xml", Buffer.from(`\uFEFF${xml}`, "utf16le"));
+    expect(await canEditDocxShapes(await zip.generate())).toBe(!grouped);
+  }
+});

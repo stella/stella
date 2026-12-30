@@ -1,7 +1,3 @@
-import { Panic, Result } from "better-result";
-
-import { DocxAuthoringError } from "@stll/docx-authoring/document";
-import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 /**
  * The folio-core entry points that parse DOCX bytes, behind `ScannedFile`.
  *
@@ -16,7 +12,12 @@ import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
  * `ScannedFile`: those bytes are the parser's output for scanned input, not
  * new untrusted content.
  */
-import { compareDocx } from "@stll/folio-core";
+
+import { Panic, Result } from "better-result";
+
+import { DocxAuthoringError } from "@stll/docx-authoring/document";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
+import { compareDocx, CompareDocxApplyError } from "@stll/folio-core";
 import {
   compareDocxVersions,
   createBilingualDocx,
@@ -70,11 +71,25 @@ export const extractScannedDocxText = async (file: ScannedFile) => {
   return await extractDocxText(file.bytes);
 };
 
+const readOnlyMessage = "This Word document can only be opened for reading.";
+const readOnlyError = () =>
+  new DocxAuthoringError({ message: readOnlyMessage, cause: undefined });
+
 export const compareScannedDocx = async (
   base: ScannedFile,
   target: ScannedFile,
   options: Parameters<typeof compareDocx>[2],
-) => await compareDocx(base.bytes, target.bytes, options);
+): ReturnType<typeof compareDocx> => {
+  if (
+    !(await canEditDocxShapes(base.bytes)) ||
+    !(await canEditDocxShapes(target.bytes))
+  ) {
+    return Result.err(
+      new CompareDocxApplyError({ message: readOnlyMessage, skipped: [] }),
+    );
+  }
+  return await compareDocx(base.bytes, target.bytes, options);
+};
 
 export const compareScannedDocxVersions = async (
   base: ScannedFile,
@@ -87,6 +102,9 @@ export const createBilingualDocxFromScanned = async (
   file: ScannedFile,
   options: Parameters<typeof createBilingualDocx>[1],
 ) => {
+  if (!(await canEditDocxShapes(file.bytes))) {
+    return await Promise.reject(readOnlyError());
+  }
   const result = await createBilingualDocx(file.bytes, options);
   return { ...result, file: derivedScannedFile(file, result.buffer) };
 };
@@ -156,12 +174,7 @@ export const resolveScannedTrackedChanges = async (
   onIndividualRejection?: () => void,
 ) => {
   if (!(await canEditDocxShapes(file.bytes))) {
-    return Result.err(
-      new DocxAuthoringError({
-        message: "This Word document can only be opened for reading.",
-        cause: undefined,
-      }),
-    );
+    return Result.err(readOnlyError());
   }
   const reviewer = await openScannedDocxReviewer(file);
   const result = Result.try({

@@ -15,9 +15,6 @@ const DRAWINGS = new Set([
   "roundrect",
   "shape",
 ]);
-const STORY =
-  /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/iu;
-
 type Picture = { parts: number; box: boolean };
 
 const canEditStory = (xml: string): boolean => {
@@ -72,21 +69,11 @@ export const canEditDocxShapes = async (
 ): Promise<boolean> => {
   const checked = await Result.tryPromise(async () => {
     const zip = await readDocxZip(bytes);
-    const paths = zip.paths();
-    if (!paths.includes("word/document.xml")) {
-      return false;
-    }
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    for (const path of paths) {
-      if (!STORY.test(path)) {
+    for (const entry of zip.entries()) {
+      if (!entry.path.toLowerCase().endsWith(".xml")) {
         continue;
       }
-      const part = await zip.entry(path)?.bytes();
-      if (!part) {
-        return false;
-      }
-      const xml = decoder.decode(part);
-      if (xml.includes("\0") || !canEditStory(xml)) {
+      if (!canEditStory(await entry.text())) {
         return false;
       }
     }

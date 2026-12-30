@@ -261,7 +261,11 @@ test.each([
 
 type BoxFormat = "VML" | "DrawingML" | "none";
 
-const letterWithBox = async (format: BoxFormat, withIds: boolean) => {
+const letterWithBox = async (
+  format: BoxFormat,
+  withIds: boolean,
+  label = "",
+) => {
   const zip = await ZipArchive.read(await createLease());
   const id = (n: number) => (withIds ? ` w14:paraId="1000000${n}"` : "");
   const content = `<w:txbxContent><w:p${id(3)}><w:r><w:t>Rent</w:t></w:r></w:p></w:txbxContent>`;
@@ -291,15 +295,15 @@ const letterWithBox = async (format: BoxFormat, withIds: boolean) => {
     xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
     <w:body><w:p${id(4)}><w:r><w:t>Agreement</w:t></w:r></w:p>
     <w:p${id(1)}><w:r><w:t>Lease</w:t></w:r></w:p>
-    <w:p${id(2)}><w:r>${shapes[format]}</w:r></w:p><w:sectPr/></w:body>
+    <w:p${id(2)}><w:r>${label}${shapes[format]}</w:r></w:p><w:sectPr/></w:body>
     </w:document>`.replace(/>\s+</gu, "><"),
   );
   return await zip.generate();
 };
 
-const mountLetter = async (format: BoxFormat, withIds: boolean) => {
+const mountLetter = async (format: BoxFormat, withIds: boolean, label = "") => {
   const ref = React.createRef<DocxEditorRef>();
-  const documentBuffer = await letterWithBox(format, withIds);
+  const documentBuffer = await letterWithBox(format, withIds, label);
   const mounted = render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <DocxEditor
@@ -459,5 +463,82 @@ test.each(letters)(
     const expected = format === "none" ? "selective" : "full-repack";
     const first = paste ? "selective" : expected;
     expect(paths).toEqual(combined ? [expected] : [first, expected]);
+  },
+);
+
+test.each([true, false])(
+  "deleting the box before the first write with paragraph IDs %s",
+  async (withIds) => {
+    const { editor, view, mounted } = await mountLetter(
+      "VML",
+      withIds,
+      "<w:t>Remove</w:t>",
+    );
+    const record = createDocumentRecord(() => undefined);
+    record.begin();
+    record.attachEditor(editor);
+    await act(async () => {
+      const { doc, tr } = view.state;
+      const lease = doc.child(0).nodeSize + doc.child(1).nodeSize - 1;
+      view.dispatch(tr.setSelection(TextSelection.create(doc, lease)));
+      view.dom.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      view.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data: "Terms",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await act(async () => {
+      const snapshot =
+        editor.createAIEditSnapshot() ?? panic("Missing snapshot");
+      const block =
+        snapshot.blocks.find(({ text }) => text === "Remove") ??
+        panic("Missing paragraph");
+      expect(
+        editor.applyDocumentOperations({
+          undefinedReferences: "refuse",
+          snapshot,
+          batch: {
+            version: 1,
+            mode: "direct",
+            operations: [
+              { id: "remove", type: "deleteBlock", blockId: block.id },
+            ],
+          },
+        }).status,
+      ).toBe("committed");
+    });
+    expect(view.state.doc.textContent).toBe("AgreementLeaseTerms");
+    expect(record.canSaveSelectively(editor)).toBe(true);
+    const saved = await act(async () =>
+      storeEditorDocument({
+        editor,
+        record,
+        wasChanged: () => false,
+        captureContent: () => null,
+        keepUnwritten: () => panic("Expected Word bytes"),
+        upload: async () => ({ type: "saved" }),
+      }),
+    );
+    if (saved.type !== "answered") {
+      return panic("Expected bytes");
+    }
+    const zip = await ZipArchive.read(saved.buffer);
+    const xml =
+      (await zip.entry("word/document.xml")?.text()) ?? panic("Missing XML");
+    expect(xml).not.toContain("txbxContent");
+    expect(xml).toContain("</w:p><w:p");
+    expect(xml.replace(/<[^>]+>/gu, "").trim()).toBe("AgreementLeaseTerms");
+    await act(async () => mounted.unmount());
   },
 );
