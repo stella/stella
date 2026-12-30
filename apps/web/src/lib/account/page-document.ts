@@ -138,7 +138,11 @@ export const readPageMember = (): PageMember | null => {
   }
 };
 
-export const isPageHeld = (): boolean => page.status === "held";
+/** A pending departure belongs only to the hold that offered it. */
+export const currentPageHold = () =>
+  page.status === "held" ? page.hold : null;
+
+export const isPageHeld = (): boolean => currentPageHold() !== null;
 
 type PagePath = { readonly pathname: string };
 

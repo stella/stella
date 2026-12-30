@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continue in {organization}",
+      "signInToSave": "Your text belongs to {organization}. Sign in to open {organization}, then return to this tab and save again.",
+      "signInToSaveUnnamed": "Your text belongs to another organization. Sign in to open it, then return to this tab and save again.",
       "stillShown": "This page still shows {organization}. What you typed stays here. To go on working in it, switch back.",
       "switchBack": "Switch back",
       "switchBackFailed": "Could not switch back",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Sign in again to continue with this action.",
     "signIn": "Sign in",
     "sso": {
+      "accessLost": "This sign-in no longer opens your organization. Sign in another way to continue.",
+      "accountApp": "To use {app} with your account, sign in {method}.",
+      "accountRequired": "This app needs a sign-in that does not go through an organization.",
+      "appAccess": "This app can work with {organization}; to create a new organization, sign in {method} and connect it again.",
+      "appOnly": "This app can work with {organization} only.",
+      "chooseCode": "Use an email code to open another organization.",
+      "chooseProvider": "Signing in through {organization} opens only that organization.",
       "continueWithSso": "Continue with SSO",
-      "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
-      "signInRequiredTitle": "SSO sign-in required"
+      "created": "You created {organization}.",
+      "different": "This sign-in doesn’t open this organization.",
+      "emailMethod": "with your email",
+      "invitation": "Sign in another way to answer the invitation.",
+      "onlyOpen": "You signed in through {organization}, so only {organization} is open.",
+      "openAnother": "To open another organization, sign in {method} or through that organization.",
+      "openCreated": "To open {organization}, sign in {method}.",
+      "passwordMethod": "with your password",
+      "providerMethod": "with {provider}",
+      "signInRequiredDescription": "Sign in through this organization, then return to this tab and try again.",
+      "signInRequiredTitle": "SSO sign-in required",
+      "throughAnother": "To open another organization, sign in through that organization."
     },
     "twoFactor": {
       "setUp": "Set up two-factor authentication",

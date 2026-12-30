@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import { ORGANIZATION_SIGN_IN_HEADER } from "@stll/api-contract/sso-entry";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { deferred } from "@stll/test-kit";
 
@@ -22,7 +23,8 @@ const { MEMBER_SESSION } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getOauthHashFragment } = await import("@/lib/oauth-provider");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { STALE_TIME } = await import("@/lib/consts");
 const { Route } = await import("./consent");
 
@@ -46,7 +48,13 @@ afterAll(async () => {
 /** The connect page of a member of two organizations, at the given address. */
 const openConsent = async (
   entry: string,
-  { organizations = "known" }: { organizations?: "known" | "asked" } = {},
+  {
+    organizations = "known",
+    activeOrganizationId = MEMBER_SESSION.session.activeOrganizationId,
+  }: {
+    organizations?: "known" | "asked";
+    activeOrganizationId?: string | null;
+  } = {},
 ) => {
   const client = new QueryClient({
     // As long as the app itself takes an answer for current.
@@ -55,7 +63,8 @@ const openConsent = async (
     },
   });
   clients.push(client);
-  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const session = { ...MEMBER_SESSION.session, activeOrganizationId };
+  client.setQueryData(sessionOptions.queryKey, { ...MEMBER_SESSION, session });
   if (organizations === "known") {
     client.setQueryData(
       organizationListOptions(MEMBER_SESSION.user.id).queryKey,
@@ -75,7 +84,9 @@ const openConsent = async (
       ],
     );
   }
-  await client.query(roleOptions);
+  if (activeOrganizationId !== null) {
+    await client.query(roleOptions);
+  }
   const Component = Route.options.component;
   if (Component === undefined) {
     throw new Error("Consent must declare its page component");
@@ -85,7 +96,7 @@ const openConsent = async (
     getParentRoute: () => root,
     path: "/consent",
     beforeLoad: () => ({
-      session: MEMBER_SESSION.session,
+      session,
       user: MEMBER_SESSION.user,
       userId: MEMBER_SESSION.user.id,
     }),
@@ -177,12 +188,14 @@ const serveConsent = (
   answer: (body: unknown) => Response,
   {
     activeSession,
+    emailOtp = true,
     client = VERIFIED_APP,
     heldScopes = [],
     organizations = () => Response.json([]),
   }: {
     /** The session once the page has switched the organization. */
     activeSession?: () => unknown;
+    emailOtp?: boolean;
     client?: typeof VERIFIED_APP | typeof UNVERIFIED_APP;
     heldScopes?: string[] | (() => string[]);
     organizations?: () => Response;
@@ -194,6 +207,13 @@ const serveConsent = (
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/get-active-member-role")) {
         return Response.json({ role: "member" });
+      }
+      if (pathname.endsWith("/capabilities")) {
+        return Response.json({
+          emailOtp,
+          localPassword: false,
+          social: { google: false, apple: false, microsoft: false },
+        });
       }
       if (pathname.endsWith("/organization/list")) {
         return organizations();
@@ -267,6 +287,70 @@ const answerable = async (options: Parameters<typeof serveConsent>[1]) => {
 };
 
 const { canChange, canUse, switchesStartOff } = messages.consent;
+
+test.each(["openid", "openid stella:organization_create"])(
+  "%s alone requires another sign-in carrying the signed request",
+  async (requested) => {
+    const open = spyOn(window, "open").mockReturnValue(null);
+    try {
+      serveConsent(() => Response.json(null), {
+        organizations: () =>
+          Response.json(
+            [{ id: "org_1", name: "First organization", slug: "first" }],
+            {
+              headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+            },
+          ),
+      });
+      const address = consentAddress(requested);
+      const { ui } = await openConsent(address, {
+        organizations: "asked",
+        activeOrganizationId: requested === "openid" ? null : "org_1",
+      });
+      const again = await ui.findByRole("button", {
+        name: messages.auth.sso.signInAnotherWay,
+      });
+      expect(
+        isDisabledControl(
+          await ui.findByRole("button", { name: messages.consent.allow }),
+        ),
+      ).toBe(true);
+      expect(
+        await ui.findByText(
+          /To use .*Claude.* with your account, sign in with your email/u,
+        ),
+      ).toBeTruthy();
+      await act(async () => fireEvent.click(again));
+      expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+        `/auth?reauth=1${address.slice(address.indexOf("#"))}`,
+        "_blank",
+      ]);
+    } finally {
+      open.mockRestore();
+    }
+  },
+);
+
+test("identity-only consent with no other method explains why there is no way to approve", async () => {
+  serveConsent(() => Response.json(null), {
+    emailOtp: false,
+    organizations: () =>
+      Response.json(
+        [{ id: "org_1", name: "First organization", slug: "first" }],
+        { headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" } },
+      ),
+  });
+  const { ui } = await openConsent(consentAddress("openid"), {
+    organizations: "asked",
+  });
+  await ui.findByText(messages.session.sso.accountRequired);
+  expect(
+    ui.queryByRole("button", { name: messages.auth.sso.signInAnotherWay }),
+  ).toBeNull();
+  expect(
+    isDisabledControl(ui.getByRole("button", { name: messages.consent.allow })),
+  ).toBe(true);
+});
 
 test("a verified app starts with everything on, and what is switched off is not granted", async () => {
   const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");

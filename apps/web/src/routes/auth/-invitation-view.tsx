@@ -1,12 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
 import type { SetupAction } from "@stll/ui/setup-screen";
 
 import { useSignOut } from "@/hooks/use-sign-out";
 import { detached } from "@/lib/detached";
+import { openAnotherSignIn } from "@/lib/errors/session-expired";
 
 import { INVITATION_REFUSALS } from "./-invitation-view.logic";
 import type { InvitationRefusalCode } from "./-invitation-view.logic";
@@ -37,6 +39,26 @@ export const InvitationRefusal = ({
   const { isPending, mutate: signOut } = useSignOut();
   const goToMatters = useGoToMatters();
   const { nextStep, title } = INVITATION_REFUSALS[code];
+  if (code === ORGANIZATION_SIGN_IN_REQUIRED_CODE) {
+    return (
+      <>
+        <SetupHeading
+          reason={t("session.sso.invitation")}
+          title={t("session.sso.different")}
+        />
+        <SetupFooter
+          primary={{
+            label: t("auth.sso.signInAnotherWay"),
+            onAct: () =>
+              openAnotherSignIn(
+                window.location.pathname + window.location.search,
+              ),
+          }}
+          secondary={goToMatters}
+        />
+      </>
+    );
+  }
   return (
     <>
       <SetupHeading reason={t(nextStep, { email })} title={t(title)} />

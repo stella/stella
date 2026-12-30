@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Pokračovat v organizaci {organization}",
+      "signInToSave": "Váš text patří organizaci {organization}. Přihlaste se, otevřete organizaci {organization} a pak se vraťte na tuto kartu a text znovu uložte.",
+      "signInToSaveUnnamed": "Váš text patří jiné organizaci. Přihlaste se, otevřete ji a pak se vraťte na tuto kartu a text znovu uložte.",
       "stillShown": "Tato stránka stále patří organizaci {organization}. Co jste napsali, tu zůstává. Pokud v ní chcete pokračovat, přepněte zpět.",
       "switchBack": "Přepnout zpět",
       "switchBackFailed": "Přepnutí zpět se nepodařilo",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Pro pokračování v této akci se znovu přihlaste.",
     "signIn": "Přihlásit se",
     "sso": {
+      "accessLost": "Tímto způsobem přihlášení už svou organizaci neotevřete. Přihlaste se jiným způsobem.",
+      "accountApp": "Pokud chcete se svým účtem používat aplikaci {app}, přihlaste se {method}.",
+      "accountRequired": "Tato aplikace vyžaduje přihlášení bez použití účtu organizace.",
+      "appAccess": "Aplikace může pracovat s organizací {organization}. Pokud chcete vytvořit novou organizaci, přihlaste se {method} a aplikaci znovu připojte.",
+      "appOnly": "Aplikace může pracovat jen s organizací {organization}.",
+      "chooseCode": "Jinou organizaci otevřete pomocí kódu z e‑mailu.",
+      "chooseProvider": "Přes organizaci {organization} se dostanete jen do ní.",
       "continueWithSso": "Pokračovat přes SSO",
-      "signInRequiredDescription": "Tato organizace vyžaduje přihlášení přes svého poskytovatele identity. Vaše relace v ostatních organizacích zůstávají aktivní.",
-      "signInRequiredTitle": "Vyžadováno přihlášení přes SSO"
+      "created": "Organizace {organization} byla vytvořena.",
+      "different": "S tímto přihlášením nelze organizaci otevřít.",
+      "emailMethod": "e‑mailem",
+      "invitation": "Pokud chcete odpovědět na pozvánku, přihlaste se jiným způsobem.",
+      "onlyOpen": "Přihlášení proběhlo přes organizaci {organization}, proto máte přístup jen k ní.",
+      "openAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se {method} nebo přes danou organizaci.",
+      "openCreated": "Pokud chcete otevřít organizaci {organization}, přihlaste se {method}.",
+      "passwordMethod": "heslem",
+      "providerMethod": "přes účet {provider}",
+      "signInRequiredDescription": "Přihlaste se přes tuto organizaci. Pak se vraťte na tuto kartu a zkuste to znovu.",
+      "signInRequiredTitle": "Vyžadováno přihlášení přes SSO",
+      "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },
     "twoFactor": {
       "setUp": "Nastavit dvoufaktorové ověřování",

@@ -11,7 +11,7 @@ import {
   SSO_SETTINGS_QUERY_KEY,
 } from "@/features/sso/sso-api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import {
   hasSsoProvider,

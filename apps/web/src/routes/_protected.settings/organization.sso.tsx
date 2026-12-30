@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { ssoSetupSearchSchema } from "@/features/sso/sso-setup-search.logic";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { routePresentationWithSearchView } from "@/routes/-route-presentation";
 import {

@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continua in {organization}",
+      "signInToSave": "Il testo appartiene a {organization}. Accedi per aprire {organization}, poi torna a questa scheda e salva di nuovo.",
+      "signInToSaveUnnamed": "Il testo appartiene a un’altra organizzazione. Accedi per aprirla, poi torna a questa scheda e salva di nuovo.",
       "stillShown": "Questa pagina mostra ancora l’organizzazione {organization}. Ciò che hai digitato resta qui. Per continuare a lavorarci, torna a quell’organizzazione.",
       "switchBack": "Torna all’organizzazione",
       "switchBackFailed": "Impossibile tornare all’organizzazione",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Accedi di nuovo per continuare con questa azione.",
     "signIn": "Accedi",
     "sso": {
+      "accessLost": "Questo accesso non ti consente più di aprire la tua organizzazione. Accedi in un altro modo per continuare.",
+      "accountApp": "Per usare {app} con il tuo account, accedi {method}.",
+      "accountRequired": "Questa app richiede un accesso che non passi attraverso un’organizzazione.",
+      "appAccess": "Questa app può accedere a {organization}. Per creare una nuova organizzazione, accedi {method} e collega di nuovo l’app.",
+      "appOnly": "Questa app può accedere solo a {organization}.",
+      "chooseCode": "Per aprire un’altra organizzazione, usa un codice ricevuto via email.",
+      "chooseProvider": "Se accedi tramite {organization}, si apre solo questa organizzazione.",
       "continueWithSso": "Continua con SSO",
-      "signInRequiredDescription": "Questa organizzazione richiede l’accesso tramite il suo provider di identità. Le tue sessioni nelle altre organizzazioni restano attive.",
-      "signInRequiredTitle": "Accesso SSO obbligatorio"
+      "created": "Hai creato {organization}.",
+      "different": "Questo accesso non consente di aprire questa organizzazione.",
+      "emailMethod": "con la tua email",
+      "invitation": "Accedi in un altro modo per rispondere all’invito.",
+      "onlyOpen": "Hai effettuato l’accesso tramite {organization}, quindi puoi aprire solo questa organizzazione.",
+      "openAnother": "Per aprire un’altra organizzazione, accedi {method} o tramite quell’organizzazione.",
+      "openCreated": "Per aprire {organization}, accedi {method}.",
+      "passwordMethod": "con la tua password",
+      "providerMethod": "con {provider}",
+      "signInRequiredDescription": "Accedi tramite questa organizzazione, poi torna a questa scheda e riprova.",
+      "signInRequiredTitle": "Accesso SSO obbligatorio",
+      "throughAnother": "Per aprire un’altra organizzazione, accedi tramite quell’organizzazione."
     },
     "twoFactor": {
       "setUp": "Configura l’autenticazione a due fattori",

@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Tęsti organizacijoje {organization}",
+      "signInToSave": "Jūsų tekstas priklauso organizacijai „{organization}“. Prisijunkite, atverkite organizaciją „{organization}“, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
+      "signInToSaveUnnamed": "Jūsų tekstas priklauso kitai organizacijai. Prisijunkite, atverkite ją, grįžkite į šį skirtuką ir išsaugokite dar kartą.",
       "stillShown": "Šis puslapis vis dar priklauso organizacijai {organization}. Tai, ką įvedėte, lieka čia. Norėdami toliau joje dirbti, persijunkite atgal.",
       "switchBack": "Persijungti atgal",
       "switchBackFailed": "Nepavyko persijungti atgal",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
     "signIn": "Prisijungti",
     "sso": {
+      "accessLost": "Šiuo būdu prisijungę nebegalite atverti savo organizacijos. Norėdami tęsti, prisijunkite kitu būdu.",
+      "accountApp": "Norėdami naudoti „{app}“ su savo paskyra, prisijunkite {method}.",
+      "accountRequired": "Šiai programai reikia prisijungti ne per organizaciją.",
+      "appAccess": "Ši programa gali pasiekti organizaciją „{organization}“. Norėdami sukurti naują organizaciją, prisijunkite {method} ir iš naujo prijunkite programą.",
+      "appOnly": "Ši programa gali pasiekti tik organizaciją „{organization}“.",
+      "chooseCode": "Norėdami atidaryti kitą organizaciją, naudokite el. paštu gautą kodą.",
+      "chooseProvider": "Prisijungus per „{organization}“, atidaroma tik ši organizacija.",
       "continueWithSso": "Tęsti per SSO",
-      "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
-      "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
+      "created": "Sukurta organizacija {organization}.",
+      "different": "Taip prisijungę negalite atidaryti šios organizacijos.",
+      "emailMethod": "naudodami el. pašto adresą",
+      "invitation": "Norėdami atsakyti į kvietimą, prisijunkite kitu būdu.",
+      "onlyOpen": "Prisijungėte per organizaciją „{organization}“, todėl galite atverti tik ją.",
+      "openAnother": "Norėdami atverti kitą organizaciją, prisijunkite {method} arba per tą organizaciją.",
+      "openCreated": "Norėdami atidaryti {organization}, prisijunkite {method}.",
+      "passwordMethod": "naudodami slaptažodį",
+      "providerMethod": "naudodami „{provider}“ paskyrą",
+      "signInRequiredDescription": "Prisijunkite per šią organizaciją, grįžkite į šį skirtuką ir bandykite dar kartą.",
+      "signInRequiredTitle": "Reikalingas prisijungimas per SSO",
+      "throughAnother": "Norėdami atverti kitą organizaciją, prisijunkite per ją."
     },
     "twoFactor": {
       "setUp": "Nustatyti dviejų veiksnių autentifikavimą",

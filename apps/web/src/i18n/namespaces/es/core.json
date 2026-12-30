@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continuar en {organization}",
+      "signInToSave": "Tu texto pertenece a {organization}. Inicia sesión para abrir {organization}, vuelve a esta pestaña y guarda de nuevo.",
+      "signInToSaveUnnamed": "Tu texto pertenece a otra organización. Inicia sesión para abrirla, vuelve a esta pestaña y guarda de nuevo.",
       "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
       "switchBack": "Volver a la organización",
       "switchBackFailed": "No se ha podido volver a la organización",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
     "signIn": "Iniciar sesión",
     "sso": {
+      "accessLost": "Este inicio de sesión ya no te permite abrir tu organización. Inicia sesión de otra forma para continuar.",
+      "accountApp": "Para usar {app} con tu cuenta, inicia sesión {method}.",
+      "accountRequired": "Esta aplicación requiere que inicies sesión sin pasar por una organización.",
+      "appAccess": "Esta aplicación puede acceder a {organization}. Para crear una organización, inicia sesión {method} y vuelve a conectar la aplicación.",
+      "appOnly": "Esta aplicación solo puede acceder a {organization}.",
+      "chooseCode": "Usa un código por correo electrónico para abrir otra organización.",
+      "chooseProvider": "Si inicias sesión a través de {organization}, solo se abre esa organización.",
       "continueWithSso": "Continuar con SSO",
-      "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
-      "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
+      "created": "Has creado {organization}.",
+      "different": "Este inicio de sesión no permite abrir esta organización.",
+      "emailMethod": "con tu correo electrónico",
+      "invitation": "Inicia sesión de otra forma para responder a la invitación.",
+      "onlyOpen": "Has iniciado sesión a través de {organization}, por lo que solo tienes acceso a {organization}.",
+      "openAnother": "Para abrir otra organización, inicia sesión {method} o a través de esa organización.",
+      "openCreated": "Para abrir {organization}, inicia sesión {method}.",
+      "passwordMethod": "con tu contraseña",
+      "providerMethod": "con {provider}",
+      "signInRequiredDescription": "Inicia sesión a través de esta organización, vuelve a esta pestaña e inténtalo de nuevo.",
+      "signInRequiredTitle": "Se requiere inicio de sesión con SSO",
+      "throughAnother": "Para abrir otra organización, inicia sesión a través de ella."
     },
     "twoFactor": {
       "setUp": "Configurar la autenticación en dos pasos",

@@ -14,8 +14,7 @@ import {
   safeHandlerErrorResponseSchema,
   safeHandlerErrorResponseSchemas,
 } from "@stll/api-contract/handler-refusal";
-import type { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract/mcp";
-import type { ORGANIZATION_CREATE_SCOPE } from "@stll/api-contract/organization-create";
+import type { AccountCapabilityScope } from "@stll/api-contract/oauth-consent-scopes";
 import { resourceMutationDigest } from "@stll/api-contract/realtime-mutation-digest";
 import type { FailureGrade } from "@stll/errors";
 import type { CentsAmount } from "@stll/money";
@@ -288,10 +287,6 @@ export const getSafeHandlerAccessMetadata = (handler: unknown) =>
   typeof handler === "function"
     ? safeHandlerAccountAccess.get(handler)
     : undefined;
-
-type AccountCapabilityScope =
-  | (typeof ACCOUNT_EXPORT_SCOPES)[keyof typeof ACCOUNT_EXPORT_SCOPES]
-  | typeof ORGANIZATION_CREATE_SCOPE;
 
 type SessionCapabilityAuthority =
   | { mcp: Extract<McpExposure, { type: "internal" }>; accountScope?: never }

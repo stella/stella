@@ -165,7 +165,10 @@ export const otherOrganizationNotice = (
   page: Page,
   { shown, open }: { shown: string; open: string },
 ) => ({
-  title: page.getByText(NOTICE.title).first(),
+  title: page
+    .locator('[data-slot="toast-title"]')
+    .filter({ hasText: NOTICE.title })
+    .first(),
   stillShown: page
     .getByText(NOTICE.stillShown.replace("{organization}", () => shown))
     .first(),

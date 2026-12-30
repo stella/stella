@@ -1,5 +1,14 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, desc, eq, exists, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  getColumns,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
@@ -30,6 +39,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import { sessionScopeAllowsOrganization } from "@/api/lib/db/sso-access";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { logger } from "@/api/lib/observability/logger";
 import { MCP_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
@@ -369,6 +379,7 @@ type HandoffRedemptionOptions = {
   ) => Promise<boolean>;
 };
 type HandoffCompletionContext = {
+  reuseSession: boolean;
   handoff: typeof mcpWebHandoff.$inferSelect;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
@@ -377,6 +388,7 @@ type HandoffCompletionContext = {
 };
 
 type HandoffConsumptionOptions = {
+  browserSessionId?: string;
   code: string;
   path: string;
   request: Request;
@@ -421,6 +433,7 @@ const createHandoffRedemption = ({
     });
   };
   const consume = async ({
+    browserSessionId,
     code,
     path,
     request,
@@ -447,6 +460,22 @@ const createHandoffRedemption = ({
           ),
         ),
       );
+      // Decide reuse against the same snapshot as the consent and receipt.
+      const reuseSession =
+        browserSessionId === undefined
+          ? sql<boolean>`false`
+          : sql<boolean>`exists (${tx
+              .select({ id: session.id })
+              .from(session)
+              .where(
+                and(
+                  eq(session.id, browserSessionId),
+                  eq(session.userId, mcpWebHandoff.userId),
+                  isNull(session.originConsentId),
+                  liveSessionPredicate(now()),
+                  sessionScopeAllowsOrganization(mcpWebHandoff.organizationId),
+                ),
+              )})`;
       const consumed = (
         await tx
           .update(mcpWebHandoff)
@@ -464,12 +493,13 @@ const createHandoffRedemption = ({
               sql`${path} = ANY(${mcpWebHandoff.allowedPaths})`,
             ),
           )
-          .returning()
+          .returning({ ...getColumns(mcpWebHandoff), reuseSession })
       ).at(0);
       if (!consumed) {
         return null;
       }
       const completion = await complete({
+        reuseSession: consumed.reuseSession,
         handoff: consumed,
         userId: brandPersistedUserId(consumed.userId),
         organizationId: brandPersistedOrganizationId(consumed.organizationId),
@@ -498,7 +528,9 @@ const createHandoffRedemption = ({
         metadata: {
           kind: consumed.kind,
           clientId: consumed.oauthClientId,
-          previousOrganizationId,
+          previousOrganizationId: consumed.reuseSession
+            ? previousOrganizationId
+            : null,
           newOrganizationId: consumed.organizationId,
           sessionId,
         },

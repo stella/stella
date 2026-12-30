@@ -1381,12 +1381,6 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
-    "count": 1,
-    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
-  },
-  {
-    "file": "apps/api/src/lib/auth.ts",
     "fingerprint": "9a14b7509d10db09c76c4d2f8a82e9da70a9f37fc308a150e1503736badc561c",
     "count": 1,
     "reason": "for key share in apps/api/src/lib/auth.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",

@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Jätka organisatsioonis {organization}",
+      "signInToSave": "Teie tekst kuulub organisatsioonile {organization}. Logige sisse, avage organisatsioon {organization}, naaske sellele vahelehele ja salvestage uuesti.",
+      "signInToSaveUnnamed": "Teie tekst kuulub teisele organisatsioonile. Logige sisse, avage see, naaske sellele vahelehele ja salvestage uuesti.",
       "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
       "switchBack": "Vaheta tagasi",
       "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",
     "signIn": "Logi sisse",
     "sso": {
+      "accessLost": "Selle sisselogimisviisiga ei saa enam teie organisatsiooni avada. Jätkamiseks logige sisse muul viisil.",
+      "accountApp": "Rakenduse {app} kasutamiseks oma kontoga logige sisse {method}.",
+      "accountRequired": "See rakendus nõuab sisselogimist ilma organisatsiooni vahenduseta.",
+      "appAccess": "Rakendusel on juurdepääs organisatsioonile {organization}. Uue organisatsiooni loomiseks logige sisse {method} ja ühendage rakendus uuesti.",
+      "appOnly": "Rakendusel on juurdepääs ainult organisatsioonile {organization}.",
+      "chooseCode": "Teise organisatsiooni avamiseks kasutage e-postiga saadetud koodi.",
+      "chooseProvider": "Kui logite sisse organisatsiooni {organization} kaudu, avaneb ainult see organisatsioon.",
       "continueWithSso": "Jätka SSO-ga",
-      "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
-      "signInRequiredTitle": "Nõutav on SSO sisselogimine"
+      "created": "Lõite organisatsiooni {organization}.",
+      "different": "Sellise sisselogimisega ei saa seda organisatsiooni avada.",
+      "emailMethod": "oma e-posti aadressiga",
+      "invitation": "Kutsele vastamiseks logige sisse muul viisil.",
+      "onlyOpen": "Logisite sisse organisatsiooni {organization} kaudu, seega saate avada ainult selle organisatsiooni.",
+      "openAnother": "Teise organisatsiooni avamiseks logige sisse {method} või selle organisatsiooni kaudu.",
+      "openCreated": "Organisatsiooni {organization} avamiseks logige sisse {method}.",
+      "passwordMethod": "oma parooliga",
+      "providerMethod": "teenuse {provider} kontoga",
+      "signInRequiredDescription": "Logige sisse selle organisatsiooni kaudu, naaske sellele vahelehele ja proovige uuesti.",
+      "signInRequiredTitle": "Nõutav on SSO sisselogimine",
+      "throughAnother": "Teise organisatsiooni avamiseks logige sisse selle organisatsiooni kaudu."
     },
     "twoFactor": {
       "setUp": "Seadista kaheastmeline autentimine",

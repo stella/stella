@@ -1,4 +1,16 @@
 import type { McpOAuthScope, OAuthConsentClient } from "./mcp";
+import { ACCOUNT_EXPORT_SCOPES } from "./mcp";
+import { ORGANIZATION_CREATE_SCOPE } from "./organization-create";
+
+export const ACCOUNT_CAPABILITY_SCOPES = [
+  ...Object.values(ACCOUNT_EXPORT_SCOPES),
+  ORGANIZATION_CREATE_SCOPE,
+] as const;
+export type AccountCapabilityScope = (typeof ACCOUNT_CAPABILITY_SCOPES)[number];
+const accountScopeSet: ReadonlySet<string> = new Set(ACCOUNT_CAPABILITY_SCOPES);
+export const isAccountScope = (
+  scope: string,
+): scope is AccountCapabilityScope => accountScopeSet.has(scope);
 
 /** The rows the consent page files every permission under. */
 export type OAuthScopeGroup = "read" | "change" | "use" | "other";
@@ -67,6 +79,18 @@ export const isVerifiedOAuthConsentClient = (
 /** Whether the permissions let an app do anything in stella. */
 export const reachesStella = (scopes: readonly string[]): boolean =>
   scopes.some((scope) => scope.startsWith("stella:"));
+
+/** Identity alone belongs to the account. A mixed request can still grant
+ * the permissions of the organization that signed the person in. */
+export const companyConsent = (scopes: readonly string[]) => {
+  const allowed = scopes.filter((scope) => !isAccountScope(scope));
+  if (!reachesStella(allowed)) {
+    return { type: "another-sign-in" } as const;
+  }
+  return allowed.length === scopes.length
+    ? ({ type: "unchanged" } as const)
+    : ({ type: "narrowed", allowed } as const);
+};
 
 type OAuthConsentRequest = {
   /** What the person already granted the app in this organization. */

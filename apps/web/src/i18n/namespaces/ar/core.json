@@ -1102,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "المتابعة في {organization}",
+      "signInToSave": "ينتمي نصك إلى {organization}. سجّل الدخول لفتح {organization} ثم عُد إلى علامة التبويب هذه واحفظ النص مجددًا.",
+      "signInToSaveUnnamed": "ينتمي نصك إلى مؤسسة أخرى. سجّل الدخول لفتحها ثم عُد إلى علامة التبويب هذه واحفظ النص مجددًا.",
       "stillShown": "لا تزال هذه الصفحة تعرض المؤسسة {organization}. يبقى ما كتبته هنا. لمتابعة العمل فيها، ارجع إليها.",
       "switchBack": "الرجوع إلى المؤسسة",
       "switchBackFailed": "تعذّر الرجوع إلى المؤسسة",
@@ -1113,9 +1115,26 @@
     "reauthenticationRequired": "سجّل الدخول مرة أخرى للمتابعة بهذا الإجراء.",
     "signIn": "تسجيل الدخول",
     "sso": {
+      "accessLost": "لم يعد تسجيل الدخول هذا يتيح لك فتح مؤسستك. سجّل الدخول بطريقة أخرى للمتابعة.",
+      "accountApp": "لاستخدام {app} مع حسابك، سجّل الدخول {method}.",
+      "accountRequired": "يتطلب هذا التطبيق تسجيل الدخول دون المرور عبر مؤسسة.",
+      "appAccess": "يمكن لهذا التطبيق الوصول إلى {organization}. لإنشاء مؤسسة جديدة، سجّل الدخول {method} ثم أعد ربط التطبيق.",
+      "appOnly": "لا يمكن لهذا التطبيق الوصول إلا إلى {organization}.",
+      "chooseCode": "لفتح مؤسسة أخرى، استخدم رمزًا يصلك عبر البريد الإلكتروني.",
+      "chooseProvider": "تسجيل الدخول عبر {organization} يفتح هذه المؤسسة فقط.",
       "continueWithSso": "المتابعة عبر SSO",
-      "signInRequiredDescription": "تتطلب هذه المؤسسة تسجيل الدخول عبر موفر الهوية الخاص بها. تبقى جلساتك في المؤسسات الأخرى نشطة.",
-      "signInRequiredTitle": "مطلوب تسجيل الدخول عبر SSO"
+      "created": "أنشأت مؤسسة {organization}.",
+      "different": "لا يمكنك فتح هذه المؤسسة بطريقة تسجيل الدخول الحالية.",
+      "emailMethod": "ببريدك الإلكتروني",
+      "invitation": "سجّل الدخول بطريقة أخرى للرد على الدعوة.",
+      "onlyOpen": "سجّلت الدخول عبر {organization}، لذا لا يمكنك فتح سوى هذه المؤسسة.",
+      "openAnother": "لفتح مؤسسة أخرى، سجّل الدخول {method} أو عبر تلك المؤسسة.",
+      "openCreated": "لفتح {organization}، سجّل الدخول {method}.",
+      "passwordMethod": "بكلمة المرور",
+      "providerMethod": "بحساب {provider}",
+      "signInRequiredDescription": "سجّل الدخول عبر هذه المؤسسة ثم عُد إلى علامة التبويب هذه وحاول مجددًا.",
+      "signInRequiredTitle": "مطلوب تسجيل الدخول عبر SSO",
+      "throughAnother": "لفتح مؤسسة أخرى، سجّل الدخول عبرها."
     },
     "twoFactor": {
       "setUp": "إعداد المصادقة الثنائية",

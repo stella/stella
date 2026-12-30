@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import type { JWTPayload } from "jose";
 
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
+
 import { readAgentRunStanding, readOAuthGrantAdmission } from "@/api/db/root";
+import { connectAgainMessage } from "@/api/lib/auth/installation-sign-in";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   OAUTH_GRANT_ID_CLAIM,
@@ -189,6 +192,7 @@ const OAUTH_REVOCATION_CLOCK_SKEW_SECONDS = 5;
 export type { AdmittedMcpSession, AdmittedOAuthCredential };
 
 type AdmitOAuthCredentialOptions = {
+  scopes: readonly string[];
   credential: OAuthCredential;
   organizationId: string;
   userId: string;
@@ -200,6 +204,7 @@ type AdmitOAuthCredentialOptions = {
  * Bind registration attribution in the same read to avoid a second lookup.
  */
 export const admitOAuthCredential = async ({
+  scopes,
   credential,
   organizationId,
   userId,
@@ -208,6 +213,7 @@ export const admitOAuthCredential = async ({
   Result<AdmittedOAuthCredential, McpAuthenticationError>
 > => {
   const match = await readOAuthGrantAdmission({
+    accountGrant: scopes.some(isAccountScope),
     clientId: credential.clientId,
     organizationId,
     userId,
@@ -215,6 +221,14 @@ export const admitOAuthCredential = async ({
     issuedAtCutoff: credential.issuedAt - OAUTH_REVOCATION_CLOCK_SKEW_SECONDS,
     db,
   });
+  if (match?.reconnect) {
+    return Result.err(
+      new McpAuthenticationError({
+        message: connectAgainMessage(),
+        recovery: "reconnect",
+      }),
+    );
+  }
   if ((match?.revokedAt ?? null) !== null) {
     return Result.err(
       new McpAuthenticationError({ message: "Invalid or expired token" }),
@@ -314,6 +328,7 @@ export const admitMcpSession = async (
       const admitted = await Result.tryPromise({
         try: async () =>
           await admitOAuthCredential({
+            scopes: session.scopes,
             credential,
             organizationId,
             userId,

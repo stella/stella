@@ -1,8 +1,8 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
 import {
@@ -13,7 +13,10 @@ import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
-import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import {
+  MEMBER_SESSION,
+  memberSessionFor,
+} from "@/lib/account/auth-session.test-fixtures";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -36,7 +39,7 @@ let stored: ReturnType<typeof sessionIn> | null = sessionIn("org_1");
 let requests: string[] = [];
 /** The documents the page asked for. */
 let opened: string[] = [];
-let isTypedTextHeld = false;
+
 const installed: (() => void)[] = [];
 /** Lets the server answer a note it has saved. */
 let noteSaves = 0;
@@ -51,6 +54,9 @@ globalThis.fetch = Object.assign(
       case "/api/auth/organization/delete":
         stored = sessionIn(null);
         return Response.json({ id: "org_1" });
+      case "/api/auth/sign-out":
+        stored = null;
+        return Response.json({ success: true });
       case "/api/auth/get-session":
         return Response.json(stored);
       case MEMBER_READ:
@@ -81,11 +87,12 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, useMutation, useQuery } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { leaveOpenWork } = await import("@/hooks/settle-open-work");
@@ -94,6 +101,15 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { claimPageForSession, endPageHoldOnNavigation, installPageDocument } =
   await import("@/lib/account/page-document-install");
 const { leaveOrganizationPage } = await import("@/lib/account/session-change");
+const { useSignOut } = await import("@/hooks/use-sign-out");
+const { Dialog } = await import("@stll/ui/dialog");
+const { Form } = await import("@stll/ui/form");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { sendPageMove } = await import("@/lib/account/page-document");
+const { installSessionChangeListener } =
+  await import("@/lib/account/session-change-listener");
+const { SESSION_CHANGE } = await import("@/lib/account/session-signal");
+const { endSessionPage } = await import("@/lib/account/session-document");
 const { sessionFetch } = await import("@/lib/account/session-fetch");
 const { refreshAuthQueries } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
@@ -115,11 +131,12 @@ beforeEach(() => {
   stored = sessionIn("org_1");
   requests = [];
   opened = [];
-  isTypedTextHeld = false;
+
   noteSaves = 0;
   answerNote = Promise.resolve();
 });
 afterEach(async () => {
+  document.documentElement.hidden = false;
   stellaToast.dismiss();
   cleanup();
   for (const uninstall of installed.splice(0)) {
@@ -192,7 +209,29 @@ const NoteForm = () => {
   );
 };
 
-const mount = async () => {
+const PasswordDialog = () => {
+  const { mutate } = useSignOut();
+  const [value, setValue] = useState("");
+  return (
+    <DialogTranslations>
+      <Dialog open>
+        <Form dirty={value !== ""}>
+          <input
+            aria-label="Password"
+            type="password"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <button type="button" onClick={() => mutate()}>
+            {messages.common.signOut}
+          </button>
+        </Form>
+      </Dialog>
+    </DialogTranslations>
+  );
+};
+
+const mount = async (extra?: ReactElement) => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -219,7 +258,7 @@ const mount = async () => {
             // As in the browser, the page left behind never hears back.
           });
         },
-        isTypedTextHeld: () => isTypedTextHeld,
+        isTypedTextHeld,
       }),
     ),
   );
@@ -270,6 +309,7 @@ const mount = async () => {
     component: () => (
       <>
         <NoteForm />
+        {extra}
         <OrganizationDangerZone
           isOwner
           organizationId="org_1"
@@ -307,7 +347,7 @@ const mount = async () => {
   });
   installed.push(endPageHoldOnNavigation(appRouter));
   await appRouter.load();
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -323,7 +363,7 @@ const mount = async () => {
     expect(queryClient.isFetching()).toBe(0);
     expect(appRouter.state.status).toBe("idle");
   });
-  return { appRouter, queryClient };
+  return { appRouter, queryClient, unmount };
 };
 
 test("deleting the organization asks nothing more on its behalf", async () => {
@@ -399,16 +439,97 @@ test("a session found without an organization leads to naming one", async () => 
   expect(requests).toEqual(["/api/auth/get-session"]);
 });
 
+const fillPassword = () => {
+  expect(isTypedTextHeld()).toBe(false);
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "draft" },
+  });
+  expect(isTypedTextHeld()).toBe(true);
+};
+
+test.each([
+  "another person",
+  "another organization",
+  "sign-out here",
+  "sign-out elsewhere",
+])("a dirty password field ends with its visitor after %s", async (change) => {
+  const mounted = await mount(<PasswordDialog />);
+  const { queryClient } = mounted;
+  fillPassword();
+  if (change === "sign-out here") {
+    const navigate = spyOn(mounted.appRouter, "navigate").mockImplementation(
+      async () => {
+        expect(document.documentElement.hidden).toBe(true);
+      },
+    );
+    try {
+      fireEvent.click(screen.getByText(messages.common.signOut));
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      const destination = navigate.mock.calls.at(0)?.[0];
+      expect(destination?.to).toBe("/auth");
+      expect(destination?.reloadDocument).toBe(true);
+      expect(
+        requests.filter((path) => path === "/api/auth/sign-out"),
+      ).toHaveLength(1);
+      // A full document navigation disposes the old React root.
+      mounted.unmount();
+    } finally {
+      navigate.mockRestore();
+    }
+  } else {
+    await act(async () => {
+      if (change === "sign-out elsewhere") {
+        stored = null;
+        installed.push(
+          installSessionChangeListener(queryClient, {
+            listen: (signal) => {
+              signal(SESSION_CHANGE.signedOut);
+              return () => undefined;
+            },
+            onRestore: () => () => undefined,
+            isHidden: () => true,
+            onVisible: () => () => undefined,
+            endPage: endSessionPage,
+            reloadDocument: () => {
+              opened.push(PAGE);
+            },
+          }),
+        );
+      } else {
+        if (change === "another person") {
+          stored = memberSessionFor({
+            userId: "user_2",
+            locale: "en",
+            sessionId: "session_2",
+          });
+        } else {
+          await sendPageMove(async () => Response.json({ id: "org_2" }));
+          stored = sessionIn("org_2");
+        }
+        await rereadSession(mounted);
+      }
+    });
+  }
+  if (change.startsWith("sign-out")) {
+    expect(document.documentElement.hidden).toBe(true);
+  }
+  expect(document.querySelector('input[type="password"]') === null).toBe(true);
+  expect(isTypedTextHeld()).toBe(false);
+});
+
 test("a session without an organization leaves the page with typed text on it", async () => {
-  const mounted = await mount();
+  const mounted = await mount(<PasswordDialog />);
   typeNote();
-  isTypedTextHeld = true;
+  fillPassword();
   stored = sessionIn(null);
-  await rereadSession(mounted);
-  await mounted.appRouter.invalidate();
+  await act(async () => {
+    await rereadSession(mounted);
+    await mounted.appRouter.invalidate();
+  });
 
   expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
   expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
+  expect(screen.getByDisplayValue("draft")).toBeDefined();
   expect(opened).toEqual([]);
 });
 

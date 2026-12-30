@@ -6,7 +6,10 @@ import {
   PROFESSIONAL_USE_STATEMENT_VERSION,
   PROFESSIONAL_USE_TERMS_VERSION,
 } from "@stll/api-contract/professional-use";
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
@@ -170,14 +173,18 @@ describe("an organization's SSO requirement across every surface", () => {
         getAuth(),
         new Request(listUrl.toString(), { headers: person.headers() }),
       );
+      const code =
+        person === owner
+          ? SSO_SIGN_IN_REQUIRED_CODE
+          : ORGANIZATION_SIGN_IN_REQUIRED_CODE;
       if (organizationMembers.status === 403) {
         expect(await organizationMembers.json()).toMatchObject({
-          code: SSO_SIGN_IN_REQUIRED_CODE,
+          code,
         });
       }
       if (memberRoute.status === 403) {
         expect(await memberRoute.json()).toMatchObject({
-          code: SSO_SIGN_IN_REQUIRED_CODE,
+          code,
         });
       }
       const refreshed = await refreshOAuthGrant({
@@ -263,14 +270,15 @@ describe("an organization's SSO requirement across every surface", () => {
 
       // Removing the provider ends what its sessions reach.
       await testDb.delete(ssoProvider).where(eq(ssoProvider.id, provider.id));
+      expect(await surfaces(owner)).toEqual(refused);
       expect(await surfaces(ssoPerson)).toEqual(refused);
 
-      // Optional again: the same sessions are admitted. A grant whose refresh
-      // the requirement refused stays ended; the person grants again.
+      // Optional again: the email session works again. Neither the removed
+      // provider nor a grant whose refresh was refused comes back.
       await setSsoRequirement(testDb, organization.id, "optional");
       const afterRefusal = { ...admitted, grantRefresh: 400 };
       expect(await surfaces(owner)).toEqual(afterRefusal);
-      expect(await surfaces(ssoPerson)).toEqual(afterRefusal);
+      expect(await surfaces(ssoPerson)).toEqual(refused);
       const regranted = await grantOAuthClient(
         owner,
         await registerOAuthClient(),
