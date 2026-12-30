@@ -12,7 +12,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import {
+  CHAT_MESSAGE_EDIT_FORMAT,
+  CHAT_MESSAGE_EDIT_TYPE,
+} from "@stll/api-contract/chat-message-revisions";
 import { sha256Hex } from "@stll/sha256/node";
+import { isNonNullObject } from "@stll/template-conditions/path";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
@@ -40,6 +45,10 @@ import {
   createChatTurnAcceptance,
   insertChatTurnAcceptanceOnTx,
 } from "@/api/handlers/chat/chat-turn-persistence";
+import { normalizeRevisionContent } from "@/api/handlers/chat/messages/revisions/normalize-revision-content";
+import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
+import type { ChatMessageRevisionChange } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
+import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { uploadEntityHandler } from "@/api/handlers/entities/upload";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -277,6 +286,14 @@ const saveDraft = async (
     }),
   );
 
+const draftMessageText = async (scene: Scene) => {
+  const message = await scene.setup.db.query.chatMessages.findFirst({
+    where: { id: { eq: scene.draftMessageId } },
+    columns: { content: true },
+  });
+  return JSON.stringify(message?.content);
+};
+
 /** One document, one stored object, and the message names that document. */
 const expectSavedOnce = async (
   scene: Scene,
@@ -290,11 +307,77 @@ const expectSavedOnce = async (
       .where(eq(entities.workspaceId, scene.workspaceId)),
   ).toEqual([{ id: toSafeId<"entity">(entityId) }]);
   expect(scene.store.objects.size).toBe(1);
-  const message = await scene.setup.db.query.chatMessages.findFirst({
-    where: { id: { eq: scene.draftMessageId } },
-    columns: { content: true },
+  expect(await draftMessageText(scene)).toContain(entityId);
+};
+
+/** Starts the chat's turn; `end` stores its answer over the drafting message. */
+const startTurn = async (scene: Scene, client: Client) => {
+  const { organizationId, threadId, userId, userMessageId, workspaceId } =
+    scene;
+  const safeDb = memberDb(scene, client);
+  const acceptance = createChatTurnAcceptance({
+    source: { type: "member" },
+    organizationId,
+    threadId,
+    userId,
+    userMessageId,
+    workspaceId,
   });
-  expect(JSON.stringify(message?.content)).toContain(entityId);
+  const accepted = await withChatRunPings(
+    async (pings) =>
+      await safeDb(
+        async (tx) =>
+          await insertChatTurnAcceptanceOnTx({ acceptance, pings, tx }),
+      ),
+  );
+  expect(accepted.unwrap()).toMatchObject({ type: "accepted" });
+  const claimed = await claimChatTurnForExecution({
+    acceptedTurnId: acceptance.id,
+    incomingMessageId: userMessageId,
+    incomingMessageRole: "user",
+    organizationId,
+    safeDb,
+    threadId,
+    userId,
+    workspaceId,
+  });
+  const execution = claimed.unwrap() ?? panic("The turn was not claimed");
+  return {
+    end: async (parts: ChatPart[]) =>
+      await finalizeAssistantTurn({
+        acceptedSendMode: null,
+        existingIds: new Set([userMessageId, scene.draftMessageId]),
+        execution,
+        flushSearchRepairs: async () => await Promise.resolve(),
+        outcome: { type: "completed" },
+        recordAuditEvent: auditRecorderDouble(),
+        responseMessage: toPersistableChatMessage({
+          id: scene.draftMessageId,
+          parts,
+          role: "assistant",
+        }),
+        safeDb,
+        // The ledger already holds the thread's names and the answer shows no
+        // new matter, so nothing but the message write orders its locks.
+        shown: {
+          matters: { newWorkspaceIds: [] },
+          names: {
+            added: { refBindings: [], toolCallIds: [] },
+            read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" },
+          },
+        },
+        threadId,
+        userId,
+        workspaceId,
+      }),
+    status: async () =>
+      (
+        await scene.setup.db
+          .select({ status: chatTurns.status })
+          .from(chatTurns)
+          .where(eq(chatTurns.id, acceptance.id))
+      ).at(0)?.status,
+  };
 };
 
 const boundedWaits = async (tx: Transaction) => {
@@ -374,36 +457,8 @@ describe.skipIf(!runPostgresTests)("a settling turn", () => {
     await withScene(async (scene, openClient) => {
       const [holder, worker] = [openClient(), openClient()];
       const [holderPid, workerPid] = [await pidOf(holder), await pidOf(worker)];
-      const { organizationId, threadId, userId, userMessageId, workspaceId } =
-        scene;
-      const safeDb = memberDb(scene, worker);
-      const acceptance = createChatTurnAcceptance({
-        source: { type: "member" },
-        organizationId,
-        threadId,
-        userId,
-        userMessageId,
-        workspaceId,
-      });
-      const accepted = await withChatRunPings(
-        async (pings) =>
-          await safeDb(
-            async (tx) =>
-              await insertChatTurnAcceptanceOnTx({ acceptance, pings, tx }),
-          ),
-      );
-      expect(accepted.unwrap()).toMatchObject({ type: "accepted" });
-      const claimed = await claimChatTurnForExecution({
-        acceptedTurnId: acceptance.id,
-        incomingMessageId: userMessageId,
-        incomingMessageRole: "user",
-        organizationId,
-        safeDb,
-        threadId,
-        userId,
-        workspaceId,
-      });
-      const execution = claimed.unwrap() ?? panic("The turn was not claimed");
+      const { threadId } = scene;
+      const turn = await startTurn(scene, worker);
 
       const chatHeld = Promise.withResolvers<undefined>();
       const revision = holder.db.transaction(async (tx) => {
@@ -417,41 +472,104 @@ describe.skipIf(!runPostgresTests)("a settling turn", () => {
         return await touchDraftMessage(scene, tx);
       });
       await Promise.race([chatHeld.promise, revision]);
-      const settled = finalizeAssistantTurn({
-        acceptedSendMode: null,
-        existingIds: new Set([userMessageId, scene.draftMessageId]),
-        execution,
-        flushSearchRepairs: async () => await Promise.resolve(),
-        outcome: { type: "completed" },
-        recordAuditEvent: auditRecorderDouble(),
-        responseMessage: toPersistableChatMessage({
-          id: scene.draftMessageId,
-          parts: DRAFT_PARTS,
-          role: "assistant",
-        }),
-        safeDb,
-        // The ledger already holds the thread's names and the answer shows no
-        // new matter, so nothing but the message write orders its locks.
-        shown: {
-          matters: { newWorkspaceIds: [] },
-          names: {
-            added: { refBindings: [], toolCallIds: [] },
-            read: { ...EMPTY_CHAT_THREAD_NAMES_READ, source: "ledger" },
-          },
-        },
-        threadId,
-        userId,
-        workspaceId,
-      });
+      const settled = turn.end(DRAFT_PARTS);
 
       expect(await revision).toHaveLength(1);
       expect((await settled).isOk()).toBe(true);
+      expect(await turn.status()).toBe("completed");
+    });
+  });
+
+  test("keeps a draft saved that was saved while it ran", async () => {
+    await withScene(async (scene, openClient) => {
+      const [chat, worker] = [openClient(), openClient()];
+      const turn = await startTurn(scene, chat);
+
+      const saved = await saveDraft(scene, worker);
+      const settled = await turn.end([
+        ...DRAFT_PARTS,
+        { type: "text", content: "The letter is ready." },
+      ]);
+      expect(settled.isOk()).toBe(true);
+      expect(await turn.status()).toBe("completed");
+      await expectSavedOnce(scene, saved);
+
+      const repeated = await saveDraft(scene, worker);
+      expect(repeated.unwrap()).toEqual(saved.unwrap());
+      await expectSavedOnce(scene, repeated);
+      expect(await draftMessageText(scene)).toContain("The letter is ready.");
+    });
+  });
+});
+
+describe.skipIf(!runPostgresTests)("a correction of the answer", () => {
+  test("keeps a draft saved that was saved before the correction is undone", async () => {
+    await withScene(async (scene, openClient) => {
+      const worker = openClient();
+      const turn = await startTurn(scene, worker);
+      const answer = [
+        ...DRAFT_PARTS,
+        { type: "text", content: "The letter is ready." },
+      ] satisfies ChatPart[];
+      expect((await turn.end(answer)).isOk()).toBe(true);
+      const revise = async (change: ChatMessageRevisionChange) =>
+        (
+          await memberDb(
+            scene,
+            worker,
+          )(
+            async (tx) =>
+              await writeChatMessageRevisionOnTx({
+                tx,
+                threadId: scene.threadId,
+                messageId: scene.draftMessageId,
+                userId: scene.userId,
+                organizationId: scene.organizationId,
+                change,
+                recordAuditEvent: auditRecorderDouble(),
+                getWorkspaceAccess: async (id) => ({ id, status: "active" }),
+              }),
+          )
+        ).unwrap();
+      const stored = await scene.setup.db.query.chatMessages.findFirst({
+        where: { id: { eq: scene.draftMessageId } },
+        columns: { content: true },
+      });
+      const { content } = normalizeRevisionContent(
+        stored?.content ?? panic("The answer is missing"),
+      );
+      const shown = serializeRevisionSnapshot(content);
+
       expect(
-        await scene.setup.db
-          .select({ status: chatTurns.status })
-          .from(chatTurns)
-          .where(eq(chatTurns.id, acceptance.id)),
-      ).toEqual([{ status: "completed" }]);
+        await revise({
+          type: "accept",
+          baseRevision: 0,
+          selectedTextHash: sha256Hex("The"),
+          content: {
+            ...shown,
+            data: shown.data.map((part) =>
+              isNonNullObject(part) && part["type"] === "text"
+                ? { ...part, content: "**The** letter is ready." }
+                : part,
+            ),
+          },
+          edit: {
+            type: CHAT_MESSAGE_EDIT_TYPE.format,
+            format: CHAT_MESSAGE_EDIT_FORMAT.bold,
+            start: 0,
+            end: 3,
+          },
+        }),
+      ).toMatchObject({ type: "ok" });
+      const saved = await saveDraft(scene, worker);
+      expect(
+        await revise({ type: "revert", baseRevision: 1, toRevision: 0 }),
+      ).toMatchObject({ type: "ok" });
+      expect(await draftMessageText(scene)).toContain("The letter is ready.");
+
+      const repeated = await saveDraft(scene, worker);
+      expect(repeated.unwrap()).toEqual(saved.unwrap());
+      await expectSavedOnce(scene, repeated);
     });
   });
 });
