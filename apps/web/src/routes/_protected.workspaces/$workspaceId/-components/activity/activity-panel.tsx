@@ -1260,7 +1260,7 @@ const PerformerCells = ({ item }: { item: MatterActivityItem }) => {
   if (item.performer.type === "user") {
     return (
       <PersonMentionLabel
-        avatarClassName="size-4 text-[7px]"
+        avatarClassName="size-4 text-(length:--avatar-initials-2xs)"
         mention={{
           deletedAt: item.performer.deletedAt,
           image: item.performer.image,

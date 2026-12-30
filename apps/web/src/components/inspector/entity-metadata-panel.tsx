@@ -747,7 +747,7 @@ const PersonRow = ({ isPending, label, person }: PersonRowProps) => {
         blank
       ) : (
         <UserIdentity
-          avatarClassName="size-5 shrink-0 text-[0.5625rem]"
+          avatarClassName="size-5 shrink-0 text-(length:--avatar-initials-xs)"
           className="min-w-0"
           image={person.image}
           name={person.name}

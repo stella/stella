@@ -25,3 +25,10 @@
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
 }
+
+/* Initials inside compact 16px (`size-4`) and 20px (`size-5`) avatar circles.
+   Kept out of `@theme` so the general type scale stops at `text-3xs` (10px). */
+:root {
+  --avatar-initials-2xs: 0.5rem;
+  --avatar-initials-xs: 0.5625rem;
+}

@@ -12,7 +12,7 @@ type PersonMentionLabelProps = {
 export const PersonMentionLabel = ({
   mention,
   className,
-  avatarClassName = "size-5 shrink-0 text-[8px]",
+  avatarClassName = "size-5 shrink-0 text-(length:--avatar-initials-xs)",
 }: PersonMentionLabelProps) => {
   const isDeleted =
     mention.deletedAt !== null && mention.deletedAt !== undefined;

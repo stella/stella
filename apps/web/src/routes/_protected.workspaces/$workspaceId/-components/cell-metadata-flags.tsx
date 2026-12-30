@@ -317,7 +317,7 @@ const CellLockBadge = ({ provenance, onUnlock }: CellLockBadgeProps) => {
   const tooltipContent = provenance ? (
     <span className="flex min-w-0 items-center gap-2">
       <UserIdentityAvatar
-        className="size-5 shrink-0 text-[8px]"
+        className="size-5 shrink-0 text-(length:--avatar-initials-xs)"
         image={provenance.lockedByImage}
         name={displayName}
       />
@@ -389,7 +389,7 @@ const FlagProvenanceTooltip = ({
   return (
     <span className="flex min-w-0 items-center gap-2">
       <UserIdentityAvatar
-        className="size-5 shrink-0 text-[8px]"
+        className="size-5 shrink-0 text-(length:--avatar-initials-xs)"
         image={metadata.addedByImage}
         name={displayName}
       />
