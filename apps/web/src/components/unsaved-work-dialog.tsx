@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import {
@@ -27,6 +29,7 @@ export const UnsavedWorkDialog = ({
 }: LeaveGuardProps) => {
   const common = useTranslations("common");
   const session = useTranslations("session");
+  const backRef = useRef<HTMLButtonElement>(null);
   const losesChanges = risk === "unsaved-changes";
   return (
     <AlertDialog
@@ -37,7 +40,7 @@ export const UnsavedWorkDialog = ({
         }
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={losesChanges ? backRef : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {losesChanges
@@ -54,7 +57,10 @@ export const UnsavedWorkDialog = ({
           <DecisionBar
             footer
             cancel={
-              <AlertDialogClose render={<Button variant="outline" />}>
+              <AlertDialogClose
+                ref={backRef}
+                render={<Button variant="outline" />}
+              >
                 {common("goBackToEditing")}
               </AlertDialogClose>
             }

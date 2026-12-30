@@ -88,6 +88,37 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+test.each([390, 1280])(
+  "the leave question focuses back to editing and Escape keeps the draft at %i px",
+  async (width) => {
+    const { DetachedWindowAPI } = await import("happy-dom");
+    if (
+      !("happyDOM" in window) ||
+      !(window.happyDOM instanceof DetachedWindowAPI)
+    ) {
+      throw new Error("Expected a resizable window");
+    }
+    const browser = window.happyDOM;
+    const original = window.innerWidth;
+    try {
+      browser.setViewport({ width });
+      const view = await mount();
+      act(() => keepMarkdownDraft("first", "Typed"));
+      act(() => store().closeTab("first"));
+      const back = await view.findByRole("button", { name: STAY });
+      await waitFor(() => expect(document.activeElement === back).toBe(true));
+      fireEvent.keyDown(back, { key: "Escape", code: "Escape" });
+      await waitFor(() =>
+        expect(view.queryByText(QUESTION) === null).toBe(true),
+      );
+      expect(markdownDraft("first")).toBe("Typed");
+      expect(openTabs()).toContain("first");
+    } finally {
+      act(() => browser.setViewport({ width: original }));
+    }
+  },
+);
+
 test("closing a tab with unsaved text asks, and only consent closes it", async () => {
   const view = await mount();
   act(() => keepMarkdownDraft("first", "Typed"));
