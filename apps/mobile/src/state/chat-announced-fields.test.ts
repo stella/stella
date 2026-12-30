@@ -98,6 +98,7 @@ const requests = [
           parentRunId: null,
           parts: [],
           resume: [],
+          shownCallInputs: [],
         },
         newCommandId: "command-1",
         runTarget: undefined,
@@ -147,5 +148,42 @@ for (const { expected, name, post } of requests) {
     expect(posted.length).toBeGreaterThan(0);
     expect(JSON.stringify(posted)).toContain(MESSAGE_ID);
     expect(JSON.stringify(posted)).not.toContain("expectedThread");
+  });
+}
+
+for (const { capabilities, server } of [
+  { capabilities: null, server: "a server whose fields are not read yet" },
+  { capabilities: { emailOtp: true }, server: "a server that names no fields" },
+  {
+    capabilities: { requestFields: ["chat.expectedThread"] },
+    server: "a server that names other fields",
+  },
+]) {
+  test(`an answer names the calls whose card showed what they send to ${server}`, async () => {
+    const source = sourceOf(capabilities);
+    if (capabilities !== null) {
+      await source.requestFields.read();
+    }
+    const { posted, thread } = openChat(source);
+    await continueChatTurn({
+      ...thread,
+      commands: commands(),
+      continuation: {
+        messageId: MESSAGE_ID,
+        parentRunId: null,
+        parts: [],
+        resume: [],
+        shownCallInputs: ["call-1"],
+      },
+      newCommandId: "command-1",
+      runTarget: undefined,
+    });
+    expect(posted.length).toBeGreaterThan(0);
+    for (const body of posted) {
+      expect(body).toMatchObject({
+        forwardedProps: { shownCallInputs: ["call-1"] },
+        data: { shownCallInputs: ["call-1"] },
+      });
+    }
   });
 }

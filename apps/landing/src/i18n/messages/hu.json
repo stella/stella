@@ -169,7 +169,7 @@
           "title": "Csatlakoztatott eszközök"
         },
         "3": {
-          "body": "Az AI kérdez, mielőtt cselekszik, így minden lépés az Ön kezében marad.",
+          "body": "Az AI előbb kérdez, csak utána cselekszik. Ön dönti el, mit tehet kérdés nélkül, és ezt bármikor módosíthatja.",
           "title": "Jóváhagyás a művelet előtt"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Nem. Jóváhagyást kér, mielőtt cselekszik, és forrás-előnézetet mutat arról, amit olvas, így minden lépést nyomon követhet és megerősíthet.",
+          "answer": "Nem. Mielőtt cselekszik, jóváhagyást kér, kivéve, ha Ön az adott művelettípust már engedélyezte. Megmutatja az olvasott forrás előnézetét.",
           "question": "Cselekszik az AI önállóan?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Beszélgessen ügyeivel, dokumentumaival, nyilvántartásokkal és csatlakoztatott eszközökkel. Az AI jóváhagyással cselekszik, hivatkozásokkal válaszol.",
       "metaTitle": "AI-csevegés jogi ügyekhez | stella",
       "quickAnswer": {
-        "answer": "Az AI az Ön ügyeivel, fájljaival, a cégnyilvántartásokkal és a csatlakoztatott eszközökkel dolgozik. Jóváhagyást kér, mielőtt cselekszik, forrás-előnézetet mutat arról, amit olvas, és hivatkozásokkal támasztja alá a válaszait. Újrafelhasználható készségekkel és MCP-kompatibilis külső csatlakozókkal bővítheti.",
+        "answer": "Az AI az Ön ügyeivel, fájljaival, a cégnyilvántartásokkal és a csatlakoztatott eszközökkel dolgozik. Mielőtt cselekszik, jóváhagyást kér, kivéve, ha Ön az adott művelettípust már engedélyezte. Megmutatja az olvasott forrás előnézetét, és hivatkozásokkal támasztja alá a válaszait. Újrafelhasználható készségekkel és MCP-kompatibilis külső csatlakozókkal bővítheti.",
         "question": "Mit tud az AI-csevegés?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Minden művelet megvárja az Ön jóváhagyását",
+            "0": "Minden művelet az Ön jóváhagyására vár, kivéve, ha előre engedélyezte",
             "1": "A forrás-előnézet minden lépésnél megmutatja, mit olvasott az AI",
             "2": "A hivatkozások pontosan a megfelelő szövegrésznél nyitják meg a forrásdokumentumot"
           },

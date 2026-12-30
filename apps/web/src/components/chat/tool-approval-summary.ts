@@ -1,6 +1,6 @@
 import {
   formatReadableInputValue,
-  getReadableInputRows,
+  getApprovalInputRows,
   humanizeIdentifier,
   truncateReadableValue,
 } from "@stll/api-contract/chat-tool-input-rows";
@@ -50,10 +50,11 @@ export const buildRegistryWriteSummaryRows = ({
   uploadPlaceholder: string;
 }): ReadableInputRow[] => {
   if (!isRecord(input)) {
-    return getReadableInputRows({
+    return getApprovalInputRows({
       emptyLabel,
       input,
       requestLabel: humanizeIdentifier(toolName),
+      toolName,
     });
   }
 

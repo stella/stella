@@ -108,6 +108,7 @@ const sendMessage = createSendMessage({
       close,
       connectors: [],
       source: externalMcpToolsModule.createStellaMcpToolSource({
+        accounts: new Map(),
         closeClients: close,
         sourceTools: {},
       }),

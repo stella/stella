@@ -33,6 +33,7 @@
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
     "./disabled-control": "./src/testing/disabled-control.ts",
+    "./speech-level": "./src/lib/speech-level.ts",
     "./setup-arrival": {
       "react-native": "./src/components/setup-arrival.native.tsx",
       "default": "./src/components/setup-arrival.tsx"

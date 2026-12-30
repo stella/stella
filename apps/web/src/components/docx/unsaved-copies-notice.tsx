@@ -20,6 +20,7 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
@@ -113,6 +114,9 @@ type UnsavedCopiesNoticeProps = DocumentTarget & {
 const CopyCheckFailed = ({ retry }: { retry: () => Promise<unknown> }) => {
   const failureId = useId();
   const t = useTranslations();
+  if (useIsPageHeld()) {
+    return null;
+  }
   return (
     <div
       role="status"

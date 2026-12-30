@@ -113,6 +113,7 @@ describe("transcribeDictationAudio", () => {
     await transcribeDictationAudio({
       audio: new Blob([new Uint8Array(bytes)], { type: "audio/webm" }),
       context: undefined,
+      signal: new AbortController().signal,
     });
 
   afterEach(() => {

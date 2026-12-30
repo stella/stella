@@ -383,6 +383,7 @@ const recoverUnsentDraft = ({
 
 type ActiveChatEditorHandle = {
   appendParagraph: (text: string) => void;
+  flushDraft: () => void;
   focus: () => void;
   insertMention: (mention: ChatMentionOption) => void;
   insertPastedText: (attrs: PastedTextAttrs) => void;
@@ -637,6 +638,15 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
     [],
   );
 
+  const hasCurrentDraft = useCallback(() => {
+    for (const editors of getOrCreateMap(mountedEditorsRef).values()) {
+      for (const editor of editors) {
+        editor.flushDraft();
+      }
+    }
+    return hasTypedChatDraft();
+  }, []);
+
   const registerActiveEditor = useCallback(
     (handle: ActiveChatEditorHandle) =>
       mountEditor(getOrCreateMap(mountedEditorsRef), handle.threadKey, handle),
@@ -793,7 +803,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
   return (
     <ChatEditorManagerContext value={contextValue}>
       <ChatEditorExtensionVersionContext value={extensionVersion}>
-        <UnsentChatDraftGuard />
+        <UnsentChatDraftGuard isOwnWork={hasCurrentDraft} />
         {children}
       </ChatEditorExtensionVersionContext>
     </ChatEditorManagerContext>
@@ -828,13 +838,14 @@ export const useOptionalChatEditorManager =
 // Drafts live in memory for every thread, including threads whose composer is
 // not mounted, so the provider that owns their lifecycle reports them; a
 // separate component keeps the flip from re-rendering the provider.
-const UnsentChatDraftGuard = () => {
+const UnsentChatDraftGuard = ({ isOwnWork }: { isOwnWork: () => boolean }) => {
   const isDirty = useHasUnsentChatDraft();
   useUnsavedWork({
     surface: "chat-draft",
     guard: "silent-reload",
     isDirty,
-    isOwnWork: hasTypedChatDraft,
+    // Store pending edits first, even when checking before an automatic reload.
+    isOwnWork,
   });
   return null;
 };
@@ -1725,6 +1736,7 @@ export const useChatEditor = ({
     () =>
       registerActiveEditor({
         appendParagraph,
+        flushDraft: debouncedPersistEditorDraft.flush,
         focus,
         insertMention,
         insertPastedText,
@@ -1734,6 +1746,7 @@ export const useChatEditor = ({
       }),
     [
       appendParagraph,
+      debouncedPersistEditorDraft,
       focus,
       insertMention,
       insertPastedText,

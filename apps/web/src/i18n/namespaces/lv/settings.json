@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Jūs esat pēdējais komandas dalībnieks, kas piešķirts lietai, kuru redz tikai piešķirtie cilvēki. Pirms aiziešanas piešķiriet tai citu komandas dalībnieku.",
     "leaveRefusedLockedMonth": "Jums darbojas taimeris bloķētā mēnesī. Pirms aiziešanas lūdziet administratoram atbloķēt šo mēnesi.",
     "leaveRefusedOnlyOwner": "Jūs esat vienīgais īpašnieks. Pirms aiziešanas padariet par īpašnieku citu dalībnieku.",
-    "leaveRefusedOrganizationChanged": "Šajā pārlūkā tagad ir atvērta cita organizācija. Pārlādējiet lapu un mēģiniet vēlreiz.",
     "leavingOrganization": "Notiek izstāšanās no organizācijas…",
     "modelsAndProviders": "Modeļi un pakalpojumu sniedzēji",
     "organizationChangeCompleted": "Jūsu piekļuve organizācijai jau ir mainījusies.",

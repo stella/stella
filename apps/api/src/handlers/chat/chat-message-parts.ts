@@ -1,4 +1,7 @@
-import { isToolResultOutcome } from "@tanstack/ai";
+import {
+  INTERRUPT_BINDING_METADATA_KEY,
+  isToolResultOutcome,
+} from "@tanstack/ai";
 import type { ContentPartSource } from "@tanstack/ai";
 import type { ToolCallPart as TanStackToolCallPart } from "@tanstack/ai-client";
 import { panic, Result } from "better-result";
@@ -905,19 +908,71 @@ const stringifyPersistedJsonValue = (value: unknown): string => {
   return serialized;
 };
 
+type ResumeSnapshot = NonNullable<ChatMessageMetadata["resumeSnapshot"]>;
+
+/** The run ids TanStack gives an attempt that names none of its own, without
+ *  and with a sub-agent on offer. A page's own id has more after the time. */
+const ATTEMPT_RUN_ID_PATTERN = /^(?:chat-\d+-[\da-z]*|run-\d+)$/u;
+
+/**
+ * A turn is one run, so what it waits on is answered under the turn's run id.
+ * A page cannot answer an interrupt of another run.
+ *
+ * Needed by turns stored as awaiting their member up to and including
+ * v0.9.148, whose interrupts name the attempt where the second model asked.
+ * Every later one names the turn's run. A waiting turn does not expire, so this
+ * can go once no turn from those releases waits. No other interrupt changes.
+ */
+const interruptsOfTurnRun = ({
+  pendingInterrupts,
+  resumeState,
+}: ResumeSnapshot): ResumeSnapshot => ({
+  resumeState,
+  ...(pendingInterrupts === undefined
+    ? {}
+    : {
+        pendingInterrupts: pendingInterrupts.map((interrupt) => {
+          const binding: unknown =
+            interrupt.metadata?.[INTERRUPT_BINDING_METADATA_KEY];
+          return isRecord(binding) &&
+            typeof binding["interruptedRunId"] === "string" &&
+            ATTEMPT_RUN_ID_PATTERN.test(binding["interruptedRunId"])
+            ? {
+                ...interrupt,
+                metadata: {
+                  ...interrupt.metadata,
+                  [INTERRUPT_BINDING_METADATA_KEY]: {
+                    ...binding,
+                    interruptedRunId: resumeState.runId,
+                  },
+                },
+              }
+            : interrupt;
+        }),
+      }),
+});
+
 export const chatMessageFromPersisted = ({
   content,
   id,
   role,
 }: PersistedChatMessageRow): PersistableChatMessage => {
-  const normalized = normalizePersistedChatMessageContent(content, id);
+  const { metadata: stored, parts } = normalizePersistedChatMessageContent(
+    content,
+    id,
+  );
+  const metadata =
+    stored.resumeSnapshot === undefined
+      ? stored
+      : {
+          ...stored,
+          resumeSnapshot: interruptsOfTurnRun(stored.resumeSnapshot),
+        };
   return toPersistableChatMessage({
     id,
     role,
-    parts: normalized.parts,
-    ...(isChatMessageMetadataEmpty(normalized.metadata)
-      ? {}
-      : { metadata: normalized.metadata }),
+    parts,
+    ...(isChatMessageMetadataEmpty(metadata) ? {} : { metadata }),
   });
 };
 

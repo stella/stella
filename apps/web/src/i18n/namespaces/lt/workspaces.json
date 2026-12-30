@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
     "editLatestVersionDescription": "Tai ne dabartinė versija. Norėdami redaguoti ją naršyklėje, pirma padarykite ją naujausia versija, tada atrakinkite redagavimui.",
     "editLatestVersionTitle": "Padarykite šią naujausia versija, kad galėtumėte redaguoti",
+    "fileUnchanged": "Failas nepakeistas.",
     "generatingRedline": "Generuojamas pakeitimų palyginimas…",
     "hideVersionList": "Slėpti versijų istoriją",
     "inspectMode": "Tikrinti",
@@ -289,6 +290,7 @@
     "versionHistory": "Versijų istorija",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",
     "viewing": "Peržiūrima",
+    "wordOpenFailed": "Šio dokumento čia nepavyko atidaryti.",
     "wordsAdded": "žodžių pridėta",
     "wordsRemoved": "žodžių pašalinta"
   },

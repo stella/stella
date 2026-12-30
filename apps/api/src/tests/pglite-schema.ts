@@ -762,6 +762,31 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
   });
 };
 
+/** Install how what a connected service is sent and returned ends, omitted by
+ *  schema push. */
+export const installPgliteConnectorCallsEnd = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261230095303_chat_connector_calls",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|CREATE TRIGGER)\s/u.test(
+      executableSql(statement),
+    ),
+  );
+  if (statements.length !== 11) {
+    panic("Expected four functions, their revokes and three triggers");
+  }
+  for (const statement of statements) {
+    // db-await-in-loop: a trigger needs the function before it.
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261004003000_tree_parent_cycle_guard",

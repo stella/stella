@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -91,6 +92,33 @@ const FileTextStatus = ({
   );
 };
 
+const DocumentFailure = ({
+  id,
+  message,
+}: {
+  id: string;
+  message: ReturnType<typeof documentFailureKey>;
+}) => {
+  const t = useTranslations();
+  if (message !== "fileDetail.wordOpenFailed") {
+    return (
+      <p id={id} role="alert" className="max-w-[29rem] text-sm text-balance">
+        {t(message)}
+      </p>
+    );
+  }
+  return (
+    <div id={id} role="alert" className="max-w-[29rem]">
+      <Heading level={2} variant="section">
+        {t(message)}
+      </Heading>
+      <p className="text-muted-foreground mt-1 text-sm text-balance">
+        {t("fileDetail.fileUnchanged")}
+      </p>
+    </div>
+  );
+};
+
 export const DocumentUnavailable = ({
   file,
   error,
@@ -117,18 +145,16 @@ export const DocumentUnavailable = ({
       ? null
       : readableTextState(entity?.fileText, fieldId);
   const [expanded, setExpanded] = useState(false);
-  const message = t(documentFailureKey(error.message, protectedWord));
+  const message = documentFailureKey(
+    error.message,
+    protectedWord,
+    word && !previewOnly,
+  );
   const panel = (
     <ScrollArea className="h-full min-h-0 w-full">
       <div className="flex min-h-full flex-col p-6 text-center">
         <div className="my-auto flex flex-col items-center">
-          <p
-            id={failureId}
-            role="alert"
-            className="max-w-[29rem] text-sm text-balance"
-          >
-            {message}
-          </p>
+          <DocumentFailure id={failureId} message={message} />
           <div className="mt-4 w-fit max-w-full">
             <DecisionBar
               footer

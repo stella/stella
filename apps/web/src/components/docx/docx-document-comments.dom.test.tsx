@@ -1686,3 +1686,60 @@ test("every comment that is not deleted is in the saved file, whatever the edits
     COMMENT_RUNS,
   );
 });
+
+test("a Word file that cannot open keeps its original and offers a retry", async () => {
+  const { DocumentUnavailable } =
+    await import("@/components/viewer/document-unavailable");
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  let retries = 0;
+  const view = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <DocumentUnavailable
+          file={{
+            workspaceId: WORKSPACE_ID,
+            entityId: ENTITY_ID,
+            fieldId: FIELD_ID,
+            fileName: "letter.docx",
+          }}
+          word
+          error={new Error("Invalid ZIP header")}
+          retry={() => {
+            retries++;
+          }}
+        />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    const notice = within(view.getByRole("alert"));
+    expect(
+      notice.getByRole("heading", {
+        name: englishMessages.fileDetail.wordOpenFailed,
+      }),
+    ).toBeDefined();
+    expect(
+      notice.getByText(englishMessages.fileDetail.fileUnchanged),
+    ).toBeDefined();
+    expect(view.queryByText("Invalid ZIP header")).toBeNull();
+    expect(
+      view.getByRole("button", { name: englishMessages.common.download }),
+    ).toBeDefined();
+    fireEvent.click(
+      view.getByRole("button", {
+        name: englishMessages.common.tryAgain,
+        description: `${englishMessages.fileDetail.wordOpenFailed} ${englishMessages.fileDetail.fileUnchanged}`,
+      }),
+    );
+    expect(retries).toBe(1);
+    fireEvent.click(
+      view.getByRole("button", { name: englishMessages.common.details }),
+    );
+    expect(view.getByText("Invalid ZIP header")).toBeDefined();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});

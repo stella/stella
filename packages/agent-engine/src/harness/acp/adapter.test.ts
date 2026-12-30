@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import type { Fetcher } from "@stll/fetch";
+
 import {
   AGY_CLI_VERSION,
   FAKE_ACP_CHILD_SESSION,
@@ -22,6 +24,7 @@ import {
   FAKE_ACP_REPLAYED_TEXT,
   FAKE_ACP_RESUMED_SESSION,
   FAKE_ACP_SESSION,
+  FAKE_ACP_SOURCE_LINK,
   FAKE_ACP_STRAY_SESSION,
   FAKE_ACP_VERSION,
   type FakeAcpScenario,
@@ -66,6 +69,7 @@ const DEFINITION: AcpAgentDefinition = {
   steers: () => false,
   brokenSession: (message) => message.includes("thinking.signature"),
   webSearchTool: null,
+  sourceLinkRedirect: null,
   discardSession: null,
   minimumVersion: null,
 };
@@ -100,9 +104,11 @@ const harnessFor = (
   definition: Partial<AcpAgentDefinition> = {},
   {
     chatAnswers = new ChatAnswers(),
+    sourceLinkFetch,
     stdioMcpBridge = null,
   }: {
     chatAnswers?: ChatAnswers;
+    sourceLinkFetch?: Fetcher;
     stdioMcpBridge?: readonly string[] | null;
   } = {},
 ) => {
@@ -142,6 +148,7 @@ const harnessFor = (
     chatAnswers,
     platform: process.platform,
     stdioMcpBridge,
+    ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
   });
   const lines = () =>
     readFileSync(logPath, "utf-8")
@@ -214,6 +221,7 @@ const run = async (
   options: {
     definition?: Partial<AcpAgentDefinition>;
     chatAnswers?: ChatAnswers;
+    sourceLinkFetch?: Fetcher;
     /** Before the turn starts. */
     prepare?: (harness: ReturnType<typeof harnessFor>) => void;
     overrides?: (
@@ -222,12 +230,11 @@ const run = async (
     onEvent?: (event: HarnessEvent, turn: HarnessTurn) => Promise<void> | void;
   } = {},
 ) => {
-  const { chatAnswers } = options;
-  const harness = harnessFor(
-    scenario,
-    options.definition,
-    chatAnswers === undefined ? {} : { chatAnswers },
-  );
+  const { chatAnswers, sourceLinkFetch } = options;
+  const harness = harnessFor(scenario, options.definition, {
+    ...(chatAnswers === undefined ? {} : { chatAnswers }),
+    ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
+  });
   options.prepare?.(harness);
   const started = await harness.adapter.startTurn(
     turnInput(harness.workspaceDir, options.overrides?.(harness)),
@@ -656,6 +663,44 @@ describe("ACP adapter over a stdio agent", () => {
       expect(events.at(-1)?.type).toBe("turn.completed");
     },
   );
+
+  test.each([
+    {
+      name: "Antigravity's sources carry their real addresses",
+      sourceLinkRedirect: ANTIGRAVITY_CLI.sourceLinkRedirect,
+      source: "https://source.example/page",
+      requests: [FAKE_ACP_SOURCE_LINK],
+    },
+    {
+      name: "an agent without a redirect keeps its links, unasked",
+      sourceLinkRedirect: null,
+      source: FAKE_ACP_SOURCE_LINK,
+      requests: [],
+    },
+  ])("$name", async ({ sourceLinkRedirect, source, requests }) => {
+    const asked: string[] = [];
+    const { events } = await run("source_link", {
+      definition: { sourceLinkRedirect },
+      sourceLinkFetch: async (input) => {
+        asked.push(new Request(input).url);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://source.example/page" },
+        });
+      },
+    });
+    const answer = `Open daily ([site](${source})).`;
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      answer,
+    ]);
+    expect(
+      ofType(events, "text.delta")
+        .map(({ delta }) => delta)
+        .join(""),
+    ).toBe(answer);
+    expect(asked).toEqual([...requests]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
 
   describe("web search allowed in the chat", () => {
     const NOT_STORED = { granted: [], offered: ["web_search"] } as const;

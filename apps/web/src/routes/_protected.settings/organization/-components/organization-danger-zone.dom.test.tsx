@@ -170,7 +170,7 @@ test.each([
     messages.admin.leaveRefusedOnlyOwner,
   ],
   ["matter_steward_handover_required", messages.admin.leaveRefusedLastAssigned],
-  [PAGE_MEMBER_CHANGED_CODE, messages.admin.leaveRefusedOrganizationChanged],
+  [PAGE_MEMBER_CHANGED_CODE, messages.session.otherOrganization.title],
   ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
   ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
 ])(
@@ -330,8 +330,8 @@ test("a held page leaves the refusal to its notice", async () => {
   expect(toastTitles()).toEqual([]);
   await findPageNotice(screen, messages.session.otherOrganization.title);
   expect(
-    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
-  ).toBeNull();
+    screen.getAllByText(messages.session.otherOrganization.title),
+  ).toHaveLength(1);
   expect(completed()).toBe(0);
 });
 

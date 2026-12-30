@@ -12,6 +12,7 @@ import {
   TRUNCATED_TEXT_LINES_CLASS,
   type TruncatedTextLines,
 } from "./truncated-text-face";
+import { truncatedValueProps } from "./truncated-value";
 
 const LazyTruncatedTextPopover = React.lazy(async () => {
   const mod = await import("./truncated-text-popover");
@@ -83,6 +84,7 @@ const TruncatedText = ({
     children,
     className: cn(TRUNCATED_TEXT_LINES_CLASS[lines], className),
     "data-slot": "truncated-text",
+    ...truncatedValueProps(children),
   };
 
   const text = useRender({

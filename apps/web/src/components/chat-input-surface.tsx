@@ -23,7 +23,10 @@ import {
   shouldStopTurnOnComposerEscape,
 } from "@/components/chat-input-surface.logic";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
-import { ChatComposerDictation } from "@/components/chat/chat-composer-dictation";
+import {
+  ChatComposerDictation,
+  dictationOwnerKey,
+} from "@/components/chat/chat-composer-dictation";
 import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-composer-send-while-working-button";
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
@@ -354,7 +357,10 @@ export const ChatInputSurface = ({
     // status row; the frame keeps the border and the drag/paste/focus
     // handlers so the row sits outside the border but still inside scope.
     <RenderStormRegion name="chat-composer">
-      <div className={cn("flex flex-col", className)}>
+      <div
+        data-chat-composer={isEmpty ? "blank" : "draft"}
+        className={cn("flex flex-col", className)}
+      >
         <ChatSendGateNotice sendGate={sendGate} />
         <ComposerFrame
           draftNotice={notice}
@@ -459,7 +465,10 @@ export const ChatInputSurface = ({
                   resolves send vs. stop from the state it is fed. The send
                   above joins it only while a turn runs. */}
               <ChatComposerDictation
-                key={controller.threadKey}
+                key={dictationOwnerKey(
+                  context?.activeOrganizationId,
+                  controller.threadKey,
+                )}
                 blank={isBlank}
                 context={context}
                 controller={controller}

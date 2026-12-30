@@ -780,7 +780,7 @@ export const queuedChatSend = ({
  */
 export const chatContinueBody = ({
   anonymized,
-  continuation: { messageId, parentRunId, parts, resume },
+  continuation: { messageId, parentRunId, parts, resume, shownCallInputs },
   matterId,
   runId,
   runTarget,
@@ -801,6 +801,7 @@ export const chatContinueBody = ({
     expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "assistant", parts },
+    ...(shownCallInputs.length === 0 ? {} : { shownCallInputs }),
     ...binding,
   };
   return {
@@ -906,6 +907,8 @@ type ChatContinuation = {
   readonly parentRunId: string | null;
   readonly parts: readonly unknown[];
   readonly resume: readonly { readonly interruptId: string }[];
+  /** The allowed calls whose card showed what is kept for them to send. */
+  readonly shownCallInputs: readonly string[];
 };
 
 /**
