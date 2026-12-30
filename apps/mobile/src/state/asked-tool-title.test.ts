@@ -34,7 +34,9 @@ describe("what an approval calls its tool", () => {
     ],
     [CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool, { tool: "SomeLaterTool" }],
   ])("is a text of the phone's language for %s", (name, input) => {
-    expect(isTranslated(askedToolTitle({ name, input }))).toBe(true);
+    expect(
+      isTranslated(askedToolTitle({ name, input }, en.chat.tool.unknown)),
+    ).toBe(true);
   });
 
   test("is one for every step a coding agent takes, whatever it was given", () => {
@@ -49,38 +51,58 @@ describe("what an approval calls its tool", () => {
       request_user_input: true,
     } as const satisfies Record<HarnessChatToolName, true>;
     for (const name of Object.keys(names)) {
-      expect(isTranslated(askedToolTitle({ name, input: { later: 1 } }))).toBe(
-        true,
-      );
+      expect(
+        isTranslated(
+          askedToolTitle({ name, input: { later: 1 } }, en.chat.tool.unknown),
+        ),
+      ).toBe(true);
     }
   });
 
   test.each([
     ["mcp__calendar__create_event", "Create event (Calendar)"],
+    ["mcp____send", "Send"],
     ["mcp__project-files__share__read_only", "Share read only (Project files)"],
   ])("names the action and connector for %s", (name, text) => {
-    expect(askedToolTitle({ name, input: {} })).toEqual({ type: "name", text });
+    expect(askedToolTitle({ name, input: {} }, en.chat.tool.unknown)).toEqual({
+      type: "name",
+      text,
+    });
   });
 
-  test.each([
-    "mcp__calendar__",
-    "mcp____send",
-    "mcp__invalid",
-    "opaqueID42",
-    "",
-  ])("uses the translated fallback when %s has no plain name", (name) => {
-    expect(askedToolTitle({ name, input: {} })).toEqual({
-      type: "tool",
-      label: "unknown",
+  test.each(["mcp____", "mcp__invalid", "opaqueID42", ""])(
+    "uses the translated fallback when %s has no plain name",
+    (name) => {
+      expect(askedToolTitle({ name, input: {} }, en.chat.tool.unknown)).toEqual(
+        {
+          type: "tool",
+          label: "unknown",
+        },
+      );
+    },
+  );
+
+  test("keeps the service beside the translated fallback when the action is missing", () => {
+    expect(
+      askedToolTitle(
+        { name: "mcp__calendar__", input: {} },
+        en.chat.tool.unknown,
+      ),
+    ).toEqual({
+      type: "name",
+      text: `${en.chat.tool.unknown} (Calendar)`,
     });
   });
 
   test("keeps the registered desktop title ahead of the connector spelling", () => {
     expect(
-      askedToolTitle({
-        name: "mcp__stella__copy_documents_to_folder",
-        input: {},
-      }),
+      askedToolTitle(
+        {
+          name: "mcp__stella__copy_documents_to_folder",
+          input: {},
+        },
+        en.chat.tool.unknown,
+      ),
     ).toEqual({
       type: "tool",
       label: "copy_documents_to_folder",

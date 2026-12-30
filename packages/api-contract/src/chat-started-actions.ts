@@ -8,6 +8,7 @@ import { CHAT_LOCAL_RUN_STEER_TOOL } from "./chat-run-target";
 import {
   type ChatActivityPart,
   isFailedToolOutput,
+  isKnownChatToolName,
   isUserInputChatToolName,
 } from "./chat-tool-activity";
 import { externalMcpConnectorSlugOf } from "./chat-tool-grants";
@@ -123,14 +124,21 @@ const actionName = (
 };
 
 /** Name the action and its program alike in the approval and the turn's notice. */
-export const connectorActionName = (name: string): string | null => {
+export const connectorActionName = (
+  name: string,
+  unknownAction = "",
+): string | null => {
   const slug = externalMcpConnectorSlugOf(name);
-  if (slug === null) {
+  if (slug === null || isKnownChatToolName(name)) {
     return null;
   }
   const connector = humanizeIdentifier(slug);
   const tool = humanizeIdentifier(name.split("__").slice(2).join("__"));
-  return connector && tool ? `${tool} (${connector})` : null;
+  if (!connector) {
+    return tool || null;
+  }
+  const action = tool || unknownAction;
+  return action ? `${action} (${connector})` : connector;
 };
 
 const namesText = (
