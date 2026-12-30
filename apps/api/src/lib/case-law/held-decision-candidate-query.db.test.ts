@@ -12,7 +12,10 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import type { RawIngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  normalizeStructuredDecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -21,6 +24,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
   relations,
@@ -30,7 +34,7 @@ import {
   matchHostDecisionsTx,
   readHostMatch,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
@@ -450,3 +454,265 @@ test.each([
     expect(result).toMatchObject({ type: "complete", rows: [{ id }] });
   },
 );
+
+const highCourt =
+  directoryCourtIdentities("CZE").find(
+    ({ name }) => name === "Vrchní soud v Praze",
+  ) ?? panic("Czech high court fixture is absent");
+const czech = {
+  country: "CZE",
+  language: "cs",
+  court: highCourt.name,
+  courtId: highCourt.id,
+  decisionDate: "2003-05-21",
+};
+
+test.each([
+  { incoming: "8 To 90/03", stored: "8 To 90/2003", key: "8to90/2003" },
+  { incoming: "8 To 91/2003", stored: "8 To 91/03", key: "8to91/03" },
+  { incoming: "Ts 92/03", stored: "0 Ts 92/2003", key: "0ts92/2003" },
+  { incoming: "0 Ts 93/2003", stored: "Ts 93/03", key: null },
+  { incoming: "8 To 94/03", stored: "8 To 94/2003", key: null },
+])(
+  "dated Czech attachment from $incoming to $stored",
+  async ({ incoming, stored, key }) => {
+    const f = await fixture(30);
+    const id = await f.host({
+      ...czech,
+      caseNumber: stored,
+      docketFamilyKey: key,
+    });
+    expect(
+      await f.match({
+        ...f.input,
+        ...czech,
+        courtId: undefined,
+        caseNumber: incoming,
+      }),
+    ).toMatchObject({
+      type: "one",
+      basis: "court-docket-date",
+      host: { id },
+    });
+  },
+);
+
+test("year alternatives require the same court, day and century and leave competing orders for review", async () => {
+  const f = await fixture(31);
+  const input = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 95/03",
+  };
+  const full = {
+    ...czech,
+    caseNumber: "8 To 95/2003",
+    docketFamilyKey: "8to95/2003",
+  };
+  await f.host({ ...full, decisionDate: "2003-05-22" });
+  await f.host({ ...full, courtId: czechCourt.id, court: czechCourt.name });
+  await f.host({
+    ...full,
+    caseNumber: "8 To 95/1903",
+    docketFamilyKey: "8to95/1903",
+  });
+  expect(await f.match(input)).toEqual({ type: "none" });
+  const first = await f.host({ ...full, sheetNumber: "24" });
+  // This collection compares no sheets, so a stated one stays in its own year
+  // spelling; only the record that names no sheet reaches the other.
+  for (const stated of [
+    { ...input, sheetNumber: "25" },
+    { ...input, caseNumber: "8 To 95/03 - II." },
+    { ...input, caseNumber: "8 To 95 / 03 - II., III." },
+  ]) {
+    expect(await f.match(stated)).toEqual({ type: "none" });
+  }
+  const second = await f.host({
+    ...czech,
+    caseNumber: input.caseNumber,
+    docketFamilyKey: "8to95/03",
+    sheetNumber: "25",
+  });
+  expect(await f.match(input)).toMatchObject({
+    type: "review",
+    candidateDecisionIds: [first, second].toSorted(),
+    evidence: { status: "ambiguous" },
+  });
+  expect(
+    await f.match(
+      { ...input, sheetNumber: "24" },
+      {
+        ...f.declaration,
+        orderMarkOf: ({ sheetNumber }) => ({
+          sheetNumber: sheetNumber ?? null,
+          filePosition: null,
+        }),
+      },
+    ),
+  ).toMatchObject({ type: "one", host: { id: first } });
+});
+
+test("dated attachment lookup can use both docket indexes", async () => {
+  const f = await fixture(32);
+  // With only a handful of decisions the country index covers the whole
+  // fixture cheaply. Give the planner a choice among many same-day files.
+  await db.execute(sql`
+    INSERT INTO ${caseLawDecisions}
+      (id, source_id, country, language, court, court_id, decision_date,
+       case_number, docket_family_key, created_at, updated_at)
+    SELECT gen_random_uuid(), ${f.publisher.id}, 'CZE', 'cs', ${czech.court},
+      ${czech.courtId}, ${czech.decisionDate}, '9 To ' || i || '/2003',
+      CASE WHEN i % 2 = 0 THEN '9to' || i || '/2003' END, now(), now()
+    FROM generate_series(1, 2500) g(i)
+  `);
+  await db.execute(sql`ANALYZE ${caseLawDecisions}`);
+  const queries: { text: string; params: unknown[] }[] = [];
+  const ecliIdentity = heldDecisionEcliIdentity(
+    "CZE",
+    "ECLI:CZ:VSPH:2003:8.TO.90.2003.1",
+  );
+  expect(ecliIdentity).not.toBeNull();
+  const captured = drizzle({
+    client,
+    logger: {
+      logQuery(text, params) {
+        if (text.includes("held_candidate_canonical")) {
+          queries.push({ text, params });
+        }
+      },
+    },
+  });
+  await createIngestionRoleScopedDb(captured)(
+    async (tx) =>
+      await readHeldDecisionCandidates(tx, {
+        ...czech,
+        sourceId: f.collection.id,
+        collectionAdapterKeys: [f.collection.adapterKey],
+        role: "host",
+        path: {
+          basis: "court-docket-date",
+          decisionDate: czech.decisionDate,
+          caseNumber: "8 To 90/03",
+          statedOrder: undefined,
+          ecliIdentity,
+          docketKeys: ["8to90/03"],
+        },
+      }),
+  );
+  const { text, params } = queries.at(0) ?? panic("Missing candidate query");
+  expect(JSON.stringify(params)).toContain("8to90/2003");
+  const plan = await client.query(`EXPLAIN (COSTS OFF) ${text}`, params);
+  const lines = JSON.stringify(plan.rows);
+  expect(lines).toContain("case_law_decisions_docket_family_key_idx");
+  expect(lines).toContain("case_law_decisions_case_number_idx");
+});
+
+test("another year spelling never outweighs an ECLI that names a different decision", async () => {
+  const f = await fixture(33);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.96.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 96/03",
+    ecli: ecli(1),
+  };
+  const full = {
+    ...czech,
+    caseNumber: "8 To 96/2003",
+    docketFamilyKey: "8to96/2003",
+  };
+  await f.host({ ...full, ecli: ecli(2) });
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const named = await f.host({
+    ...czech,
+    sourceId: f.collection.id,
+    caseNumber: incoming.caseNumber,
+    docketFamilyKey: "8to96/03",
+    ecli: ecli(1),
+  });
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: named },
+  });
+  const silent = await f.host({ ...full, ecli: null });
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: silent },
+  });
+});
+
+test("a retired copy without an ECLI never attaches a record to a decision whose ECLI differs", async () => {
+  const f = await fixture(34);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.97.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 97/03",
+    ecli: ecli(1),
+  };
+  const retiredCopyOf = async (
+    canonicalDecisionId: SafeId<"caseLawDecision">,
+  ) => {
+    const retiredDecisionId = await f.host({
+      ...czech,
+      caseNumber: "8 To 97/2003",
+      docketFamilyKey: "8to97/2003",
+      ecli: null,
+    });
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId,
+      canonicalDecisionId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+  };
+  // The live decision is reached through its retired copy only.
+  const live = { ...czech, caseNumber: "live copy", docketFamilyKey: null };
+  await retiredCopyOf(await f.host({ ...live, ecli: ecli(2) }));
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const silent = await f.host({ ...live, ecli: null });
+  await retiredCopyOf(silent);
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: silent },
+  });
+});
+
+test("an ECLI kept only among a decision's identifiers still rules out another year spelling", async () => {
+  const f = await fixture(35);
+  const ecli = (order: number) => `ECLI:CZ:VSPH:2003:8.TO.98.2003.${order}`;
+  const incoming = {
+    ...f.input,
+    ...czech,
+    courtId: undefined,
+    caseNumber: "8 To 98/03",
+    ecli: ecli(1),
+  };
+  const heldUnder = async (value: string) => {
+    const decisionId = await f.host({
+      ...czech,
+      caseNumber: "8 To 98/2003",
+      docketFamilyKey: "8to98/2003",
+      ecli: null,
+    });
+    await db.insert(caseLawDecisionIdentifiers).values({
+      decisionId,
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value,
+      normalizedValue: normalizeStructuredDecisionIdentifier({
+        type: DECISION_IDENTIFIER_TYPES.ECLI,
+        value,
+      }),
+    });
+    return decisionId;
+  };
+  await heldUnder(ecli(2));
+  expect(await f.match(incoming)).toEqual({ type: "none" });
+  const named = await heldUnder(ecli(1));
+  expect(await f.match(incoming)).toMatchObject({
+    type: "one",
+    host: { id: named },
+  });
+});

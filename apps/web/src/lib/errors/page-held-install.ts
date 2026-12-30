@@ -44,6 +44,9 @@ const goOn = () => {
 const loadPageHeldWaysOn = async () =>
   await import("@/lib/errors/page-held-ways-on");
 
+/** Without its ways on the notice has no button: one more try by itself. */
+const LOAD_RETRY = { times: 1, delayMs: 1000, backoff: "constant" } as const;
+
 type InstallPageHeldNoticeOptions = {
   loadWaysOn?: typeof loadPageHeldWaysOn;
 };
@@ -61,10 +64,10 @@ export const installPageHeldNotice = (
   const installed = new AbortController();
   const offerWaysOn = async (held: HeldBesideOther) => {
     const isStillShown = () => shown === held;
-    const loaded = await Result.tryPromise({
-      try: loadWaysOn,
-      catch: (error) => error,
-    });
+    const loaded = await Result.tryPromise(
+      { try: async () => await loadWaysOn(), catch: (error) => error },
+      { retry: LOAD_RETRY },
+    );
     if (!isStillShown()) {
       return;
     }

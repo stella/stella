@@ -84,6 +84,7 @@ export {
   buildUblFiles,
   invoiceWorkbookAmount,
   invoiceWorkbookQuantity,
+  invoiceXmlPaymentConflicts,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,

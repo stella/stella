@@ -1101,16 +1101,16 @@
       "title": "Sellel lehel ei saa te enam salvestada"
     },
     "otherOrganization": {
-      "continueIn": "Jätka büroos {organization}",
+      "continueIn": "Jätka organisatsioonis {organization}",
       "notSent": "Saatmata. Teie tekst on alles.",
       "signInToSave": "Teie tekst kuulub organisatsioonile {organization}. Logige sisse, avage organisatsioon {organization}, naaske sellele vahelehele ja salvestage uuesti.",
       "signInToSaveUnnamed": "Teie tekst kuulub teisele organisatsioonile. Logige sisse, avage see, naaske sellele vahelehele ja salvestage uuesti.",
-      "stillShown": "Saatmiseks või salvestamiseks minge tagasi büroosse {organization}.",
+      "stillShown": "Saatmiseks või salvestamiseks minge tagasi organisatsiooni {organization}.",
       "switchBack": "Vaheta tagasi",
       "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
       "title": "Selles brauseris on nüüd avatud teine organisatsioon",
       "unsaved": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles.",
-      "unsavedUntilSwitchBack": "Salvestamine ebaõnnestus. Minge tagasi büroosse {organization} ja proovige uuesti."
+      "unsavedUntilSwitchBack": "Salvestamine ebaõnnestus. Minge tagasi organisatsiooni {organization} ja proovige uuesti."
     },
     "rateLimitExceeded": "Liiga palju katseid. Palun proovige hiljem uuesti.",
     "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",

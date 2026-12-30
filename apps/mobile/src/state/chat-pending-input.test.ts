@@ -243,6 +243,7 @@ describe("a turn waiting for an approval", () => {
       answer: {
         type: "steps",
         allowed: { "approval_call-1": false },
+        shown: [],
         asked: {},
         documents: {},
       },
@@ -273,6 +274,7 @@ describe("a turn waiting for an approval", () => {
         answer: {
           type: "steps",
           allowed: { "approval_call-1": true },
+          shown: [],
           asked: {},
           documents: {},
         },
@@ -287,6 +289,39 @@ describe("a turn waiting for an approval", () => {
     },
   );
 
+  test("is answered under its turn's run where its interrupt was stored under an attempt's", () => {
+    const allowed = recorded("second-model-approval");
+    const { request } = exchange(allowed, 1);
+    const message = storedPage(exchange(allowed, 0)).messages.at(-1);
+    const written = JSON.stringify(message);
+    const underAttempt: typeof message = JSON.parse(
+      written.replace(
+        /"interruptedRunId":"[^"]+"/u,
+        '"interruptedRunId":"chat-1767000000000-k3x9q2a"',
+      ),
+    );
+    expect(JSON.stringify(underAttempt)).not.toBe(written);
+    const body = wireBody({
+      answer: {
+        type: "steps",
+        allowed: { "approval_call-1": true },
+        asked: {},
+        documents: {},
+        shown: [],
+      },
+      pending: answerable(
+        pendingInputOf({
+          message: underAttempt,
+          runTarget: undefined,
+          turnApprovals: null,
+        }),
+      ),
+      runId: request.runId,
+    });
+    expect(body.parentRunId).toBe(request.parentRunId);
+    expect(body.resume).toEqual(request.resume);
+  });
+
   test("waits for every call of one step to be decided, and sends them together", () => {
     const both = recorded("approvals-in-one-step");
     const pending = answerable(pendingOfPage(exchange(both, 0)));
@@ -294,6 +329,7 @@ describe("a turn waiting for an approval", () => {
       continuationOf(pending, {
         type: "steps",
         allowed: { "approval_call-1": true },
+        shown: [],
         asked: {},
         documents: {},
       }),
@@ -304,6 +340,7 @@ describe("a turn waiting for an approval", () => {
       answer: {
         type: "steps",
         allowed: { "approval_call-1": true, "approval_call-2": true },
+        shown: [],
         asked: {},
         documents: {},
       },
@@ -418,6 +455,7 @@ describe("a turn waiting for the model's questions", () => {
       answer: {
         type: "steps",
         allowed: {},
+        shown: [],
         asked: {
           "client_tool_call-1": { answers: [{ question, answer: "Buyer" }] },
         },
@@ -491,6 +529,7 @@ describe("a turn waiting for the model's questions", () => {
         continuationOf(pending, {
           type: "steps",
           allowed: {},
+          shown: [],
           asked: answers,
           documents: {},
         }),
@@ -500,6 +539,7 @@ describe("a turn waiting for the model's questions", () => {
       continuationOf(pending, {
         type: "steps",
         allowed: { "client_tool_call-1": true },
+        shown: [],
         asked: {},
         documents: {},
       }),
@@ -794,6 +834,7 @@ describe("a turn waiting for a draft the model wrote", () => {
       answer: {
         type: "steps",
         allowed: {},
+        shown: [],
         asked: {},
         documents: {
           [document.interruptId]: compileDraftDocument(
@@ -885,6 +926,7 @@ describe("a step with an approval and the model's questions", () => {
     const answer = {
       type: "steps" as const,
       allowed: { "approval_call-1": true },
+      shown: [],
       asked: {
         "client_tool_call-2": {
           answers: [{ question: "Which side?", answer: "Buyer" }],
@@ -1326,6 +1368,7 @@ describe("resuming a document conversation", () => {
     const result = continuationOf(pending, {
       type: "steps",
       allowed: {},
+      shown: [],
       asked: {},
       documents: { client_tool_draft: output },
     });
@@ -1395,6 +1438,7 @@ test("nested approvals send only their interrupt, alongside any top-level answer
     const answer = continuationOf(pending, {
       type: "steps",
       allowed: { approval_child: false, approval_own: true },
+      shown: [],
       asked: {},
       documents: {},
     });
@@ -1419,6 +1463,54 @@ test("nested approvals send only their interrupt, alongside any top-level answer
   }
 });
 
+test.each([
+  { allowed: true, shown: true, named: true },
+  { allowed: true, shown: false, named: false },
+  { allowed: false, shown: true, named: false },
+])(
+  "an answer names a call whose card showed what is kept for it only when it allows it: %o",
+  ({ allowed, named, shown }) => {
+    const pending = answerable(
+      pendingInputOf({
+        message: pausedStep({
+          interrupts: [approvalInterrupt("call-1")],
+          parts: [serverCall("call-1", "mcp__external__delete")],
+        }),
+        runTarget: null,
+      }),
+    );
+    const settled = continuationOf(pending, {
+      type: "steps",
+      allowed: { "approval_call-1": allowed },
+      shown: shown ? ["approval_call-1"] : [],
+      asked: {},
+      documents: {},
+    });
+    if (!settled) {
+      throw new TypeError("Expected a complete answer");
+    }
+    const body = chatContinueBody({
+      anonymized: true,
+      continuation: {
+        ...settled,
+        messageId: pending.messageId,
+        parentRunId: pending.parentRunId,
+      },
+      matterId: undefined,
+      runId: "new",
+      runTarget: undefined,
+      threadId: THREAD_ID,
+    });
+    for (const sent of [body.forwardedProps, body.data]) {
+      if (named) {
+        expect(sent).toMatchObject({ shownCallInputs: ["call-1"] });
+      } else {
+        expect(sent).not.toHaveProperty("shownCallInputs");
+      }
+    }
+  },
+);
+
 test("a cloud conversation saved without a snapshot answers through the original message alone", () => {
   const call = askCall("question");
   const message = {
@@ -1432,6 +1524,7 @@ test("a cloud conversation saved without a snapshot answers through the original
   const answer = {
     type: "steps" as const,
     allowed: { approval_change: false },
+    shown: [],
     asked: {
       question: { answers: [{ question: "Which side?", answer: "Both" }] },
     },

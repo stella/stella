@@ -47,6 +47,10 @@ import {
   fileChatThreads,
   templateChatThreads,
 } from "./chat";
+import {
+  chatPlaceholderOrigins,
+  chatWaitingCallInputs,
+} from "./chat-connector-calls";
 import { chatRunOnUserChoices } from "./chat-run-on";
 import { citationStyleUserChoices } from "./citation-styles";
 import {
@@ -267,7 +271,9 @@ export const relations = defineRelations(
     chatThreadCompactions,
     chatKeptQueuedMessages,
     chatThreadNames,
+    chatPlaceholderOrigins,
     chatThreadPlaceholders,
+    chatWaitingCallInputs,
     chatThreadSearchDocuments,
     fileChatThreads,
     templateChatThreads,

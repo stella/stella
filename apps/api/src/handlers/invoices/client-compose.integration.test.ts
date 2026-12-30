@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import {
@@ -15,6 +17,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import createClientInvoice from "@/api/handlers/client-invoices/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoice from "@/api/handlers/invoices/get";
@@ -35,6 +38,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const access = createTestState({ file: import.meta.path, config: env });
 let db: TestDatabase;
 let ids: TestIds;
 const clientId = createSafeId<"contact">();
@@ -54,6 +58,10 @@ type InvoiceSource = (typeof matters)[number];
 // A third matter of the client that no client invoice bills yet.
 const quotaMatterId = createSafeId<"workspace">();
 const quotaEntryId = createSafeId<"timeEntry">();
+const cashSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const quotaSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
@@ -78,7 +86,7 @@ const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
 const sellerId = createSafeId<"sellerProfile">();
 const vatIds = [createSafeId<"vatRate">(), createSafeId<"vatRate">()];
 
-beforeAll(async () => {
+access.beforeAll(async () => {
   const fixture = await getRlsFixture();
   db = fixture.testDb;
   ids = fixture.ids;
@@ -119,6 +127,7 @@ beforeAll(async () => {
     id: sellerId,
     organizationId: ids.orgA,
     legalName: "Legal services",
+    country: "CZ",
     vatId: "CZ12345678",
     vatPayer: true,
     defaultCurrency: "CZK",
@@ -144,6 +153,7 @@ afterAll(async () => {
       .where(
         inArray(timeEntries.id, [
           ...entryIds,
+          ...cashSources.map(({ entryId }) => entryId),
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
           ...undatedSources.map(({ entryId }) => entryId),
@@ -196,6 +206,7 @@ type ClientInvoiceDates = {
 };
 
 type ClientInvoiceRequest = {
+  paymentInstruction?: { method: "cash"; xml: "unavailable" };
   taxableSupplyDate?: string | null | undefined;
   expectedTotalAmount?: number;
 };
@@ -204,6 +215,7 @@ const requestInvoice = async (
   sources: readonly InvoiceSource[],
   {
     taxableSupplyDate,
+    paymentInstruction,
     expectedTotalAmount = 49_200,
   }: ClientInvoiceRequest = {},
 ) =>
@@ -215,6 +227,7 @@ const requestInvoice = async (
         taxableSupplyDate,
         currency: "CZK",
         sellerProfileId: sellerId,
+        paymentInstruction,
         expectedTotalAmount,
         matters: sources.map(({ workspaceId, entryId }) => ({
           workspaceId,
@@ -226,12 +239,11 @@ const requestInvoice = async (
     ),
   );
 
-const create = async (
+const seedSources = async (
   sources: readonly InvoiceSource[] = matters,
   {
     firstWorked = "2026-09-10",
     laterWorked = "2026-09-25",
-    taxableSupplyDate,
   }: ClientInvoiceDates = {},
 ) => {
   await db.insert(timeEntries).values(
@@ -250,6 +262,13 @@ const create = async (
       narrative: "Legal services",
     })),
   );
+};
+const create = async (
+  sources: readonly InvoiceSource[] = matters,
+  dates: ClientInvoiceDates = {},
+) => {
+  await seedSources(sources, dates);
+  const { taxableSupplyDate } = dates;
   const result = await requestInvoice(sources, { taxableSupplyDate });
   if (!("id" in result) || typeof result.id !== "string") {
     throw new Error(`Expected client invoice: ${JSON.stringify(result)}`);
@@ -266,6 +285,20 @@ const read = async (invoiceId: SafeId<"invoice">) =>
   );
 
 describe("client invoice composition", () => {
+  test("one cash request cannot be attached to a client batch", async () => {
+    access.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+    await seedSources(cashSources);
+    expect(
+      await requestInvoice(cashSources, {
+        paymentInstruction: { method: "cash", xml: "unavailable" },
+      }),
+    ).toMatchObject({
+      code: 409,
+      response: { code: "invoice_payment_instruction_unavailable" },
+    });
+    expect(await requestInvoice(cashSources)).toHaveProperty("id");
+  });
+
   test("client composition uses one supply date and remains addressable after line removal", async () => {
     const invoiceId = await create();
     const row = await db.query.invoices.findFirst({

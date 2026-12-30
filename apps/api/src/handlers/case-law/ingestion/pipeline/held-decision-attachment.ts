@@ -300,7 +300,7 @@ const hostMatchTx = async (
   tx: Transaction,
   {
     declaration,
-    observation: { observed, persistedDecisionDate },
+    observation: { observed, persistedDecisionDate, statedOrder },
     sourceId,
   }: HostMatchOptions,
 ): Promise<HostMatch> => {
@@ -347,6 +347,8 @@ const hostMatchTx = async (
               decisionDate: persistedDecisionDate,
               docketKeys,
               caseNumber: observed.caseNumber,
+              statedOrder,
+              ecliIdentity,
               orderMark: orderMarkFor(declaration, observed),
             },
           }),

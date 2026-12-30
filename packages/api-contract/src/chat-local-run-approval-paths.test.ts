@@ -221,11 +221,23 @@ describe("all an approval allows", () => {
     };
     const read = (fields: Record<string, unknown>) =>
       v.parse(chatLocalRunRequestAskSchema, { ...ask, ...fields });
-    const known = { standingPermission: { type: "web_search" } };
+    const subject = { type: "web_search" };
+    const known = { standingPermission: { harness: "antigravity", subject } };
+    expect(read({ standingPermission: subject })).toMatchObject({
+      standingPermission: null,
+    });
+    expect(
+      read({ standingPermission: { harness: "other", subject } }),
+    ).toMatchObject({ standingPermission: null });
     expect(read(known)).toMatchObject(known);
     expect(read({})).not.toHaveProperty("standingPermission");
     expect(
-      read({ standingPermission: { type: "a_later_kind" } }),
+      read({
+        standingPermission: {
+          harness: "codex",
+          subject: { type: "a_later_kind" },
+        },
+      }),
     ).toMatchObject({ standingPermission: null });
   });
 

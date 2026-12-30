@@ -1101,7 +1101,7 @@
       "title": "Na této stránce už nejde nic uložit"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovat v kanceláři {organization}",
+      "continueIn": "Pokračovat v organizaci {organization}",
       "notSent": "Zpráva se neodeslala. Text tu zůstal.",
       "signInToSave": "Váš text patří organizaci {organization}. Přihlaste se, otevřete organizaci {organization} a pak se vraťte na tuto kartu a text znovu uložte.",
       "signInToSaveUnnamed": "Váš text patří jiné organizaci. Přihlaste se, otevřete ji a pak se vraťte na tuto kartu a text znovu uložte.",

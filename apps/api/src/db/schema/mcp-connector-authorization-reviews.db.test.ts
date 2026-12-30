@@ -834,6 +834,238 @@ describe("MCP connector authorization reviews", () => {
     expect(authorizationHeaders).toEqual(["Bearer stored-access-token"]);
   });
 
+  /** A member's expired connection to a connector of its own, whose
+   *  credential is `known` to be its account's or not. */
+  const expiredConnection = async (known = true) => {
+    const id = createSafeId<"mcpConnector">();
+    const issuer = `https://auth.example.test/${id}`;
+    const url = `https://mcp.example.test/${id}`;
+    await testDb.insert(mcpConnectors).values({
+      id,
+      organizationId,
+      slug: `again-${id}`,
+      displayName: "Registry",
+      description: "",
+      url,
+      authType: "oauth2",
+      oauthIssuer: issuer,
+    });
+    await testDb.insert(mcpOAuthClients).values({
+      organizationId,
+      connectorId: id,
+      authorizationServerUrl: issuer,
+      clientId: "client",
+      registrationResponse: {},
+    });
+    const memberConnectionId = createSafeId<"mcpUserConnection">();
+    const now = new Date("2026-10-03T12:00:00.000Z");
+    await testDb.insert(mcpUserConnections).values({
+      id: memberConnectionId,
+      organizationId,
+      connectorId: id,
+      userId: ownerId,
+      status: "connected",
+      accessTokenEncrypted: Buffer.from("first"),
+      accessTokenIv: Buffer.from("iv"),
+      accountCredentialIv: known ? Buffer.from("iv") : null,
+      refreshTokenEncrypted: Buffer.from("first-refresh"),
+      refreshTokenIv: Buffer.from("iv"),
+      expiresAt: new Date(now.getTime() - 1000),
+      resourceUrl: url,
+      authorizationServerUrl: issuer,
+    });
+    const safeDb = asTestRaw<SafeDb>(
+      createSafeDb(testDb, [], organizationId, ownerId),
+    );
+    const loaded = await loadMcpConnectionById({
+      connectionId: memberConnectionId,
+      organizationId,
+      safeDb,
+      userId: ownerId,
+    });
+    return {
+      connectionId: memberConnectionId,
+      issuer,
+      now,
+      row:
+        loaded.status === "loaded"
+          ? loaded.connection
+          : panic("The connection loads"),
+      safeDb,
+    };
+  };
+
+  /** The member connects again, as another account whose token never ends. */
+  const connectAgain = async (id: SafeId<"mcpUserConnection">) => {
+    await testDb
+      .update(mcpUserConnections)
+      .set({
+        accessTokenEncrypted: Buffer.from("second"),
+        accessTokenIv: Buffer.from("second-iv"),
+        accountCredentialIv: Buffer.from("second-iv"),
+        accountRevision: 2,
+        expiresAt: null,
+        refreshLeaseExpiresAt: null,
+        refreshTokenEncrypted: Buffer.from("second-refresh"),
+      })
+      .where(eq(mcpUserConnections.id, id));
+  };
+
+  test.each(["while a refresh is awaited", "before a refresh starts"] as const)(
+    "a client names the account of the token it uses when a member connects again %s",
+    async (moment) => {
+      const {
+        connectionId: id,
+        issuer,
+        now,
+        row,
+        safeDb,
+      } = await expiredConnection();
+      if (moment === "before a refresh starts") {
+        await connectAgain(id);
+      } else {
+        await testDb
+          .update(mcpUserConnections)
+          .set({ refreshLeaseExpiresAt: new Date(now.getTime() + 60_000) })
+          .where(eq(mcpUserConnections.id, id));
+      }
+      const headers: (string | undefined)[] = [];
+      const refreshedWith: string[] = [];
+      const outcome = await createMcpClientForConnection({
+        organizationId,
+        permit: outboundPermit,
+        row,
+        safeDb,
+        userId: ownerId,
+        dependencies: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["dependencies"]
+          >
+        >({
+          now: () => now,
+          wait: async () => {
+            await connectAgain(id);
+          },
+          decryptMcpSecret: async ({ ciphertext }: { ciphertext: Buffer }) =>
+            ciphertext.toString(),
+          encryptMcpSecret: async ({ secret }: { secret: string }) => ({
+            ciphertext: Buffer.from(secret),
+            iv: Buffer.from("iv"),
+          }),
+          tokenExpiresAt: () => null,
+          discoverOAuthMetadata: async () =>
+            Result.ok({ authorizationServer: { issuer } }),
+          refreshOAuthToken: async ({
+            refreshToken,
+          }: {
+            refreshToken: string;
+          }) => {
+            refreshedWith.push(refreshToken);
+            return Result.ok({ access_token: `${refreshToken}ed` });
+          },
+          createMCPClient: async ({
+            transport,
+          }: {
+            transport: { headers?: Record<string, string> };
+          }) => {
+            headers.push(transport.headers?.["Authorization"]);
+            return { close: async () => {} };
+          },
+        }),
+        outboundFetch: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["outboundFetch"]
+          >
+        >({
+          validateOutboundFetchTarget: async (url: string) =>
+            Result.ok({ addresses: [], url: new URL(url) }),
+        }),
+      });
+
+      expect(refreshedWith).toEqual([]);
+      expect(headers).toEqual(["Bearer second"]);
+      expect(outcome).toMatchObject({
+        status: "connected",
+        account: "2",
+      });
+      const [stored] = await testDb
+        .select({ token: mcpUserConnections.accessTokenEncrypted })
+        .from(mcpUserConnections)
+        .where(eq(mcpUserConnections.id, id));
+      expect(stored?.token?.toString()).toBe("second");
+    },
+  );
+
+  test.each([
+    { known: true, revision: 1 },
+    { known: false, revision: 2 },
+  ])(
+    "a refreshed token stays with the account only where the former one is its own: %o",
+    async ({ known, revision }) => {
+      const {
+        connectionId: id,
+        issuer,
+        now,
+        row,
+        safeDb,
+      } = await expiredConnection(known);
+      const outcome = await createMcpClientForConnection({
+        organizationId,
+        permit: outboundPermit,
+        row,
+        safeDb,
+        userId: ownerId,
+        dependencies: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["dependencies"]
+          >
+        >({
+          now: () => now,
+          decryptMcpSecret: async ({ ciphertext }: { ciphertext: Buffer }) =>
+            ciphertext.toString(),
+          encryptMcpSecret: async ({ secret }: { secret: string }) => ({
+            ciphertext: Buffer.from(secret),
+            iv: Buffer.from(`iv-of-${secret}`),
+          }),
+          tokenExpiresAt: () => null,
+          discoverOAuthMetadata: async () =>
+            Result.ok({ authorizationServer: { issuer } }),
+          refreshOAuthToken: async () =>
+            Result.ok({ access_token: "refreshed" }),
+          createMCPClient: async () => ({ close: async () => {} }),
+        }),
+        outboundFetch: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["outboundFetch"]
+          >
+        >({
+          validateOutboundFetchTarget: async (url: string) =>
+            Result.ok({ addresses: [], url: new URL(url) }),
+        }),
+      });
+      expect(outcome).toMatchObject({
+        status: "connected",
+        account: String(revision),
+      });
+      // As stored, the connection names the same account, now its own.
+      const loaded = await loadMcpConnectionById({
+        connectionId: id,
+        organizationId,
+        safeDb,
+        userId: ownerId,
+      });
+      expect(loaded).toMatchObject({
+        status: "loaded",
+        connection: {
+          account: String(revision),
+          accountKnown: true,
+          accountRevision: revision,
+        },
+      });
+      expect(row.account === String(revision)).toBe(known);
+    },
+  );
+
   test("a member's first connection to a connector without an issuer awaits administrator approval", async () => {
     const unconfiguredConnectorId = createSafeId<"mcpConnector">();
     const slug = `unconfigured-${unconfiguredConnectorId}`;
@@ -1026,6 +1258,7 @@ describe("MCP connector authorization reviews", () => {
     const now = new Date("2026-10-03T12:00:00.000Z");
     const firstLease = Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId: ownerId,
@@ -1041,6 +1274,7 @@ describe("MCP connector authorization reviews", () => {
     expect(
       Result.unwrap(
         await claimMcpRefreshLease({
+          accountRevision: 1,
           safeDb,
           organizationId,
           userId: ownerId,
@@ -1053,9 +1287,20 @@ describe("MCP connector authorization reviews", () => {
     const retryAfter = new Date(now.getTime() + 120_000);
     Result.unwrap(
       await releaseMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         connectionId,
         leaseExpiresAt: new Date(firstLease.getTime() - 1),
+        retryAfter,
+      }),
+    );
+    // The same moment, for the account the connection held before.
+    Result.unwrap(
+      await releaseMcpRefreshLease({
+        accountRevision: 0,
+        safeDb,
+        connectionId,
+        leaseExpiresAt: firstLease,
         retryAfter,
       }),
     );
@@ -1073,6 +1318,7 @@ describe("MCP connector authorization reviews", () => {
 
     Result.unwrap(
       await releaseMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         connectionId,
         leaseExpiresAt: firstLease,
@@ -1082,6 +1328,7 @@ describe("MCP connector authorization reviews", () => {
     expect(
       Result.unwrap(
         await claimMcpRefreshLease({
+          accountRevision: 1,
           safeDb,
           organizationId,
           userId: ownerId,
@@ -1093,6 +1340,7 @@ describe("MCP connector authorization reviews", () => {
 
     const retryLease = Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId: ownerId,
@@ -1111,6 +1359,7 @@ describe("MCP connector authorization reviews", () => {
       .where(eq(mcpUserConnections.id, connectionId));
     const afterExpiredLease = Result.unwrap(
       await claimMcpRefreshLease({
+        accountRevision: 1,
         safeDb,
         organizationId,
         userId: ownerId,

@@ -6,12 +6,40 @@ import { INVOICE_NOTES_MAX_LENGTH } from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
+import { paymentInstructionRequest } from "@/api/lib/billing/invoice-payment-instruction";
 import {
   invoiceLanguageSchema,
   minorUnitAmountSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
+
+const adjustmentFields = {
+  timeEntryId: resourceIdSchema("timeEntry"),
+  billedMinutes: v.pipe(
+    v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100_000)),
+    v.description("Minutes to bill for the entry; its logged duration stays"),
+  ),
+  noCharge: v.pipe(
+    v.boolean(),
+    v.description("Show the entry on the invoice at no charge"),
+  ),
+};
+
+const entryAdjustments = (mode: "strict" | "standard") =>
+  v.optional(
+    v.pipe(
+      v.array(
+        mode === "strict"
+          ? v.strictObject(adjustmentFields)
+          : v.object(adjustmentFields),
+      ),
+      v.maxLength(LIMITS.invoiceSourceItemsPerKind),
+      v.description(
+        "Billed minutes and no-charge to set on entries in timeEntryIds before they are billed; needs approval rights",
+      ),
+    ),
+  );
 
 export const createInvoiceBodySchema = v.object({
   invoiceNumber: v.optional(
@@ -71,29 +99,7 @@ export const createInvoiceBodySchema = v.object({
       ),
     ),
   ),
-  entryAdjustments: v.optional(
-    v.pipe(
-      v.array(
-        v.object({
-          timeEntryId: resourceIdSchema("timeEntry"),
-          billedMinutes: v.pipe(
-            v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100_000)),
-            v.description(
-              "Minutes to bill for the entry; its logged duration stays",
-            ),
-          ),
-          noCharge: v.pipe(
-            v.boolean(),
-            v.description("Show the entry on the invoice at no charge"),
-          ),
-        }),
-      ),
-      v.maxLength(LIMITS.invoiceSourceItemsPerKind),
-      v.description(
-        "Billed minutes and no-charge to set on entries in timeEntryIds before they are billed; needs approval rights",
-      ),
-    ),
-  ),
+  entryAdjustments: entryAdjustments("standard"),
   sellerProfileId: v.optional(resourceIdSchema("sellerProfile")),
   taxableSupplyDate: v.optional(v.nullable(apiDateSchema)),
   expectedTotalAmount: v.optional(
@@ -119,3 +125,24 @@ true satisfies [CreditLineType] extends [InvoiceLineCreditType]
     ? true
     : never
   : never;
+
+// An instruction belongs only on the dedicated creation route. Other
+// unrecognized fields retain the legacy request decoder's behavior.
+export const standardInvoiceBody = v.object({
+  ...createInvoiceBodySchema.entries,
+  paymentInstruction: v.exactOptional(v.never()),
+});
+
+// A separate PUT path keeps earlier servers from treating the request
+// as an ordinary draft after stripping an unknown field.
+export const instructedInvoiceBody = v.strictObject({
+  ...v.omit(createInvoiceBodySchema, [
+    "documentType",
+    "originalInvoiceId",
+    "creditLines",
+  ]).entries,
+  entryAdjustments: entryAdjustments("strict"),
+  paymentInstruction: paymentInstructionRequest,
+  sellerProfileId: resourceIdSchema("sellerProfile"),
+  currency: v.literal("CZK"),
+});

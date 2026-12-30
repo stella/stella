@@ -295,6 +295,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `invoices.lines.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-delete` | `DELETE /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.lines.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-update` | `PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_invoices` | `GET /v1/invoices/:workspaceId` |
+| `invoices.payment-instructions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payment-instructions-create` | `PUT /v1/invoices/:workspaceId/payment-instructions` |
 | `invoices.payments.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-create` | `POST /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-list` | `GET /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.void` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-void` | `POST /v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void` |
@@ -944,7 +945,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 31 |
 | auth_plumbing | 70 |
 | billing_ui | 2 |
-| chat_thread_ui | 68 |
+| chat_thread_ui | 69 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 38 |

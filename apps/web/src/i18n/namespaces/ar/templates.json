@@ -404,6 +404,7 @@
     "unsavedCopyNotDeleted": "تعذّر حذف النسخة",
     "unsavedCopyNotKeptDescription": "أحدث تغييراتك موجودة في هذه النافذة فقط. أبقها مفتوحة وحاول مرة أخرى.",
     "unsavedCopyNotKeptTitle": "لم يُحفظ بعد",
+    "unsavedCopyOnlyInWindow": "أحدث تغييراتك موجودة في هذه النافذة فقط. أبقها مفتوحة.",
     "unsavedCopyPrivate": "هذه التغييرات في نسختك الخاصة وليست في المستند.",
     "unsavedCopyReopen": "يمكنك حفظها كإصدار جديد عند إعادة فتح المستند.",
     "unsavedCopySafe": "تغييراتك بأمان",

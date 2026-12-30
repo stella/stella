@@ -169,7 +169,7 @@
           "title": "Ferramentas conectadas"
         },
         "3": {
-          "body": "A IA pergunta antes de agir, então você mantém o controle de cada passo.",
+          "body": "A IA pergunta antes de agir. Você decide o que ela pode fazer sem perguntar e pode mudar isso a qualquer momento.",
           "title": "Aprovação antes de agir"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Não. Ele pede aprovação antes de agir e mostra uma prévia da fonte do que lê, então você acompanha e confirma cada passo.",
+          "answer": "Não. Ela pede sua aprovação antes de agir, a menos que você já tenha autorizado esse tipo de ação. Ela mostra uma prévia da fonte do que lê.",
           "question": "A IA age por conta própria?"
         },
         "1": {
@@ -195,13 +195,13 @@
         },
         "2": {
           "answer": "Dos seus casos, arquivos, registros e ferramentas conectadas. Os recursos de IA usam as chaves do seu próprio provedor, e as respostas são fundamentadas em citações à fonte.",
-          "question": "De onde vêm as respostas dele?"
+          "question": "De onde vêm as respostas?"
         }
       },
       "metaDescription": "Converse com seus casos, documentos, registros e ferramentas conectadas. A IA age com aprovações, responde com citações e cresce com habilidades.",
       "metaTitle": "Chat com IA para casos jurídicos | stella",
       "quickAnswer": {
-        "answer": "No chat, a IA usa seus casos, arquivos, registros de empresas e ferramentas conectadas para responder. Ela pede aprovação antes de agir, mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-la com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
+        "answer": "No chat, a IA usa seus casos, arquivos, registros de empresas e ferramentas conectadas para responder. Ela pede sua aprovação antes de agir, a menos que você já tenha autorizado esse tipo de ação. Mostra uma prévia da fonte do que lê e fundamenta as respostas em citações. Você pode ampliá-la com habilidades reutilizáveis e conectores externos compatíveis com MCP.",
         "question": "O que o chat com IA faz?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Cada ação espera a sua aprovação para ser executada",
+            "0": "Cada ação aguarda sua aprovação, a menos que você já a tenha autorizado",
             "1": "Uma prévia da fonte mostra o que a IA leu em cada passo",
             "2": "As citações abrem o documento de origem na passagem exata"
           },

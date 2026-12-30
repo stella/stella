@@ -2184,6 +2184,9 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
     ? { providerRefusals: error.providerRefusals }
     : {}),
   ...(error.creditLimit ? { creditLimit: error.creditLimit } : {}),
+  ...(error.blockedInvoiceNumbers
+    ? { blockedInvoiceNumbers: error.blockedInvoiceNumbers }
+    : {}),
 });
 
 /**

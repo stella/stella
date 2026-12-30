@@ -183,12 +183,15 @@
       "continueToIssue": "Pokračovať na vystavenie",
       "datesAndPayment": "Dátumy a platba",
       "days": "{days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}",
+      "defaultInstruction": "Bežné údaje faktúry",
       "draftSavedTitle": "Koncept faktúry uložený",
       "dueIn": "Splatnosť",
       "dueOn": "splatná {date}",
       "flatFee": "Tento spis má paušálnu odmenu: faktúra účtuje dohodnutých {amount} a čas uvedený nižšie je v nej zahrnutý.",
       "flatFeeLine": "Dohodnutá paušálna odmena",
       "include": "Zahrnúť do tejto faktúry",
+      "instructionNotice": "Uložte koncept a pred vystavením skontrolujte spôsob platby. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Export XML nie je k dispozícii. Platba sa nezaznamená.",
+      "instructionUnavailable": "Pre túto menu alebo odberateľa vyberte bežné údaje faktúry.",
       "issueFailed": "Koncept sa uložil, ale faktúru sa nepodarilo vystaviť.",
       "issueInvoice": "Vystaviť faktúru",
       "issuedTitle": "Faktúra {number} vystavená",
@@ -239,7 +242,9 @@
         "reverseCharge": "IČ DPH klienta je registrované v inej krajine",
         "sellerNotVatPayer": "Dodávateľ nie je platiteľom DPH"
       },
-      "vatSummary": "Bez DPH {net} · DPH {vat}"
+      "vatSummary": "Bez DPH {net} · DPH {vat}",
+      "xmlBlocked": "Faktúry blokujúce export XML",
+      "xmlLimits": "Faktúry s požiadavkou na platbu v hotovosti alebo kartou nemožno exportovať ako elektronickú faktúru ani účtovné XML. PDF a tabuľky zostávajú dostupné."
     },
     "invoiceNarrative": "Popis faktúry",
     "invoiceNarrativePlaceholder": "Popis pre klienta (nepovinné)",
