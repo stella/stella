@@ -1128,7 +1128,7 @@
       "onlyOpen": "Po zalogowaniu przez organizację {organization} masz dostęp tylko do niej.",
       "openAnother": "Aby otworzyć inną organizację, zaloguj się {method} lub za pośrednictwem tej organizacji.",
       "openCreated": "Aby otworzyć organizację {organization}, zaloguj się {method}.",
-      "pageNotice": "Kancelaria prosi o zalogowanie się na konto służbowe.",
+      "pageNotice": "Twoja organizacja prosi o zalogowanie się na konto służbowe.",
       "passwordMethod": "za pomocą hasła",
       "providerMethod": "przez konto {provider}",
       "signInRequiredDescription": "Zaloguj się przez tę organizację, wróć na tę kartę i spróbuj ponownie.",
@@ -1136,7 +1136,7 @@
       "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },
     "twoFactor": {
-      "pageNotice": "Kancelaria wymaga drugiego kroku przy logowaniu.",
+      "pageNotice": "Twoja organizacja wymaga drugiego kroku przy logowaniu.",
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
       "setupRequiredDescription": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Aby kontynuować, skonfiguruj aplikację uwierzytelniającą. Nie dotyczy to Twoich pozostałych organizacji.",
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe",

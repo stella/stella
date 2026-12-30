@@ -1128,7 +1128,7 @@
       "onlyOpen": "Přihlášení proběhlo přes organizaci {organization}, proto máte přístup jen k ní.",
       "openAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se {method} nebo přes danou organizaci.",
       "openCreated": "Pokud chcete otevřít organizaci {organization}, přihlaste se {method}.",
-      "pageNotice": "Vaše kancelář vyžaduje přihlášení pracovním účtem.",
+      "pageNotice": "Vaše organizace vyžaduje přihlášení pracovním účtem.",
       "passwordMethod": "heslem",
       "providerMethod": "přes účet {provider}",
       "signInRequiredDescription": "Přihlaste se přes tuto organizaci. Pak se vraťte na tuto kartu a zkuste to znovu.",
@@ -1136,7 +1136,7 @@
       "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },
     "twoFactor": {
-      "pageNotice": "Vaše kancelář vyžaduje při přihlášení ještě jeden krok.",
+      "pageNotice": "Vaše organizace vyžaduje při přihlášení ještě jeden krok.",
       "setUp": "Nastavit dvoufaktorové ověřování",
       "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
       "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování",
