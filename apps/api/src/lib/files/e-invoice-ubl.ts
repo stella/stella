@@ -107,13 +107,14 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     root,
     isCreditNote ? "CreditNoteTypeCode" : "InvoiceTypeCode",
   );
-  const currency = textAt(root, "DocumentCurrencyCode");
+  const currency = basic.text(root, "DocumentCurrencyCode");
+  const amount = basic.amountsIn(currency);
   const lines = childrenOf(
     root,
     isCreditNote ? "CreditNoteLine" : "InvoiceLine",
   );
-  const taxTotals = childrenOf(root, "TaxTotal");
-  const total = at(root, "LegalMonetaryTotal");
+  const taxTotals = aggregate.all(root, "TaxTotal");
+  const total = aggregate.one(root, "LegalMonetaryTotal");
   const payments = childrenOf(root, "PaymentMeans");
   const documentType = documentTypeFromUnCode(typeCode);
   const invoice: EInvoice = {
@@ -154,33 +155,40 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
           description: textAt(item, "Name") ?? textAt(item, "Description"),
           quantity: textOf(quantity),
           unitCode: invoiceAttribute(quantity, "unitCode"),
-          unitPrice: textAt(line, "Price", "PriceAmount"),
+          unitPrice: amount(aggregate.one(line, "Price"), "PriceAmount"),
           priceBasis: statedQuantity(at(line, "Price", "BaseQuantity")),
           vatRate: textAt(item, "ClassifiedTaxCategory", "Percent"),
           vatCategory: textAt(item, "ClassifiedTaxCategory", "ID"),
-          netAmount: textAt(line, "LineExtensionAmount"),
+          netAmount: amount(line, "LineExtensionAmount"),
         };
       }),
     ),
     lineCount: lines.length,
-    vatBreakdown: taxTotals.flatMap((taxTotal) =>
-      childrenOf(taxTotal, "TaxSubtotal").map((subtotal) => ({
+    vatBreakdown: taxTotals.flatMap((taxTotal) => {
+      // A subtotal under a foreign or ambiguous tax total needs its own currency.
+      const parentAmounts = basic.all(taxTotal, "TaxAmount");
+      const requireTag =
+        parentAmounts.length > 1 ||
+        (parentAmounts.length === 1 &&
+          amountInCurrency(parentAmounts, currency) === null);
+      const bandAmount = basic.amountsIn(currency, requireTag);
+      return aggregate.all(taxTotal, "TaxSubtotal").map((subtotal) => ({
         rate: textAt(subtotal, "TaxCategory", "Percent"),
         category: textAt(subtotal, "TaxCategory", "ID"),
-        taxableAmount: textAt(subtotal, "TaxableAmount"),
-        taxAmount: textAt(subtotal, "TaxAmount"),
+        taxableAmount: bandAmount(subtotal, "TaxableAmount"),
+        taxAmount: bandAmount(subtotal, "TaxAmount"),
         exemptionReason: textAt(subtotal, "TaxCategory", "TaxExemptionReason"),
-      })),
-    ),
+      }));
+    }),
     totals: {
-      netAmount: textAt(total, "TaxExclusiveAmount"),
+      netAmount: amount(total, "TaxExclusiveAmount"),
       taxAmount: amountInCurrency(
-        taxTotals.flatMap((taxTotal) => childrenOf(taxTotal, "TaxAmount")),
+        taxTotals.flatMap((taxTotal) => basic.all(taxTotal, "TaxAmount")),
         currency,
       ),
-      grossAmount: textAt(total, "TaxInclusiveAmount"),
-      prepaidAmount: textAt(total, "PrepaidAmount"),
-      payableAmount: textAt(total, "PayableAmount"),
+      grossAmount: amount(total, "TaxInclusiveAmount"),
+      prepaidAmount: amount(total, "PrepaidAmount"),
+      payableAmount: amount(total, "PayableAmount"),
     },
     payments: payments.map((payment) => {
       const account = at(payment, "PayeeFinancialAccount");

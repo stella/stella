@@ -92,6 +92,7 @@ const raise = (shown: PageHeldNotice) => {
   stellaToast.add({
     id: PAGE_HELD_TOAST_ID,
     title: t("session.otherOrganization.title"),
+    data: { actionPlacement: "below" },
     description: descriptionOf(shown),
     type: "warning",
     timeout: 0,

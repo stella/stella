@@ -16,6 +16,7 @@ import { useLatestCallback } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
+import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
@@ -62,6 +63,7 @@ import { detached } from "@/lib/detached";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
+import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
 const AsicFileViewer = lazy(async () => {
   const m = await import("@/components/inspector/asic-file-viewer");
@@ -355,6 +357,7 @@ const DocxFilePreview = ({
   onResetZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
+  const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
   const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
   const docxDocument = {
     entityId: tab.entityId,
@@ -383,7 +386,7 @@ const DocxFilePreview = ({
         fileFieldId={tab.id}
         workspaceId={tab.workspaceId}
       />
-      <InspectorRestoreHold ready={docxEditor.isDocumentReady} />
+      <InspectorRestoreHold ready={docxEditor.isDocumentReady || unreadable} />
       <DocxEditorSlot
         bindings={bindings}
         canUnlock={canUpdateEntity}
@@ -426,6 +429,7 @@ const FileTabViewerComponent = ({
   tab,
 }: FileTabViewerProps) => {
   const t = useTranslations();
+  const hasPages = useOptionalPDFStore((state) => state.document !== null);
   const pdfColorControl = getPeekPDFColorControl({
     colorMode: pdfColorMode,
     mimeType: tab.mimeType,
@@ -681,7 +685,9 @@ const FileTabViewerComponent = ({
           {/* Floating preview-only toolbar mounted on top of the
               viewer body — zoom controls only. The edit-mode exit
               (Save / Create version) lives in the tab header. */}
-          {isZoomOverlayVisible && nativePreviewKind !== "docx"
+          {isZoomOverlayVisible &&
+          nativePreviewKind !== "docx" &&
+          (tab.mimeType !== PDF_MIME_TYPE || hasPages)
             ? zoomOverlay(pdfColorControl)
             : null}
         </div>
