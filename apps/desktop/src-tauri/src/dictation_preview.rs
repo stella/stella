@@ -1548,8 +1548,9 @@ mod tests {
   #[test]
   fn status_icon_text_update_retries_window_creation_until_window_exists() {
     let mut preview = Preview::default();
-    let start =
-      preview.transition(false, |p| p.start_session(DictationId::for_tests(12), false));
+    let start = preview.transition(false, |p| {
+      p.start_session(DictationId::for_tests(12), false)
+    });
     assert!(!start.place && !start.follow);
 
     // First text update tries to create and present the window; suppose build_window returned None.

@@ -709,11 +709,8 @@ fn tick(
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
   let tape_paused = lock(&capture.recorder.tape).pause.is_on();
-  let (signal, preview_paused) = advance_pause_state(
-    &mut capture.keying,
-    &mut capture.pending_pause,
-    tape_paused,
-  );
+  let (signal, preview_paused) =
+    advance_pause_state(&mut capture.keying, &mut capture.pending_pause, tape_paused);
   if let Some(paused) = preview_paused {
     dictation_preview::paused(app, paused);
   }
@@ -924,7 +921,9 @@ impl Capture {
       self.keying,
       !self.stop_phrases.is_empty(),
       &mut self.awaiting_speech_after_resume,
-      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1))),
+      Duration::from_secs_f64(
+        self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
+      ),
     )
   }
 
@@ -3458,15 +3457,8 @@ where
       && probe.delivered.load(Ordering::Acquire)
       && !probe.failed.load(Ordering::Acquire)
     {
-      return if replace_input(
-        active,
-        &opened.tape,
-        stream,
-        input,
-        format,
-        &probe,
-        save,
-      ) {
+      return if replace_input(active, &opened.tape, stream, input, format, &probe, save)
+      {
         Ok(())
       } else {
         Err(OpenFailure::Microphone)
@@ -4082,14 +4074,14 @@ mod tests {
   }
 
   impl crate::dictation_live::Transcribe for ScriptedTranscriber {
-    fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
-      self.local(_samples)
+    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+      self.local(samples)
     }
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {
       if let Some((entered, release)) = self.gate.take() {
-        let _ = entered.send(());
-        let _ = release.recv();
+        drop(entered.send(()));
+        drop(release.recv());
       }
       Some(self.replies.pop_front().unwrap_or_default().to_string())
     }
@@ -4105,10 +4097,7 @@ mod tests {
   }
 
   impl StopHarness {
-    fn new(
-      replies: &[&'static str],
-      gate: Option<(Sender<()>, Receiver<()>)>,
-    ) -> Self {
+    fn new(replies: &[&'static str], gate: Option<(Sender<()>, Receiver<()>)>) -> Self {
       let rate = 16_000;
       let transcription = Transcription::new(
         ScriptedTranscriber {
@@ -4189,10 +4178,8 @@ mod tests {
   fn late_stop_phrase_answer_after_resume_does_not_finish() {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
-    let mut harness = StopHarness::new(
-      &["stop dictation"],
-      Some((entered_tx, release_rx)),
-    );
+    let mut harness =
+      StopHarness::new(&["stop dictation"], Some((entered_tx, release_rx)));
     // Speak a stop phrase and wait for the stop-phrase ask to be queued.
     assert!(!harness.push_audio(500, 0.4));
     assert!(!harness.push_audio(2_000, 0.0));
@@ -4890,8 +4877,8 @@ mod tests {
             _ if step < 8 => None,
             _ => break,
           };
-          if let Some(signal) =
-            action.and_then(|action| apply_pause_action(&mut keying, &mut pending, action))
+          if let Some(signal) = action
+            .and_then(|action| apply_pause_action(&mut keying, &mut pending, action))
           {
             if keying == Keying::Resuming {
               watched.shown_paused.store(false, Ordering::SeqCst);
@@ -5012,11 +4999,12 @@ mod tests {
     // The first buffer arrives after processing the queued error.
     let mut delivered = false;
     assert_eq!(
-      mic.signals.wait_for_replacement(
-        &mic.tape,
-        FIRST_BUFFER_WITHIN,
-        || std::mem::replace(&mut delivered, true)
-      ),
+      mic
+        .signals
+        .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || std::mem::replace(
+          &mut delivered,
+          true
+        )),
       ReplacementWait::Ready
     );
     assert!(matches!(
@@ -5970,7 +5958,9 @@ mod tests {
       |probe| {
         // The current stream stays untouched while candidates are probed.
         assert_eq!(lock(&input.opened.tape).samples, [0.5]);
-        if probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire) {
+        if probe.delivered.load(Ordering::Acquire)
+          || probe.failed.load(Ordering::Acquire)
+        {
           ReplacementWait::Ready
         } else {
           ReplacementWait::TimedOut
@@ -5986,7 +5976,10 @@ mod tests {
     assert_eq!(tried, vec![broken, silent, working]);
     assert_eq!(input.stream.stream(), Some(&working));
     assert_eq!(
-      lock(&input.opened.tape).input.as_ref().map(|d| d.id.as_str()),
+      lock(&input.opened.tape)
+        .input
+        .as_ref()
+        .map(|d| d.id.as_str()),
       Some("usb:mic")
     );
   }
@@ -6038,7 +6031,8 @@ mod tests {
       );
     }
     let mic = FakeMicrophone::new();
-    lock(&mic.tape).switch = Some((DictationId::for_tests(55), Some("usb:other".into())));
+    lock(&mic.tape).switch =
+      Some((DictationId::for_tests(55), Some("usb:other".into())));
     assert_eq!(
       mic
         .signals
@@ -6079,7 +6073,10 @@ mod tests {
     assert!(!probe.committed.load(Ordering::Acquire));
     assert_eq!(input.stream.stream(), Some(&SYSTEM));
     assert_eq!(
-      lock(&input.opened.tape).input.as_ref().map(|d| d.id.as_str()),
+      lock(&input.opened.tape)
+        .input
+        .as_ref()
+        .map(|d| d.id.as_str()),
       Some("earlier-input")
     );
     assert_eq!(lock(&input.opened.tape).samples, [0.25]);
