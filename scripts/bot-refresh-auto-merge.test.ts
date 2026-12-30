@@ -12,10 +12,30 @@ import {
 } from "./refresh-upstream-pins";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
+const MEMORY_REFRESH = v.parse(
+  v.object({
+    jobs: v.object({
+      refresh: v.object({
+        env: v.object({
+          PEAK_RSS_TABLE: v.string(),
+          REFRESH_BRANCH: v.string(),
+        }),
+      }),
+    }),
+  }),
+  Bun.YAML.parse(
+    readFileSync(
+      new URL("../.github/workflows/api-test-memory.yml", import.meta.url),
+      "utf-8",
+    ),
+  ),
+).jobs.refresh.env;
+
 const BRANCHES = [
   "chore/provenance-update",
   "bot/model-catalog-refresh",
   "bot/upstream-pins-refresh",
+  MEMORY_REFRESH.REFRESH_BRANCH,
 ];
 
 const workflow = v.parse(
@@ -71,6 +91,7 @@ const fixture = (branch = "chore/provenance-update") => {
         "chore/provenance-update": "provenance/projects/root/sbom.cdx.json",
         "bot/model-catalog-refresh":
           "packages/ai-catalog/src/model-rates.gen.ts",
+        [MEMORY_REFRESH.REFRESH_BRANCH]: MEMORY_REFRESH.PEAK_RSS_TABLE,
       }[branch] ?? "packages/api-contract/src/us-reporters.LICENSE",
     status: "modified",
   };
@@ -282,6 +303,20 @@ for (const branch of BRANCHES) {
     });
   }
 }
+
+test("a memory refresh may only modify the table", async () => {
+  for (const change of [
+    { status: "added" },
+    { status: "changed" },
+    { filename: "apps/api/scripts/test-batch-plan.ts" },
+    { filename: `${MEMORY_REFRESH.PEAK_RSS_TABLE}.ts` },
+    { filename: `other/${MEMORY_REFRESH.PEAK_RSS_TABLE}` },
+  ]) {
+    const input = fixture(MEMORY_REFRESH.REFRESH_BRANCH);
+    Object.assign(input.file, change);
+    expect((await select(input)).outputs).toEqual({});
+  }
+});
 
 const pinPatch = (...lines: string[]) =>
   [
