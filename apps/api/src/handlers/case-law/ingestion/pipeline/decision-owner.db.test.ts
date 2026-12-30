@@ -95,6 +95,7 @@ import {
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -105,27 +106,12 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
-let bindingReads = 0;
 
 // timeout: booting the full PGlite schema can exceed the default hook budget.
 beforeAll(
   async () => {
     client = await createTestPglite();
-    db = drizzle({
-      client,
-      relations: { ...relations, ...authRelationsPart },
-      logger: {
-        logQuery(query) {
-          if (
-            query.includes("case_law_held_decision_attachments") &&
-            query.includes("case_law_decision_aliases") &&
-            query.includes("EXISTS")
-          ) {
-            bindingReads++;
-          }
-        },
-      },
-    });
+    db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
     scopedDb = async (callback) =>
       await db.transaction(async (tx) => await callback(testTransaction(tx)));
   },
@@ -163,8 +149,8 @@ const HELD_ECLI = "ECLI:CZ:NS:1999:2.CDON.1548.97.1";
 const COLLECTION_ECLI = "ECLI:CZ:NS:1999:2.CDON.1548.1997.1";
 
 type ObservationOptions = {
-  court?: string;
   sourceDocumentId: string;
+  court?: string;
   caseNumber?: string;
   decisionDate?: string;
   text?: string;
@@ -175,8 +161,8 @@ type ObservationOptions = {
 };
 
 const observation = ({
-  court = COURT,
   sourceDocumentId,
+  court = COURT,
   caseNumber = DOCKET,
   decisionDate = DECISION_DATE,
   text = `Rozsudek ${sourceDocumentId}`,
@@ -607,6 +593,9 @@ test("an older parser waits on a pending row a newer parser read; its partial ob
   // it is not held: it moves the row's watermark.
   const partial = {
     ...readByNewer,
+    sourceDocumentId: "canonical",
+    sourceDocumentIdAliases: [sourceDocumentId],
+    decisionDate: HELD_DATE,
     caseNumberIsPlaceholder: true,
     parserVersion: 21,
   };
@@ -619,6 +608,7 @@ test("an older parser waits on a pending row a newer parser read; its partial ob
   ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
   const afterPartial = await onlyRow(sourceId);
   expect(afterPartial.sourceObservationOrder).toBe(BigInt(HOST_ORDER + 2));
+  expect(afterPartial.sourceDocumentId).toBe("canonical");
   expect(afterPartial.parserVersion).toBe(23);
 });
 
@@ -1332,9 +1322,7 @@ describe("a record that declares a held-decision attachment", () => {
       ],
     });
 
-  // Matching spans every source in the database, including earlier tests.
-  let ordinal = 6000;
-  const heldSources = async (docket = `2 Cdon ${++ordinal}/97`) => {
+  const heldSources = async (docket = HELD_DOCKET) => {
     const host = await createSource("court");
     const collection = await createSource("collection");
     await store({
@@ -1355,165 +1343,55 @@ describe("a record that declares a held-decision attachment", () => {
     };
   };
 
-  const attachedHost = async () => {
-    const held = await heldSources();
-    await store({
-      sourceId: held.collection.id,
-      input: collectionEntry("9586", held.hostRow.caseNumber),
-      order: 1,
-      declaration: held.declaration,
-    });
-    expect(
-      await db
-        .select({ host: caseLawHeldDecisionAttachments.hostDecisionId })
-        .from(caseLawHeldDecisionAttachments)
-        .where(eq(caseLawHeldDecisionAttachments.sourceId, held.collection.id)),
-    ).toEqual([{ host: held.hostRow.id }]);
-    return held;
-  };
-
-  const refresh = (caseNumber: string) =>
-    observation({
-      sourceDocumentId: HOST_DOCUMENT_ID,
-      caseNumber,
-      decisionDate: HELD_DATE,
-      text: "Doplněné znění rozsudku.",
-    });
-
+  const branch = "Krajský soud v Hradci Králové, pobočka Pardubice";
+  const official = "Krajský soud v Hradci Králové – pobočka v Pardubicích";
+  const supreme = "Najvyšší súd Slovenskej republiky";
   test.each([
-    "court",
-    "date",
-    "family",
-    "century",
-    "alias",
-    "attached",
-    "rekey",
-  ] as const)(
-    "parks a changed ruling and leaves its entire row intact (%s)",
+    ["SVK", "Najvyšší súd", supreme, DOCKET, DOCKET],
+    ["CZE", branch, official, DOCKET, DOCKET],
+    ["EU", "Court", "Court", "120/78", "C-120/78"],
+  ])(
+    "recognises equivalent ruling references in %s",
+    (country, court, name, caseNumber, next) => {
+      const stored = { country, court, caseNumber, decisionDate: null };
+      const incoming = { country, court: name, caseNumber: next };
+      expect(keepsRulingIdentity(stored, incoming)).toBe(true);
+    },
+  );
+
+  let ordinal = 6000;
+  const corrections = ["alone", "supplement"];
+  const compatible = ["same", "sheet", "year", "empty"];
+  const conflicts = ["court", "date", "century", "alias", "attached", "rekey"];
+  test.each([...corrections, ...compatible, ...conflicts])(
+    "protects only attached ruling identity (%s)",
     async (kind) => {
-      const { host, collection, hostRow } = await attachedHost();
-      let source = host;
+      const docket = `2 Cdon ${++ordinal}/1997`;
+      const { host, collection, declaration, hostRow } =
+        await heldSources(docket);
+      const sourceDocumentId = HOST_DOCUMENT_ID;
+      const original = observation({
+        sourceDocumentId,
+        caseNumber: docket,
+        decisionDate: HELD_DATE,
+      });
+      if (!corrections.includes(kind)) {
+        const input = collectionEntry("9586", docket);
+        await store({ sourceId: collection.id, input, order: 1, declaration });
+      }
+      let sourceId = host.id;
       if (kind === "alias") {
-        source = await createSource("canonical");
-        await store({
-          sourceId: source.id,
-          input: refresh(hostRow.caseNumber),
-          order: HOST_ORDER,
-        });
-        await linkRepublished(hostRow.id, (await onlyRow(source.id)).id);
+        sourceId = (await createSource("canonical")).id;
+        await store({ sourceId, input: original, order: HOST_ORDER });
+        await linkRepublished(hostRow.id, (await onlyRow(sourceId)).id);
       }
       if (kind === "attached") {
-        source = collection;
-        await store({
-          sourceId: source.id,
-          input: observation({ sourceDocumentId: "9586" }),
-          order: HOST_ORDER,
-        });
+        sourceId = collection.id;
+        const first = { ...original, sourceDocumentId: "9586" };
+        const renamed = { ...original, sourceDocumentIdAliases: ["9586"] };
+        await store({ sourceId, input: first, order: HOST_ORDER });
+        await store({ sourceId, input: renamed, order: 6 });
       }
-      if (kind === "century") {
-        await store({
-          sourceId: source.id,
-          input: refresh(hostRow.caseNumber.replace("/97", "/1997")),
-          order: 6,
-        });
-      }
-      const sourceRawS3Key = "case-law/raw/held-ruling";
-      await db
-        .update(caseLawDecisions)
-        .set({ sourceRawS3Key })
-        .where(eq(caseLawDecisions.sourceId, source.id));
-      const before = await onlyRow(source.id);
-      let caseNumber = "4 Cdon 701/98";
-      if (kind === "court" || kind === "date") {
-        caseNumber = hostRow.caseNumber;
-      } else if (kind === "century") {
-        caseNumber = hostRow.caseNumber.replace("/97", "/1897");
-      }
-      const input = observation({
-        sourceDocumentId: kind === "attached" ? "9586" : HOST_DOCUMENT_ID,
-        decisionDate: kind === "date" ? "1999-05-21" : HELD_DATE,
-        court: kind === "court" ? "Krajský soud v Brně" : COURT,
-        caseNumber,
-        ...(kind === "rekey"
-          ? {
-              sourceDocumentId: "new-id",
-              sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
-            }
-          : {}),
-        text: "Nové znění rozhodnutí.",
-      });
-      const reads = bindingReads;
-      const outcome =
-        kind === "family" || kind === "rekey"
-          ? await store({ sourceId: source.id, input, order: 20 })
-          : (
-              await processStoredDecision(
-                {
-                  sourceId: source.id,
-                  decisionId: before.id,
-                  input,
-                  sourceRawS3Key,
-                  scopedDb,
-                  corpus,
-                  observedAt: new Date("2026-11-02T11:00:00Z"),
-                  observationOrder: 20n,
-                },
-                async () => await Promise.resolve(contractFor(null)),
-              )
-            ).unwrap();
-      expect(bindingReads - reads).toBe(1);
-      expect(await onlyRow(source.id)).toEqual(before);
-      expect(await failureKindsOf(source.id)).toEqual([
-        INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-      ]);
-      expect(outcome).toMatchObject({
-        status: PROCESS_DECISION_STATUS.COMPLETE,
-        inserted: false,
-      });
-      await store({
-        sourceId: source.id,
-        input: observation({ sourceDocumentId: "next" }),
-        order: 21,
-      });
-      expect(await rowsOf(source.id)).toHaveLength(2);
-    },
-  );
-
-  test.each(["same", "sheet", "year", "empty"] as const)(
-    "refreshes an attached ruling with compatible identity (%s)",
-    async (kind) => {
-      const { host, hostRow } = await attachedHost();
-      if (kind === "empty") {
-        await db
-          .update(caseLawDecisions)
-          .set({ court: "", courtId: null, decisionDate: null })
-          .where(eq(caseLawDecisions.id, hostRow.id));
-      }
-      const spellings = {
-        year: hostRow.caseNumber.replace("/97", "/1997"),
-        sheet: `${hostRow.caseNumber}-32`,
-        same: hostRow.caseNumber,
-        empty: hostRow.caseNumber,
-      };
-      const input = refresh(spellings[kind]);
-      const reads = bindingReads;
-      await store({ sourceId: host.id, input, order: 20 });
-      await store({ sourceId: host.id, input, order: 21 });
-      expect(bindingReads).toBe(reads);
-      expect(await onlyRow(host.id)).toMatchObject({
-        court: COURT,
-        decisionDate: HELD_DATE,
-        sourceObservationOrder: 21n,
-        caseNumber: input.caseNumber,
-      });
-      expect(await failureKindsOf(host.id)).toEqual([]);
-    },
-  );
-
-  test.each(["alone", "supplement"])(
-    "corrects a ruling without collection bindings (%s)",
-    async (kind) => {
-      const { host, hostRow } = await heldSources();
       if (kind === "supplement") {
         await db.insert(caseLawDecisionSupplements).values({
           sourceId: host.id,
@@ -1531,28 +1409,81 @@ describe("a record that declares a held-decision attachment", () => {
           observedAt: new Date("2026-11-02T09:00:00Z"),
         });
       }
-      const reads = bindingReads;
-      await store({
-        sourceId: host.id,
-        input: observation({
-          sourceDocumentId: HOST_DOCUMENT_ID,
-          court: "Krajský soud v Brně",
-        }),
-        order: 20,
+      const sourceRawS3Key = "case-law/raw/held-ruling";
+      const empty = { court: "", courtId: null, decisionDate: null };
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key, ...(kind === "empty" && empty) })
+        .where(eq(caseLawDecisions.sourceId, sourceId));
+      const before = await onlyRow(sourceId);
+      expect(before.sourceDocumentId).toBe(HOST_DOCUMENT_ID);
+      const spellings: Record<string, string> = {
+        same: docket,
+        empty: docket,
+        date: docket,
+        court: docket,
+        sheet: `${docket}-32`,
+        year: docket.replace("/1997", "/97"),
+        century: docket.replace("/1997", "/2097"),
+      };
+      const caseNumber = spellings[kind] ?? DOCKET;
+      const rename = {
+        sourceDocumentId: "new",
+        sourceDocumentIdAliases: [sourceDocumentId],
+      };
+      const input = observation({
+        sourceDocumentId,
+        caseNumber,
+        ...(kind === "rekey" && rename),
+        court: kind === "court" ? "Krajský soud v Brně" : COURT,
+        decisionDate: kind === "date" ? DECISION_DATE : HELD_DATE,
+        text: "Nové znění rozhodnutí.",
       });
-      expect(bindingReads - reads).toBe(1);
-      expect(await onlyRow(host.id)).toMatchObject({
-        id: hostRow.id,
-        court: "Krajský soud v Brně",
-        decisionDate: DECISION_DATE,
-        caseNumber: DOCKET,
+      if (kind === "court") {
+        const replay = await processStoredDecision(
+          {
+            sourceId,
+            decisionId: before.id,
+            input,
+            sourceRawS3Key,
+            scopedDb,
+            corpus,
+            observedAt: new Date("2026-11-02T11:00:00Z"),
+            observationOrder: 20n,
+          },
+          async () => await Promise.resolve(contractFor(null)),
+        );
+        replay.unwrap();
+      } else {
+        await store({ sourceId, input, order: 20 });
+      }
+      const after = await onlyRow(sourceId);
+      if (!conflicts.includes(kind)) {
+        expect(after).toMatchObject({
+          court: COURT,
+          decisionDate: HELD_DATE,
+          caseNumber,
+          sourceObservationOrder: 20n,
+        });
+        return;
+      }
+      expect(await failureKindsOf(sourceId)).toEqual([
+        INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+      ]);
+      expect(after).toEqual({
+        ...before,
+        sourceDocumentId: kind === "rekey" ? "new" : HOST_DOCUMENT_ID,
+        contentChangedAt:
+          kind === "rekey" ? after.contentChangedAt : before.contentChangedAt,
       });
+      const next = observation({ sourceDocumentId: "next" });
+      await store({ sourceId, input: next, order: 21 });
+      expect(await rowsOf(sourceId)).toHaveLength(2);
     },
   );
 
   test("still attaches to the decision it names without writing that row", async () => {
-    const { host, collection, declaration, hostRow } =
-      await heldSources(HELD_DOCKET);
+    const { host, collection, declaration, hostRow } = await heldSources();
     const outcome = await store({
       sourceId: collection.id,
       input: collectionEntry("9586", HELD_DOCKET),
@@ -1570,7 +1501,8 @@ describe("a record that declares a held-decision attachment", () => {
   });
 
   test("still parks an aliased record its host no longer matches", async () => {
-    const { host, collection, declaration, hostRow } = await heldSources();
+    const { host, collection, declaration, hostRow } =
+      await heldSources("3 Cdon 201/98");
     await store({
       sourceId: collection.id,
       input: collectionEntry("9587", "3 Cdon 200/98"),

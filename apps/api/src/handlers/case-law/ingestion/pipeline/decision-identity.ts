@@ -73,7 +73,6 @@ import type { DecisionStorageIdentity } from "@/api/lib/case-law/fallback-decisi
 import type { PlainTextError } from "@/api/lib/case-law/plain-text";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   lockCaseLawDecisionRows,
@@ -1551,7 +1550,6 @@ const LOCKED_IDENTITY_COLUMNS = {
   ecli: true,
   sourceUrl: true,
   caseNumber: true,
-  country: true,
   decisionDate: true,
   redactedAt: true,
   // A stored input names the raw payload its row held when it was queued.
@@ -1938,7 +1936,6 @@ const resolveDecisionIdentityOnceTx = async (
       decisionId: existing.id,
     };
   }
-  let canBindEarly = false;
   // The row was read without a lock. Lock it, and resolve again if a removal
   // deleted it or another writer re-keyed, redacted or withdrew it since the
   // read: what is bound and reserved below is decided from the row as locked.
@@ -1946,25 +1943,12 @@ const resolveDecisionIdentityOnceTx = async (
     await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
     const locked = await tx.query.caseLawDecisions.findFirst({
       where: { id: { eq: existing.id } },
-      columns: { ...LOCKED_IDENTITY_COLUMNS, court: true, courtId: true },
+      columns: LOCKED_IDENTITY_COLUMNS,
       extras: { textWithdrawnToken: IDENTITY_EXTRAS.textWithdrawnToken },
     });
-    if (locked === undefined) {
+    if (locked === undefined || !lockedRowMatchesRead(locked, existing)) {
       return { type: EXISTING_ROW_CHANGED } as const;
     }
-    const { court, courtId, ...identity } = locked;
-    if (!lockedRowMatchesRead(identity, existing)) {
-      return { type: EXISTING_ROW_CHANGED } as const;
-    }
-    // Publish a new document id alongside a changed ruling only after
-    // the row update has checked the attachments.
-    canBindEarly =
-      existing.sourceDocumentId !== observed.sourceDocumentId &&
-      keepsRulingIdentity({
-        stored: { ...identity, court, courtId },
-        incoming: observed,
-        decisionDate: options.persistedDecisionDate,
-      });
   }
   if (storedFence !== undefined) {
     const verified = await verifyLockedStoredRowTx(tx, {
@@ -2004,8 +1988,7 @@ const resolveDecisionIdentityOnceTx = async (
     if (
       existing &&
       incomingSupersedesExisting &&
-      existing.sourceDocumentId !== persistedSourceDocumentId &&
-      canBindEarly
+      existing.sourceDocumentId !== persistedSourceDocumentId
     ) {
       // Bind a newly learned canonical identity before any partial or
       // tombstone fast return. An inverse fallback observation never replaces

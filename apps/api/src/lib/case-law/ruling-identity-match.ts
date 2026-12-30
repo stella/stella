@@ -1,10 +1,13 @@
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
-import { caseNumberMatchKey } from "@stll/api-contract/case-number-match-key";
-import { decisionDocketGrammarForJurisdiction } from "@stll/api-contract/decision-docket-grammar";
-import { readDecisionDocketReference } from "@stll/api-contract/decision-docket-reference";
+import {
+  attachmentYearAlternative,
+  docketFamilyKeysToRead,
+} from "@stll/api-contract/decision-docket-reference";
 import { normalizeUnicode } from "@stll/text-normalize";
+
+import { resolveDecisionCourtId } from "@/api/lib/case-law/decision-court-identity";
 
 type RepublishedRulingCourtColumns = {
   court: SQL | PgColumn;
@@ -51,61 +54,47 @@ type RulingIdentity = {
   caseNumber: string;
 };
 
-const courtKey = (name: string) =>
-  normalizeUnicode(name, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
+const courtKey = ({ country, court, courtId }: RulingIdentity) =>
+  courtId ??
+  resolveDecisionCourtId({ country, court }).unwrapOr(null) ??
+  normalizeUnicode(court, "NFKD").replaceAll(/\s+/gu, "").toLowerCase();
 
 /** A missing date in an update keeps the stored date. An explicit null clears it. */
-export const keepsRulingIdentity = ({
-  stored,
-  incoming,
-  decisionDate,
-}: {
-  stored: RulingIdentity & { decisionDate: string | null };
-  incoming: RulingIdentity;
-  decisionDate: string | null | undefined;
-}): boolean => {
-  if (
-    stored.country !== incoming.country ||
-    (stored.decisionDate !== null &&
-      decisionDate !== undefined &&
-      stored.decisionDate !== decisionDate)
-  ) {
+export const keepsRulingIdentity = (
+  stored: RulingIdentity & { decisionDate: string | null },
+  incoming: RulingIdentity,
+  decisionDate = stored.decisionDate,
+): boolean => {
+  const { country: jurisdiction, decisionDate: date } = stored;
+  if (jurisdiction !== incoming.country || (date && date !== decisionDate)) {
     return false;
   }
-  const sameCourt =
-    stored.courtId && incoming.courtId
-      ? stored.courtId === incoming.courtId
-      : courtKey(stored.court) === courtKey(incoming.court);
-  if (!sameCourt && (stored.courtId || stored.court.trim())) {
+  if (
+    (stored.courtId || stored.court.trim()) &&
+    courtKey(stored) !== courtKey(incoming)
+  ) {
     return false;
   }
   if (stored.caseNumber === incoming.caseNumber) {
     return true;
   }
-  const grammar = decisionDocketGrammarForJurisdiction(stored.country);
-  if (grammar === null) {
-    return false;
+  const keys = (number: string) =>
+    docketFamilyKeysToRead(number, jurisdiction, "same_case");
+  const prior = keys(stored.caseNumber);
+  const next = keys(incoming.caseNumber);
+  const match = prior.some((key) => next.includes(key));
+  if (match || !date) {
+    return match;
   }
-  const prior = readDecisionDocketReference(stored.caseNumber, {
-    grammar,
-  })?.family;
-  const next = readDecisionDocketReference(incoming.caseNumber, {
-    grammar,
-  })?.family;
-  if (!prior || !next) {
-    return false;
-  }
-  // Shorten only a grammar-recognised full year on one side. Two explicit
-  // centuries, or document numbers following a filing year, stay distinct.
+  const alternate = (caseNumber: string, other: string[]) => {
+    const number = attachmentYearAlternative({
+      caseNumber,
+      jurisdiction,
+      decisionDate: date,
+    });
+    return number !== null && keys(number).some((key) => other.includes(key));
+  };
   return (
-    prior.canonical === next.canonical ||
-    (sameCourt &&
-      stored.decisionDate !== null &&
-      ((prior.filingYear.type === "known" &&
-        next.filingYear.type !== "known" &&
-        caseNumberMatchKey(prior.canonical) === next.canonical) ||
-        (next.filingYear.type === "known" &&
-          prior.filingYear.type !== "known" &&
-          caseNumberMatchKey(next.canonical) === prior.canonical)))
+    alternate(stored.caseNumber, next) || alternate(incoming.caseNumber, prior)
   );
 };

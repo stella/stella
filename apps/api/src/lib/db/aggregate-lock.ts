@@ -4750,7 +4750,7 @@ export const lockCaseLawDecisionSnapshot = async ({
       country: decisions.country,
       court: decisions.court,
       courtId: decisions.courtId,
-      caseNumber: decisions.caseNumber,
+      storedCaseNumber: decisions.caseNumber,
       docketFamilyKey: decisions.docketFamilyKey,
       language: decisions.language,
       decisionDate: decisions.decisionDate,

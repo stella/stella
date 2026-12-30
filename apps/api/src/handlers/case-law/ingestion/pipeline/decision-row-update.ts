@@ -22,6 +22,7 @@ import {
   caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -72,7 +73,6 @@ import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-ext
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
-import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   lockCaseLawDecisionRowsForRemoval,
@@ -139,52 +139,35 @@ const replacedDecisionState = async (
     })
     .from(caseLawDecisionIdentifiers)
     .where(eq(caseLawDecisionIdentifiers.decisionId, id));
-  return { ...row, identifiers };
+  return { ...row, caseNumber: row.storedCaseNumber, identifiers };
 };
 
-/** Called with the graph and the replaced decision locked. Aliases are one hop. */
-export const conflictsWithAttachmentTx = async (
+/** Only a row still eligible for this write can conflict. Aliases are one hop. */
+export const hasAttachmentTx = async (
   tx: Transaction,
-  { result, persistedDecisionDate }: DecisionRowWrite,
-  {
-    replacedState,
-    where,
-  }: Pick<
-    Awaited<ReturnType<typeof describeRowUpdateTx>>,
-    "replacedState" | "where"
-  >,
+  where: SQL | undefined,
 ) => {
-  if (
-    replacedState === null ||
-    keepsRulingIdentity({
-      stored: replacedState,
-      incoming: result,
-      decisionDate: persistedDecisionDate,
-    })
-  ) {
-    return false;
-  }
   const d = caseLawDecisions;
   const a = caseLawHeldDecisionAttachments;
   const aliases = caseLawDecisionAliases;
+  const ids = caseLawDecisionSourceIdentities;
   const [binding] = await tx
     .select({
       bound: sql<boolean>`EXISTS (
         SELECT 1 FROM ${a} WHERE ${a.hostDecisionId} = ${d.id}
         UNION ALL
         SELECT 1 FROM ${aliases}
-          JOIN ${a} ON ${a.hostDecisionId} = ${aliases.retiredDecisionId}
           WHERE ${aliases.canonicalDecisionId} = ${d.id}
+            AND (SELECT true FROM ${a} WHERE ${a.hostDecisionId} = ${aliases.retiredDecisionId} LIMIT 1)
         UNION ALL
-        SELECT 1 FROM ${a}
-          WHERE ${a.sourceId} = ${d.sourceId}
-            AND ${a.sourceDocumentId} = ${d.sourceDocumentId}
-            AND ${a.hostDecisionId} IS NOT NULL
+        SELECT 1 FROM ${ids}
+          JOIN ${a} ON ${a.sourceId} = ${ids.sourceId}
+            AND ${a.sourceDocumentId} = ${ids.sourceDocumentId}
+          WHERE ${ids.decisionId} = ${d.id} AND ${a.hostDecisionId} IS NOT NULL
       )`,
     })
     .from(d)
     .where(where);
-  // A stale write still belongs to lostRowWriteStatus.
   return binding?.bound === true;
 };
 

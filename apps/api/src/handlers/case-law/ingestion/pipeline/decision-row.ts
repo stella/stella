@@ -44,9 +44,9 @@ import type {
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
-  conflictsWithAttachmentTx,
   describeRowUpdateTx,
   finishRefreshedRowTx,
+  hasAttachmentTx,
   lockRefreshedStatisticsTx,
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
@@ -86,6 +86,7 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import {
   lockCaseLawFallbackIdentities,
   lockCaseLawSourceRows,
@@ -803,9 +804,12 @@ const writeDecisionRow = async (
       if (replacement !== undefined && prior === null) {
         return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
       }
+      const { result, persistedDecisionDate } = write;
       if (
         !staleDatePolicyBasis &&
-        (await conflictsWithAttachmentTx(tx, write, { replacedState, where }))
+        replacedState &&
+        !keepsRulingIdentity(replacedState, result, persistedDecisionDate) &&
+        (await hasAttachmentTx(tx, where))
       ) {
         return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }
