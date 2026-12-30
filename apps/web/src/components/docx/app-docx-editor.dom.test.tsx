@@ -531,7 +531,7 @@ test.each([true, false])(
       }),
     );
     if (saved.type !== "answered") {
-      return panic("Expected bytes");
+      panic("Expected bytes");
     }
     const zip = await ZipArchive.read(saved.buffer);
     const xml =
