@@ -11,6 +11,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatToolGrants,
   MCP_CONNECTION_WRITE_POLICY,
+  mcpConnectorAuthorizationReviews,
   mcpConnectors,
   mcpUserConnections,
 } from "@/api/db/schema";
@@ -25,6 +26,7 @@ import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { readCachedMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
+import { connectionSuppliesTools } from "@/api/lib/mcp-upstream/connections";
 import {
   dynamicToolNamespacePrefix,
   isExternalMcpToolName,
@@ -301,8 +303,9 @@ const withGrantDecision = ({
 
 /**
  * What a grant for `toolName` covers outside a turn, where no connector tools
- * are loaded: the tool itself, or the one enabled connector of this user whose
- * namespace the name carries. Null when the name cannot hold a grant.
+ * are loaded: the tool itself, or the connector whose namespace the name
+ * carries, where this user's connection to it supplies tools. Null when the
+ * name cannot hold a grant.
  */
 export const resolveStoredGrantSubject = async ({
   organizationId,
@@ -338,11 +341,18 @@ export const resolveStoredGrantSubject = async ({
         mcpConnectors,
         eq(mcpConnectors.id, mcpUserConnections.connectorId),
       )
+      .leftJoin(
+        mcpConnectorAuthorizationReviews,
+        and(
+          eq(mcpConnectorAuthorizationReviews.connectorId, mcpConnectors.id),
+          eq(mcpConnectorAuthorizationReviews.organizationId, organizationId),
+        ),
+      )
       .where(
         and(
           eq(mcpUserConnections.organizationId, organizationId),
           eq(mcpUserConnections.userId, userId),
-          eq(mcpUserConnections.enabled, true),
+          connectionSuppliesTools,
         ),
       ),
     LIMITS.mcpGatewayConnectorsMax,
