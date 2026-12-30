@@ -655,6 +655,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         userId: USER,
         workspaceId: WORKSPACE,
         target: { type: "items", entityIds: ["entity-probe"] },
+        question: 1,
       }).queryKey,
     ],
   },

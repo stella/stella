@@ -63,6 +63,7 @@ const mount = (
   { questions, accepts, answersAfter }: Server,
   locale: "en" | "cs" = "en",
   entityIds = [DOCUMENT],
+  returnFocus: HTMLElement | null = null,
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -151,6 +152,7 @@ const mount = (
       workspaceId: WORKSPACE,
       entityIds,
       name: entityIds.length === 1 ? "Lease.docx" : null,
+      returnFocus,
     }),
   );
   return { asked, deletions, notices, view };
@@ -214,6 +216,22 @@ test("closing the question deletes nothing", async () => {
   );
   expect(deletions).toEqual([]);
   expect(notices).not.toHaveBeenCalled();
+});
+
+test("closing the question returns the focus to where the deletion was asked for", async () => {
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  try {
+    mount({ questions: [null] }, "en", [DOCUMENT], opener);
+    fireEvent.click(await button(en.common.cancel));
+
+    await waitFor(() =>
+      expect(useEntityDeletionStore.getState().requests.length).toBe(0),
+    );
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  } finally {
+    opener.remove();
+  }
 });
 
 test("text saved after the answer opens the question again, and nothing is reported as deleted", async () => {

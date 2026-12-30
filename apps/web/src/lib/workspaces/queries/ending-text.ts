@@ -19,6 +19,8 @@ type EndingTextKey = {
   userId: string;
   workspaceId: string;
   target: EndingTarget;
+  /** Which time it is asked; asking again never shows the earlier answer. */
+  question: number;
 };
 
 /** Whose saved, unpublished text a deletion would end, as this person may know it. */
@@ -27,6 +29,7 @@ export const endingTextOptions = ({
   userId,
   workspaceId,
   target,
+  question,
 }: EndingTextKey) =>
   resourceQueryOptions(
     queryOptions({
@@ -36,6 +39,7 @@ export const endingTextOptions = ({
         organizationId,
         userId,
         target,
+        question,
       ],
       // Each question is about the text there is now.
       gcTime: 0,

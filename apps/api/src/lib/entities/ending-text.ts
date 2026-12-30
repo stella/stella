@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type {
@@ -14,6 +14,7 @@ import { lifecycleIs } from "@/api/db/literal-comparison";
 import { desktopEditSessions, unsavedDocumentCopies } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 
@@ -97,7 +98,7 @@ export const readEndingText = async ({
   if (ending.type === "documents" && ending.entityIds.length === 0) {
     return null;
   }
-  // SAFETY: only the open edits of the documents or the version one request
+  // SAFETY: only the edits and kept drafts of the documents or the version one request
   // names; one left out by a cap would end without the question.
   const edits = await tx
     .select({
@@ -120,9 +121,22 @@ export const readEndingText = async ({
       and(
         eq(desktopEditSessions.workspaceId, workspaceId),
         ending.type === "documents"
-          ? inArray(desktopEditSessions.entityId, ending.entityIds)
-          : eq(desktopEditSessions.baseVersionId, ending.versionId),
-        lifecycleIs(desktopEditSessions.status, "open"),
+          ? and(
+              inArray(desktopEditSessions.entityId, ending.entityIds),
+              // A draft kept before outlives its document, unless only some
+              // people may see the item: then it goes along.
+              or(
+                lifecycleIs(desktopEditSessions.status, "open"),
+                and(
+                  retainedRecoveryDraft(),
+                  ne(desktopEditSessions.entityFeatureGate, "open"),
+                ),
+              ),
+            )
+          : and(
+              eq(desktopEditSessions.baseVersionId, ending.versionId),
+              lifecycleIs(desktopEditSessions.status, "open"),
+            ),
         isNotNull(desktopEditSessions.checkpointUpdatedAt),
         isNotNull(desktopEditSessions.checkpointSha256Hex),
         isNotNull(desktopEditSessions.checkpointSizeBytes),

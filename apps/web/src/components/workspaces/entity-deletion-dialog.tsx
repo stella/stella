@@ -3,7 +3,7 @@ import { useMountEffect } from "@stll/ui/effects";
 import { useEndingText } from "@/components/workspaces/ending-text-question";
 import { RowDeleteDialog } from "@/components/workspaces/row-delete-dialog";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
-import type { EntityDeletionRequest } from "@/lib/workspaces/entity-deletion-store";
+import type { QueuedDeletion } from "@/lib/workspaces/entity-deletion-store";
 import { useDeleteEntities } from "@/lib/workspaces/mutations/entities";
 
 /**
@@ -13,6 +13,7 @@ import { useDeleteEntities } from "@/lib/workspaces/mutations/entities";
 export const EntityDeletionDialog = () => {
   const request = useEntityDeletionStore((state) => state.requests.at(0));
   const close = useEntityDeletionStore((state) => state.close);
+  const finishClosing = useEntityDeletionStore((state) => state.finishClosing);
   const clear = useEntityDeletionStore((state) => state.clear);
   // A question belongs to the person signed in here.
   useMountEffect(() => clear);
@@ -23,24 +24,36 @@ export const EntityDeletionDialog = () => {
     <EntityDeletionQuestion
       key={request.id}
       onClose={() => close(request.id)}
+      onClosed={() => finishClosing(request.id)}
       request={request}
     />
   );
 };
 
 type EntityDeletionQuestionProps = {
-  request: EntityDeletionRequest;
+  request: QueuedDeletion;
   onClose: () => void;
+  onClosed: () => void;
 };
 
 const EntityDeletionQuestion = ({
-  request: { workspaceId, entityIds, name, askedAgain = false, returnFocus },
+  request: {
+    id,
+    status,
+    workspaceId,
+    entityIds,
+    name,
+    askedAgain = false,
+    returnFocus,
+  },
   onClose,
+  onClosed,
 }: EntityDeletionQuestionProps) => {
   const deleteEntities = useDeleteEntities();
   const endingText = useEndingText({
     workspaceId,
     target: { type: "items", entityIds },
+    question: id,
   });
   return (
     <RowDeleteDialog
@@ -62,7 +75,12 @@ const EntityDeletionQuestion = ({
           onClose();
         }
       }}
-      open
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          onClosed();
+        }
+      }}
+      open={status === "open"}
       selectedCount={entityIds.length}
     />
   );

@@ -529,13 +529,16 @@ const VersionItem = ({
   const isSelected = version.file?.fieldId === currentFieldId;
   const isCurrent = version.id === currentVersionId;
   const uploadedFileName = version.file?.uploadedFileName ?? null;
-  const [deletion, setDeletion] = useState<"closed" | "asked" | "asked-again">(
-    "closed",
-  );
+  const [deletion, setDeletion] = useState<VersionDeletion>({
+    status: "closed",
+  });
   const deleteVersion = async (confirmedUnsavedText: string | undefined) => {
     const outcome = await onDelete(version.id, confirmedUnsavedText);
     if (outcome === "asks-again") {
-      setDeletion("asked-again");
+      setDeletion((asked) => ({
+        status: "open",
+        question: asked.status === "closed" ? 2 : asked.question + 1,
+      }));
     }
   };
   const [contextAnchor, setContextAnchor] = useState<{
@@ -700,7 +703,7 @@ const VersionItem = ({
             <>
               <MenuSeparator />
               <MenuItem
-                onClick={() => setDeletion("asked")}
+                onClick={() => setDeletion({ status: "open", question: 1 })}
                 variant="destructive"
               >
                 <Trash2Icon />
@@ -711,16 +714,24 @@ const VersionItem = ({
         </MenuPopup>
       </Menu>
       {/* Outside the menu so the menu can close under the confirmation. */}
-      {deletion !== "closed" && (
+      {deletion.status !== "closed" && (
         <VersionDeleteDialog
-          askedAgain={deletion === "asked-again"}
-          onClose={() => setDeletion("closed")}
+          onClose={() =>
+            setDeletion({ status: "closing", question: deletion.question })
+          }
+          onClosed={() =>
+            setDeletion((asked) =>
+              asked.status === "closing" ? { status: "closed" } : asked,
+            )
+          }
           onConfirm={(confirmedUnsavedText) =>
             detached(
               deleteVersion(confirmedUnsavedText),
               "versions-sidebar.delete",
             )
           }
+          open={deletion.status === "open"}
+          question={deletion.question}
           versionId={version.id}
           versionNumber={version.versionNumber}
           workspaceId={workspaceId}
@@ -730,19 +741,29 @@ const VersionItem = ({
   );
 };
 
+type VersionDeletion =
+  | { status: "closed" }
+  /** `question` counts how often it was asked; a refusal asks once more. */
+  | { status: "open" | "closing"; question: number };
+
 type VersionDeleteDialogProps = {
-  askedAgain: boolean;
   onClose: () => void;
+  /** After the closing motion. */
+  onClosed: () => void;
   onConfirm: (confirmedUnsavedText: string | undefined) => void;
+  open: boolean;
+  question: number;
   versionId: string;
   versionNumber: number;
   workspaceId: string;
 };
 
 const VersionDeleteDialog = ({
-  askedAgain,
   onClose,
+  onClosed,
   onConfirm,
+  open: isOpen,
+  question,
   versionId,
   versionNumber,
   workspaceId,
@@ -751,6 +772,7 @@ const VersionDeleteDialog = ({
   const endingText = useEndingText({
     workspaceId,
     target: { type: "version", versionId },
+    question,
   });
   return (
     <AlertDialog
@@ -759,13 +781,18 @@ const VersionDeleteDialog = ({
           onClose();
         }
       }}
-      open
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          onClosed();
+        }
+      }}
+      open={isOpen}
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("fileDetail.deleteVersion")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {askedAgain && (
+            {question > 1 && (
               <>
                 {t("workspaces.endingText.nothingDeletedYet")}
                 <br />

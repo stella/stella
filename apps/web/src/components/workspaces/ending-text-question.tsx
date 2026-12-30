@@ -21,12 +21,17 @@ export type EndingTextView = QueryView<
   unknown
 >;
 
-type UseEndingTextOptions = { workspaceId: string; target: EndingTarget };
+type UseEndingTextOptions = {
+  workspaceId: string;
+  target: EndingTarget;
+  question: number;
+};
 
 /** Asks the server, for as long as the deletion's dialog is open. */
 export const useEndingText = ({
   workspaceId,
   target,
+  question,
 }: UseEndingTextOptions): EndingTextView => {
   const { activeOrganizationId, id } = useAuthenticatedUser();
   const view = queryView(
@@ -36,6 +41,7 @@ export const useEndingText = ({
         userId: id,
         workspaceId,
         target,
+        question,
       }),
     ),
     { isEmpty: ({ endingText }) => endingText === null },

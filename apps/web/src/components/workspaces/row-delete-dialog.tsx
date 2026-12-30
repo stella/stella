@@ -29,6 +29,8 @@ type RowDeleteDialogProps = {
   name: string;
   onConfirm: (confirmedUnsavedText: string | undefined) => void;
   onOpenChange: (open: boolean) => void;
+  /** After the closing motion. */
+  onOpenChangeComplete?: (open: boolean) => void;
   open: boolean;
   selectedCount: number;
 };
@@ -41,12 +43,17 @@ export const RowDeleteDialog = ({
   name,
   onConfirm,
   onOpenChange,
+  onOpenChangeComplete,
   open,
   selectedCount,
 }: RowDeleteDialogProps) => {
   const t = useTranslations();
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog
+      onOpenChange={onOpenChange}
+      open={open}
+      {...(onOpenChangeComplete ? { onOpenChangeComplete } : {})}
+    >
       <AlertDialogPopup
         {...(finalFocus ? { finalFocus: () => finalFocus } : {})}
       >

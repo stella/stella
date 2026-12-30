@@ -855,6 +855,45 @@ describe("before saved text ends", () => {
     });
   });
 
+  test.each([
+    { gate: "legal-lists", outcome: "goes with its document and is named" },
+    { gate: "open", outcome: "outlives its document and asks nothing" },
+  ] as const)(
+    "a draft kept since an earlier version was withdrawn $outcome",
+    async ({ gate }) => {
+      const matter = await seed();
+      const { id } = await matter.edit("saved");
+      await matter.end["withdrawing the version"]();
+      expect((await readEdit(id))?.status).toBe("revoked");
+
+      const endingText = await transactionScopedDb(db)(async (tx) => {
+        // The gate is derived by a trigger, which would undo the value.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx
+          .update(desktopEditSessions)
+          .set({ entityFeatureGate: gate })
+          .where(eq(desktopEditSessions.id, id));
+        return await readEndingText({
+          tx,
+          organizationId: matter.organizationId,
+          workspaceId: matter.workspaceId,
+          userId: matter.actors.owner,
+          ending: { type: "documents", entityIds: [matter.documentId] },
+        });
+      });
+
+      if (gate === "open") {
+        expect(endingText).toBeNull();
+        return;
+      }
+      expect(endingText).toMatchObject({
+        documents: 1,
+        kept: NOBODY,
+        lost: { own: false, names: ["author"], others: 0 },
+      });
+    },
+  );
+
   test("an author the person may not know is only counted", async () => {
     const matter = await seed();
     await matter.edit("saved");
