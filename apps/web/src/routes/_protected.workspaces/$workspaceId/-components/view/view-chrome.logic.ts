@@ -50,6 +50,21 @@ const cachedWorkspaceViews = (
     }),
   );
 
+/** Tells a pending view when the matter's views arrive after it was drawn. */
+export const watchCachedViews = (
+  queryClient: QueryClient | null,
+  onChange: () => void,
+): (() => void) =>
+  queryClient?.getQueryCache().subscribe(onChange) ?? (() => undefined);
+
+export const hasCachedViews = (
+  queryClient: QueryClient | null,
+  workspaceId: string | undefined,
+): boolean =>
+  queryClient !== null &&
+  workspaceId !== undefined &&
+  cachedWorkspaceViews(queryClient, workspaceId) !== undefined;
+
 const cachedAvtEnabled = (queryClient: QueryClient): boolean =>
   cachedCallerFeatureEnabled(queryClient, "verification");
 
