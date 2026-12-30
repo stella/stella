@@ -547,6 +547,62 @@ describe("the judge a decision is signed by", () => {
       judge: "JUDr. Zdeněk Krčmář",
     });
   });
+
+  test("is the signer, not a judge a sentence names as presiding another senate", async () => {
+    const fixture = new TextDecoder().decode(
+      Bun.gunzipSync(
+        await Bun.file(
+          new URL(
+            "../parsers/__fixtures__/cz-ns-29-odo-231-2002.print.html.gz",
+            import.meta.url,
+          ),
+        ).bytes(),
+      ),
+    );
+    // The print's header table, then a recusal decision: its reasons
+    // name the challenged judge as "předsedy senátu 23 Cdo" long before
+    // the signature block of the judge who decided it.
+    const bodyStart = "<br><p><br>";
+    const paragraph = (text: string) =>
+      `<font face="Times New Roman">${text}</font><br>\n<br>\n`;
+    const body = [
+      "24 Nd 229/2024-225",
+      "U S N E S E N Í",
+      "Nejvyšší soud rozhodl v senátě složeném z předsedy JUDr. Romana Fialy a soudců JUDr. Lubomíra Ptáčka, Ph.D., a JUDr. Davida Vláčila v právní věci oprávněné, o námitce podjatosti soudce Nejvyššího soudu JUDr. Ing. Pavla Horáka, Ph.D., takto:",
+      "2. Podáním doručeným Nejvyššímu soudu dne 28. 3. 2024 uplatnila povinná námitku podjatosti soudce JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu 23 Cdo v předmětném dovolacím řízení.",
+      "V Brně dne 30. 4. 2024",
+      "\tJUDr. Roman Fiala",
+      "\tpředseda senátu",
+    ]
+      .map(paragraph)
+      .join("");
+    const print = `${fixture.slice(0, fixture.indexOf(bodyStart) + bodyStart.length)}\n${body}</p></body>\n</html>`;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        return await Promise.resolve(
+          new Response(
+            url.includes("/WebPrint/")
+              ? print
+              : '<html><body><font face="Times New Roman">Rozhodnutí soudu.</font></body></html>',
+          ),
+        );
+      }),
+    );
+
+    const built = await buildCzNsDecision({
+      unid: "0123456789abcdef0123456789abcdef",
+      caseNumber: "24 Nd 229/2024",
+    });
+
+    expect(built.type).toBe("built");
+    if (built.type !== "built") {
+      return;
+    }
+    expect(built.decision.metadata).toMatchObject({
+      judge: "JUDr. Roman Fiala",
+    });
+  });
 });
 
 describe("a row the court lists without its stored identity is recaptured by docket", () => {

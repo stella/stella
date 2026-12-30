@@ -470,8 +470,13 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
  *
  * `kyně` is included because decisions signed by a `předsedkyně
  * senátu` otherwise lose their judge entirely.
+ *
+ * Only a label that opens its own line is a signature. The same words
+ * run inside sentences too ("námitku podjatosti soudce JUDr. X,
+ * předsedy senátu 23 Cdo"), and the name before such a label is
+ * whoever the sentence is about, not the judge who signed.
  */
-const PRESIDING_LABEL_RE = /předsed(?:a|y|kyně)\s+senátu/giu;
+const PRESIDING_LABEL_RE = /^[^\S\n]*předsed(?:a|y|kyně)\s+senátu/gimu;
 const JUDGE_TITLE_RE = /(?:JUDr|Mgr|doc|prof)\./giu;
 
 /** A signature block sits directly above the label. */
