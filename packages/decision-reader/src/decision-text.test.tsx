@@ -776,6 +776,37 @@ test("each additional edition is folded intact without supplying primary headnot
   }
 });
 
+test("a late publisher caption stays visible where it was printed", () => {
+  const caption = "UOHSX001MSSZ";
+  const blocks: DocumentAst["blocks"] = [
+    ...ast.blocks,
+    {
+      type: "paragraph",
+      id: "caption",
+      anchorId: "caption",
+      role: "apparatus",
+      plainText: caption,
+      inlines: [{ type: "text", text: caption }],
+    },
+  ];
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{ ...decision, documentAst: { ...ast, blocks } }}
+      decisionId={decision.id}
+      placements={{
+        anchorsByPieceId: {},
+        drawnAnswerIds: new Set(),
+        provisionsByAnchorId: new Map(),
+        failures: [],
+      }}
+    />,
+  );
+  expect(markup).not.toContain("reader-apparatus");
+  const shown = markup.replaceAll(/<[^>]*>/gu, "");
+  expect(shown.split(caption)).toHaveLength(2);
+  expect(shown.indexOf(caption)).toBeGreaterThan(shown.indexOf("Odůvodnění"));
+});
+
 test("publisher headings and caption information share one translated disclosure across analysis sections", async () => {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();

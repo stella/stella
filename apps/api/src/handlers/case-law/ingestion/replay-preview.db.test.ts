@@ -30,7 +30,7 @@ import {
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
@@ -394,7 +394,7 @@ const sideOf = ({ ast, sections, text }: StoredRow): ReplayDocumentSide => ({
     (text ?? "") === ""
       ? { type: "none" }
       : { type: "read", length: (text ?? "").length },
-  tree: hasUsableAst(ast)
+  tree: hasReadableAst(ast)
     ? { type: "read", blocks: ast.blocks.length }
     : { type: "none" },
   sections: { type: "read", count: sections?.length ?? 0 },
@@ -671,6 +671,22 @@ const STATES: readonly {
       decisionDateChanged: true,
       documentUrlChanged: true,
       document: { textChanged: true, textShorter: true },
+    },
+  },
+  {
+    name: "a stored publisher line after body text retains its tree",
+    reparse: {
+      documentAst: astWithBlocks([
+        paragraph("b1", "Alpha."),
+        { ...paragraph("b2", "Beta."), role: "apparatus" },
+        paragraph("b3", "Gamma."),
+      ]),
+    },
+    shows: {
+      document: {
+        treeLost: false,
+        after: { tree: { type: "read", blocks: 3 } },
+      },
     },
   },
   {

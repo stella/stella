@@ -21,6 +21,7 @@ import {
   PROVISION_KEYS_MAX_COUNT,
   PROVISION_KEYS_MAX_SERIALIZED_BYTES,
 } from "@/api/lib/case-law/provision-keys";
+import { LEGISLATION_PASSAGE_TEXT_MAX_BYTES } from "@/api/lib/corpus-index/chunking";
 import {
   PROJECTION_GENERATION_FIELD,
   UNDATED_DECISION_TIMESTAMP,
@@ -58,6 +59,7 @@ import {
 import { deriveCorpusProjectionRow } from "@/api/lib/legal-search/corpus-index-projection-row";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { LIMITS } from "@/api/lib/limits";
+import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
 
 const REVISION = toSafeId<"corpusIndexProjectionIntent">(
   "0198e331-e578-7000-8000-000000000001",
@@ -298,6 +300,26 @@ test("a version's classification writes nothing into the v2 wire documents", () 
   ] as const satisfies readonly LegislationV2ProjectionInput[]) {
     expect(build(input)).toEqual(untyped);
   }
+});
+
+test("the eCFR authority retains the AST heading cut in an oversized index text", () => {
+  const opening = "x".repeat(LEGISLATION_PASSAGE_TEXT_MAX_BYTES * 0.75);
+  const section = ecfrAuthority.blocks
+    .map((block) => block.plainText)
+    .join("\n\n");
+  const text =
+    opening + section + "y".repeat(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES);
+  const passages = buildLegislationV2ProjectionDocuments({
+    input: LEGISLATION_INPUT,
+    payload: { text, ast: ecfrAuthority },
+    revision: REVISION,
+  }).unwrap();
+  // Only the first cut is structural. Later soft cuts may split the section.
+  expect(passages.at(0)?.text.length).toBe(opening.length);
+  expect(passages.at(1)?.text.split("\n", 1).at(0)).toBe(
+    ecfrAuthority.blocks.at(0)?.plainText,
+  );
+  expect(passages.map((passage) => passage.text).join("")).toBe(text);
 });
 
 test("oversized legislation becomes exact consecutive v2 passages", () => {

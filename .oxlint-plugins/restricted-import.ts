@@ -535,6 +535,34 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["apps/mobile/src/components/window-overlay.tsx"],
     },
   ],
+  "no-strict-stored-ast": [
+    {
+      messageId: "strictStoredAst",
+      message:
+        "Use hasReadableAst for stored documents. {{name}} enforces parser output order.",
+      modules: [
+        "@stll/legal-ast",
+        "@stll/legal-ast/document-ast",
+        "packages/legal-ast/src/document-ast",
+        "packages/legal-ast/src",
+      ],
+      restriction: {
+        type: "exports",
+        names: new Set(["hasUsableAst", "isDocumentAst", "documentAstSchema"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: [
+        "packages/legal-ast/src/index.ts",
+        "packages/case-law-ingestion-core/src/document-stage-observation.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts",
+        "apps/api/src/handlers/case-law/ingestion/retention/retention-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
+        "scripts/parser-output-fixtures.ts",
+      ],
+    },
+  ],
   "no-raw-use-effect": [
     {
       messageId: "noRawUseEffect",

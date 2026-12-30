@@ -11,7 +11,7 @@ import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
  */
 import { maxOf } from "@stll/collections";
 import { load } from "@stll/html";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
@@ -120,7 +120,7 @@ export const decisionBodyState = ({
   ast,
 }: CorpusPayload): BodyState => {
   let state: BodyState = { type: "absent", reason: "empty" };
-  const blocks = hasUsableAst(ast) ? ast.blocks : [];
+  const blocks = hasReadableAst(ast) ? ast.blocks : [];
   const channels: readonly (readonly BodyPiece[] | null)[] = [
     text === null ? [] : [text],
     sections,

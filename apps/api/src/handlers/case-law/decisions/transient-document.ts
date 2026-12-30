@@ -1,5 +1,5 @@
 import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
-import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 
 import type { ReadableDecision } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { transientDecisionAstProjection } from "@/api/handlers/case-law/decisions/served-ast";
@@ -18,22 +18,26 @@ export const withTransientDocument = async (
 ): Promise<ReadableDecision> => {
   // The document is already chosen, so its paragraphs and anchors stay as they
   // are through body resolution.
+  const ast = hasReadableAst(document.documentAst)
+    ? document.documentAst
+    : null;
   const selected = await resolveDecisionBodyPayload({
     textFields: decision.textFields,
-    ast: isDocumentAst(document.documentAst) ? document.documentAst : null,
+    ast,
     readFulltext: () => ({
       payload: document.fulltext,
       unavailable: false,
     }),
   });
-  const projection = isDocumentAst(document.documentAst)
-    ? await transientDecisionAstProjection(document.documentAst)
-    : {
-        documentAst: null,
-        projectionDigest: null,
-        documentAstSource: null,
-        sections: decision.sections,
-      };
+  const projection =
+    ast !== null
+      ? await transientDecisionAstProjection(ast)
+      : {
+          documentAst: null,
+          projectionDigest: null,
+          documentAstSource: null,
+          sections: decision.sections,
+        };
   if (
     selected.projection.supplementDiagnostic !== null ||
     selected.projection.content.type === "ast" ||

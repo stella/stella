@@ -14,7 +14,7 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import {
   hasInlineChildren,
-  hasUsableAst,
+  hasReadableAst,
   plainTextOf,
   withUniqueBlockIdentities,
 } from "@stll/legal-ast/document-ast";
@@ -289,7 +289,7 @@ export const composeCollectionDocument = ({
         const { payload } = loadedOf(publication);
         const { firstBlock, afterLastBlock } = publication.documentPart;
         if (
-          !hasUsableAst(payload.ast) ||
+          !hasReadableAst(payload.ast) ||
           firstBlock >= afterLastBlock ||
           afterLastBlock > payload.ast.blocks.length
         ) {

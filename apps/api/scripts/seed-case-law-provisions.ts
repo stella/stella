@@ -24,7 +24,7 @@ import { panic } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { FIXTURE_SOURCE_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import { section51StatuteAst } from "@stll/legal-ast/fixtures/cz-262-2006-section-51";
 import {
   projectionDigest,
@@ -126,7 +126,7 @@ export const provisionCitationRows = ({
   citations,
 }: ProvisionCitationRowsOptions): ProvisionCitationRow[] => {
   const ast = decision.document_ast;
-  if (!isDocumentAst(ast)) {
+  if (!hasReadableAst(ast)) {
     return panic(`${decision.case_number} has no document AST`);
   }
   const decisionDate =
@@ -293,7 +293,7 @@ export const readSyntheticSeedDecision = async (
     ) {
       return null;
     }
-    if (!isDocumentAst(row.documentAst) || row.fulltext === null) {
+    if (!hasReadableAst(row.documentAst) || row.fulltext === null) {
       panic("Synthetic seed decision has no inline document payload");
     }
     let inputDigest = row.inputDigest;
@@ -427,7 +427,7 @@ export const seedSyntheticProvisionLinks = async ({
   const published = await Promise.all(
     decisions.map(async ({ id, inputDigest, decision }) => {
       const ast = decision.document_ast;
-      if (!isDocumentAst(ast)) {
+      if (!hasReadableAst(ast)) {
         return panic(`${decision.case_number} has no document AST`);
       }
       const rows = provisionCitationRows({

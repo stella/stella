@@ -25,7 +25,7 @@ import { rejectionCause } from "@stll/errors/rejection-cause";
 import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
-  hasUsableAst,
+  hasReadableAst,
   omitDerivablePlainText,
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
@@ -600,7 +600,7 @@ const readHostDecisionBody = async ({
     readTombstones,
   });
   const storedAst = astRead.payload;
-  const hostAstIsUsable = hasUsableAst(storedAst);
+  const hostAstIsUsable = hasReadableAst(storedAst);
   const readerAst = hostAstIsUsable ? storedAst : null;
   const sections =
     hostAstIsUsable && astProjection === "wire" && decision.pgSectionsPresent
@@ -740,7 +740,7 @@ const resolveDecisionBodyBaseline = async ({
       case "present": {
         bodySource = collection.bodySource;
         fulltext = collection.fulltext;
-        const usableAst = hasUsableAst(collection.documentAst)
+        const usableAst = hasReadableAst(collection.documentAst)
           ? collection.documentAst
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
@@ -753,7 +753,8 @@ const resolveDecisionBodyBaseline = async ({
         });
         selectedBody = collectionBody;
         hasLegacyReadableDocument =
-          hasUsableAst(collection.documentAst) || Boolean(collection.fulltext);
+          hasReadableAst(collection.documentAst) ||
+          Boolean(collection.fulltext);
         selectedFromHost = false;
         readerAst = selectedBody.ast;
         documentAst = readerAst ?? collection.documentAst;
@@ -843,7 +844,7 @@ const supplementCollectionBody = async (
     };
   }
   const fallback = await resolveDecisionBodyPayload({
-    ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
+    ast: hasReadableAst(collection.documentAst) ? collection.documentAst : null,
     textFields,
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
@@ -937,7 +938,7 @@ const resolveDecisionBody = async (
     baseline.bodyPayload.projection.content.type !== "absent" ||
     baseline.bodyPayload.projection.supplementDiagnostic !== null ||
     !supplement.selectedFromHost ||
-    !hasUsableAst(baseline.bodyPayload.ast) ||
+    !hasReadableAst(baseline.bodyPayload.ast) ||
     baseline.corpusPayloadUnavailable ||
     !decisionTextShown(options.decision)
   ) {

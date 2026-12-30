@@ -8,7 +8,7 @@ import {
   isUnreadablePdfError,
   NO_SK_OMITTED_LINES,
 } from "@stll/case-law-parsers/sk-courts";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -117,7 +117,7 @@ export const checkPortalDocument = async (
   if (tree.type === "unreadable") {
     return { status: "unreadable", reason: "The stored text was not read" };
   }
-  if (tree.value === null || !hasUsableAst(tree.value)) {
+  if (tree.value === null || !hasReadableAst(tree.value)) {
     return { status: "waiting-for-text" };
   }
   let omittedLines = NO_SK_OMITTED_LINES;

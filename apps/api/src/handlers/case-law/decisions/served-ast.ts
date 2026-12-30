@@ -1,7 +1,6 @@
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
-  hasUsableAst,
-  isDocumentAst,
+  hasReadableAst,
   omitDerivablePlainText,
 } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
@@ -84,7 +83,7 @@ export const readServedDecisionAst = async ({
           read: async () => astFrom("store", await readStore()),
           fallback: async () => {
             const row = await rowAst();
-            return row !== null && hasUsableAst(row.payload) ? row : null;
+            return row !== null && hasReadableAst(row.payload) ? row : null;
           },
         });
 
@@ -92,7 +91,7 @@ export const readServedDecisionAst = async ({
     return { payload: null, source: null, projectionDigest: null };
   }
 
-  if (!isDocumentAst(resolved.payload)) {
+  if (!hasReadableAst(resolved.payload)) {
     return { payload: resolved.payload, source: null, projectionDigest: null };
   }
   const cached = normalizedProjections.get(resolved.payload);

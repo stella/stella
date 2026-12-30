@@ -56,7 +56,7 @@ import {
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
@@ -3005,7 +3005,7 @@ const treeSideOf = (tree: HeldRow["tree"]): ReplayDocumentSide["tree"] => {
   if (tree.type === "unreadable") {
     return { type: "unreadable" };
   }
-  return hasUsableAst(tree.value)
+  return hasReadableAst(tree.value)
     ? { type: "read", blocks: tree.value.blocks.length }
     : { type: "none" };
 };
