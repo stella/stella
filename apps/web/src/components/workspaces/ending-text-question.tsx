@@ -1,12 +1,20 @@
+import { useRef, useState } from "react";
+import type { PropsWithChildren } from "react";
+
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
+import {
+  endingTextPeople,
+  joinNames,
+} from "@stll/api-contract/ending-text-people";
 import type {
   EndingText,
   TextAuthors,
 } from "@stll/api-contract/handler-refusal";
-import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
 
 import {
   QueryViewFeedback,
@@ -104,55 +112,104 @@ export const EndingTextQuestion = ({ view }: { view: EndingTextView }) => {
   );
 };
 
-const MATTER_AUTHOR_LINES = 3;
-
 /**
- * The same before a whole matter goes: all of it ends for good, so only whose
- * it is differs. Stands beside an action that a failed check keeps off.
+ * The same before a whole matter goes: all of it ends for good, so one line
+ * says whose it is. Stands beside an action that a failed check keeps off.
  */
 export const EndingMatterTextQuestion = ({
   view,
 }: {
   view: EndingTextView;
 }) => {
-  const t = useTranslations();
+  const t = useTranslations("workspaces.deleteMatter");
   const text = shownEndingText(view);
-  if (text === null) {
+  if (queryViewError(view) !== undefined) {
     return (
       <SettledQueryViewFeedback
-        message={t("workspaces.endingText.matterFailed")}
+        message={t("checkFailed")}
         retryVariant="outline"
         view={view}
       />
     );
   }
-  const { documents, lost } = text;
-  const people = lost.own ? [t("common.you"), ...lost.names] : lost.names;
-  // Two people may share a name, so a line is known by its place.
-  const lines = people
-    .slice(0, MATTER_AUTHOR_LINES)
-    .map((name, place) => ({ name, place }));
-  const more = people.length - lines.length + lost.others;
   return (
-    <div className="space-y-2 text-sm" role="status">
-      <p>{t("workspaces.endingText.matterLost", { count: documents })}</p>
-      <ul className="list-disc space-y-1 ps-5">
-        {lines.map(({ name, place }) => (
-          <li key={place}>
-            <BidiText>{name}</BidiText>
-          </li>
-        ))}
-        {more > 0 && (
-          <li>
-            {lines.length === 0
-              ? t("workspaces.endingText.unnamed", { count: more })
-              : t("workspaces.endingText.more", { count: more })}
-          </li>
-        )}
-      </ul>
+    <div className="text-sm empty:hidden" role="status">
+      {view.type === "pending" && t("checking")}
+      {text !== null && <EndingPeople lost={text.lost} />}
     </div>
   );
 };
+
+const EndingPeople = ({ lost }: { lost: TextAuthors }) => {
+  const t = useTranslations("workspaces.deleteMatter");
+  const [unfolded, setUnfolded] = useState(false);
+  const line = useRef<HTMLParagraphElement>(null);
+  const people = endingTextPeople(lost, { unfolded });
+  if (people === null) {
+    return null;
+  }
+  switch (people.type) {
+    case "own":
+      return t("own");
+    case "unnamed":
+      return t("unnamed", { count: people.count });
+    case "people": {
+      const names = joinNames(
+        [
+          ...(people.own ? [t("yours")] : []),
+          ...people.names.map((name) => isolatedText(name)),
+        ],
+        (before, name) => t("nextName", { names: before, name }),
+      );
+      return (
+        <p className="wrap-anywhere outline-none" ref={line} tabIndex={-1}>
+          {people.more === 0
+            ? t("people", { names })
+            : t.rich("peopleAndMore", {
+                names,
+                count: people.more,
+                more: (words) => (
+                  <MorePeople
+                    onUnfold={
+                      people.canUnfold
+                        ? () => {
+                            setUnfolded(true);
+                            // The button goes; its reader stays with the names.
+                            line.current?.focus();
+                          }
+                        : undefined
+                    }
+                  >
+                    {words}
+                  </MorePeople>
+                ),
+              })}
+        </p>
+      );
+    }
+    default:
+      people satisfies never;
+      return panic("Unhandled kind of people");
+  }
+};
+
+/** The people left out; a button while some of them have a name to show. */
+const MorePeople = ({
+  children,
+  onUnfold,
+}: PropsWithChildren<{ onUnfold: (() => void) | undefined }>) =>
+  onUnfold === undefined ? (
+    <span>{children}</span>
+  ) : (
+    <Button
+      aria-expanded={false}
+      onClick={onUnfold}
+      size="inline"
+      variant="link"
+    >
+      {children}
+    </Button>
+  );
 
 /** Other people as one phrase with their number, or null for nobody. */
 const useAuthors = () => {

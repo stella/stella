@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# csevegés vár Önre} other {# csevegés vár Önre}}"
   },
   "common": {
+    "cannotBeUndone": "Ez a művelet nem vonható vissza.",
     "formerMember": "Korábbi tag",
     "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben.",
     "save": "Mentés"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Dokumentum feltöltése",
     "uploadFailed": "A dokumentumot nem sikerült feltölteni. Próbálja újra."
   },
+  "matterDelete": {
+    "backToActions": "Vissza a műveletekhez",
+    "changed": "A lista az imént megváltozott. Ellenőrizze, majd erősítse meg újra.",
+    "changedToNobody": "Valami az imént megváltozott. Erősítse meg újra.",
+    "checkFailed": "Nem sikerült ellenőrizni a közzé nem tett módosításokat.",
+    "checking": "Közzé nem tett módosítások ellenőrzése…",
+    "copyName": "Név másolása",
+    "nextName": "{names}, {name}",
+    "own": "Az Ön közzé nem tett módosításai is törlődnek.",
+    "people": "A közzé nem tett módosítások is törlődnek: {names}",
+    "peopleAndMore": "A közzé nem tett módosítások is törlődnek: {names} <more>és még {count, plural, one {# személy} other {# személy}}</more>",
+    "title": "Törli a(z) „{name}” ügyet?",
+    "typeName": "A megerősítéshez írja be az ügy nevét",
+    "unnamed": "{count, plural, one {# másik személy közzé nem tett módosításai is törlődnek.} other {# másik személy közzé nem tett módosításai is törlődnek.}}",
+    "yours": "az Önéi"
+  },
   "matterInfo": {
     "actions": "Ügy",
     "addMember": "Tag hozzáadása",
@@ -1060,12 +1077,6 @@
     "changeClient": "Ügyfél módosítása",
     "client": "Ügyfél",
     "delete": "Ügy törlése",
-    "deleteCheckFailed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások, ezért az ügy még nem törölhető.",
-    "deleteEnds": "{count, plural, one {Közzé nem tett módosítások # dokumentumban, szerzők:} other {Közzé nem tett módosítások # dokumentumban, szerzők:}}",
-    "deleteEndsMore": "{count, plural, one {még # személy} other {még # személy}}",
-    "deleteEndsUnnamed": "{count, plural, one {valaki más} other {# másik személy}}",
-    "deleteMessage": "Az ügy teljes tartalma véglegesen törlődik, a közzé nem tett módosításokkal együtt. Ez nem vonható vissza. A megerősítéshez írja be az ügy nevét.",
-    "deleteQuestionChanged": "A közzé nem tett módosítások már mások, mint az imént. Még semmi sem törlődött.",
     "done": "Kész",
     "duplicate": "Duplikálás",
     "duplicateMessage": "A másolat megkapja az ügy nevét, ügyfelét, tagjait, feleit és nézeteit, valamint a következő ügyszámot.",
@@ -1114,7 +1125,6 @@
     "setClient": "Ügyfél megadása",
     "someone": "Valaki",
     "title": "Ügy részletei",
-    "typeName": "Az ügy neve",
     "unarchive": "Visszaállítás az archívumból",
     "you": "Ön"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Ügy kiválasztása",
     "comments": {
       "add": "Megjegyzés hozzáadása…",
-      "cannotBeUndone": "Ez a művelet nem vonható vissza.",
       "comment": "Megjegyzés",
       "delete": "Megjegyzés törlése",
       "deleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",

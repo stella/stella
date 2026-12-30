@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# chat è in attesa di te} many {# chat sono in attesa di te} other {# chat sono in attesa di te}}"
   },
   "common": {
+    "cannotBeUndone": "Questa azione non può essere annullata.",
     "formerMember": "Ex membro",
     "previewTruncated": "Il testo completo non è disponibile in questa anteprima.",
     "save": "Salva"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Carica documento",
     "uploadFailed": "Non è stato possibile caricare il documento. Riprova."
   },
+  "matterDelete": {
+    "backToActions": "Torna alle azioni",
+    "changed": "L’elenco è appena cambiato. Controllalo e conferma di nuovo.",
+    "changedToNobody": "Qualcosa è appena cambiato. Conferma di nuovo.",
+    "checkFailed": "Impossibile verificare se ci sono modifiche non pubblicate.",
+    "checking": "Verifica delle modifiche non pubblicate…",
+    "copyName": "Copia nome",
+    "nextName": "{names}, {name}",
+    "own": "Verranno eliminate anche le tue modifiche non pubblicate.",
+    "people": "Verranno eliminate anche le modifiche non pubblicate: {names}",
+    "peopleAndMore": "Verranno eliminate anche le modifiche non pubblicate: {names} <more>e {count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}</more>",
+    "title": "Eliminare la pratica «{name}»?",
+    "typeName": "Digita il nome della pratica per confermare",
+    "unnamed": "{count, plural, one {Verranno eliminate anche le modifiche non pubblicate di un’altra persona.} many {Verranno eliminate anche le modifiche non pubblicate di # di altre persone.} other {Verranno eliminate anche le modifiche non pubblicate di altre # persone.}}",
+    "yours": "le tue"
+  },
   "matterInfo": {
     "actions": "Pratica",
     "addMember": "Aggiungi membro",
@@ -1060,12 +1077,6 @@
     "changeClient": "Cambia cliente",
     "client": "Cliente",
     "delete": "Elimina pratica",
-    "deleteCheckFailed": "Impossibile verificare se ci sono modifiche non pubblicate, quindi la pratica non può ancora essere eliminata.",
-    "deleteEnds": "{count, plural, one {Modifiche non pubblicate in # documento, di:} many {Modifiche non pubblicate in # di documenti, di:} other {Modifiche non pubblicate in # documenti, di:}}",
-    "deleteEndsMore": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
-    "deleteEndsUnnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}",
-    "deleteMessage": "Tutto il contenuto di questa pratica verrà eliminato definitivamente, comprese le modifiche non pubblicate. Questa azione non può essere annullata. Digita il nome della pratica per confermare.",
-    "deleteQuestionChanged": "Le modifiche non pubblicate non sono più le stesse. Non è ancora stato eliminato nulla.",
     "done": "Fatto",
     "duplicate": "Duplica",
     "duplicateMessage": "La copia riceve il nome, il cliente, i membri, le parti e le viste della pratica, oltre al numero pratica successivo.",
@@ -1114,7 +1125,6 @@
     "setClient": "Imposta cliente",
     "someone": "Qualcuno",
     "title": "Dettagli pratica",
-    "typeName": "Nome della pratica",
     "unarchive": "Annulla archiviazione",
     "you": "Tu"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Scegli una pratica",
     "comments": {
       "add": "Aggiungi un commento…",
-      "cannotBeUndone": "Questa azione non può essere annullata.",
       "comment": "Commento",
       "delete": "Elimina commento",
       "deleteFailed": "Il commento non è stato eliminato. Riprova.",

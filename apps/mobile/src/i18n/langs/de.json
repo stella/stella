@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# Chat wartet auf Sie} other {# Chats warten auf Sie}}"
   },
   "common": {
+    "cannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
     "formerMember": "Ehemaliges Mitglied",
     "previewTruncated": "Der vollständige Text ist in dieser Vorschau nicht verfügbar.",
     "save": "Speichern"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Dokument hochladen",
     "uploadFailed": "Das Dokument konnte nicht hochgeladen werden. Versuchen Sie es erneut."
   },
+  "matterDelete": {
+    "backToActions": "Zurück zu den Aktionen",
+    "changed": "Die Liste hat sich gerade geändert. Prüfen Sie sie und bestätigen Sie erneut.",
+    "changedToNobody": "Es hat sich gerade etwas geändert. Bestätigen Sie erneut.",
+    "checkFailed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+    "checking": "Es wird geprüft, ob es unveröffentlichte Änderungen gibt…",
+    "copyName": "Namen kopieren",
+    "nextName": "{names}, {name}",
+    "own": "Ihre unveröffentlichten Änderungen werden auch gelöscht.",
+    "people": "Unveröffentlichte Änderungen werden auch gelöscht: {names}",
+    "peopleAndMore": "Unveröffentlichte Änderungen werden auch gelöscht: {names} <more>und {count, plural, one {# weitere Person} other {# weitere Personen}}</more>",
+    "title": "Akte „{name}“ löschen?",
+    "typeName": "Geben Sie zur Bestätigung den Namen der Akte ein",
+    "unnamed": "{count, plural, one {Unveröffentlichte Änderungen von # anderen Person werden auch gelöscht.} other {Unveröffentlichte Änderungen von # anderen Personen werden auch gelöscht.}}",
+    "yours": "Ihre"
+  },
   "matterInfo": {
     "actions": "Akte",
     "addMember": "Mitglied hinzufügen",
@@ -1060,12 +1077,6 @@
     "changeClient": "Klient ändern",
     "client": "Klient",
     "delete": "Akte löschen",
-    "deleteCheckFailed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt. Deshalb kann die Akte noch nicht gelöscht werden.",
-    "deleteEnds": "{count, plural, one {Unveröffentlichte Änderungen in # Dokument, von:} other {Unveröffentlichte Änderungen in # Dokumenten, von:}}",
-    "deleteEndsMore": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
-    "deleteEndsUnnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}",
-    "deleteMessage": "Alles in dieser Akte wird endgültig gelöscht, auch unveröffentlichte Änderungen. Das kann nicht rückgängig gemacht werden. Geben Sie zur Bestätigung den Namen der Akte ein.",
-    "deleteQuestionChanged": "Die unveröffentlichten Änderungen sind jetzt andere als eben noch. Es wurde noch nichts gelöscht.",
     "done": "Fertig",
     "duplicate": "Duplizieren",
     "duplicateMessage": "Die Kopie erhält Name, Klient, Mitglieder, Beteiligte und Ansichten der Akte sowie das nächste Aktenzeichen.",
@@ -1114,7 +1125,6 @@
     "setClient": "Klient festlegen",
     "someone": "Jemand",
     "title": "Aktendetails",
-    "typeName": "Name der Akte",
     "unarchive": "Aus dem Archiv holen",
     "you": "Sie"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Akte auswählen",
     "comments": {
       "add": "Kommentar hinzufügen…",
-      "cannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
       "comment": "Kommentar",
       "delete": "Kommentar löschen",
       "deleteFailed": "Der Kommentar wurde nicht gelöscht. Versuchen Sie es erneut.",

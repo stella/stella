@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {Na vás čaká # chat} few {Na vás čakajú # chaty} many {Na vás čaká # chatu} other {Na vás čaká # chatov}}"
   },
   "common": {
+    "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
     "formerMember": "Bývalý člen",
     "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii.",
     "save": "Uložiť"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Nahrať dokument",
     "uploadFailed": "Dokument sa nepodarilo nahrať. Skúste to znova."
   },
+  "matterDelete": {
+    "backToActions": "Späť na akcie",
+    "changed": "Zoznam sa práve zmenil. Skontrolujte ho a potvrďte znova.",
+    "changedToNobody": "Medzitým sa to zmenilo. Potvrďte to znova.",
+    "checkFailed": "Nezverejnené zmeny sa nepodarilo skontrolovať.",
+    "checking": "Kontrolujú sa nezverejnené zmeny…",
+    "copyName": "Kopírovať názov",
+    "nextName": "{names}, {name}",
+    "own": "Odstránia sa aj vaše nezverejnené zmeny.",
+    "people": "Odstránia sa aj nezverejnené zmeny: {names}",
+    "peopleAndMore": "Odstránia sa aj nezverejnené zmeny: {names} <more>a {count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}</more>",
+    "title": "Odstrániť spis „{name}“?",
+    "typeName": "Na potvrdenie napíšte názov spisu",
+    "unnamed": "Odstránia sa aj nezverejnené zmeny: {count, plural, one {# ďalší človek} few {# ďalší ľudia} many {# ďalšieho človeka} other {# ďalších ľudí}}",
+    "yours": "vaše"
+  },
   "matterInfo": {
     "actions": "Spis",
     "addMember": "Pridať člena",
@@ -1060,12 +1077,6 @@
     "changeClient": "Zmeniť klienta",
     "client": "Klient",
     "delete": "Odstrániť spis",
-    "deleteCheckFailed": "Nepodarilo sa overiť, či tu sú nezverejnené zmeny, preto sa spis zatiaľ nedá odstrániť.",
-    "deleteEnds": "{count, plural, one {Nezverejnené zmeny v # dokumente, autori:} few {Nezverejnené zmeny v # dokumentoch, autori:} many {Nezverejnené zmeny v # dokumentu, autori:} other {Nezverejnené zmeny v # dokumentoch, autori:}}",
-    "deleteEndsMore": "{count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}",
-    "deleteEndsUnnamed": "{count, plural, one {niekto iný} few {# iní ľudia} many {# iného človeka} other {# iných ľudí}}",
-    "deleteMessage": "Všetko v tomto spise sa natrvalo odstráni vrátane nezverejnených zmien. Nedá sa to vrátiť späť. Na potvrdenie napíšte názov spisu.",
-    "deleteQuestionChanged": "Nezverejnené zmeny sú teraz iné ako pred chvíľou. Zatiaľ sa nič neodstránilo.",
     "done": "Hotovo",
     "duplicate": "Duplikovať",
     "duplicateMessage": "Kópia prevezme názov, klienta, členov, účastníkov a zobrazenia spisu a dostane ďalšiu spisovú značku.",
@@ -1114,7 +1125,6 @@
     "setClient": "Nastaviť klienta",
     "someone": "Niekto",
     "title": "Podrobnosti spisu",
-    "typeName": "Názov spisu",
     "unarchive": "Obnoviť z archívu",
     "you": "Vy"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Vybrať spis",
     "comments": {
       "add": "Pridať komentár…",
-      "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
       "comment": "Komentár",
       "delete": "Vymazať komentár",
       "deleteFailed": "Komentár sa neodstránil. Skúste to znova.",

@@ -427,6 +427,45 @@ describe("DestructiveConfirmDialog", () => {
     expect(page().getByRole("textbox")).toHaveProperty("value", "");
   });
 
+  test("a title that holds the name has its Copy, and the field does not repeat it", () => {
+    render(
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={"Example\nmatter"}
+        confirmLabel="Delete matter"
+        description="Its documents go with it."
+        describeFailure={() => "It was not deleted."}
+        inputLabel="Type the name"
+        nameCopyInTitle={({ onCopied, text }) => (
+          <Button onClick={onCopied}>{`Copy ${text}`}</Button>
+        )}
+        notice={<p>The list has changed.</p>}
+        onConfirm={async () => await Promise.resolve("done" as const)}
+        onOpenChange={() => undefined}
+        open
+        title="Delete Example matter?"
+      />,
+    );
+    // The Copy stands beside the title, not in the dialog's name.
+    const dialog = page().getByRole("alertdialog", {
+      name: "Delete Example matter?",
+    });
+    expect(within(dialog).queryAllByText(/^Example/u).length).toBe(0);
+    const name = page().getByRole("textbox");
+    expect(name.getAttribute("placeholder")).toBeNull();
+    expect(
+      name.compareDocumentPosition(page().getByText("The list has changed.")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    // The text is what a one-line field can hold.
+    act(() => {
+      button("Copy Example matter").click();
+    });
+    expect(document.activeElement === name).toBe(true);
+    fireEvent.change(name, { target: { value: "Example matter" } });
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+  });
+
   test("shows what the caller adds above the name, and says why it is off", () => {
     const onConfirm = mock(async () => await Promise.resolve("done" as const));
     const dialog = (disabledReason?: string) => (

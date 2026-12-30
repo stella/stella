@@ -585,6 +585,10 @@ const NumberConventionHint = ({
   );
 };
 
+/** `fromList`: this sheet's own list led to the question, not the system's. */
+type ActionsSheet =
+  { type: "closed" } | { type: "list" } | { type: "delete"; fromList: boolean };
+
 /**
  * What can be done with the whole matter, as the web's matter info offers
  * it to a role allowed to: a copy with or without its content, archiving or
@@ -605,11 +609,11 @@ const MatterActions = ({
   const t = useTranslations("matterInfo");
   const router = useRouter();
   const { failure, saving, write } = useMatterWrite(source);
-  const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState<ActionsSheet>({ type: "closed" });
+  const open = sheet.type !== "closed";
   const tabs = useTranslations("tabs");
   const ui = useUiColors();
   const [deleteAttempted, setDeleteAttempted] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const canDuplicate = useCan({ workspace: ["create"] });
   const canArchive = useCan({ workspace: ["update"] });
   const canDelete = useCan({ workspace: ["delete"] });
@@ -704,9 +708,8 @@ const MatterActions = ({
   };
 
   const close = () => {
-    setOpen(false);
+    setSheet({ type: "closed" });
     setDeleteAttempted(false);
-    setConfirmingDelete(false);
   };
   const items: { title: string; run: () => void; destructive?: boolean }[] = [];
   if (canDuplicate && !archived) {
@@ -726,8 +729,7 @@ const MatterActions = ({
       title: t("delete"),
       destructive: true,
       run: () => {
-        setConfirmingDelete(true);
-        setOpen(true);
+        setSheet({ type: "delete", fromList: sheet.type === "list" });
       },
     });
   }
@@ -754,7 +756,7 @@ const MatterActions = ({
       );
       return;
     }
-    setOpen(true);
+    setSheet({ type: "list" });
   };
   if (!items.length) {
     return <Stack.Screen options={{ headerRight: () => null }} />;
@@ -791,13 +793,17 @@ const MatterActions = ({
             automaticallyAdjustKeyboardInsets
             contentContainerClassName="pb-4"
           >
-            <SheetHeader>
-              <SheetTitle>{t("actions")}</SheetTitle>
-              <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
-            </SheetHeader>
-            {confirmingDelete && canDelete ? (
+            {sheet.type === "delete" && canDelete ? (
               <MatterDelete
                 matterName={matter.name}
+                onBack={
+                  sheet.fromList
+                    ? () => {
+                        setDeleteAttempted(false);
+                        setSheet({ type: "list" });
+                      }
+                    : undefined
+                }
                 onCancel={close}
                 onConfirm={remove}
                 readEndingText={async () => await readMatterEndingText(request)}
@@ -805,18 +811,24 @@ const MatterActions = ({
                 source={source}
               />
             ) : (
-              items.map((item, index) => (
-                <Button
-                  key={item.title}
-                  variant={item.destructive ? "destructive-ghost" : "ghost"}
-                  disabled={saving}
-                  onPress={() => choose(index)}
-                >
-                  {item.title}
-                </Button>
-              ))
+              <>
+                <SheetHeader>
+                  <SheetTitle>{t("actions")}</SheetTitle>
+                  <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
+                </SheetHeader>
+                {items.map((item, index) => (
+                  <Button
+                    key={item.title}
+                    variant={item.destructive ? "destructive-ghost" : "ghost"}
+                    disabled={saving}
+                    onPress={() => choose(index)}
+                  >
+                    {item.title}
+                  </Button>
+                ))}
+              </>
             )}
-            {confirmingDelete && deleteAttempted ? (
+            {sheet.type === "delete" && deleteAttempted ? (
               <WriteFailureNotice failure={failure} message={t("saveFailed")} />
             ) : null}
           </SheetPanel>

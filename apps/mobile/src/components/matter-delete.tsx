@@ -1,25 +1,45 @@
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useRef, useState } from "react";
 
-import { Result } from "better-result";
-import { useWindowDimensions, View } from "react-native";
+import { panic, Result } from "better-result";
+import {
+  AccessibilityInfo,
+  I18nManager,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import type { TextInput } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
+import {
+  endingTextPeople,
+  joinNames,
+} from "@stll/api-contract/ending-text-people";
+import type { TextAuthors } from "@stll/api-contract/handler-refusal";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Input } from "@stll/ui/input";
-import { Loader } from "@stll/ui/loader";
+import { SheetTitle } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
+import { BackIcon } from "@/components/direction-icons";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { CheckIcon, CopyToClipboardIcon } from "@/icons.gen";
+import { CAN_COPY_TEXT, copyText } from "@/native/quick-dictation";
 import type { ApiError } from "@/state/api-request";
 import type { MatterEndingText } from "@/state/matter-detail";
-
-/** Two buttons share a line; with large text each word keeps whole on its own. */
-const HALF_OR_OWN_LINE = "min-w-[48%] grow";
+import { useUiColors } from "@/theme";
 
 /** The longest label of any language stays on one line of a narrow phone. */
 const MAX_LABEL_SCALE = 1.8;
+
+/** A long word of a name still fits on one line of the title. */
+const MAX_TITLE_SCALE = 2.2;
+
+/** What an open sheet shows above the keyboard, of the screen's height. */
+const SHARE_ABOVE_KEYBOARD = 0.55;
 
 /**
  * A line hardly higher than its words: iOS puts a line's spare room above the
@@ -27,10 +47,18 @@ const MAX_LABEL_SCALE = 1.8;
  */
 const ENLARGED_FIELD = "py-2 text-base leading-snug";
 
+/** The side of an icon button, which a finger needs. */
+const COPY_BUTTON = 44;
+
+/** What the title's lines leave for the Copy button's glyph. */
+const COPY_ROOM = 34;
+
 type EndingTextRead = Promise<Result<MatterEndingText | null, ApiError>>;
 
 type MatterDeleteProps = {
   matterName: string;
+  /** Leads back to the list of actions the person came from, if any. */
+  onBack: (() => void) | undefined;
   onCancel: () => void;
   /** `askAgain` is for a refusal: other changes were saved meanwhile. */
   onConfirm: (confirmation: string | undefined, askAgain: () => void) => void;
@@ -47,30 +75,69 @@ type MatterDeleteProps = {
  */
 export const MatterDelete = ({
   matterName,
+  onBack,
   onCancel,
   onConfirm,
   readEndingText,
   saving,
   source,
 }: MatterDeleteProps) => {
-  const t = useTranslations("matterInfo");
+  const t = useTranslations("matterDelete");
+  const actions = useTranslations("matterInfo");
+  const common = useTranslations("common");
+  const ui = useUiColors();
   const [question, setQuestion] = useState(() => ({
     askedAgain: false,
     read: readEndingText(),
   }));
   const [typed, setTyped] = useState("");
-  const { fontScale } = useWindowDimensions();
-  const named = typed.trim() === matterName;
+  const { fontScale, height } = useWindowDimensions();
+  const opened = useRef(false);
+  const nameToType = asTyped(matterName);
+  const named = nameToType !== "" && asTyped(typed) === nameToType;
+  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
-    <View className="gap-2">
-      <View className="gap-1 px-1">
-        {question.askedAgain ? (
-          <Text accessibilityLiveRegion="polite" variant="caption">
-            {t("deleteQuestionChanged")}
-          </Text>
-        ) : null}
-        <Text variant="caption">{t("deleteMessage")}</Text>
-        <Suspense fallback={<Loader />}>
+    <View
+      className="gap-5"
+      onLayout={({ nativeEvent }) => {
+        if (opened.current) {
+          return;
+        }
+        opened.current = true;
+        // Focusing a question that does not fit would scroll its title away.
+        if (nativeEvent.layout.height <= height * SHARE_ABOVE_KEYBOARD) {
+          field.current?.focus();
+        }
+      }}
+    >
+      <View className="flex-row items-start gap-1">
+        {onBack === undefined ? null : (
+          <Button
+            accessibilityLabel={t("backToActions")}
+            disabled={saving}
+            icon={<BackIcon color={ui.foreground} size={20} />}
+            onPress={onBack}
+            size="icon"
+            variant="ghost"
+          />
+        )}
+        <NamedTitle
+          // Another name has not been copied yet.
+          key={nameToType}
+          name={nameToType}
+          onCopied={() => {
+            // Paste works at once.
+            field.current?.focus();
+          }}
+        />
+      </View>
+      <View className="gap-2">
+        <Text>{common("cannotBeUndone")}</Text>
+        <Suspense
+          fallback={
+            <Text accessibilityLiveRegion="polite">{t("checking")}</Text>
+          }
+        >
           <EndingTextAnswer
             onRetry={() => {
               setQuestion(({ askedAgain }) => ({
@@ -83,57 +150,168 @@ export const MatterDelete = ({
           />
         </Suspense>
       </View>
-      <Input
-        accessibilityLabel={t("typeName")}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoFocus
-        className={fontScale > 1 ? ENLARGED_FIELD : ""}
-        disabled={saving}
-        onChangeText={setTyped}
-        placeholder={matterName}
-        value={typed}
-      />
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          className={HALF_OR_OWN_LINE}
+      <View className="gap-2">
+        <Text variant="label">{t("typeName")}</Text>
+        <Input
+          accessibilityLabel={t("typeName")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          className={fontScale > 1 ? ENLARGED_FIELD : ""}
           disabled={saving}
-          maxLabelScale={MAX_LABEL_SCALE}
-          onPress={onCancel}
-          variant="outline"
-        >
-          {t("cancel")}
-        </Button>
-        <Suspense
-          fallback={
-            <Button
-              className={HALF_OR_OWN_LINE}
-              disabled
-              loading
-              maxLabelScale={MAX_LABEL_SCALE}
-              variant="destructive"
-            >
-              {t("delete")}
-            </Button>
-          }
-        >
-          <DeleteButton
-            named={named}
-            onConfirm={(confirmation) => {
-              onConfirm(confirmation, () => {
-                setQuestion({ askedAgain: true, read: readEndingText() });
-              });
-            }}
-            read={question.read}
-            saving={saving}
-          />
-        </Suspense>
+          onChangeText={setTyped}
+          ref={field}
+          value={typed}
+        />
       </View>
+      {question.askedAgain ? (
+        <Suspense>
+          <ListChanged read={question.read} />
+        </Suspense>
+      ) : null}
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            disabled={saving}
+            maxLabelScale={MAX_LABEL_SCALE}
+            onPress={onCancel}
+            variant="outline"
+          >
+            {actions("cancel")}
+          </Button>
+        }
+        main={
+          <Suspense
+            fallback={
+              <Button
+                accessibilityHint={t("checking")}
+                disabled
+                maxLabelScale={MAX_LABEL_SCALE}
+                variant="destructive"
+              >
+                {actions("delete")}
+              </Button>
+            }
+          >
+            <DeleteButton
+              named={named}
+              onConfirm={(confirmation) => {
+                onConfirm(confirmation, async () => {
+                  const read = readEndingText();
+                  setQuestion({ askedAgain: true, read });
+                  const words = changedWords(await read);
+                  if (words !== null) {
+                    // The focus is elsewhere, so the new line would go unread.
+                    AccessibilityInfo.announceForAccessibilityWithOptions(
+                      t(words),
+                      { queue: true },
+                    );
+                  }
+                });
+              }}
+              read={question.read}
+              saving={saving}
+            />
+          </Suspense>
+        }
+      />
     </View>
   );
 };
 
-const AUTHOR_LINES = 3;
+/**
+ * A name as the field holds it: one line, without the direction controls of a
+ * label it was copied from, or the space a keyboard adds at the end.
+ */
+const asTyped = (name: string): string =>
+  stripDirectionalControls(name)
+    .replaceAll(/[\r\n]+/gu, " ")
+    .trim();
+
+/** The question with the matter's whole name, and the way to paste it below. */
+const NamedTitle = ({
+  name,
+  onCopied,
+}: {
+  name: string;
+  onCopied: () => void;
+}) => {
+  const t = useTranslations("matterDelete");
+  const outcomes = useTranslations("quickDictation");
+  const ui = useUiColors();
+  const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
+  const copy = async () => {
+    const written = await Result.tryPromise(async () => await copyText(name));
+    if (written.isOk() && written.value) {
+      setOutcome("copied");
+      onCopied();
+      // The focus moves on, so the button's new label would go unread.
+      AccessibilityInfo.announceForAccessibilityWithOptions(
+        outcomes("copied"),
+        { queue: true },
+      );
+      return;
+    }
+    setOutcome("failed");
+  };
+  const [end, setEnd] = useState<{ left: number; middle: number } | null>(null);
+  const Icon = outcome === "copied" ? CheckIcon : CopyToClipboardIcon;
+  return (
+    <View className="shrink grow gap-1">
+      {/* The title's lines leave room, so the Copy button fits after any. */}
+      <View style={CAN_COPY_TEXT ? { paddingEnd: COPY_ROOM } : undefined}>
+        <SheetTitle
+          maxFontSizeMultiplier={MAX_TITLE_SCALE}
+          onTextLayout={({ nativeEvent }) => {
+            const last = nativeEvent.lines.at(-1);
+            if (last !== undefined) {
+              setEnd({
+                // Reading from the right, the room is on the lines' left.
+                left: I18nManager.isRTL ? last.x : last.x + last.width,
+                middle: last.y + last.height / 2,
+              });
+            }
+          }}
+        >
+          {t("title", { name: isolatedText(name) })}
+        </SheetTitle>
+        {CAN_COPY_TEXT ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              // The place is measured from the left in either direction.
+              direction: "ltr",
+              flexDirection: "row",
+              left: 0,
+              opacity: end === null ? 0 : 1,
+              position: "absolute",
+              right: 0,
+              top: (end?.middle ?? 0) - COPY_BUTTON / 2,
+            }}
+          >
+            <Button
+              style={{
+                marginStart: (end?.left ?? 0) + (COPY_ROOM - COPY_BUTTON) / 2,
+              }}
+              accessibilityLabel={
+                outcome === "copied" ? outcomes("copied") : t("copyName")
+              }
+              icon={<Icon color={ui.mutedForeground} size={18} />}
+              onPress={copy}
+              size="icon"
+              variant="ghost"
+            />
+          </View>
+        ) : null}
+      </View>
+      {outcome === "failed" ? (
+        <Text accessibilityLiveRegion="polite" variant="error">
+          {outcomes("copyFailed")}
+        </Text>
+      ) : null}
+    </View>
+  );
+};
 
 const EndingTextAnswer = ({
   onRetry,
@@ -144,7 +322,8 @@ const EndingTextAnswer = ({
   read: EndingTextRead;
   source: AccessTokenSource;
 }) => {
-  const t = useTranslations("matterInfo");
+  const t = useTranslations("matterDelete");
+  const actions = useTranslations("matterInfo");
   const { end } = useSession();
   const answer = use(read);
   if (Result.isError(answer)) {
@@ -153,44 +332,107 @@ const EndingTextAnswer = ({
       return null;
     }
     return (
-      <View accessibilityLiveRegion="polite" className="items-start gap-2">
-        <Text variant="error">{t("deleteCheckFailed")}</Text>
+      <View
+        accessibilityLiveRegion="polite"
+        className="flex-row flex-wrap items-center gap-2"
+      >
+        <Text className="shrink" variant="error">
+          {t("checkFailed")}
+        </Text>
         <Button
-          accessibilityHint={t("deleteCheckFailed")}
+          accessibilityHint={t("checkFailed")}
           onPress={onRetry}
           size="sm"
           variant="outline"
         >
-          {t("retry")}
+          {actions("retry")}
         </Button>
       </View>
     );
   }
-  if (answer.value === null) {
+  return answer.value === null ? null : (
+    <EndingPeople lost={answer.value.lost} />
+  );
+};
+
+/** One line, however many people it is about. */
+const EndingPeople = ({ lost }: { lost: TextAuthors }) => {
+  const t = useTranslations("matterDelete");
+  const [unfolded, setUnfolded] = useState(false);
+  const people = endingTextPeople(lost, { unfolded });
+  if (people === null) {
     return null;
   }
-  const { documents, lost } = answer.value;
-  const people = lost.own ? [t("you"), ...lost.names] : lost.names;
-  // Two people may share a name, so a line is known by its place.
-  const lines = people
-    .slice(0, AUTHOR_LINES)
-    .map((name, place) => ({ name, place }));
-  const more = people.length - lines.length + lost.others;
+  switch (people.type) {
+    case "own":
+      return <Text accessibilityLiveRegion="polite">{t("own")}</Text>;
+    case "unnamed":
+      return (
+        <Text accessibilityLiveRegion="polite">
+          {t("unnamed", { count: people.count })}
+        </Text>
+      );
+    case "people": {
+      const names = joinNames(
+        [
+          ...(people.own ? [t("yours")] : []),
+          ...people.names.map((name) => isolatedText(name)),
+        ],
+        (before, name) => t("nextName", { names: before, name }),
+      );
+      if (people.more === 0) {
+        return (
+          <Text accessibilityLiveRegion="polite">{t("people", { names })}</Text>
+        );
+      }
+      return (
+        // A few words inside a line are too small to press: all of it unfolds.
+        <Text
+          accessibilityLiveRegion="polite"
+          {...(people.canUnfold
+            ? {
+                accessibilityRole: "button",
+                accessibilityState: { expanded: false },
+                onPress: () => setUnfolded(true),
+              }
+            : {})}
+        >
+          {t.rich("peopleAndMore", {
+            names,
+            count: people.more,
+            more: (words) => (
+              <Text className={people.canUnfold ? "underline" : ""}>
+                {words}
+              </Text>
+            ),
+          })}
+        </Text>
+      );
+    }
+    default:
+      people satisfies never;
+      return panic("Unhandled kind of people");
+  }
+};
+
+/** Why the matter is still there; a failed check says so itself. */
+const changedWords = (answer: Awaited<EndingTextRead>) => {
+  if (Result.isError(answer)) {
+    return null;
+  }
+  return answer.value === null ? "changedToNobody" : "changed";
+};
+
+const ListChanged = ({ read }: { read: EndingTextRead }) => {
+  const t = useTranslations("matterDelete");
+  const words = changedWords(use(read));
+  if (words === null) {
+    return null;
+  }
   return (
-    <View accessibilityLiveRegion="polite" className="gap-0.5">
-      <Text variant="caption">{t("deleteEnds", { count: documents })}</Text>
-      {lines.map(({ name, place }) => (
-        <Text key={place} variant="label">
-          {isolatedText(name)}
-        </Text>
-      ))}
-      {more > 0 ? (
-        <Text variant="label">
-          {lines.length === 0
-            ? t("deleteEndsUnnamed", { count: more })
-            : t("deleteEndsMore", { count: more })}
-        </Text>
-      ) : null}
+    <View className="flex-row items-start gap-2">
+      <View className="bg-warning mt-2 size-2 rounded-full" />
+      <Text className="shrink">{t(words)}</Text>
     </View>
   );
 };
@@ -206,13 +448,13 @@ const DeleteButton = ({
   read: EndingTextRead;
   saving: boolean;
 }) => {
-  const t = useTranslations("matterInfo");
+  const t = useTranslations("matterDelete");
+  const actions = useTranslations("matterInfo");
   const answer = use(read);
   const checkFailed = Result.isError(answer);
   return (
     <Button
-      accessibilityHint={checkFailed ? t("deleteCheckFailed") : undefined}
-      className={HALF_OR_OWN_LINE}
+      accessibilityHint={checkFailed ? t("checkFailed") : undefined}
       disabled={saving || checkFailed || !named}
       loading={saving}
       maxLabelScale={MAX_LABEL_SCALE}
@@ -223,7 +465,7 @@ const DeleteButton = ({
       }}
       variant="destructive"
     >
-      {t("delete")}
+      {actions("delete")}
     </Button>
   );
 };

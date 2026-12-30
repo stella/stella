@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# vestlus ootab teid} other {# vestlust ootab teid}}"
   },
   "common": {
+    "cannotBeUndone": "Seda toimingut ei saa tagasi võtta.",
     "formerMember": "Endine liige",
     "previewTruncated": "Täistekst ei ole selles eelvaates saadaval.",
     "save": "Salvesta"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Laadi üles dokument",
     "uploadFailed": "Dokumenti ei õnnestunud üles laadida. Proovige uuesti."
   },
+  "matterDelete": {
+    "backToActions": "Tagasi toimingute juurde",
+    "changed": "Loend just muutus. Vaadake see üle ja kinnitage uuesti.",
+    "changedToNobody": "Midagi just muutus. Kinnitage uuesti.",
+    "checkFailed": "Avaldamata muudatusi ei saanud kontrollida.",
+    "checking": "Avaldamata muudatuste kontrollimine…",
+    "copyName": "Kopeeri nimi",
+    "nextName": "{names}, {name}",
+    "own": "Kustutatakse ka teie avaldamata muudatused.",
+    "people": "Kustutatakse ka avaldamata muudatused: {names}",
+    "peopleAndMore": "Kustutatakse ka avaldamata muudatused: {names} <more>ja veel {count, plural, one {#} other {#}}</more>",
+    "title": "Kas kustutada toimik „{name}“?",
+    "typeName": "Kinnitamiseks sisestage toimiku nimi",
+    "unnamed": "{count, plural, one {Kustutatakse ka # teise inimese avaldamata muudatused.} other {Kustutatakse ka # teise inimese avaldamata muudatused.}}",
+    "yours": "teie"
+  },
   "matterInfo": {
     "actions": "Toimik",
     "addMember": "Lisa liige",
@@ -1060,12 +1077,6 @@
     "changeClient": "Muuda klienti",
     "client": "Klient",
     "delete": "Kustuta toimik",
-    "deleteCheckFailed": "Avaldamata muudatuste olemasolu ei saanud kontrollida, seepärast ei saa toimikut veel kustutada.",
-    "deleteEnds": "{count, plural, one {Avaldamata muudatused # dokumendis, autorid:} other {Avaldamata muudatused # dokumendis, autorid:}}",
-    "deleteEndsMore": "{count, plural, one {veel # inimene} other {veel # inimest}}",
-    "deleteEndsUnnamed": "{count, plural, one {keegi teine} other {# teist inimest}}",
-    "deleteMessage": "Kõik selles toimikus kustutatakse jäädavalt, ka avaldamata muudatused. Seda ei saa tagasi võtta. Kinnitamiseks sisestage toimiku nimi.",
-    "deleteQuestionChanged": "Avaldamata muudatused on nüüd teistsugused kui hetk tagasi. Midagi pole veel kustutatud.",
     "done": "Valmis",
     "duplicate": "Dubleeri",
     "duplicateMessage": "Koopia saab toimiku nime, kliendi, liikmed, osapooled ja vaated ning järgmise toimiku numbri.",
@@ -1114,7 +1125,6 @@
     "setClient": "Määra klient",
     "someone": "Keegi",
     "title": "Toimiku üksikasjad",
-    "typeName": "Toimiku nimi",
     "unarchive": "Taasta arhiivist",
     "you": "Teie"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Vali toimik",
     "comments": {
       "add": "Lisa kommentaar…",
-      "cannotBeUndone": "Seda toimingut ei saa tagasi võtta.",
       "comment": "Kommenteeri",
       "delete": "Kustuta kommentaar",
       "deleteFailed": "Kommentaari ei kustutatud. Proovige uuesti.",

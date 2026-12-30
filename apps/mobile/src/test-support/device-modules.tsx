@@ -15,14 +15,20 @@ const unused = async (): Promise<never> =>
  * `await import`. What it holds is read when asked, so a test sets it before.
  */
 export const device: {
+  /** What the screen reader was asked to say, in order. */
+  readonly announced: string[];
   /** Hears the app go to the background and come back. */
   readonly appStateListeners: Set<(state: string) => void>;
+  /** Writes the clipboard; null in a build that cannot, decided at import. */
+  copy: ((text: string) => Promise<void>) | null;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
 } = {
+  announced: [],
   appStateListeners: new Set(),
+  copy: null,
   openEventStream: async () => await unused(),
   session: null,
 };
@@ -67,6 +73,11 @@ plugin({
 });
 
 void mock.module("react-native", () => ({
+  AccessibilityInfo: {
+    announceForAccessibilityWithOptions: (announcement: string) => {
+      device.announced.push(announcement);
+    },
+  },
   ActionSheetIOS: {},
   Alert: {},
   Animated: { Value: Object, View: Shown },
@@ -125,7 +136,10 @@ void mock.module("@expo/vector-icons/createIconSet", () => ({
 }));
 void mock.module("expo", () => ({
   requireNativeView: () => Nothing,
-  requireOptionalNativeModule: () => null,
+  requireOptionalNativeModule: (name: string) =>
+    name === "QuickDictation" && device.copy !== null
+      ? { copy: async (text: string) => await device.copy?.(text) }
+      : null,
 }));
 void mock.module("expo-asset", () => ({ Asset: {} }));
 void mock.module("expo-audio", () => ({

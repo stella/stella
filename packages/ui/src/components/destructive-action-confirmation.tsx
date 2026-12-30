@@ -18,6 +18,8 @@ type DestructiveActionConfirmationProps = Omit<
   inputClassName?: string;
   label: React.ReactNode;
   onValueChange: (value: string) => void;
+  /** Whether the text to type stands here or in the dialog's title. */
+  phrase?: "shown" | "in-title" | undefined;
   value: string;
 };
 
@@ -29,6 +31,7 @@ const DestructiveActionConfirmation = ({
   inputClassName,
   label,
   onValueChange,
+  phrase = "shown",
   value,
   ...props
 }: DestructiveActionConfirmationProps) => {
@@ -43,15 +46,17 @@ const DestructiveActionConfirmation = ({
       {description !== undefined ? (
         <FieldDescription>{description}</FieldDescription>
       ) : null}
-      <code
-        className={cn(
-          "bg-muted text-foreground max-w-full rounded-md border px-2 py-1 font-mono text-xs break-all",
-          className,
-        )}
-        data-slot="destructive-action-confirmation-phrase"
-      >
-        {confirmation}
-      </code>
+      {phrase === "shown" ? (
+        <code
+          className={cn(
+            "bg-muted text-foreground max-w-full rounded-md border px-2 py-1 font-mono text-xs break-all",
+            className,
+          )}
+          data-slot="destructive-action-confirmation-phrase"
+        >
+          {confirmation}
+        </code>
+      ) : null}
       <Input
         aria-invalid={invalid || undefined}
         autoCapitalize="none"

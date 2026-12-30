@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# chat is waiting for you} other {# chats are waiting for you}}"
   },
   "common": {
+    "cannotBeUndone": "This cannot be undone.",
     "formerMember": "Former member",
     "previewTruncated": "The full text is unavailable in this preview.",
     "save": "Save"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Upload document",
     "uploadFailed": "The document could not be uploaded. Try again."
   },
+  "matterDelete": {
+    "backToActions": "Back to actions",
+    "changed": "The list has just changed. Check it and delete again.",
+    "changedToNobody": "Something has just changed. Confirm again.",
+    "checkFailed": "Couldn't check for unpublished changes.",
+    "checking": "Checking for unpublished changes…",
+    "copyName": "Copy name",
+    "nextName": "{names}, {name}",
+    "own": "Your unpublished changes will be deleted too.",
+    "people": "Unpublished changes will be deleted too: {names}",
+    "peopleAndMore": "Unpublished changes will be deleted too: {names} <more>and {count, plural, one {# more} other {# more}}</more>",
+    "title": "Delete matter “{name}”?",
+    "typeName": "Type the matter's name to confirm",
+    "unnamed": "{count, plural, one {Unpublished changes by # other person will be deleted too.} other {Unpublished changes by # other people will be deleted too.}}",
+    "yours": "yours"
+  },
   "matterInfo": {
     "actions": "Matter",
     "addMember": "Add member",
@@ -1060,12 +1077,6 @@
     "changeClient": "Change client",
     "client": "Client",
     "delete": "Delete matter",
-    "deleteCheckFailed": "Could not check for unpublished changes, so the matter cannot be deleted yet.",
-    "deleteEnds": "{count, plural, one {Unpublished changes in # document, by:} other {Unpublished changes in # documents, by:}}",
-    "deleteEndsMore": "{count, plural, one {# other} other {# others}}",
-    "deleteEndsUnnamed": "{count, plural, one {someone else} other {# other people}}",
-    "deleteMessage": "Everything in this matter will be deleted for good, unpublished changes included. This cannot be undone. Type the matter's name to confirm.",
-    "deleteQuestionChanged": "The unpublished changes are different now. Nothing has been deleted yet.",
     "done": "Done",
     "duplicate": "Duplicate",
     "duplicateMessage": "The copy gets the matter's name, client, members, parties and views, and the next matter number.",
@@ -1114,7 +1125,6 @@
     "setClient": "Set client",
     "someone": "Someone",
     "title": "Matter details",
-    "typeName": "Matter name",
     "unarchive": "Unarchive matter",
     "you": "You"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Choose a matter",
     "comments": {
       "add": "Add a comment…",
-      "cannotBeUndone": "This cannot be undone.",
       "comment": "Comment",
       "delete": "Delete comment",
       "deleteFailed": "The comment was not deleted. Try again.",

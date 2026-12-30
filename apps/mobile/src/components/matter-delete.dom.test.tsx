@@ -6,6 +6,7 @@ import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import { SignedOutError } from "@/connection/errors";
 import { ApiRequestError } from "@/state/api-request";
@@ -26,17 +27,21 @@ device.session = {
   userId: "user-1",
 };
 
+device.copy = async () => await Promise.resolve();
+
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { SessionProvider, useSession } =
   await import("@/connection/session-provider");
 const { MatterDelete } = await import("@/components/matter-delete");
+const { Sheet: SheetRoot } = await import("@stll/ui/sheet");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const words = messages.matterInfo;
+const words = messages.matterDelete;
+const { delete: DELETE, retry: RETRY } = messages.matterInfo;
 const SIGNED_OUT = "Signed out";
 const CHANGES = {
   confirmation: "first",
@@ -49,9 +54,11 @@ type Confirmed = { confirmation: string | undefined; askAgain: () => void };
 
 const Sheet = ({
   confirmed,
+  name,
   reads,
 }: {
   confirmed: Confirmed[];
+  name: string;
   reads: Read[];
 }) => {
   const { state } = useSession();
@@ -59,22 +66,25 @@ const Sheet = ({
     return SIGNED_OUT;
   }
   return (
-    <MatterDelete
-      matterName="Harbor lease"
-      onCancel={() => undefined}
-      onConfirm={(confirmation, askAgain) => {
-        confirmed.push({ confirmation, askAgain });
-      }}
-      readEndingText={async () => {
-        const read = reads.shift();
-        if (read === undefined) {
-          throw new TypeError("The question was asked once too often");
-        }
-        return await read;
-      }}
-      saving={false}
-      source={state.source}
-    />
+    <SheetRoot open>
+      <MatterDelete
+        matterName={name}
+        onBack={undefined}
+        onCancel={() => undefined}
+        onConfirm={(confirmation, askAgain) => {
+          confirmed.push({ confirmation, askAgain });
+        }}
+        readEndingText={async () => {
+          const read = reads.shift();
+          if (read === undefined) {
+            throw new TypeError("The question was asked once too often");
+          }
+          return await read;
+        }}
+        saving={false}
+        source={state.source}
+      />
+    </SheetRoot>
   );
 };
 
@@ -93,7 +103,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const show = async (reads: Read[]) => {
+const show = async (reads: Read[], name = "Harbor lease") => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -104,27 +114,53 @@ const show = async (reads: Read[]) => {
     });
     container.remove();
   };
-  await act(async () => {
-    root.render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <SessionProvider>
-          <Sheet confirmed={confirmed} reads={reads} />
-        </SessionProvider>
-      </IntlProvider>,
-    );
-  });
+  const draw = async (shown: string) => {
+    await act(async () => {
+      root.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <SessionProvider>
+            <Sheet confirmed={confirmed} name={shown} reads={reads} />
+          </SessionProvider>
+        </IntlProvider>,
+      );
+    });
+  };
+  await draw(name);
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find(
-      ({ textContent }) => textContent === label,
+      (element) =>
+        element.textContent === label ||
+        v.is(
+          v.object({ accessibilityLabel: v.literal(label) }),
+          handlersOf(element),
+        ),
     );
   return {
     confirmed,
     container,
+    has: (label: string) => button(label) !== undefined,
+    rename: draw,
     isOff: () =>
       v.parse(
         v.object({ disabled: v.optional(v.boolean(), false) }),
-        handlersOf(button(words.delete)),
+        handlersOf(button(DELETE)),
       ).disabled,
+    shown: () => stripDirectionalControls(container.textContent),
+    /** Presses the line that leaves names out. */
+    unfold: async () => {
+      const line = [...container.querySelectorAll("*")].find((element) =>
+        v.is(
+          v.object({ accessibilityState: v.object({ expanded: v.boolean() }) }),
+          handlersOf(element),
+        ),
+      );
+      await act(async () => {
+        v.parse(
+          v.object({ onPress: v.function() }),
+          handlersOf(line),
+        ).onPress();
+      });
+    },
     press: async (label: string) => {
       await act(async () => {
         v.parse(
@@ -149,20 +185,105 @@ const answered = async (value: MatterEndingText | null): Read =>
 const failed = async (failure: ApiError): Read =>
   await Promise.resolve(Result.err(failure));
 
+test("the name is copied and pasted, and copying alone deletes nothing", async () => {
+  let clipboard = "";
+  device.copy = async (text) => {
+    clipboard = text;
+    await Promise.resolve();
+  };
+  const sheet = await show([answered(null)]);
+  const field = sheet.container.querySelector("input");
+  // The field has the focus from the start; a tap elsewhere takes it away.
+  field?.blur();
+  expect(document.activeElement === field).toBe(false);
+  device.announced.length = 0;
+  await sheet.press(words.copyName);
+
+  expect(clipboard).toBe("Harbor lease");
+  expect(document.activeElement === field).toBe(true);
+  expect(device.announced).toEqual([messages.quickDictation.copied]);
+  expect(sheet.isOff()).toBe(true);
+  expect(sheet.confirmed).toEqual([]);
+
+  // Only the beginning of the name is not the name.
+  await sheet.type("Harbor");
+  expect(sheet.isOff()).toBe(true);
+  await sheet.type(clipboard);
+  expect(sheet.isOff()).toBe(false);
+});
+
+test.each(["Harbor  lease", " Harbor lease ", "Harbor\r\nlease"])(
+  "a pasted copy of %j confirms it",
+  async (name) => {
+    let clipboard = "";
+    device.copy = async (text) => {
+      clipboard = text;
+      await Promise.resolve();
+    };
+    const sheet = await show([answered(null)], name);
+    await sheet.press(words.copyName);
+    // A one-line field keeps no line break, whatever is pasted.
+    expect(clipboard).not.toMatch(/[\r\n]/u);
+    await sheet.type(clipboard);
+    expect(sheet.isOff()).toBe(false);
+  },
+);
+
+test.each([
+  ["Harbor lease", "\u2068Harbor lease\u2069"],
+  ["\u2067Harbor lease\u2069", "Harbor lease"],
+])(
+  "the name %j is confirmed by %j, which reads the same",
+  async (name, typed) => {
+    const sheet = await show([answered(null)], name);
+    await sheet.type(typed);
+    expect(sheet.isOff()).toBe(false);
+  },
+);
+
+test("a matter renamed meanwhile is not shown as copied", async () => {
+  const { copied } = messages.quickDictation;
+  const { copyName: copy } = words;
+  device.copy = async () => await Promise.resolve();
+  const sheet = await show([answered(null)]);
+  await sheet.press(copy);
+  expect(sheet.has(copied)).toBe(true);
+
+  await sheet.rename("Quay lease");
+  expect(sheet.has(copied)).toBe(false);
+  expect(sheet.has(copy)).toBe(true);
+});
+
+test("a copy the phone refuses is said, and the name can be typed", async () => {
+  device.copy = async () =>
+    await Promise.reject(new TypeError("The clipboard is locked"));
+  const sheet = await show([answered(null)]);
+  await sheet.press(words.copyName);
+
+  expect(sheet.container.textContent).toContain(
+    messages.quickDictation.copyFailed,
+  );
+  await sheet.type("Harbor lease");
+  expect(sheet.isOff()).toBe(false);
+});
+
 test("waits for the answer, names whose changes go and passes the yes on", async () => {
   const answer = Promise.withResolvers<Awaited<Read>>();
   const sheet = await show([answer.promise]);
   await sheet.type("Harbor lease");
+  expect(sheet.shown()).toContain(words.checking);
   expect(sheet.isOff()).toBe(true);
 
   await act(async () => {
     answer.resolve(Result.ok(CHANGES));
   });
-  expect(sheet.container.textContent).toContain("Eva Nova");
-  expect(sheet.container.textContent).toContain(words.deleteMessage);
+  expect(sheet.shown()).not.toContain(words.checking);
+  expect(sheet.shown()).toContain(
+    "Unpublished changes will be deleted too: Eva Nova",
+  );
   expect(sheet.isOff()).toBe(false);
 
-  await sheet.press(words.delete);
+  await sheet.press(DELETE);
   expect(sheet.confirmed.map(({ confirmation }) => confirmation)).toEqual([
     "first",
   ]);
@@ -170,18 +291,45 @@ test("waits for the answer, names whose changes go and passes the yes on", async
 
 test("without changes only the general sentence stands there", async () => {
   const sheet = await show([answered(null)]);
-  expect(sheet.container.textContent).toContain(words.deleteMessage);
-  expect(sheet.container.textContent).not.toContain("Unpublished changes in");
+  expect(sheet.shown()).toBe(
+    [
+      "Delete matter “Harbor lease”?",
+      messages.common.cannotBeUndone,
+      words.typeName,
+      messages.matterInfo.cancel,
+      DELETE,
+    ].join(""),
+  );
   expect(sheet.isOff()).toBe(true);
 
   await sheet.type("Harbor lease");
-  await sheet.press(words.delete);
+  await sheet.press(DELETE);
   expect(sheet.confirmed.map(({ confirmation }) => confirmation)).toEqual([
     undefined,
   ]);
 });
 
-test("lists at most three people and counts the rest", async () => {
+test.each([
+  [
+    { own: true, names: [], others: 0 },
+    "Your unpublished changes will be deleted too.",
+  ],
+  [
+    { own: false, names: [], others: 1 },
+    "Unpublished changes by 1 other person will be deleted too.",
+  ],
+  [
+    { own: false, names: ["Eva Nova", "Jan Novak", "Petr Dlouhy"], others: 0 },
+    "Unpublished changes will be deleted too: Eva Nova, Jan Novak, Petr Dlouhy",
+  ],
+])("%j is one line", async (lost, line) => {
+  const sheet = await show([answered({ ...CHANGES, lost })]);
+  expect(sheet.shown()).toContain(
+    `${messages.common.cannotBeUndone}${line}${words.typeName}`,
+  );
+});
+
+test("two are named, and a press names the rest in the same place", async () => {
   const sheet = await show([
     answered({
       confirmation: "many",
@@ -193,12 +341,13 @@ test("lists at most three people and counts the rest", async () => {
       },
     }),
   ]);
-  const text = sheet.container.textContent;
-  expect(text).toContain(words.you);
-  expect(text).toContain("Jan Novak");
-  expect(text).not.toContain("Petr Dlouhy");
-  expect(text).toContain("4 others");
-  expect(text).toContain("3 documents");
+  expect(sheet.shown()).toContain(
+    "Unpublished changes will be deleted too: yours, Eva Nova and 5 more",
+  );
+  await sheet.unfold();
+  expect(sheet.shown()).toContain(
+    "deleted too: yours, Eva Nova, Jan Novak, Petr Dlouhy and 3 more",
+  );
 });
 
 test("a failed check keeps the deletion off, says why, and asks anew", async () => {
@@ -207,11 +356,11 @@ test("a failed check keeps the deletion off, says why, and asks anew", async () 
     answered(CHANGES),
   ]);
   await sheet.type("Harbor lease");
-  expect(sheet.container.textContent).toContain(words.deleteCheckFailed);
+  expect(sheet.shown()).toContain(words.checkFailed);
   expect(sheet.isOff()).toBe(true);
 
-  await sheet.press(words.retry);
-  expect(sheet.container.textContent).not.toContain(words.deleteCheckFailed);
+  await sheet.press(RETRY);
+  expect(sheet.shown()).not.toContain(words.checkFailed);
   expect(sheet.container.textContent).toContain("Eva Nova");
   // The name typed before is still there.
   expect(sheet.isOff()).toBe(false);
@@ -223,18 +372,36 @@ test("changes saved meanwhile are asked about again", async () => {
     answered({ ...CHANGES, confirmation: "second" }),
   ]);
   await sheet.type("Harbor lease");
-  await sheet.press(words.delete);
+  await sheet.press(DELETE);
+  expect(sheet.shown()).not.toContain(words.changed);
+  device.announced.length = 0;
   await act(async () => {
     sheet.confirmed.at(0)?.askAgain();
   });
-  expect(sheet.container.textContent).toContain(words.deleteQuestionChanged);
-  expect(sheet.container.textContent).toContain("Eva Nova");
+  // Right before the buttons, and said aloud.
+  expect(sheet.shown()).toContain(
+    `${words.typeName}${words.changed}${messages.matterInfo.cancel}`,
+  );
+  expect(device.announced).toEqual([words.changed]);
+  expect(sheet.shown()).toContain("Eva Nova");
 
-  await sheet.press(words.delete);
+  await sheet.press(DELETE);
   expect(sheet.confirmed.map(({ confirmation }) => confirmation)).toEqual([
     undefined,
     "second",
   ]);
+});
+
+test("when nobody has changes left it does not speak of a list", async () => {
+  const sheet = await show([answered(CHANGES), answered(null)]);
+  await sheet.type("Harbor lease");
+  await sheet.press(DELETE);
+  device.announced.length = 0;
+  await act(async () => {
+    sheet.confirmed.at(0)?.askAgain();
+  });
+  expect(sheet.shown()).toContain(words.changedToNobody);
+  expect(device.announced).toEqual([words.changedToNobody]);
 });
 
 test("a session refused by the check ends", async () => {

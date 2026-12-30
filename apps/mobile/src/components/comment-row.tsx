@@ -59,7 +59,7 @@ export const CommentRow = <TPerson extends CommentPerson>({
   });
 
   const remove = () => {
-    Alert.alert(t("comments.deleteTitle"), t("comments.cannotBeUndone"), [
+    Alert.alert(t("comments.deleteTitle"), common("cannotBeUndone"), [
       { style: "cancel", text: t("cancel") },
       {
         onPress: () => {

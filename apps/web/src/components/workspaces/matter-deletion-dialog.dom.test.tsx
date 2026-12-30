@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import type { EndingText } from "@stll/api-contract/handler-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
@@ -12,8 +13,9 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { useState } = await import("react");
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
+const { stellaToast } = await import("@stll/ui/toast");
 const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -164,16 +166,19 @@ const openDialog = async () => {
   });
 };
 const confirm = () =>
-  screen.getByRole("button", { name: messages.common.delete });
+  within(screen.getByRole("alertdialog")).getByRole("button", {
+    name: words.deleteWorkspace,
+  });
 const canDelete = async () => {
   await waitFor(() => {
     expect(isDisabledControl(confirm())).toBe(false);
     expect(confirm().getAttribute("aria-busy")).toBeNull();
   });
 };
-const shown = () => screen.getByRole("alertdialog").textContent;
+const shown = () =>
+  stripDirectionalControls(screen.getByRole("alertdialog").textContent);
 
-test("asks only once it is opened, and always says that everything goes", async () => {
+test("asks only once it is opened, and says that nothing comes back", async () => {
   const { asked, deletions, onDeleted } = mount({ questions: [null] });
   expect(asked).toEqual([]);
 
@@ -181,8 +186,15 @@ test("asks only once it is opened, and always says that everything goes", async 
   await canDelete();
 
   expect(asked).toEqual([{ type: "matter" }]);
-  expect(shown()).toContain(words.deleteWorkspaceConfirmDescription);
-  expect(shown()).not.toContain("Unpublished changes in");
+  expect(shown()).toBe(
+    [
+      `Delete matter “${MATTER.name}”? `,
+      messages.common.cannotBeUndone,
+      words.deleteMatter.typeName,
+      messages.common.cancel,
+      words.deleteWorkspace,
+    ].join(""),
+  );
 
   fireEvent.click(confirm());
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
@@ -197,19 +209,73 @@ test("waits for the answer, names whose changes go and sends the yes to them", a
     answersAfter: answer.promise,
   });
   await openDialog();
-  expect(confirm().getAttribute("aria-busy")).toBe("true");
+  expect(shown()).toContain(words.deleteMatter.checking);
+  expect(isDisabledControl(confirm())).toBe(true);
 
   answer.resolve(undefined);
   await canDelete();
-  expect(shown()).toContain("Eva Malá");
-  expect(shown()).toContain(words.deleteWorkspaceConfirmDescription);
+  expect(shown()).not.toContain(words.deleteMatter.checking);
+  expect(shown()).toContain(
+    "Unpublished changes will be deleted too: Eva Malá",
+  );
 
   fireEvent.click(confirm());
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
   expect(deletions).toEqual([{ confirmedUnsavedText: "first" }]);
 });
 
-test("lists at most three people and counts the rest", async () => {
+const withClipboard = (writeText: (text: string) => Promise<void>) => {
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+};
+
+test("the name is copied and pasted, and copying alone deletes nothing", async () => {
+  let clipboard = "";
+  withClipboard(async (text) => {
+    clipboard = text;
+  });
+  const { deletions } = mount({ questions: [null] });
+  fireEvent.click(screen.getByRole("button", { name: words.deleteWorkspace }));
+  const field = await screen.findByRole("textbox", {
+    name: words.deleteMatter.typeName,
+  });
+
+  fireEvent.click(
+    screen.getByRole("button", { name: words.deleteMatter.copyName }),
+  );
+  await waitFor(() => expect(document.activeElement === field).toBe(true));
+  expect(clipboard).toBe(MATTER.name);
+  expect(
+    screen.queryAllByRole("button", { name: messages.common.copied }).length,
+  ).toBe(1);
+  expect(isDisabledControl(confirm())).toBe(true);
+  expect(deletions).toEqual([]);
+
+  // Only the beginning of the name is not the name.
+  fireEvent.change(field, { target: { value: MATTER.name.slice(0, -1) } });
+  expect(isDisabledControl(confirm())).toBe(true);
+  fireEvent.change(field, { target: { value: clipboard } });
+  await canDelete();
+});
+
+test("when the browser refuses to copy it says so, and the name can be typed", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+  withClipboard(async () => {
+    throw new DOMException("Refused", "NotAllowedError");
+  });
+  mount({ questions: [null] });
+  await openDialog();
+
+  fireEvent.click(
+    screen.getByRole("button", { name: words.deleteMatter.copyName }),
+  );
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+  await canDelete();
+});
+
+test("two are named, and the rest unfold in the same place", async () => {
   mount({
     questions: [
       {
@@ -226,10 +292,18 @@ test("lists at most three people and counts the rest", async () => {
   await openDialog();
   await canDelete();
 
-  expect(
-    screen.getAllByRole("listitem").map(({ textContent }) => textContent),
-  ).toEqual([messages.common.you, "Eva Malá", "Vojtěch Hanák", "4 others"]);
-  expect(shown()).toContain("Unpublished changes in 3 documents, by:");
+  expect(shown()).toContain(
+    "Unpublished changes will be deleted too: yours, Eva Malá and 5 more",
+  );
+  const more = screen.getByRole("button", { name: "and 5 more" });
+  more.focus();
+  fireEvent.click(more);
+  expect(shown()).toContain(
+    "deleted too: yours, Eva Malá, Vojtěch Hanák, Petr Dlouhý and 3 more",
+  );
+  // Those left have no name to show.
+  expect(screen.queryAllByRole("button", { name: /more/u }).length).toBe(0);
+  expect(document.activeElement?.textContent).toContain("Petr Dlouhý");
 });
 
 test("changes saved meanwhile ask again and keep the typed name", async () => {
@@ -245,7 +319,9 @@ test("changes saved meanwhile ask again and keep the typed name", async () => {
   await waitFor(() => expect(asked).toHaveLength(2));
   await canDelete();
   expect(onDeleted).not.toHaveBeenCalled();
-  expect(shown()).toContain(words.endingText.matterListChanged);
+  expect(screen.getByRole("alert").textContent).toBe(
+    words.deleteMatter.changed,
+  );
   expect(shown()).toContain("Eva Malá");
   const name = screen.getByRole("textbox");
   expect(name).toHaveProperty("value", MATTER.name);
@@ -257,6 +333,17 @@ test("changes saved meanwhile ask again and keep the typed name", async () => {
   expect(deletions).toEqual([{}, { confirmedUnsavedText: "second" }]);
 });
 
+test("when nobody has changes left it does not speak of a list", async () => {
+  mount({ questions: [QUESTION, null], accepts: "never" });
+  await openDialog();
+  await canDelete();
+  fireEvent.click(confirm());
+
+  const said = await screen.findByRole("alert");
+  expect(said.textContent).toBe(words.deleteMatter.changedToNobody);
+  expect(shown()).not.toContain("Eva Malá");
+});
+
 test("a failed check keeps the deletion off, says why, and asks anew", async () => {
   const { asked, deletions } = mount({ questions: ["fails", null] });
   await openDialog();
@@ -264,20 +351,20 @@ test("a failed check keeps the deletion off, says why, and asks anew", async () 
     name: messages.common.retry,
   });
 
-  expect(shown()).toContain(words.endingText.matterFailed);
+  expect(shown()).toContain(words.deleteMatter.checkFailed);
   expect(isDisabledControl(confirm())).toBe(true);
   expect(confirm().getAttribute("aria-busy")).toBeNull();
   const described = document.querySelector(
     `[id="${retry.getAttribute("aria-describedby") ?? panic("The retry says nothing")}"]`,
   );
-  expect(described?.textContent).toBe(words.endingText.matterFailed);
+  expect(described?.textContent).toBe(words.deleteMatter.checkFailed);
   fireEvent.click(confirm());
   expect(deletions).toEqual([]);
 
   fireEvent.click(retry);
   await canDelete();
   expect(asked).toHaveLength(2);
-  expect(shown()).not.toContain(words.endingText.matterFailed);
+  expect(shown()).not.toContain(words.deleteMatter.checkFailed);
 });
 
 test("without a network it says so instead of waiting, and asks once it is back", async () => {
@@ -287,7 +374,7 @@ test("without a network it says so instead of waiting, and asks once it is back"
   const retry = await screen.findByRole("button", {
     name: messages.common.retry,
   });
-  expect(shown()).toContain(words.endingText.matterFailed);
+  expect(shown()).toContain(words.deleteMatter.checkFailed);
   expect(isDisabledControl(confirm())).toBe(true);
   expect(confirm().getAttribute("aria-busy")).toBeNull();
 

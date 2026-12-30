@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# pokalbis laukia jūsų} few {# pokalbiai laukia jūsų} many {# pokalbio laukia jūsų} other {# pokalbių laukia jūsų}}"
   },
   "common": {
+    "cannotBeUndone": "Šio veiksmo negalima atšaukti.",
     "formerMember": "Buvęs narys",
     "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas.",
     "save": "Išsaugoti"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Įkelti dokumentą",
     "uploadFailed": "Dokumento įkelti nepavyko. Bandykite dar kartą."
   },
+  "matterDelete": {
+    "backToActions": "Atgal į veiksmus",
+    "changed": "Sąrašas ką tik pasikeitė. Patikrinkite jį ir patvirtinkite dar kartą.",
+    "changedToNobody": "Kažkas ką tik pasikeitė. Patvirtinkite dar kartą.",
+    "checkFailed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų.",
+    "checking": "Tikrinama, ar yra nepaskelbtų pakeitimų…",
+    "copyName": "Kopijuoti pavadinimą",
+    "nextName": "{names}, {name}",
+    "own": "Bus ištrinti ir jūsų nepaskelbti pakeitimai.",
+    "people": "Bus ištrinti ir nepaskelbti pakeitimai: {names}",
+    "peopleAndMore": "Bus ištrinti ir nepaskelbti pakeitimai: {names} <more>ir dar {count, plural, one {# asmuo} few {# asmenys} many {# asmens} other {# asmenų}}</more>",
+    "title": "Ištrinti bylą „{name}“?",
+    "typeName": "Patvirtinkite įvesdami bylos pavadinimą",
+    "unnamed": "{count, plural, one {Bus ištrinti ir # kito asmens nepaskelbti pakeitimai.} few {Bus ištrinti ir # kitų asmenų nepaskelbti pakeitimai.} many {Bus ištrinti ir # kito asmens nepaskelbti pakeitimai.} other {Bus ištrinti ir # kitų asmenų nepaskelbti pakeitimai.}}",
+    "yours": "jūsų"
+  },
   "matterInfo": {
     "actions": "Byla",
     "addMember": "Pridėti narį",
@@ -1060,12 +1077,6 @@
     "changeClient": "Keisti klientą",
     "client": "Klientas",
     "delete": "Ištrinti bylą",
-    "deleteCheckFailed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų, todėl bylos dar negalima ištrinti.",
-    "deleteEnds": "{count, plural, one {Nepaskelbti pakeitimai (# dokumentas), autoriai:} few {Nepaskelbti pakeitimai (# dokumentai), autoriai:} many {Nepaskelbti pakeitimai (# dokumento), autoriai:} other {Nepaskelbti pakeitimai (# dokumentų), autoriai:}}",
-    "deleteEndsMore": "{count, plural, one {dar # asmuo} few {dar # asmenys} many {dar # asmens} other {dar # asmenų}}",
-    "deleteEndsUnnamed": "{count, plural, =1 {kažkas kitas} one {# kitas asmuo} few {# kiti asmenys} many {# kito asmens} other {# kitų asmenų}}",
-    "deleteMessage": "Viskas šioje byloje bus ištrinta visam laikui, įskaitant nepaskelbtus pakeitimus. Šio veiksmo negalima atšaukti. Patvirtinkite įvesdami bylos pavadinimą.",
-    "deleteQuestionChanged": "Nepaskelbti pakeitimai dabar kitokie nei prieš akimirką. Dar niekas neištrinta.",
     "done": "Atlikta",
     "duplicate": "Dubliuoti",
     "duplicateMessage": "Kopija gaus bylos pavadinimą, klientą, narius, šalis ir rodinius bei kitą bylos numerį.",
@@ -1114,7 +1125,6 @@
     "setClient": "Nustatyti klientą",
     "someone": "Kažkas",
     "title": "Bylos informacija",
-    "typeName": "Bylos pavadinimas",
     "unarchive": "Atkurti iš archyvo",
     "you": "Jūs"
   },
@@ -1511,7 +1521,6 @@
     "chooseMatter": "Pasirinkti bylą",
     "comments": {
       "add": "Pridėti komentarą…",
-      "cannotBeUndone": "Šio veiksmo negalima atšaukti.",
       "comment": "Komentaras",
       "delete": "Ištrinti komentarą",
       "deleteFailed": "Komentaras neištrintas. Bandykite dar kartą.",

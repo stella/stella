@@ -4,11 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { CopyControl } from "@/components/copy-control";
 import {
   EndingMatterTextQuestion,
   shownEndingText,
@@ -54,7 +56,15 @@ export const MatterDeletionDialog = ({
     question: question.number,
     enabled: open,
   });
-  const checkFailed = queryViewError(endingText) !== undefined;
+  const notCheckedReason = () => {
+    if (queryViewError(endingText) !== undefined) {
+      return t("workspaces.deleteMatter.checkFailed");
+    }
+    return endingText.type === "pending"
+      ? t("workspaces.deleteMatter.checking")
+      : undefined;
+  };
+  const notChecked = notCheckedReason();
 
   const describeFailure = (error: unknown) =>
     describeUserError(error, t("errors.failedToDeleteWorkspace"));
@@ -107,26 +117,28 @@ export const MatterDeletionDialog = ({
   return (
     <DestructiveConfirmDialog
       cancelLabel={t("common.cancel")}
-      confirmLabel={t("common.delete")}
+      confirmLabel={t("workspaces.deleteWorkspace")}
       confirmation={matter.name}
       description={
-        <>
-          {question.askedAgain && (
-            <>
-              {t("workspaces.endingText.matterListChanged")}
-              <br />
-            </>
-          )}
-          {t("workspaces.deleteWorkspaceConfirmDescription")}
-        </>
+        <span className="text-foreground">{t("common.cannotBeUndone")}</span>
       }
       describeFailure={describeFailure}
-      disabledReason={
-        checkFailed ? t("workspaces.endingText.matterFailed") : undefined
-      }
-      inputLabel={t("common.typeNameToConfirm")}
-      loading={
-        (open && endingText.type === "pending") || deleteWorkspace.isPending
+      disabledReason={notChecked}
+      inputLabel={t("workspaces.deleteMatter.typeName")}
+      loading={deleteWorkspace.isPending}
+      nameCopyInTitle={(copy) => (
+        <CopyControl
+          {...copy}
+          iconOnly
+          label={t("workspaces.deleteMatter.copyName")}
+          size="icon-xs"
+          variant="ghost"
+        />
+      )}
+      notice={
+        question.askedAgain && notChecked === undefined ? (
+          <ListChanged isEmpty={shownEndingText(endingText) === null} />
+        ) : null
       }
       onConfirm={handleDelete}
       onOpenChange={(nextOpen) => {
@@ -139,9 +151,24 @@ export const MatterDeletionDialog = ({
         onOpenChange(nextOpen);
       }}
       open={open}
-      title={t("workspaces.deleteWorkspace")}
+      title={t("workspaces.deleteMatter.title", {
+        name: isolatedText(matter.name),
+      })}
     >
       <EndingMatterTextQuestion view={endingText} />
     </DestructiveConfirmDialog>
+  );
+};
+
+const ListChanged = ({ isEmpty }: { isEmpty: boolean }) => {
+  const t = useTranslations("workspaces.deleteMatter");
+  return (
+    <p className="flex items-start gap-2 text-sm" role="alert">
+      <span
+        aria-hidden="true"
+        className="bg-warning mt-1.5 size-2 shrink-0 rounded-full"
+      />
+      {t(isEmpty ? "changedToNobody" : "changed")}
+    </p>
   );
 };
