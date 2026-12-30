@@ -63,7 +63,9 @@ const canEditStory = (xml: string): boolean => {
   );
 };
 
-// Remove this compatibility check with Folio 0.111.0.
+// Remove editing checks only after Stella adopts Folio 0.111.0.
+// Keep checking both comparison inputs until a later Folio release
+// preserves grouped shapes in redlines.
 export const canEditDocxShapes = async (
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<boolean> => {
