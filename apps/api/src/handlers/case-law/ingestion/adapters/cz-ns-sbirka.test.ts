@@ -328,15 +328,48 @@ describe("the collection citation identifies the deciding court", () => {
     ).toBe(prague);
   });
 
+  test("a citation naming a court the directory does not know changes nothing", () => {
+    const lower = heading.replace("Cdo", "Co");
+    const unknown = citation("Vrch. soudu v Praze").replace("Cdo", "Co");
+    expect(observed(post([unknown], lower, prague).court)).toBe(prague);
+    const supremeHeading = lower.replace(high, () => supreme);
+    expect(observed(post([unknown], supremeHeading, prague).court)).toBe(
+      prague,
+    );
+    expectWaiting(post([unknown], supremeHeading));
+  });
+
+  test("a printed branch outlasts a citation of its parent court", () => {
+    const branch = "Krajský soud v Českých Budějovicích – pobočka v Táboře";
+    const title = `${heading
+      .replace(high, () => supreme)
+      .replace(docket, "14 To 130/2004")}, ${ecli}`;
+    const parent = citation("Krajského soudu v Českých Budějovicích").replace(
+      docket,
+      "14 To 130/2004",
+    );
+    expect(observed(post([parent], title, branch).court)).toBe(branch);
+  });
+
+  test("a citation is matched with its sheet number", () => {
+    const title = heading
+      .replace(high, () => supreme)
+      .replace(docket, "25 Co 499/1997");
+    const line = citation(high).replace(docket, "25 Co 499/97 - 33");
+    expect(observed(post([line], title).court)).toBe(prague);
+  });
+
   test("joined lower registers require matching date and grammar keys", () => {
     const shared = [
       "25 Co 498, 499/97",
       "25 Co 498/97, 499/97",
       "25 Co 498/1997, 499/1997",
+      "25 Co 498 a 499/97",
     ];
     const mixed = [
       "14 To 130/2004, 14 Co 131/2004",
       "14 Co 131/04, 14 To 130/04",
+      "14 To 130/2004 a 14 Co 131/2004",
     ];
     const single = citation(high).replace(docket, "25 Co 499/1997");
     const joined = heading

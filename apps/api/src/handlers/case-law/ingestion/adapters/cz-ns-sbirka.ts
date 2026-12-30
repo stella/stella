@@ -457,8 +457,8 @@ const docketKeys = (stated: string) => {
   const keys: ParsedDecisionDocket[] = [];
   let prefix = "";
   const pending: string[] = [];
-  for (const token of stated.split(",")) {
-    const part = token.trim();
+  for (const token of stated.replaceAll(" a ", ",").split(",")) {
+    const part = splitCaseReference(token.trim()).caseNumber;
     const space = part.lastIndexOf(" ");
     if (space !== -1) {
       if (pending.length > 0) {
@@ -493,6 +493,7 @@ const uniqueCourt = (name: string) => {
 
 // Only a citation of this decision can refine its court. A joined entry
 // may be cited by a subset, but no member may belong to another decision.
+// A court the directory does not know contradicts nothing and is passed over.
 const ownCitation = (
   text: string,
   date: string,
@@ -528,7 +529,7 @@ const ownCitation = (
   ) {
     return undefined;
   }
-  return uniqueCourt(line.head.slice(type.length).trim()) ?? null;
+  return uniqueCourt(line.head.slice(type.length).trim());
 };
 
 const branchOf = (branch: DirectoryCourt, parent: DirectoryCourt | undefined) =>
@@ -593,7 +594,7 @@ const collectionCourt = ({
       if (candidate === undefined) {
         continue;
       }
-      if (!candidate || (cited && candidate.name !== cited.name)) {
+      if (cited && candidate.name !== cited.name) {
         return waiting;
       }
       cited = candidate;
@@ -615,10 +616,11 @@ const collectionCourt = ({
       return waiting;
     }
   }
-  return {
-    court: override || branchOf(chosen, resolved) ? chosen.name : court,
-    ecli: identity,
-  };
+  if (override) {
+    const branch = names.find((name) => branchOf(name, chosen));
+    return { court: (branch ?? chosen).name, ecli: identity };
+  }
+  return { court: branchOf(chosen, resolved) ? chosen.name : court, ecli };
 };
 
 const CS_STOPWORDS = new Set(LANGUAGE_STOPWORDS.cs);
