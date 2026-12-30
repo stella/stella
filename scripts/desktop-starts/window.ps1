@@ -1,6 +1,6 @@
 param([string]$Action, [string]$Target, [string]$Label)
 $ErrorActionPreference = 'Stop'
-if ($env:DESKTOP_RUNNER -ne 'github-hosted' -or $env:GITHUB_REF -ne 'refs/heads/main') { exit 1 }
+if ($env:DESKTOP_RUNNER -ne 'github-hosted' -or $env:GITHUB_REF -ne 'refs/heads/proof/desktop-starts-run') { exit 1 }
 if ($Action -eq 'verify') {
     if ((Get-AuthenticodeSignature -LiteralPath $Target).Status -ne 'Valid') { exit 1 }
     exit 0

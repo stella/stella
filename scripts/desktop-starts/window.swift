@@ -4,7 +4,7 @@ import ApplicationServices
 let args = CommandLine.arguments
 let env = ProcessInfo.processInfo.environment
 guard env["DESKTOP_RUNNER"] == "github-hosted",
-      env["GITHUB_REF"] == "refs/heads/main",
+      env["GITHUB_REF"] == "refs/heads/proof/desktop-starts-run",
       args.count == 4 else { exit(1) }
 let action = args[1]
 func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
