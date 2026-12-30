@@ -111,6 +111,13 @@ public static class WinProofNative {
 
   public const int SW_MAXIMIZE = 3;
   public const int SW_MINIMIZE = 6;
+  public const int SW_RESTORE = 9;
+  public const uint GA_ROOT = 2;
+  public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+  public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+  public const uint SWP_NOSIZE = 0x0001;
+  public const uint SWP_NOMOVE = 0x0002;
+  public const uint SWP_SHOWWINDOW = 0x0040;
   public const uint WM_SETTEXT = 0x000C;
   public const uint WM_GETTEXT = 0x000D;
   public const uint WM_GETTEXTLENGTH = 0x000E;
@@ -129,6 +136,12 @@ public static class WinProofNative {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT Point);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
   [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
@@ -240,6 +253,48 @@ public static class WinProofNative {
     uint pid;
     GetWindowThreadProcessId(hWnd, out pid);
     return pid;
+  }
+
+  public static IntPtr GetRootWindowAtPoint(int x, int y) {
+    POINT pt = new POINT { X = x, Y = y };
+    IntPtr hit = WindowFromPoint(pt);
+    if (hit == IntPtr.Zero) return IntPtr.Zero;
+    IntPtr root = GetAncestor(hit, GA_ROOT);
+    return root != IntPtr.Zero ? root : hit;
+  }
+
+  public static bool ForceForegroundWindow(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) return false;
+    if (IsIconic(hWnd)) {
+      ShowWindow(hWnd, SW_RESTORE);
+    }
+    SetForegroundWindow(hWnd);
+    if (GetForegroundWindow() == hWnd) return true;
+
+    IntPtr fg = GetForegroundWindow();
+    uint curTid = GetCurrentThreadId();
+    uint dummyPid;
+    uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummyPid) : 0;
+    uint targetTid = GetWindowThreadProcessId(hWnd, out dummyPid);
+    bool attachedFg = false;
+    bool attachedTarget = false;
+    try {
+      if (fgTid != 0 && fgTid != curTid) {
+        attachedFg = AttachThreadInput(curTid, fgTid, true);
+      }
+      if (targetTid != 0 && targetTid != curTid && targetTid != fgTid) {
+        attachedTarget = AttachThreadInput(curTid, targetTid, true);
+      }
+      ShowWindow(hWnd, SW_RESTORE);
+      SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+      SetWindowPos(hWnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+      BringWindowToTop(hWnd);
+      SetForegroundWindow(hWnd);
+    } finally {
+      if (attachedTarget) AttachThreadInput(curTid, targetTid, false);
+      if (attachedFg) AttachThreadInput(curTid, fgTid, false);
+    }
+    return GetForegroundWindow() == hWnd;
   }
 
   public static RECT GetClientScreenRect(IntPtr hWnd) {
@@ -429,6 +484,9 @@ $script:appProc = $null
 $script:notepadProc = $null
 $script:collapsedBarWidth = 0.0
 $script:proofBaseText = 'Sample dictation text for verification.'
+$script:lastClickError = ''
+$script:lastSettingsOpenError = ''
+$script:setupFinishedOk = $false
 
 function Capture-VirtualScreenBitmap {
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -592,9 +650,10 @@ function Wait-AppStartedAndMinimized([int]$DesktopLogStart) {
     $hasProof -and $hasDesktop
   }
   if (-not $started) {
+    $exitInfo = if ($script:appProc.HasExited) { "exited=True exit_code=$($script:appProc.ExitCode)" } else { 'exited=False' }
     return [pscustomobject]@{
       Ok = $false
-      Reason = "App did not log both proof_enabled and 'stella desktop started' within 60s (exited=$($script:appProc.HasExited))"
+      Reason = "App did not log both proof_enabled and 'stella desktop started' within 60s ($exitInfo)"
     }
   }
   $mainHwnd = [IntPtr]::Zero
@@ -956,17 +1015,11 @@ function Start-FreshNotepad {
     return [IntPtr]::Zero
   }
   [void][WinProofNative]::ShowWindow($hwnd, [WinProofNative]::SW_MAXIMIZE)
-  [void][WinProofNative]::SetForegroundWindow($hwnd)
-  $fgDeadline = [DateTime]::UtcNow.AddSeconds(3)
-  while ([DateTime]::UtcNow -lt $fgDeadline) {
+  if (Ensure-ForegroundWindow $hwnd 'notepad-foreground') {
+    Start-Sleep -Milliseconds 250
     if ([WinProofNative]::GetForegroundWindow() -eq $hwnd) {
-      Start-Sleep -Milliseconds 250
-      if ([WinProofNative]::GetForegroundWindow() -eq $hwnd) {
-        return $hwnd
-      }
+      return $hwnd
     }
-    [void][WinProofNative]::SetForegroundWindow($hwnd)
-    Start-Sleep -Milliseconds 100
   }
   return [IntPtr]::Zero
 }
@@ -1053,34 +1106,51 @@ function Find-LargeStellaDesktopWindow([int]$AppPid, [int]$TimeoutMs = 8000, [bo
 function Open-StellaDictationSettings([int]$AppPid) {
   $script:foundSettingsWin = $null
   $script:foundSettingsHwnd = [IntPtr]::Zero
+  $script:lastSettingsOpenError = ''
   $hwnd = Find-LargeStellaDesktopWindow $AppPid 2500 $false
+  $dlOut = ''
+  $dlErr = ''
   if ($hwnd -eq [IntPtr]::Zero -and -not [string]::IsNullOrWhiteSpace($script:appExe)) {
     # After first-run setup completes, launching stella opens the Clipboard window.
     # Open Settings via the supported deep link (single-instance forwards to on_open_url -> show_settings).
-    Start-Process -FilePath $script:appExe -ArgumentList 'stella://settings/agents' | Out-Null
+    $dlOut = Join-Path $OutDir 'open-settings-deeplink-stdout.log'
+    $dlErr = Join-Path $OutDir 'open-settings-deeplink-stderr.log'
+    Remove-Item $dlOut, $dlErr -Force -ErrorAction SilentlyContinue
+    Start-Process -FilePath $script:appExe -ArgumentList 'stella://settings/agents' `
+      -RedirectStandardOutput $dlOut -RedirectStandardError $dlErr | Out-Null
     $hwnd = Find-LargeStellaDesktopWindow $AppPid 12000 $true
   }
   if ($hwnd -eq [IntPtr]::Zero) {
     Log-CandidateWindows $AppPid 'open-settings-failed'
+    $dlIo = if (-not [string]::IsNullOrEmpty($dlOut)) { " ($(Format-ChildProcessOutput $dlOut $dlErr))" } else { '' }
+    $script:lastSettingsOpenError = "Settings window did not open or restore from minimized state$dlIo"
     return $null
   }
   $script:foundSettingsHwnd = $hwnd
-  [void][WinProofNative]::ShowWindow($hwnd, 9)
-  [void][WinProofNative]::SetForegroundWindow($hwnd)
-  Start-Sleep -Milliseconds 300
+  if (-not (Ensure-ForegroundWindow $hwnd 'open-settings-fg')) {
+    $frontTitle = Get-WindowDescription ([WinProofNative]::GetForegroundWindow())
+    $script:lastSettingsOpenError = "window not in front: $frontTitle"
+    return $null
+  }
   $mainWin = $null
   try {
     $mainWin = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
   } catch {
+    $script:lastSettingsOpenError = "AutomationElement::FromHandle failed: $($_.Exception.Message)"
     return $null
   }
-  if ($null -eq $mainWin) { return $null }
+  if ($null -eq $mainWin) {
+    $script:lastSettingsOpenError = 'Settings AutomationElement was null'
+    return $null
+  }
   $script:foundSettingsWin = $mainWin
   $dictBtn = Wait-SettingsControl $mainWin 'Dictation' 8000 'wait-dictation-nav'
   if ($null -ne $dictBtn) {
-    Click-AutomationControl $dictBtn 'open-dictation-nav'
+    if (-not (Click-AutomationControl $dictBtn 'open-dictation-nav' $hwnd)) {
+      $script:lastSettingsOpenError = $script:lastClickError
+      return $null
+    }
     Wait-SettingsControl $mainWin 'Basics' 8000 'wait-dictation-basics' | Out-Null
-    Start-Sleep -Milliseconds 250
   }
   return $mainWin
 }
@@ -1153,10 +1223,11 @@ function Wait-SettingsControl([System.Windows.Automation.AutomationElement]$Root
 function Select-SettingsOption([System.Windows.Automation.AutomationElement]$Root, [string]$TriggerName, [string]$OptionName, [string]$StepLabel) {
   $trigger = Wait-SettingsControl $Root $TriggerName 6000 "$StepLabel-trigger"
   if ($null -eq $trigger) { return $false }
-  Click-AutomationControl $trigger "$StepLabel-open"
+  $rootHwnd = [IntPtr]$Root.Current.NativeWindowHandle
+  if (-not (Click-AutomationControl $trigger "$StepLabel-open" $rootHwnd)) { return $false }
   $option = Wait-SettingsControl $Root $OptionName 4000 "$StepLabel-option"
   if ($null -eq $option) { return $false }
-  Click-AutomationControl $option "$StepLabel-pick"
+  if (-not (Click-AutomationControl $option "$StepLabel-pick" $rootHwnd)) { return $false }
   Start-Sleep -Milliseconds 350
   return $true
 }
@@ -1184,7 +1255,8 @@ function Get-SelectTriggerText([System.Windows.Automation.AutomationElement]$Roo
 function Set-TextareaAndBlur([System.Windows.Automation.AutomationElement]$Root, [string]$FieldName, [string]$Text, [string]$StepLabel) {
   $el = Wait-SettingsControl $Root $FieldName 6000 "$StepLabel-find"
   if ($null -eq $el) { return $false }
-  Click-AutomationControl $el "$StepLabel-focus"
+  $rootHwnd = [IntPtr]$Root.Current.NativeWindowHandle
+  if (-not (Click-AutomationControl $el "$StepLabel-focus" $rootHwnd)) { return $false }
   Start-Sleep -Milliseconds 150
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   Start-Sleep -Milliseconds 80
@@ -1246,31 +1318,153 @@ function Close-TrackedNotepad {
   $script:notepadProc = $null
 }
 
-function Ensure-ForegroundWindow([IntPtr]$Hwnd, [string]$StepLabel) {
-  return Wait-Until 4000 $StepLabel {
-    [void][WinProofNative]::ShowWindow($Hwnd, 9)
-    [void][WinProofNative]::SetForegroundWindow($Hwnd)
-    ([WinProofNative]::GetForegroundWindow() -eq $Hwnd)
-  }
+function Get-WindowDescription([IntPtr]$Hwnd) {
+  if ($Hwnd -eq [IntPtr]::Zero) { return '(none)' }
+  $t = [WinProofNative]::GetTitle($Hwnd)
+  if (-not [string]::IsNullOrWhiteSpace($t)) { return $t }
+  $cls = [WinProofNative]::GetClassNameStr($Hwnd)
+  if (-not [string]::IsNullOrWhiteSpace($cls)) { return "[$cls hwnd=$Hwnd]" }
+  return "hwnd=$Hwnd"
 }
 
-function Click-AutomationControl([System.Windows.Automation.AutomationElement]$El, [string]$StepLabel) {
+function Test-IsShellWindow([IntPtr]$Hwnd) {
+  if ($Hwnd -eq [IntPtr]::Zero) { return $true }
+  $cls = [WinProofNative]::GetClassNameStr($Hwnd)
+  return ($cls -in @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'NotifyIconOverflowWindow', 'Windows.UI.Core.CoreWindow'))
+}
+
+function Ensure-ForegroundWindow([IntPtr]$Hwnd, [string]$StepLabel) {
+  if ($Hwnd -eq [IntPtr]::Zero) { return $false }
+  if (-not [WinProofNative]::IsIconic($Hwnd) -and [WinProofNative]::GetForegroundWindow() -eq $Hwnd) {
+    return $true
+  }
+  $targetPid = [WinProofNative]::GetPid($Hwnd)
+  $deadline = [DateTime]::UtcNow.AddMilliseconds(4000)
+  $attempt = 0
+  while ([DateTime]::UtcNow -lt $deadline) {
+    $attempt++
+    Set-FocusStep "$StepLabel-$attempt"
+    if ([WinProofNative]::ForceForegroundWindow($Hwnd)) {
+      Start-Sleep -Milliseconds 100
+      if ([WinProofNative]::GetForegroundWindow() -eq $Hwnd) { return $true }
+    }
+    $fg = [WinProofNative]::GetForegroundWindow()
+    if ($fg -ne [IntPtr]::Zero -and $fg -ne $Hwnd -and (-not (Test-IsShellWindow $fg)) -and ([WinProofNative]::GetPid($fg) -ne $targetPid)) {
+      [void][WinProofNative]::ShowWindow($fg, [WinProofNative]::SW_MINIMIZE)
+      Start-Sleep -Milliseconds 120
+      if ([WinProofNative]::ForceForegroundWindow($Hwnd)) {
+        Start-Sleep -Milliseconds 100
+        if ([WinProofNative]::GetForegroundWindow() -eq $Hwnd) { return $true }
+      }
+    }
+    $r = [WinProofNative+RECT]::new()
+    if ([WinProofNative]::GetWindowRect($Hwnd, [ref]$r) -and ($r.Right - $r.Left) -ge 80 -and ($r.Bottom - $r.Top) -ge 40) {
+      $tx = [int](($r.Left + $r.Right) / 2)
+      $ty = $r.Top + 14
+      if ([WinProofNative]::GetRootWindowAtPoint($tx, $ty) -eq $Hwnd) {
+        Click-ScreenPoint $tx $ty "$StepLabel-titlebar"
+        if ([WinProofNative]::GetForegroundWindow() -eq $Hwnd) { return $true }
+      }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  return ([WinProofNative]::GetForegroundWindow() -eq $Hwnd)
+}
+
+function Get-ElementRootHwnd([System.Windows.Automation.AutomationElement]$El) {
+  if ($null -eq $El) { return [IntPtr]::Zero }
+  try {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $cur = $El
+    while ($null -ne $cur) {
+      $h = [IntPtr]$cur.Current.NativeWindowHandle
+      if ($h -ne [IntPtr]::Zero) {
+        $root = [WinProofNative]::GetAncestor($h, [WinProofNative]::GA_ROOT)
+        if ($root -ne [IntPtr]::Zero) { return $root }
+        return $h
+      }
+      $cur = $walker.GetParent($cur)
+    }
+  } catch {}
+  return [IntPtr]::Zero
+}
+
+function Click-StellaPoint([IntPtr]$WindowHwnd, [int]$X, [int]$Y, [string]$StepLabel, [bool]$Activate = $true) {
+  $script:lastClickError = ''
+  if ($WindowHwnd -eq [IntPtr]::Zero) {
+    $script:lastClickError = 'window not in front: (no target hwnd)'
+    return $false
+  }
+  $wantPid = [uint32]$script:appProc.Id
+  for ($try = 1; $try -le 3; $try++) {
+    if ($Activate) {
+      Ensure-ForegroundWindow $WindowHwnd "$StepLabel-fg-$try" | Out-Null
+    } else {
+      # For the click-through dictation bar overlay, move the pointer over the target first
+      # so track_pointer clears WS_EX_TRANSPARENT without activating the overlay.
+      Set-FocusStep "$StepLabel-hover-$try"
+      [WinProofNative]::MoveMouseAbsolute($X, $Y)
+      Start-Sleep -Milliseconds 140
+    }
+    $rootAtPt = [WinProofNative]::GetRootWindowAtPoint($X, $Y)
+    $rootPid = [WinProofNative]::GetPid($rootAtPt)
+    if ($rootAtPt -eq $WindowHwnd -and $rootPid -eq $wantPid) {
+      Click-ScreenPoint $X $Y $StepLabel
+      return $true
+    }
+    $frontTitle = Get-WindowDescription $rootAtPt
+    $script:lastClickError = "window not in front: $frontTitle"
+    if ($try -lt 3) {
+      if ($Activate -and $rootAtPt -ne [IntPtr]::Zero -and $rootAtPt -ne $WindowHwnd -and (-not (Test-IsShellWindow $rootAtPt)) -and $rootPid -ne $wantPid) {
+        [void][WinProofNative]::ShowWindow($rootAtPt, [WinProofNative]::SW_MINIMIZE)
+      }
+      Start-Sleep -Milliseconds 200
+    }
+  }
+  return $false
+}
+
+function Click-AutomationControl([System.Windows.Automation.AutomationElement]$El, [string]$StepLabel, [IntPtr]$WindowHwnd = [IntPtr]::Zero) {
+  $script:lastClickError = ''
+  if ($null -eq $El) {
+    $script:lastClickError = 'control not found'
+    return $false
+  }
+  $targetHwnd = if ($WindowHwnd -ne [IntPtr]::Zero) { $WindowHwnd } else { Get-ElementRootHwnd $El }
+  if ($targetHwnd -ne [IntPtr]::Zero) {
+    Ensure-ForegroundWindow $targetHwnd "$StepLabel-pre-fg" | Out-Null
+  }
   $rect = $El.Current.BoundingRectangle
   if (-not [double]::IsInfinity($rect.Left) -and $rect.Width -gt 2 -and $rect.Height -gt 2) {
     $cx = [int]($rect.Left + $rect.Width / 2)
     $cy = [int]($rect.Top + $rect.Height / 2)
-    Click-ScreenPoint $cx $cy $StepLabel
-    return
+    return (Click-StellaPoint $targetHwnd $cx $cy $StepLabel $true)
+  }
+  if ($targetHwnd -ne [IntPtr]::Zero) {
+    $fgOk = $false
+    for ($try = 1; $try -le 3; $try++) {
+      if (Ensure-ForegroundWindow $targetHwnd "$StepLabel-inv-fg-$try") {
+        $fgOk = $true
+        break
+      }
+    }
+    if (-not $fgOk) {
+      $script:lastClickError = "window not in front: $(Get-WindowDescription ([WinProofNative]::GetForegroundWindow()))"
+      return $false
+    }
   }
   try {
     $inv = $El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     $inv.Invoke()
-    return
+    return $true
   } catch {}
   try {
     $sel = $El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $sel.Select()
+    return $true
   } catch {}
+  $script:lastClickError = 'control could not be clicked or invoked'
+  return $false
 }
 
 function Test-AutomationControlSelected([System.Windows.Automation.AutomationElement]$El) {
@@ -1290,10 +1484,28 @@ function Test-AutomationControlSelected([System.Windows.Automation.AutomationEle
   return $false
 }
 
+function Format-ChildProcessOutput([string]$StdoutPath, [string]$StderrPath) {
+  $parts = [System.Collections.Generic.List[string]]::new()
+  foreach ($pair in @(@('stdout', $StdoutPath), @('stderr', $StderrPath))) {
+    $label = $pair[0]
+    $path = $pair[1]
+    if (-not [string]::IsNullOrWhiteSpace($path) -and (Test-Path $path)) {
+      $txt = (Get-Content -Path $path -Raw -ErrorAction SilentlyContinue)
+      if (-not [string]::IsNullOrWhiteSpace($txt)) {
+        $clean = ($txt.Trim() -replace '\s+', ' ')
+        if ($clean.Length -gt 400) { $clean = $clean.Substring(0, 400) + '...' }
+        $parts.Add("$label='$clean'")
+      }
+    }
+  }
+  if ($parts.Count -eq 0) { return 'stdout/stderr empty' }
+  return ($parts -join '; ')
+}
+
 function Start-ProofTargetWindow([string]$Mode, [int]$DelayMs, [string]$FlagPath, [string]$OutPath) {
   $scriptPath = Join-Path $script:proofLogDir ("proof-win-$Mode-" + [guid]::NewGuid().ToString('N') + '.ps1')
   $code = @'
-param([string]$Mode, [int]$DelayMs, [string]$FlagPath, [string]$OutPath)
+param([string]$Mode, [int]$DelayMs, [string]$FlagPath = '', [string]$OutPath)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $codeCs = @"
@@ -1342,22 +1554,56 @@ $f.Add_Shown({ $f.Activate(); $tb.Focus() })
 [System.Windows.Forms.Application]::Run($f)
 '@
   Set-Content -Path $scriptPath -Value $code -Encoding UTF8
-  $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
-    '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
-    '-Mode', $Mode, '-DelayMs', $DelayMs, '-FlagPath', $FlagPath, '-OutPath', $OutPath
-  ) -PassThru
-  $ready = Wait-Until 25000 "target-win-$Mode" {
+  $stdoutPath = Join-Path $OutDir "target-$Mode-stdout.log"
+  $stderrPath = Join-Path $OutDir "target-$Mode-stderr.log"
+  Remove-Item $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+  $argList = [System.Collections.Generic.List[string]]::new()
+  foreach ($a in @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$scriptPath`"", '-Mode', $Mode, '-DelayMs', "$DelayMs")) {
+    $argList.Add($a)
+  }
+  if (-not [string]::IsNullOrWhiteSpace($FlagPath)) {
+    $argList.Add('-FlagPath')
+    $argList.Add("`"$FlagPath`"")
+  }
+  $argList.Add('-OutPath')
+  $argList.Add("`"$OutPath`"")
+  $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList.ToArray() `
+    -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
+  $expectedTitle = "StellaProofTarget-$Mode"
+  $targetHwnd = [IntPtr]::Zero
+  $ready = $false
+  $deadline = [DateTime]::UtcNow.AddSeconds(25)
+  while ([DateTime]::UtcNow -lt $deadline) {
     $proc.Refresh()
-    if ($proc.HasExited) { return $false }
-    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
-      [WinProofNative]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
-      [WinProofNative]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
-      return ([WinProofNative]::GetForegroundWindow() -eq $proc.MainWindowHandle)
+    if ($proc.HasExited) { break }
+    $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$proc.Id))
+    foreach ($w in $wins) {
+      if ([WinProofNative]::GetTitle($w) -eq $expectedTitle) {
+        $targetHwnd = $w
+        break
+      }
     }
-    return $false
+    if ($targetHwnd -ne [IntPtr]::Zero) {
+      if (Ensure-ForegroundWindow $targetHwnd "target-win-$Mode") {
+        $ready = $true
+        break
+      }
+    }
+    Start-Sleep -Milliseconds 100
   }
   $proc.Refresh()
-  return @{ Proc = $proc; Hwnd = $proc.MainWindowHandle; Ready = $ready; Exited = $proc.HasExited }
+  $exitCode = if ($proc.HasExited) { $proc.ExitCode } else { $null }
+  $ioSummary = Format-ChildProcessOutput $stdoutPath $stderrPath
+  return @{
+    Proc = $proc
+    Hwnd = $targetHwnd
+    Ready = $ready
+    Exited = $proc.HasExited
+    ExitCode = $exitCode
+    StdoutPath = $stdoutPath
+    StderrPath = $stderrPath
+    Output = $ioSummary
+  }
 }
 
 function Start-EarlyClipboardReader([uint32]$InitialSeq, [string]$OutPath, [string]$ReadyPath) {
@@ -1380,13 +1626,17 @@ while ([DateTime]::UtcNow -lt $deadline) {
 }
 '@
   Set-Content -Path $scriptPath -Value $code -Encoding UTF8
-  $psi = [System.Diagnostics.ProcessStartInfo]::new()
-  $psi.FileName = 'powershell.exe'
-  $psi.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File `"$scriptPath`" -InitialSeq $InitialSeq -OutPath `"$OutPath`" -ReadyPath `"$ReadyPath`""
-  $psi.CreateNoWindow = $true
-  $psi.UseShellExecute = $false
-  $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-  return [System.Diagnostics.Process]::Start($psi)
+  $stdoutPath = Join-Path $OutDir 'early-reader-stdout.log'
+  $stderrPath = Join-Path $OutDir 'early-reader-stderr.log'
+  Remove-Item $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+  $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+    '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
+    '-File', "`"$scriptPath`"",
+    '-InitialSeq', "$InitialSeq",
+    '-OutPath', "`"$OutPath`"",
+    '-ReadyPath', "`"$ReadyPath`""
+  ) -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
+  return @{ Proc = $proc; StdoutPath = $stdoutPath; StderrPath = $stderrPath }
 }
 
 try {
@@ -1560,27 +1810,30 @@ try {
     if ($null -ne $pauseHit) {
       $px = [int]($pauseHit.Rect.Left + $pauseHit.Rect.Width / 2)
       $py = [int]($pauseHit.Rect.Top + $pauseHit.Rect.Height / 2)
-      Click-ScreenPoint $px $py 'pass1-pause'
-      $dropped = Wait-Until 5000 'pass1-pause' { (Get-LatestOpenStreamCount) -eq 0 }
-      $stayedClosed = $dropped
-      if ($dropped) {
-        Set-FocusStep 'pass1-paused-hold'
-        $checkSw = [System.Diagnostics.Stopwatch]::StartNew()
-        while ($checkSw.ElapsedMilliseconds -lt 1500) {
-          if ((Get-LatestOpenStreamCount) -ne 0) { $stayedClosed = $false; break }
-          Start-Sleep -Milliseconds 100
-        }
-      }
-      $resumeFound = Wait-Until 4000 'pass1-pause' {
-        $script:foundResume = Find-AppButtonByName $script:appProc.Id 'Resume dictation'
-        $null -ne $script:foundResume
-      }
-      $resumeHit = $script:foundResume
-      if ($dropped -and $stayedClosed -and $resumeFound) {
-        Record-Step 'pass1-pause-stream-closed' 'PASS' 'Clicked Pause via SendInput; open_streams=0 sustained 1.5s; Resume shown'
+      if (-not (Click-StellaPoint $pauseHit.WindowHwnd $px $py 'pass1-pause' $false)) {
+        Record-Step 'pass1-pause-stream-closed' 'FAIL' $script:lastClickError
       } else {
-        $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
-        Record-Step 'pass1-pause-stream-closed' 'FAIL' "dropped=$dropped stayed_closed=$stayedClosed resume_shown=$resumeFound buttons=[$allBtnNames] open_streams=$(Get-LatestOpenStreamCount)"
+        $dropped = Wait-Until 5000 'pass1-pause' { (Get-LatestOpenStreamCount) -eq 0 }
+        $stayedClosed = $dropped
+        if ($dropped) {
+          Set-FocusStep 'pass1-paused-hold'
+          $checkSw = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($checkSw.ElapsedMilliseconds -lt 1500) {
+            if ((Get-LatestOpenStreamCount) -ne 0) { $stayedClosed = $false; break }
+            Start-Sleep -Milliseconds 100
+          }
+        }
+        $resumeFound = Wait-Until 4000 'pass1-pause' {
+          $script:foundResume = Find-AppButtonByName $script:appProc.Id 'Resume dictation'
+          $null -ne $script:foundResume
+        }
+        $resumeHit = $script:foundResume
+        if ($dropped -and $stayedClosed -and $resumeFound) {
+          Record-Step 'pass1-pause-stream-closed' 'PASS' 'Clicked Pause via SendInput; open_streams=0 sustained 1.5s; Resume shown'
+        } else {
+          $allBtnNames = Get-AllAppButtonNames $script:appProc.Id
+          Record-Step 'pass1-pause-stream-closed' 'FAIL' "dropped=$dropped stayed_closed=$stayedClosed resume_shown=$resumeFound buttons=[$allBtnNames] open_streams=$(Get-LatestOpenStreamCount)"
+        }
       }
     } else {
       Record-Step 'pass1-pause-stream-closed' 'NOT DRIVEN' 'Pause button not located'
@@ -1718,12 +1971,15 @@ try {
         $resumeLogMark = @(Get-ProofLogLines).Count
         $rx = [int]($freshResume.Rect.Left + $freshResume.Rect.Width / 2)
         $ry = [int]($freshResume.Rect.Top + $freshResume.Rect.Height / 2)
-        Click-ScreenPoint $rx $ry 'pass1-resume'
-        $reopened = Wait-Until 5000 'pass1-resume' { (Get-LatestOpenStreamCount) -eq 1 }
-        if ($reopened) {
-          Record-Step 'pass1-resume' 'PASS' 'Clicked Resume via SendInput; open_streams=1'
+        if (-not (Click-StellaPoint $freshResume.WindowHwnd $rx $ry 'pass1-resume' $false)) {
+          Record-Step 'pass1-resume' 'FAIL' $script:lastClickError
         } else {
-          Record-Step 'pass1-resume' 'FAIL' "open_streams=$(Get-LatestOpenStreamCount) after clicking Resume"
+          $reopened = Wait-Until 5000 'pass1-resume' { (Get-LatestOpenStreamCount) -eq 1 }
+          if ($reopened) {
+            Record-Step 'pass1-resume' 'PASS' 'Clicked Resume via SendInput; open_streams=1'
+          } else {
+            Record-Step 'pass1-resume' 'FAIL' "open_streams=$(Get-LatestOpenStreamCount) after clicking Resume"
+          }
         }
       }
     } else {
@@ -1738,14 +1994,19 @@ try {
       Record-Step 'pass1-paste-readback' 'NOT DRIVEN' "No active dictation open to finish (lockedAttempt=$lockedAttempt open_streams=$(Get-LatestOpenStreamCount))"
       Record-Step 'pass1-clipboard-rich-restore' 'NOT DRIVEN' 'No dictation finished'
     } else {
+      $finishClickedOk = $true
       if ($null -ne $finishHit) {
         $fx = [int]($finishHit.Rect.Left + $finishHit.Rect.Width / 2)
         $fy = [int]($finishHit.Rect.Top + $finishHit.Rect.Height / 2)
-        Click-ScreenPoint $fx $fy 'pass1-finish'
+        $finishClickedOk = Click-StellaPoint $finishHit.WindowHwnd $fx $fy 'pass1-finish' $false
       } else {
         Set-FocusStep 'pass1-finish'
         [WinProofNative]::PressCtrlAltSpace()
       }
+      if (-not $finishClickedOk) {
+        Record-Step 'pass1-paste-readback' 'FAIL' $script:lastClickError
+        Record-Step 'pass1-clipboard-rich-restore' 'NOT DRIVEN' 'Finish click failed'
+      } else {
       $textArrived = Wait-Until 10000 'pass1-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwnd)) }
       Start-Sleep -Milliseconds 300
       $gotText = Read-NotepadText $hwnd
@@ -1785,6 +2046,7 @@ try {
         $hOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Html) -ceq $priorHtml)
         $rOk = ($null -ne $d) -and ($d.GetData([System.Windows.Forms.DataFormats]::Rtf) -ceq $priorRtf)
         Record-Step 'pass1-clipboard-rich-restore' 'FAIL' "Mismatch after hold restore: plain=$pOk html=$hOk rtf=$rOk history=$($marks1.History) cloud=$($marks1.Cloud)"
+      }
       }
     }
 
@@ -1979,69 +2241,85 @@ try {
   if (-not (Test-PassEnabled 'setup')) {
     Record-Step 'setup-finished' 'NOT RUN' 'left out on purpose'
   } else {
+    Close-TrackedNotepad
     $onbHwnd = Find-LargeStellaDesktopWindow $script:appProc.Id 8000 $true
     if ($onbHwnd -eq [IntPtr]::Zero) {
       Save-Screenshot 'setup-finished-no-window'
       Record-Step 'setup-finished' 'FAIL' 'Onboarding window did not open or restore from minimized state'
+    } elseif (-not (Ensure-ForegroundWindow $onbHwnd 'setup-bring-front')) {
+      Save-Screenshot 'setup-finished-not-in-front'
+      Log-CandidateWindows $script:appProc.Id 'setup-finished-not-in-front'
+      $frontTitle = Get-WindowDescription ([WinProofNative]::GetForegroundWindow())
+      Record-Step 'setup-finished' 'FAIL' "window not in front: $frontTitle"
     } else {
-      [void][WinProofNative]::ShowWindow($onbHwnd, 9)
-      [void][WinProofNative]::SetForegroundWindow($onbHwnd)
-      Start-Sleep -Milliseconds 300
       $onbWin = [System.Windows.Automation.AutomationElement]::FromHandle($onbHwnd)
+      $setupClickErr = ''
       # BrandOpening on Welcome auto-advances to Connect; wait for Skip (ConnectStep.tsx:148, en.json:1549).
       $skipBtn = Wait-SettingsControl $onbWin 'Skip' 12000 'setup-wait-skip'
       $clickedSkip = $false
       if ($null -ne $skipBtn) {
-        Click-AutomationControl $skipBtn 'setup-click-skip'
-        $clickedSkip = $true
-        Start-Sleep -Milliseconds 350
+        if (Click-AutomationControl $skipBtn 'setup-click-skip' $onbHwnd) {
+          $clickedSkip = $true
+        } else {
+          $setupClickErr = $script:lastClickError
+        }
       }
-      # TryIt step: click Continue (TryItStep.tsx:109, en.json:1456).
+      # TryIt step: immediately wait for Continue (TryItStep.tsx:109, en.json:1456).
       $contBtn = if ($clickedSkip) { Wait-SettingsControl $onbWin 'Continue' 8000 'setup-wait-continue' } else { $null }
       $clickedCont = $false
       if ($null -ne $contBtn) {
-        Click-AutomationControl $contBtn 'setup-click-continue'
-        $clickedCont = $true
-        Start-Sleep -Milliseconds 350
+        if (Click-AutomationControl $contBtn 'setup-click-continue' $onbHwnd) {
+          $clickedCont = $true
+        } else {
+          $setupClickErr = $script:lastClickError
+        }
       }
-      # Done step: click Open settings (DoneStep.tsx:159, en.json:1519) -> onboarding_open_settings + onboarding_complete.
+      # Done step: immediately wait for Open settings (DoneStep.tsx:159, en.json:1519) -> onboarding_open_settings + onboarding_complete.
       $openSetBtn = if ($clickedCont) { Wait-SettingsControl $onbWin 'Open settings' 8000 'setup-wait-open-settings' } else { $null }
       $clickedOpenSet = $false
       if ($null -ne $openSetBtn) {
-        Click-AutomationControl $openSetBtn 'setup-click-open-settings'
-        $clickedOpenSet = $true
+        if (Click-AutomationControl $openSetBtn 'setup-click-open-settings' $onbHwnd) {
+          $clickedOpenSet = $true
+        } else {
+          $setupClickErr = $script:lastClickError
+        }
       }
       $onbFile = Join-Path $appData 'onboarding-v1.json'
-      $onbSaved = Wait-Until 8000 'setup-onboarding-file' {
-        (Test-Path $onbFile) -and ((Get-Content -Path $onbFile -Raw -ErrorAction SilentlyContinue) -match '"completed"')
-      }
-      $script:setupSettingsHwnd = [IntPtr]::Zero
-      $settingsOpened = Wait-Until 10000 'setup-settings-window' {
-        $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
-        foreach ($w in $wins) {
-          if ($w -eq $onbHwnd) { continue }
-          if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
-          $r = [WinProofNative+RECT]::new()
-          if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
-          if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
-            try {
-              $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
-              if ($null -ne (Find-SettingsControlByName $el 'Dictation')) {
-                $script:setupSettingsHwnd = $w
-                return $true
-              }
-            } catch {}
-          }
+      $onbSaved = if ($clickedOpenSet) {
+        Wait-Until 8000 'setup-onboarding-file' {
+          (Test-Path $onbFile) -and ((Get-Content -Path $onbFile -Raw -ErrorAction SilentlyContinue) -match '"completed"')
         }
-        return $false
-      }
+      } else { $false }
+      $script:setupSettingsHwnd = [IntPtr]::Zero
+      $settingsOpened = if ($clickedOpenSet) {
+        Wait-Until 10000 'setup-settings-window' {
+          $wins = @([WinProofNative]::VisibleWindowsForPid([uint32]$script:appProc.Id))
+          foreach ($w in $wins) {
+            if ([WinProofNative]::GetTitle($w) -ne 'stella desktop') { continue }
+            $r = [WinProofNative+RECT]::new()
+            if (-not [WinProofNative]::GetWindowRect($w, [ref]$r)) { continue }
+            if ((($r.Right - $r.Left) -ge 500) -and (($r.Bottom - $r.Top) -ge 400)) {
+              try {
+                $el = [System.Windows.Automation.AutomationElement]::FromHandle($w)
+                if ($null -ne (Find-SettingsControlByName $el 'Dictation')) {
+                  $script:setupSettingsHwnd = $w
+                  return $true
+                }
+              } catch {}
+            }
+          }
+          return $false
+        }
+      } else { $false }
       if ($clickedSkip -and $clickedCont -and $clickedOpenSet -and $onbSaved -and $settingsOpened) {
+        $script:setupFinishedOk = $true
         Record-Step 'setup-finished' 'PASS' "Completed first-run setup (Skip -> Continue -> Open settings); onboarding-v1.json completed; Settings window hwnd=$($script:setupSettingsHwnd) opened with Dictation page"
       } else {
         Save-Screenshot 'setup-finished-fail'
         Dump-WindowControls $onbWin 'setup-finished-fail'
         Log-CandidateWindows $script:appProc.Id 'setup-finished-fail'
-        Record-Step 'setup-finished' 'FAIL' "skip=$clickedSkip continue=$clickedCont open_settings=$clickedOpenSet saved_completed=$onbSaved settings_opened=$settingsOpened"
+        $errPrefix = if (-not [string]::IsNullOrEmpty($setupClickErr)) { "$setupClickErr; " } else { '' }
+        Record-Step 'setup-finished' 'FAIL' "${errPrefix}skip=$clickedSkip continue=$clickedCont open_settings=$clickedOpenSet saved_completed=$onbSaved settings_opened=$settingsOpened"
       }
     }
   }
@@ -2056,6 +2334,15 @@ try {
       'settings-activity-browser-question'
     )) {
       Record-Step $s 'NOT RUN' 'left out on purpose'
+    }
+  } elseif (-not $script:setupFinishedOk) {
+    foreach ($s in @(
+      'settings-keyboard-settings', 'settings-key-mode', 'settings-stop-phrases',
+      'settings-citation-form', 'settings-cleanup-place', 'settings-cleanup-instructions',
+      'settings-instruction-phrases', 'settings-cleanup-models', 'settings-cleanup-model',
+      'settings-activity-browser-question'
+    )) {
+      Record-Step $s 'NOT RUN' 'setup not finished'
     }
   } else {
   $proofTextFile = Join-Path $script:proofLogDir 'proof-override-text.txt'
@@ -2076,13 +2363,15 @@ try {
   $setWin = Open-StellaDictationSettings $script:appProc.Id
   if ($null -eq $setWin) {
     Dump-WindowControls $null 'settings-open-failed'
+    $openErr = if (-not [string]::IsNullOrEmpty($script:lastSettingsOpenError)) { $script:lastSettingsOpenError } else { 'Settings window did not open or restore from minimized state' }
     foreach ($s in @('settings-key-mode', 'settings-stop-phrases', 'settings-citation-form', 'settings-instruction-phrases', 'settings-cleanup-instructions')) {
-      Record-Step $s 'FAIL' 'Settings window did not open or restore from minimized state'
+      Record-Step $s 'FAIL' $openErr
     }
   } else {
+    $setHwnd = $script:foundSettingsHwnd
     # 1. Basics tab: check Open Keyboard settings is NOT shown, edit Finish by voice BEFORE setting Hands-free to Off
     $basicsTab = Wait-SettingsControl $setWin 'Basics' 6000 'settings-tab-basics'
-    if ($null -ne $basicsTab) { Click-AutomationControl $basicsTab 'settings-tab-basics'; Start-Sleep -Milliseconds 300 }
+    if ($null -ne $basicsTab) { Click-AutomationControl $basicsTab 'settings-tab-basics' $setHwnd | Out-Null; Start-Sleep -Milliseconds 300 }
 
     $kbLink = Find-SettingsControlByName $setWin 'Open Keyboard settings'
     if ($null -eq $kbLink) {
@@ -2094,36 +2383,47 @@ try {
 
     # Edit stop phrases while Hands-free is still "Press twice" (row hides when Hands-free is Off)
     $changedStopPhrase = Set-TextareaAndBlur $setWin 'Phrases that finish a dictation' 'stop proof' 'settings-stop-phrase-set'
+    $stopSetErr = if (-not $changedStopPhrase) { $script:lastClickError } else { '' }
     $changedKeyMode = Select-SettingsOption $setWin 'Hands-free' 'Off' 'settings-key-mode-off'
+    $keyModeSetErr = if (-not $changedKeyMode) { $script:lastClickError } else { '' }
 
     # 2. Transcription tab: dictation_set_citation_form
     $transTab = Wait-SettingsControl $setWin 'Transcription' 6000 'settings-tab-transcription'
-    if ($null -ne $transTab) { Click-AutomationControl $transTab 'settings-tab-transcription'; Start-Sleep -Milliseconds 350 }
-    $citCtrl = Wait-SettingsControl $setWin 'Format legal citations' 6000 'settings-citation-find'
+    $transTabOk = if ($null -ne $transTab) { Click-AutomationControl $transTab 'settings-tab-transcription' $setHwnd } else { $false }
+    if ($transTabOk) { Start-Sleep -Milliseconds 350 }
+    $citCtrl = if ($transTabOk) { Wait-SettingsControl $setWin 'Format legal citations' 6000 'settings-citation-find' } else { $null }
     $changedCitation = $false
+    $citSetErr = if (-not $transTabOk) { $script:lastClickError } else { '' }
     if ($null -ne $citCtrl) {
-      Click-AutomationControl $citCtrl 'settings-citation-toggle'
-      Start-Sleep -Milliseconds 350
-      $changedCitation = $true
+      if (Click-AutomationControl $citCtrl 'settings-citation-toggle' $setHwnd) {
+        Start-Sleep -Milliseconds 350
+        $changedCitation = $true
+      } else {
+        $citSetErr = $script:lastClickError
+      }
     }
 
     # 3. Clean up tab (two words in en.json): cleanup_place, cleanup_instructions, instruction_phrases
     $cleanTab = Wait-SettingsControl $setWin 'Clean up' 6000 'settings-tab-cleanup'
-    if ($null -ne $cleanTab) { Click-AutomationControl $cleanTab 'settings-tab-cleanup'; Start-Sleep -Milliseconds 350 }
+    $cleanTabOk = if ($null -ne $cleanTab) { Click-AutomationControl $cleanTab 'settings-tab-cleanup' $setHwnd } else { $false }
+    if ($cleanTabOk) { Start-Sleep -Milliseconds 350 }
 
     # Your instructions is rendered only while Clean up with AI is ON (DictationSetting.tsx:1433-1455).
-    $cleanupSwitchPre = Wait-SettingsControl $setWin 'Clean up with AI' 5000 'settings-cleanup-switch-pre'
+    $cleanupSwitchPre = if ($cleanTabOk) { Wait-SettingsControl $setWin 'Clean up with AI' 5000 'settings-cleanup-switch-pre' } else { $null }
     if ($null -ne $cleanupSwitchPre -and (-not (Test-AutomationControlSelected $cleanupSwitchPre))) {
-      Click-AutomationControl $cleanupSwitchPre 'settings-cleanup-enable-for-instr'
-      Start-Sleep -Milliseconds 400
+      if (Click-AutomationControl $cleanupSwitchPre 'settings-cleanup-enable-for-instr' $setHwnd) {
+        Start-Sleep -Milliseconds 400
+      }
     }
 
     $changedCleanupPlace = $false
-    if ($null -ne (Find-SettingsControlByName $setWin 'Runs on')) {
+    if ($cleanTabOk -and $null -ne (Find-SettingsControlByName $setWin 'Runs on')) {
       $changedCleanupPlace = Select-SettingsOption $setWin 'Runs on' 'Cloud' 'settings-cleanup-place-cloud'
     }
-    $changedCleanupInstr = Set-TextareaAndBlur $setWin 'Your instructions' 'Use British spelling.' 'settings-cleanup-instr-set'
-    $changedInstrPhrase = Set-TextareaAndBlur $setWin 'Phrases that start an instruction' 'proof note' 'settings-instr-phrase-set'
+    $changedCleanupInstr = if ($cleanTabOk) { Set-TextareaAndBlur $setWin 'Your instructions' 'Use British spelling.' 'settings-cleanup-instr-set' } else { $false }
+    $instrSetErr = if (-not $changedCleanupInstr) { $script:lastClickError } else { '' }
+    $changedInstrPhrase = if ($cleanTabOk) { Set-TextareaAndBlur $setWin 'Phrases that start an instruction' 'proof note' 'settings-instr-phrase-set' } else { $false }
+    $instrPhraseSetErr = if (-not $changedInstrPhrase) { $script:lastClickError } else { '' }
 
     # ONE restart for all changed settings
     Start-Sleep -Milliseconds 500
@@ -2138,10 +2438,20 @@ try {
       }
     } else {
       $setWin2 = Open-StellaDictationSettings $script:appProc.Id
+      if ($null -eq $setWin2) {
+        $openErr2 = if (-not [string]::IsNullOrEmpty($script:lastSettingsOpenError)) { $script:lastSettingsOpenError } else { 'Settings window did not open after restart' }
+        foreach ($s in @('settings-key-mode', 'settings-stop-phrases', 'settings-citation-form', 'settings-cleanup-instructions', 'settings-instruction-phrases')) {
+          Record-Step $s 'FAIL' $openErr2
+        }
+        Record-Step 'settings-cleanup-place' 'NOT RUN' 'Runs on check skipped: settings window did not open after restart'
+        Record-Step 'settings-cleanup-models' 'NOT RUN' 'Needs sign-in and network to fetch organization cleanup models'
+        Record-Step 'settings-cleanup-model' 'NOT RUN' 'Needs sign-in and network for cleanup model list'
+      } else {
+      $setHwnd2 = $script:foundSettingsHwnd
 
       # Read back Basics tab -> Hands-free = Off
       $basicsTab2 = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-readback'
-      if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-readback'; Start-Sleep -Milliseconds 300 }
+      if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-readback' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 300 }
       $keyModeText = Get-SelectTriggerText $setWin2 'Hands-free'
       $persistedOff = $changedKeyMode -and ($keyModeText -match 'Off')
 
@@ -2159,18 +2469,22 @@ try {
       }
       # Restore Hands-free = Press twice for subsequent tests
       $setWin2 = Open-StellaDictationSettings $script:appProc.Id
-      $basicsTab2 = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-restore'
-      if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-restore'; Start-Sleep -Milliseconds 300 }
-      Select-SettingsOption $setWin2 'Hands-free' 'Press twice' 'settings-key-mode-restore-lock' | Out-Null
+      $setHwnd2 = $script:foundSettingsHwnd
+      if ($null -ne $setWin2) {
+        $basicsTab2 = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-restore'
+        if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-restore' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 300 }
+        Select-SettingsOption $setWin2 'Hands-free' 'Press twice' 'settings-key-mode-restore-lock' | Out-Null
+      }
       if ($persistedOff -and $keyModeCounterCheckOk -and $keyModeEffectOk) {
         Record-Step 'settings-key-mode' 'PASS' 'Counter-check locked (>=1.5s) with Press twice; Off saved across restart; double-press did not lock (1.5s); restored Press twice'
       } else {
         Dump-WindowControls $setWin2 'settings-key-mode-fail'
-        Record-Step 'settings-key-mode' 'FAIL' "countercheck_locked=$keyModeCounterCheckOk changed=$changedKeyMode readback='$keyModeText' persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk"
+        $kmErrPrefix = if (-not [string]::IsNullOrEmpty($keyModeSetErr)) { "$keyModeSetErr; " } else { '' }
+        Record-Step 'settings-key-mode' 'FAIL' "${kmErrPrefix}countercheck_locked=$keyModeCounterCheckOk changed=$changedKeyMode readback='$keyModeText' persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk"
       }
 
       # Read back stop phrases (now visible again under Press twice) + effect
-      $stopVal = Get-TextareaValue $setWin2 'Phrases that finish a dictation'
+      $stopVal = if ($null -ne $setWin2) { Get-TextareaValue $setWin2 'Phrases that finish a dictation' } else { '' }
       $persistedStop = $changedStopPhrase -and ($stopVal -match 'stop proof')
       $stopEffectOk = $false
       $stopGot = ''
@@ -2200,22 +2514,26 @@ try {
       }
       # Restore default stop phrases (empty = built-in)
       $setWin2 = Open-StellaDictationSettings $script:appProc.Id
-      $basicsTabR = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-stop-restore'
-      if ($null -ne $basicsTabR) { Click-AutomationControl $basicsTabR 'settings-tab-basics-stop-restore'; Start-Sleep -Milliseconds 250 }
-      if ($persistedStop) {
-        Set-TextareaAndBlur $setWin2 'Phrases that finish a dictation' '' 'settings-stop-phrase-restore' | Out-Null
+      $setHwnd2 = $script:foundSettingsHwnd
+      if ($null -ne $setWin2) {
+        $basicsTabR = Wait-SettingsControl $setWin2 'Basics' 6000 'settings-tab-basics-stop-restore'
+        if ($null -ne $basicsTabR) { Click-AutomationControl $basicsTabR 'settings-tab-basics-stop-restore' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 250 }
+        if ($persistedStop) {
+          Set-TextareaAndBlur $setWin2 'Phrases that finish a dictation' '' 'settings-stop-phrase-restore' | Out-Null
+        }
       }
       if ($persistedStop -and $stopEffectOk) {
         Record-Step 'settings-stop-phrases' 'PASS' "Custom stop phrase saved across restart; dictation ended by itself and typed '$stopGot' without phrase; restored default"
       } else {
         Dump-WindowControls $setWin2 'settings-stop-phrases-fail'
-        Record-Step 'settings-stop-phrases' 'FAIL' "changed=$changedStopPhrase persisted=$persistedStop readback='$stopVal' effect=$stopEffectOk got='$stopGot'"
+        $stopErrPrefix = if (-not [string]::IsNullOrEmpty($stopSetErr)) { "$stopSetErr; " } else { '' }
+        Record-Step 'settings-stop-phrases' 'FAIL' "${stopErrPrefix}changed=$changedStopPhrase persisted=$persistedStop readback='$stopVal' effect=$stopEffectOk got='$stopGot'"
       }
 
       # Read back Transcription tab (citation form) + effect (compare OFF vs ON for "section two subsection one")
-      $transTab2 = Wait-SettingsControl $setWin2 'Transcription' 6000 'settings-tab-trans-readback'
-      if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-readback'; Start-Sleep -Milliseconds 300 }
-      $citAfter = Wait-SettingsControl $setWin2 'Format legal citations' 6000 'settings-cit-readback'
+      $transTab2 = if ($null -ne $setWin2) { Wait-SettingsControl $setWin2 'Transcription' 6000 'settings-tab-trans-readback' } else { $null }
+      if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-readback' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 300 }
+      $citAfter = if ($null -ne $setWin2) { Wait-SettingsControl $setWin2 'Format legal citations' 6000 'settings-cit-readback' } else { $null }
       $persistedCitOff = $changedCitation -and ($null -ne $citAfter) -and (-not (Test-AutomationControlSelected $citAfter))
       $citOffText = ''
       $citOnText = ''
@@ -2232,10 +2550,13 @@ try {
         }
         # Restore Format legal citations ON and dictate the same phrase
         $setWin2 = Open-StellaDictationSettings $script:appProc.Id
-        $transTab2 = Wait-SettingsControl $setWin2 'Transcription' 6000 'settings-tab-trans-restore'
-        if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-restore'; Start-Sleep -Milliseconds 300 }
-        $citRestore = Wait-SettingsControl $setWin2 'Format legal citations' 6000 'settings-cit-restore'
-        if ($null -ne $citRestore) { Click-AutomationControl $citRestore 'settings-citation-restore'; Start-Sleep -Milliseconds 400 }
+        $setHwnd2 = $script:foundSettingsHwnd
+        if ($null -ne $setWin2) {
+          $transTab2 = Wait-SettingsControl $setWin2 'Transcription' 6000 'settings-tab-trans-restore'
+          if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-restore' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 300 }
+          $citRestore = Wait-SettingsControl $setWin2 'Format legal citations' 6000 'settings-cit-restore'
+          if ($null -ne $citRestore) { Click-AutomationControl $citRestore 'settings-citation-restore' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 400 }
+        }
         $hwndCitOn = Start-FreshNotepad
         if ($hwndCitOn -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndCitOn 'settings-cit-on-focus')) {
           if (Start-HandsFreeLocked 'settings-cit-on-rec') {
@@ -2247,27 +2568,29 @@ try {
         Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
         $citEffectOk = ($citOffText -ceq 'section two subsection one') -and ($citOnText -ceq 'section 2(1)')
       } elseif ($null -ne $citAfter -and (-not (Test-AutomationControlSelected $citAfter))) {
-        Click-AutomationControl $citAfter 'settings-citation-restore'
+        Click-AutomationControl $citAfter 'settings-citation-restore' $setHwnd2 | Out-Null
         Start-Sleep -Milliseconds 300
       }
       if ($persistedCitOff -and $citEffectOk) {
         Record-Step 'settings-citation-form' 'PASS' "Saved across restart; off='$citOffText' vs on='$citOnText'; restored ON"
       } else {
         Dump-WindowControls $setWin2 'settings-citation-form-fail'
-        Record-Step 'settings-citation-form' 'FAIL' "changed=$changedCitation persisted_off=$persistedCitOff off='$citOffText' on='$citOnText'"
+        $citErrPrefix = if (-not [string]::IsNullOrEmpty($citSetErr)) { "$citSetErr; " } else { '' }
+        Record-Step 'settings-citation-form' 'FAIL' "${citErrPrefix}changed=$changedCitation persisted_off=$persistedCitOff off='$citOffText' on='$citOnText'"
       }
 
       # Read back Clean up tab
       $setWin2 = Open-StellaDictationSettings $script:appProc.Id
-      $cleanTab2 = Wait-SettingsControl $setWin2 'Clean up' 6000 'settings-tab-clean-readback'
-      if ($null -ne $cleanTab2) { Click-AutomationControl $cleanTab2 'settings-tab-clean-readback'; Start-Sleep -Milliseconds 350 }
+      $setHwnd2 = $script:foundSettingsHwnd
+      $cleanTab2 = if ($null -ne $setWin2) { Wait-SettingsControl $setWin2 'Clean up' 6000 'settings-tab-clean-readback' } else { $null }
+      if ($null -ne $cleanTab2) { Click-AutomationControl $cleanTab2 'settings-tab-clean-readback' $setHwnd2 | Out-Null; Start-Sleep -Milliseconds 350 }
 
       if (-not $changedCleanupPlace) {
         Record-Step 'settings-cleanup-place' 'NOT RUN' 'Runs on is hidden without a signed-in Claude Code on the runner'
       } else {
-        $placeText = Get-SelectTriggerText $setWin2 'Runs on'
+        $placeText = if ($null -ne $setWin2) { Get-SelectTriggerText $setWin2 'Runs on' } else { '' }
         $persistedCloud = ($placeText -match 'Cloud')
-        Select-SettingsOption $setWin2 'Runs on' 'Automatic' 'settings-cleanup-place-restore' | Out-Null
+        if ($null -ne $setWin2) { Select-SettingsOption $setWin2 'Runs on' 'Automatic' 'settings-cleanup-place-restore' | Out-Null }
         if ($persistedCloud) {
           Record-Step 'settings-cleanup-place' 'PASS' 'Runs on Cloud saved across restart and restored Automatic'
         } else {
@@ -2276,17 +2599,18 @@ try {
         }
       }
 
-      $instrVal = Get-TextareaValue $setWin2 'Your instructions'
+      $instrVal = if ($null -ne $setWin2) { Get-TextareaValue $setWin2 'Your instructions' } else { '' }
       $persistedInstr = $changedCleanupInstr -and ($instrVal.Trim() -ceq 'Use British spelling.')
       if ($persistedInstr) {
         Set-TextareaAndBlur $setWin2 'Your instructions' '' 'settings-cleanup-instr-restore' | Out-Null
         Record-Step 'settings-cleanup-instructions' 'PASS' 'Your instructions saved across restart and restored empty (AI cleanup effect requires signed-in provider)'
       } else {
         Dump-WindowControls $setWin2 'settings-cleanup-instructions-fail'
-        Record-Step 'settings-cleanup-instructions' 'FAIL' "changed=$changedCleanupInstr readback='$instrVal'"
+        $instrErrPrefix = if (-not [string]::IsNullOrEmpty($instrSetErr)) { "$instrSetErr; " } else { '' }
+        Record-Step 'settings-cleanup-instructions' 'FAIL' "${instrErrPrefix}changed=$changedCleanupInstr readback='$instrVal'"
       }
 
-      $voiceVal = Get-TextareaValue $setWin2 'Phrases that start an instruction'
+      $voiceVal = if ($null -ne $setWin2) { Get-TextareaValue $setWin2 'Phrases that start an instruction' } else { '' }
       $persistedInstrPhrase = $changedInstrPhrase -and ($voiceVal -match 'proof note')
       $instrPhraseEffectOk = $false
       $instrPhraseGot = ''
@@ -2294,9 +2618,10 @@ try {
         $cleanupSwitch = Wait-SettingsControl $setWin2 'Clean up with AI' 5000 'settings-cleanup-switch'
         $toggledCleanupOff = $false
         if ($null -ne $cleanupSwitch -and (Test-AutomationControlSelected $cleanupSwitch)) {
-          Click-AutomationControl $cleanupSwitch 'settings-cleanup-off-for-instr-phrase'
-          Start-Sleep -Milliseconds 350
-          $toggledCleanupOff = $true
+          if (Click-AutomationControl $cleanupSwitch 'settings-cleanup-off-for-instr-phrase' $setHwnd2) {
+            Start-Sleep -Milliseconds 350
+            $toggledCleanupOff = $true
+          }
         }
         Set-Content -Path $proofTextFile -Value 'hello world proof note make it formal' -NoNewline -Encoding UTF8
         $hwndIp = Start-FreshNotepad
@@ -2311,19 +2636,24 @@ try {
         Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
         # Restore instruction phrases default and leave Clean up with AI OFF as install configured it
         $setWinRestoreCl = Open-StellaDictationSettings $script:appProc.Id
-        $cleanTabR = Wait-SettingsControl $setWinRestoreCl 'Clean up' 6000 'settings-tab-clean-restore'
-        if ($null -ne $cleanTabR) { Click-AutomationControl $cleanTabR 'settings-tab-clean-restore'; Start-Sleep -Milliseconds 300 }
-        Set-TextareaAndBlur $setWinRestoreCl 'Phrases that start an instruction' '' 'settings-instr-phrase-restore' | Out-Null
+        $setHwndRestoreCl = $script:foundSettingsHwnd
+        if ($null -ne $setWinRestoreCl) {
+          $cleanTabR = Wait-SettingsControl $setWinRestoreCl 'Clean up' 6000 'settings-tab-clean-restore'
+          if ($null -ne $cleanTabR) { Click-AutomationControl $cleanTabR 'settings-tab-clean-restore' $setHwndRestoreCl | Out-Null; Start-Sleep -Milliseconds 300 }
+          Set-TextareaAndBlur $setWinRestoreCl 'Phrases that start an instruction' '' 'settings-instr-phrase-restore' | Out-Null
+        }
       }
       if ($persistedInstrPhrase -and $instrPhraseEffectOk) {
         Record-Step 'settings-instruction-phrases' 'PASS' "Instruction phrase saved across restart; with cleanup off typed '$instrPhraseGot' (instruction stripped); restored defaults"
       } else {
         Dump-WindowControls $setWin2 'settings-instruction-phrases-fail'
-        Record-Step 'settings-instruction-phrases' 'FAIL' "changed=$changedInstrPhrase persisted=$persistedInstrPhrase readback='$voiceVal' effect=$instrPhraseEffectOk got='$instrPhraseGot'"
+        $ipErrPrefix = if (-not [string]::IsNullOrEmpty($instrPhraseSetErr)) { "$instrPhraseSetErr; " } else { '' }
+        Record-Step 'settings-instruction-phrases' 'FAIL' "${ipErrPrefix}changed=$changedInstrPhrase persisted=$persistedInstrPhrase readback='$voiceVal' effect=$instrPhraseEffectOk got='$instrPhraseGot'"
       }
 
       Record-Step 'settings-cleanup-models' 'NOT RUN' 'Needs sign-in and network to fetch organization cleanup models'
       Record-Step 'settings-cleanup-model' 'NOT RUN' 'Needs sign-in and network for cleanup model list'
+      }
     }
   }
   Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
@@ -2336,17 +2666,28 @@ try {
   # Pass 3: Choose "Type it" in the real settings window ("Insert text" Select), restart, read back, verify typing mode, then restore "Paste it"
   if (-not (Test-PassEnabled 'pass3')) {
     Record-Step 'pass3-type-mode' 'NOT RUN' 'left out on purpose'
+  } elseif (-not $script:setupFinishedOk) {
+    Record-Step 'pass3-type-mode' 'NOT RUN' 'setup not finished'
   } else {
   $setWinType = Open-StellaDictationSettings $script:appProc.Id
+  $setHwndType = $script:foundSettingsHwnd
   $pickedType = $false
+  $p3Err = $script:lastSettingsOpenError
   if ($null -ne $setWinType) {
     $basicsP3 = Wait-SettingsControl $setWinType 'Basics' 6000 'pass3-tab-basics'
-    if ($null -ne $basicsP3) { Click-AutomationControl $basicsP3 'pass3-tab-basics'; Start-Sleep -Milliseconds 300 }
-    $pickedType = Select-SettingsOption $setWinType 'Insert text' 'Type it' 'pass3-select-type-it'
+    $basicsP3Ok = if ($null -ne $basicsP3) { Click-AutomationControl $basicsP3 'pass3-tab-basics' $setHwndType } else { $true }
+    if ($basicsP3Ok) {
+      Start-Sleep -Milliseconds 300
+      $pickedType = Select-SettingsOption $setWinType 'Insert text' 'Type it' 'pass3-select-type-it'
+      if (-not $pickedType) { $p3Err = $script:lastClickError }
+    } else {
+      $p3Err = $script:lastClickError
+    }
   }
   if (-not $pickedType) {
     Dump-WindowControls $setWinType 'pass3-type-mode-select-fail'
-    Record-Step 'pass3-type-mode' 'FAIL' 'Could not choose "Type it" in Insert text select in Settings -> Dictation'
+    $p3Prefix = if (-not [string]::IsNullOrEmpty($p3Err)) { "$p3Err; " } else { '' }
+    Record-Step 'pass3-type-mode' 'FAIL' "${p3Prefix}Could not choose `"Type it`" in Insert text select in Settings -> Dictation"
   } else {
     Start-Sleep -Milliseconds 500
     Stop-Process -Id $script:appProc.Id -Force -ErrorAction SilentlyContinue
@@ -2359,11 +2700,12 @@ try {
       Record-Step 'pass3-type-mode' 'FAIL' "Restart failed: $($reboot.Reason)"
     } else {
       $setWinVerify = Open-StellaDictationSettings $script:appProc.Id
-      $insertTextVal = Get-SelectTriggerText $setWinVerify 'Insert text'
+      $insertTextVal = if ($null -ne $setWinVerify) { Get-SelectTriggerText $setWinVerify 'Insert text' } else { '' }
       $persistedType = ($insertTextVal -match 'Type it')
       if (-not $persistedType) {
         Dump-WindowControls $setWinVerify 'pass3-type-mode-readback-fail'
-        Record-Step 'pass3-type-mode' 'FAIL' "`"Type it`" (dictation_set_insert_text) did not persist after restart (readback='$insertTextVal')"
+        $p3vPrefix = if ($null -eq $setWinVerify -and -not [string]::IsNullOrEmpty($script:lastSettingsOpenError)) { "$($script:lastSettingsOpenError); " } else { '' }
+        Record-Step 'pass3-type-mode' 'FAIL' "${p3vPrefix}`"Type it`" (dictation_set_insert_text) did not persist after restart (readback='$insertTextVal')"
       } else {
         $hwnd = Start-FreshNotepad
         if ($hwnd -eq [IntPtr]::Zero -or (-not (Ensure-ForegroundWindow $hwnd 'pass3-notepad-focus'))) {
@@ -2409,9 +2751,12 @@ try {
       }
       # Restore "Paste it" cleanly before remaining passes
       $setWinRestore = Open-StellaDictationSettings $script:appProc.Id
-      $basicsP3R = Wait-SettingsControl $setWinRestore 'Basics' 6000 'pass3-restore-basics'
-      if ($null -ne $basicsP3R) { Click-AutomationControl $basicsP3R 'pass3-restore-basics'; Start-Sleep -Milliseconds 250 }
-      Select-SettingsOption $setWinRestore 'Insert text' 'Paste it' 'pass3-restore-paste-it' | Out-Null
+      $setHwndRestore = $script:foundSettingsHwnd
+      if ($null -ne $setWinRestore) {
+        $basicsP3R = Wait-SettingsControl $setWinRestore 'Basics' 6000 'pass3-restore-basics'
+        if ($null -ne $basicsP3R) { Click-AutomationControl $basicsP3R 'pass3-restore-basics' $setHwndRestore | Out-Null; Start-Sleep -Milliseconds 250 }
+        Select-SettingsOption $setWinRestore 'Insert text' 'Paste it' 'pass3-restore-paste-it' | Out-Null
+      }
     }
   }
   }
@@ -2438,7 +2783,7 @@ try {
       [System.Windows.Forms.Clipboard]::SetText('Prior pass4 clipboard')
       Start-Sleep -Milliseconds 200
       if ($target4.Hwnd -eq [IntPtr]::Zero) {
-        Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not open within 25s (exited=$($target4.Exited))"
+        Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not open within 25s (exited=$($target4.Exited) exit_code=$($target4.ExitCode) $($target4.Output))"
       } elseif (-not (Ensure-ForegroundWindow $target4.Hwnd 'pass4-target-focus')) {
         Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not hold foreground focus (fg=$([WinProofNative]::GetForegroundWindow()) want=$($target4.Hwnd))"
       } else {
@@ -2516,12 +2861,19 @@ try {
       $seqBefore5 = [WinProofNative]::GetClipboardSequenceNumber()
       # Start hidden early reader and wait until it is polling BEFORE bringing target5 to the front.
       $reader5 = Start-EarlyClipboardReader $seqBefore5 $readerOut5 $readerReady5
-      $readerReadyOk = Wait-Until 5000 'pass5-reader-ready' { Test-Path $readerReady5 }
+      $readerReadyOk = Wait-Until 10000 'pass5-reader-ready' {
+        $reader5.Proc.Refresh()
+        (Test-Path $readerReady5) -or $reader5.Proc.HasExited
+      }
+      $readerReadyOk = Test-Path $readerReady5
       $target5 = Start-ProofTargetWindow 'delayed-read' 2000 '' $out5
       if (-not $readerReadyOk) {
-        Record-Step 'pass5-early-reader-hold' 'FAIL' 'Early clipboard reader did not become ready'
+        $reader5.Proc.Refresh()
+        $rExit = if ($reader5.Proc.HasExited) { $reader5.Proc.ExitCode } else { 'running' }
+        $rIo = Format-ChildProcessOutput $reader5.StdoutPath $reader5.StderrPath
+        Record-Step 'pass5-early-reader-hold' 'FAIL' "Early clipboard reader did not become ready (exited=$($reader5.Proc.HasExited) exit_code=$rExit $rIo)"
       } elseif ($target5.Hwnd -eq [IntPtr]::Zero) {
-        Record-Step 'pass5-early-reader-hold' 'FAIL' "Target window did not open within 25s (exited=$($target5.Exited))"
+        Record-Step 'pass5-early-reader-hold' 'FAIL' "Target window did not open within 25s (exited=$($target5.Exited) exit_code=$($target5.ExitCode) $($target5.Output))"
       } elseif (-not (Ensure-ForegroundWindow $target5.Hwnd 'pass5-target-focus')) {
         Record-Step 'pass5-early-reader-hold' 'FAIL' "Target window did not hold foreground focus (fg=$([WinProofNative]::GetForegroundWindow()) want=$($target5.Hwnd))"
       } else {
@@ -2557,8 +2909,8 @@ try {
         }
       }
     } finally {
-      if ($null -ne $reader5 -and -not $reader5.HasExited) {
-        Stop-Process -Id $reader5.Id -Force -ErrorAction SilentlyContinue
+      if ($null -ne $reader5 -and $null -ne $reader5.Proc -and -not $reader5.Proc.HasExited) {
+        Stop-Process -Id $reader5.Proc.Id -Force -ErrorAction SilentlyContinue
       }
       if ($null -ne $target5 -and $null -ne $target5.Proc -and -not $target5.Proc.HasExited) {
         Stop-Process -Id $target5.Proc.Id -Force -ErrorAction SilentlyContinue
