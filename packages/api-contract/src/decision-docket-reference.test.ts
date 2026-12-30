@@ -1578,6 +1578,7 @@ test("attachment year alternatives skip stated sheets and never bridge explicit 
   expect(alternate("8 To 90/2003")).toBe("8 To 90/03");
   expect(alternate("8 To 90/03-24")).toBeNull();
   expect(alternate("8 To 90/2003 - II.")).toBeNull();
+  expect(alternate("8 To 90 / 03 - II., III.")).toBeNull();
   expect(alternate("8 To 90/1903")).toBeNull();
   expect(alternate("8 To 90/03", "1904-01-02")).toBe("8 To 90/1903");
   expect(alternate("8 To 90/2003", "1904-01-02")).toBeNull();
@@ -1585,7 +1586,7 @@ test("attachment year alternatives skip stated sheets and never bridge explicit 
   expect(alternate("5 To 90/1999", "2001-03-01")).toBe("5 To 90/99");
   expect(alternate("5 To 90/2099", "2001-03-01")).toBeNull();
   expect(alternate("5 To 90/01", "2001-03-01")).toBe("5 To 90/2001");
-  expect(alternate("5 To 90/99", "1899-03-01")).toBeNull();
+  expect(alternate("5 To 90/99", "1901-03-01")).toBe("5 To 90/1899");
   expect(docketFamilyKeysToRead("8 To 90/03", "CZE", "same_case")).toEqual([
     "8to90/03",
   ]);

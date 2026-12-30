@@ -520,6 +520,7 @@ test("year alternatives require the same court, day and century and leave compet
   for (const stated of [
     { ...input, sheetNumber: "25" },
     { ...input, caseNumber: "8 To 95/03 - II." },
+    { ...input, caseNumber: "8 To 95 / 03 - II., III." },
   ]) {
     expect(await f.match(stated)).toEqual({ type: "none" });
   }
