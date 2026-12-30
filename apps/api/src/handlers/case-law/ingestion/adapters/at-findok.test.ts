@@ -1902,10 +1902,29 @@ describe("Austrian Findok adapter", () => {
     expect(partialWithoutRaw).not.toContain("ECLI:AT:BFG:2026:RV.2100968.2026");
     expect(partialWithoutRaw).not.toContain("EKBSG");
 
-    // 6. Unidentified group beside a matching group must refuse
-    // so foreign text and foreign ECLI cannot enter through the unidentified segment.
-    const unidentifiedBesideMatch = `<Segmente>
+    // 6a. A group carrying a foreign ECLI beside a matching group must refuse
+    // as an identity mismatch so foreign text and foreign ECLI cannot enter.
+    const foreignEcliBesideMatch = `<Segmente>
       <Segment><Grundk><ecli>ECLI:AT:BFG:2020:RV.1.2020</ecli></Grundk><Segk><txt>Foreign decision text</txt></Segk></Segment>
+      <Segment><Grundk><stammnr>152257</stammnr></Grundk><Segk><txt>Correct decision text</txt></Segk></Segment>
+    </Segmente>`;
+    const foreignEcliBesideMatchResult = assembleAtFindokDecision(
+      { collection: "bfg", item },
+      { documentXml: foreignEcliBesideMatch },
+    );
+    expect(foreignEcliBesideMatchResult.isListingOnly).toBe(true);
+    const foreignEcliBesideStatus: unknown =
+      foreignEcliBesideMatchResult.metadata["detailStatus"];
+    expect(foreignEcliBesideStatus).toBe("detail-identity-mismatch");
+    expect(foreignEcliBesideMatchResult.fulltext).toBeUndefined();
+    expect(
+      JSON.stringify({ ...foreignEcliBesideMatchResult, sourceRaw: undefined }),
+    ).not.toContain("ECLI:AT:BFG:2020:RV.1.2020");
+
+    // 6b. An unidentified group (no identity fields at all) beside a matching
+    // group must refuse as identity-missing.
+    const unidentifiedBesideMatch = `<Segmente>
+      <Segment><Grundk></Grundk><Segk><txt>Unidentified decision text</txt></Segk></Segment>
       <Segment><Grundk><stammnr>152257</stammnr></Grundk><Segk><txt>Correct decision text</txt></Segk></Segment>
     </Segmente>`;
     const unidentifiedResult = assembleAtFindokDecision(
@@ -1917,9 +1936,6 @@ describe("Austrian Findok adapter", () => {
       unidentifiedResult.metadata["detailStatus"];
     expect(unidentifiedStatus).toBe("detail-identity-missing");
     expect(unidentifiedResult.fulltext).toBeUndefined();
-    expect(
-      JSON.stringify({ ...unidentifiedResult, sourceRaw: undefined }),
-    ).not.toContain("ECLI:AT:BFG:2020:RV.1.2020");
 
     // 7. Two different dates inside one group must refuse.
     const conflictingDates = baseXml.replace(
@@ -1946,6 +1962,51 @@ describe("Austrian Findok adapter", () => {
     );
     expect(emptyGrundkResult.isListingOnly).not.toBe(true);
     expect(emptyGrundkResult.fulltext).toBeTruthy();
+
+    // 9. Two Grundk in ONE Segment where the first carries only a foreign ECLI
+    //    must refuse and never leak the foreign ECLI or text.
+    const twoGrundkForeignEcli = `<Segmente><Segment><Grundk><ecli>ECLI:AT:BFG:2020:RV.1.2020</ecli></Grundk><Grundk><stammnr>152257</stammnr></Grundk><Segk><txt>Decision text</txt></Segk></Segment></Segmente>`;
+    const foreignEcliResult = assembleAtFindokDecision(
+      { collection: "bfg", item },
+      { documentXml: twoGrundkForeignEcli },
+    );
+    expect(foreignEcliResult.isListingOnly).toBe(true);
+    const foreignEcliStatus: unknown =
+      foreignEcliResult.metadata["detailStatus"];
+    expect(foreignEcliStatus).toBe("detail-identity-mismatch");
+    expect(foreignEcliResult.fulltext).toBeUndefined();
+    expect(
+      JSON.stringify({ ...foreignEcliResult, sourceRaw: undefined }),
+    ).not.toContain("ECLI:AT:BFG:2020:RV.1.2020");
+
+    // 10. Two Grundk in ONE Segment where the first carries non-identity facts
+    //     without its own evidence must refuse as detail-identity-missing.
+    const twoGrundkUnidentified = `<Segmente><Segment><Grundk><betreff>Foreign subject</betreff></Grundk><Grundk><stammnr>152257</stammnr></Grundk><Segk><txt>Decision text</txt></Segk></Segment></Segmente>`;
+    const twoGrundkResult = assembleAtFindokDecision(
+      { collection: "bfg", item },
+      { documentXml: twoGrundkUnidentified },
+    );
+    expect(twoGrundkResult.isListingOnly).toBe(true);
+    const twoGrundkStatus: unknown = twoGrundkResult.metadata["detailStatus"];
+    expect(twoGrundkStatus).toBe("detail-identity-missing");
+    expect(twoGrundkResult.fulltext).toBeUndefined();
+    expect(
+      JSON.stringify({ ...twoGrundkResult, sourceRaw: undefined }),
+    ).not.toContain("Foreign subject");
+
+    // 11. Single Grundk with matching stammnr but a foreign ECLI must refuse.
+    const singleForeignEcli = baseXml.replace(
+      "<ecli>ECLI:AT:BFG:2026:RV.7500368.2026</ecli>",
+      () => "<ecli>ECLI:AT:BFG:2020:RV.1.2020</ecli>",
+    );
+    const singleEcliResult = assembleAtFindokDecision(
+      { collection: "bfg", item },
+      { documentXml: singleForeignEcli },
+    );
+    expect(singleEcliResult.isListingOnly).toBe(true);
+    const singleEcliStatus: unknown = singleEcliResult.metadata["detailStatus"];
+    expect(singleEcliStatus).toBe("detail-identity-mismatch");
+    expect(singleEcliResult.fulltext).toBeUndefined();
   });
 
   it.each(

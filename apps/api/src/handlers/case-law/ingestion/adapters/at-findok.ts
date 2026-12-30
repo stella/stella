@@ -875,7 +875,7 @@ const DETAIL_STATUS = {
 const FINDOK_DETAIL_IDENTITY_MISMATCH =
   "case_law.ingestion.findok_detail_identity_mismatch";
 
-type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket";
+type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket" | "ecli";
 
 type FindokIdentityComparison = "agrees" | "missing" | "conflicts";
 
@@ -916,22 +916,34 @@ const decodedOccurrenceText = (occurrence: StoredFindokOccurrence): string =>
     .join("")
     .trim();
 
-type FindokSegmentScope = {
+type FindokGrundkScope = {
   contributing: boolean;
-  grundkStammnrs: string[];
-  segkStammnrs: string[];
+  stammnrs: string[];
   authorities: string[];
   days: string[];
   dockets: string[];
+  eclis: string[];
+};
+
+const emptyGrundkScope = (): FindokGrundkScope => ({
+  contributing: false,
+  stammnrs: [],
+  authorities: [],
+  days: [],
+  dockets: [],
+  eclis: [],
+});
+
+type FindokSegmentScope = {
+  contributing: boolean;
+  grundks: Map<number, FindokGrundkScope>;
+  segkStammnrs: string[];
 };
 
 const emptySegmentScope = (): FindokSegmentScope => ({
   contributing: false,
-  grundkStammnrs: [],
+  grundks: new Map(),
   segkStammnrs: [],
-  authorities: [],
-  days: [],
-  dockets: [],
 });
 
 const ancestorContainer = (
@@ -991,22 +1003,34 @@ const collectFindokSegmentScopes = (
       }
       continue;
     }
+    if (grundk === null) {
+      continue;
+    }
+    let grundkScope = scope.grundks.get(grundk);
+    if (grundkScope === undefined) {
+      grundkScope = emptyGrundkScope();
+      scope.grundks.set(grundk, grundkScope);
+    }
+    grundkScope.contributing = true;
     switch (node.localName) {
       case "stammnr":
-        scope.grundkStammnrs.push(text);
+        grundkScope.stammnrs.push(text);
         break;
       case "behoerde":
-        scope.authorities.push(text);
+        grundkScope.authorities.push(text);
         break;
       case "appdat": {
         const parsed = parseDate(text);
         if (parsed !== undefined) {
-          scope.days.push(parsed);
+          grundkScope.days.push(parsed);
         }
         break;
       }
       case "gz":
-        scope.dockets.push(text);
+        grundkScope.dockets.push(text);
+        break;
+      case "ecli":
+        grundkScope.eclis.push(text);
         break;
       default:
         break;
@@ -1075,6 +1099,136 @@ const compareFindokDocketSets = (
   return "conflicts";
 };
 
+const isForeignFindokEcli = (
+  rawEcli: string,
+  listedAuthority: string,
+  decisionDate: string,
+  listedTokens: Set<string>,
+): boolean => {
+  const match = /^ECLI:AT:([^:]+):(\d{4}):([^:\s]+)$/iu.exec(rawEcli.trim());
+  if (match === null) {
+    return false;
+  }
+  const [, courtPart, yearPart, docketPart] = match;
+  if (
+    courtPart === undefined ||
+    yearPart === undefined ||
+    docketPart === undefined
+  ) {
+    return false;
+  }
+  if (
+    listedAuthority !== "" &&
+    courtPart.toLocaleLowerCase("de-AT") !== listedAuthority
+  ) {
+    return true;
+  }
+  if (yearPart !== decisionDate.slice(0, 4)) {
+    return true;
+  }
+  const docketMatch = /^([A-Z]{1,3})\.(\d+)\.(\d{4})/iu.exec(docketPart);
+  if (docketMatch !== null && listedTokens.size > 0) {
+    const [, prefix, serial, year] = docketMatch;
+    if (prefix !== undefined && serial !== undefined && year !== undefined) {
+      const normalized = `${prefix}/${serial}/${year}`.toLocaleLowerCase(
+        "de-AT",
+      );
+      if (!listedTokens.has(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+type EvaluateFindokGrundkOptions = {
+  grundk: FindokGrundkScope;
+  extraStammnrs: readonly string[];
+  stammnrText: string;
+  listedAuthority: string;
+  decisionDate: string;
+  listedTokens: Set<string>;
+};
+
+const evaluateFindokGrundk = ({
+  grundk,
+  extraStammnrs,
+  stammnrText,
+  listedAuthority,
+  decisionDate,
+  listedTokens,
+}: EvaluateFindokGrundkOptions): {
+  conflicts: FindokIdentityField[];
+  matched: boolean;
+} => {
+  const allStammnrs = [...grundk.stammnrs, ...extraStammnrs];
+  let stammnr: FindokIdentityComparison = "missing";
+  if (allStammnrs.length > 0) {
+    stammnr = allStammnrs.every((value) => value === stammnrText)
+      ? "agrees"
+      : "conflicts";
+  }
+  let behoerde: FindokIdentityComparison = "missing";
+  if (listedAuthority !== "" && grundk.authorities.length > 0) {
+    behoerde = grundk.authorities.every(
+      (value) => value.toLocaleLowerCase("de-AT") === listedAuthority,
+    )
+      ? "agrees"
+      : "conflicts";
+  }
+  let day: FindokIdentityComparison = "missing";
+  if (grundk.days.length > 0) {
+    day = grundk.days.every((value) => value === decisionDate)
+      ? "agrees"
+      : "conflicts";
+  }
+  const rawDocket = compareFindokDocketSets(
+    listedTokens,
+    normalizeFindokDocketTokens(grundk.dockets),
+  );
+  let docket: FindokIdentityComparison;
+  if (rawDocket === "partial") {
+    docket =
+      day === "agrees" && (stammnr === "agrees" || behoerde === "agrees")
+        ? "agrees"
+        : "conflicts";
+  } else {
+    docket = rawDocket;
+  }
+  const ecli: FindokIdentityComparison = grundk.eclis.some((value) =>
+    isForeignFindokEcli(value, listedAuthority, decisionDate, listedTokens),
+  )
+    ? "conflicts"
+    : "missing";
+
+  const results = {
+    stammnr,
+    behoerde,
+    day,
+    docket,
+    ecli,
+  } as const satisfies Record<FindokIdentityField, FindokIdentityComparison>;
+
+  const conflicts: FindokIdentityField[] = [];
+  for (const field of [
+    "stammnr",
+    "behoerde",
+    "day",
+    "docket",
+    "ecli",
+  ] as const) {
+    if (results[field] === "conflicts") {
+      conflicts.push(field);
+    }
+  }
+  const matched =
+    conflicts.length === 0 &&
+    (results.stammnr === "agrees" ||
+      (results.docket === "agrees" &&
+        (results.behoerde === "agrees" || results.day === "agrees")));
+  return { conflicts, matched };
+};
+
 type EvaluateFindokSegmentOptions = {
   scope: FindokSegmentScope;
   stammnrText: string;
@@ -1093,60 +1247,49 @@ const evaluateFindokSegmentScope = ({
   conflicts: FindokIdentityField[];
   matched: boolean;
 } => {
-  const allStammnrs = [...scope.grundkStammnrs, ...scope.segkStammnrs];
-  let stammnr: FindokIdentityComparison = "missing";
-  if (allStammnrs.length > 0) {
-    stammnr = allStammnrs.every((value) => value === stammnrText)
-      ? "agrees"
-      : "conflicts";
-  }
-  let behoerde: FindokIdentityComparison = "missing";
-  if (listedAuthority !== "" && scope.authorities.length > 0) {
-    behoerde = scope.authorities.every(
-      (value) => value.toLocaleLowerCase("de-AT") === listedAuthority,
-    )
-      ? "agrees"
-      : "conflicts";
-  }
-  let day: FindokIdentityComparison = "missing";
-  if (scope.days.length > 0) {
-    day = scope.days.every((value) => value === decisionDate)
-      ? "agrees"
-      : "conflicts";
-  }
-  const rawDocket = compareFindokDocketSets(
-    listedTokens,
-    normalizeFindokDocketTokens(scope.dockets),
+  const contributingGrundks = [...scope.grundks.values()].filter(
+    (entry) => entry.contributing,
   );
-  let docket: FindokIdentityComparison;
-  if (rawDocket === "partial") {
-    docket =
-      day === "agrees" && (stammnr === "agrees" || behoerde === "agrees")
-        ? "agrees"
-        : "conflicts";
-  } else {
-    docket = rawDocket;
+  if (contributingGrundks.length === 0) {
+    if (scope.segkStammnrs.length === 0) {
+      return { conflicts: [], matched: false };
+    }
+    return scope.segkStammnrs.every((value) => value === stammnrText)
+      ? { conflicts: [], matched: true }
+      : { conflicts: ["stammnr"], matched: false };
   }
-
-  const results = {
-    stammnr,
-    behoerde,
-    day,
-    docket,
-  } as const satisfies Record<FindokIdentityField, FindokIdentityComparison>;
-
-  const conflicts: FindokIdentityField[] = [];
-  for (const field of ["stammnr", "behoerde", "day", "docket"] as const) {
-    if (results[field] === "conflicts") {
-      conflicts.push(field);
+  // A single Grundk in a Segment may share its Segment's Segk stammnr
+  // (continuation); multiple Grundk in one Segment must each carry own evidence.
+  const sharedSegkStammnrs =
+    contributingGrundks.length === 1 ? scope.segkStammnrs : [];
+  const allConflicts = new Set<FindokIdentityField>();
+  if (
+    contributingGrundks.length > 1 &&
+    scope.segkStammnrs.some((value) => value !== stammnrText)
+  ) {
+    allConflicts.add("stammnr");
+  }
+  let allMatched = true;
+  for (const grundk of contributingGrundks) {
+    const { conflicts, matched } = evaluateFindokGrundk({
+      grundk,
+      extraStammnrs: sharedSegkStammnrs,
+      stammnrText,
+      listedAuthority,
+      decisionDate,
+      listedTokens,
+    });
+    for (const field of conflicts) {
+      allConflicts.add(field);
+    }
+    if (!matched) {
+      allMatched = false;
     }
   }
-  const matched =
-    conflicts.length === 0 &&
-    (results.stammnr === "agrees" ||
-      (results.docket === "agrees" &&
-        (results.behoerde === "agrees" || results.day === "agrees")));
-  return { conflicts, matched };
+  return {
+    conflicts: [...allConflicts],
+    matched: allConflicts.size === 0 && allMatched,
+  };
 };
 
 const checkFindokFiscalIdentity = (
