@@ -14,6 +14,7 @@ import {
 } from "oxc-parser";
 
 import { HOSTED_SCAN_FACTOR } from "../../../scripts/script-test-timeout";
+import { propertyTestTimeout } from "./index";
 import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
 
 const isNode = (value: unknown): value is Node =>
@@ -501,7 +502,7 @@ describe("property-test convention", () => {
     () => {
       expect(collectViolations()).toEqual([]);
     },
-    2000 * HOSTED_SCAN_FACTOR,
+    propertyTestTimeout(2000 * HOSTED_SCAN_FACTOR),
   );
 
   test("no root tooling property predicate spawns a process", () => {
@@ -747,6 +748,6 @@ describe("property-test convention", () => {
         [...withScript].toSorted(),
       );
     },
-    2400 * HOSTED_SCAN_FACTOR,
+    propertyTestTimeout(2400 * HOSTED_SCAN_FACTOR),
   );
 });
