@@ -232,6 +232,54 @@ test("Postgres selection shares the narrowed GitHub reader boundary", async () =
   });
 });
 
+test("the changed paths alone answer for the full suite, or leave it to the graph", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "postgres-paths-"));
+  const ask = (changed: readonly string[] | undefined) => {
+    const file = path.join(directory, "api-test-changed-paths");
+    rmSync(file, { force: true });
+    if (changed !== undefined) {
+      writeFileSync(file, changed.map((entry) => `${entry}\0`).join(""));
+    }
+    const { exitCode, stdout } = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        path.join(import.meta.dir, "ci-postgres-test-plan.ts"),
+        "--changed-paths-only",
+      ],
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        API_SCOPE_UNKNOWN: "false",
+        EVENT_NAME: "merge_group",
+        RUNNER_TEMP: directory,
+      },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    return { answer: stdout.toString(), succeeded: exitCode === 0 };
+  };
+  try {
+    for (const file of [
+      // A full-suite rule, one of the planner's own sources, and a path
+      // outside the graph.
+      "apps/api/src/db/schema/table.ts",
+      "scripts/ci-package-scope.ts",
+      "outside/unrecognized.bin",
+    ]) {
+      expect(ask([file]), file).toEqual({
+        answer: "full-suite\n",
+        succeeded: true,
+      });
+    }
+    expect(ask(["apps/api/src/feature/entry.ts"])).toEqual({
+      answer: "graph\n",
+      succeeded: true,
+    });
+    expect(ask(undefined)).toEqual({ answer: "", succeeded: false });
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
 test("changes to the planner's own sources widen to all", async () => {
   const plannerFiles = plannerSourceFiles();
   // A helper reached only through the planner, and one reached through a

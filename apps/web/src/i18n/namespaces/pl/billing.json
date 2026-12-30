@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Faktury zaliczkowe",
       "changed": "Kwoty uległy zmianie. Sprawdź zaktualizowany raport przed pobraniem.",
+      "currentExcess": "Bieżące nadpłaty",
       "download": "Pobierz ZIP",
       "fallback": "W razie braku daty sprzedaży stosowana jest data faktury.",
       "large": "Raport jest za duży. Wyeksportuj każdą sprawę osobno.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Przejdź do wystawienia",
       "datesAndPayment": "Daty i płatność",
       "days": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+      "defaultInstruction": "Standardowe dane faktury",
       "draftSavedTitle": "Szkic faktury zapisany",
       "dueIn": "Termin płatności",
       "dueOn": "płatna do {date}",
       "flatFee": "Ta sprawa ma wynagrodzenie ryczałtowe: faktura obejmuje uzgodnione {amount}, a czas poniżej jest nim pokryty.",
       "flatFeeLine": "Uzgodnione wynagrodzenie ryczałtowe",
       "include": "Uwzględnij na tej fakturze",
+      "instructionNotice": "Zapisz szkic i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
+      "instructionUnavailable": "Dla tej waluty lub tego nabywcy wybierz standardowe dane faktury.",
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
       "issuedTitle": "Faktura {number} wystawiona",
@@ -238,7 +242,9 @@
         "reverseCharge": "Numer VAT klienta jest zarejestrowany w innym kraju",
         "sellerNotVatPayer": "Sprzedawca nie jest czynnym podatnikiem VAT"
       },
-      "vatSummary": "Netto {net} · VAT {vat}"
+      "vatSummary": "Netto {net} · VAT {vat}",
+      "xmlBlocked": "Faktury blokujące eksport XML",
+      "xmlLimits": "Faktur z żądaniem płatności gotówką lub kartą nie można eksportować jako e-faktur ani księgowych plików XML. Pliki PDF i arkusze kalkulacyjne pozostają dostępne."
     },
     "invoiceNarrative": "Opis na fakturze",
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Ostatnia korygowana pozycja może wynosić najwyżej {amount} netto. Przy wyższej kwocie faktury korygujące przekroczyłyby pierwotną fakturę.",
         "exceedsOriginalNothingLeft": "Faktury korygujące wyczerpują już kwotę pierwotnej faktury, więc nic więcej nie można skorygować.",
         "full": "W całości",
-        "none": "Bez korekty"
+        "none": "Bez korekty",
+        "unreservedNet": "Kwota netto pozostała w tej pozycji po korektach, w tym wersjach roboczych: {amount}"
       },
       "creditExcess": "Nadpłata {amount}",
       "creditFor": "Faktura korygująca do {invoiceNumber}",
@@ -402,6 +409,7 @@
         "replacementNext": "Teraz wystaw poprawioną fakturę",
         "replacementNumber": "Poprawiona faktura {number}",
         "replacementReopened": "Poprawiona faktura była już wystawiona i znów jest wersją roboczą. Wystaw ją ponownie, a potem unieważnij.",
+        "replacementVatFinal": "Faktury korygujące, których nie można już unieważnić, zawierają inny VAT niż pierwotna faktura. Usuń poprawioną fakturę i zafakturuj pracę na nowej.",
         "replacementVoided": "Poprawiona faktura została unieważniona. Aby ponownie zafakturować pracę, wystaw fakturę korygującą na całe pozycje, a potem nową fakturę.",
         "replacementVoidedCreditNote": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
         "replacementVoidedCreditNoteNumber": "Poprawiona faktura została unieważniona, ale praca nadal jest zafakturowana tutaj. Aby zafakturować ją ponownie, unieważnij fakturę korygującą {number} i wystaw nową na całe pozycje. Jeśli klient ma unieważnioną fakturę korygującą, poinformuj go, że zastępuje ją nowa.",
@@ -581,6 +589,7 @@
       "firstCardIsDefault": "Pierwszy cennik jest domyślny.",
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
+      "inThisMatter": "w tej sprawie",
       "inlineFrom": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from}.",
       "inlineUntil": "{name} nie ma jeszcze stawki w tej sprawie. Nowa stawka obowiązuje od {from} do {to}.",
       "noRateCards": "Brak cenników",
@@ -609,7 +618,8 @@
         "matter": "Z tabeli stawek sprawy",
         "organization": "Z cennika zespołu"
       },
-      "tableNamePlaceholder": "np. Standard 2025"
+      "tableNamePlaceholder": "np. Standard 2025",
+      "usualRate": "zwykła stawka"
     },
     "refunds": {
       "confirmVoid": "Zwrot pozostanie w ewidencji jako anulowany. Środki nie zostaną przelane.",

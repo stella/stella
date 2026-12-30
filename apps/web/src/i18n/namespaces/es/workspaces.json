@@ -79,10 +79,12 @@
     "rotateAddress": "Cambiar dirección",
     "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "rotateTitle": "¿Cambiar {address}?",
+    "senderNotVerified": "sin verificar",
     "senderUnconfirmed": "Puede que este mensaje no provenga realmente de <address>{sender}</address>.",
     "sentAt": "Enviado el",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
+    "sentWithShown": "Se muestran {shown, number} de {total, number}",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
     "states": {
       "handled": "Tramitado"
@@ -93,13 +95,19 @@
     "uploadedFile": "Archivo de correo subido"
   },
   "eInvoice": {
+    "adjustment": "Ajuste",
+    "allowance": "Descuento",
+    "allowanceTotal": "Total de descuentos",
     "alreadyClaimedGross": "Importe ya deducido con IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Archivos adjuntos",
     "bankCode": "Código bancario",
     "batchPosition": "Documento {position, number} de {count, number}",
     "bic": "Código BIC",
+    "charge": "Recargo",
+    "chargeTotal": "Total de recargos",
     "customer": "Cliente",
+    "documentAdjustments": "Ajustes del documento",
     "documentTitleNumbered": "{documentType, select, invoice {Factura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Factura de anticipo {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Factura de anticipo",
@@ -114,6 +122,7 @@
     "issueDate": "Fecha de emisión",
     "lineId": "N.º",
     "lineItems": "Líneas",
+    "lineNetTotal": "Total de líneas sin IVA",
     "linesShown": "Se muestran {shown, number} de {count, plural, one {# línea} many {# líneas} other {# líneas}}",
     "netAmount": "Importe neto",
     "netTotal": "Total sin IVA",
@@ -124,6 +133,7 @@
     "paymentDueDate": "Fecha de vencimiento",
     "paymentMeansCode": "Código del medio de pago",
     "paymentReference": "Referencia de pago",
+    "paymentTermDate": "Vencimiento según las condiciones de pago",
     "precedingInvoice": "Factura anterior",
     "prepaidAmount": "Pagado por adelantado",
     "quantity": "Cantidad y unidad",
@@ -230,6 +240,7 @@
     "descriptionPlaceholder": "Agregar una nota sobre esta versión…",
     "displayFailed": "No se pudo mostrar este archivo.",
     "displayProtected": "Este documento está protegido con contraseña. Quita la contraseña en Word y vuelve a subir el archivo.",
+    "displayTextPartial": "stella solo pudo leer una parte del texto. Las respuestas podrían ser incompletas.",
     "displayTextPending": "Leyendo el texto…",
     "displayTooLarge": "Este documento es demasiado grande para mostrarlo aquí.",
     "displayUnavailable": "No se puede mostrar este documento aquí. El archivo no ha cambiado.",
@@ -239,6 +250,7 @@
     "dropToUploadVersion": "Suelte aquí para subir como nueva versión",
     "editLatestVersionDescription": "Esta no es la versión actual. Para editarla en el navegador, conviértala primero en la última versión y, a continuación, desbloquéela para editar.",
     "editLatestVersionTitle": "Convierta esta en la última versión para editar",
+    "fileUnchanged": "El archivo no ha cambiado.",
     "generatingRedline": "Generando comparación redline…",
     "hideVersionList": "Ocultar historial de versiones",
     "inspectMode": "Inspeccionar",
@@ -278,6 +290,7 @@
     "versionHistory": "Historial de versiones",
     "viewVersionHistory": "Mostrar detalles e historial",
     "viewing": "Viendo",
+    "wordOpenFailed": "No se pudo abrir este documento aquí.",
     "wordsAdded": "palabras añadidas",
     "wordsRemoved": "palabras eliminadas"
   },
@@ -689,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Esta fuente ya se ha verificado.",
     "archivedReadOnly": "Este asunto está archivado y es de solo lectura.",
+    "byClient": "Por cliente",
     "calculations": {
       "choose": "Calcular",
       "kinds": {
@@ -795,6 +809,18 @@
     "emptyMatters": {
       "description": "Todo sobre el caso de un cliente en un solo lugar: documentos, plazos, tiempo y facturas.",
       "title": "Cree su primer asunto"
+    },
+    "endingText": {
+      "deleteAnyway": "Eliminar de todos modos",
+      "documents": "{count, plural, one {Afecta a # documento.} many {Afecta a # de documentos.} other {Afecta a # documentos.}}",
+      "failed": "No se pudo comprobar si hay cambios sin publicar.",
+      "kept": "Aquí hay cambios sin publicar de {names}. Si continúas, {count, plural, one {esa persona podrá} many {esas personas podrán} other {esas personas podrán}} descargar sus cambios desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "keptOwn": "Aquí hay cambios tuyos sin publicar. Si continúas, podrás descargarlos desde Borradores guardados en este asunto durante {days, plural, one {# día} many {# de días} other {# días}}. Después, los cambios se eliminan.",
+      "lost": "{count, plural, one {Una copia sin guardar de {names} se eliminará definitivamente. No se conserva.} many {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.} other {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.}}",
+      "lostOwn": "Tu copia sin guardar se eliminará definitivamente. No se conserva.",
+      "more": "{count, plural, one {# persona más} many {# de personas más} other {# personas más}}",
+      "nothingDeletedYet": "Todavía no se ha eliminado nada.",
+      "unnamed": "{count, plural, one {otra persona} many {otras # de personas} other {otras # personas}}"
     },
     "entitiesCount": "{count, plural, one {# elemento} other {# elementos} many {# elementos}}",
     "fields": {
@@ -1263,8 +1289,8 @@
         "provenance": {
           "connected": "Mediante acceso conectado",
           "connectedBy": "Conectado por {user}",
-          "delegated": "Delegado por otro agente",
-          "delegatedBy": "Delegado por un agente para {user}",
+          "delegated": "Iniciada por otra tarea de IA",
+          "delegatedBy": "Iniciada por una tarea de IA para {user}",
           "dispatched": "Encargado por un usuario",
           "dispatchedBy": "Encargado por {user}",
           "dispatchedInChatBy": "Encargado por {user} en el chat",
@@ -1377,8 +1403,8 @@
           "unreadable": "No se ha podido comprobar si este archivo tiene texto oculto porque no se pudo leer su contenido. Vuelva a subir el archivo o pida otra copia."
         },
         "notYetChecked": "Aún no se ha comprobado si hay texto oculto.",
-        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
-        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. El agente de programación de tu ordenador sí lo lee.",
+        "onPage": "La página {page} contiene texto que no se ve. stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
+        "onPages": "{count, plural, one {# página contiene texto que no se ve.} many {# de páginas contienen texto que no se ve.} other {# páginas contienen texto que no se ve.}} stella no lo usa en las respuestas de IA. La IA de tu ordenador sí lo lee.",
         "reasons": {
           "clipped": "Cortado por el borde de un marco",
           "covered": "Tapado por otro elemento",

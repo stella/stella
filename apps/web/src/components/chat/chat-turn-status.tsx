@@ -65,7 +65,7 @@ const LiveTurnStatus = ({
   // describes (`AssistantProcessGroup`).
   return (
     <span
-      className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs tabular-nums"
+      className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm tabular-nums"
       data-chat-copy-exclude
       data-turn-live-status
     >

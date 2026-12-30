@@ -8,6 +8,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -153,7 +154,6 @@ export const SavedTimeNarratives = ({
   const items = savedQuery.data
     ? savedQuery.data.pages.flatMap((page) => page.items)
     : [];
-  const isolateName = (savedName: string) => `\u2068${savedName}\u2069`;
 
   return (
     <>
@@ -206,7 +206,7 @@ export const SavedTimeNarratives = ({
                 </Button>
                 <Button
                   aria-label={t("common.deleteConfirmDescription", {
-                    name: isolateName(item.name),
+                    name: isolatedText(item.name),
                   })}
                   className="size-11 shrink-0"
                   disabled={remove.isPending}
@@ -267,7 +267,7 @@ export const SavedTimeNarratives = ({
             <AlertDialogTitle>{t("common.delete")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("common.deleteConfirmDescription", {
-                name: isolateName(deleting?.name ?? ""),
+                name: isolatedText(deleting?.name ?? ""),
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>

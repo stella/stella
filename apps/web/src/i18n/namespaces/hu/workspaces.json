@@ -79,10 +79,12 @@
     "rotateAddress": "Cím cseréje",
     "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
     "rotateTitle": "Lecseréli a következő címet: {address}?",
+    "senderNotVerified": "nem ellenőrzött",
     "senderUnconfirmed": "Lehet, hogy ez az üzenet valójában nem innen érkezett: <address>{sender}</address>.",
     "sentAt": "Elküldve",
     "sentTo": "Címzett: <name>{recipients}</name>",
     "sentToWithCopies": "Címzett: <name>{recipients}</name>, másolat: <name>{copies}</name>",
+    "sentWithShown": "{shown, number} látható, összesen {total, number}",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
     "states": {
       "handled": "Elintézett"
@@ -93,13 +95,19 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "adjustment": "Korrekció",
+    "allowance": "Engedmény",
+    "allowanceTotal": "Engedmények összesen",
     "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
     "batchPosition": "{position, number}. bizonylat ({count, number} közül)",
     "bic": "BIC-kód",
+    "charge": "Felár",
+    "chargeTotal": "Felárak összesen",
     "customer": "Vevő",
+    "documentAdjustments": "Bizonylatszintű korrekciók",
     "documentTitleNumbered": "{documentType, select, invoice {Számla: {number}} creditNote {Jóváíró számla: {number}} debitNote {Terhelési értesítő: {number}} advance {Előlegszámla: {number}} other {Bizonylat: {number}}}",
     "documentTypes": {
       "advance": "Előlegszámla",
@@ -114,6 +122,7 @@
     "issueDate": "Kiállítás dátuma",
     "lineId": "Sorsz.",
     "lineItems": "Tételek",
+    "lineNetTotal": "Tételek összege áfa nélkül",
     "linesShown": "{count, plural, one {# tételből} other {# tételből}} {shown, number} látható",
     "netAmount": "Nettó érték",
     "netTotal": "Nettó végösszeg",
@@ -124,6 +133,7 @@
     "paymentDueDate": "Fizetési határidő",
     "paymentMeansCode": "Fizetési mód kódja",
     "paymentReference": "Közlemény",
+    "paymentTermDate": "Fizetési feltételek szerinti esedékesség",
     "precedingInvoice": "Korábbi számla",
     "prepaidAmount": "Előlegként fizetve",
     "quantity": "Mennyiség és egység",
@@ -230,6 +240,7 @@
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
     "displayProtected": "A dokumentumot jelszó védi. Távolítsd el a jelszót a Wordben, majd töltsd fel újra a fájlt.",
+    "displayTextPartial": "A stella csak a szöveg egy részét tudta elolvasni. A válaszok hiányosak lehetnek.",
     "displayTextPending": "Szöveg olvasása…",
     "displayTooLarge": "Ez a dokumentum túl nagy az itteni megjelenítéshez.",
     "displayUnavailable": "Ez a dokumentum itt nem jeleníthető meg. A fájl változatlan.",
@@ -239,6 +250,7 @@
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
     "editLatestVersionDescription": "Ez nem az aktuális verzió. A böngészőben való szerkesztéshez először tegye a legújabb verzióvá, majd oldja fel a szerkesztéshez.",
     "editLatestVersionTitle": "Tegye a legújabb verzióvá a szerkesztéshez",
+    "fileUnchanged": "A fájl változatlan maradt.",
     "generatingRedline": "Követett módosítások összehasonlításának előállítása…",
     "hideVersionList": "Verzióelőzmények elrejtése",
     "inspectMode": "Vizsgálat",
@@ -278,6 +290,7 @@
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
     "viewing": "Megtekintés",
+    "wordOpenFailed": "Ezt a dokumentumot itt nem sikerült megnyitni.",
     "wordsAdded": "szó hozzáadva",
     "wordsRemoved": "szó eltávolítva"
   },
@@ -689,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Ezt a forrást már ellenőrizték.",
     "archivedReadOnly": "Ez az ügy archivált és csak olvasható.",
+    "byClient": "Ügyfél szerint",
     "calculations": {
       "choose": "Számítás",
       "kinds": {
@@ -795,6 +809,18 @@
     "emptyMatters": {
       "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
+    },
+    "endingText": {
+      "deleteAnyway": "Törlés mégis",
+      "documents": "{count, plural, one {Ez # dokumentumot érint.} other {Ez # dokumentumot érint.}}",
+      "failed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások.",
+      "kept": "Itt közzé nem tett módosítások vannak mentve ({count, plural, one {szerző: {names}} other {szerzők: {names}}}). Ha folytatja, {count, plural, one {a szerző még {days, plural, one {# napig} other {# napig}} letöltheti a saját módosításait} other {a szerzők még {days, plural, one {# napig} other {# napig}} letölthetik a saját módosításaikat}} ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "keptOwn": "Itt az Ön közzé nem tett módosításai vannak mentve. Ha folytatja, még {days, plural, one {# napig} other {# napig}} letöltheti őket ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "lost": "{count, plural, one {Egy nem mentett másolat (szerző: {names}) véglegesen törlődik. Nem őrizzük meg.} other {A nem mentett másolatok (szerzők: {names}) véglegesen törlődnek. Nem őrizzük meg őket.}}",
+      "lostOwn": "Az Ön nem mentett másolata véglegesen törlődik. Nem őrizzük meg.",
+      "more": "{count, plural, one {még # személy} other {még # személy}}",
+      "nothingDeletedYet": "Még semmi sem törlődött.",
+      "unnamed": "{count, plural, one {valaki más} other {# másik személy}}"
     },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
@@ -1263,8 +1289,8 @@
         "provenance": {
           "connected": "Csatlakoztatott hozzáféréssel",
           "connectedBy": "Csatlakoztatta: {user}",
-          "delegated": "Másik ügynök delegálta",
-          "delegatedBy": "Egy ügynök delegálta {user} számára",
+          "delegated": "Egy másik AI-feladat indította",
+          "delegatedBy": "Egy AI-feladat indította {user} számára",
           "dispatched": "Felhasználó indította",
           "dispatchedBy": "{user} indította",
           "dispatchedInChatBy": "{user} indította a csevegésben",
@@ -1377,8 +1403,8 @@
           "unreadable": "A fájlban nem lehetett rejtett szöveget keresni, mert a tartalma nem olvasható. Töltse fel újra a fájlt, vagy kérjen másik példányt."
         },
         "notYetChecked": "A rejtett szöveg ellenőrzése még nem történt meg.",
-        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
-        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó kódoló ügynök viszont olvassa.",
+        "onPage": "A(z) {page}. oldalon nem látható szöveg van. A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
+        "onPages": "{count, plural, one {# oldalon nem látható szöveg van.} other {# oldalon nem látható szöveg van.}} A stella kihagyja az AI válaszaiból. A számítógépén futó AI viszont olvassa.",
         "reasons": {
           "clipped": "Egy keret széle levágja",
           "covered": "Más elem takarja",

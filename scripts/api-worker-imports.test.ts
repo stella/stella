@@ -188,7 +188,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:75",
+  "scripts/image-smoke-workers.ts:77",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );

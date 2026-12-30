@@ -17,6 +17,7 @@ import {
 } from "@/__fixtures__/disabled-control";
 import type { MyTimeEntry } from "@/features/my-week/my-week-day";
 import messages from "@/i18n/langs/en.json";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
 import type { MyTimeSuggestionRange as MySuggestionRange } from "@/lib/workspaces/queries/my-time-suggestions";
 
@@ -471,6 +472,14 @@ const serveWeek = ({
   };
 
   const billingRead = (request: Request, path: string) => {
+    if (
+      request.method === "GET" &&
+      /^\/rates\/[^/]+\/suggestions$/u.test(path)
+    ) {
+      return Response.json({
+        items: [],
+      } satisfies WebApiRoutes["rates"][":workspaceId"]["suggestions"]["get"]["response"][200]);
+    }
     if (
       request.method === "GET" &&
       path.startsWith("/rates/") &&

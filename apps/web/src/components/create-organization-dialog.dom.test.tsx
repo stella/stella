@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   API_VALIDATION_ERROR_CODE,
@@ -52,9 +52,10 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { claimPage, setPageHost } = await import("@/lib/account/page-document");
-const { registerOpenWork } = await import("@/hooks/open-work");
+const { registerOpenWork, setLeavePhase } = await import("@/hooks/open-work");
 
 type CreatedOrganization =
   WebApiRoutes["organizations"]["post"]["response"][200];
@@ -188,6 +189,13 @@ globalThis.fetch = Object.assign(
       }
       return response;
     }
+    if (path.endsWith("/auth/capabilities")) {
+      return Response.json({
+        emailOtp: true,
+        localPassword: false,
+        social: { google: false, microsoft: false, apple: false },
+      });
+    }
     if (path.endsWith("/organization/get-active-member-role")) {
       return Response.json({ role: "owner" });
     }
@@ -206,6 +214,7 @@ afterEach(async () => {
   clients.length = 0;
   opened.length = 0;
   setPageHost(null);
+  setLeavePhase("idle");
   requests.length = 0;
   creationKeys.length = 0;
   serverReceipts.clear();
@@ -243,12 +252,14 @@ const DialogHost = () => {
 };
 
 type RenderCreationSurfaceOptions = {
+  signIn?: "company";
   locale?: "en" | "ar";
   surface?: "dialog" | "sidebar";
   queryClient?: InstanceType<typeof QueryClient>;
 };
 
 const renderCreationSurface = async ({
+  signIn,
   locale = "en",
   surface = "dialog",
   queryClient = new QueryClient({
@@ -265,6 +276,7 @@ const renderCreationSurface = async ({
   queryClient.setQueryData(organizationListOptions(USER_ID).queryKey, [
     {
       id: ORIGINAL_ORGANIZATION_ID,
+      ...(signIn ? { signIn } : {}),
       name: "Original firm",
       slug: "original-firm",
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -537,6 +549,33 @@ test("a refused creation stays open and can be retried without switching", async
   expect(switchRequests()).toHaveLength(0);
 });
 
+test("company creation leaves the current organization open and carries the new one through sign-in", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { messages, openDialog } = await renderCreationSurface({
+      signIn: "company",
+    });
+    await openDialog();
+    fillName(messages);
+    createOrganization(messages);
+    expect(await screen.findByText(/You created .*\./u)).toBeTruthy();
+    expect(
+      await screen.findByText(/To open .*sign in with your email/u),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: en.auth.sso.signInAnotherWay }),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      `/auth?reauth=1&redirectTo=${encodeURIComponent(`/?openOrganization=${ORGANIZATION_ID}`)}`,
+      "_blank",
+    ]);
+    expect(switchRequests()).toHaveLength(0);
+    expect(serverReceipts.size).toBe(1);
+  } finally {
+    open.mockRestore();
+  }
+});
+
 test("a refused explicit switch can be retried without creating again", async () => {
   switchOutcome = "refused";
   const { messages, openDialog } = await renderCreationSurface();
@@ -600,10 +639,17 @@ test("pending creation and pending switching ignore every dismissal gesture", as
   deferredCreate = creation.promise;
   fillName(messages);
   createOrganization(messages);
+  createOrganization(messages);
   await waitFor(() => expect(creationKeys).toHaveLength(1));
+  expect(
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    ),
+  ).toBe(true);
   attemptPendingDismissals(messages);
   creation.resolve(createdResponse());
   const switchButton = await expectCreated(messages);
+  expect(creationKeys).toHaveLength(1);
   expect(switchRequests()).toHaveLength(0);
   const switching = Promise.withResolvers<Response>();
   deferredSwitch = switching.promise;

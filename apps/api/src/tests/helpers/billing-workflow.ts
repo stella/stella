@@ -149,6 +149,7 @@ const workflow = (
       | "/batch"
       | "/arrangement"
       | "/first"
+      | "/suggestions"
       | {
           sellerProfileId: SafeId<"sellerProfile">;
           child?: "/logo" | "/default";

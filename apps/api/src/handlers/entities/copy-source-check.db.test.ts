@@ -2045,6 +2045,27 @@ test.each([
   },
 );
 
+test("a copy under an id another item has is refused and leaves nothing", async () => {
+  const f = await seed(false);
+  try {
+    const objectsBefore = [...f.fake.objects.keys()].toSorted();
+    expect(await f.run(false, { targetEntityId: f.documentId })).toMatchObject({
+      code: 409,
+      response: {
+        code: "copy_target_id_in_use",
+        message: "targetEntityId is already in use.",
+        hint: "Send a new targetEntityId, or omit it.",
+      },
+    });
+    expect(
+      await db.$count(entities, eq(entities.workspaceId, f.targetWorkspaceId)),
+    ).toBe(0);
+    expect([...f.fake.objects.keys()].toSorted()).toEqual(objectsBefore);
+  } finally {
+    f.fake.stop();
+  }
+});
+
 test("a move refuses a chosen target id", async () => {
   const f = await seed(false);
   try {

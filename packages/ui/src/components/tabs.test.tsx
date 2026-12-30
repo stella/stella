@@ -142,10 +142,25 @@ describe("TabsTab focus ring", () => {
   });
 });
 
-describe("TabsList size", () => {
-  const tabOpenTags = (markup: string) =>
-    markup.match(/<button[^>]*role="tab"[^>]*>/gu) ?? [];
+const tabOpenTags = (markup: string) =>
+  markup.match(/<button[^>]*role="tab"[^>]*>/gu) ?? [];
 
+test("tabs mark selection with aria-selected and never aria-current", () => {
+  const tags = tabOpenTags(readTabList(renderStrip()).content);
+  expect(
+    tags.map((tag) => ({
+      current: tag.includes("aria-current="),
+      selected: /aria-selected="([^"]+)"/u.exec(tag)?.[1],
+    })),
+  ).toEqual(
+    TAB_LABELS.map((_, index) => ({
+      current: false,
+      selected: String(index === 0),
+    })),
+  );
+});
+
+describe("TabsList size", () => {
   test("flush tabs underline the label and leave padded strips unchanged", () => {
     const { content, openTag } = readTabList(renderStrip({ variant: "flush" }));
     expect(openTag).toContain("overflow-auto");

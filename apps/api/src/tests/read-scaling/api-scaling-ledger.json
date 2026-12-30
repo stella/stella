@@ -1677,6 +1677,12 @@
       }
     },
     {
+      "id": "DELETE /v1/chat/agent-permissions/:permissionId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/chat/browser-site-grants/:grantId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2928,6 +2934,12 @@
     },
     {
       "id": "POST /v1/chat",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/agent-permissions",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5203,6 +5215,12 @@
     },
     {
       "id": "PUT /v1/invoices/:workspaceId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/invoices/:workspaceId/payment-instructions",
       "reason": {
         "type": "awaits-write-harness"
       }

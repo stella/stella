@@ -5,6 +5,7 @@ import {
   attenuateSafeDb,
   composeSafeDb,
   onLiveMembership,
+  onMatter,
   readInSnapshot,
   withSnapshotRunner,
 } from "@/api/db/scoped";
@@ -12,8 +13,8 @@ import type { SnapshotSafeDb } from "@/api/db/scoped";
 
 /**
  * Wrap every call of a handle and keep what else it can do: a snapshot read
- * and a handle over fewer matters or on live membership go through
- * `intercept` too.
+ * and a handle over fewer matters, on live membership or for one matter go
+ * through `intercept` too.
  * `intercept` receives what the call would have run on.
  */
 export const interceptSafeDb = <TTransaction>(
@@ -26,6 +27,7 @@ export const interceptSafeDb = <TTransaction>(
     narrow: (workspaceIds) =>
       interceptSafeDb(attenuateSafeDb(base, workspaceIds), intercept),
     live: () => interceptSafeDb(onLiveMembership(base), intercept),
+    matter: (matterId) => interceptSafeDb(onMatter(base, matterId), intercept),
   });
 
 const unreachableDb: SafeDb = async () =>

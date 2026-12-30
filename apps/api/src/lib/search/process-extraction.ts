@@ -11,6 +11,7 @@ import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import {
   documentProcessingRuns,
+  extractedContent,
   SCOPED_NATIVE_EXTRACTION_ENQUEUE,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -68,6 +69,13 @@ import {
   findExtractionFileField,
   findExtractionFileFieldRow,
 } from "@/api/lib/search/types";
+import {
+  currentReaderMark,
+  keepsStoredText,
+  unreadPagesColumns,
+  unreadPagesMarkOf,
+  unreadPagesSelection,
+} from "@/api/lib/search/unread-pages";
 import { recordNearDuplicateSignature } from "@/api/lib/uploads/near-duplicates/record-signature";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -180,6 +188,8 @@ type NativeExtractionProjectionOptions = {
   organizationId: SafeId<"organization">;
   sourceFileId: string;
   sourceSha256Hex: string;
+  /** Null for a text that has no pages to mark. */
+  unreadPages: readonly number[] | null;
   workspaceId: SafeId<"workspace">;
 };
 
@@ -197,6 +207,7 @@ export const persistNativeExtractionProjection = async (
     organizationId,
     sourceFileId,
     sourceSha256Hex,
+    unreadPages,
     workspaceId,
   }: NativeExtractionProjectionOptions,
   database: Pick<typeof rootDb, "transaction">,
@@ -234,6 +245,41 @@ export const persistNativeExtractionProjection = async (
       return "source_cancelled";
     }
 
+    // Every writer of the text holds the entity lock taken above.
+    const [stored] = await tx
+      .select({
+        charCount: extractedContent.charCount,
+        ocrRunId: extractedContent.ocrRunId,
+        ...unreadPagesSelection,
+      })
+      .from(extractedContent)
+      .where(
+        and(
+          eq(extractedContent.entityId, entityId),
+          eq(extractedContent.organizationId, organizationId),
+          eq(extractedContent.workspaceId, workspaceId),
+          eq(extractedContent.sourceFieldId, fieldId),
+          eq(extractedContent.sourceFileId, sourceFileId),
+          eq(extractedContent.sourceSha256Hex, sourceSha256Hex),
+        ),
+      )
+      .limit(1);
+    const mark = currentReaderMark(unreadPages);
+    if (
+      stored &&
+      keepsStoredText(
+        {
+          charCount: stored.charCount,
+          isRecognized: stored.ocrRunId !== null,
+          mark: unreadPagesMarkOf(stored),
+        },
+        { charCount, mark },
+      )
+    ) {
+      return "preserved";
+    }
+
+    const columns = unreadPagesColumns(mark);
     // sql-perf-allow: index document_processing_runs_workspace_entity_created_idx for one entity/version and LIMIT 1
     const persisted = await tx.execute(sql`
         WITH manual_projection_ownership AS MATERIALIZED (
@@ -274,13 +320,16 @@ export const persistNativeExtractionProjection = async (
           entity_id, organization_id, workspace_id,
           source_entity_version_id, source_field_id,
           source_file_id, source_sha256_hex,
-          ciphertext, iv, char_count, language, extracted_at
+          ciphertext, iv, char_count, language, extracted_at,
+          unread_pages, unread_pages_extracted_at, unread_pages_reader_version
         )
         SELECT
           ${entityId}, ${organizationId}, ${workspaceId},
           ${entityVersionId}, ${fieldId},
           ${sourceFileId}, ${sourceSha256Hex},
-          ${ciphertext}, ${iv}, ${charCount}, NULL, now()
+          ${ciphertext}, ${iv}, ${charCount}, NULL, now(),
+          ${sql.param(columns.unreadPages, extractedContent.unreadPages)}::integer[],
+          now(), ${columns.unreadPagesReaderVersion}::integer
         FROM entities e
         INNER JOIN fields f
           ON f.id = ${fieldId}
@@ -309,17 +358,11 @@ export const persistNativeExtractionProjection = async (
           char_count = EXCLUDED.char_count,
           language = EXCLUDED.language,
           ${unreadCitationsAssignments},
-          extracted_at = EXCLUDED.extracted_at
+          extracted_at = EXCLUDED.extracted_at,
+          unread_pages = EXCLUDED.unread_pages,
+          unread_pages_extracted_at = EXCLUDED.unread_pages_extracted_at,
+          unread_pages_reader_version = EXCLUDED.unread_pages_reader_version
         WHERE NOT EXISTS (SELECT 1 FROM manual_projection_ownership)
-          -- An empty native text never replaces the text recognized for the same file.
-          AND NOT (
-            EXCLUDED.char_count = 0
-            AND extracted_content.char_count > 0
-            AND extracted_content.ocr_run_id IS NOT NULL
-            AND extracted_content.source_field_id IS NOT DISTINCT FROM EXCLUDED.source_field_id
-            AND extracted_content.source_file_id IS NOT DISTINCT FROM EXCLUDED.source_file_id
-            AND extracted_content.source_sha256_hex IS NOT DISTINCT FROM EXCLUDED.source_sha256_hex
-          )
         RETURNING entity_id AS "entityId"
       `);
     return executedRows(persisted).length === 0 ? "preserved" : "persisted";
@@ -596,17 +639,28 @@ const readAndExtract =
     );
     lifecycleSignal.throwIfAborted();
     let pdfCheck: ModelPdfCheck | null = null;
+    const found: { unreadPages: readonly number[] | null } = {
+      unreadPages: null,
+    };
     const text = extractedText(
       await extractText(stored, {
         onPdfCheck: (check) => {
           pdfCheck = check;
+        },
+        onUnreadPages: (pages) => {
+          found.unreadPages = pages;
         },
         signal: lifecycleSignal,
         timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
         zipNameCodePage,
       }),
     );
-    return { buffer: stored.bytes, pdfCheck, text };
+    return {
+      buffer: stored.bytes,
+      pdfCheck,
+      text,
+      unreadPages: found.unreadPages,
+    };
   };
 
 type NativeRead = {
@@ -649,10 +703,11 @@ export const readNativeExtraction = async ({
   const mailboxFormat = MAILBOX_FILE_FORMATS.find(
     ({ mimeType }) => mimeType === source.extractionMimeType,
   );
-  const { buffer, pdfCheck, text } =
+  const { buffer, pdfCheck, text, unreadPages } =
     mailboxFormat !== undefined
       ? {
           buffer: new ArrayBuffer(0),
+          unreadPages: null,
           pdfCheck: null,
           text: await withRunSource(async () =>
             extractedText(
@@ -689,6 +744,7 @@ export const readNativeExtraction = async ({
     buffer,
     pdfCheck,
     text,
+    unreadPages,
     source,
     streamed: mailboxFormat !== undefined,
   };
@@ -723,7 +779,7 @@ export const executeNativeExtraction = async ({
     restoreManualOcr,
     readZipNameCodePage: readOrganizationZipNameCodePage,
   } = dependencies;
-  const { buffer, pdfCheck, text, source, streamed } =
+  const { buffer, pdfCheck, text, unreadPages, source, streamed } =
     await readNativeExtraction({
       fileField,
       lifecycleSignal,
@@ -748,6 +804,7 @@ export const executeNativeExtraction = async ({
       organizationId: run.organizationId,
       sourceFileId: run.sourceFileId,
       sourceSha256Hex: run.sourceSha256Hex,
+      unreadPages,
       workspaceId: run.workspaceId,
     },
     database,
@@ -803,7 +860,10 @@ export const executeNativeExtraction = async ({
     return persistenceOutcome;
   }
 
-  if (text === null && source.extractionMimeType === PDF_MIME_TYPE) {
+  if (
+    source.extractionMimeType === PDF_MIME_TYPE &&
+    (unreadPages === null ? text === null : unreadPages.length > 0)
+  ) {
     await requestAutomaticOcr({
       db: database,
       entityId: run.entityId,

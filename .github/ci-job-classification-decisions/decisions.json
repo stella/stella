@@ -671,6 +671,10 @@
     "kind": "support",
     "qualifier": "Applies platform signing and verification to built standalone CLI artifacts before publication."
   },
+  "candidate:.github/workflows/publish-npm.yml/cli-native-smoke": {
+    "kind": "support",
+    "qualifier": "Starts each signed standalone CLI on a fresh runner before publication."
+  },
   "candidate:.github/workflows/publish-npm.yml/cli-native-upload": {
     "kind": "priority",
     "qualifier": "Publishes signed standalone CLI binaries and checksums on the existing production release after npm publication succeeds."

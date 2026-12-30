@@ -56,7 +56,7 @@ describe("CAdES file reading", () => {
       fileName: "filing.pdf",
       mimeType: PDF_MIME_TYPE,
       text: expect.stringContaining("Signed filing text"),
-      textFormat: "markdown",
+      textFormat: "plain",
     });
     expect(
       preview.layers.map(({ signers }) =>

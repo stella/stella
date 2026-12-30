@@ -25,7 +25,7 @@ import { localRunTags } from "./scenarios";
 // `steered_over_approval` asks to run `rm draft.md` first and waits for the
 // message after the member's decision.
 const STEER_TEXT = "Also check the annex";
-const STEERED_LABEL = "Sent while the agent was working";
+const STEERED_LABEL = "Sent while AI was working";
 
 /**
  * The steered message's own caption in the answer, once the finished turn's
@@ -56,7 +56,7 @@ const agentReceivedSteerText = (log: ReturnType<typeof agentLog>) =>
  * draft is typed, it says the turn takes the message once the turn can.
  */
 const steerButton = (page: Page) =>
-  page.getByRole("button", { name: "Send to the agent while it works" });
+  page.getByRole("button", { name: "Send to AI while it works" });
 
 const typeIntoComposer = async (page: Page, text: string) => {
   await composer(page).focus();

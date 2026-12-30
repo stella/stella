@@ -10,6 +10,7 @@ import {
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -33,6 +34,15 @@ const DOCUMENT_TYPE_NAMES = {
   advance: "Advance invoice",
   other: "Document",
 } satisfies Record<EInvoice["documentType"], string>;
+
+const ADJUSTMENT_NAMES = {
+  allowance: "Allowance",
+  charge: "Charge",
+  unspecified: "Adjustment",
+} satisfies Record<
+  NonNullable<EInvoice["documentAdjustments"]>[number]["kind"],
+  string
+>;
 
 const IDENTIFIER_NAMES = {
   vat: "VAT ID",
@@ -171,6 +181,16 @@ const invoiceText = (invoice: EInvoice): string[] => {
             ].join("; "),
           ),
         ]),
+    ...arrayOrEmpty(invoice.documentAdjustments).map(
+      ({ kind, amount: value, reasons }) => {
+        const details = [amount(value), ...reasons]
+          .filter((part) => part !== null)
+          .join("; ");
+        return details
+          ? `${ADJUSTMENT_NAMES[kind]}: ${details}`
+          : ADJUSTMENT_NAMES[kind];
+      },
+    ),
     ...(invoice.vatBreakdown.length === 0
       ? []
       : [
@@ -188,18 +208,13 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ]),
     ...field(
       "Totals",
-      fields(
-        ["net", amount(invoice.totals.netAmount)],
-        ["VAT", amount(invoice.totals.taxAmount)],
-        ["gross", amount(invoice.totals.grossAmount)],
-        [
-          "already claimed with VAT",
-          amount(invoice.totals.alreadyClaimedGross ?? null),
-        ],
-        ["difference with VAT", amount(invoice.totals.grossDifference ?? null)],
-        ["prepaid", amount(invoice.totals.prepaidAmount)],
-        ["payable", amount(invoice.totals.payableAmount)],
-      ).join("; ") || null,
+      statedInvoiceTotals(invoice.totals)
+        .flatMap(({ summary, value }) => fields([summary, amount(value)]))
+        .join("; ") || null,
+    ),
+    ...field("Payment reference", invoice.settlementReference ?? null),
+    ...arrayOrEmpty(invoice.paymentTermDates).map(
+      (day) => `Payment term due date: ${day}`,
     ),
     ...invoice.payments.flatMap((payment) => {
       const details = fields(

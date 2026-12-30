@@ -30,7 +30,6 @@
     "leaveRefusedLastAssigned": "Jūs esat pēdējais komandas dalībnieks, kas piešķirts lietai, kuru redz tikai piešķirtie cilvēki. Pirms aiziešanas piešķiriet tai citu komandas dalībnieku.",
     "leaveRefusedLockedMonth": "Jums darbojas taimeris bloķētā mēnesī. Pirms aiziešanas lūdziet administratoram atbloķēt šo mēnesi.",
     "leaveRefusedOnlyOwner": "Jūs esat vienīgais īpašnieks. Pirms aiziešanas padariet par īpašnieku citu dalībnieku.",
-    "leaveRefusedOrganizationChanged": "Šajā pārlūkā tagad ir atvērta cita organizācija. Pārlādējiet lapu un mēģiniet vēlreiz.",
     "leavingOrganization": "Notiek izstāšanās no organizācijas…",
     "modelsAndProviders": "Modeļi un pakalpojumu sniedzēji",
     "organizationChangeCompleted": "Jūsu piekļuve organizācijai jau ir mainījusies.",
@@ -110,7 +109,7 @@
       "draftKept": "<bdi>{actorName}</bdi> izdzēsa dokumentu vai versiju, ko rediģējāt. Jūsu saglabātais melnraksts būs pieejams līdz {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-pasts netika saglabāts lietā",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
-      "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
+      "localRunLimitReset": "AI jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
       "reportExportFailed": "Neizdevās eksportēt pārskatu",
       "reportExportSucceeded": "Jūsu pārskats ir gatavs",
@@ -162,8 +161,8 @@
           "title": "Jums nodotie vienumi"
         },
         "localRunLimitReset": {
-          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
-          "title": "Aģents var turpināt"
+          "description": "Kad AI jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "AI var turpināt"
         },
         "mention": {
           "description": "Kad kāds jūs piemin komentārā.",
@@ -492,7 +491,7 @@
       "betaAvtDescription": "Pārbaudīt lietas dokumentus apgalvojumu pa apgalvojumam pret saraksta faktiem",
       "betaInbox": "Iesūtne un paziņojumi",
       "betaInboxDescription": "Rādīt iesūtni un paziņojumu zvaniņu",
-      "betaLocalAgents": "Aģenti jūsu datorā",
+      "betaLocalAgents": "AI jūsu datorā",
       "betaLocalAgentsDescription": "Palaist tērzēšanas ar Codex vai Claude Code jūsu datorā, izmantojot stella desktop",
       "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
       "betaTimeBillingDescription": "Rādīt laika uzskaiti, rēķinus un izdevumus",
@@ -725,9 +724,19 @@
       "mcpFullNote": "Pilna piekļuve jūsu lietām un dokumentiem.",
       "mcpLawLabel": "Tiesību korpusa galapunkts",
       "mcpLawShortNote": "Tikai publiskā tiesu prakse un tiesību akti, bez lietu datiem.",
-      "mcpSetupHint": "Pievienojiet URL kā pielāgotu savienotāju rīkā Claude, Cursor vai citā MCP klientā, pēc tam piesakieties un apstipriniet piekļuvi.",
+      "mcpSetupHint": "Lietotnē Claude vai citā AI lietotnē pievienojiet URL kā pielāgotu savienotāju, pēc tam pierakstieties un apstipriniet piekļuvi.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
+      "permissions": {
+        "description": "Ko AI drīkst darīt jūsu datorā, neprasot atļauju.",
+        "empty": "Nav saglabātu atļauju.",
+        "limited": "Šīs atļaujas pašlaik nav spēkā.",
+        "loadFailed": "Neizdevās ielādēt atļaujas.",
+        "open": "Meklēt tīmeklī un atvērt atrastās lapas",
+        "remove": "Atsaukt programmas {program} atļauju",
+        "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
+        "search": "Meklēt tīmeklī"
+      },
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "restricted": "Jūsu birojs ļauj savienot lietotnes tikai izvēlētiem dalībniekiem. Sazinieties ar administratoru.",
       "searchPlaceholder": "Meklēt savienojumus",
@@ -899,7 +908,7 @@
       "auditLogsSentenceIssued": "Izsniegts: {resource}",
       "auditLogsSentenceLegalHoldPlaced": "Noteikta juridiskā saglabāšana",
       "auditLogsSentenceLegalHoldReleased": "Atcelta juridiskā saglabāšana",
-      "auditLogsSentenceNetworkPolicyRefused": "Programmēšanas aģenta palaišana atteikta tīkla ierobežojuma dēļ",
+      "auditLogsSentenceNetworkPolicyRefused": "Tīkla ierobežojuma dēļ AI palaišana dalībnieka datorā tika noraidīta",
       "auditLogsSentenceRedeemed": "Izmantots: {resource}",
       "auditLogsSentenceRefused": "Atteikts: {resource}",
       "auditLogsSentenceReview": "Pārskatīts: {resource}",
@@ -922,6 +931,7 @@
         "case_law_matter_link": "tiesas nolēmuma saite ar lietu",
         "case_law_reader_answer": "judikatūras lasītāja atbilde",
         "case_law_research_column": "judikatūras izpētes kolonna",
+        "chat_agent_permission": "AI atļauja",
         "chat_browser_site_grant": "tērzēšanas vietnes atļauja",
         "chat_browser_site_note": "tērzēšanas vietnes izpētes piezīme",
         "chat_file": "tērzēšanas fails",
@@ -1207,7 +1217,7 @@
       "leaveSummary": "Zaudēsiet piekļuvi biroja datiem, un jūsu atvērtie uzdevumi paliks bez atbildīgā.",
       "legalPractice": "Juridiskā prakse",
       "localRuns": {
-        "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
+        "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: AI, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Ko tērzēšana drīkst darīt, nejautājot",
         "updated": "Tērzēšanas atļaujas atjauninātas"
       },
@@ -1268,6 +1278,8 @@
           "providerDeleted": "Identitātes nodrošinātājs noņemts",
           "providerDomains": "Domēni",
           "providerRemoval": "Dalībnieki vairs nevarēs pieslēgties ar {provider} starpniecību.",
+          "providerRemovalAccess": "Visi, kas pieslēdzās ar {provider} starpniecību, nekavējoties zaudēs piekļuvi šai organizācijai. Tas attiecas arī uz jums, ja pieslēdzāties šādi.",
+          "providerRemovalCode": "Var pieslēgties vēlreiz ar e-pastā saņemtu kodu.",
           "provisioningDescription": "Kas notiek, kad kāds, kurš vēl nav dalībnieks, pirmo reizi pieslēdzas ar SSO.",
           "provisioningTitle": "Jauni cilvēki no jūsu domēna",
           "provisioningUpdated": "Jauno cilvēku iestatījumi atjaunināti",

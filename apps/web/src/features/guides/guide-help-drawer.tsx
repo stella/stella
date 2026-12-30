@@ -57,6 +57,8 @@ export type GuideWorkspaceListState =
   | { status: "failed"; isRetrying: boolean; retry: () => void };
 
 type GuideHelpDrawerProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   workspaceList: GuideWorkspaceListState;
@@ -64,6 +66,8 @@ type GuideHelpDrawerProps = {
 };
 
 export const GuideHelpDrawer = ({
+  finalFocus,
+  popupRef,
   onOpenChange,
   open,
   workspaceList,
@@ -164,7 +168,12 @@ export const GuideHelpDrawer = ({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup side="inline-start" closeLabel={t("common.close")}>
+      <SheetPopup
+        finalFocus={finalFocus}
+        ref={popupRef}
+        side="inline-start"
+        closeLabel={t("common.close")}
+      >
         <SheetHeader>
           <SheetTitle>{t("guides.help.title")}</SheetTitle>
         </SheetHeader>

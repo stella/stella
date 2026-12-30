@@ -6,6 +6,13 @@ import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
+import { RATCHET_SOURCE_RE } from "./ratchet-sources";
+import {
+  ciShfmtVersion,
+  isShellSource,
+  SHFMT_FLAGS,
+  SOURCE_TOOLS_FILE,
+} from "./shell-format";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -51,8 +58,6 @@ const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
-const RATCHET_SOURCE_RE =
-  /^(?:apps|packages|scripts)\/.+\.(?:[cm]?[jt]sx?|css|astro)$/u;
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>
@@ -186,6 +191,27 @@ const isUiUsageInput = (file: string): boolean =>
 /** Repository checks that take seconds and depend on the changed files. */
 const ledgerSteps = (changed: readonly string[]): FastPreflightStep[] => {
   const steps = i18nSteps(changed);
+  if (
+    changed.some(
+      (file) =>
+        file.startsWith("packages/ui/src/") &&
+        !/\.(?:spec|test)\.tsx?$|\/(?:tests|__tests__|fixtures)\//u.test(file),
+    )
+  ) {
+    steps.push({
+      id: "ui-api-report",
+      name: "UI package API report",
+      command: [
+        "bun",
+        "--preload",
+        "./scripts/offline-network-preload.ts",
+        "scripts/package-api-report.ts",
+        "--check",
+        "--ui",
+      ],
+      unseen: "compatibility with the base and release intent",
+    });
+  }
   if (
     changed.some(
       (file) =>
@@ -820,34 +846,8 @@ export const planFastPreflightSteps = (
   return steps;
 };
 
-/** The shell files scripts/ci/check-sources.sh gives to shfmt. */
-const isShellSource = (file: string): boolean =>
-  file.endsWith(".sh") || file === "apps/api/docker/collab";
-
-const SOURCE_TOOLS_FILE = "scripts/ci/source-tools.sh";
-
-/** The shfmt release CI installs. */
-export const readCiShfmtVersion = (repo: string): string => {
-  const version =
-    /mvdan\/sh\/releases\/download\/v(?<version>[\d.]+)\/shfmt_/u.exec(
-      readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"),
-    )?.groups?.["version"];
-  if (version === undefined) {
-    throw new VerifyError(`${SOURCE_TOOLS_FILE} names no shfmt release`);
-  }
-  return version;
-};
-
-/** The version of the shfmt on this machine; null without a working one. */
-export const readLocalShfmtVersion = (): string | null => {
-  const command = Bun.which("shfmt");
-  if (command === null) {
-    return null;
-  }
-  const result = Bun.spawnSync([command, "--version"], { stderr: "ignore" });
-  const version = result.stdout.toString().trim().replace(/^v/u, "");
-  return result.exitCode === 0 && version !== "" ? version : null;
-};
+export const readCiShfmtVersion = (repo: string) =>
+  ciShfmtVersion(readFileSync(path.join(repo, SOURCE_TOOLS_FILE), "utf-8"));
 
 export type ShellFormatPlan = {
   steps: FastPreflightStep[];
@@ -893,9 +893,7 @@ export const planShellFormat = ({
         name: "shell format (shfmt)",
         command: [
           "shfmt",
-          "-i",
-          "2",
-          "-ci",
+          ...SHFMT_FLAGS,
           "-d",
           ...files.map((file) => `./${file}`),
         ],

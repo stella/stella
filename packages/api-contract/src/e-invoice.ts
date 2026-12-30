@@ -58,6 +58,8 @@ export const eInvoiceSchema = v.object({
   issueDate: stated,
   taxPointDate: stated,
   dueDate: stated,
+  /** Term dates without a shared deadline or an association to a payment method. */
+  paymentTermDates: v.optional(v.array(v.string())),
   currency: stated,
   seller: partySchema,
   buyer: partySchema,
@@ -82,6 +84,16 @@ export const eInvoiceSchema = v.object({
   ),
   /** Lines the file holds; more than `lines` when the preview was cut short. */
   lineCount: v.number(),
+  /** Document scope only. Listed reasons describe the source adjustment, not a payment. */
+  documentAdjustments: v.optional(
+    v.array(
+      v.object({
+        kind: v.picklist(["allowance", "charge", "unspecified"]),
+        amount: stated,
+        reasons: v.array(v.string()),
+      }),
+    ),
+  ),
   vatBreakdown: v.array(
     v.object({
       rate: stated,
@@ -92,6 +104,9 @@ export const eInvoiceSchema = v.object({
     }),
   ),
   totals: v.object({
+    lineNetTotal: v.optional(stated),
+    allowanceTotal: v.optional(stated),
+    chargeTotal: v.optional(stated),
     netAmount: stated,
     taxAmount: stated,
     grossAmount: stated,
@@ -101,6 +116,8 @@ export const eInvoiceSchema = v.object({
     prepaidAmount: stated,
     payableAmount: stated,
   }),
+  /** A shared remittance reference, independent of the listed payment methods. */
+  settlementReference: v.optional(stated),
   payments: v.array(
     v.object({
       /** The source's payment means code (UNTDID 4461, FatturaPA `MP..`). */

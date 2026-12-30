@@ -14,6 +14,8 @@ import {
   isIbanShaped,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedQuantity,
   statedValues,
   textAt,
@@ -101,20 +103,48 @@ const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
+const adjustmentKind = (node: InvoiceXmlNode) => {
+  const indicator = basic.text(node, "ChargeIndicator");
+  if (indicator === "true" || indicator === "1") {
+    return "charge";
+  }
+  if (indicator === "false" || indicator === "0") {
+    return "allowance";
+  }
+  return "unspecified";
+};
+
 export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const isCreditNote = root.localName === "CreditNote";
   const typeCode = textAt(
     root,
     isCreditNote ? "CreditNoteTypeCode" : "InvoiceTypeCode",
   );
-  const currency = textAt(root, "DocumentCurrencyCode");
+  const currency = basic.text(root, "DocumentCurrencyCode");
+  const amount = basic.amountsIn(currency);
   const lines = childrenOf(
     root,
     isCreditNote ? "CreditNoteLine" : "InvoiceLine",
   );
-  const taxTotals = childrenOf(root, "TaxTotal");
-  const total = at(root, "LegalMonetaryTotal");
-  const payments = childrenOf(root, "PaymentMeans");
+  const taxTotals = aggregate.all(root, "TaxTotal");
+  const total = aggregate.one(root, "LegalMonetaryTotal");
+  const payments = aggregate.all(root, "PaymentMeans").map((payment) => {
+    const account = at(payment, "PayeeFinancialAccount");
+    // BT-84 holds an IBAN for SEPA transfers and any other account
+    // identifier otherwise; only an IBAN is shown as one.
+    const accountId = textAt(account, "ID");
+    const isIban = accountId !== null && isIbanShaped(accountId);
+    return {
+      meansCode: textAt(payment, "PaymentMeansCode"),
+      dueDate: paymentCalendarDate(basic.text(payment, "PaymentDueDate")),
+      amount: null,
+      iban: isIban ? accountId : null,
+      bic: textAt(account, "FinancialInstitutionBranch", "ID"),
+      accountNumber: isIban ? null : accountId,
+      bankCode: null,
+      reference: textAt(payment, "PaymentID"),
+    };
+  });
   const documentType = documentTypeFromUnCode(typeCode);
   const invoice: EInvoice = {
     documentType:
@@ -136,11 +166,9 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate:
-      textAt(root, "DueDate") ??
-      payments
-        .map((payment) => textAt(payment, "PaymentDueDate"))
-        .find((date) => date !== null) ??
-      null,
+      basic.all(root, "DueDate").length > 0
+        ? paymentCalendarDate(basic.text(root, "DueDate"))
+        : sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
     currency,
     seller: party(at(root, "AccountingSupplierParty", "Party")),
     buyer: party(at(root, "AccountingCustomerParty", "Party")),
@@ -154,51 +182,56 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
           description: textAt(item, "Name") ?? textAt(item, "Description"),
           quantity: textOf(quantity),
           unitCode: invoiceAttribute(quantity, "unitCode"),
-          unitPrice: textAt(line, "Price", "PriceAmount"),
+          unitPrice: amount(aggregate.one(line, "Price"), "PriceAmount"),
           priceBasis: statedQuantity(at(line, "Price", "BaseQuantity")),
           vatRate: textAt(item, "ClassifiedTaxCategory", "Percent"),
           vatCategory: textAt(item, "ClassifiedTaxCategory", "ID"),
-          netAmount: textAt(line, "LineExtensionAmount"),
+          netAmount: amount(line, "LineExtensionAmount"),
         };
       }),
     ),
     lineCount: lines.length,
-    vatBreakdown: taxTotals.flatMap((taxTotal) =>
-      childrenOf(taxTotal, "TaxSubtotal").map((subtotal) => ({
+    documentAdjustments: aggregate.all(root, "AllowanceCharge").map((row) => ({
+      kind: adjustmentKind(row),
+      amount: amount(row, "Amount"),
+      reasons: statedValues(
+        basic
+          .all(row, "AllowanceChargeReason")
+          .map((reason) =>
+            reason.children.length === 0 ? textOf(reason) : null,
+          ),
+      ),
+    })),
+    vatBreakdown: taxTotals.flatMap((taxTotal) => {
+      // A subtotal under a foreign or ambiguous tax total needs its own currency.
+      const parentAmounts = basic.all(taxTotal, "TaxAmount");
+      const requireTag =
+        parentAmounts.length > 1 ||
+        (parentAmounts.length === 1 &&
+          amountInCurrency(parentAmounts, currency) === null);
+      const bandAmount = basic.amountsIn(currency, requireTag);
+      return aggregate.all(taxTotal, "TaxSubtotal").map((subtotal) => ({
         rate: textAt(subtotal, "TaxCategory", "Percent"),
         category: textAt(subtotal, "TaxCategory", "ID"),
-        taxableAmount: textAt(subtotal, "TaxableAmount"),
-        taxAmount: textAt(subtotal, "TaxAmount"),
+        taxableAmount: bandAmount(subtotal, "TaxableAmount"),
+        taxAmount: bandAmount(subtotal, "TaxAmount"),
         exemptionReason: textAt(subtotal, "TaxCategory", "TaxExemptionReason"),
-      })),
-    ),
+      }));
+    }),
     totals: {
-      netAmount: textAt(total, "TaxExclusiveAmount"),
+      lineNetTotal: amount(total, "LineExtensionAmount"),
+      allowanceTotal: amount(total, "AllowanceTotalAmount"),
+      chargeTotal: amount(total, "ChargeTotalAmount"),
+      netAmount: amount(total, "TaxExclusiveAmount"),
       taxAmount: amountInCurrency(
-        taxTotals.flatMap((taxTotal) => childrenOf(taxTotal, "TaxAmount")),
+        taxTotals.flatMap((taxTotal) => basic.all(taxTotal, "TaxAmount")),
         currency,
       ),
-      grossAmount: textAt(total, "TaxInclusiveAmount"),
-      prepaidAmount: textAt(total, "PrepaidAmount"),
-      payableAmount: textAt(total, "PayableAmount"),
+      grossAmount: amount(total, "TaxInclusiveAmount"),
+      prepaidAmount: amount(total, "PrepaidAmount"),
+      payableAmount: amount(total, "PayableAmount"),
     },
-    payments: payments.map((payment) => {
-      const account = at(payment, "PayeeFinancialAccount");
-      // BT-84 holds an IBAN for SEPA transfers and any other account
-      // identifier otherwise; only an IBAN is shown as one.
-      const accountId = textAt(account, "ID");
-      const isIban = accountId !== null && isIbanShaped(accountId);
-      return {
-        meansCode: textAt(payment, "PaymentMeansCode"),
-        dueDate: textAt(payment, "PaymentDueDate"),
-        amount: null,
-        iban: isIban ? accountId : null,
-        bic: textAt(account, "FinancialInstitutionBranch", "ID"),
-        accountNumber: isIban ? null : accountId,
-        bankCode: null,
-        reference: textAt(payment, "PaymentID"),
-      };
-    }),
+    payments,
     notes: statedValues(
       [
         ...childrenOf(root, "Note"),

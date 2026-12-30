@@ -967,6 +967,73 @@ test.each(["untracked", "staged", "committed"])(
   },
 );
 
+const checkPush = async (root: string) =>
+  await check(root, "--changed", "--pushed");
+
+test("the pushed ratchet reports a committed violation even with a local repair", async () => {
+  await withClone(async (root) => {
+    const relative = "apps/desktop/src/mainview/SwitchAccountDialog.tsx";
+    write({
+      root,
+      relative,
+      contents: 'export const days = Number(read("days"));\n',
+    });
+    await commit(root, "add a dialog");
+    write({ root, relative, contents: "export const days = 1;\n" });
+    await git(root, "add", relative);
+    const result = await checkPush(root);
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain("raw-numeric-coercions");
+    expect(result.output).toContain(relative);
+  });
+});
+
+test("the pushed ratchet compares clean commits with their fork point and ignores local files", async () => {
+  await withClone(async (root) => {
+    const start = await git(root, "rev-parse", "HEAD");
+    write({ root, relative: FIRST, contents: casts(0) });
+    await commit(root, "reduce casts on main");
+    await git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    await git(root, "checkout", "--detach", start);
+    write({ root, relative: FIRST, contents: `${casts(2)}// branch\n` });
+    await commit(root, "keep the original count");
+    write({ root, relative: FIRST, contents: casts(5) });
+    await git(root, "add", FIRST);
+    write({ root, relative: FIRST, contents: casts(6) });
+    write({ root, relative: "apps/api/src/untracked.ts", contents: casts(7) });
+    const result = await checkPush(root);
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain("1 changed file");
+  });
+});
+
+test("the pushed ratchet cannot pass a source change without dependencies", async () => {
+  await withClone(async (root) => {
+    write({ root, relative: FIRST, contents: casts(1) });
+    await commit(root, "reduce casts");
+    rmSync(path.join(root, "node_modules"));
+    const missing = await checkPush(root);
+    expect(missing.code).not.toBe(0);
+    expect(missing.output).toMatch(
+      /node_modules|Cannot find (?:package|module)/u,
+    );
+  });
+});
+
+test("the pushed ratchet skips unrelated paths and reports a missing main", async () => {
+  await withClone(async (root) => {
+    write({ root, relative: "README.md", contents: "text" });
+    await commit(root, "docs");
+    const docs = await checkPush(root);
+    expect(docs.code, docs.output).toBe(0);
+    expect(docs.output).toContain("no changed sources");
+    await git(root, "update-ref", "-d", "refs/remotes/origin/main");
+    const missing = await checkPush(root);
+    expect(missing.code).not.toBe(0);
+    expect(missing.output).toContain("origin/main");
+  });
+});
+
 test("the changed-files check names skipped untracked entries without following links", async () => {
   await withClone(async (root) => {
     const hidden = "apps/api/src/.hidden.ts";

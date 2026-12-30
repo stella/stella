@@ -79,10 +79,12 @@
     "rotateAddress": "Zmień adres",
     "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
     "rotateTitle": "Zmienić adres {address}?",
+    "senderNotVerified": "niezweryfikowany",
     "senderUnconfirmed": "Ta wiadomość może w rzeczywistości nie pochodzić od <address>{sender}</address>.",
     "sentAt": "Wysłano",
     "sentTo": "Do: <name>{recipients}</name>",
     "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
+    "sentWithShown": "Wyświetlono {shown, number} z {total, number}",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
     "states": {
       "handled": "Obsłużone"
@@ -93,13 +95,19 @@
     "uploadedFile": "Przesłany plik wiadomości e-mail"
   },
   "eInvoice": {
+    "adjustment": "Korekta",
+    "allowance": "Rabat",
+    "allowanceTotal": "Rabaty łącznie",
     "alreadyClaimedGross": "Już rozliczono z VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Załączone pliki",
     "bankCode": "Kod banku",
     "batchPosition": "Dokument {position, number} z {count, number}",
     "bic": "Kod BIC",
+    "charge": "Dopłata",
+    "chargeTotal": "Dopłaty łącznie",
     "customer": "Nabywca",
+    "documentAdjustments": "Korekty na poziomie dokumentu",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Faktura korygująca {number}} debitNote {Nota obciążeniowa {number}} advance {Faktura zaliczkowa {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Faktura zaliczkowa",
@@ -114,6 +122,7 @@
     "issueDate": "Data wystawienia",
     "lineId": "Lp.",
     "lineItems": "Pozycje",
+    "lineNetTotal": "Suma pozycji bez VAT",
     "linesShown": "Wyświetlono {shown, number} z {count, plural, one {# pozycji} few {# pozycji} many {# pozycji} other {# pozycji}}",
     "netAmount": "Wartość netto",
     "netTotal": "Razem netto",
@@ -124,6 +133,7 @@
     "paymentDueDate": "Termin płatności",
     "paymentMeansCode": "Kod formy płatności",
     "paymentReference": "Tytuł płatności",
+    "paymentTermDate": "Termin wynikający z warunków płatności",
     "precedingInvoice": "Poprzednia faktura",
     "prepaidAmount": "Zapłacono zaliczką",
     "quantity": "Ilość i jednostka",
@@ -230,6 +240,7 @@
     "descriptionPlaceholder": "Dodaj notatkę o tej wersji…",
     "displayFailed": "Nie udało się wyświetlić tego pliku.",
     "displayProtected": "Dokument jest chroniony hasłem. Usuń hasło w programie Word i prześlij plik ponownie.",
+    "displayTextPartial": "stella odczytała tylko część tekstu. Odpowiedzi mogą być niepełne.",
     "displayTextPending": "Odczytywanie tekstu…",
     "displayTooLarge": "Ten dokument jest za duży, aby go tu wyświetlić.",
     "displayUnavailable": "Nie można tu wyświetlić tego dokumentu. Plik pozostał bez zmian.",
@@ -239,6 +250,7 @@
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
     "editLatestVersionTitle": "Ustaw jako najnowszą wersję, aby edytować",
+    "fileUnchanged": "Plik pozostał bez zmian.",
     "generatingRedline": "Generowanie porównania zmian…",
     "hideVersionList": "Ukryj historię wersji",
     "inspectMode": "Szczegóły",
@@ -278,6 +290,7 @@
     "versionHistory": "Historia wersji",
     "viewVersionHistory": "Pokaż szczegóły i historię",
     "viewing": "Wyświetlanie",
+    "wordOpenFailed": "Nie udało się tutaj otworzyć tego dokumentu.",
     "wordsAdded": "słów dodanych",
     "wordsRemoved": "słów usuniętych"
   },
@@ -689,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "To źródło zostało już zweryfikowane.",
     "archivedReadOnly": "Ta sprawa jest zarchiwizowana i dostępna tylko do odczytu.",
+    "byClient": "Według klienta",
     "calculations": {
       "choose": "Oblicz",
       "kinds": {
@@ -795,6 +809,18 @@
     "emptyMatters": {
       "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
+    },
+    "endingText": {
+      "deleteAnyway": "Usuń mimo to",
+      "documents": "{count, plural, one {Dotyczy to # dokumentu.} few {Dotyczy to # dokumentów.} many {Dotyczy to # dokumentów.} other {Dotyczy to # dokumentu.}}",
+      "failed": "Nie udało się sprawdzić, czy są tu nieopublikowane zmiany.",
+      "kept": "Są tu zapisane nieopublikowane zmiany ({count, plural, one {autor: {names}} few {autorzy: {names}} many {autorzy: {names}} other {autorzy: {names}}}). Jeśli będziesz kontynuować, {count, plural, one {autor może} few {autorzy mogą} many {autorzy mogą} other {autorzy mogą}} pobrać swoje zmiany w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "keptOwn": "Są tu zapisane Twoje nieopublikowane zmiany. Jeśli będziesz kontynuować, możesz je pobrać w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "lost": "{count, plural, one {Niezapisana kopia (autor: {names}) zostanie trwale usunięta. Nie zostanie zachowana.} few {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} many {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} other {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.}}",
+      "lostOwn": "Twoja niezapisana kopia zostanie trwale usunięta. Nie zostanie zachowana.",
+      "more": "{count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
+      "nothingDeletedYet": "Nic jeszcze nie zostało usunięte.",
+      "unnamed": "{count, plural, one {ktoś inny} few {# inne osoby} many {# innych osób} other {# innej osoby}}"
     },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "fields": {
@@ -1263,8 +1289,8 @@
         "provenance": {
           "connected": "Przez połączony dostęp",
           "connectedBy": "Połączono przez {user}",
-          "delegated": "Oddelegowane przez innego agenta",
-          "delegatedBy": "Oddelegowane przez agenta dla {user}",
+          "delegated": "Uruchomione przez inne zadanie AI",
+          "delegatedBy": "Uruchomione przez zadanie AI dla użytkownika {user}",
           "dispatched": "Zlecone przez użytkownika",
           "dispatchedBy": "Zlecone przez {user}",
           "dispatchedInChatBy": "Zlecone przez {user} na czacie",
@@ -1377,8 +1403,8 @@
           "unreadable": "Nie można sprawdzić, czy ten plik zawiera ukryty tekst, ponieważ nie udało się odczytać jego treści. Prześlij plik ponownie lub poproś o inną kopię."
         },
         "notYetChecked": "Nie sprawdzono jeszcze, czy plik zawiera ukryty tekst.",
-        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
-        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. Agent programistyczny na Twoim komputerze nadal go odczytuje.",
+        "onPage": "Strona {page} zawiera tekst, którego nie widać. Aplikacja stella pomija go w odpowiedziach AI. AI na Twoim komputerze nadal go odczytuje.",
+        "onPages": "{count, plural, one {# strona zawiera tekst, którego nie widać.} few {# strony zawierają tekst, którego nie widać.} many {# stron zawiera tekst, którego nie widać.} other {# strony zawiera tekst, którego nie widać.}} Aplikacja stella pomija go w odpowiedziach AI. AI na Twoim komputerze nadal go odczytuje.",
         "reasons": {
           "clipped": "Ucięty krawędzią ramki",
           "covered": "Zakryty innym elementem",

@@ -5,9 +5,12 @@ import {
   capLines,
   childrenOf,
   invoiceAttribute,
+  invoiceFieldsIn,
   type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedValues,
   textAt,
   textOf,
@@ -92,12 +95,25 @@ export const readFatturaPaInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const buyer = party(at(header, "CessionarioCommittente"));
   const bodies = childrenOf(root, "FatturaElettronicaBody");
   const invoices = bodies.map((body): EInvoice => {
+    const fields = invoiceFieldsIn(body.namespaceURI);
     const general = at(body, "DatiGenerali", "DatiGeneraliDocumento");
     const goods = at(body, "DatiBeniServizi");
     const lines = childrenOf(goods, "DettaglioLinee");
-    const payments = childrenOf(body, "DatiPagamento").flatMap((terms) =>
-      childrenOf(terms, "DettaglioPagamento"),
-    );
+    const payments = fields
+      .all(body, "DatiPagamento")
+      .flatMap((terms) => fields.all(terms, "DettaglioPagamento"))
+      .map((payment) => ({
+        meansCode: textAt(payment, "ModalitaPagamento"),
+        dueDate: paymentCalendarDate(
+          fields.text(payment, "DataScadenzaPagamento"),
+        ),
+        amount: textAt(payment, "ImportoPagamento"),
+        iban: textAt(payment, "IBAN"),
+        bic: textAt(payment, "BIC"),
+        accountNumber: null,
+        bankCode: null,
+        reference: textAt(payment, "CodicePagamento"),
+      }));
     const typeCode = textAt(general, "TipoDocumento");
     return {
       documentType: documentTypeOf(typeCode),
@@ -105,10 +121,7 @@ export const readFatturaPaInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       number: textAt(general, "Numero"),
       issueDate: textAt(general, "Data"),
       taxPointDate: null,
-      dueDate:
-        payments
-          .map((payment) => textAt(payment, "DataScadenzaPagamento"))
-          .find((date) => date !== null) ?? null,
+      dueDate: sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
       currency: textAt(general, "Divisa"),
       seller,
       buyer,
@@ -141,16 +154,7 @@ export const readFatturaPaInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
         prepaidAmount: null,
         payableAmount: null,
       },
-      payments: payments.map((payment) => ({
-        meansCode: textAt(payment, "ModalitaPagamento"),
-        dueDate: textAt(payment, "DataScadenzaPagamento"),
-        amount: textAt(payment, "ImportoPagamento"),
-        iban: textAt(payment, "IBAN"),
-        bic: textAt(payment, "BIC"),
-        accountNumber: null,
-        bankCode: null,
-        reference: textAt(payment, "CodicePagamento"),
-      })),
+      payments,
       notes: statedValues(childrenOf(general, "Causale").map(textOf)),
     };
   });

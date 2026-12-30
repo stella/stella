@@ -159,7 +159,7 @@ const buttonNames = (open: boolean) =>
   ].map((match) => match[1]);
 
 test("an answer carries its own actions only while its cell is open", () => {
-  const actions = [messages.common.preview, messages.common.retry];
+  const actions = [messages.common.preview, messages.common.regenerate];
   expect(buttonNames(true)).toEqual(expect.arrayContaining(actions));
   for (const action of actions) {
     expect(buttonNames(false)).not.toContain(action);

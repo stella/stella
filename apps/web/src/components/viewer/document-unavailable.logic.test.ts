@@ -12,7 +12,17 @@ test("only readable text of the exact open version enables a question", () => {
   expect(readableTextState(ready, "old")).toBeNull();
   expect(readableTextState(pending, "current")).toBe("pending");
   expect(readableTextState(pending, "old")).toBeNull();
+  const partial = {
+    fieldId: "current",
+    status: "partial",
+    unreadPages: [2, 4],
+  };
+  expect(readableTextState(partial, "current")).toBe("partial");
+  expect(readableTextState(partial, "old")).toBeNull();
   for (const signal of [
+    { ...partial, unreadPages: [] },
+    { ...partial, unreadPages: [1, 0] },
+    { ...partial, unreadPages: [1.5] },
     null,
     undefined,
     { fieldId: "current", status: "future" },
@@ -36,4 +46,20 @@ test("distinguishes confirmed Word cases without inferring protection from an am
   expect(documentFailureKey("resource-limit", false)).toBe(
     "fileDetail.displayUnavailable",
   );
+});
+
+test("opening a Word file keeps specific guidance ahead of the general notice", () => {
+  expect(documentFailureKey("Invalid ZIP header", false, true)).toBe(
+    "fileDetail.wordOpenFailed",
+  );
+  expect(documentFailureKey("Invalid ZIP header", true, true)).toBe(
+    "fileDetail.displayProtected",
+  );
+  expect(
+    documentFailureKey(
+      "DOCX file expands beyond the maximum allowed size",
+      false,
+      true,
+    ),
+  ).toBe("fileDetail.displayTooLarge");
 });

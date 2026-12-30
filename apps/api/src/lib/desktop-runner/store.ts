@@ -54,6 +54,7 @@ import {
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerSessionLossReason,
+  isDesktopRunnerCapability,
   networkAllowsApprovals,
   takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
@@ -2266,6 +2267,8 @@ export type ConnectedRunner = {
   readonly linkedFolders: readonly DesktopRunnerLinkedFolder[];
   /** Linked folders the member let runs work in. */
   readonly approvedFolderIds: readonly string[];
+  /** What the desktop said it can do beside running harnesses. */
+  readonly capabilities: readonly DesktopRunnerCapability[];
 };
 
 /** Whether the member a row of `owner`'s table names has a connected runner. */
@@ -2301,6 +2304,7 @@ export const readConnectedRunners = async (
       harnesses: runner.harnesses,
       linkedFolders: runner.linkedFolders,
       approvedFolderIds: runner.approvedFolderIds,
+      capabilities: runner.capabilities,
     })
     .from(runner)
     .where(
@@ -2317,6 +2321,7 @@ export const readConnectedRunners = async (
     ...row,
     harnesses: storedHarnessReports(row.harnesses),
     linkedFolders: storedLinkedFolders(row.linkedFolders),
+    capabilities: row.capabilities.filter(isDesktopRunnerCapability),
   }));
 };
 

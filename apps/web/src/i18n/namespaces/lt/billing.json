@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Išankstinės sąskaitos",
       "changed": "Sumos pasikeitė. Prieš atsisiųsdami patikrinkite atnaujintą ataskaitą.",
+      "currentExcess": "Dabartinės permokos",
       "download": "Atsisiųsti ZIP",
       "fallback": "Jei tiekimo data nenurodyta, naudojama sąskaitos data.",
       "large": "Ataskaita per didelė. Eksportuokite kiekvieną bylą atskirai.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Tęsti į išrašymą",
       "datesAndPayment": "Datos ir mokėjimas",
       "days": "{days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}",
+      "defaultInstruction": "Įprasti sąskaitos duomenys",
       "draftSavedTitle": "Sąskaitos juodraštis išsaugotas",
       "dueIn": "Mokėjimo terminas",
       "dueOn": "apmokėti iki {date}",
       "flatFee": "Šiai bylai taikomas fiksuotas honoraras: sąskaitoje nurodomi sutarti {amount}, o žemiau nurodytas laikas juo padengtas.",
       "flatFeeLine": "Sutartas fiksuotas honoraras",
       "include": "Įtraukti į šią sąskaitą",
+      "instructionNotice": "Išsaugokite juodraštį ir prieš išrašydami patikrinkite mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
+      "instructionUnavailable": "Šiai valiutai ar pirkėjui pasirinkite įprastus sąskaitos duomenis.",
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
       "issuedTitle": "Sąskaita {number} išrašyta",
@@ -238,7 +242,9 @@
         "reverseCharge": "Kliento PVM mokėtojo kodas įregistruotas kitoje šalyje",
         "sellerNotVatPayer": "Pardavėjas nėra PVM mokėtojas"
       },
-      "vatSummary": "Be PVM {net} · PVM {vat}"
+      "vatSummary": "Be PVM {net} · PVM {vat}",
+      "xmlBlocked": "Sąskaitos, neleidžiančios eksportuoti XML",
+      "xmlLimits": "Sąskaitų, kuriose prašoma mokėti grynaisiais arba kortele, negalima eksportuoti kaip elektroninės sąskaitos ar apskaitos XML. PDF ir skaičiuoklės lieka pasiekiamos."
     },
     "invoiceNarrative": "Sąskaitos aprašas",
     "invoiceNarrativePlaceholder": "Klientui skirtas aprašymas (neprivaloma)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "Paskutinės kredituojamos eilutės suma be mokesčių gali būti daugiausia {amount}. Jei ji būtų didesnė, kreditinės sąskaitos viršytų pradinę sąskaitą.",
         "exceedsOriginalNothingLeft": "Kreditinės sąskaitos jau apima visą pradinės sąskaitos sumą, todėl daugiau nieko kredituoti negalima.",
         "full": "Visa suma",
-        "none": "Nekredituoti"
+        "none": "Nekredituoti",
+        "unreservedNet": "Eilutėje likusi suma be PVM po kreditinių sąskaitų, įskaitant juodraščius: {amount}"
       },
       "creditExcess": "Permoka {amount}",
       "creditFor": "Kreditinė sąskaita sąskaitai {invoiceNumber}",
@@ -402,6 +409,7 @@
         "replacementNext": "Dabar išrašykite pataisytą sąskaitą",
         "replacementNumber": "Pataisyta sąskaita {number}",
         "replacementReopened": "Pataisyta sąskaita jau buvo išrašyta ir vėl yra juodraštis. Išrašykite ją dar kartą, tada panaikinkite.",
+        "replacementVatFinal": "Kreditinių sąskaitų, kurių nebegalima panaikinti, PVM skiriasi nuo pradinės sąskaitos PVM. Ištrinkite pataisytą sąskaitą ir įtraukite darbą į naują sąskaitą.",
         "replacementVoided": "Pataisyta sąskaita panaikinta. Norėdami vėl išrašyti sąskaitą už darbą, išrašykite kreditinę sąskaitą ištisoms eilutėms, o tada naują sąskaitą.",
         "replacementVoidedCreditNote": "Pataisyta sąskaita panaikinta, bet darbas vis dar įtrauktas į šią sąskaitą. Norėdami vėl išrašyti už jį sąskaitą, panaikinkite kreditinę sąskaitą ir išrašykite naują ištisoms eilutėms. Jei klientas turi panaikintą kreditinę sąskaitą, praneškite jam, kad ją pakeičia nauja.",
         "replacementVoidedCreditNoteNumber": "Pataisyta sąskaita panaikinta, bet darbas vis dar įtrauktas į šią sąskaitą. Norėdami vėl išrašyti už jį sąskaitą, panaikinkite kreditinę sąskaitą {number} ir išrašykite naują ištisoms eilutėms. Jei klientas turi panaikintą kreditinę sąskaitą, praneškite jam, kad ją pakeičia nauja.",
@@ -581,6 +589,7 @@
       "firstCardIsDefault": "Pirmasis įkainių sąrašas yra numatytasis.",
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
+      "inThisMatter": "šioje byloje",
       "inlineFrom": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from}.",
       "inlineUntil": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from} iki {to}.",
       "noRateCards": "Įkainių sąrašų dar nėra",
@@ -609,7 +618,8 @@
         "matter": "Iš bylos įkainių lentelės",
         "organization": "Iš komandos įkainių sąrašo"
       },
-      "tableNamePlaceholder": "pvz. Standartinis 2025"
+      "tableNamePlaceholder": "pvz. Standartinis 2025",
+      "usualRate": "įprastas tarifas"
     },
     "refunds": {
       "confirmVoid": "Grąžinimas liks pažymėtas kaip anuliuotas. Pinigai nebus pervesti.",

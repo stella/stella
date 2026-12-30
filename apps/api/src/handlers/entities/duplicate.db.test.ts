@@ -46,6 +46,7 @@ import {
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -160,6 +161,7 @@ type DuplicateBody = Parameters<typeof handler.handler>[0]["body"];
 const duplicate = async (
   body: DuplicateBody,
   userId = ids.userA1,
+  requestDatabase = database,
 ): Promise<unknown> => {
   const request = new Request("https://example.test/v1/entities/duplicate");
   const bindings = {
@@ -177,7 +179,7 @@ const duplicate = async (
       body,
       request,
       route: "/v1/entities/:workspaceId/duplicate",
-      safeDb: memberSafeDb(database, {
+      safeDb: memberSafeDb(requestDatabase, {
         organizationId: ids.orgA,
         userId,
         workspaceIds: [workspaceId],
@@ -405,11 +407,49 @@ test.each(["a colleague", "another document"] as const)(
         ? await duplicate({ entityId: sourceId, targetEntityId }, ids.userA2)
         : await duplicate({ entityId: otherId, targetEntityId });
 
-    expect(response).toMatchObject({ code: 500 });
+    expect(response).toMatchObject({
+      code: 409,
+      response: {
+        code: "copy_target_id_in_use",
+        message: "targetEntityId is already in use.",
+        hint: "Send a new targetEntityId, or omit it.",
+      },
+    });
     expect(await items()).toEqual(itemsBefore);
     expect([...store.objects.keys()]).toEqual(objectsBefore);
   },
 );
+
+test("an id whose owner could not be read is not called taken: it may be the caller's own copy", async () => {
+  const sourceId = await newLease();
+  const body = { entityId: sourceId, targetEntityId: createSafeId<"entity">() };
+  let first: unknown;
+  beforeFilesAreCopied = async () => {
+    first = await duplicate(body);
+  };
+  let copyWritten = false;
+  const unread = actBeforeStatement(database, {
+    matches: (statement) => {
+      copyWritten ||= statement.includes('insert into "entities"');
+      return (
+        copyWritten &&
+        statement.startsWith("select") &&
+        statement.includes('"duplicate_source_entity_id" =')
+      );
+    },
+    act: async () => await Promise.reject(new TypeError("Lookup lost")),
+  });
+
+  const second = await duplicate(body, ids.userA1, unread.database);
+
+  expect(unread.acted()).toBe(true);
+  expect(first).toMatchObject({ entityId: body.targetEntityId });
+  expect(second).toMatchObject({
+    code: 500,
+    response: { code: "internal_server_error" },
+  });
+  expect(await items()).toHaveLength(2);
+});
 
 test("a folder with a part that cannot be copied leaves no copy, no file and nothing to search", async () => {
   const root = await newItem({ kind: "folder", name: "Root" });

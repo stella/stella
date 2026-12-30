@@ -44,6 +44,7 @@ import {
   DesktopRequiredDialog,
   useDesktopActionGate,
 } from "@/features/desktop/desktop-action-gate";
+import { DESKTOP_SETUP_LABELS } from "@/features/desktop/desktop-action-gate.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { TOOLBAR_ROW_HEIGHT_PX } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -146,7 +147,10 @@ export const OfficeFileViewer = ({
     requestDesktopOpenAttention(fieldId);
     stellaToast.add({
       action: {
-        label: desktopGate.label,
+        label:
+          desktopGate.status.type === "setup"
+            ? t(DESKTOP_SETUP_LABELS[desktopGate.status.step])
+            : desktopGate.label,
         onClick: () => {
           desktopGate.run(() => {
             detached(openInDesktop(), "office-file-viewer.open-in-desktop");

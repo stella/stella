@@ -1,0 +1,3 @@
+{
+  "add-column": "Three instant metadata-only nullable column adds on extracted_content without a default (no table rewrite), bounded by a 1s lock_timeout and 5s statement_timeout."
+}

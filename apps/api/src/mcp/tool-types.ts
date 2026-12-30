@@ -407,7 +407,7 @@ export type McpCompatSearchResult =
  * that has one.
  */
 export type McpCompatFetchSubject =
-  | { kind: "document"; workspaceId: string }
+  | { kind: "document"; missingText: string | null; workspaceId: string }
   | {
       kind: "decision";
       textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];

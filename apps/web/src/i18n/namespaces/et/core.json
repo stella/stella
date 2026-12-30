@@ -376,6 +376,9 @@
     "lastPageReached": "Olete viimasel lehel.",
     "lastUpdated": "Viimati uuendatud",
     "layoutResetAfterProblem": "Pärast tõrget taastati vaikimisi paigutus.",
+    "leaveUnsavedAction": "Lahku salvestamata",
+    "leaveUnsavedDescription": "Salvestamata muudatused lähevad kaotsi.",
+    "leaveUnsavedTitle": "Kas lahkuda salvestamata?",
     "legalDatabase": "Õigusandmebaas",
     "legislation": "Õigusaktid",
     "letterhead": {
@@ -631,7 +634,7 @@
       "accountDeletionSoleOwner": "Enne konto kustutamist andke ainuomandis organisatsioonide omandiõigus üle või kustutage need.",
       "accountDeletionTaskReassignmentInvalid": "Kontrollige iga aktiivse ülesande ümbermääramist. Iga uus vastutaja peab olema teine isik, kes saab ülesande toimikut avada ja pole veel ülesandele määratud.",
       "accountDeletionTaskReassignmentLimitExceeded": "Ümber tuleb määrata liiga palju aktiivseid ülesandeid. Enne konto kustutamist lõpetage või määrake ümber mõned ülesanded.",
-      "agentRunAnonymizedRefusal": "Agent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
+      "agentRunAnonymizedRefusal": "Seda tüüpi ülesande puhul AI loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "aiConfigDecisionInvalid": "Otsustusmudeli seadistus ei kehti. Kontrollige teenusepakkujat ja mudelit.",
       "aiConfigDecisionValidationFailed": "Otsustusmudel lükkas seadistuse tagasi. Kontrollige API-võtit ja mudelit.",
       "aiConfigModelInvalid": "AI-mudeli seadistus ei kehti. Kontrollige valitud mudeleid.",
@@ -721,7 +724,7 @@
       "legalSourceFilePropertyMissing": "Sellel toimikul puudub faili atribuut, mistõttu dokumenti ei saanud luua.",
       "letterheadNotApplied": "Kirjaplanki ei saanud lisada. Kontrollige päiseid ja jaluseid või lülitage kirjaplank välja ja proovige uuesti.",
       "libraryTitlePageUnreadable": "Selle faili esimestel lehtedel pole loetavat teksti. Sisestage isikud käsitsi.",
-      "localRunAnonymizedRefusal": "Teie arvutis töötav programmeerimisagent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
+      "localRunAnonymizedRefusal": "Teie arvutis töötav AI loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "matterContactCapacityExceeded": "Selles toimikus on rohkem kontakte, kui saab kuvada. Ülejäänud kontaktide kuvamiseks eemaldage nähtavaid kontaktiseoseid.",
       "matterContactCapacityReached": "See toimik on saavutanud kontaktide arvu ülempiiri. Enne uue kontakti lisamist eemaldage üks kontaktiseos.",
       "matterStewardHandoverRequired": "Kui toimikut näevad ainult määratud inimesed, peab sellesse jääma määratuks vähemalt üks meeskonnaliige. Määrake kõigepealt keegi.",
@@ -1095,32 +1098,51 @@
     "ended": "Teie seanss on lõppenud",
     "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
-    "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
+    "expiredDescription": "Teid logiti välja. Teie tekst jääb siia.",
+    "leaveAction": "Lahku sellegipoolest",
+    "leaveTitle": "Kas lahkuda sellegipoolest?",
     "noOrganization": {
       "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
       "title": "Sellel lehel ei saa te enam salvestada"
     },
     "otherOrganization": {
       "continueIn": "Jätka organisatsioonis {organization}",
-      "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
+      "notSent": "Saatmata. Teie tekst on alles.",
+      "signInToSave": "Teie tekst kuulub organisatsioonile {organization}. Logige sisse, avage organisatsioon {organization}, naaske sellele vahelehele ja salvestage uuesti.",
+      "signInToSaveUnnamed": "Teie tekst kuulub teisele organisatsioonile. Logige sisse, avage see, naaske sellele vahelehele ja salvestage uuesti.",
+      "stillShown": "Saatmiseks või salvestamiseks minge tagasi organisatsiooni {organization}.",
       "switchBack": "Vaheta tagasi",
       "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
       "title": "Selles brauseris on nüüd avatud teine organisatsioon",
       "unsaved": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles.",
-      "unsavedUntilSwitchBack": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles. Selle salvestamiseks vahetage tagasi organisatsioonile {organization} ja salvestage uuesti."
+      "unsavedUntilSwitchBack": "Salvestamine ebaõnnestus. Minge tagasi organisatsiooni {organization} ja proovige uuesti."
     },
     "rateLimitExceeded": "Liiga palju katseid. Palun proovige hiljem uuesti.",
     "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",
     "signIn": "Logi sisse",
     "sso": {
+      "accessLost": "Selle sisselogimisviisiga ei saa enam teie organisatsiooni avada. Jätkamiseks logige sisse muul viisil.",
       "continueWithSso": "Jätka SSO-ga",
-      "signInRequiredDescription": "See organisatsioon nõuab sisselogimist oma identiteedipakkuja kaudu. Teie seansid teistes organisatsioonides jäävad aktiivseks.",
-      "signInRequiredTitle": "Nõutav on SSO sisselogimine"
+      "created": "Lõite organisatsiooni {organization}.",
+      "different": "Sellise sisselogimisega ei saa seda organisatsiooni avada.",
+      "emailMethod": "oma e-posti aadressiga",
+      "invitation": "Kutsele vastamiseks logige sisse muul viisil.",
+      "onlyOpen": "Logisite sisse organisatsiooni {organization} kaudu, seega saate avada ainult selle organisatsiooni.",
+      "openAnother": "Teise organisatsiooni avamiseks logige sisse {method} või selle organisatsiooni kaudu.",
+      "openCreated": "Organisatsiooni {organization} avamiseks logige sisse {method}.",
+      "pageNotice": "Teie organisatsioon palub sisse logida töökontoga.",
+      "passwordMethod": "oma parooliga",
+      "providerMethod": "teenuse {provider} kontoga",
+      "signInRequiredDescription": "Logige sisse selle organisatsiooni kaudu, naaske sellele vahelehele ja proovige uuesti.",
+      "signInRequiredTitle": "Nõutav on SSO sisselogimine",
+      "throughAnother": "Teise organisatsiooni avamiseks logige sisse selle organisatsiooni kaudu."
     },
     "twoFactor": {
+      "pageNotice": "Teie organisatsioon nõuab sisselogimisel teist sammu.",
       "setUp": "Seadista kaheastmeline autentimine",
       "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
-      "setupRequiredTitle": "Nõutav on kaheastmeline autentimine"
+      "setupRequiredTitle": "Nõutav on kaheastmeline autentimine",
+      "startSetup": "Seadista"
     },
     "unfinishedWork": "Salvestamine või üleslaadimine sellel lehel ei jõudnud lõpule. Kui lahkute kohe, võib salvestamata töö kaotsi minna."
   },

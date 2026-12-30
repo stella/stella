@@ -50,12 +50,15 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 import {
+  canCreditInFull,
   choiceFor,
+  type CreditableLine,
   type CreditAmountProblem,
   type CreditLineInput,
   creditLinesOf,
   isCreditableLine,
   type LineCreditChoice,
+  lineNetLimit,
   NO_LINE_CREDIT,
 } from "./credit-note-dialog.logic";
 
@@ -67,13 +70,7 @@ type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
 type CreditedInvoice = {
   id: string;
   currency: string;
-  lines: readonly {
-    id: string;
-    description: string;
-    netAmount: number;
-    releasedAt: string | null;
-    creditedById: string | null;
-  }[];
+  lines: readonly (CreditableLine & { description: string })[];
 };
 
 const CHOICE_LABELS = {
@@ -266,7 +263,7 @@ const CreditNoteForm = ({
             const descriptionId = `${labelIds}-${line.id}`;
             const creditLabelledBy = [creditLabelId, descriptionId].join(" ");
             const amountLabelledBy = [amountLabelId, descriptionId].join(" ");
-            const choice = choiceFor(choices, line.id);
+            const choice = choiceFor(choices, line);
             const problem =
               result.type === "invalid" && result.lineId === line.id
                 ? result.problem
@@ -285,6 +282,16 @@ const CreditNoteForm = ({
                     {formatCurrencyAmount(line.netAmount, invoice.currency)}
                   </span>
                 </div>
+                {!canCreditInFull(line) && (
+                  <p className="text-muted-foreground text-xs">
+                    {t("billing.invoices.credit.unreservedNet", {
+                      amount: formatCurrencyAmount(
+                        lineNetLimit(line),
+                        invoice.currency,
+                      ),
+                    })}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     {...submission.picker(line.id)}
@@ -314,7 +321,9 @@ const CreditNoteForm = ({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectPopup>
-                      {INVOICE_LINE_CREDIT_TYPES.map((type) => (
+                      {INVOICE_LINE_CREDIT_TYPES.filter(
+                        (type) => type !== "full" || canCreditInFull(line),
+                      ).map((type) => (
                         <SelectItem key={type} value={type}>
                           {t(CHOICE_LABELS[type])}
                         </SelectItem>
@@ -347,7 +356,7 @@ const CreditNoteForm = ({
                     <p className="text-destructive text-xs">
                       {t(PROBLEM_LABELS[problem], {
                         amount: formatCurrencyAmount(
-                          Math.abs(line.netAmount),
+                          lineNetLimit(line),
                           invoice.currency,
                         ),
                       })}

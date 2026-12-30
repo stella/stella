@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/email/inbound/persistence.ts",
+  "delta": 1,
+  "reason": "A delivery files at most two records, the original and its covering. Their attachments are stored one record after the other so a retry resumes at the missing ones."
+}

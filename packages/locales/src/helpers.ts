@@ -1,16 +1,7 @@
-// Locale-resolution and display helpers derived from the canonical
-// {@link LANGUAGES} list. These replace the per-consumer copies that used to
-// live in the web i18n store, the API Accept-Language parser, and the
-// transactional email translator.
-
-import { isLanguageCode, LANGUAGES, UI_LOCALES } from "./languages.js";
-import type { Language, LanguageCode, UiLocale } from "./languages.js";
+import { isLanguageCode, UI_LOCALES } from "./language-codes.js";
+import type { LanguageCode, UiLocale } from "./language-codes.js";
 
 const UI_LOCALE_SET: ReadonlySet<string> = new Set(UI_LOCALES);
-
-const LANGUAGE_BY_CODE: ReadonlyMap<string, Language> = new Map(
-  LANGUAGES.map((language) => [language.code, language]),
-);
 
 export const isUiLocale = (value: unknown): value is UiLocale =>
   typeof value === "string" && UI_LOCALE_SET.has(value);
@@ -97,7 +88,7 @@ export const resolveAcceptLanguage = (header: string | undefined): UiLocale =>
 /**
  * Canonicalizes a (possibly regional) language tag to its ISO 639-1 base
  * code if that base code is a known living language, else `null`. Used to
- * map template-language input (`"pt-BR"`, `"EN-gb"`) onto {@link LANGUAGES}.
+ * map template-language input (`"pt-BR"`, `"EN-gb"`) onto a supported language code.
  */
 export const toLanguageCode = (value: string): LanguageCode | null => {
   const prefix = normalizeLocaleTag(value.trim())
@@ -108,21 +99,6 @@ export const toLanguageCode = (value: string): LanguageCode | null => {
     return null;
   }
   return isLanguageCode(prefix) ? prefix : null;
-};
-
-type DisplayLanguageNameOptions = {
-  /** "english" uses {@link Language.englishName}; "endonym" uses the autonym;
-   *  "localized" names it in `displayLocale` ("Czech" in an English
-   *  interface), for a language named in a sentence of that interface.
-   *  Defaults to "endonym". */
-  prefer?: "english" | "endonym" | "localized";
-  /** Locale to localize names Intl falls back to (for codes not in the
-   *  canonical list). Defaults to "en". */
-  displayLocale?: string;
-  /** The name stands alone (a menu item), not inside a sentence: a localized
-   *  name that the locale writes lower-case mid-sentence ("čeština") starts
-   *  with a capital ("Čeština"). */
-  standalone?: boolean;
 };
 
 const languageDisplayNamesFormatters = new Map<string, Intl.DisplayNames>();
@@ -143,7 +119,7 @@ const getLanguageDisplayNamesFormatter = (
 };
 
 /** `Intl`'s name for `tag` in `displayLocale`; null when it has none. */
-const localizedLanguageName = (
+export const localizedLanguageName = (
   tag: string,
   displayLocale: string,
 ): string | null => {
@@ -154,41 +130,4 @@ const localizedLanguageName = (
     // back to the canonical list or the tag itself.
     return null;
   }
-};
-
-/**
- * Human-readable name for a language tag. Prefers the canonical-list entry
- * (`endonym` by default, `englishName` on request); for tags outside the
- * list it falls back to `Intl.DisplayNames`, then to the upper-cased tag.
- */
-export const displayLanguageName = (
-  tag: string,
-  options: DisplayLanguageNameOptions = {},
-): string => {
-  const {
-    prefer = "endonym",
-    displayLocale = "en",
-    standalone = false,
-  } = options;
-  const code = toLanguageCode(tag);
-  if (code && prefer === "localized") {
-    // The whole tag: a regional variant keeps its region ("Brazilian
-    // Portuguese" beside "Portuguese").
-    const localized = localizedLanguageName(tag, displayLocale);
-    if (localized !== null) {
-      return standalone
-        ? localized.replace(/^\p{Ll}/u, (letter) =>
-            letter.toLocaleUpperCase(displayLocale),
-          )
-        : localized;
-    }
-  }
-  if (code) {
-    const entry = LANGUAGE_BY_CODE.get(code);
-    if (entry) {
-      return prefer === "english" ? entry.englishName : entry.endonym;
-    }
-  }
-
-  return localizedLanguageName(tag, displayLocale) ?? tag.toUpperCase();
 };

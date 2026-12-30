@@ -1,5 +1,6 @@
 import type { OAuthConsent, SchemaClient } from "@better-auth/oauth-provider";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -8,6 +9,7 @@ import {
 } from "@/api/tests/helpers/auth-request";
 
 const CODE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const CODE_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 
 const metadataByUrl = new Map<string, unknown>();
 const metadataRequestsByUrl = new Map<string, number>();
@@ -31,13 +33,22 @@ await mock.module("@better-auth/cimd/node", () => ({
 }));
 
 const { getAuth } = await import("@/api/lib/auth");
+const { getMcpResourceUrl } = await import("@/api/mcp/constants");
+const { rootDb } = await import("@/api/db/root");
+const { session } = await import("@/api/db/auth-schema");
+const { createOrganization, linkCompanyAccount } =
+  await import("@/api/tests/helpers/sso-identity-provider");
 const { getAuthEndpointUrl } = await import("@/api/lib/auth/auth-paths");
 const { AUTH_CLIENT_ADDRESS_HEADER } = await import("@/api/lib/client-ip");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
   await import("@/api/tests/helpers/mock-agent-auth-db");
-const { readOAuthRedirect, readSignedQuery } =
-  await import("@/api/tests/helpers/oauth-grant");
+const {
+  exchangeOAuthCode,
+  refreshOAuthGrant,
+  readOAuthRedirect,
+  readSignedQuery,
+} = await import("@/api/tests/helpers/oauth-grant");
 
 beforeAll(async () => {
   await initAgentAuthTestDb();
@@ -147,10 +158,12 @@ const clientAddressHeaders = () => {
 };
 
 type AuthorizeOptions = {
+  resource?: string;
   browser: Awaited<ReturnType<typeof signInHuman>>;
   clientId: string;
   method: "GET" | "POST";
   prompt?: string;
+  scope?: string;
   redirectUri: string;
 };
 
@@ -200,19 +213,22 @@ const createClient = async (scenario: ConsentCase): Promise<string> => {
 };
 
 const authorize = async ({
+  resource,
   browser,
   clientId,
   method,
   prompt,
   redirectUri,
+  scope = "openid",
 }: AuthorizeOptions): Promise<URL> => {
   const query = new URLSearchParams({
+    ...(resource === undefined ? {} : { resource }),
     client_id: clientId,
     code_challenge: CODE_CHALLENGE,
     code_challenge_method: "S256",
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: "openid",
+    scope,
     ...(prompt === undefined ? {} : { prompt }),
   });
   const endpoint = getAuthEndpointUrl("oauth2/authorize");
@@ -262,6 +278,153 @@ const consentAndReadRedirect = async (
 };
 
 describe("OAuth native client consent", () => {
+  test("a verified hosted client gets a company choice before reusing email consent", async () => {
+    const email = await signInHuman("hosted-choice@example.test");
+    const organization = await createOrganization(email, "hosted-choice");
+    await email.setActiveOrganization(organization.id);
+    const clientId = "https://chatgpt.com/oauth/client.json";
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const scope =
+      "openid offline_access stella:read stella:organization_create";
+    metadataByUrl.set(clientId, {
+      application_type: "web",
+      client_id: clientId,
+      client_name: "Hosted reader",
+      grant_types: ["authorization_code", "refresh_token"],
+      redirect_uris: [redirectUri],
+      response_types: ["code"],
+      scope,
+      token_endpoint_auth_method: "none",
+    });
+    const resource = getMcpResourceUrl("advanced");
+    const request = {
+      resource,
+      clientId,
+      redirectUri,
+      scope,
+      method: "GET",
+    } as const;
+    const first = await authorize({ ...request, browser: email });
+    const exchange = async (page: URL, browser: typeof email) =>
+      await exchangeOAuthCode({
+        client: { clientId },
+        codeVerifier: CODE_VERIFIER,
+        redirect: await consentAndReadRedirect(browser, page),
+        redirectUri,
+        resource,
+      });
+    const original = await exchange(first, email);
+    expect(original.scope.split(" ")).toContain("stella:organization_create");
+    const browser = await signInHuman(email.email);
+    await browser.setActiveOrganization(organization.id);
+    const companySession = await getAuth().api.getSession({
+      headers: browser.headers(),
+    });
+    if (!companySession) {
+      expect.unreachable("Expected company browser session");
+    }
+    const generation = await linkCompanyAccount(rootDb, {
+      userId: browser.userId,
+      organizationId: organization.id,
+    });
+    await rootDb
+      .update(session)
+      .set({ ssoProviderId: generation })
+      .where(eq(session.id, companySession.session.id));
+    for (const method of ["GET", "POST"] as const) {
+      const page = await authorize({ ...request, browser, method });
+      expect(page.pathname).toBe("/consent");
+      const signed = new URLSearchParams(readSignedQuery(page));
+      expect(signed.get("prompt")).toBe("consent");
+      expect(signed.get("scope")?.split(" ")).toContain(
+        "stella:organization_create",
+      );
+      const company = await exchange(page, browser);
+      expect(company.scope.split(" ").toSorted()).toEqual([
+        "offline_access",
+        "openid",
+        "stella:read",
+      ]);
+      const silent = await authorize({
+        ...request,
+        browser,
+        method,
+        prompt: "none",
+      });
+      expect(silent.pathname).toBe(new URL(redirectUri).pathname);
+      expect(silent.searchParams.get("error")).toBe("interaction_required");
+      expect(silent.searchParams.has("code")).toBe(false);
+    }
+    const renewed = await refreshOAuthGrant({
+      client: { clientId },
+      refreshToken: original.refreshToken,
+      resource,
+    });
+    expect(renewed.status, await renewed.clone().text()).toBe(200);
+    expect(
+      v
+        .parse(v.object({ scope: v.string() }), await renewed.json())
+        .scope.split(" "),
+    ).toContain("stella:organization_create");
+  });
+
+  test("identity-only hosted approval requires a new sign-in even after earlier consent", async () => {
+    const browser = await signInHuman("hosted-identity@example.test");
+    const organization = await createOrganization(browser, "hosted-identity");
+    await browser.setActiveOrganization(organization.id);
+    const clientId = await createClient({
+      name: "Identity",
+      clientKind: "dcrPublic",
+      redirectKind: "hostedHttps",
+      redirectUri: REDIRECT_FIXTURES.hostedHttps.uri,
+      applicationType: "native",
+      tokenEndpointAuthMethod: "none",
+    });
+    const request = {
+      browser,
+      clientId,
+      redirectUri: REDIRECT_FIXTURES.hostedHttps.uri,
+      method: "GET",
+      scope: "openid",
+    } as const;
+    expect(
+      (
+        await consentAndReadRedirect(browser, await authorize(request))
+      ).searchParams.has("code"),
+    ).toBe(true);
+    expect((await authorize(request)).searchParams.has("code")).toBe(true);
+    const generation = await linkCompanyAccount(rootDb, {
+      userId: browser.userId,
+      organizationId: organization.id,
+    });
+    await rootDb
+      .update(session)
+      .set({ ssoProviderId: generation })
+      .where(eq(session.userId, browser.userId));
+    const page = await authorize(request);
+    expect(page.pathname).toBe("/consent");
+    const answer = await sendAuthRequest(
+      getAuth(),
+      new Request(getAuthEndpointUrl("oauth2/consent"), {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          cookie: browser.cookieHeader(),
+          ...clientAddressHeaders(),
+        },
+        body: JSON.stringify({
+          accept: true,
+          oauth_query: readSignedQuery(page),
+        }),
+      }),
+    );
+    expect(answer.status).toBe(403);
+    const silent = await authorize({ ...request, prompt: "none" });
+    expect(silent.searchParams.get("error")).toBe("interaction_required");
+    expect(silent.searchParams.has("code")).toBe(false);
+  });
+
   test("exercises every declared client and redirect kind combination", () => {
     const exercised = consentCases.map(
       ({ clientKind, redirectKind }) => `${clientKind}/${redirectKind}`,

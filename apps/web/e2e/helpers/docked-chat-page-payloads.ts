@@ -202,6 +202,8 @@ export const dockedChatPagePayloads = ({
       bodyHtml: null,
       createdAt: timestamp,
       updatedAt: timestamp,
+      coverings: { total: 0, items: [] },
+      coveringOf: null,
     },
     filers: [],
     attachments: [],

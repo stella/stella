@@ -519,7 +519,7 @@
     },
     "pasteDescription": "Si le navigateur affiche une page d’erreur après la connexion, copiez son adresse et collez-la ici.",
     "pasteSubmit": "Terminer la connexion",
-    "sectionDescription": "Vos agents locaux utilisent vos forfaits IA. L’usage est décompté de chaque forfait, pas de votre abonnement stella.",
+    "sectionDescription": "Connectez vos abonnements existants. L’utilisation est décomptée de ces abonnements, pas de votre abonnement stella.",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
     "signedIn": "Connecté",
@@ -528,10 +528,10 @@
     "useDifferentAccount": "Utiliser un autre compte"
   },
   "agentsEnding": {
-    "ending": "Arrêt des agents sur cet ordinateur…",
+    "ending": "Arrêt des tâches d’IA sur cet ordinateur…",
     "notEndedBody": "stella n’a pas réussi à l’arrêter et continue d’essayer. Pour l’arrêter tout de suite, redémarrez l’ordinateur.",
-    "severalStillWorking": "Des agents travaillent encore sur cet ordinateur.",
-    "stillWorking": "Un agent travaille encore sur cet ordinateur.",
+    "severalStillWorking": "Des tâches d’IA sont encore en cours sur cet ordinateur.",
+    "stillWorking": "Une tâche d’IA est encore en cours sur cet ordinateur.",
     "stopAllAndQuit": "Les arrêter et quitter",
     "stopAndQuit": "L’arrêter et quitter"
   },
@@ -1270,21 +1270,21 @@
     }
   },
   "keepAwake": {
-    "description": "Tant qu'un agent travaille sur cet ordinateur, celui-ci ne se met pas en veille par inactivité, pour que les longues tâches continuent. L'écran peut toujours s'éteindre. Un ordinateur portable peut tout de même se mettre en veille quand vous fermez son écran.",
-    "enabled": "Maintenir cet ordinateur éveillé pendant que les agents travaillent",
+    "description": "Tant que l’IA travaille sur cet ordinateur, celui-ci ne se met pas en veille par inactivité, pour que les longues tâches continuent. L'écran peut toujours s'éteindre. Un ordinateur portable peut tout de même se mettre en veille quand vous fermez son écran.",
+    "enabled": "Maintenir cet ordinateur éveillé pendant que l’IA travaille",
     "errorSave": "Impossible d'enregistrer ce réglage. Réessayez.",
     "onBattery": "Aussi sur batterie",
-    "onBatteryDescription": "Si cette option est désactivée, l'ordinateur se met en veille comme d'habitude sur batterie, même pendant qu'un agent travaille.",
+    "onBatteryDescription": "Si cette option est désactivée, l'ordinateur se met en veille comme d'habitude sur batterie, même pendant que l’IA travaille.",
     "title": "Maintenir éveillé"
   },
   "localLinkedFolders": {
     "add": "Lier un dossier",
-    "description": "Dossiers de cet ordinateur dans lesquels l'agent d'une conversation peut travailler. La conversation ne voit que le nom du dossier ; son chemin reste sur cet ordinateur.",
+    "description": "Dossiers de cet ordinateur dans lesquels l’IA d'une conversation peut travailler. La conversation ne voit que le nom du dossier ; son chemin reste sur cet ordinateur.",
     "notice": {
       "action_failed": "Cela n'a pas fonctionné. Réessayez.",
       "network_folder": "Ce dossier se trouve sur un partage réseau. Liez un dossier du disque de cet ordinateur.",
       "not_a_folder": "Choisissez un dossier.",
-      "protected": "Ce dossier contient les données de stella ou un dossier de compétences : l'agent ne peut donc pas y travailler.",
+      "protected": "Ce dossier contient les données de stella ou un dossier de compétences : l’IA ne peut donc pas y travailler.",
       "too_many": "Cet ordinateur a déjà autant de dossiers liés qu'il peut en garder. Déliez-en un d'abord.",
       "unreadable": "Ce dossier n'a pas pu être lu. Vérifiez qu'il existe toujours et que vous pouvez l'ouvrir."
     },
@@ -1293,7 +1293,7 @@
     "state": {
       "moved": "Ce dossier a été déplacé, renommé ou supprimé. Déliez-le puis liez-le à nouveau.",
       "offline": "Le disque qui contient ce dossier n'est pas connecté.",
-      "protected": "Ce dossier contient les données de stella ou un dossier de compétences : l'agent ne peut donc pas y travailler.",
+      "protected": "Ce dossier contient les données de stella ou un dossier de compétences : l’IA ne peut donc pas y travailler.",
       "unreadable": "Ce dossier n'a pas pu être lu. Vérifiez qu'il existe toujours et que vous pouvez l'ouvrir."
     },
     "title": "Dossiers liés"
@@ -1302,7 +1302,7 @@
     "activityDescription": "Les applications que vous connectez peuvent lire les journées enregistrées, les titres de fenêtres et les dossiers. Les titres peuvent nommer des clients.",
     "activityTitle": "Partager la chronologie d'Activité",
     "configCopied": "Configuration copiée",
-    "configDescription": "Ajoutez ceci dans Claude Desktop, Claude Code, Codex ou Cursor pour qu’il puisse lire les données que vous partagez ici.",
+    "configDescription": "Ajoutez ceci dans Claude Desktop, Claude Code ou Codex pour qu’il puisse lire les données que vous partagez ici.",
     "configTitle": "Configuration de l’application",
     "copyConfig": "Copier la configuration",
     "description": "Permet aux applications d’IA que vous configurez sur cet ordinateur de lire les données que vous activez ici. Ce qu’elles lisent peut être envoyé à leur fournisseur d’IA.",
@@ -1594,7 +1594,7 @@
     "pages": {
       "about": "À propos",
       "activity": "Activité",
-      "agents": "IA et agents",
+      "agents": "IA",
       "clipboard": "Presse-papiers",
       "dictation": "Dictée",
       "general": "Général",
@@ -1645,7 +1645,7 @@
     "updates": {
       "available": "La version {version} est disponible.",
       "checkFailed": "La recherche de mises à jour n'a pas fonctionné. Vérifiez votre connexion Internet et réessayez.",
-      "deferredAgents": "La version {version} s'installera dès qu'aucun agent ne travaillera plus sur cet ordinateur.",
+      "deferredAgents": "La version {version} s'installera dès que l’IA aura fini de travailler sur cet ordinateur.",
       "deferredEdits": "La version {version} s'installera dès que vous aurez fermé les documents ouverts en modification.",
       "downloadProgress": "{percent} % téléchargés",
       "downloading": "Téléchargement de la version {version}. stella desktop redémarrera une fois l'installation terminée.",

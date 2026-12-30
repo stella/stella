@@ -23,6 +23,11 @@ import {
   DOCUMENT_OCR_PROCESSOR_VERSION,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
 } from "@/api/lib/document-processing-contract";
+import { isIncompleteTextOfRun } from "@/api/lib/document-processing-queue-policy";
+import {
+  unreadPagesMarkOf,
+  unreadPagesSelection,
+} from "@/api/lib/search/unread-pages";
 
 const RETRYABLE_MANUAL_OCR_CANCELLATION_CODES = [
   "policy_disabled",
@@ -38,7 +43,9 @@ const MANUAL_OCR_COLLISION_ACTION = {
   REUSE: "reuse",
 } as const;
 
-type ManualOcrProjectionState = "absent" | "different" | "matching";
+/** `incomplete`: the text of this file, which still lacks pages. */
+type ManualOcrProjectionState =
+  "absent" | "different" | "incomplete" | "matching";
 
 const classifyManualOcrCollision = ({
   attemptCount,
@@ -255,6 +262,9 @@ export const persistManualOcrRun = async ({
         existing?.status === "running" || existing?.status === "succeeded"
           ? await tx
               .select({
+                ...unreadPagesSelection,
+                charCount: extractedContent.charCount,
+                ocrRunId: extractedContent.ocrRunId,
                 sourceEntityVersionId: extractedContent.sourceEntityVersionId,
                 sourceFieldId: extractedContent.sourceFieldId,
                 sourceFileId: extractedContent.sourceFileId,
@@ -280,8 +290,13 @@ export const persistManualOcrRun = async ({
       if (projection) {
         projectionState = "different";
       }
-      if (hasMatchingProjection) {
-        projectionState = "matching";
+      if (projection && hasMatchingProjection) {
+        projectionState = isIncompleteTextOfRun(source, {
+          ...projection,
+          unreadPages: unreadPagesMarkOf(projection),
+        })
+          ? "incomplete"
+          : "matching";
       }
       const collisionAction = existing
         ? classifyManualOcrCollision({

@@ -652,6 +652,21 @@ describe("deferred boot modules at startup", () => {
     ]);
   });
 
+  test("language names stay with the pickers while codes can load at startup", () => {
+    const names = "../../packages/locales/src/languages.ts";
+    const codes = "../../packages/locales/src/language-codes.ts";
+    const startup = (modules: Record<string, number>) =>
+      startupDeferredModules(graphOf([chunk("vendor.js", modules)]));
+    expect(startup({ [codes]: 1200, [names]: 12_500 })).toEqual([
+      {
+        target: "packages/locales/src/languages.ts",
+        kind: "deferred-module",
+        bytes: 12_500,
+      },
+    ]);
+    expect(startup({ [codes]: 1200 })).toEqual([]);
+  });
+
   test("flags the API contract's index and allows the subpaths startup needs", () => {
     const contract = "packages/api-contract/src";
     const offending = graphOf([

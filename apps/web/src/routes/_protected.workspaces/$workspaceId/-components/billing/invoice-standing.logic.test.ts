@@ -96,6 +96,7 @@ describe("the step an invoice waits for", () => {
     ["issue_credit_note", null],
     ["credit_the_rest", null],
     ["correct_the_vat", null],
+    ["vat_is_final", null],
   ] as const)("of a replacement that is %s is %p", (type, expected) => {
     expect(
       nextInvoiceStep({

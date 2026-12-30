@@ -14,6 +14,8 @@ import path from "node:path";
 import { API } from "tsrs/async";
 import * as v from "valibot";
 
+import { portablePath } from "@stll/portable-path";
+
 import {
   type CompilerInputRecorder,
   type CompilerInputStamp,
@@ -26,6 +28,9 @@ import {
 
 const CONTEXT = "context";
 let directory = "";
+
+/** A file of the program as the compiler, and so the stamp, names it. */
+const named = (file: string) => portablePath(path.join(directory, file));
 
 const write = (file: string, source: string) => {
   const destination = path.join(directory, file);
@@ -59,7 +64,7 @@ const recordProgram = async (): Promise<CompilerInputStamp> => {
 };
 
 beforeEach(() => {
-  directory = realpathSync(
+  directory = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-stamp-")),
   );
   write(
@@ -84,9 +89,7 @@ afterEach(() => {
 
 test("an untouched program is current", async () => {
   const stamp = await recordProgram();
-  expect(Object.keys(stamp.contents)).toContain(
-    path.join(directory, "src/b.ts"),
-  );
+  expect(Object.keys(stamp.contents)).toContain(named("src/b.ts"));
   expect(await isCompilerInputStampCurrent(stamp, CONTEXT)).toBe(true);
 });
 
@@ -109,14 +112,14 @@ test("prior differences only reject candidates and never authorize reuse", async
     await isCompilerInputStampCurrent(stamp, CONTEXT, differences);
   write("src/b.ts", "export type B = number;\n");
   expect(await current()).toBe(false);
-  expect(differences.has(path.join(directory, "src/b.ts"))).toBe(true);
+  expect(differences.has(named("src/b.ts"))).toBe(true);
   expect(await current()).toBe(false);
   write("src/b.ts", "export type B = string;\n");
-  differences.add(path.join(directory, "unrelated.ts"));
+  differences.add(named("unrelated.ts"));
   expect(await current()).toBe(true);
   write("src/a.ts", "export type A = number;\n");
   expect(await current()).toBe(false);
-  expect(differences.has(path.join(directory, "src/a.ts"))).toBe(true);
+  expect(differences.has(named("src/a.ts"))).toBe(true);
 });
 
 test("an edited tsconfig is not current", async () => {
@@ -188,11 +191,38 @@ test("portable stamps keep directory entries as names", async () => {
     directories: ["src"],
     symlinks: [],
   });
-  const localized = localizeStamp(portable, realpathSync(directory));
+  const localized = localizeStamp(portable, realpathSync.native(directory));
   expect(localized).toBeDefined();
   if (localized === undefined) {
     panic("portable fixture cannot be localized");
   }
+  expect(await isCompilerInputStampCurrent(localized, CONTEXT)).toBe(true);
+});
+
+test("a portable stamp placed under its own checkout names the paths it was made from", async () => {
+  const packageDirectory = path.join(directory, "node_modules/linked");
+  write("packages/linked/index.d.ts", "export type C = string;\n");
+  mkdirSync(path.dirname(packageDirectory));
+  symlinkSync(
+    path.join(directory, "packages/linked"),
+    packageDirectory,
+    // A directory link needs elevated rights on Windows; a junction does not.
+    "junction",
+  );
+  write("src/b.ts", 'export type { C as B } from "linked";\n');
+  const recorder = createCompilerInputRecorder();
+  expect(await buildProgram(recorder)).toBe(true);
+
+  const stamp = recorder.stamp(CONTEXT);
+  expect(Object.values(stamp.realpaths)).toContain(
+    named("packages/linked/index.d.ts"),
+  );
+  const localized =
+    localizeStamp(recorder.portableStamp(CONTEXT, directory), directory) ??
+    panic("The fixture's stamp has a checkout");
+  expect(localized.realpaths).toEqual(stamp.realpaths);
+  expect(localized.files).toEqual(stamp.files);
+  expect(localized.directories).toEqual(stamp.directories);
   expect(await isCompilerInputStampCurrent(localized, CONTEXT)).toBe(true);
 });
 
@@ -208,7 +238,7 @@ test("a portable stamp rejects an unrecorded destination ancestor dependency", a
   // The stamp records ancestors relative to the checkout, as deep as the
   // source checkout sits. A destination nested deeper than that has an
   // ancestor (its temporary root) the stamp never described.
-  const destinationRoot = realpathSync(
+  const destinationRoot = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-destination-")),
   );
   const destination = path.join(
@@ -247,7 +277,7 @@ test("a portable stamp rejects a dependency in an unrecorded ancestor of a symli
   const portable = recorder.portableStamp(CONTEXT, directory);
   // The checkout's resolved path is shallow; only the path it is reached
   // through is nested deeper than the source, under a dependency directory.
-  const linkRoot = realpathSync(
+  const linkRoot = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "compiler-input-link-")),
   );
   const target = path.join(linkRoot, "checkout");

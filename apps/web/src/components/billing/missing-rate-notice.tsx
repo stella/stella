@@ -13,6 +13,7 @@ import * as v from "valibot";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import {
   EMPTY_LOCALE_INPUT_TEXT,
+  type LocaleInputText,
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
@@ -26,6 +27,7 @@ import {
   useKeyedState,
   useLatestCallback,
 } from "@stll/ui/effects";
+import { CheckIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import {
@@ -35,9 +37,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
-import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  formatCurrencyAmount,
+  formatSuggestedRate,
+} from "@/components/billing/format-currency";
 import { inlinePlainDate } from "@/components/billing/format-plain-date";
 import {
   useMissingRateFieldMessage,
@@ -62,6 +68,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import {
   rateEntriesOptions,
+  rateSuggestionsOptions,
   rateTablesOptions,
 } from "@/lib/workspaces/queries/rates";
 
@@ -301,6 +308,7 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
   const currency = table?.currency ?? profiles.currency;
   return (
     <Price
+      grant={grant}
       form={form}
       workspaceId={workspaceId}
       key={JSON.stringify([table?.id, table?.currency])}
@@ -315,6 +323,7 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
   );
 };
 type PriceProps = {
+  grant: RateCardReadGrant;
   reloadTable: () => Promise<void>;
   form: Props;
   workspaceId: string;
@@ -323,7 +332,87 @@ type PriceProps = {
   name: string;
   end: string | null;
 };
+type RateSuggestionsProps = {
+  grant: RateCardReadGrant;
+  workspaceId: string;
+  userId: string;
+  date: string;
+  hourlyRate: number | null;
+  currency: string;
+  fixedCurrency: boolean;
+  pick: (
+    value: Omit<ReturnType<typeof useRateInput>["draft"], "currencyChanged">,
+  ) => void;
+};
+
+const RateSuggestions = ({
+  grant,
+  workspaceId,
+  userId,
+  date,
+  hourlyRate,
+  currency,
+  fixedCurrency,
+  pick,
+}: RateSuggestionsProps) => {
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const viewer = useAuthenticatedUser();
+  const suggestions = useQuery(
+    rateSuggestionsOptions(grant, viewer.id, { workspaceId, userId, date }),
+  );
+  if (!suggestions.isSuccess || !suggestions.data.length) {
+    return null;
+  }
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      {suggestions.data.map((item) => {
+        if (fixedCurrency && item.currency !== currency) {
+          return null;
+        }
+        const picked =
+          hourlyRate === item.hourlyRate && currency === item.currency;
+        const display = formatSuggestedRate(
+          item.hourlyRate,
+          item.currency,
+          locale,
+        );
+        return (
+          <Button
+            key={item.currency + item.hourlyRate}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-11 w-full min-w-0 justify-start sm:h-9"
+            aria-pressed={picked}
+            onClick={() => {
+              pick({
+                amount: majorUnitInput(item.hourlyRate, item.currency, locale),
+                currency: item.currency,
+              });
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-1">
+              <bdi className="shrink-0 font-semibold tabular-nums">
+                {display}
+              </bdi>
+              <TruncatedText className="text-muted-foreground font-normal">
+                · <bdi>{item.name}</bdi> ·{" "}
+                {item.usual
+                  ? t("billing.rates.usualRate")
+                  : t("billing.rates.inThisMatter")}
+              </TruncatedText>
+            </span>
+            {picked && <CheckIcon aria-hidden="true" className="ms-auto" />}
+          </Button>
+        );
+      })}
+    </div>
+  );
+};
+
 const Price = ({
+  grant,
   reloadTable,
   form,
   workspaceId,
@@ -447,6 +536,22 @@ const Price = ({
           </div>
         )}
       </div>
+      <RateSuggestions
+        grant={grant}
+        workspaceId={workspaceId}
+        userId={userId}
+        date={date}
+        hourlyRate={hourlyRate}
+        currency={currency}
+        fixedCurrency={!!tableId}
+        pick={(value) => {
+          setDraft({
+            ...value,
+            currencyChanged: value.currency !== initialCurrency,
+          });
+          setFailure(null);
+        }}
+      />
       <p className="text-muted-foreground text-sm" id={form.id}>
         {end
           ? t("billing.rates.inlineUntil", {
@@ -482,22 +587,31 @@ const Price = ({
     </div>
   );
 };
+export type HourlyRateInput = {
+  amount: LocaleInputText;
+  currency: string;
+  currencyChanged: boolean;
+};
+type RateMemory = {
+  read: (key: string) => HourlyRateInput | undefined;
+  write: (key: string, value: HourlyRateInput) => void;
+};
 // Toggling Billable hides the field without changing who or what it prices.
-const useRateInput = ({
-  workspaceId,
-  userId,
-  date,
-  activityCode,
-}: Props["rate"]["target"]) => {
+const useRateInput = (
+  { workspaceId, userId, date, activityCode }: Props["rate"]["target"],
+  memory?: RateMemory,
+) => {
   const empty = {
     amount: EMPTY_LOCALE_INPUT_TEXT,
     currency: "",
     currencyChanged: false,
   };
-  const [draft, setDraft] = useKeyedState(
-    JSON.stringify([workspaceId, userId, date, activityCode]),
-    empty,
-  );
+  const key = JSON.stringify([workspaceId, userId, date, activityCode]);
+  const [draft, update] = useKeyedState(key, () => memory?.read(key) ?? empty);
+  const setDraft = (next: HourlyRateInput) => {
+    update(next);
+    memory?.write(key, next);
+  };
   const dirty =
     draft.amount !== EMPTY_LOCALE_INPUT_TEXT || draft.currencyChanged;
   return { draft, setDraft, dirty, discard: () => setDraft(empty) };
@@ -511,6 +625,7 @@ const rateAmount = (value: { hourlyRate: number; currency: string }) =>
     "\u00a0",
   );
 type Continuation = {
+  rateMemory?: RateMemory;
   pending: boolean;
   rate: Props["rate"];
   entryKey: string;
@@ -518,6 +633,7 @@ type Continuation = {
   saveTime: () => Promise<void>;
 };
 export const useTimeRateSave = ({
+  rateMemory,
   pending,
   rate,
   entryKey,
@@ -587,7 +703,7 @@ export const useTimeRateSave = ({
         })
       : message;
   return {
-    input: useRateInput(rate.target),
+    input: useRateInput(rate.target, rateMemory),
     write,
     message: !pending && notice && (
       <p role="alert" tabIndex={-1} ref={focusNotice} className="text-sm">

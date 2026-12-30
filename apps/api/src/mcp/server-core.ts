@@ -93,6 +93,7 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
+  McpAuthenticationError,
   McpCredentialLimitedError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
@@ -546,6 +547,9 @@ const accessRefusalDenial = (
   }
   if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
     return { denial: error.refusal, message: error.message };
+  }
+  if (McpAuthenticationError.is(error) && error.recovery === "reconnect") {
+    return { denial: "invalid_token", message: error.message };
   }
   return { denial: MCP_DENIAL_BY_REFUSAL[error._tag] };
 };

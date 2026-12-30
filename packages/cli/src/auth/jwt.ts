@@ -14,6 +14,7 @@ import * as v from "valibot";
 // Hand-written rather than `v.InferOutput<typeof schema>` (see
 // `cli-config.ts` for why: this package builds with `isolatedDeclarations`).
 export type AccessTokenClaims = {
+  readonly stella_sign_in_method?: string | undefined;
   readonly sub: string;
   readonly org_id?: string | undefined;
   readonly scope?: string | undefined;
@@ -22,7 +23,25 @@ export type AccessTokenClaims = {
   readonly aud?: string | readonly string[] | undefined;
 };
 
+export const companySignInNotice = (
+  method: string,
+  organization: string,
+): string =>
+  method === "organization-only"
+    ? `This app can work with ${organization} only.`
+    : `This app can work with ${organization}; to create a new organization, sign in with ${method} and connect it again.`;
+
 const accessTokenClaimsSchema = v.object({
+  stella_sign_in_method: v.optional(
+    v.picklist([
+      "your email",
+      "your password",
+      "Google",
+      "Microsoft",
+      "Apple",
+      "organization-only",
+    ]),
+  ),
   sub: v.string(),
   org_id: v.optional(v.string()),
   scope: v.optional(v.string()),

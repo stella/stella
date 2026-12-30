@@ -9,6 +9,7 @@ import {
   SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
+import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -55,6 +56,13 @@ const encoder = new TextEncoder();
 const REFUSALS = [
   { status: 401, body: { message: "Unauthorized" } },
   { status: 403, body: { message: "Forbidden" } },
+  {
+    status: 403,
+    body: {
+      code: ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+      message: "Organization sign-in required",
+    },
+  },
 ] as const;
 
 const answerEvents = [
@@ -463,7 +471,7 @@ describe("a chat page whose session ends while an answer streams", () => {
   );
 
   for (const refusal of REFUSALS) {
-    test(`a ${refusal.status} reconnect after a dropped send stops at once and keeps the transcript`, async () => {
+    test(`a ${refusal.status} ${refusal.body.message} reconnect after a dropped send stops at once and keeps the transcript`, async () => {
       const server = installServer({ firstAnswer: "send", refusal });
       const page = openPage({ activeTurnId: null, initialMessages: [] });
       const unsubscribe = page.runtime.subscribe(() => undefined);
@@ -496,7 +504,7 @@ describe("a chat page whose session ends while an answer streams", () => {
       }
     });
 
-    test(`a ${refusal.status} reconnect while rejoining a running turn stops at once and keeps the transcript`, async () => {
+    test(`a ${refusal.status} ${refusal.body.message} reconnect while rejoining a running turn stops at once and keeps the transcript`, async () => {
       const server = installServer({ firstAnswer: "join", refusal });
       const page = openPage({
         activeTurnId: TURN_ID,
@@ -533,7 +541,7 @@ describe("a chat page whose session ends while an answer streams", () => {
       }
     });
 
-    test(`after a ${refusal.status} reconnect while rejoining, the next answer ends its turn`, async () => {
+    test(`after a ${refusal.status} ${refusal.body.message} reconnect while rejoining, the next answer ends its turn`, async () => {
       const server = installServer({ firstAnswer: "join", refusal });
       const page = openPage({
         activeTurnId: TURN_ID,

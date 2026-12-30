@@ -12,6 +12,7 @@ import {
   vatRateReferenceDate,
   vatTaxPointDate,
 } from "@stll/invoicing";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
@@ -62,6 +63,13 @@ import {
   readTakenInvoiceNumbers,
 } from "@/api/lib/billing/invoice-number";
 import {
+  paymentInstructionPaused,
+  paymentInstructionRefusal,
+  paymentInstructionRequest,
+  paymentInstructionWritesEnabled,
+  supportsPaymentInstruction,
+} from "@/api/lib/billing/invoice-payment-instruction";
+import {
   hasActiveInvoicePayments,
   settleCreditedInvoice,
   settleSentInvoice,
@@ -102,6 +110,7 @@ import {
   assertUnchangedSince,
   optionalExpectedUpdatedAtSchema,
 } from "@/api/lib/optimistic-concurrency";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 // Settlement belongs to `lib/billing/invoice-payments`, including zero totals on send.
@@ -130,8 +139,15 @@ const TRANSITIONS = {
 >;
 
 const transitionInvoiceBodySchema = v.object({
-  action: v.picklist(["finalize", "send", "void", "revert_to_draft"]),
+  action: v.picklist([
+    "finalize",
+    "finalize_with_payment_instruction",
+    "send",
+    "void",
+    "revert_to_draft",
+  ]),
   expectedUpdatedAt: optionalExpectedUpdatedAtSchema,
+  confirmPaymentInstruction: v.optional(paymentInstructionRequest),
 });
 
 const invoiceParamsSchema = workspaceParams({
@@ -589,6 +605,8 @@ type ApplyTransitionOptions = {
   actorUserId: SafeId<"user">;
   /** The `updatedAt` the caller read; undefined when it read none. */
   expectedUpdatedAt: string | null | undefined;
+  confirmPaymentInstruction?:
+    v.InferOutput<typeof paymentInstructionRequest> | undefined;
   invoiceId: SafeId<"invoice">;
   now: Date;
   organizationId: SafeId<"organization">;
@@ -762,6 +780,63 @@ const transitionUnavailable = (action: TransitionAction) =>
     message: `Cannot ${action} invoice from its current status`,
   });
 
+const reviewInvoiceIssue = async (
+  tx: Transaction,
+  {
+    existing,
+    options,
+  }: {
+    existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>;
+    options: ApplyTransitionOptions;
+  },
+) => {
+  if (
+    existing.paymentInstruction !==
+      (options.confirmPaymentInstruction?.method ?? null) ||
+    (existing.paymentInstruction !== null && !options.expectedUpdatedAt)
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_payment_instruction_confirmation_required",
+        message: "Review the payment instructions before issuing this invoice.",
+        hint: "Read invoices.get again and confirm the shown method and XML limitation with the invoice version.",
+      }),
+    );
+  }
+  if (
+    existing.paymentInstruction !== null &&
+    !paymentInstructionWritesEnabled()
+  ) {
+    return Result.err(paymentInstructionPaused());
+  }
+  const early = await correctionIssueRefusal(tx, existing, options.workspaceId);
+  if (early !== null) {
+    return Result.err(early);
+  }
+  const issue = await readInvoiceIssueBlockers(tx, existing, {
+    organizationId: options.organizationId,
+    workspaceId: options.workspaceId,
+  });
+  if (
+    existing.paymentInstruction !== null &&
+    existing.finalizedAt === null &&
+    (existing.workspaceId === null ||
+      existing.documentType !== "invoice" ||
+      !supportsPaymentInstruction({
+        currency: existing.currency,
+        buyerCountry: existing.buyerCountry,
+        sellerCountry: issue.sellerCountry,
+      }))
+  ) {
+    return Result.err(paymentInstructionRefusal());
+  }
+  const [blocker, ...blockers] = issue.blockers;
+  if (blocker !== undefined) {
+    return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
+  }
+  return Result.ok(issue);
+};
 const applyTransition = async (
   tx: Transaction,
   options: ApplyTransitionOptions,
@@ -826,22 +901,11 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const early = await correctionIssueRefusal(
-      tx,
-      existing,
-      options.workspaceId,
-    );
-    if (early !== null) {
-      return Result.err(early);
+    const reviewed = await reviewInvoiceIssue(tx, { existing, options });
+    if (reviewed.isErr()) {
+      return Result.err(reviewed.error);
     }
-    const issue = await readInvoiceIssueBlockers(tx, existing, {
-      organizationId: options.organizationId,
-      workspaceId: options.workspaceId,
-    });
-    const [blocker, ...blockers] = issue.blockers;
-    if (blocker !== undefined) {
-      return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
-    }
+    const issue = reviewed.value;
     // Every issue records the seller's VAT status it was checked under. A
     // revert can withdraw an issue that already reached the client (a send
     // in transport), so a later issue adds to the record, never clears it.
@@ -1003,6 +1067,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       effect: "write",
       contract: "patch",
       description:
+        "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable. " +
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
         "recording payments that reach its total marks it paid. " +
         "Finalize requires a seller profile on the invoice, the particulars the seller " +
@@ -1021,7 +1086,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "that a live one replaces (invoice_replacement_live). After invoices.corrections.create, " +
         "finalize the credit note first: the replacement is refused with correction_credit_note_first " +
         "until issued credit notes credit its original in full or the original is voided; until then " +
-        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed). Once " +
+        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed), and " +
+        "at no time lines with VAT the original does not state. Once " +
         "the replacement was issued the credit note can be neither voided nor reverted " +
         "(credit_note_replacement_issued) until the replacement is voided. Voiding releases " +
         "attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work " +
@@ -1051,12 +1117,36 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       workspaceId,
       params,
       body,
+      memberRole,
       recordAuditEvent,
     }) {
-      const transition = TRANSITIONS[body.action];
+      if (
+        body.confirmPaymentInstruction &&
+        !hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
+      ) {
+        return Result.err(
+          new HandlerError({ status: 403, message: "Forbidden" }),
+        );
+      }
+      const instructed = body.action === "finalize_with_payment_instruction";
+      if (instructed !== (body.confirmPaymentInstruction !== undefined)) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: "invoice_payment_instruction_confirmation_required",
+            message:
+              "Use finalize_with_payment_instruction with an explicit payment instruction.",
+          }),
+        );
+      }
+      const action =
+        body.action === "finalize_with_payment_instruction"
+          ? "finalize"
+          : body.action;
+      const transition = TRANSITIONS[action];
       const now = new Date();
       let resolvedVatRate: ResolvedVatRate | null = null;
-      if (body.action === "finalize") {
+      if (action === "finalize") {
         const preflight = yield* Result.await(
           safeDb(async (tx) => {
             const row = (
@@ -1104,9 +1194,10 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         safeDb,
         async (tx) =>
           await applyTransition(tx, {
-            action: body.action,
+            action,
             actorUserId: user.id,
             expectedUpdatedAt: body.expectedUpdatedAt,
+            confirmPaymentInstruction: body.confirmPaymentInstruction,
             invoiceId: params.invoiceId,
             now,
             organizationId: session.activeOrganizationId,

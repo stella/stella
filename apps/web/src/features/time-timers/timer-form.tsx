@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useNow, useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -43,6 +43,7 @@ import {
   type MatterOption,
 } from "@/components/workspaces/matter-combobox";
 import { useTimerMutation } from "@/features/time-timers/mutations";
+import { timerDraft } from "@/features/time-timers/timer-draft";
 import { TimerError } from "@/features/time-timers/timer-error";
 import { TimerLeadTime } from "@/features/time-timers/timer-list";
 import {
@@ -161,17 +162,65 @@ const StartRefusal = ({ refusal }: { refusal: string | null }) =>
     </p>
   );
 
+const useTimerDraft = (
+  timer: TimeTimer | null,
+  initialMatter: MatterOption | null,
+  leave: () => void,
+) => {
+  const draft = timerDraft(
+    useQueryClient(),
+    useAuthenticatedUser(),
+    timer?.id ?? null,
+    timer?.matterId ?? null,
+  );
+  const [initial] = useState(() => {
+    const {
+      matter = initialMatter,
+      billable = TIME_ENTRY_BILLABLE_DEFAULT,
+      description: savedDescription,
+    } = draft.read() ?? {};
+    const description = savedDescription ?? timer?.description ?? "";
+    return {
+      matter,
+      billable,
+      defaults: { description, matterId: matter?.id ?? "" },
+    };
+  });
+  const [matter, setMatter] = useState(initial.matter);
+  const [billable, setBillable] = useState(initial.billable);
+  const onCancel = () => {
+    draft.clear();
+    leave();
+  };
+  return {
+    draft,
+    defaults: initial.defaults,
+    onCancel,
+    matter,
+    setMatter,
+    billable,
+    setBillable,
+  };
+};
+
 export const TimerForm = ({
   timer,
   initialMatter,
-  onCancel,
+  onCancel: leave,
   onDone,
 }: TimerFormProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const id = useId();
-  const [matter, setMatter] = useState(initialMatter);
-  const [billable, setBillable] = useState(TIME_ENTRY_BILLABLE_DEFAULT);
+  const {
+    draft,
+    defaults,
+    onCancel,
+    matter,
+    setMatter,
+    billable,
+    setBillable,
+  } = useTimerDraft(timer, initialMatter, leave);
   const mutation = useTimerMutation();
   const [failure, setFailure] = useState<TimeEntrySaveFailure<Error> | null>(
     null,
@@ -203,10 +252,7 @@ export const TimerForm = ({
 
   const form = useForm(
     schemaFormOptions({
-      defaultValues: {
-        description: timer?.description ?? "",
-        matterId: initialMatter?.id ?? "",
-      },
+      defaultValues: defaults,
       schema: v.object({
         description: v.pipe(
           v.string(),
@@ -283,6 +329,7 @@ export const TimerForm = ({
     },
   });
   const timeRate = useTimeRateSave({
+    rateMemory: draft.rateMemory,
     pending: submission.pending,
     rate,
     entryKey: JSON.stringify([timer?.id, user.timezoneId, values]),
@@ -324,6 +371,7 @@ export const TimerForm = ({
                 id={`${id}-matter`}
                 value={matter}
                 onChange={(value) => {
+                  draft.changeMatter(matter, value);
                   setMatter(value);
                   field.handleChange(value?.id ?? "");
                 }}
@@ -354,7 +402,10 @@ export const TimerForm = ({
                 maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
                 value={field.state.value}
                 onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
+                onChange={(event) => {
+                  draft.edit({ description: event.target.value });
+                  field.handleChange(event.target.value);
+                }}
                 required={requiresNarrative}
               />
               {field.state.meta.errors.map(
@@ -385,7 +436,10 @@ export const TimerForm = ({
               elapsedTimerSeconds(timer, now),
               policy.data?.timeMinimumUnitMinutes ?? 1,
             )}
-            onBillableChange={setBillable}
+            onBillableChange={(value) => {
+              draft.edit({ billable: value });
+              setBillable(value);
+            }}
           />
         )}
         {timeRate.message}

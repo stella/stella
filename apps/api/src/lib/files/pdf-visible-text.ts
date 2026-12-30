@@ -158,26 +158,37 @@ const readPage = (
     return Result.ok({ hidden, visible, isPicture, ...size });
   });
 
-/** What a PDF shows. `pages` holds only the pages that hide text, by index. */
+/**
+ * What a PDF shows. `pages` holds only the pages that hide text, by index, and
+ * those a `picture` scan could not settle.
+ */
 export type VisiblePdfScan = {
   hidden: HiddenText[];
   pageCount: number;
   pages: ReadonlyMap<number, PageReading>;
   /** Each page's text in page order, without what it hides. */
   texts: string[];
-  /** 1-based pages that are a picture without text: only recognition reads them. */
-  scannedPages: number[];
+  /** 1-based pages that draw something but show no text: only recognition reads them. */
+  unreadPages: number[];
 };
 
 type ScanOptions = {
   /** A longer document is refused, for callers that share a time limit. */
   maxPages?: number;
+  /**
+   * A page that cannot be compared with its text. `picture` lists it with no
+   * text at all, so `visiblePdfCopy` puts its rendering in its place.
+   */
+  unsettledPage?: "refuse" | "picture";
 };
 
 /** Decodes untrusted bytes: call it inside a worker only. */
 export const scanVisiblePdf = async (
   source: Uint8Array,
-  { maxPages = Number.POSITIVE_INFINITY }: ScanOptions = {},
+  {
+    maxPages = Number.POSITIVE_INFINITY,
+    unsettledPage = "refuse",
+  }: ScanOptions = {},
 ): Promise<Result<VisiblePdfScan, PdfEngineError>> => {
   const opened = await openDarklineDocument(source);
   if (Result.isError(opened)) {
@@ -186,7 +197,7 @@ export const scanVisiblePdf = async (
   const document = opened.value;
   const pages = new Map<number, PageReading>();
   const texts: string[] = [];
-  const scannedPages: number[] = [];
+  const unreadPages: number[] = [];
   try {
     if (document.pageCount > maxPages) {
       return Result.err(
@@ -200,9 +211,21 @@ export const scanVisiblePdf = async (
     for (let index = 0; index < document.pageCount; index++) {
       const page = readPage(document, index);
       if (Result.isError(page)) {
-        return Result.err(page.error);
+        const size = document.pageSize(index);
+        if (unsettledPage === "refuse" || Result.isError(size)) {
+          return Result.err(page.error);
+        }
+        pages.set(index, {
+          hidden: [],
+          visible: [],
+          isPicture: true,
+          ...size.value,
+        });
+        texts.push("");
+        unreadPages.push(index + 1);
+        continue;
       }
-      const { hidden, visible, isPicture } = page.value;
+      const { hidden, visible } = page.value;
       if (hidden.length > 0) {
         pages.set(index, page.value);
         texts.push(visible.map(({ text }) => text).join("\n"));
@@ -213,8 +236,14 @@ export const scanVisiblePdf = async (
         }
         texts.push(text.value.trim());
       }
-      if (visible.length === 0 && isPicture) {
-        scannedPages.push(index + 1);
+      if (texts[index] === "") {
+        const empty = document.isEmptyPage(index);
+        if (Result.isError(empty)) {
+          return Result.err(empty.error);
+        }
+        if (!empty.value) {
+          unreadPages.push(index + 1);
+        }
       }
     }
     return Result.ok({
@@ -222,7 +251,7 @@ export const scanVisiblePdf = async (
       pageCount: document.pageCount,
       pages,
       texts,
-      scannedPages,
+      unreadPages,
     });
   } finally {
     document.close();

@@ -36,6 +36,7 @@ import {
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
+import { isAccountScope } from "@stll/api-contract/oauth-consent-scopes";
 import {
   PROFESSIONAL_USE_REQUIRED_CODE,
   PROFESSIONAL_USE_STATUS,
@@ -213,6 +214,7 @@ import {
   requiresHandoffStepUpForAuthPath,
 } from "@/api/lib/auth/handoff-step-up-policy";
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
+import { appSignInMethod } from "@/api/lib/auth/installation-sign-in";
 import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
 import {
   type createWebHandoffService,
@@ -242,7 +244,10 @@ import {
   consentSessionLookup,
   createOAuthConsentAnswerPlugin,
 } from "@/api/lib/auth/oauth-consent-answer";
-import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
+import {
+  createOAuthConsentInfoPlugin,
+  findFirstPartyOAuthClient,
+} from "@/api/lib/auth/oauth-consent-info";
 import {
   AUTO_CONNECT_ISSUER_CLAIM,
   getOAuthGrantIdentityClaims,
@@ -344,6 +349,12 @@ import {
   isSecondFactorAuthSessionPath,
   isSessionCreatingAuthPath,
 } from "@/api/lib/auth/session-path-classification";
+import {
+  admitsOrganization,
+  ORGANIZATION_SCOPE_REFUSAL,
+  type SessionScope,
+  sessionScope as storedSessionScope,
+} from "@/api/lib/auth/session-scope";
 import { createSessionSignInsPlugin } from "@/api/lib/auth/session-sign-ins-plugin";
 import { createSessionTokenRedactionPlugin } from "@/api/lib/auth/session-token-redaction";
 import {
@@ -379,6 +390,7 @@ import {
   refuseConsentUnlessSsoAdmits,
   refuseSignedAccessTokenUnlessSsoAdmits,
   refuseTokenUnlessSsoAdmits,
+  rememberOrganizationSession,
 } from "@/api/lib/auth/sso-organization-guard";
 import {
   createSsoSignInPlugin,
@@ -445,6 +457,8 @@ import {
   liveSessionPredicate,
 } from "@/api/lib/db/session-liveness";
 import {
+  sessionScopeAllowsOrganization,
+  sessionScopeColumns,
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
   ssoAccessOf,
@@ -2083,15 +2097,15 @@ export const createAuth = (
       liveSessionPredicate(new Date()),
     );
 
-  /** Whether the stored session a cached snapshot names still holds. */
-  const hasLiveSession = async (lookup: SessionLookup): Promise<boolean> => {
-    const rows = await rawAuthAdapter
+  /** Resolve the origin in the same indexed read that checks liveness. */
+  const readLiveSessionScope = async (lookup: SessionLookup) => {
+    const [row] = await rawAuthAdapter
       .reader()
-      .select({ id: authSession.id })
+      .select(sessionScopeColumns)
       .from(authSession)
       .where(liveSessionWhere(lookup))
       .limit(1);
-    return rows.length === 1;
+    return row ? storedSessionScope(row) : null;
   };
 
   const checkSessionForConsent =
@@ -2101,6 +2115,7 @@ export const createAuth = (
         .reader()
         .select({
           organizationId: authSession.activeOrganizationId,
+          ...sessionScopeColumns,
           heldId: oauthConsent.id,
           heldScopes: oauthConsent.scopes,
         })
@@ -2119,6 +2134,8 @@ export const createAuth = (
         return false;
       }
       consent.remember({
+        signInScope: storedSessionScope(row),
+        sessionId: lookup.sessionId,
         userId: lookup.userId,
         organizationId: row.organizationId,
         held:
@@ -2242,7 +2259,7 @@ export const createAuth = (
             );
             if (
               answer &&
-              answer.declinedScopes.length > 0 &&
+              (answer.independent || answer.declinedScopes.length > 0) &&
               args.data["referenceId"] === answer.referenceId
             ) {
               return await writeAnsweredOAuthGrant(
@@ -2280,7 +2297,7 @@ export const createAuth = (
               ENFORCED_GRANT_RULES,
             );
           }
-          return await rootDb.transaction(async (tx) => {
+          return await withAggregateTransaction(rootDb, async (tx) => {
             // The provider writes each token on its own; the fence makes an
             // account reset either delete the token or refuse it.
             if (
@@ -2293,11 +2310,16 @@ export const createAuth = (
               });
             }
             if (grant !== undefined && grant.organizationId !== null) {
-              await refuseTokenUnlessSsoAdmits(tx, {
-                organizationId: grant.organizationId,
-                userId: grant.userId,
-                sessionId: grant.sessionId,
-              });
+              valueOrThrow(
+                await refuseTokenUnlessSsoAdmits(tx, {
+                  body: tryGetCurrentAuthEndpointContext()?.body,
+                  scopes: args.data["scopes"],
+                  clientId: grant.clientId,
+                  organizationId: grant.organizationId,
+                  userId: grant.userId,
+                  sessionId: grant.sessionId,
+                }),
+              );
               // A grant that predates its recorded session takes the one its own
               // token names; a recorded one is never replaced by a refresh.
               if (grant.sessionId !== null && grant.clientId !== null) {
@@ -3545,7 +3567,11 @@ export const createAuth = (
                   // refresh leaves the grant ended. Introspection re-derives
                   // an opaque token's claims with no grant type.
                   let recorded:
-                    | { grant: { id: string; scopes: string[] } | undefined }
+                    | {
+                        grant: Awaited<
+                          ReturnType<typeof recordOAuthGrantingSession>
+                        >;
+                      }
                     | undefined;
                   let autoConnectClaims: Record<string, string> = {};
                   if (
@@ -3573,11 +3599,18 @@ export const createAuth = (
                       organizationId: grantLookup.organizationId,
                       userId: grantLookup.userId,
                     });
+                    const target = input.scopes.some(isAccountScope)
+                      ? "account"
+                      : "organization";
                     switch (rules.kind) {
                       case "enforced":
-                        await refuseSignedAccessTokenUnlessSsoAdmits(
-                          grantLookup,
-                        );
+                        await refuseSignedAccessTokenUnlessSsoAdmits({
+                          ...grantLookup,
+                          authority:
+                            input.grantType !== "authorization_code"
+                              ? "service"
+                              : target,
+                        });
                         break;
                       case "auto_connect_exempt":
                         autoConnectClaims = {
@@ -3628,7 +3661,16 @@ export const createAuth = (
                   }
                   return {
                     ...claims.value,
-                    ...(await getOAuthGrantIdentityClaims(input, recorded)),
+                    ...(await getOAuthGrantIdentityClaims(
+                      input,
+                      recorded,
+                      findFirstPartyOAuthClient(
+                        input.client.clientId,
+                        getDeploymentVerifiedOAuthOrigins(),
+                      )?.entry.brand === "stella_cli"
+                        ? appSignInMethod
+                        : undefined,
+                    )),
                     ...autoConnectClaims,
                   };
                 },
@@ -3709,12 +3751,24 @@ export const createAuth = (
               // Read the memberships directly: an internal call to the
               // organization list endpoint carries no request method, so the
               // account plugins' organization rules cannot tell it is a read.
-              // More than one membership always needs the picker.
+              // Only memberships the browser can open belong in the picker.
               const memberships = await readBounded(
                 rootDb
                   .select({ organizationId: member.organizationId })
                   .from(member)
-                  .where(eq(member.userId, user.id)),
+                  .innerJoin(
+                    authSession,
+                    and(
+                      eq(authSession.id, session.id),
+                      eq(authSession.userId, member.userId),
+                    ),
+                  )
+                  .where(
+                    and(
+                      eq(member.userId, user.id),
+                      sessionScopeAllowsOrganization(member.organizationId),
+                    ),
+                  ),
                 1,
               );
 
@@ -3745,7 +3799,12 @@ export const createAuth = (
                 userId: brandPersistedUserId(session.userId),
                 sessionId: session.id,
               };
-              await refuseConsentUnlessSsoAdmits(consentLookup);
+              await refuseConsentUnlessSsoAdmits({
+                ...consentLookup,
+                authority: scopes.some(isAccountScope)
+                  ? "account"
+                  : "organization",
+              });
               await refuseConsentUnlessOrganizationAdmits(
                 consentLookup,
                 tryGetCurrentAuthEndpointContext()?.request ?? null,
@@ -3836,7 +3895,14 @@ export const createAuth = (
             ctx,
             hasLiveSession: consent
               ? checkSessionForConsent(consent)
-              : hasLiveSession,
+              : async (lookup) => {
+                  const scope = await readLiveSessionScope(lookup);
+                  if (!scope) {
+                    return false;
+                  }
+                  rememberOrganizationSession(ctx, scope);
+                  return true;
+                },
           }),
         );
         valueOrThrow(await requirePageMember(ctx));
@@ -4082,7 +4148,7 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
-    hasLiveSession,
+    readLiveSessionScope,
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -4384,6 +4450,7 @@ type ValidateAuthRefusal =
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
+        | typeof ORGANIZATION_SCOPE_REFUSAL
         | typeof TWO_FACTOR_SETUP_REJECTION_BODY
         | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
@@ -4419,6 +4486,7 @@ export type CallerOutcome<TCaller> =
 
 /** The organization open in the session of an account route's caller. */
 export type ActiveOrganizationScope = {
+  readonly signInScope: SessionScope;
   readonly type: "active-organization";
   readonly sessionId: string;
   /** Null for an account outside any organization. */
@@ -4461,11 +4529,11 @@ const readLiveSession = async ({
   if (response === null) {
     return null;
   }
-  const live = await auth.hasLiveSession({
+  const signInScope = await auth.readLiveSessionScope({
     sessionId: response.session.id,
     userId: toSafeId<"user">(response.user.id),
   });
-  return live ? response : null;
+  return signInScope ? { ...response, signInScope } : null;
 };
 
 export const authenticateSession = async (
@@ -4490,6 +4558,7 @@ export const authenticateSession = async (
       ? undefined
       : {
           type: access.sessionScope,
+          signInScope: sessionResult.value.signInScope,
           sessionId: session.id,
           organizationId:
             activeOrganizationId === undefined
@@ -4505,6 +4574,12 @@ export const authenticateSession = async (
         });
   if (isPageElsewhere) {
     return { ok: false, answer: refusePageMember(ctx) };
+  }
+  if (
+    sessionScope?.organizationId &&
+    !admitsOrganization(sessionScope.signInScope, sessionScope.organizationId)
+  ) {
+    return { ok: false, answer: status(403, ORGANIZATION_SCOPE_REFUSAL) };
   }
 
   const stepUp = handoffStepUpRefusal({
@@ -5560,6 +5635,11 @@ export const resolveValidateAuth = async ({
     case SSO_ACCESS_STATUS.satisfied:
     case SSO_ACCESS_STATUS.notEvaluated:
       break;
+    case SSO_ACCESS_STATUS.outsideScope:
+      return rejectValidateAuth({
+        statusCode: 403,
+        body: ORGANIZATION_SCOPE_REFUSAL,
+      });
     case SSO_ACCESS_STATUS.signInRequired:
       return rejectValidateAuth({
         statusCode: 403,

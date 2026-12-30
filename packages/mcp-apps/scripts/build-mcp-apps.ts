@@ -72,7 +72,7 @@ const generatedAssetPlugin = {
   name: "generated-mcp-assets",
   setup(builder: Bun.PluginBuilder) {
     builder.onResolve(
-      { filter: /generated\//u },
+      { filter: /generated[\\/]/u },
       ({ path: specifier, resolveDir }) => {
         const file = path.resolve(resolveDir, specifier);
         const found = [file, `${file}.js`].find((candidate) =>

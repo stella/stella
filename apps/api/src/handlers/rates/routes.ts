@@ -10,6 +10,7 @@ import updateRateEntry from "@/api/handlers/rates/entries/update";
 import createFirstRate from "@/api/handlers/rates/first/create";
 import readRateTables from "@/api/handlers/rates/list";
 import resolveRate from "@/api/handlers/rates/resolve";
+import readRateSuggestions from "@/api/handlers/rates/suggestions/list";
 import updateRateTable from "@/api/handlers/rates/update";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
@@ -26,6 +27,7 @@ export const ratesRoute = routes(
     },
     "/first": { PUT: createFirstRate },
     "/resolve": { GET: resolveRate },
+    "/suggestions": { GET: readRateSuggestions },
     "/:rateTableId/entries": {
       GET: readRateEntries,
       PUT: createRateEntry,

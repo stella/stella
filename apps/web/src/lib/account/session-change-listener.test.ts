@@ -14,6 +14,7 @@ import {
   UNKNOWN_SESSION_CHANGE,
 } from "@/lib/account/session-signal";
 import type { HeardSessionChange } from "@/lib/account/session-signal";
+import { organizationListKey } from "@/lib/resource-query-roots.logic";
 
 // The session the server reports; changed by "another tab".
 let signedIn: string | null = "user-a";
@@ -37,7 +38,11 @@ globalThis.fetch = Object.assign(
         member === null
           ? null
           : {
-              session: { userId: member, activeOrganizationId: "org-x" },
+              session: {
+                id: "current",
+                userId: member,
+                activeOrganizationId: "org-x",
+              },
               user: { id: member, email: "member@example.test", name: "" },
             },
       );
@@ -239,6 +244,36 @@ describe("a tab told that the session changed elsewhere", () => {
     expect(tabA.reloads).toEqual([]);
     tabA.queryClient.clear();
     tabB.queryClient.clear();
+  });
+
+  test("another sign-in by the same member drops the previous organization choices", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+    const client = tab.queryClient;
+    client.setQueryData(
+      sessionOptions.queryKey,
+      (previous) =>
+        previous && {
+          ...previous,
+          session: { ...previous.session, id: "prior" },
+        },
+    );
+    const key = organizationListKey("user-a");
+    client.setQueryData(key, ["org-x", "org-y"]);
+    const stop = installSessionCacheGuard(client, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => {
+        tab.reloads.push(1);
+      },
+      reloadDocumentAt: () => {
+        tab.reloads.push(1);
+      },
+    });
+    tab.receive(SESSION_CHANGE.updated);
+    await settle();
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(tab.reloads).toEqual([]);
+    stop();
   });
 
   test("the same user still signed in changes nothing", async () => {

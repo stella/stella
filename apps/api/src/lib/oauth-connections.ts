@@ -3,10 +3,16 @@ import { and, arrayContains, arrayOverlaps, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
+  ACCOUNT_CAPABILITY_SCOPES,
+  isAccountScope,
+} from "@stll/api-contract/oauth-consent-scopes";
+
+import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
   organization,
+  session,
 } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { oauthGrantRevocations } from "@/api/db/schema";
@@ -20,9 +26,13 @@ import { revokeOAuthClientAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { hasCompanyHistory } from "@/api/lib/db/sso-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 
 /**
  * Per /conventions-security ("Handlers must not import the root db
@@ -40,14 +50,34 @@ type FindOAuthGrantIdentityOptions = {
   referenceId: string;
 };
 
+const grantedThroughCompany = ({
+  sessionId,
+  userId,
+}: {
+  sessionId: string | undefined;
+  userId: SafeId<"user">;
+}) =>
+  sessionId === undefined
+    ? sql<boolean>`false`
+    : sql<boolean>`exists (select 1 from ${session}
+    where ${session.id} = ${sessionId} and ${session.userId} = ${userId}
+    and ${session.ssoProviderId} is not null)`;
+
 /** Resolves the consent identity bound to the provider's user and organization. */
 export const findOAuthGrantIdentity = async ({
   clientId,
   userId,
   referenceId,
-}: FindOAuthGrantIdentityOptions) =>
+  sessionId,
+}: FindOAuthGrantIdentityOptions & { sessionId: string | undefined }) =>
   await rootDb
-    .select({ id: oauthConsent.id })
+    .select({
+      id: oauthConsent.id,
+      company: grantedThroughCompany({
+        sessionId,
+        userId: brandPersistedUserId(userId),
+      }),
+    })
     .from(oauthConsent)
     .where(
       and(
@@ -156,7 +186,14 @@ export const recordOAuthGrantingSession = async ({
         eq(oauthConsent.referenceId, referenceId),
       ),
     )
-    .returning({ id: oauthConsent.id, scopes: oauthConsent.scopes })
+    .returning({
+      id: oauthConsent.id,
+      scopes: oauthConsent.scopes,
+      company: grantedThroughCompany({
+        sessionId,
+        userId: brandPersistedUserId(userId),
+      }),
+    })
     .then((rows) => rows.at(0));
 
 type OAuthConnectionRow = {
@@ -316,6 +353,7 @@ const hasRefreshTokenReaching = async (
 };
 
 type SettleAnsweredOAuthGrantOptions = {
+  independent: boolean;
   clientId: string;
   /** What the app asked for and the person left off. */
   declinedScopes: readonly string[];
@@ -344,6 +382,7 @@ const settleAnsweredOAuthGrant = async (
   {
     clientId,
     declinedScopes,
+    independent,
     held,
     keptScopes,
     referenceId,
@@ -356,10 +395,35 @@ const settleAnsweredOAuthGrant = async (
   // back to sign in again first.
   const answered = and(
     eq(oauthConsent.clientId, clientId),
+    eq(oauthConsent.userId, userId),
     eq(oauthConsent.referenceId, referenceId),
     eq(oauthConsent.scopes, keptScopes),
   );
+  // Only an explicit independent answer can certify account permissions.
+  // Read before stamping: a prior unproven grant with company history needs
+  // a new identity so its earlier credentials do not inherit this approval.
+  const approve = independent && keptScopes.some(isAccountScope);
+  const rotate =
+    approve &&
+    held !== null &&
+    (held.scopes.some(isAccountScope) ||
+      (await hasRefreshTokenReaching(tx, {
+        clientId,
+        referenceId,
+        userId,
+        scopes: [...ACCOUNT_CAPABILITY_SCOPES],
+      }))) &&
+    (
+      await tx
+        .select({
+          rotate: sql<boolean>`(${oauthConsent.independentAt} is null and ${hasCompanyHistory({ userId })})`,
+        })
+        .from(oauthConsent)
+        .where(and(eq(oauthConsent.id, held.id), answered))
+        .limit(1)
+    ).at(0)?.rotate;
   const endsAccess =
+    rotate ||
     held?.scopes.some((scope) => declined.has(scope)) ||
     (await hasRefreshTokenReaching(tx, {
       clientId,
@@ -379,11 +443,29 @@ const settleAnsweredOAuthGrant = async (
     resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
     resourceId: clientId,
   } as const;
+  if (approve) {
+    const [approved] = await tx
+      .update(oauthConsent)
+      .set({ independentAt: sql`CURRENT_TIMESTAMP` })
+      .where(answered)
+      .returning({ id: oauthConsent.id });
+    if (approved) {
+      await recordAuditEvent(tx, update);
+    }
+  }
   if (!endsAccess) {
-    if (held !== null && !isCoveredBy(held.scopes, keptScopes)) {
+    // Keep earlier devices' grants, but never offer their account permissions
+    // as part of the current organization-only approval.
+    if (held === null) {
+      return;
+    }
+    const previous = held.scopes.filter(
+      (scope) => independent || !isAccountScope(scope),
+    );
+    if (!isCoveredBy(previous, keptScopes)) {
       const [updated] = await tx
         .update(oauthConsent)
-        .set({ scopes: [...new Set([...keptScopes, ...held.scopes])] })
+        .set({ scopes: [...new Set([...keptScopes, ...previous])] })
         .where(
           and(
             // Not one granted anew after a disconnect in between.

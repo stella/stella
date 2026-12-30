@@ -91,6 +91,310 @@ describe("XML document routing", () => {
   });
 });
 
+describe("structured invoice payment dates", () => {
+  test.each<[string, string | null]>([
+    ["2026-03-16", "2026-03-16"],
+    ["2026-04-16", null],
+    ["", null],
+    ["2026-02-30", null],
+  ])(
+    "ISDOC shares a date only when each payment agrees (%s)",
+    async (date, expected) => {
+      const payment = `<Payment><PaidAmount>10.00</PaidAmount><Details><PaymentDueDate>${date}</PaymentDueDate></Details></Payment>`;
+      const documents = await Promise.all(
+        [
+          isdocXml().replace(
+            "<PaymentMeans>",
+            () => `<PaymentMeans>${payment}`,
+          ),
+          isdocXml().replace(
+            "</PaymentMeans>",
+            () => `${payment}</PaymentMeans>`,
+          ),
+        ].map(async (xml) => await read(xmlBytes(xml))),
+      );
+      for (const { preview } of documents) {
+        const invoice = preview.invoices.at(0);
+        expect(invoice?.dueDate).toBe(expected);
+        expect(invoice?.payments).toHaveLength(2);
+        expect(
+          invoice?.payments.find(({ amount }) => amount === "7260.00")?.dueDate,
+        ).toBe("2026-03-16");
+      }
+    },
+  );
+
+  test("ISDOC instalments ignore extension fields beside a stated payment date", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<LocalCurrencyCode>",
+        '<ext:LocalCurrencyCode xmlns:ext="urn:example:terms">EUR</ext:LocalCurrencyCode><LocalCurrencyCode>',
+      )
+      .replace(
+        "<Payment>",
+        `<Payment xmlns:ext="urn:example:terms">
+        <ext:PaymentMeansCode>99</ext:PaymentMeansCode>
+        <ext:PaidAmount>999.00</ext:PaidAmount>`,
+      )
+      .replace(
+        "<Details>",
+        `<Details>
+        <ext:PaymentDueDate>2026-03-01</ext:PaymentDueDate>
+        <ext:ID>other-account</ext:ID><ext:BankCode>9999</ext:BankCode>
+        <ext:IBAN>other-iban</ext:IBAN><ext:BIC>other-bic</ext:BIC>
+        <ext:VariableSymbol>999999</ext:VariableSymbol>`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      dueDate: "2026-03-16",
+      payments: [
+        {
+          dueDate: "2026-03-16",
+          meansCode: "42",
+          amount: "7260.00",
+          reference: "20260042",
+          iban: "CZ0000000000000000000001",
+          bic: "EXAMCZPP",
+          accountNumber: "000000-0000000001",
+          bankCode: "0000",
+        },
+      ],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain(
+      "Payment: means 42; due 2026-03-16; amount 7260.00 CZK",
+    );
+    expect(text).toContain(
+      "account 000000-0000000001/0000; reference 20260042",
+    );
+    expect(text).not.toContain("other-iban");
+  });
+
+  test("ISDOC instalments keep amounts without a currency label when the code repeats", async () => {
+    const xml = isdocXml().replace(
+      "<LocalCurrencyCode>",
+      "<LocalCurrencyCode>EUR</LocalCurrencyCode><LocalCurrencyCode>",
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      currency: null,
+      payments: [{ dueDate: "2026-03-16", amount: "7260.00" }],
+      totals: { payableAmount: "7260.00" },
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain(
+      "Payment: means 42; due 2026-03-16; amount 7260.00;",
+    );
+    expect(text).not.toContain("EUR");
+    expect(text).not.toContain("CZK");
+  });
+
+  test("ISDOC instalments withhold ambiguous payment fields independently of the dates", async () => {
+    const xml = isdocXml()
+      .replace("<Payment>", "<Payment><PaidAmount>10.00</PaidAmount>")
+      .replace(
+        "</Details>",
+        "<ID/><VariableSymbol>17</VariableSymbol></Details>",
+      )
+      .replace(
+        "</PaymentMeans>",
+        `
+        <Payment>
+          <PaidAmount>10.00</PaidAmount>
+          <Details>
+            <PaymentDueDate>2026-04-16</PaymentDueDate>
+            <PaymentDueDate>2026-03-16</PaymentDueDate>
+            <IBAN>partial<Part>account</Part></IBAN>
+            <VariableSymbol>000012</VariableSymbol>
+          </Details>
+        </Payment>
+      </PaymentMeans>`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      dueDate: null,
+      payments: [
+        {
+          dueDate: "2026-03-16",
+          amount: null,
+          accountNumber: null,
+          bankCode: "0000",
+          reference: null,
+        },
+        { dueDate: null, amount: "10.00", iban: null, reference: "000012" },
+      ],
+    });
+    const payments = eInvoiceDocumentText(preview)
+      .split("\n")
+      .filter((line) => line.startsWith("Payment:"));
+    expect(payments).toEqual([
+      "Payment: means 42; due 2026-03-16; IBAN CZ0000000000000000000001; BIC EXAMCZPP",
+      "Payment: amount 10.00 CZK; reference 000012",
+    ]);
+  });
+
+  test("Italian instalments stay beside their amounts and within their invoice", async () => {
+    const xml = fatturaPaXml({ bodies: 2 }).replace(
+      "</DatiPagamento>",
+      `
+      <DettaglioPagamento>
+        <DataScadenzaPagamento>2026-06-10</DataScadenzaPagamento>
+        <ImportoPagamento>50.00</ImportoPagamento>
+      </DettaglioPagamento></DatiPagamento>`,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices).toMatchObject([
+      {
+        dueDate: null,
+        payments: [
+          { dueDate: "2026-05-10", amount: "1220.00" },
+          { dueDate: "2026-06-10", amount: "50.00" },
+        ],
+      },
+      { dueDate: "2026-05-10" },
+    ]);
+  });
+
+  test("a stated UBL invoice date takes precedence over separate payment dates", async () => {
+    const xml = ublXml().replace(
+      "</cac:PaymentMeans>",
+      `
+      <cbc:PaymentDueDate>2026-05-18</cbc:PaymentDueDate></cac:PaymentMeans>
+      <cac:PaymentMeans><cbc:PaymentDueDate>2026-05-20</cbc:PaymentDueDate></cac:PaymentMeans>`,
+    );
+    const header = "<cbc:DueDate>2026-06-03</cbc:DueDate>";
+    await Promise.all(
+      [header, "", header + header].map(async (value) => {
+        const { preview } = await read(
+          xmlBytes(xml.replace(header, () => value)),
+        );
+        expect(preview.invoices.at(0)).toMatchObject({
+          dueDate: value === header ? "2026-06-03" : null,
+          payments: [{ dueDate: "2026-05-18" }, { dueDate: "2026-05-20" }],
+        });
+      }),
+    );
+  });
+
+  test.each(["", "20260230", "2026-07-07"])(
+    "a missing or malformed CII term (%s) keeps the valid date separate",
+    async (day) => {
+      const xml = ciiXml().replace(
+        "</ram:SpecifiedTradePaymentTerms>",
+        () => `
+      </ram:SpecifiedTradePaymentTerms>
+      <ram:SpecifiedTradePaymentTerms>
+        <ram:DueDateDateTime><udt:DateTimeString format="102">${day}</udt:DateTimeString></ram:DueDateDateTime>
+      </ram:SpecifiedTradePaymentTerms>`,
+      );
+      const { preview } = await read(xmlBytes(xml));
+      expect(preview.invoices.at(0)).toMatchObject({
+        dueDate: null,
+        paymentTermDates: ["2026-07-07"],
+        payments: [{ dueDate: null }],
+      });
+    },
+  );
+
+  test("CII retains a payment reference without inventing a payment method", async () => {
+    const xml = ciiXml({ paymentMeans: "" }).replace(
+      "<rsm:SupplyChainTradeTransaction>",
+      '<ext:SupplyChainTradeTransaction xmlns:ext="urn:example:terms"/><rsm:SupplyChainTradeTransaction>',
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      number: "CII-0099",
+      settlementReference: "000789",
+      payments: [],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Payment reference: 000789");
+    expect(text).not.toContain("Payment:");
+  });
+
+  test("CII shows one settlement reference across multiple payment accounts", async () => {
+    const xml = ciiXml({
+      paymentMeans: `
+        <ram:SpecifiedTradeSettlementPaymentMeans>
+          <ext:PayeePartyCreditorFinancialAccount xmlns:ext="urn:example:terms"><ram:ProprietaryID>other</ram:ProprietaryID></ext:PayeePartyCreditorFinancialAccount>
+          <ram:PayeePartyCreditorFinancialAccount><ram:ProprietaryID>001</ram:ProprietaryID></ram:PayeePartyCreditorFinancialAccount>
+        </ram:SpecifiedTradeSettlementPaymentMeans>
+        <ram:SpecifiedTradeSettlementPaymentMeans>
+          <ram:PayeePartyCreditorFinancialAccount><ram:ProprietaryID>002</ram:ProprietaryID></ram:PayeePartyCreditorFinancialAccount>
+          <ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>first</ram:BICID><ram:BICID>second</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution>
+        </ram:SpecifiedTradeSettlementPaymentMeans>`,
+    }).replace(
+      "<ram:PaymentReference>",
+      '<ext:PaymentReference xmlns:ext="urn:example:terms">other</ext:PaymentReference><ram:PaymentReference>',
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      settlementReference: "000789",
+      payments: [
+        { accountNumber: "001", reference: null },
+        { accountNumber: "002", bic: null, reference: null },
+      ],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text.match(/000789/gu)).toHaveLength(1);
+    expect(text).not.toContain("Payment reference: other");
+  });
+
+  test.each([
+    "rsm:SupplyChainTradeTransaction",
+    "ram:ApplicableHeaderTradeSettlement",
+  ])("CII does not choose the first of two %s elements", async (element) => {
+    const close = `</${element}>`;
+    const xml = ciiXml().replace(close, () => `${close}<${element}/>`);
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      number: "CII-0099",
+      settlementReference: null,
+      dueDate: null,
+      payments: [],
+    });
+    expect(eInvoiceDocumentText(preview)).not.toContain("000789");
+  });
+
+  test("CII withholds conflicting references and keeps independent account details", async () => {
+    const xml = ciiXml().replace(
+      "<ram:PaymentReference>",
+      "<ram:PaymentReference>004321</ram:PaymentReference><ram:PaymentReference>",
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      settlementReference: null,
+      payments: [{ iban: "FR0000000000000000000000001", reference: null }],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).not.toContain("000789");
+    expect(text).not.toContain("004321");
+  });
+
+  test("CII terms with different dates do not assign a deadline to a bank account", async () => {
+    const xml = ciiXml().replace(
+      "</ram:SpecifiedTradePaymentTerms>",
+      `
+    </ram:SpecifiedTradePaymentTerms>
+    <ram:SpecifiedTradePaymentTerms>
+      <ram:DueDateDateTime><udt:DateTimeString format="102">20260807</udt:DateTimeString></ram:DueDateDateTime>
+    </ram:SpecifiedTradePaymentTerms>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      dueDate: null,
+      paymentTermDates: ["2026-07-07", "2026-08-07"],
+      settlementReference: "000789",
+      payments: [{ dueDate: null, reference: null }],
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Payment term due date: 2026-07-07");
+    expect(text).toContain("Payment term due date: 2026-08-07");
+    expect(text).not.toContain("Due date:");
+    expect(text).not.toContain("due 2026-07-07");
+  });
+});
+
 describe("structured invoice reading", () => {
   test("keeps ISDOC header references separate from line and payment identifiers", async () => {
     const xml = isdocXml().replace(
@@ -406,6 +710,217 @@ describe("structured invoice reading", () => {
     expect(attachmentText(document, 0)).toBe(SAMPLE_ATTACHMENT_TEXT);
   });
 
+  test("a foreign UBL VAT total cannot relabel a subtotal or the amount due", async () => {
+    const xml = ublXml()
+      .replace(
+        '<cbc:TaxAmount currencyID="EUR">19.00',
+        '<cbc:TaxAmount currencyID="CZK">470.00',
+      )
+      .replace('<cbc:TaxAmount currencyID="EUR">19.00', "<cbc:TaxAmount>470.00")
+      .replace(
+        '<cbc:PayableAmount currencyID="EUR">119.00',
+        '<cbc:PayableAmount currencyID="CZK">2910.00',
+      )
+      .replace(
+        '<cbc:PriceAmount currencyID="EUR">1.00',
+        '<cbc:PriceAmount currencyID="CZK">24.50',
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)).toMatchObject({
+      currency: "EUR",
+      lines: [{ unitPrice: null, netAmount: "100.00" }],
+      vatBreakdown: [{ taxableAmount: "100.00", taxAmount: null }],
+      totals: { taxAmount: null, grossAmount: "119.00", payableAmount: null },
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("119.00 EUR");
+    for (const other of ["470.00", "2910.00", "24.50"]) {
+      expect(text).not.toContain(other);
+    }
+  });
+
+  test("a UBL subtotal cannot inherit a currency from a parent with two amounts", async () => {
+    const xml = ublXml()
+      .replace(
+        "<cac:TaxTotal>",
+        '<cac:TaxTotal><cbc:TaxAmount currencyID="GBP">16.00</cbc:TaxAmount>',
+      )
+      .replace(
+        '<cbc:TaxableAmount currencyID="EUR">100.00',
+        "<cbc:TaxableAmount>84.00",
+      );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)).toMatchObject({
+      totals: { taxAmount: "19.00" },
+      vatBreakdown: [{ taxableAmount: null, taxAmount: "19.00" }],
+    });
+  });
+
+  test("a UBL credit note keeps the invoice VAT when the accounting currency comes first", async () => {
+    const xml = ublXml("CreditNote").replace(
+      "<cac:TaxTotal>",
+      '<cac:TaxTotal><cbc:TaxAmount currencyID="GBP">16.00</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>',
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals.taxAmount).toBe("19.00");
+  });
+
+  test("does not invent a currency for tagged amounts or shorten the amount due", async () => {
+    const xml = ciiXml()
+      .replace("<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>", "")
+      .replace(
+        "<ram:DuePayableAmount>120.00",
+        () => `<ram:DuePayableAmount>${"9".repeat(10_001)}`,
+      );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)).toMatchObject({
+      currency: null,
+      totals: { taxAmount: null, grossAmount: "120.00", payableAmount: null },
+    });
+  });
+
+  test.each<[string, string | null]>([
+    ['<ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount>', null],
+    ['<ram:TaxTotalAmount currencyID="">20.00</ram:TaxTotalAmount>', null],
+    ["<ram:TaxTotalAmount>20.00</ram:TaxTotalAmount>", "20.00"],
+    [
+      '<ram:TaxTotalAmount>44.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount>',
+      "20.00",
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount><ram:TaxTotalAmount>20.00</ram:TaxTotalAmount>',
+      null,
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="EUR">21.00</ram:TaxTotalAmount>',
+      null,
+    ],
+    [
+      '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount><ram:TaxTotalAmount currencyID="USD">22.00</ram:TaxTotalAmount>',
+      "20.00",
+    ],
+  ])(
+    "selects only the stated CII invoice VAT from %s",
+    async (values, expected) => {
+      const xml = ciiXml()
+        .replace(
+          '<ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount>',
+          () => values,
+        )
+        .replace(
+          "<ram:ChargeAmount>50.00",
+          '<ram:ChargeAmount currencyID="USD">55.00',
+        )
+        .replace(
+          "<ram:DuePayableAmount>120.00",
+          '<ram:DuePayableAmount currencyID="USD">130.00',
+        );
+      const { preview } = await read(xmlBytes(xml));
+      expect(preview.invoices.at(0)).toMatchObject({
+        currency: "EUR",
+        lines: [{ unitPrice: null, netAmount: "100.00" }],
+        totals: {
+          netAmount: "100.00",
+          taxAmount: expected,
+          grossAmount: "120.00",
+          payableAmount: null,
+        },
+      });
+    },
+  );
+
+  test("UBL credit note adjustments keep their direction, order and document scope", async () => {
+    const xml = ublXml("CreditNote")
+      .replace(
+        "<cac:TaxTotal>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>1</cbc:ChargeIndicator>
+          <cbc:AllowanceChargeReason>Postage</cbc:AllowanceChargeReason>
+          <cbc:AllowanceChargeReason>Handling</cbc:AllowanceChargeReason>
+          <cbc:Amount currencyID="EUR">5.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>0</cbc:ChargeIndicator>
+          <cbc:Amount currencyID="EUR">5.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:TaxTotal>`,
+      )
+      .replace(
+        "<cbc:PayableAmount",
+        `
+        <cbc:AllowanceTotalAmount currencyID="EUR">5.00</cbc:AllowanceTotalAmount>
+        <cbc:ChargeTotalAmount currencyID="EUR">5.00</cbc:ChargeTotalAmount>
+        <cbc:PayableAmount`,
+      )
+      .replace(
+        "<cac:Item>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:Amount currencyID="EUR">3.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:Item>`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.documentAdjustments).toEqual([
+      { kind: "charge", amount: "5.00", reasons: ["Postage", "Handling"] },
+      { kind: "allowance", amount: "5.00", reasons: [] },
+    ]);
+    expect(invoice?.totals).toMatchObject({
+      lineNetTotal: "100.00",
+      allowanceTotal: "5.00",
+      chargeTotal: "5.00",
+      netAmount: "100.00",
+      prepaidAmount: null,
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Charge: 5.00 EUR; Postage; Handling");
+    expect(text).toContain("Allowance: 5.00 EUR");
+    expect(text).toContain(
+      "lines 100.00 EUR; allowances 5.00 EUR; charges 5.00 EUR; net 100.00 EUR",
+    );
+  });
+
+  test("UBL adjustments keep stated reasons without guessing ambiguous fields", async () => {
+    const xml = ublXml()
+      .replace(
+        "<cac:TaxTotal>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
+          <cbc:AllowanceChargeReason>Delivery</cbc:AllowanceChargeReason>
+          <cbc:Amount currencyID="USD">7.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:Amount>8</cbc:Amount>
+          <cbc:Amount>9</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:TaxTotal>`,
+      )
+      .replace(
+        "<cbc:PayableAmount",
+        `
+        <cbc:AllowanceTotalAmount currencyID="USD">7.00</cbc:AllowanceTotalAmount>
+        <cbc:ChargeTotalAmount>8</cbc:ChargeTotalAmount>
+        <cbc:ChargeTotalAmount>9</cbc:ChargeTotalAmount>
+        <cbc:PayableAmount`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.documentAdjustments).toEqual([
+      { kind: "unspecified", amount: null, reasons: ["Delivery"] },
+      { kind: "charge", amount: null, reasons: [] },
+    ]);
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      allowanceTotal: null,
+      chargeTotal: null,
+    });
+    expect(eInvoiceDocumentText(preview)).toContain("Adjustment: Delivery");
+  });
+
   test("reads a UBL invoice and a UBL credit note", async () => {
     const invoice = await read(xmlBytes(ublXml()));
     expect(invoice.preview).toMatchObject({
@@ -546,6 +1061,7 @@ describe("structured invoice reading", () => {
     expect(preview.invoices[0]).toMatchObject({
       documentType: "invoice",
       number: "CII-0099",
+      settlementReference: "000789",
       issueDate: "2026-06-07",
       dueDate: "2026-07-07",
       currency: "EUR",
@@ -585,7 +1101,7 @@ describe("structured invoice reading", () => {
         {
           meansCode: "58",
           iban: "FR0000000000000000000000001",
-          reference: "CII-0099",
+          reference: null,
           dueDate: "2026-07-07",
         },
       ],

@@ -72,7 +72,7 @@ describe("a span on a matter document's page", () => {
     const current = `Summary: deliver the goods promptly.\n${PAGE_TWO.replaceAll("\n", " ")}`;
     const relocated = placeReaderMarks(
       [span],
-      [{ anchorId: "page-3", text: current }],
+      [{ kind: "body", anchorId: "page-3", text: current }],
     );
     expect(relocated.orphaned).toEqual([]);
     expect(relocated.placed).toHaveLength(1);

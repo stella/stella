@@ -1217,6 +1217,8 @@ export const oauthConsent = pgTable(
      * nothing, and the hot session table takes no lock for it.
      */
     grantingSessionId: text("granting_session_id"),
+    /** Explicit independent approval. Session cleanup and token rotation do not change it. */
+    independentAt: timestamptz("independent_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
     updatedAt: timestamptz("updated_at")
       .defaultNow()

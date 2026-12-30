@@ -3,6 +3,7 @@
     "accountant": {
       "advances": "Facturas de anticipo",
       "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "currentExcess": "Pagos en exceso actuales",
       "download": "Descargar ZIP",
       "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
       "large": "El informe es demasiado grande. Exporta los asuntos por separado.",
@@ -182,12 +183,15 @@
       "continueToIssue": "Continuar con la emisión",
       "datesAndPayment": "Fechas y pago",
       "days": "{days, plural, one {# día} other {# días} many {# días}}",
+      "defaultInstruction": "Datos de factura habituales",
       "draftSavedTitle": "Borrador de factura guardado",
       "dueIn": "Vence en",
       "dueOn": "vence el {date}",
       "flatFee": "Este asunto tiene honorarios fijos: la factura cobra los {amount} acordados y el tiempo de abajo queda cubierto por ellos.",
       "flatFeeLine": "Honorarios fijos acordados",
       "include": "Incluir en esta factura",
+      "instructionNotice": "Guarda un borrador y revisa el método de pago antes de emitir la factura. No incluirá datos bancarios ni código QR de pago. La exportación XML no está disponible. No se registra ningún pago.",
+      "instructionUnavailable": "Elige los datos de factura habituales para esta moneda o este destinatario.",
       "issueFailed": "El borrador se guardó, pero no se pudo emitir la factura.",
       "issueInvoice": "Emitir factura",
       "issuedTitle": "Factura {number} emitida",
@@ -238,7 +242,9 @@
         "reverseCharge": "El número de IVA del cliente está registrado en otro país",
         "sellerNotVatPayer": "El vendedor no es sujeto pasivo de IVA"
       },
-      "vatSummary": "Base {net} · IVA {vat}"
+      "vatSummary": "Base {net} · IVA {vat}",
+      "xmlBlocked": "Facturas que impiden la exportación XML",
+      "xmlLimits": "Las facturas que solicitan el pago en efectivo o con tarjeta no se pueden exportar como factura electrónica ni XML contable. Los PDF y las hojas de cálculo siguen disponibles."
     },
     "invoiceNarrative": "Descripción de factura",
     "invoiceNarrativePlaceholder": "Descripción para el cliente (opcional)",
@@ -266,7 +272,8 @@
         "exceedsOriginalLastLine": "La última línea abonada puede ser como máximo de {amount} sin impuestos. Con un importe mayor, las notas de crédito superarían la factura original.",
         "exceedsOriginalNothingLeft": "Las notas de crédito ya agotan el importe de la factura original, por lo que no se puede abonar nada más.",
         "full": "En su totalidad",
-        "none": "Sin abonar"
+        "none": "Sin abonar",
+        "unreservedNet": "Neto restante en esta línea tras los abonos, incluidos los borradores: {amount}"
       },
       "creditExcess": "Pago en exceso de {amount}",
       "creditFor": "Nota de crédito de {invoiceNumber}",
@@ -402,6 +409,7 @@
         "replacementNext": "Emita ahora la factura corregida",
         "replacementNumber": "Factura corregida {number}",
         "replacementReopened": "La factura corregida ya se había emitido y vuelve a ser un borrador. Emítala de nuevo y después anúlela.",
+        "replacementVatFinal": "Hay notas de crédito que ya no se pueden anular y cuyo IVA no coincide con el de la factura original. Elimine la factura corregida y facture el trabajo en una nueva.",
         "replacementVoided": "La factura corregida se anuló. Para volver a facturar el trabajo, emita una nota de crédito por líneas completas y después una factura nueva.",
         "replacementVoidedCreditNote": "La factura corregida se anuló, pero el trabajo sigue facturado aquí. Para volver a facturarlo, anule la nota de crédito y emita otra por líneas completas. Si el cliente tiene la nota de crédito anulada, indíquele que la nueva la sustituye.",
         "replacementVoidedCreditNoteNumber": "La factura corregida se anuló, pero el trabajo sigue facturado aquí. Para volver a facturarlo, anule la nota de crédito {number} y emita otra por líneas completas. Si el cliente tiene la nota de crédito anulada, indíquele que la nueva la sustituye.",
@@ -581,6 +589,7 @@
       "firstCardIsDefault": "El primer tarifario es el predeterminado.",
       "firstTableIsDefault": "La primera tabla de tarifas del asunto es la predeterminada.",
       "hourlyRate": "Tarifa por hora",
+      "inThisMatter": "en este asunto",
       "inlineFrom": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from}.",
       "inlineUntil": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from} hasta el {to}.",
       "noRateCards": "Aún no hay tarifarios",
@@ -609,7 +618,8 @@
         "matter": "De la tabla de tarifas del asunto",
         "organization": "Del tarifario del equipo"
       },
-      "tableNamePlaceholder": "p. ej. Estándar 2025"
+      "tableNamePlaceholder": "p. ej. Estándar 2025",
+      "usualRate": "tarifa habitual"
     },
     "refunds": {
       "confirmVoid": "El reembolso quedará registrado como anulado. No se transferirá dinero.",

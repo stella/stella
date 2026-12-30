@@ -12,6 +12,7 @@ import {
   normalizeApiError,
 } from "@stll/api-contract";
 import type { ApiErrorInput } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   AlertDialog,
@@ -354,7 +355,7 @@ const PlaybookConflictNotice = ({
   const lines: string[] = [];
   const field = (label: string, value: string) => {
     const text = value.trim() || t("common.empty");
-    lines.push(`${label}: \u2068${text}\u2069`);
+    lines.push(`${label}: ${isolatedText(text)}`);
   };
   if (saved.name.trim() !== mine.name.trim()) {
     field(t("common.name"), saved.name);

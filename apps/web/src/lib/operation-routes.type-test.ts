@@ -119,9 +119,11 @@ type AddedUnsavedText = { entityId: string; documentName: string } & (
   | { kind: "colleague-draft"; editorName: string | null }
   | { kind: "recovery-draft"; columnName: string }
 );
+type AddedTextAuthors = { own: boolean; names: string[]; others: number };
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
   creditLimit?: {
     line: "changed" | "last";
@@ -130,6 +132,13 @@ type AddedRefusalFields = {
   };
   taskLinks?: { count: number };
   unsavedText?: AddedUnsavedText;
+  endingText?: {
+    confirmation: string;
+    documents: number;
+    kept: AddedTextAuthors;
+    keptDays: number;
+    lost: AddedTextAuthors;
+  };
 };
 type Baseline = ReleasedOperations<
   Additions,

@@ -60,8 +60,8 @@
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
-    "forwardedBy": "Edasi saatis <address>{sender}</address>",
-    "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
+    "forwardedBy": "Edasi saatnud: <address>{sender}</address>",
+    "forwardedByAuthenticated": "Edasi saatnud: <address>{sender}</address> · autenditud",
     "inboundNotConfigured": "Saabuv e-post pole seadistatud. Paluge administraatoril seadistada saabuva posti domeen.",
     "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
@@ -79,10 +79,12 @@
     "rotateAddress": "Vaheta aadress",
     "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
     "rotateTitle": "Kas vahetada {address}?",
+    "senderNotVerified": "kontrollimata",
     "senderUnconfirmed": "See sõnum ei pruugi tegelikult pärineda aadressilt <address>{sender}</address>.",
     "sentAt": "Saadetud",
     "sentTo": "Saaja: <name>{recipients}</name>",
     "sentToWithCopies": "Saaja: <name>{recipients}</name>, koopia: <name>{copies}</name>",
+    "sentWithShown": "Kuvatud {shown, number}, kokku {total, number}",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "states": {
       "handled": "Käsitletud"
@@ -93,13 +95,19 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "adjustment": "Korrigeerimine",
+    "allowance": "Allahindlus",
+    "allowanceTotal": "Allahindlused kokku",
     "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
     "batchPosition": "Dokument {position, number}/{count, number}",
     "bic": "BIC-kood",
+    "charge": "Lisatasu",
+    "chargeTotal": "Lisatasud kokku",
     "customer": "Ostja",
+    "documentAdjustments": "Dokumendi korrigeerimised",
     "documentTitleNumbered": "{documentType, select, invoice {Arve {number}} creditNote {Kreeditarve {number}} debitNote {Deebetarve {number}} advance {Ettemaksuarve {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Ettemaksuarve",
@@ -114,6 +122,7 @@
     "issueDate": "Väljastamise kuupäev",
     "lineId": "Nr",
     "lineItems": "Read",
+    "lineNetTotal": "Ridade summa käibemaksuta",
     "linesShown": "Kuvatakse {shown, number} rida {count, plural, one {#-st} other {#-st}}",
     "netAmount": "Netosumma",
     "netTotal": "Kokku käibemaksuta",
@@ -124,6 +133,7 @@
     "paymentDueDate": "Maksetähtaeg",
     "paymentMeansCode": "Makseviisi kood",
     "paymentReference": "Viitenumber",
+    "paymentTermDate": "Maksetingimustes märgitud tähtpäev",
     "precedingInvoice": "Eelnev arve",
     "prepaidAmount": "Ettemakstud",
     "quantity": "Kogus ja ühik",
@@ -230,6 +240,7 @@
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
     "displayProtected": "Dokument on parooliga kaitstud. Eemalda parool Wordis ja laadi fail uuesti üles.",
+    "displayTextPartial": "stella sai lugeda ainult osa tekstist. Vastused võivad jääda puudulikuks.",
     "displayTextPending": "Teksti lugemine…",
     "displayTooLarge": "Dokument on siin kuvamiseks liiga suur.",
     "displayUnavailable": "Seda dokumenti ei saa siin kuvada. Fail on muutmata.",
@@ -239,6 +250,7 @@
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
     "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
     "editLatestVersionTitle": "Muutmiseks määra see uusimaks versiooniks",
+    "fileUnchanged": "Fail jäi muutmata.",
     "generatingRedline": "Redline-võrdluse koostamine…",
     "hideVersionList": "Peida versiooniajalugu",
     "inspectMode": "Uuri",
@@ -278,6 +290,7 @@
     "versionHistory": "Versiooniajalugu",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
     "viewing": "Vaatamisel",
+    "wordOpenFailed": "Seda dokumenti ei saanud siin avada.",
     "wordsAdded": "sõna lisatud",
     "wordsRemoved": "sõna eemaldatud"
   },
@@ -689,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "See allikas on juba kontrollitud.",
     "archivedReadOnly": "See toimik on arhiveeritud ja kirjutuskaitstud.",
+    "byClient": "Kliendi järgi",
     "calculations": {
       "choose": "Arvuta",
       "kinds": {
@@ -795,6 +809,18 @@
     "emptyMatters": {
       "description": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
       "title": "Looge esimene toimik"
+    },
+    "endingText": {
+      "deleteAnyway": "Kustuta ikkagi",
+      "documents": "{count, plural, one {See puudutab # dokumenti.} other {See puudutab # dokumenti.}}",
+      "failed": "Avaldamata muudatuste olemasolu ei saanud kontrollida.",
+      "kept": "Siia on salvestatud avaldamata muudatusi ({count, plural, one {autor: {names}} other {autorid: {names}}}). Kui jätkate, {count, plural, one {saab autor} other {saavad autorid}} oma muudatusi selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}. Seejärel muudatused kustutatakse.",
+      "keptOwn": "Siia on salvestatud teie avaldamata muudatused. Kui jätkate, saate need selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}. Seejärel muudatused kustutatakse.",
+      "lost": "{count, plural, one {Salvestamata koopia (autor: {names}) kustutatakse jäädavalt. Seda ei säilitata.} other {Salvestamata koopiad (autorid: {names}) kustutatakse jäädavalt. Neid ei säilitata.}}",
+      "lostOwn": "Teie salvestamata koopia kustutatakse jäädavalt. Seda ei säilitata.",
+      "more": "{count, plural, one {veel # inimene} other {veel # inimest}}",
+      "nothingDeletedYet": "Midagi pole veel kustutatud.",
+      "unnamed": "{count, plural, one {keegi teine} other {# teist inimest}}"
     },
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",
     "fields": {
@@ -1263,8 +1289,8 @@
         "provenance": {
           "connected": "Ühendatud juurdepääsuga",
           "connectedBy": "Ühendas {user}",
-          "delegated": "Delegeeris teine agent",
-          "delegatedBy": "Agent delegeeris kasutaja {user} nimel",
+          "delegated": "Käivitas teine AI ülesanne",
+          "delegatedBy": "Käivitas kasutaja {user} jaoks töötav AI ülesanne",
           "dispatched": "Käivitas kasutaja",
           "dispatchedBy": "{user} käivitas",
           "dispatchedInChatBy": "{user} käivitas vestluses",
@@ -1377,8 +1403,8 @@
           "unreadable": "Selles failis ei saanud peidetud teksti kontrollida, sest faili sisu ei saanud lugeda. Laadige fail uuesti üles või küsige teist koopiat."
         },
         "notYetChecked": "Peidetud teksti pole veel kontrollitud.",
-        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
-        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav programmeerimisagent loeb seda siiski.",
+        "onPage": "Leheküljel {page} on teksti, mida pole näha. stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav AI loeb seda siiski.",
+        "onPages": "{count, plural, one {# leheküljel on teksti, mida pole näha.} other {# leheküljel on teksti, mida pole näha.}} stella jätab selle tehisintellekti vastustest välja. Teie arvutis töötav AI loeb seda siiski.",
         "reasons": {
           "clipped": "Raami servast ära lõigatud",
           "covered": "Muu elemendi all",

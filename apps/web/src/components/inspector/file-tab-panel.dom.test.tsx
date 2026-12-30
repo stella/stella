@@ -91,6 +91,77 @@ globalThis.fetch = Object.assign(
     if (url.includes("/e-invoice/field-e-invoice-single")) {
       return Response.json({ type: "invoice", invoice: singleInvoicePreview });
     }
+    if (url.includes("/e-invoice/field-e-invoice-adjustments")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "ubl",
+          version: null,
+          attachments: [],
+          invoices: [
+            {
+              ...sampleInvoice,
+              typeCode: "380",
+              lineCount: 1,
+              documentAdjustments: [
+                {
+                  kind: "allowance",
+                  amount: "100.00",
+                  reasons: ["Paid advance invoice ADV-007"],
+                },
+                {
+                  kind: "charge",
+                  amount: "100.00",
+                  reasons: ["Delivery", "Handling"],
+                },
+                { kind: "unspecified", amount: null, reasons: ["Amendment"] },
+              ],
+              totals: {
+                ...sampleInvoice.totals,
+                lineNetTotal: "1000.00",
+                allowanceTotal: "100.00",
+                chargeTotal: "100.00",
+              },
+            },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
+    if (url.includes("/e-invoice/field-e-invoice-remittance")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            { ...sampleInvoice, settlementReference: "000789", payments: [] },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
+    if (url.includes("/e-invoice/field-e-invoice-terms")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            {
+              ...sampleInvoice,
+              dueDate: null,
+              settlementReference: "TEST-REF-0001",
+              paymentTermDates: ["2026-02-12", "2026-03-12"],
+              payments: sampleInvoice.payments.map((payment) => ({
+                ...payment,
+                reference: null,
+              })),
+            },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
     if (url.includes("/e-invoice/field-e-invoice-batch")) {
       return Response.json({ type: "invoice", invoice: invoiceBatchPreview });
     }
@@ -1813,6 +1884,55 @@ test.each([
     ).toBeTruthy();
   },
 );
+
+test("distinguishes UBL document adjustments from prepaid amounts", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-adjustments"),
+    fileName: "adjustments.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("Paid advance invoice ADV-007")).toBeTruthy();
+  expect(mounted.getByText("Allowance")).toBeTruthy();
+  expect(mounted.getByText("Charge")).toBeTruthy();
+  expect(mounted.getByText("Delivery")).toBeTruthy();
+  expect(mounted.getByText("Handling")).toBeTruthy();
+  expect(mounted.getByText("Adjustment")).toBeTruthy();
+  expect(mounted.getByText("Amendment")).toBeTruthy();
+  expect(mounted.getByText("Line total without VAT")).toBeTruthy();
+  expect(mounted.getByText("Total allowances")).toBeTruthy();
+  expect(mounted.getByText("Total charges")).toBeTruthy();
+  expect(mounted.getAllByText("100.00 CZK")).toHaveLength(5);
+  expect(mounted.queryByText("Paid in advance")).toBeNull();
+});
+
+test("shows the CII settlement reference without any listed bank account", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-remittance"),
+    fileName: "remittance.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("000789")).toBeTruthy();
+  expect(mounted.getByText("Payment reference")).toBeTruthy();
+  expect(mounted.queryByText("XX00TEST0000000000000001")).toBeNull();
+});
+
+test("shows CII term dates without a single payment deadline", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-terms"),
+    fileName: "terms.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("2026-02-12")).toBeTruthy();
+  expect(mounted.queryByText("Document adjustments")).toBeNull();
+  expect(mounted.getByText("2026-03-12")).toBeTruthy();
+  expect(mounted.getAllByText("Payment term due date")).toHaveLength(2);
+  expect(mounted.queryByText("Payment due date")).toBeNull();
+  expect(mounted.getByText("TEST-REF-0001")).toBeTruthy();
+  expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
+});
 
 test("shows each invoice of an Italian batch under its own heading", async () => {
   const mounted = renderFileTab({

@@ -1,4 +1,5 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
+import { parsePlainDate } from "@stll/time";
 
 /** A classified invoice element, with direct text separate from its children. */
 export type InvoiceXmlNode = {
@@ -54,6 +55,45 @@ export const textAt = (
   ...path: string[]
 ): string | null => textOf(at(node, ...path));
 
+// Truncation or internal whitespace changes could alter a number or an ID.
+const exactValueOf = (node: InvoiceXmlNode | undefined) => {
+  const value = node?.children.length === 0 ? node.text.trim() : "";
+  return value !== "" && value.length <= E_INVOICE_MAX_VALUE_CHARS
+    ? value
+    : null;
+};
+
+const statedAmount = (
+  node: InvoiceXmlNode | undefined,
+  currency: string | null,
+) => {
+  if (
+    node?.attributes.has("currencyID") &&
+    (currency === null || invoiceAttribute(node, "currencyID") !== currency)
+  ) {
+    return null;
+  }
+  return exactValueOf(node);
+};
+
+/** Tax totals can repeat in the accounting currency. A single unqualified
+ * amount uses the invoice context, never the position of a repeated total. */
+export const amountInCurrency = (
+  nodes: readonly InvoiceXmlNode[],
+  currency: string | null,
+): string | null => {
+  if (nodes.length <= 1) {
+    return statedAmount(nodes.at(0), currency);
+  }
+  if (currency === null) {
+    return null;
+  }
+  const matches = nodes.filter(
+    (node) => invoiceAttribute(node, "currencyID") === currency,
+  );
+  return matches.length === 1 ? statedAmount(matches.at(0), currency) : null;
+};
+
 /** Foreign extensions do not state a field. Even an empty second occurrence makes a singular field ambiguous. */
 export const invoiceFieldsIn = (namespaceURI: string) => {
   const all = (node: InvoiceXmlNode | undefined, name: string) =>
@@ -68,15 +108,19 @@ export const invoiceFieldsIn = (namespaceURI: string) => {
     const field = one(node, name);
     return field?.children.length === 0 ? textOf(field) : null;
   };
-  // An abbreviated or whitespace-normalized ID could point to a different invoice.
-  const id = (node: InvoiceXmlNode | undefined) => {
-    const field = one(node, "ID");
-    const value = field?.children.length === 0 ? field.text.trim() : "";
-    return value !== "" && value.length <= E_INVOICE_MAX_VALUE_CHARS
-      ? value
-      : null;
-  };
-  return { all, one, text, id };
+  const literal = (node: InvoiceXmlNode | undefined, name: string) =>
+    exactValueOf(one(node, name));
+  const id = (node: InvoiceXmlNode | undefined) => literal(node, "ID");
+  const amountsIn =
+    (currency: string | null, requireTag = false) =>
+    (node: InvoiceXmlNode | undefined, name: string) => {
+      const field = one(node, name);
+      if (!field || (requireTag && !field.attributes.has("currencyID"))) {
+        return null;
+      }
+      return statedAmount(field, currency);
+    };
+  return { all, one, text, literal, id, amountsIn };
 };
 
 export const invoiceAttribute = (
@@ -179,19 +223,24 @@ const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z\d]{11,30}$/u;
 export const isIbanShaped = (value: string): boolean =>
   IBAN_SHAPE.test(value.replace(/\s+/gu, "").toUpperCase());
 
+/** Only a complete calendar day can state a payment deadline. */
+export const paymentCalendarDate = (value: string | null) => {
+  if (value?.length !== 10) {
+    return null;
+  }
+  const date = parsePlainDate(value);
+  return date && date.year > 0 && date.toString() === value ? value : null;
+};
+
+/** An undated instalment also prevents a shared deadline. */
+export const sharedPaymentDate = (dates: readonly (string | null)[]) => {
+  const first = dates.at(0);
+  return first && dates.every((day) => day === first) ? first : null;
+};
+
 /** The stated values of a list, in order, without the empty ones. */
 export const statedValues = (values: (string | null)[]): string[] =>
   values.filter((value) => value !== null);
-
-/** The first value of a list in which amounts may carry a currency each. */
-export const amountInCurrency = (
-  nodes: InvoiceXmlNode[],
-  currency: string | null,
-): string | null =>
-  textOf(
-    nodes.find((node) => invoiceAttribute(node, "currencyID") === currency) ??
-      nodes[0],
-  );
 
 export const capLines = (lines: EInvoice["lines"]) =>
   lines.slice(0, E_INVOICE_PREVIEW_MAX_LINES);

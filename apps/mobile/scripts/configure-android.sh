@@ -11,6 +11,26 @@ export APP_VARIANT=development EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
 RETRY_ATTEMPTS=2 bash ../../scripts/retry.sh \
   bunx --bun expo prebuild --platform android --no-install --clean
 cd android
+# The smoke build already exports the app. For this invocation only, tell React
+# Native to omit its JS and DOM bundles without changing Android's build types.
+init_dir=$(mktemp -d)
+trap 'rm -f "$init_dir/manifest.gradle"; rmdir "$init_dir"' EXIT
+cat >"$init_dir/manifest.gradle" <<'GRADLE'
+gradle.beforeProject { app ->
+    if (app.path == ':app') {
+        app.pluginManager.withPlugin('com.facebook.react') {
+            def variants = app.extensions.getByName('react').debuggableVariants
+            variants.set((variants.get() + ['debug', 'release']).unique())
+        }
+    }
+}
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':app:createBundleReleaseJsAndAssets')) {
+        throw new GradleException('Unexpected release bundle task')
+    }
+}
+GRADLE
+
 # A failed SDK download can leave a version directory that Gradle treats as
 # installed. Set it aside on the Linux build runner before Gradle tries again.
 RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
@@ -26,7 +46,7 @@ RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
   fi
   exec "$@"
 ' gradle \
-  ./gradlew --no-daemon --console=plain \
+  ./gradlew --no-daemon --console=plain -I "$init_dir/manifest.gradle" \
   :keyboard-dictation:packageDebugResources \
   :keyboard-dictation:packageReleaseResources \
   :device-privacy:packageDebugResources \

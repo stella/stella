@@ -271,12 +271,14 @@ jobs:
           bun-version-file: "package.json"
 
       - name: Confirm the preview before dispatch
+        id: confirm
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_SHA: ${{ needs.builds.outputs.candidate }}
         run: bun scripts/mobile-preview.ts dispatch "$PREVIEW_SHA"
 
       - name: Start the preview release this merge needs
+        if: steps.confirm.outputs.candidate != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           PREVIEW_SHA: ${{ needs.builds.outputs.candidate }}

@@ -197,6 +197,7 @@ import type {
   ChatUITools,
   PersistedChatMessage,
   RegisteredChatUIToolCallPart,
+  ResolvedChatAssistantTurnOutcome,
 } from "@/components/chat/chat-ui-tools";
 import {
   getAwaitedAssistantMessageId,
@@ -205,15 +206,15 @@ import {
   isApprovalPart,
   isOpaquePersistedChatToolCallPart,
   isPendingApprovalPart,
+  resolveChatAssistantTurnOutcome,
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
-  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
-  finalChatRefusalKey,
   isChatMessageEditRefusal,
+  settledChatErrorKey,
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
@@ -271,6 +272,7 @@ import {
   TurnSkills,
 } from "@/components/chat/turn-skill-actions";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
+import { useChatErrorText } from "@/components/chat/use-chat-error-text";
 import { useSteadyValue } from "@/components/chat/use-steady-value";
 import {
   EditableUserMessage,
@@ -302,7 +304,6 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
-  chatErrorTranslationKey,
   findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
@@ -508,22 +509,32 @@ const ActiveTurnStatus = memo(
   ({
     assistant,
     sentAt,
+    plan,
   }: {
     assistant: ChatUIMessage | undefined;
     sentAt: number | null | undefined;
+    plan: string | null;
   }) => {
     const t = useTranslations();
     const turnSentAt = sentAt ?? null;
+    const phase =
+      assistant &&
+      turnPhaseFromParts(assistant.parts, (call) =>
+        toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
+      );
     return (
       <ChatTurnStatus
         turn={
-          assistant === undefined
+          phase === undefined || assistant === undefined
             ? { state: "submitted", phase: null, sentAt: turnSentAt }
             : {
                 state: "streaming",
-                phase: turnPhaseFromParts(assistant.parts, (call) =>
-                  toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
-                ),
+                phase:
+                  plan &&
+                  phase.type !== "waiting-for-input" &&
+                  phase.type !== "waiting-for-approval"
+                    ? { type: "using-tool", label: plan }
+                    : phase,
                 timing: assistant.metadata?.turnTiming,
                 sentAt: turnSentAt,
               }
@@ -539,7 +550,9 @@ const ActiveTurnStatus = memo(
  * naming the current step with the turn's clock, instead of a summary above
  * a second line saying the same. Null everywhere else.
  */
-const LiveTurnStatusContext = createContext<ReactNode>(null);
+const LiveTurnStatusContext = createContext<
+  ((plan: string | null) => ReactNode) | null
+>(null);
 
 /**
  * Whether a message ends in a run of steps that draws something: the run
@@ -549,11 +562,10 @@ const LiveTurnStatusContext = createContext<ReactNode>(null);
 const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
   const entries = toAssistantPartRenderEntries(message.parts);
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const last = toAssistantPartRenderGroups(
-    entries,
-    drawnIntentIndex(message.parts, answeredCalls),
-    answeredCalls,
-  ).at(-1);
+  const intent = drawnIntentIndex(message, entries, answeredCalls, true);
+  const last = toAssistantPartRenderGroups(entries, intent, answeredCalls).at(
+    -1,
+  );
   if (
     last?.kind !== "process" ||
     last.startIndex + last.items.length !== entries.length
@@ -564,7 +576,11 @@ const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
     toToolCallRenderEntries(entries),
   );
   return last.items
-    .filter(isVisibleProcessEntry)
+    .filter(
+      (entry) =>
+        (intent === null || entry !== entries[intent]) &&
+        isVisibleProcessEntry(entry),
+    )
     .some(
       (entry) =>
         !(
@@ -594,15 +610,15 @@ const placeLiveTurnStatus = ({
   const assistant = turnBody.findLast(
     (item) => item.message.role === "assistant",
   )?.message;
-  const line = isActive ? (
-    <ActiveTurnStatus assistant={assistant} sentAt={sentAt} />
-  ) : null;
+  const line = (plan: string | null) => (
+    <ActiveTurnStatus assistant={assistant} sentAt={sentAt} plan={plan} />
+  );
   const inRun =
-    line !== null &&
+    isActive &&
     assistant?.id === latestAssistantId &&
     endsInDrawnStepRun(assistant);
   return {
-    afterTurn: inRun ? null : line,
+    afterTurn: isActive && !inRun ? line(null) : null,
     body: (messages) => (
       <LiveTurnStatusContext value={inRun ? line : null}>
         {messages}
@@ -1220,6 +1236,7 @@ export const ChatThreadMessages = ({
         })}
         {showThreadError(error) && (
           <ChatErrorMessage
+            answer={messages.at(-1)}
             error={error}
             isGenerating={generationActive}
             onResend={onResend}
@@ -2085,6 +2102,8 @@ const ScopeLockedWayOut = ({
   ) : null;
 
 type ChatErrorMessageProps = {
+  /** The answer that failed, for what its turn did before it ended. */
+  answer?: ChatUIMessage | undefined;
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2109,8 +2128,9 @@ const errorActions = (props: ChatErrorMessageProps) => {
 };
 
 export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
-  const { error, isGenerating, threadRef } = props;
+  const { answer, error, isGenerating, threadRef } = props;
   const t = useTranslations();
+  const errorText = useChatErrorText();
   const { onResend, onSendWithoutAnonymization, unconfirmed } =
     errorActions(props);
   const providerDiagnostic = providerDiagnosticFromThrown(error);
@@ -2120,7 +2140,7 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     provider: providerDiagnostic?.provider,
   });
   const refusal = chatRefusal(error);
-  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
+  const refusalKey = settledChatErrorKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
   const setupCode = providerDiagnostic?.code ?? null;
@@ -2129,7 +2149,7 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     (refusal.status === 400 || refusal.status === 422) &&
     !isDisplayableAPIError(refusal);
   let errorMessage =
-    settingsStep ?? refusal?.message ?? t(chatErrorTranslationKey(error));
+    settingsStep ?? refusal?.message ?? errorText({ answer, error });
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
@@ -2373,6 +2393,15 @@ const PausedTurnNotice = ({
   );
 };
 
+const answerRetryLabelKey = (
+  outcome: ResolvedChatAssistantTurnOutcome,
+  endedUnfinished: boolean,
+) =>
+  !endedUnfinished &&
+  (outcome.type === "completed" || outcome.type === "legacy-completed")
+    ? "common.regenerate"
+    : "common.retry";
+
 const AssistantMessageActions = ({
   latest,
   turnRunning,
@@ -2399,13 +2428,20 @@ const AssistantMessageActions = ({
   threadRef?: ChatThreadRef | undefined;
 }) => {
   const t = useTranslations();
-  const text = useMemo(() => getMessageText(message), [message]);
+  const text = useMemo(
+    () =>
+      turnRunning && !hasAssistantAnswerContent(message.parts)
+        ? ""
+        : getMessageText(message),
+    [message, turnRunning],
+  );
   const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
-  const outcome = message.metadata?.turnOutcome;
+  const outcome = resolveChatAssistantTurnOutcome(message);
+  const retryLabel = t(answerRetryLabelKey(outcome, endedUnfinished));
   const stoppedByUser =
-    outcome?.type === "cancelled" && outcome.reason === "user-stop";
+    outcome.type === "cancelled" && outcome.reason === "user-stop";
 
   const unfinished = endedUnfinished && !stoppedByUser;
 
@@ -2447,7 +2483,7 @@ const AssistantMessageActions = ({
           {text && <ActionRowCopyControl text={text} />}
           {canRetry && (
             <ActionRowButton
-              aria-label={t("common.retry")}
+              aria-label={retryLabel}
               onClick={() => {
                 detached(
                   onResend?.({ messageId: message.id }),
@@ -2456,7 +2492,7 @@ const AssistantMessageActions = ({
               }}
             >
               <RotateCcwIcon />
-              {t("common.retry")}
+              {retryLabel}
             </ActionRowButton>
           )}
           {!turnRunning && comments === 0 && (
@@ -3604,35 +3640,52 @@ const toLocalRunSubagentGroups = (toolCalls: readonly ToolCallRenderEntry[]) =>
     })),
   );
 
-// Chunks render entries into runs of consecutive process parts so a
-// multi-step turn packs its reasoning/tool rows tightly instead of
-// spreading them across the message's standard part gap.
-// The message's narrated intent (`narratedIntentIndex`) joins the run it
-// introduces, so the run reads its plan above its steps and its reasoning
-// stays one of those steps.
-/**
- * The narrated intent (`narratedIntentIndex`) as this view draws it: above
- * the run of steps it narrates. An approval card is answer content here, not
- * a step (`isProcessRenderEntry`), so a text written before one stays a text
- * of its own instead of an intent with no run to sit above.
- */
+/** Only fold a plain opening into its steps once there is answer text.
+ * While the run is live it can name the single status line. Leave questions,
+ * formatted text and restored names to the normal prose renderer. */
 const drawnIntentIndex = (
-  parts: readonly ChatUIPart[],
+  message: ChatUIMessage,
+  entries: readonly AssistantPartRenderEntry[],
   answeredCalls: AnsweredLocalRunCalls,
+  hasLiveLine: boolean,
 ): number | null => {
+  const { parts } = message;
   const index = narratedIntentIndex(parts);
   if (index === null) {
     return null;
   }
-  const next = toAssistantPartRenderEntries(parts)
-    .slice(index + 1)
-    .find(
+  const plan = parts[index];
+  if (
+    plan?.type !== "text" ||
+    /[?؟？*_~`<>[\]]/u.test(plan.content) ||
+    collectAnonRestorations(message).some(({ placeholder }) =>
+      plan.content.includes(placeholder),
+    )
+  ) {
+    return null;
+  }
+  // Until an answer follows, the opening can leave the prose only for
+  // a live line in this very run. A separate card ends the run.
+  const later = entries.slice(index + 1);
+  if (
+    !later.some(
       (entry) =>
-        entry.type !== "standard" ||
-        (entry.part.type !== "thinking" &&
-          entry.part.type !== "tool-result" &&
-          !(entry.part.type === "text" && entry.part.content.trim() === "")),
-    );
+        entry.type === "standard" &&
+        entry.part.type === "text" &&
+        entry.part.content.trim().length > 0,
+    ) &&
+    (!hasLiveLine ||
+      !later.every((entry) => isProcessRenderEntry(entry, answeredCalls)))
+  ) {
+    return null;
+  }
+  const next = later.find(
+    (entry) =>
+      entry.type !== "standard" ||
+      (entry.part.type !== "thinking" &&
+        entry.part.type !== "tool-result" &&
+        !(entry.part.type === "text" && entry.part.content.trim() === "")),
+  );
   return next !== undefined && isProcessRenderEntry(next, answeredCalls)
     ? index
     : null;
@@ -3921,7 +3974,13 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       ? "recovered"
       : "terminal";
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const intentIndex = drawnIntentIndex(message.parts, answeredCalls);
+  const liveLine = use(LiveTurnStatusContext);
+  const intentIndex = drawnIntentIndex(
+    message,
+    renderEntries,
+    answeredCalls,
+    isTurnActive && liveLine !== null,
+  );
   const intentEntry =
     intentIndex === null ? undefined : renderEntries[intentIndex];
   const renderGroups = toAssistantPartRenderGroups(
@@ -4118,7 +4177,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         if (group.kind === "standard") {
           return renderEntry(group.item, group.index);
         }
-        // The run's plan reads above it, never as one of its steps.
+        // The opening sentence does not count as a step.
         const stepEntries = group.items.filter((item) => item !== intentEntry);
         const visibleEntries = stepEntries.filter(
           (entry) => isVisibleProcessEntry(entry) && !isShownInSubagent(entry),
@@ -4163,13 +4222,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
             intent={
               intentEntry?.type === "standard" &&
               intentEntry.part.type === "text" &&
-              group.items.includes(intentEntry) ? (
-                <NarratedIntent
-                  components={streamdownComponents}
-                  restorationPairs={restorationPairs}
-                  text={intentEntry.part.content}
-                />
-              ) : null
+              group.items.includes(intentEntry)
+                ? intentEntry.part.content
+                : null
             }
             isLive={isLiveGroup}
             isOpen={isOpen}
@@ -4424,8 +4479,8 @@ const withRunDisclosure = (
 
 type AssistantProcessGroupProps = {
   children: ReactNode;
-  /** The plan the model wrote for this run, read above its line. */
-  intent: ReactNode;
+  /** The opening sentence, read once in the live line or inside the finished run. */
+  intent: string | null;
   /** The run is still receiving parts at the end of a streaming message. */
   isLive: boolean;
   /** The member's choice for the run's steps (`RunDisclosures`), else open
@@ -4458,11 +4513,12 @@ const AssistantProcessGroup = ({
   const liveStepLabel =
     liveStep === null ? null : toolCallTitleText(liveStep, (key) => t(key));
   // Quick steps would otherwise swap the label several times a second.
-  const shownStepLabel = useSteadyValue(liveStepLabel, LIVE_STEP_MIN_DWELL_MS);
+  const steadyLabel = useSteadyValue(liveStepLabel, LIVE_STEP_MIN_DWELL_MS);
+  const shownStepLabel = isLive ? steadyLabel : null;
   // Live, the run's line is the turn's status line: the current step and
   // the clock, once. Settled, it says what the run did, in plain words
   // ("Searched legislation and case law · 5 lookups").
-  const liveLine = isLive ? turnLiveStatus : null;
+  const liveLine = isLive ? turnLiveStatus?.(intent) : null;
   const label = shownStepLabel ?? processSummaryText(summary, t);
   return (
     <div
@@ -4472,14 +4528,17 @@ const AssistantProcessGroup = ({
         appearedLive && "motion-safe:animate-text-fade",
       )}
     >
-      {intent}
-      <Collapsible onOpenChange={onOpenChange} open={isOpen}>
+      <Collapsible
+        className="flex flex-col"
+        onOpenChange={onOpenChange}
+        open={isOpen}
+      >
         <CollapsibleTrigger
-          render={<Button className="max-w-full" variant="plain" />}
+          render={<Button className="max-w-full self-start" variant="plain" />}
         >
           <span
             className={cn(
-              "inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
+              "flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
               "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -4500,7 +4559,18 @@ const AssistantProcessGroup = ({
           </span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="flex flex-col gap-1 pt-1 pb-1">{children}</div>
+          <div className="flex flex-col gap-1 pt-1 pb-1">
+            {intent && !isLive && (
+              <p
+                data-chat-narrated-intent
+                dir="auto"
+                className="px-3 text-sm wrap-anywhere"
+              >
+                {intent}
+              </p>
+            )}
+            {children}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </div>
@@ -4522,39 +4592,6 @@ const ProcessSummaryLabel = ({
       />
     </TruncatedText>
   </span>
-);
-
-/**
- * The plan the model wrote before its first step, in the user's language:
- * quiet prose above the run's line, no box, cut at three lines. Its
- * reasoning, where it shows any, stays behind the run's "Reasoning" step.
- */
-const NarratedIntent = ({
-  components,
-  restorationPairs,
-  text,
-}: {
-  components: ChatThreadMessagesProps["streamdownComponents"];
-  restorationPairs: readonly ChatAnonRestoration[];
-  text: string;
-}) => (
-  <TruncatedText
-    className="text-muted-foreground mb-2 text-sm/6 text-pretty"
-    data-chat-narrated-intent
-    lines={3}
-    render={<div />}
-  >
-    <ChatProse>
-      <AssistantTextPart
-        blockMeasure="column"
-        className="[&_p]:my-0"
-        components={components}
-        isStreaming={false}
-        restorationPairs={restorationPairs}
-        text={text}
-      />
-    </ChatProse>
-  </TruncatedText>
 );
 
 type SubagentRenderEntry = Extract<

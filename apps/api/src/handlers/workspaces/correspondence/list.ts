@@ -10,6 +10,10 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import {
+  readCoverings,
+  withoutCoverings,
+} from "@/api/lib/email/correspondence/coverings";
 import { readOrganizationDataBoxIds } from "@/api/lib/email/correspondence/data-box/organization-boxes";
 import {
   readCorrespondenceChannel,
@@ -97,7 +101,7 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "List correspondence filed in a matter, newest received first; filter by channel (email, data_box or pec). When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox (message ID, sender and recipient box IDs, names and reference numbers, delivery and acceptance times); its from and to addresses are box IDs and its subject is the message annotation. A pec record is an uploaded Italian certified email whose certifiedEmail carries the provider's certification data as stated in the file (not verified).",
+    "List correspondence filed in a matter, newest received first; filter by channel (email, data_box or pec). What a forwarder sent with an original (own text, further files) is not an item of its own: the original's coverings carry its sender, the beginning of its text and its number of attachments, and each covering id reads the whole message with the detail read. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox (message ID, sender and recipient box IDs, names and reference numbers, delivery and acceptance times); its from and to addresses are box IDs and its subject is the message annotation. A pec record is an uploaded Italian certified email whose certifiedEmail carries the provider's certification data as stated in the file (not verified).",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -137,7 +141,7 @@ const listCorrespondence = createSafeHandler(
       );
     }
     const limit = normalizeTenantPageLimit(query.limit ?? PAGE_SIZE);
-    const { rows, organizationBoxIds } = yield* Result.await(
+    const { rows, organizationBoxIds, coveringsOf } = yield* Result.await(
       safeDb(async (tx) => {
         const selectedRows = await tx
           .select({
@@ -148,6 +152,7 @@ const listCorrespondence = createSafeHandler(
           .where(
             and(
               eq(correspondence.workspaceId, workspaceId),
+              withoutCoverings({ tx, workspaceId }),
               query.channel === undefined
                 ? undefined
                 : eq(correspondence.channel, query.channel),
@@ -167,7 +172,19 @@ const listCorrespondence = createSafeHandler(
         )
           ? await readOrganizationDataBoxIds(tx, session.activeOrganizationId)
           : [];
-        return { rows: selectedRows, organizationBoxIds: currentBoxIds };
+        return {
+          rows: selectedRows,
+          organizationBoxIds: currentBoxIds,
+          coveringsOf: await readCoverings({
+            tx,
+            workspaceId,
+            originalIds: selectedRows
+              .slice(0, limit)
+              .flatMap(({ id, intake }) =>
+                intake === null || intake === "direct" ? [] : [id],
+              ),
+          }),
+        };
       }),
     );
     const page = createCursorPage({
@@ -201,6 +218,7 @@ const listCorrespondence = createSafeHandler(
             );
           return {
             ...record,
+            coverings: coveringsOf(record.id),
             ...channelContent,
             ...readCorrespondenceProvenance({
               source,

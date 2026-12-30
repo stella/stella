@@ -431,6 +431,7 @@
     "scripts/migration-commute.test.ts": ["**"],
     "scripts/migration-lock-census.test.ts": ["**"],
     "scripts/migration-order-refs.test.ts": ["**"],
+    "scripts/migration-rehearsal-base.test.ts": ["**"],
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp-targets.test.ts": ["**"],
@@ -506,6 +507,11 @@
       "scripts/prune-superseded-release-drafts.sh"
     ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
+    "scripts/publish-cli-release.test.ts": [
+      "scripts/publish-cli-release.sh",
+      "scripts/release-create-once.sh",
+      "scripts/upload-release-assets.sh"
+    ],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
     "scripts/publish-npm-dist-tag.test.ts": ["**"],
@@ -704,6 +710,7 @@
       "apps/web/src/lib/pdf/viewer-loader.ts"
     ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
+    "scripts/windows-cli-inputs.test.ts": ["**"],
     "scripts/workflow-api-probes.test.ts": ["**"],
     "scripts/workflow-app-token-permissions.test.ts": ["**"],
     "scripts/workflow-cache-policy.test.ts": ["**"],

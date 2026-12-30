@@ -236,7 +236,25 @@ type CorrespondenceListRecord = CorrespondenceProvenance &
     sentAt: string | null;
     handlingState: CorrespondenceHandlingState;
     assigneeId: string | null;
+    coverings: CorrespondenceCoverings;
   };
+
+/** The coverings one read of an original carries; `total` counts them all. */
+export const CORRESPONDENCE_COVERINGS_SHOWN = 20;
+
+/** What forwarders sent with an original, oldest first. */
+export type CorrespondenceCoverings = {
+  total: number;
+  items: {
+    /** A correspondence record of its own, read like any other. */
+    id: SafeId<"correspondence">;
+    from: CorrespondenceAddress;
+    receivedAt: string;
+    /** How the text begins; empty for a message without a plain text. */
+    excerpt: string;
+    attachmentCount: number;
+  }[];
+};
 
 export type CorrespondenceListResponse = {
   items: CorrespondenceListRecord[];
@@ -272,6 +290,8 @@ export type CorrespondenceDetailResponse = {
     bodyHtml: string | null;
     createdAt: string;
     updatedAt: string;
+    /** The original this message was sent with, whose entry lists it. */
+    coveringOf: SafeId<"correspondence"> | null;
   };
   filers: CorrespondenceFiler[];
   attachments: {

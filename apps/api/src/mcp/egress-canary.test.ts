@@ -626,6 +626,7 @@ describe("MCP anonymization canary corpus", () => {
               charCount: textSeed.length,
               ciphertext: extracted.ciphertext,
               iv: extracted.iv,
+              ocrRunId: null,
               entityId: "00000000-0000-4000-8000-0000000e0001",
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               extractedAt: new Date("2026-01-02T00:00:00.000Z"),
@@ -857,7 +858,9 @@ describe("MCP anonymization canary corpus", () => {
         nextCursor: null,
         totalCount: 1,
       });
-      const context = buildContext();
+      const context = buildContext({
+        tx: { query: { extractedContent: { findMany: async () => [] } } },
+      });
 
       const response = await mcpToolHandler(
         STELLA_TOOL_SET,
@@ -919,6 +922,7 @@ describe("MCP anonymization canary corpus", () => {
                 ciphertext: extracted.ciphertext,
                 extractedAt: new Date("2026-01-02T00:00:00.000Z"),
                 iv: extracted.iv,
+                ocrRunId: null,
                 sourceEntityVersionId: "ver_current",
                 sourceFieldId: "field_current",
                 sourceFileId: "file_current",
