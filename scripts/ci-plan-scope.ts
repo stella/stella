@@ -847,6 +847,8 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/case-law-analysis-codes.ts",
   "packages/api-contract/src/case-law-analysis.ts",
   "packages/api-contract/src/case-law-research.ts",
+  "packages/api-contract/src/chat-agent-permission-subject.ts",
+  "packages/api-contract/src/chat-agent-permissions.ts",
   "packages/api-contract/src/chat-cell-citation.ts",
   "packages/api-contract/src/chat-corpus-scope.ts",
   "packages/api-contract/src/chat-decision-passage-link.ts",

@@ -433,6 +433,7 @@ export const TAGGED_FAILURE_REASON = {
   LocalModuleLoadError: "tagged_failure",
   LocalRunOutputRefused: "request_invalid",
   LocalRunSteerUnknown: "request_invalid",
+  LocalRunWebSearchRuleMissing: "tagged_failure",
   LocalizedAppError: "tagged_failure",
   LocationMapCountryUnresolvedError: "tagged_failure",
   LoopbackCallbackError: "tagged_failure",

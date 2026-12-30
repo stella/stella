@@ -225,6 +225,7 @@ let nextPickedDesktop: PickedDesktop = {
   harness: CODEX_READY,
   linkedFolders: [],
   approvedFolderIds: [],
+  agentPermissionTypes: [],
 };
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({

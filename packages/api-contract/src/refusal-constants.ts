@@ -13,6 +13,16 @@ export const BROWSER_SITE_GRANT_REFUSAL_CODE = {
   notHttps: "browser_site_grant_not_https",
 } as const;
 
+/** Why the API refused to store a standing permission for an agent. */
+export const CHAT_AGENT_PERMISSION_REFUSAL_CODE = {
+  /** The member already keeps `CHAT_AGENT_PERMISSIONS_MAX` of them. */
+  limitReached: "chat_agent_permission_limit_reached",
+  /** The organization lets no run go beyond Ask, so it would do nothing. */
+  approvalsLimited: "chat_agent_permission_approvals_limited",
+  /** The organization limits the network, so it would do nothing. */
+  networkLimited: "chat_agent_permission_network_limited",
+} as const;
+
 export const CHAT_LOCAL_RUN_REFUSAL = {
   /** Running chat turns on a computer is not enabled for this member. */
   unavailable: "local_run_unavailable",

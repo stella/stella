@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { isChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -16,11 +17,14 @@ import {
   type HarnessModel,
   type HarnessProbe,
   HarnessProbeError,
+  type HarnessRunPolicy,
   HarnessStartError,
   type HarnessTurn,
   type HarnessTurnInput,
   limitsNetwork,
   networkPolicyRefusal,
+  webSearchOf,
+  webSearchStandingPermission,
 } from "../adapter";
 import {
   type HarnessContinuation,
@@ -33,6 +37,7 @@ import { knownStellaTools } from "../stella-tools";
 import { toolPathEnvironment } from "../tool-path";
 import { buildTurnPrompt } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
+import type { ChatAnswers } from "./chat-answers";
 import {
   type AcpClient,
   type AcpHandlers,
@@ -70,7 +75,11 @@ import {
   tempEnvironment,
   writeCachedProbe,
 } from "./state-dir";
-import { AcpTurnSession } from "./turn";
+import {
+  type AcpChatAnswers,
+  AcpTurnSession,
+  type AcpTurnWebSearch,
+} from "./turn";
 
 /**
  * A coding agent over the Agent Client Protocol (JSON-RPC on stdio), one
@@ -108,6 +117,11 @@ export type AcpHarnessAdapterOptions = {
    * process it does not answer `true` for is ended unused.
    */
   onProcess?: (pid: number) => Promise<boolean>;
+  /**
+   * What members allowed for their chats, which outlives this adapter: the
+   * sidecar makes one for each run.
+   */
+  chatAnswers: ChatAnswers;
   /**
    * Command prefix for the stdio-to-HTTP MCP bridge (`--mcp-stdio-bridge`),
    * used when an ACP agent does not advertise `mcpCapabilities.http`.
@@ -1115,6 +1129,46 @@ const promptBlocks = (
   { type: "text", text: prompt },
 ];
 
+/** How the agent's own web search looks and runs in a turn, if it has one. */
+const agentWebSearch = (
+  { harness, webSearchTool }: AcpAgentDefinition,
+  policy: HarnessRunPolicy,
+): AcpTurnWebSearch | null =>
+  webSearchTool !== null && isChatLocalRunHarness(harness)
+    ? { tool: webSearchTool, runs: webSearchOf(harness, policy) }
+    : null;
+
+/**
+ * What the member allowed earlier in the chat that holds in this turn, and
+ * where its answers go. Only a turn that may offer such an answer reads it,
+ * so a limit set since, or another level, asks again.
+ *
+ * A turn that carries the member's stored permission drops the chat's own
+ * answer: one "Always" gives both, and removing the permission must ask
+ * again.
+ */
+const chatAnswersFor = (
+  answers: ChatAnswers,
+  { cacheDir, policy }: HarnessTurnInput,
+): AcpChatAnswers => {
+  if (
+    policy.agentPermissions?.granted
+      .map(({ type }) => type)
+      .includes("web_search") === true
+  ) {
+    answers.drop(cacheDir);
+  }
+  return {
+    allowed:
+      webSearchStandingPermission(policy) === null
+        ? new Set()
+        : answers.of(cacheDir),
+    allow: (subject) => {
+      answers.allow(cacheDir, subject);
+    },
+  };
+};
+
 const startTurn = async (
   options: AcpHarnessAdapterOptions,
   input: HarnessTurnInput,
@@ -1183,6 +1237,7 @@ const startTurn = async (
       stella: input.mcp.serverName,
       others: input.browser === null ? [] : [input.browser.serverName],
     },
+    webSearch: agentWebSearch(options.definition, input.policy),
     policy: input.policy,
     workspaceDir: input.workspaceDir,
     unreadablePaths: input.unreadablePaths,
@@ -1270,6 +1325,7 @@ const startTurn = async (
   sessionHolder.id = sessionId;
   session.steers(steers(agent, options.definition));
   session.knowsStellaTools(await reading);
+  session.remembers(chatAnswersFor(options.chatAnswers, input));
   session.begin(sessionId, continuation);
   session.prompted(
     client.request("session/prompt", {

@@ -270,6 +270,7 @@ const ROUTED: LocalRunRoute = {
     reasoningEffort: null,
     approvals: CODEX.approvals,
     capabilities: [],
+    agentPermissionTypes: [],
     linkedFolderId: null,
   },
 };
