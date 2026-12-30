@@ -70,6 +70,7 @@ const {
   chatMessages,
   chatThreads,
   entities,
+  entityVersions,
   unsavedDocumentCopies,
   workspaceMembers,
   workspaces,
@@ -808,6 +809,7 @@ describe("stella mobile client document", () => {
 
     const workspaceId = createSafeId<"workspace">();
     const entityId = createSafeId<"entity">();
+    const versionId = createSafeId<"entityVersion">();
     await rootDb.transaction(async (tx) => {
       await tx.insert(workspaces).values({
         id: workspaceId,
@@ -825,16 +827,20 @@ describe("stella mobile client document", () => {
       .insert(entities)
       .values({ id: entityId, workspaceId, kind: "document", name: "Lease" });
     await rootDb
+      .insert(entityVersions)
+      .values({ id: versionId, entityId, workspaceId, versionNumber: 1 });
+    await rootDb
       .update(user)
       .set({ name: AUTHOR })
-      .where(eq(user.id, mayNotDelete.userId));
+      .where(eq(user.id, outsideTheMatter.userId));
     await rootDb.insert(unsavedDocumentCopies).values({
       id: createSafeId<"unsavedDocumentCopy">(),
       workspaceId,
       entityId,
       sessionId: createSafeId<"desktopEditSession">(),
       propertyId: createSafeId<"property">(),
-      createdBy: mayNotDelete.userId,
+      // Written before its author left the matter.
+      createdBy: outsideTheMatter.userId,
       fileName: "Lease.docx",
       revision: 1,
       format: "docx",
@@ -843,15 +849,20 @@ describe("stella mobile client document", () => {
       sha256Hex: "c".repeat(64),
     });
 
-    const ask = async (token: string) =>
+    const askAs = async (
+      credential: Record<string, string>,
+      ending: Record<string, unknown>,
+    ) =>
       await serveInProcess(
         new URL(`/v1/entities/${workspaceId}/ending-text`, SERVER_URL),
         {
           method: "POST",
-          headers: { ...bearer(token), "content-type": "application/json" },
-          body: JSON.stringify({ type: "matter" }),
+          headers: { ...credential, "content-type": "application/json" },
+          body: JSON.stringify(ending),
         },
       );
+    const ask = async (token: string) =>
+      await askAs(bearer(token), { type: "matter" });
     const remove = async (token: string, confirmedUnsavedText?: string) =>
       await serveInProcess(
         new URL(`/v1/workspaces/${workspaceId}`, SERVER_URL),
@@ -913,15 +924,31 @@ describe("stella mobile client document", () => {
         await ask(theirs.token),
         await remove(theirs.token, endingText.confirmation),
       ]) {
-        expect([403, 404]).toContain(response.status);
+        expect(response.status).toBe(404);
         const body = await response.text();
         expect(body).not.toContain(AUTHOR);
         expect(body).not.toContain("Lease");
       }
     }
 
-    // On the matter, but without the right to delete it.
+    // On the matter, but without the right to delete: the question, about
+    // anything in it, is refused like the deletion, in the browser as well.
     const { access: external } = await mobileSignIn(mayNotDelete);
+    for (const credential of [
+      bearer(external.token),
+      { cookie: mayNotDelete.cookieHeader() },
+    ]) {
+      for (const ending of [
+        { type: "matter" },
+        { type: "items", entityIds: [entityId] },
+        { type: "version", versionId },
+      ]) {
+        // db-await-in-loop: one request after the other, as a person asks.
+        const response = await askAs(credential, ending);
+        expect(response.status).toBe(403);
+        expect(await response.text()).not.toContain(AUTHOR);
+      }
+    }
     expect((await remove(external.token, endingText.confirmation)).status).toBe(
       403,
     );

@@ -6,6 +6,7 @@ import { entities } from "@/api/db/schema";
 import deleteEntities from "@/api/handlers/entities/delete";
 import { withContents } from "@/api/handlers/entities/deletion-tree";
 import deleteVersion from "@/api/handlers/entities/versions/delete";
+import deleteWorkspace from "@/api/handlers/workspaces/delete";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -50,6 +51,7 @@ const config = {
 const DELETION_PERMISSIONS = {
   items: deleteEntities.config.permissions,
   version: deleteVersion.config.permissions,
+  matter: deleteWorkspace.config.permissions,
 } as const;
 
 const readEndingTextEndpoint = createSafeHandler(
