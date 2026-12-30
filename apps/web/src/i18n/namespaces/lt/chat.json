@@ -939,7 +939,7 @@
     "sendErrorMessageEmpty": "Šioje žinutėje nėra teksto, kurį būtų galima išsiųsti. Įrašykite klausimą arba pridėkite failą ir tada išsiųskite žinutę.",
     "sendErrorModelUnavailable": "Sukonfigūruotas DI modelis nebepasiekiamas. Paprašykite darbo srities administratoriaus atnaujinti modelį organizacijos nustatymuose.",
     "sendErrorNotStarted": "Pokalbis vis dar užimtas. Šiek tiek palaukite ir bandykite dar kartą.",
-    "sendErrorPdfHiddenText": "PDF faile yra teksto, kurio nematyti, ir stella negalėjo jo praleisti. Paprašykite švarios kopijos, arba pašalinkite ar uždarykite failą ir siųskite žinutę dar kartą.",
+    "sendErrorPdfHiddenText": "PDF faile yra teksto, kurio nematyti, ir stella negalėjo jo praleisti. Paprašykite švarios kopijos arba pašalinkite ar uždarykite failą ir siųskite žinutę dar kartą.",
     "sendErrorPdfNotChecked": "PDF failo nepavyko patikrinti, todėl žinutė neišsiųsta. Failas gali būti apsaugotas slaptažodžiu, sugadintas arba labai ilgas. Pridėkite kopiją be slaptažodžio arba trumpesnį failą, arba pašalinkite ar uždarykite failą ir siųskite žinutę dar kartą.",
     "sendErrorPreparationFailed": "Nepavyko paruošti žinutės. Iš naujo atidarykite pokalbį ir bandykite dar kartą.",
     "sendErrorProviderBilling": "DI teikėjas pranešė apie atsiskaitymo problemą. Susisiekite su darbo srities administratoriumi.",

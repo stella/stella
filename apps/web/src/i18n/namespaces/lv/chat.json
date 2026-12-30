@@ -939,7 +939,7 @@
     "sendErrorMessageEmpty": "Šajā ziņā nav teksta, ko nosūtīt. Ierakstiet savu jautājumu vai pievienojiet failu un pēc tam nosūtiet ziņu.",
     "sendErrorModelUnavailable": "Konfigurētais AI modelis vairs nav pieejams. Sazinieties ar darba telpas administratoru, lai atjauninātu modeli organizācijas iestatījumos.",
     "sendErrorNotStarted": "Tērzēšana joprojām ir aizņemta. Nedaudz uzgaidiet un mēģiniet vēlreiz.",
-    "sendErrorPdfHiddenText": "PDF failā ir teksts, kas nav redzams, un stella nevarēja to izlaist. Palūdziet tīru kopiju, vai noņemiet vai aizveriet failu un nosūtiet ziņu vēlreiz.",
+    "sendErrorPdfHiddenText": "PDF failā ir teksts, kas nav redzams, un stella nevarēja to izlaist. Palūdziet tīru kopiju vai noņemiet vai aizveriet failu un nosūtiet ziņu vēlreiz.",
     "sendErrorPdfNotChecked": "PDF failu neizdevās pārbaudīt, tāpēc ziņa netika nosūtīta. Fails var būt aizsargāts ar paroli, bojāts vai ļoti garš. Pievienojiet kopiju bez paroles vai īsāku failu, vai noņemiet vai aizveriet failu un nosūtiet ziņu vēlreiz.",
     "sendErrorPreparationFailed": "Neizdevās sagatavot ziņojumu. Atveriet tērzēšanu vēlreiz un mēģiniet vēlreiz.",
     "sendErrorProviderBilling": "AI pakalpojumu sniedzējs ziņoja par norēķinu problēmu. Sazinieties ar darba telpas administratoru.",
