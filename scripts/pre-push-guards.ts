@@ -22,6 +22,9 @@ import {
   transferErrors,
 } from "./transfer-read-guard";
 
+const gitHint = (detail: string) =>
+  `${detail.trim()}\nCould not read the pushed tree or its base. In a shallow clone, deepen the history first. Then run git fetch origin main and push again.`;
+
 // Use Git objects for the sources and their allowances. Neither unstaged edits
 // nor a partially staged fix should change the verdict for a pushed commit.
 export const pushedGuardErrors = (root: string): string[] => {
@@ -30,7 +33,7 @@ export const pushedGuardErrors = (root: string): string[] => {
     const result = git(args);
     return result.type === "ok"
       ? new TextDecoder().decode(result.output)
-      : panic(result.detail);
+      : panic(gitHint(result.detail));
   };
   const head = text(["rev-parse", "HEAD"]).trim();
   const base = text(["merge-base", "origin/main", head]).trim();
@@ -53,7 +56,7 @@ export const pushedGuardErrors = (root: string): string[] => {
 
   const tree = listCommitBlobs({ repository: root, revision: head });
   if (tree.type === "failed") {
-    return panic(tree.detail);
+    return panic(gitHint(tree.detail));
   }
   const files = new Map(tree.blobs.map((blob) => [blob.file, blob]));
   const cache = new Map<string, string>();
@@ -64,7 +67,7 @@ export const pushedGuardErrors = (root: string): string[] => {
     });
     const batch = readBlobBatch(blobs, git);
     if (batch.type === "failed") {
-      panic(batch.detail);
+      panic(gitHint(batch.detail));
     }
     const decoder = new TextDecoder();
     for (const [file, contents] of batch.contents) {
@@ -82,7 +85,7 @@ export const pushedGuardErrors = (root: string): string[] => {
     if (!cache.has(file)) {
       load([file]);
     }
-    return cache.get(file) ?? panic(`Missing blob for ${file}`);
+    return cache.get(file) ?? panic(gitHint(`Missing blob for ${file}`));
   };
   const errors: string[] = [];
   if (workflowEdit || scripts.length > 0) {

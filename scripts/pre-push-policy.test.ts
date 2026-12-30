@@ -301,6 +301,9 @@ jobs:
     git("add", ".");
     const base = git("commit-tree", git("write-tree"), "-m", "base");
     git("update-ref", "HEAD", base);
+    expect(() => pushedGuardErrors(cwd)).toThrow(
+      "run git fetch origin main and push again",
+    );
     git("update-ref", "refs/remotes/origin/main", base);
     const file = "apps/api/src/request.ts";
     write(file, "export const count = 1;");
