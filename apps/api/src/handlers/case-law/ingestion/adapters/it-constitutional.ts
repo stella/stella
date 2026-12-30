@@ -766,41 +766,129 @@ const PAGE_SIZE = 20;
 const crossYearDigest = (decisionXml: string, massimeXml: string) =>
   sha256Hex(JSON.stringify({ decisionXml, massimeXml }));
 
-// Keep loaded periods and annual projections in one bounded cache. An extra
-// period archive is requested only when a year's file holds a cross-year record.
+const reportCrossYearDuplicateDiff = ({
+  decisionId,
+  archiveYear,
+  ownYear,
+  ownDecisionXml,
+  ownMassimeXml,
+  decisionXml,
+  massimeXml,
+}: {
+  decisionId: string;
+  archiveYear: number;
+  ownYear: number;
+  ownDecisionXml: string;
+  ownMassimeXml: string;
+  decisionXml: string;
+  massimeXml: string;
+}) => {
+  const decisionXmlDiffers = ownDecisionXml !== decisionXml;
+  const massimeXmlDiffers = ownMassimeXml !== massimeXml;
+  if (decisionXmlDiffers || massimeXmlDiffers) {
+    getIngestionDiagnosticsSink().warn(CROSS_YEAR_DUPLICATE_DIFFERS_EVENT, {
+      source: KEY,
+      decisionId,
+      archiveYear,
+      ownYear,
+      decisionXmlDiffers,
+      massimeXmlDiffers,
+      ownDigest: crossYearDigest(ownDecisionXml, ownMassimeXml),
+      misfiledDigest: crossYearDigest(decisionXml, massimeXml),
+    });
+  }
+};
+
+type CachedPeriod = { loaded: LoadedPeriod; expires: number };
+type CachedSnapshot = { year: number; snapshot: AnnualSnapshot };
+
+// Keep at most the current period/year and one foreign period/year needed for a
+// cross-year lookup; evict expired periods on every read.
 const archiveReader = () => {
-  const periods = new Map<Period, { loaded: LoadedPeriod; expires: number }>();
-  const snapshots = new Map<number, AnnualSnapshot>();
+  let currentPeriod: CachedPeriod | undefined;
+  let foreignPeriod: CachedPeriod | undefined;
+  let currentSnapshot: CachedSnapshot | undefined;
+  let foreignSnapshot: CachedSnapshot | undefined;
   let annual: AnnualListing | undefined;
 
-  const getPeriod = async (period: Period, signal?: AbortSignal) =>
-    await Result.gen(async function* () {
-      const now = Temporal.Now.instant().epochMilliseconds;
-      const entry = periods.get(period);
-      if (entry && now < entry.expires) {
-        return Result.ok({ loaded: entry.loaded, fetched: false });
+  const evictExpired = (now: number) => {
+    if (currentPeriod && now >= currentPeriod.expires) {
+      const expired = currentPeriod.loaded.period;
+      currentPeriod = undefined;
+      if (currentSnapshot && periodFor(currentSnapshot.year) === expired) {
+        currentSnapshot = undefined;
       }
-      if (annual && periodFor(annual.year) === period) {
+      if (annual && periodFor(annual.year) === expired) {
         annual = undefined;
       }
-      for (const cachedYear of snapshots.keys()) {
-        if (periodFor(cachedYear) === period) {
-          snapshots.delete(cachedYear);
+    }
+    if (foreignPeriod && now >= foreignPeriod.expires) {
+      const expired = foreignPeriod.loaded.period;
+      foreignPeriod = undefined;
+      if (foreignSnapshot && periodFor(foreignSnapshot.year) === expired) {
+        foreignSnapshot = undefined;
+      }
+    }
+  };
+
+  const getPeriod = async (
+    period: Period,
+    slot: "current" | "foreign",
+    signal?: AbortSignal,
+  ) =>
+    await Result.gen(async function* () {
+      const now = Temporal.Now.instant().epochMilliseconds;
+      evictExpired(now);
+      if (currentPeriod?.loaded.period === period) {
+        return Result.ok({ loaded: currentPeriod.loaded, fetched: false });
+      }
+      if (foreignPeriod?.loaded.period === period) {
+        if (slot === "current") {
+          currentPeriod = foreignPeriod;
+          foreignPeriod = undefined;
+          if (foreignSnapshot && periodFor(foreignSnapshot.year) === period) {
+            currentSnapshot = foreignSnapshot;
+            foreignSnapshot = undefined;
+          }
+          return Result.ok({ loaded: currentPeriod.loaded, fetched: false });
         }
+        return Result.ok({ loaded: foreignPeriod.loaded, fetched: false });
       }
       const loaded = yield* Result.await(loadPeriod(period, signal));
-      periods.set(period, { loaded, expires: now + 30 * 60_000 });
+      const entry: CachedPeriod = { loaded, expires: now + 30 * 60_000 };
+      if (slot === "current") {
+        currentPeriod = entry;
+        currentSnapshot = undefined;
+        annual = undefined;
+      } else {
+        foreignPeriod = entry;
+        foreignSnapshot = undefined;
+      }
       return Result.ok({ loaded, fetched: true });
     });
 
-  const readSnapshot = async (year: number, signal?: AbortSignal) =>
+  const readSnapshot = async (
+    year: number,
+    slot: "current" | "foreign",
+    signal?: AbortSignal,
+  ) =>
     await Result.gen(async function* () {
       const { loaded, fetched } = yield* Result.await(
-        getPeriod(periodFor(year), signal),
+        getPeriod(periodFor(year), slot, signal),
       );
-      const cached = snapshots.get(year);
-      if (cached) {
-        return Result.ok({ loaded, snapshot: cached, fetched });
+      if (slot === "current" && currentSnapshot?.year === year) {
+        return Result.ok({
+          loaded,
+          snapshot: currentSnapshot.snapshot,
+          fetched,
+        });
+      }
+      if (slot === "foreign" && foreignSnapshot?.year === year) {
+        return Result.ok({
+          loaded,
+          snapshot: foreignSnapshot.snapshot,
+          fetched,
+        });
       }
       const snapshot = yield* Result.await(loaded.archive.read(year));
       if (
@@ -809,14 +897,20 @@ const archiveReader = () => {
       ) {
         return Result.err(invalid("Unresolved massima parent"));
       }
-      snapshots.set(year, snapshot);
+      if (slot === "current") {
+        currentSnapshot = { year, snapshot };
+      } else {
+        foreignSnapshot = { year, snapshot };
+      }
       return Result.ok({ loaded, snapshot, fetched });
     });
 
   return async (year: number, signal?: AbortSignal) =>
     await Result.gen(async function* () {
       const period = periodFor(year);
-      const primary = yield* Result.await(readSnapshot(year, signal));
+      const primary = yield* Result.await(
+        readSnapshot(year, "current", signal),
+      );
       if (annual?.year === year && !primary.fetched) {
         return Result.ok({
           ...annual,
@@ -834,38 +928,24 @@ const archiveReader = () => {
           const ownYear = parseIntegerToken(decision.year).unwrap(
             "The parsed decision year has four digits",
           );
-          const own = yield* Result.await(readSnapshot(ownYear, signal));
+          const own = yield* Result.await(
+            readSnapshot(ownYear, "foreign", signal),
+          );
           anyFetched = anyFetched || own.fetched;
           const ownCopy = own.snapshot.decisions.find(
             (candidate) => candidate.decisionId === decision.decisionId,
           );
           if (ownCopy) {
             leftToOwnYear++;
-            const ownDecisionXml = `<elenco_pronunce>${ownCopy.sourceXml}</elenco_pronunce>`;
-            const decisionXmlDiffers = ownDecisionXml !== decisionXml;
-            const massimeXmlDiffers =
-              ownCopy.massimeXml !== decision.massimeXml;
-            if (decisionXmlDiffers || massimeXmlDiffers) {
-              getIngestionDiagnosticsSink().warn(
-                CROSS_YEAR_DUPLICATE_DIFFERS_EVENT,
-                {
-                  source: KEY,
-                  decisionId: decision.decisionId,
-                  archiveYear: year,
-                  ownYear,
-                  decisionXmlDiffers,
-                  massimeXmlDiffers,
-                  ownDigest: crossYearDigest(
-                    ownDecisionXml,
-                    ownCopy.massimeXml,
-                  ),
-                  misfiledDigest: crossYearDigest(
-                    decisionXml,
-                    decision.massimeXml,
-                  ),
-                },
-              );
-            }
+            reportCrossYearDuplicateDiff({
+              decisionId: decision.decisionId,
+              archiveYear: year,
+              ownYear,
+              ownDecisionXml: `<elenco_pronunce>${ownCopy.sourceXml}</elenco_pronunce>`,
+              ownMassimeXml: ownCopy.massimeXml,
+              decisionXml,
+              massimeXml: decision.massimeXml,
+            });
             continue;
           }
         }
@@ -888,6 +968,9 @@ const archiveReader = () => {
         (sum, decision) => sum + decision.joinedSentenceEndBreaks,
         0,
       );
+      const cachedPeriods = (currentPeriod ? 1 : 0) + (foreignPeriod ? 1 : 0);
+      const cachedSnapshots =
+        (currentSnapshot ? 1 : 0) + (foreignSnapshot ? 1 : 0);
       getIngestionDiagnosticsSink().info(ANNUAL_ARCHIVE_SUMMARY_EVENT, {
         source: KEY,
         year,
@@ -897,6 +980,8 @@ const archiveReader = () => {
         emptyHeadnoteGroups: snapshot.emptyMassimeGroupCount,
         hyphenatedLineBreaks,
         joinedSentenceEndBreaks,
+        cachedPeriods,
+        cachedSnapshots,
       });
 
       const revision = sha256Hex(

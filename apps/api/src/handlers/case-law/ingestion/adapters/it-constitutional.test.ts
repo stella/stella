@@ -1780,3 +1780,73 @@ test("fixed-width unwrap keeps separate paragraphs ending on short lines and joi
     "Il secondo paragrafo inizia qui e prosegue sulla riga successiva senza fondersi con il titolo precedente.",
   ]);
 });
+
+test("walking many years keeps a constant bounded number of cached periods and annual snapshots", async () => {
+  const makeYearZip = async (collection: "Pronunce" | "Massime") => {
+    const outer = new ZipArchive();
+    for (let y = 1956; y <= 1980; y++) {
+      const inner = new ZipArchive();
+      const xml =
+        collection === "Pronunce"
+          ? `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>${y}</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><ecli>ECLI:IT:COST:${y}:1</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>10/03/${y}</data_decisione><data_deposito>20/03/${y}</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>Testo ${y}</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`
+          : `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>${y}</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>10/03/${y}</data_decisione><data_deposito>20/03/${y}</data_deposito><tipologia_giudizio/></pronuncia_testata><massime/></pronuncia></corte_costituzionale_archiviomassime>`;
+      inner.set(`Cc_Opendata_${collection}_${y}.xml`, xml);
+      outer.set(`Cc_Opendata_${collection}_${y}.zip`, await inner.generate());
+    }
+    return await outer.generate();
+  };
+
+  const pronunceZip = await makeYearZip("Pronunce");
+  const massimeZip = await makeYearZip("Massime");
+  const observed: {
+    year: unknown;
+    cachedPeriods: unknown;
+    cachedSnapshots: unknown;
+  }[] = [];
+  const sink = getIngestionDiagnosticsSink();
+  const origInfo = sink.info;
+  sink.info = (message, attrs) => {
+    if (message === "case_law.ingestion.annual_archive_summary" && attrs) {
+      observed.push({
+        year: attrs["year"],
+        cachedPeriods: attrs["cachedPeriods"],
+        cachedSnapshots: attrs["cachedSnapshots"],
+      });
+    }
+    origInfo(message, attrs);
+  };
+  try {
+    await withTestFetch(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        return await Promise.resolve(
+          new Response(
+            url.pathname.includes("Pronunce") ? pronunceZip : massimeZip,
+            {
+              headers: { "Content-Type": "application/zip" },
+            },
+          ),
+        );
+      }),
+      async () => {
+        let cursor: string | null = null;
+        for (let y = 1956; y <= 1980; y++) {
+          cursor = (
+            await itConstitutionalAdapter.fetchPage(cursor, {})
+          ).unwrap().nextCursor;
+        }
+      },
+    );
+  } finally {
+    sink.info = origInfo;
+  }
+
+  expect(observed).toHaveLength(25);
+  expect(
+    observed.every(
+      (item) => item.cachedPeriods === 1 && item.cachedSnapshots === 1,
+    ),
+  ).toBe(true);
+});
