@@ -7,6 +7,7 @@ import {
   reducesSkillAccess,
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { member } from "@/api/db/auth-schema";
 import {
@@ -29,6 +30,7 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import updateBillingDrafts from "@/api/handlers/organization-settings/billing-drafts/update";
 import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
 import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
+import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import {
   callerSkillTier,
   skillWriteCondition,
@@ -46,7 +48,7 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
-import { skillCapacity } from "@/api/lib/skills/install";
+import { skillCapacity } from "@/api/lib/skills/capacity";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
   handlerFailure,
@@ -1298,6 +1300,39 @@ test("sharing checks team names even when a member cannot see the earlier skill"
   });
   expect(handlerFailure(result)?.code).toBe(409);
   expect((await review(id, reviewer)).reviewId).toBe(reviewId);
+});
+
+test("starter places count even private skills hidden by matter scope", async () => {
+  const identity = { organizationId, userId: reviewer.userId };
+  const rows = Array.from(
+    { length: LIMITS.agentSkillsPerUser - 1 },
+    (_, index) => ({
+      ...identity,
+      id: createSafeId<"agentSkill">(),
+      scope: "private" as const,
+      origin: "authored" as const,
+      slug: index === 0 ? STARTER_SKILLS[0].slug : `terms-${index}`,
+      name: "Terms",
+      description: "Review terms",
+      body: "Check terms",
+      contentHash: "0".repeat(64),
+      boundWorkspaceId: ids.wsA1,
+    }),
+  );
+  await db.insert(agentSkills).values(rows);
+  await reviewerDb()(async (tx) => {
+    expect(
+      await tx.$count(agentSkills, eq(agentSkills.userId, reviewer.userId)),
+    ).toBe(0);
+    await seedDefaultSkills({ ...identity, tx: testTransaction(tx) });
+  });
+  const selected = await db
+    .select({ slug: agentSkills.slug })
+    .from(agentSkills)
+    .where(eq(agentSkills.userId, reviewer.userId));
+  expect(selected.map((row) => row.slug).toSorted()).toEqual(
+    [...rows.map((row) => row.slug), STARTER_SKILLS[1].slug].toSorted(),
+  );
 });
 
 test("the team limit includes skills outside the caller's grants", async () => {
