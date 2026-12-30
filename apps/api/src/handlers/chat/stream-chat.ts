@@ -2928,6 +2928,8 @@ const runModelAttempts = async function* ({
     modelAdmission,
     ...models,
     promptCacheKey,
+    runId,
+    parentRunId,
     task: "reasoning",
     browse,
     safeDb,
@@ -2971,8 +2973,10 @@ type RunChatAttemptProps = {
   managedAIResidency: ManagedAIResidency;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
-  runId?: string | undefined;
-  parentRunId?: string | undefined;
+  /** The turn's run, which every attempt of the turn answers in: what an
+   *  attempt waits for is resumed under this id. */
+  runId: string;
+  parentRunId: string | undefined;
   resume?: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   task: ChatAttemptTask;
@@ -3164,7 +3168,7 @@ const runChatAttempt = async function* (
           agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
           abortController,
           threadId,
-          ...(runId === undefined ? {} : { runId }),
+          runId,
           ...(parentRunId === undefined ? {} : { parentRunId }),
           ...(resume === undefined ? {} : { resume }),
           middleware: [
@@ -3220,7 +3224,7 @@ const runChatAttempt = async function* (
         agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
         abortController,
         threadId,
-        ...(runId === undefined ? {} : { runId }),
+        runId,
         ...(parentRunId === undefined ? {} : { parentRunId }),
         ...(resume === undefined ? {} : { resume }),
         ...browseWebSubagents(props),
@@ -4598,6 +4602,11 @@ const processPersistenceDelta = ({
   return { chunk, resumeChunks };
 };
 
+/** Whether a run finished one step of its tool loop, not its answer. */
+const endsToolStep = (chunk: PublicStreamChunk): boolean =>
+  chunk.type === EventType.RUN_FINISHED &&
+  finishReasonOf(chunk) === "tool_calls";
+
 const processPersistenceChunk = ({
   responseMessageId,
   sourceChunk,
@@ -4610,9 +4619,9 @@ const processPersistenceChunk = ({
     sourceChunk.type === EventType.RUN_STARTED &&
     deferredRunFinishedChunks.length > 0
   ) {
-    // A later run in the same turn. The client always receives the
-    // canonical FINISH(A), START(B) order; what the persistence processor
-    // sees depends on whether B is a new run or another iteration of A.
+    // A later run in the same turn. What the client and the persistence
+    // processor see depends on whether B is a new run or another iteration
+    // of A; the client receives FINISH(A) before START(B), never after it.
     //
     // TanStack reuses one runId across the model iterations of a request
     // (server tool executed, model called again). An intermediate finish
@@ -4624,9 +4633,9 @@ const processPersistenceChunk = ({
     // never carries an interrupt (an interrupt ends the run), so the
     // processor loses nothing by seeing only the terminal finish.
     //
-    // A run with a different id (a fallback model attempt) must close the
-    // prior run for the processor, but only after B is registered, so the
-    // shared assistant message stays active across the attempts.
+    // A run with a different id must close the prior run for the processor,
+    // but only after B is registered, so the shared assistant message stays
+    // active across both.
     const priorRunFinishedChunks = deferredRunFinishedChunks.splice(0);
     const isSameRunIteration = priorRunFinishedChunks.every(
       (chunk) =>
@@ -4651,7 +4660,12 @@ const processPersistenceChunk = ({
     );
     return {
       type: "iteration",
-      chunks: [...priorRunFinishedChunks, sourceChunk],
+      // A client takes a finish that ends no tool step as the end of its run,
+      // so a run that a second model continues reaches the client as one run.
+      chunks:
+        isSameRunIteration && !priorRunFinishedChunks.every(endsToolStep)
+          ? []
+          : [...priorRunFinishedChunks, sourceChunk],
     };
   }
   const chunk =

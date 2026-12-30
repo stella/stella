@@ -173,6 +173,8 @@ export const approvalToolArguments = (name: string): string =>
 
 /** The model the harness's organization answers chat turns with. */
 export const HARNESS_CHAT_MODEL_ID = "gpt-5.4-mini";
+/** The model that answers a turn its chat model ended with nothing. */
+export const HARNESS_SECOND_MODEL_ID = "gpt-5.4";
 
 const orgAIConfig = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
@@ -180,7 +182,7 @@ const orgAIConfig = {
     chat: { provider: "openai", modelId: HARNESS_CHAT_MODEL_ID },
     fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
-    reasoning: { provider: "openai", modelId: "gpt-5.4" },
+    reasoning: { provider: "openai", modelId: HARNESS_SECOND_MODEL_ID },
   },
   decision: null,
 } satisfies OrgAIConfig;

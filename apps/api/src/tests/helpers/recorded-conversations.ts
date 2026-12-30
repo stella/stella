@@ -616,6 +616,14 @@ return { id: document.documentId, name: document.name };`;
         ]);
         await approve(recorder, "call-2", "allow-once", [answers("Entered")]);
       },
+      // The first model answers nothing, so the second one asks.
+      "second-model-approval": async (recorder) => {
+        await send(recorder, "Delete the NDA", [
+          answers(""),
+          asks([approvalCall("call-1")]),
+        ]);
+        await approve(recorder, "call-1", "allow-once", [answers("Deleted")]);
+      },
       "approvals-in-one-step": async (recorder) => {
         await send(recorder, "Delete both drafts", [
           asks([approvalCall("call-1"), approvalCall("call-2")]),
