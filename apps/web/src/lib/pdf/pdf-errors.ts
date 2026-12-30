@@ -11,6 +11,20 @@ export type PDFViewerCode =
   | "INCORRECT_PASSWORD"
   | "CANCELLED";
 
+// Only notices stay in the viewport. Load failures belong to the retry
+// boundary and cancellation must not offer a chat for the previous file.
+export const PDF_ERROR_PRESENTATION = {
+  BROWSER_UNSUPPORTED: "browser",
+  PASSWORD_REQUIRED: "password",
+  INCORRECT_PASSWORD: "password",
+  LOAD_FAILED: "retry",
+  NO_RENDERABLE_PAGES: "retry",
+  CANCELLED: "cancelled",
+} as const satisfies Record<
+  PDFViewerCode,
+  "browser" | "password" | "retry" | "cancelled"
+>;
+
 export class PDFViewerError extends TaggedError("PDFViewerError")<{
   code: PDFViewerCode;
   message: string;

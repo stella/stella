@@ -4,6 +4,7 @@ import type { DocxEditorRef } from "@stll/folio-react";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { ReviewBar } from "@/components/ai-suggestions/review-bar";
+import { WaitingForDocxDocument } from "@/components/chat/chat-approval-context";
 
 import {
   getDocxEditBlockReason,
@@ -13,6 +14,7 @@ import type { DocxEditModeResult } from "./docx-browser-editor.logic";
 import { DocxEditSurface } from "./docx-edit-surface";
 
 type DocxEditorAiOverlayProps = {
+  waitingForDraft: boolean;
   canSafelyEdit: boolean | undefined;
   canUnlock: boolean;
   /** The editor the overlay's AI tools and review stepper act on. */
@@ -31,6 +33,7 @@ type DocxEditorAiOverlayProps = {
 
 /** The file-chat overlay and the AI review stepper around the editor. */
 export const DocxEditorAiOverlay = ({
+  waitingForDraft,
   canSafelyEdit,
   canUnlock,
   children,
@@ -46,37 +49,43 @@ export const DocxEditorAiOverlay = ({
   workspaceId,
 }: DocxEditorAiOverlayProps) => (
   <div inert={closing} className="min-w-0 flex-1 overflow-hidden">
-    <FileViewerWithAI
-      activeFile={{
-        editable: canUnlock,
-        entityId,
-        fileFieldId: fieldId,
-        fileName,
-      }}
-      docxEditable={isUnlocked}
-      docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
-      docxEditorRef={editorRef}
-      fileReviewBar={
-        <ReviewBar
-          applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
-          docxEditable={isUnlocked}
-          docxEditorRef={editorRef}
-          entityId={entityId}
-          persistence={{ type: "workspace", workspaceId, fileFieldId: fieldId }}
-          requestDocxEditMode={requestEditMode}
-        />
-      }
-      requestDocxEditMode={requestEditMode}
-      workspaceId={workspaceId}
-    >
-      <DocxEditSurface
-        canUnlock={canUnlock}
-        isEditing={isUnlocked}
-        onEditAttempt={onEditAttempt}
+    <WaitingForDocxDocument value={waitingForDraft}>
+      <FileViewerWithAI
+        activeFile={{
+          editable: canUnlock,
+          entityId,
+          fileFieldId: fieldId,
+          fileName,
+        }}
+        docxEditable={isUnlocked}
+        docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
+        docxEditorRef={editorRef}
+        fileReviewBar={
+          <ReviewBar
+            applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
+            docxEditable={isUnlocked}
+            docxEditorRef={editorRef}
+            entityId={entityId}
+            persistence={{
+              type: "workspace",
+              workspaceId,
+              fileFieldId: fieldId,
+            }}
+            requestDocxEditMode={requestEditMode}
+          />
+        }
+        requestDocxEditMode={requestEditMode}
+        workspaceId={workspaceId}
       >
-        {children}
-      </DocxEditSurface>
-      {citationCheckCard}
-    </FileViewerWithAI>
+        <DocxEditSurface
+          canUnlock={canUnlock}
+          isEditing={isUnlocked}
+          onEditAttempt={onEditAttempt}
+        >
+          {children}
+        </DocxEditSurface>
+        {citationCheckCard}
+      </FileViewerWithAI>
+    </WaitingForDocxDocument>
   </div>
 );

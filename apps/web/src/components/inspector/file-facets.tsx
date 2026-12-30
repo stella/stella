@@ -5,6 +5,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Skeleton } from "@stll/ui/skeleton";
 
+import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { FacetBar } from "@/components/inspector/inspector-facet-bar";
 import type {
   FileFacet,
@@ -93,7 +94,8 @@ export const TabFacetBar = ({
   const data = dataView.type === "items" ? dataView.items : undefined;
   const version = data?.versions.find((v) => v.file?.fieldId === fieldId);
   const activeBadge = version ? `v${String(version.versionNumber)}` : undefined;
-  const isDocx = mimeType === DOCX_MIME_TYPE;
+  const unreadable = useUnreadableDocx(workspaceId, entityId, fieldId);
+  const isDocx = mimeType === DOCX_MIME_TYPE && !unreadable;
   const isEmail = isEmailFile({ fileName, mimeType });
   const facets = baseFacets.filter(
     (f) => (isDocx || f !== "playbook") && (isEmail || f !== "attachments"),

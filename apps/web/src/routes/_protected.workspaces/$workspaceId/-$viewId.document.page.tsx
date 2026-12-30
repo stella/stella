@@ -19,6 +19,11 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useTaskDisplayName } from "@stll/ui/task-name";
+
+import {
+  OriginalDownload,
+  pdfFileRecovery,
+} from "@/components/viewer/document-unavailable";
 import "@stll/folio-react/editor.css";
 
 import {
@@ -36,6 +41,7 @@ import {
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import { shouldUseDocxBrowserEditor } from "@/components/docx/docx-browser-editor.logic";
+import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorActionBar } from "@/components/docx/docx-editor-action-bar";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
@@ -291,6 +297,7 @@ function RouteComponentInner({
   const canUpdateEntity = usePermissions({ entity: ["update"] });
   const canCreateEntity = usePermissions({ entity: ["create"] });
   useSyncJustifications({ workspaceId, entityIds: [entityId] });
+  const hasPages = useWorkspaceStore((s) => s.pdfPageCount > 0);
   const scaleOffset = useWorkspaceStore((s) => s.pdfViewer.scaleOffset);
   const docxLoadingFallback = useMemo(
     () => <DocxLoadingShell scaleOffset={scaleOffset} />,
@@ -581,7 +588,19 @@ function RouteComponentInner({
   // The panes have traded places: the findings get this column's full width
   // and the document moves to the inspector's preview. Only a DOCX has a
   // review to show, so anything else reads as the default arrangement.
+  const unreadable = useUnreadableDocx(workspaceId, entityId, fieldId);
   const showsReviewPane = pane === DOCUMENT_PANE.review && isDocxFile;
+  useExternalSyncEffect(() => {
+    if (showsReviewPane && unreadable) {
+      detached(
+        navigate({
+          replace: true,
+          search: (prev) => ({ ...prev, pane: undefined }),
+        }),
+        "document.navigate",
+      );
+    }
+  }, [showsReviewPane, unreadable, navigate]);
   // Which facet the document's inspector tab opens on in each arrangement:
   // the document itself exactly when this column is not showing it, and the
   // review otherwise. `undefined` leaves the tab's own default alone, which is
@@ -796,7 +815,8 @@ function RouteComponentInner({
        */}
 
       {/* Center: DOCX editor, PDF viewer, or redline comparison */}
-      {!usesEmbeddedDocumentToolbar &&
+      {hasPages &&
+        !usesEmbeddedDocumentToolbar &&
         !showsReviewPane &&
         !isPDFPageOrganizerOpen && (
           <DocumentToolbarRow>
@@ -832,6 +852,9 @@ function RouteComponentInner({
       >
         {(() => {
           if (showsReviewPane) {
+            if (unreadable) {
+              return null;
+            }
             return (
               <PlaybookFacet
                 entityId={entityId}
@@ -994,6 +1017,16 @@ function RouteComponentInner({
               workspaceId={workspaceId}
             >
               <PDFProvider
+                recovery={
+                  activeMimeType === PDF_MIME_TYPE && !isPDFPageOrganizerOpen
+                    ? pdfFileRecovery({
+                        fieldId,
+                        entityId,
+                        workspaceId,
+                        fileName: activeFileLabel,
+                      })
+                    : undefined
+                }
                 key={fieldId}
                 fieldId={fieldId}
                 // Keep the normal reading width whenever the page fits.
@@ -1016,7 +1049,11 @@ function RouteComponentInner({
                   // own recovery.
                   error: (error) =>
                     APIError.is(error) && error.status === 400 ? (
-                      <DocumentDisplayUnavailable entityId={entityId} />
+                      <DocumentDisplayUnavailable
+                        entityId={entityId}
+                        fieldId={fieldId}
+                        fileName={activeFileLabel}
+                      />
                     ) : undefined,
                 }}
               >
@@ -1059,7 +1096,15 @@ function RouteComponentInner({
 // -- Fullscreen DOCX viewer (read-only Folio) --
 
 /** Recovers by opening the file where every format renders, the side panel. */
-const DocumentDisplayUnavailable = ({ entityId }: { entityId: string }) => {
+const DocumentDisplayUnavailable = ({
+  entityId,
+  fieldId,
+  fileName,
+}: {
+  entityId: string;
+  fieldId: string;
+  fileName: string;
+}) => {
   const t = useTranslations();
   const router = useRouter();
   const navigate = routeApi.useNavigate();
@@ -1110,6 +1155,7 @@ const DocumentDisplayUnavailable = ({ entityId }: { entityId: string }) => {
       >
         {t("common.openInSidePanel")}
       </Button>
+      <OriginalDownload file={{ workspaceId, entityId, fieldId, fileName }} />
     </div>
   );
 };
