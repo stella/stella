@@ -52,6 +52,7 @@ import {
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   chatLocalRunReroutedModel,
@@ -8053,6 +8054,49 @@ test("provider diagnostic matches the wire and persisted terminal outcome", asyn
     }),
   );
   expect(reloaded.metadata.turnOutcome).toEqual(response.metadata.turnOutcome);
+});
+
+test("the harness a failed local run names is streamed, stored and reloaded with what the answer did", async () => {
+  const chunks = async function* (): AsyncIterable<StreamChunk> {
+    yield {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId: "answer",
+      role: "assistant",
+    };
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId: "answer",
+      delta: "I found one lease.",
+    };
+    yield { type: EventType.TEXT_MESSAGE_END, messageId: "answer" };
+    yield {
+      type: EventType.RUN_ERROR,
+      message: "Codex stopped keeping to the permissions chosen for this run.",
+      code: AI_FAILURE_CODES.local_runner_permissions_changed,
+      metadata: { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: "codex" },
+    };
+  };
+  const result = await persistNativeInterruptTurn(chunks());
+  const response =
+    result.finish?.responseMessage ?? panic("Expected terminal response");
+  const reloaded = normalizePersistedChatMessageContent(
+    toPersistedChatMessageContentV3({
+      data: response.parts,
+      metadata: response.metadata,
+    }),
+  );
+  expect(
+    result.emitted.find((chunk) => chunk.type === EventType.RUN_ERROR),
+  ).toMatchObject({
+    message: "local_runner_permissions_changed",
+    metadata: { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: "codex" },
+  });
+  expect(reloaded.metadata.turnOutcome).toEqual({
+    type: "failed",
+    error: "local_runner_permissions_changed",
+    harness: "codex",
+  });
+  expect(JSON.stringify(reloaded.parts)).toContain("I found one lease.");
 });
 
 test("a local run's usage limit reset is streamed, stored and reloaded, and only for that failure", async () => {

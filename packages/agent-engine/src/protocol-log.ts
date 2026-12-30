@@ -876,6 +876,12 @@ const CODEX_PARAMS: Readonly<Record<CodexMethod, Fields>> = {
     input: list({ type: vocabulary(["text"]), text: SIZE }),
   },
   "turn/interrupt": CODEX_IN_TURN,
+  "thread/settings/updated": {
+    threadId: IDENTIFIER,
+    threadSettings: object({
+      approvalPolicy: CODEX_THREAD_PARAMS.approvalPolicy,
+    }),
+  },
   "turn/started": { threadId: IDENTIFIER, turn: CODEX_TURN },
   "turn/completed": { threadId: IDENTIFIER, turn: CODEX_TURN },
   "item/started": { ...CODEX_IN_TURN, item: CODEX_ITEM },

@@ -54,11 +54,13 @@ import {
 } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_NOT_SHARED_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   type ChatLocalRunContext,
   chatLocalRunContextSchema,
+  chatLocalRunFailedHarnessOf,
   chatLocalRunFilePartsOf,
   chatLocalRunFilesNotSharedSchema,
   chatLocalRunLimitSchema,
@@ -3704,12 +3706,15 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
     kind === "local_runner_limit_reached"
       ? localRunLimitFromChunk(chunk)
       : undefined;
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
     ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
-    ...(providerDiagnostic === undefined && limit === undefined
+    ...(providerDiagnostic === undefined &&
+    limit === undefined &&
+    harness === null
       ? {}
       : {
           metadata: {
@@ -3717,6 +3722,9 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
             ...(limit === undefined
               ? {}
               : { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit }),
+            ...(harness === null
+              ? {}
+              : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness }),
           },
         }),
   };
@@ -4793,6 +4801,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
   }
   const providerDiagnostic = providerDiagnosticFromChunk(chunk);
   const limit = localRunLimitFromChunk(chunk);
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     chunk,
     usage: tokenUsageFromTerminalChunk(chunk),
@@ -4801,6 +4810,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
       error: classifyRunErrorChunk(sourceChunk),
       ...(providerDiagnostic === undefined ? {} : { providerDiagnostic }),
       ...(limit === undefined ? {} : { limitResetsAt: limit.resetsAt }),
+      ...(harness === null ? {} : { harness }),
     } as const satisfies ChatTurnOutcome,
   };
 };

@@ -8,13 +8,23 @@ import {
   getToolCallTitle,
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
+import { localRunHarnessFromThrown } from "@/features/chat/chat-local-run-harness";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
+import { harnessName } from "@/lib/ai-execution/harness-name";
 
 type ChatErrorTextOptions = {
   /** The answer that failed, for what its turn did before it ended. */
   answer: ChatUIMessage | undefined;
   error: Error;
 };
+
+/** The failures that name the harness to the member, where it is known. */
+const HARNESS_NAMED_KEYS = {
+  "chat.localRun.errorPermissionsNotKept":
+    "chat.localRun.errorPermissionsNotKeptBy",
+  "chat.localRun.errorPermissionsChanged":
+    "chat.localRun.errorPermissionsChangedBy",
+} as const;
 
 /** Why an answer failed; an empty one also says what its turn already did. */
 export const useChatErrorText = () => {
@@ -35,6 +45,15 @@ export const useChatErrorText = () => {
             mixed: (values) => t("chat.emptyReply.mixed", values),
           })
         : null;
-    return started ?? t(chatErrorTranslationKey(error));
+    if (started !== null) {
+      return started;
+    }
+    const key = chatErrorTranslationKey(error);
+    const harness = localRunHarnessFromThrown(error);
+    return harness !== null &&
+      (key === "chat.localRun.errorPermissionsNotKept" ||
+        key === "chat.localRun.errorPermissionsChanged")
+      ? t(HARNESS_NAMED_KEYS[key], { harness: harnessName(harness) })
+      : t(key);
   };
 };

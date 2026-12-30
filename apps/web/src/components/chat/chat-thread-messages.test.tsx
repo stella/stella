@@ -48,6 +48,7 @@ import type {
   ChatUIPart,
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
+import { withLocalRunHarness } from "@/features/chat/chat-local-run-harness";
 import { withLocalRunLimitResetsAt } from "@/features/chat/chat-local-run-limit";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
@@ -628,6 +629,14 @@ describe("chat thread messages", () => {
         "local_runner_network_policy_unavailable",
         messages.chat.localRun.errorNetworkPolicyUnavailable,
       ],
+      [
+        "local_runner_permissions_not_kept",
+        messages.chat.localRun.errorPermissionsNotKept,
+      ],
+      [
+        "local_runner_permissions_changed",
+        messages.chat.localRun.errorPermissionsChanged,
+      ],
     ] as const) {
       const stored = {
         id: `assistant-${kind}`,
@@ -648,6 +657,56 @@ describe("chat thread messages", () => {
         expect(shown).not.toContain(messages.chat.sendError);
       }
     }
+  });
+
+  test.each([
+    [
+      "local_runner_permissions_not_kept",
+      messages.chat.localRun.errorPermissionsNotKeptBy,
+    ],
+    [
+      "local_runner_permissions_changed",
+      messages.chat.localRun.errorPermissionsChangedBy,
+    ],
+  ] as const)(
+    "%s names the harness that ran the turn, live and after a reload",
+    (kind, text) => {
+      const stored = {
+        id: `assistant-${kind}`,
+        role: "assistant",
+        parts: [],
+        metadata: {
+          turnOutcome: { type: "failed", error: kind, harness: "claude-code" },
+        },
+      } satisfies PersistedChatMessage;
+      const reloaded =
+        getChatAssistantTurnError(structuredClone(stored)) ??
+        new Error("no turn error");
+      const live = withLocalRunHarness(new Error(kind), "claude-code");
+      for (const error of [reloaded, live]) {
+        expect(
+          renderedText(
+            renderWithProviders(
+              <ChatErrorMessage error={error} isGenerating={false} />,
+            ),
+          ),
+        ).toContain(text.replace("{harness}", "Claude Code"));
+      }
+    },
+  );
+
+  test("a harness this page does not know yet is not named", () => {
+    const error = withLocalRunHarness(
+      new Error("local_runner_permissions_changed"),
+      "a-newer-harness",
+    );
+    expect(
+      renderedText(
+        renderWithProviders(
+          <ChatErrorMessage error={error} isGenerating={false} />,
+        ),
+      ),
+    ).toContain(messages.chat.localRun.errorPermissionsChanged);
   });
 
   test("an unknown AI failure keeps the chat's own copy", () => {

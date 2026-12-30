@@ -540,3 +540,110 @@ test("a continuation refused after the member interrupts leaves the turn interru
   }
   expect(events.at(-1)).toEqual({ type: "turn.interrupted" });
 });
+
+describe("permissions that widen while no native turn is known", () => {
+  const AT_CAPACITY = {
+    message: "Selected model is at capacity.",
+    codexErrorInfo: "serverOverloaded",
+  };
+
+  const sessionWaiting = (sleep: () => Promise<void>) => {
+    const session = new CodexTurnSession({
+      workspaceDir: "/tmp/chat",
+      gracePeriodMs: 10,
+      detached: () => undefined,
+      stellaServer: "stella",
+      browserServers: new Set(),
+      capacityRetry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0, sleep },
+      background: {
+        keep: async () => await Promise.resolve(null),
+        stopBackground: async () => {
+          await Promise.resolve();
+        },
+      },
+    });
+    const begin = () => {
+      session.begin({
+        threadId: MAIN_THREAD,
+        turnId: MAIN_TURN,
+        startedAt: 1,
+        continuation: { type: "fresh" },
+      });
+    };
+    const says = (text: string) => {
+      session.handlers.notification("item/completed", {
+        threadId: MAIN_THREAD,
+        turnId: MAIN_TURN,
+        item: { type: "agentMessage", id: `m-${text}`, text, phase: null },
+      });
+    };
+    const completes = (status: string, error: unknown = null) => {
+      session.handlers.notification("turn/completed", {
+        threadId: MAIN_THREAD,
+        turn: { id: MAIN_TURN, status, error },
+      });
+    };
+    const events = async () => {
+      const seen: HarnessEvent[] = [];
+      for await (const event of session.turn().events) {
+        seen.push(event);
+      }
+      return seen;
+    };
+    return { session, begin, says, completes, events };
+  };
+
+  const never = async () => {
+    await Promise.withResolvers<undefined>().promise;
+  };
+
+  test("an exit heard before the turn began still leaves what it did", async () => {
+    const { session, begin, says, events } = sessionWaiting(never);
+    says("Found one.");
+    session.handlers.permissionsWidened();
+    session.handlers.exit({ exitCode: null, signal: "SIGTERM" });
+    begin();
+    const seen = await events();
+    expect(seen[0]?.type).toBe("session.started");
+    expect(
+      seen.flatMap((event) =>
+        event.type === "text.completed" ? [event.text] : [],
+      ),
+    ).toEqual(["Found one."]);
+    expect(seen.at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test("nothing after the change is read, so the session is not lost", async () => {
+    const { session, begin, says, completes, events } = sessionWaiting(never);
+    session.handlers.permissionsWidened();
+    says("Changed it.");
+    completes("failed", {
+      message: "invalid_encrypted_content: could not decrypt history",
+      codexErrorInfo: "other",
+    });
+    begin();
+    const seen = await events();
+    expect(seen.map(({ type }) => type)).toEqual([
+      "session.started",
+      "turn.failed",
+    ]);
+    expect(session.turn().sessionLost()).toBeNull();
+  });
+
+  test("a turn waiting for capacity ends at once", async () => {
+    const { session, begin, completes, events } = sessionWaiting(never);
+    begin();
+    completes("failed", AT_CAPACITY);
+    session.handlers.permissionsWidened();
+    // The process has not exited: the change alone ends the turn.
+    const seen = await events();
+    expect(seen.map(({ type }) => type)).toContain("notice");
+    expect(seen.at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+});

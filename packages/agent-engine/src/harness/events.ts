@@ -318,6 +318,12 @@ export type HarnessFailure =
    */
   | { type: "sandbox_unavailable"; message: string }
   /**
+   * The harness said during the turn that it no longer runs at the
+   * permissions the turn was started with; stella stopped it. What it did
+   * until then stays done.
+   */
+  | { type: "permissions_changed"; message: string }
+  /**
    * The harness kept retrying the provider with nothing else happening for
    * longer than a turn may wait; the turn ends instead of waiting on.
    */
@@ -456,6 +462,7 @@ export const HARNESS_FAILURE_OUTCOME = {
   harness_exited: "failed",
   protocol_violation: "failed",
   sandbox_unavailable: "failed",
+  permissions_changed: "failed",
   retry_stalled: "failed",
   request_unanswered: "failed",
   tools_unavailable: "failed",

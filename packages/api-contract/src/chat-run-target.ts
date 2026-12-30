@@ -982,3 +982,27 @@ export const chatLocalRunLimitSchema = v.strictObject({
   resetsAt: v.pipe(apiDateTimeSchema, v.maxLength(32)),
 });
 export type ChatLocalRunLimit = v.InferOutput<typeof chatLocalRunLimitSchema>;
+
+/**
+ * The run-error metadata key under which a turn that ended on its permissions
+ * says which harness ran it, as the server knows it: the chat names the
+ * harness to update.
+ */
+export const CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY =
+  "localRunFailedHarness";
+
+const chatLocalRunFailedHarnessSchema = v.object({
+  [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: v.picklist(
+    CHAT_LOCAL_RUN_HARNESSES,
+  ),
+});
+
+/** The harness a run error's metadata names, or null when it names none. */
+export const chatLocalRunFailedHarnessOf = (
+  metadata: unknown,
+): ChatLocalRunHarness | null => {
+  const parsed = v.safeParse(chatLocalRunFailedHarnessSchema, metadata);
+  return parsed.success
+    ? parsed.output[CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]
+    : null;
+};

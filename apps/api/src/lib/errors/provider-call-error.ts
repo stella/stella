@@ -127,6 +127,8 @@ export const PROVIDER_CALL_FAILURE_REASON = {
   local_runner_model_unavailable: "provider_unavailable",
   local_runner_reasoning_effort_unavailable: "provider_unavailable",
   local_runner_approvals_unavailable: "provider_unavailable",
+  local_runner_permissions_not_kept: "provider_unavailable",
+  local_runner_permissions_changed: "provider_unavailable",
   local_runner_folder_not_approved: "provider_unavailable",
   local_runner_tools_unavailable: "provider_unavailable",
   local_runner_actions_unchecked: "provider_unavailable",

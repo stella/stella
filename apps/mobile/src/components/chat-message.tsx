@@ -146,6 +146,7 @@ export const ChatMessage = ({
         <FailedAnswer
           answerParts={entry.answerParts}
           failure={entry.failure}
+          harness={entry.failureHarness}
           provider={entry.failureProvider}
           limitResetsAt={entry.limitResetsAt}
           onRetry={onRetry}
@@ -331,12 +332,14 @@ const UserMessage = ({
 const FailedAnswer = ({
   answerParts,
   failure,
+  harness,
   limitResetsAt,
   onRetry,
   provider,
 }: {
   answerParts: ChatEntry["answerParts"];
   failure: AIErrorKind;
+  harness: ChatEntry["failureHarness"];
   limitResetsAt: string | undefined;
   onRetry: (() => void) | undefined;
   provider: string | undefined;
@@ -345,6 +348,7 @@ const FailedAnswer = ({
   const { reason, whereToChange } = useChatFailureText()({
     answerParts,
     failure,
+    harness,
     provider,
   });
   const steps = chatFailureStepsKey(failure);

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { AI_FAILURE_CODES, HARNESS_FAILURE_KINDS } from "@stll/api-contract";
+import { chatLocalRunFailedHarnessOf } from "@stll/api-contract/chat-run-target";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -58,4 +59,32 @@ test("a local run's failure ends the turn with a code of its harness", async () 
       },
     ),
   );
+});
+
+test("a failure about the run's permissions names the harness, whatever its computer says", async () => {
+  for (const [code, harness] of [
+    [AI_FAILURE_CODES.local_runner_permissions_not_kept, "codex"],
+    [AI_FAILURE_CODES.local_runner_permissions_changed, "codex"],
+    [AI_FAILURE_CODES.local_runner_tools_unavailable, null],
+  ] as const) {
+    const computer = createComputer();
+    computer.events([
+      {
+        type: EventType.RUN_ERROR,
+        message: "The run failed.",
+        code,
+        metadata: { localRunFailedHarness: "claude-code" },
+      },
+    ]);
+    computer.finish("failed");
+    const named: (string | null)[] = [];
+    for await (const chunk of localSource(computer)(
+      new AbortController().signal,
+    )) {
+      if (chunk.type === EventType.RUN_ERROR) {
+        named.push(chatLocalRunFailedHarnessOf(chunk.metadata));
+      }
+    }
+    expect({ code, named }).toEqual({ code, named: [harness] });
+  }
 });

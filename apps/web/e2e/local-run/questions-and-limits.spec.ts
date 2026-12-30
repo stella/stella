@@ -4,6 +4,7 @@ import {
   agentLog,
   AGENTS,
   chooseRunOn,
+  expandTranscript,
   messagesReceived,
   openNewChat,
   send,
@@ -104,3 +105,56 @@ test(
     );
   },
 );
+
+for (const { name, model, kind, text, did } of [
+  {
+    name: "not-started",
+    model: "opened_wider",
+    kind: /local_runner_permissions_not_kept/u,
+    text: "Update the stella desktop app and Codex.",
+    did: null,
+  },
+  {
+    name: "stopped",
+    model: "settings_widened",
+    kind: /local_runner_permissions_changed/u,
+    text: "Codex stopped keeping to the permissions you chose",
+    did: "I found one lease.",
+  },
+] as const) {
+  test(
+    `a computer turn whose agent does not keep to its permissions says so and keeps what it did: ${name}`,
+    {
+      tag: localRunTags({
+        group: "chat",
+        scenario: "permissions",
+        case: name,
+        harnesses: ["codex"],
+      }),
+    },
+    async ({ page, browserErrors }) => {
+      browserErrors.expectCaptured(kind);
+      await openNewChat(page);
+      await chooseRunOn(page, { place: "computer", agent: "codex", model });
+      await send(page, "Read the lease");
+
+      const shown = async () => {
+        await expect(transcript(page)).toContainText(text, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        await expect(
+          transcript(page).getByRole("button", { name: "Resend" }),
+        ).toBeVisible();
+        if (did !== null) {
+          await expect(transcript(page)).toContainText(did);
+          // The command it ran before the stop, in the answer's steps.
+          await expandTranscript(page);
+          await expect(transcript(page)).toContainText("lease.txt");
+        }
+      };
+      await shown();
+      await page.reload();
+      await shown();
+    },
+  );
+}

@@ -12,6 +12,7 @@ import {
   accountFailure,
   CHAT_FAILURE_KEYS,
   chatFailureStepsKey,
+  storedFailureHarness,
   storedFailureProvider,
   storedTurnFailure,
   streamedFailureProvider,
@@ -105,6 +106,28 @@ test("a provider is named by its brand, a server of one's own by what it is, and
   for (const provider of ["some-new-provider", "toString", "", undefined]) {
     expect(nameOf(provider)).toBeUndefined();
   }
+});
+
+test("a stored failure names an agent this build knows, and no other", () => {
+  for (const [harness, named] of [
+    ["codex", "codex"],
+    ["a-newer-agent", null],
+    [7, null],
+    [undefined, null],
+  ] as const) {
+    expect(
+      storedFailureHarness({
+        turnOutcome: {
+          type: "failed",
+          error: "local_runner_permissions_changed",
+          harness,
+        },
+      }),
+    ).toBe(named);
+  }
+  expect(
+    storedFailureHarness({ turnOutcome: { type: "completed" } }),
+  ).toBeNull();
 });
 
 test("a failure's provider is read alike from the stored turn and the stream, and a malformed one is none", () => {
