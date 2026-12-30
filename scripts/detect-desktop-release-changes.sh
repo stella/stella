@@ -191,6 +191,7 @@ rebuild_paths=(
   "packages/api-contract/src/document-version-upload.ts"
   "packages/api-contract/src/entity-options.ts"
   "packages/api-contract/src/file-scan-warnings.ts"
+  "packages/api-contract/src/legal-reader-annotations.ts"
   "packages/api-contract/src/limits.ts"
   "packages/api-contract/src/local-run-documents.ts"
   "packages/api-contract/src/local-run-network.ts"
