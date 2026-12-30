@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, zero {Vēl # lietu, kuras nevarat atvērt} one {Vēl # lieta, kuru nevarat atvērt} other {Vēl # lietas, kuras nevarat atvērt}}",
       "whoHasAccess": "Kam ir piekļuve"
     },
+    "shareAnswer": "Kopīgot atbildi",
     "shareRefusal": {
       "alreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",
       "coworkUnavailableForLocalRun": "Šī tērzēšana darbojas datorā, tāpēc to var kopīgot tikai lasīšanai. Lai tajā strādātu kopā, palaidiet to mākonī.",

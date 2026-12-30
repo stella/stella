@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Un asunto más que no puedes abrir} many {# asuntos más que no puedes abrir} other {# asuntos más que no puedes abrir}}",
       "whoHasAccess": "Quién tiene acceso"
     },
+    "shareAnswer": "Compartir respuesta",
     "shareRefusal": {
       "alreadyParticipant": "Este chat ya está compartido con esta persona.",
       "coworkUnavailableForLocalRun": "Este chat se ejecuta en un ordenador, así que solo se puede compartir para lectura. Ejecútalo en la nube para trabajar en él juntos.",

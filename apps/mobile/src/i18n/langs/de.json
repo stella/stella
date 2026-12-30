@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Eine weitere Akte, die Sie nicht öffnen können} other {# weitere Akten, die Sie nicht öffnen können}}",
       "whoHasAccess": "Wer hat Zugriff"
     },
+    "shareAnswer": "Antwort teilen",
     "shareRefusal": {
       "alreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
       "coworkUnavailableForLocalRun": "Dieser Chat läuft auf einem Computer und kann daher nur zum Lesen geteilt werden. Führen Sie ihn in der Cloud aus, um gemeinsam darin zu arbeiten.",

@@ -418,6 +418,7 @@
   "chat.share.title": "Share this chat",
   "chat.share.unavailableMatters": "{count, plural, one {One more matter that you cannot open} other {# more matters that you cannot open}}",
   "chat.share.whoHasAccess": "Who has access",
+  "chat.shareAnswer": "Share answer",
   "chat.shareRefusal.alreadyParticipant": "This chat is already shared with this person.",
   "chat.shareRefusal.coworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",
   "chat.shareRefusal.inviteeIsOwner": "You own this chat already. Choose a colleague to share it with.",

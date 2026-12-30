@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Veel üks toimik, mida te ei saa avada} other {Veel # toimikut, mida te ei saa avada}}",
       "whoHasAccess": "Kellel on juurdepääs"
     },
+    "shareAnswer": "Jaga vastust",
     "shareRefusal": {
       "alreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "coworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",

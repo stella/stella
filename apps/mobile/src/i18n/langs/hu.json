@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Még egy ügy, amelyet nem tudsz megnyitni} other {Még # ügy, amelyet nem tudsz megnyitni}}",
       "whoHasAccess": "Kinek van hozzáférése"
     },
+    "shareAnswer": "Válasz megosztása",
     "shareRefusal": {
       "alreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "coworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",

@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Jeszcze jedna sprawa, której nie możesz otworzyć} few {Jeszcze # sprawy, których nie możesz otworzyć} many {Jeszcze # spraw, których nie możesz otworzyć} other {Jeszcze # sprawy, której nie możesz otworzyć}}",
       "whoHasAccess": "Kto ma dostęp"
     },
+    "shareAnswer": "Udostępnij odpowiedź",
     "shareRefusal": {
       "alreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "coworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",

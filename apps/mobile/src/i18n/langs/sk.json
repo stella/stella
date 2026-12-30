@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Ešte jeden spis, ktorý nemôžete otvoriť} few {Ešte # spisy, ktoré nemôžete otvoriť} many {Ešte # spisu, ktorý nemôžete otvoriť} other {Ešte # spisov, ktoré nemôžete otvoriť}}",
       "whoHasAccess": "Kto má prístup"
     },
+    "shareAnswer": "Zdieľať odpoveď",
     "shareRefusal": {
       "alreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
       "coworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",

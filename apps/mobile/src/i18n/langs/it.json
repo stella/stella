@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Un’altra pratica che non puoi aprire} many {# altre pratiche che non puoi aprire} other {# altre pratiche che non puoi aprire}}",
       "whoHasAccess": "Chi ha accesso"
     },
+    "shareAnswer": "Condividi risposta",
     "shareRefusal": {
       "alreadyParticipant": "Questa chat è già condivisa con questa persona.",
       "coworkUnavailableForLocalRun": "Questa chat viene eseguita su un computer, quindi può essere condivisa solo in visualizzazione. Eseguila nel cloud per lavorarci insieme.",

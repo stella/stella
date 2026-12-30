@@ -490,7 +490,7 @@ const ContextNotice = ({ notice }: { notice: ChatContextNotice }) => {
  * as the text a person reads: each mention as its name, no markdown.
  */
 const ShareAnswer = ({ text }: { text: string }) => {
-  const t = useTranslations("link");
+  const t = useTranslations("chat");
   const matterId = use(ThreadMatter);
   return (
     <Button
@@ -505,7 +505,7 @@ const ShareAnswer = ({ text }: { text: string }) => {
       size="inline"
       variant="muted"
     >
-      <Text variant="caption">{t("share")}</Text>
+      <Text variant="caption">{t("shareAnswer")}</Text>
     </Button>
   );
 };

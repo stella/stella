@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { useIsMounted } from "@stll/ui/effects";
 
 import { ChatThreadView } from "@/components/chat-thread-view";
+import { ChatTitle } from "@/components/chat-title";
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
 import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
 import { MatterName } from "@/components/matter-name";
@@ -28,7 +29,17 @@ export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
   const { state } = useSession();
 
   return (
-    <Pane title={thread.title ?? t("chat")}>
+    <Pane
+      title={
+        <ChatTitle
+          fallback={thread.title ?? t("chat")}
+          fresh={thread.fresh === true}
+          threadId={thread.threadId}
+        >
+          {(title) => title}
+        </ChatTitle>
+      }
+    >
       <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView

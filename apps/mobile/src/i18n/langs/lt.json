@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Dar # byla, kurios negalite atidaryti} few {Dar # bylos, kurių negalite atidaryti} many {Dar # bylos, kurios negalite atidaryti} other {Dar # bylų, kurių negalite atidaryti}}",
       "whoHasAccess": "Kas turi prieigą"
     },
+    "shareAnswer": "Bendrinti atsakymą",
     "shareRefusal": {
       "alreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "coworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",

@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {One more matter that you cannot open} other {# more matters that you cannot open}}",
       "whoHasAccess": "Who has access"
     },
+    "shareAnswer": "Share answer",
     "shareRefusal": {
       "alreadyParticipant": "This chat is already shared with this person.",
       "coworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",

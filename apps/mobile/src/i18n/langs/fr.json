@@ -475,6 +475,7 @@
       "unavailableMatters": "{count, plural, one {Un autre dossier que vous ne pouvez pas ouvrir} many {# autres dossiers que vous ne pouvez pas ouvrir} other {# autres dossiers que vous ne pouvez pas ouvrir}}",
       "whoHasAccess": "Qui a accès"
     },
+    "shareAnswer": "Partager la réponse",
     "shareRefusal": {
       "alreadyParticipant": "Cette conversation est déjà partagée avec cette personne.",
       "coworkUnavailableForLocalRun": "Cette conversation s'exécute sur un ordinateur : elle ne peut être partagée qu'en lecture. Exécutez-la dans le cloud pour y travailler ensemble.",
