@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
@@ -30,8 +31,11 @@ import {
   type SyncPage,
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getIngestionUserAgent } from "@stll/case-law-ingestion-core/ingestion-user-agent-hook";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { readGatedResponse } from "@stll/case-law-ingestion-core/publisher-response";
+import { readPresent } from "@stll/case-law-ingestion-core/read-outcome";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   parseEsTcBoeDetail,
@@ -39,9 +43,14 @@ import {
 } from "@stll/case-law-parsers/es-tc-boe";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { PROVISION_CITATION_ADMISSION } from "@stll/legal-atlas/provision-citation-profile";
-import { Temporal } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { createCalendarDaySliceWalk } from "./calendar-day-slice-walk";
+import {
+  type BoeRobotsPolicy,
+  parseBoeRobotsTxt,
+  productTokenFromUserAgent,
+} from "./es-tc-boe-robots";
 import {
   BOE_ITEM_ID,
   type BoeListing,
@@ -69,14 +78,26 @@ import { adapterCatch } from "./utils";
 const key = ADAPTER_KEYS.ES_TC_BOE;
 const language = "es";
 const BOE_REQUEST_TIMEOUT = { type: "total", ms: 30_000 } as const;
+const BOE_ROBOTS_URL = "https://www.boe.es/robots.txt";
+const BOE_ROBOTS_MAX_AGE_MS = DAY_IN_MS;
+const MAX_ITEMS_PER_CYCLE = 25;
+// Stop starting new detail fetches before the 300 s page deadline so slow
+// responses still commit a durable prefix instead of discarding the batch.
+const CYCLE_TIME_BUDGET_MS = 210_000;
 const LISTING_ONLY = {
   key: "listedOnlyReason",
   pdf: "pdf-only",
   unavailable: "detail-unavailable",
+  withheld: "robots-disallowed",
 } as const;
+type ListingOnlyReason =
+  | typeof LISTING_ONLY.pdf
+  | typeof LISTING_ONLY.unavailable
+  | typeof LISTING_ONLY.withheld;
 const SUPPLEMENT_COVERAGE = {
   scope: "boe-t",
   missing: "gap:no-html",
+  withheld: "gap:publisher-withheld",
   published: "published-html",
 } as const;
 const HJ_ONLY_ORDER_EXCLUSION = {
@@ -183,15 +204,31 @@ type Detail = NonNullable<ReturnType<typeof parseEsTcBoeDetail>>;
 const assemble = (
   row: BoeListing,
   page: { html: string; detail: Detail } | null,
+  listingOnlyReason?: ListingOnlyReason,
 ): IngestionResult => {
   const { item, context, issueId, date } = row;
   const detail = page?.detail;
   const id = item.identificador;
   const ruling = detail ?? readBoeListing({ id, title: item.titulo });
-  const sourceRaw = encodeSourceRawEnvelope({
-    listing: JSON.stringify(row),
-    ...(page === null ? {} : { detail: page.html }),
-  });
+  const reason =
+    listingOnlyReason ??
+    (item.url_html === undefined ? LISTING_ONLY.pdf : LISTING_ONLY.unavailable);
+  let coverageText:
+    | typeof SUPPLEMENT_COVERAGE.published
+    | typeof SUPPLEMENT_COVERAGE.withheld
+    | typeof SUPPLEMENT_COVERAGE.missing = SUPPLEMENT_COVERAGE.missing;
+  if (page !== null) {
+    coverageText = SUPPLEMENT_COVERAGE.published;
+  } else if (reason === LISTING_ONLY.withheld) {
+    coverageText = SUPPLEMENT_COVERAGE.withheld;
+  }
+  const rawParts: Record<string, string> = { listing: JSON.stringify(row) };
+  if (page !== null) {
+    rawParts["detail"] = page.html;
+  } else if (reason === LISTING_ONLY.withheld) {
+    rawParts["withheld"] = LISTING_ONLY.withheld;
+  }
+  const sourceRaw = encodeSourceRawEnvelope(rawParts);
   return plainTextIngestionResult(
     {
       country: ADAPTER_MANIFESTS[key].country,
@@ -228,21 +265,11 @@ const assemble = (
             licence: "AEBOE-IV.2",
             adaptation: { type: page === null ? "unmodified" : "adapted" },
           } as const satisfies SourceAttribution,
-          ...(page === null
-            ? {
-                [LISTING_ONLY.key]:
-                  item.url_html === undefined
-                    ? LISTING_ONLY.pdf
-                    : LISTING_ONLY.unavailable,
-              }
-            : {}),
+          ...(page === null ? { [LISTING_ONLY.key]: reason } : {}),
           coverage: {
             scope: SUPPLEMENT_COVERAGE.scope,
             hjOnlyOrders: HJ_ONLY_ORDER_EXCLUSION,
-            text:
-              page === null
-                ? SUPPLEMENT_COVERAGE.missing
-                : SUPPLEMENT_COVERAGE.published,
+            text: coverageText,
           },
           provisionStatus: PROVISION_CITATION_ADMISSION.ESP.gap,
           provisionMentions: detail?.provisionMentions,
@@ -275,46 +302,236 @@ function assembleEsTcBoe(row: BoeListing, html: string) {
     : null;
 }
 
-const summaryUrl = (date: string) =>
-  `https://www.boe.es/datosabiertos/api/boe/sumario/${date}`;
+const summaryPath = (date: string) => `/datosabiertos/api/boe/sumario/${date}`;
+const summaryUrl = (date: string) => `https://www.boe.es${summaryPath(date)}`;
+const ROBOTS_CONTENT_LENGTH_RE = /^\d{1,15}$/u;
+
+// No shared adapter TTL cache or test-reset hook exists in this package;
+// keying on `globalThis.fetch` keeps a single 24h cache entry in production
+// while isolating per-fault `withTestFetch` mocks in `read-fault-guard.test.ts`.
+const cachedBoeRobots = new WeakMap<
+  typeof fetch,
+  {
+    fetchedAtMs: number;
+    userAgent: string;
+    policy: BoeRobotsPolicy;
+    lastGoodDocumentIds: number;
+  }
+>();
+
+async function inspectNonSuccessChallenge({
+  page,
+  cursor,
+  refusalScope,
+  signal,
+}: {
+  page: Response;
+  cursor: string;
+  refusalScope: "source" | "document";
+  signal?: AbortSignal | undefined;
+}): Promise<void> {
+  const probe = await readBodyText(readPresent(page), signal);
+  const checked = readPublisherTextPage({
+    adapterKey: key,
+    cursor,
+    refusalScope,
+    headers: page.headers,
+    httpStatus: page.status,
+    body: probe.type === "present" ? probe.value : "",
+    emptyBody: "inspect",
+    inspect: () => Result.err({ type: "expected-content-missing" }),
+    isEmpty: () => false,
+  });
+  if (
+    checked.isErr() &&
+    (checked.error.reason === "interstitial" ||
+      checked.error.reason === "relayed-refusal")
+  ) {
+    const retryAfter =
+      checked.error.retryAfter ?? page.headers.get("Retry-After");
+    await Promise.reject(
+      new AdapterFetchError({
+        adapterKey: key,
+        cursor,
+        httpStatus: page.status,
+        ...(retryAfter === null ? {} : { retryAfter }),
+        message: checked.error.message,
+        cause: checked.error,
+      }),
+    );
+  }
+}
+
+async function loadBoeRobots(signal?: AbortSignal): Promise<BoeRobotsPolicy> {
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const userAgent = getIngestionUserAgent();
+  const cached = cachedBoeRobots.get(globalThis.fetch);
+  if (cached?.userAgent === userAgent) {
+    const age = now - cached.fetchedAtMs;
+    if (age >= 0 && age < BOE_ROBOTS_MAX_AGE_MS) {
+      return cached.policy;
+    }
+  }
+  const context = {
+    adapterKey: key,
+    cursor: "robots.txt",
+    refusalScope: "source",
+  } as const;
+  const response = await readPublisher(BOE_ROBOTS_URL, {
+    adapterKey: key,
+    headers: {
+      "Accept-Encoding": "identity",
+      "User-Agent": userAgent,
+    },
+    redirect: "error",
+    fetchStage: "listing",
+    refusalScope: context.refusalScope,
+    timeout: BOE_REQUEST_TIMEOUT,
+    signal,
+  });
+  if (response.type === "present" && response.value.status === 206) {
+    await releaseRejectedPublisherBody(response.value);
+    return await Promise.reject(
+      unreadPublisherError({
+        adapterKey: key,
+        cursor: context.cursor,
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "status", status: 206 },
+        },
+        message: "BOE robots.txt partial response (206)",
+      }),
+    );
+  }
+  const responseHeaders =
+    response.type === "present" ? response.value.headers : undefined;
+  const body = await readBodyText(response, signal);
+  if (body.type !== "present") {
+    return await Promise.reject(
+      unreadPublisherError({
+        adapterKey: key,
+        cursor: context.cursor,
+        outcome: body,
+        message: "BOE robots.txt unavailable",
+      }),
+    );
+  }
+  const productToken = productTokenFromUserAgent(userAgent);
+  const checked = readPublisherTextPage({
+    ...context,
+    body: body.value,
+    headers: responseHeaders,
+    inspect: (raw): Result<BoeRobotsPolicy, PublisherPageEvidence> => {
+      const parsed = parseBoeRobotsTxt(raw, {
+        productToken,
+        ...(cached?.lastGoodDocumentIds !== undefined &&
+        cached.lastGoodDocumentIds > 0
+          ? { previousDocumentIds: cached.lastGoodDocumentIds }
+          : {}),
+      });
+      if (parsed.isOk()) {
+        return Result.ok(parsed.value);
+      }
+      // HTML responses go through body-did-not-parse so interstitial /
+      // challenge detection grades a block page as a refusal, not a shape error.
+      if (parsed.error.reason === "robots-html") {
+        return Result.err({
+          type: "body-did-not-parse",
+          message: parsed.error.message,
+        });
+      }
+      return Result.err({
+        type: "expected-content-invalid",
+        message: parsed.error.message,
+      });
+    },
+    isEmpty: () => false,
+  });
+  if (checked.isErr()) {
+    return await Promise.reject(checked.error);
+  }
+  const encoding = responseHeaders
+    ?.get("content-encoding")
+    ?.trim()
+    .toLowerCase();
+  if (encoding !== undefined && encoding !== "" && encoding !== "identity") {
+    return await Promise.reject(
+      new AdapterFetchError({
+        adapterKey: key,
+        cursor: context.cursor,
+        message: `BOE robots.txt returned compressed body (${encoding}) despite identity request`,
+      }),
+    );
+  }
+  const contentLength = responseHeaders?.get("content-length")?.trim();
+  if (
+    contentLength === undefined ||
+    !ROBOTS_CONTENT_LENGTH_RE.test(contentLength)
+  ) {
+    return await Promise.reject(
+      new AdapterFetchError({
+        adapterKey: key,
+        cursor: context.cursor,
+        message: "BOE robots.txt missing Content-Length header",
+      }),
+    );
+  }
+  cachedBoeRobots.set(globalThis.fetch, {
+    fetchedAtMs: now,
+    userAgent,
+    policy: checked.value,
+    lastGoodDocumentIds: checked.value.blanketDisallow
+      ? (cached?.lastGoodDocumentIds ?? 0)
+      : checked.value.documentIdCount,
+  });
+  return checked.value;
+}
 
 async function listDay(slice: string, signal?: AbortSignal) {
   dayStart(slice);
   const date = slice.replaceAll("-", "");
+  const robots = await loadBoeRobots(signal);
+  if (!robots.allows(summaryPath(date))) {
+    return await Promise.reject(
+      new AdapterFetchError({
+        adapterKey: key,
+        cursor: slice,
+        httpStatus: 403,
+        message: "BOE daily summary disallowed by robots.txt",
+      }),
+    );
+  }
   const context = {
     adapterKey: key,
     cursor: slice,
     refusalScope: "source",
   } as const;
+  const userAgent = getIngestionUserAgent();
   const response = await readGatedResponse({
     signal,
     refusalScope: context.refusalScope,
     request: async () => {
       const page = await fetchPublisher(summaryUrl(date), {
         adapterKey: key,
-        headers: { Accept: "application/json" },
+        headers: {
+          Accept: "application/json",
+          "User-Agent": userAgent,
+        },
         redirect: "error",
         fetchStage: "listing",
         refusalMode: "stop-rate-limit",
         timeout: BOE_REQUEST_TIMEOUT,
         signal,
       });
-      // A missing daily issue is a zero page. Check refusal headers before
-      // the status reader discards the response and returns an absence.
-      if (page.status === 404) {
-        const zero = readPublisherTextPage({
-          ...context,
-          headers: page.headers,
-          httpStatus: page.status,
-          body: "",
-          emptyBody: "inspect",
-          inspect: () => Result.ok([]),
-          isEmpty: () => true,
+      // A missing daily issue is a zero page. Check refusal headers and
+      // challenge marks before the status reader discards the response.
+      if (page.status === 404 || page.status === 403) {
+        await inspectNonSuccessChallenge({
+          page,
+          cursor: slice,
+          refusalScope: context.refusalScope,
+          signal,
         });
-        if (zero.isErr()) {
-          await releaseRejectedPublisherBody(page);
-          return await Promise.reject(zero.error);
-        }
       }
       return page;
     },
@@ -349,32 +566,70 @@ async function listDay(slice: string, signal?: AbortSignal) {
   return result.value;
 }
 
-type MissingDetail = Extract<UnreadPublisherOutcome, { type: "unavailable" }>;
+type MissingDetail = Exclude<UnreadPublisherOutcome, { type: "absent" }>;
 type BoeRead =
-  | { type: "built"; decision: IngestionResult }
+  | { type: "built"; decision: IngestionResult; fetched: boolean }
   | { type: "absent"; decision: IngestionResult }
   | {
       type: "unread";
       item: { listing: UnreadListedItem["listing"]; outcome: MissingDetail };
     };
 
-async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
+async function build(
+  row: BoeListing,
+  signal?: AbortSignal,
+  stopOnRefusal = false,
+): Promise<BoeRead> {
   const id = row.item.identificador;
-  if (row.item.url_html === undefined) {
-    return { type: "built", decision: assemble(row, null) };
+  const robots = await loadBoeRobots(signal);
+  const detailPath = `/diario_boe/txt.php?id=${id}`;
+  const targetPath =
+    row.item.url_html === undefined
+      ? new URL(row.item.url_pdf.texto).pathname
+      : detailPath;
+  if (!robots.allows(targetPath)) {
+    return {
+      type: "built",
+      decision: assemble(row, null, LISTING_ONLY.withheld),
+      fetched: false,
+    };
   }
-  const response = await readPublisher(
-    `https://www.boe.es/diario_boe/txt.php?id=${id}`,
-    {
-      adapterKey: key,
-      headers: { Accept: "text/html" },
-      redirect: "error",
-      fetchStage: "document",
-      refusalScope: "document",
-      timeout: BOE_REQUEST_TIMEOUT,
-      signal,
+  if (row.item.url_html === undefined) {
+    return {
+      type: "built",
+      decision: assemble(row, null, LISTING_ONLY.pdf),
+      fetched: false,
+    };
+  }
+  getPublisherRequestGate();
+  const userAgent = getIngestionUserAgent();
+  const response = await readGatedResponse({
+    signal,
+    refusalScope: "document",
+    request: async () => {
+      const page = await fetchPublisher(`https://www.boe.es${detailPath}`, {
+        adapterKey: key,
+        headers: {
+          Accept: "text/html",
+          "User-Agent": userAgent,
+        },
+        redirect: "error",
+        fetchStage: "document",
+        refusalMode: stopOnRefusal ? "session-refusal" : "stop-rate-limit",
+        timeout: BOE_REQUEST_TIMEOUT,
+        signal,
+      });
+      if (page.status === 403 || page.status === 404) {
+        await inspectNonSuccessChallenge({
+          page,
+          cursor: id,
+          refusalScope: "document",
+          signal,
+        });
+      }
+      return page;
     },
-  );
+  });
   const body = await readBodyText(response, signal);
   if (body.type === "absent") {
     return { type: "absent", decision: assemble(row, null) };
@@ -391,14 +646,7 @@ async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
     },
   });
   if (body.type === "refused") {
-    return await Promise.reject(
-      unreadPublisherError({
-        adapterKey: key,
-        cursor: id,
-        outcome: body,
-        message: "BOE detail refused",
-      }),
-    );
+    return unread(body);
   }
   if (body.type === "unavailable") {
     return unread(body);
@@ -413,7 +661,7 @@ async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
       const decision = assembleEsTcBoe(row, html);
       return decision === null
         ? Result.err({
-            type: "expected-content-invalid",
+            type: "expected-content-missing",
             message: "BOE text missing or identity mismatch",
           })
         : Result.ok(decision);
@@ -432,7 +680,35 @@ async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
       cause: { kind: "thrown", error: checked.error },
     });
   }
-  return { type: "built", decision: checked.value };
+  return { type: "built", decision: checked.value, fetched: true };
+}
+
+async function buildForReconciliation(
+  row: BoeListing,
+  signal?: AbortSignal,
+): Promise<ReconciliationBuildOutcome> {
+  const result = await build(row, signal);
+  switch (result.type) {
+    case "built":
+      return { type: "built", decision: result.decision };
+    case "absent":
+      return { type: "detail-unavailable", permanentlyUnavailable: true };
+    case "unread":
+      return await Promise.reject(
+        unreadPublisherError({
+          adapterKey: key,
+          cursor: row.item.identificador,
+          outcome: result.item.outcome,
+          message:
+            result.item.outcome.type === "refused"
+              ? "BOE detail refused"
+              : "BOE detail unavailable",
+        }),
+      );
+    default:
+      result satisfies never;
+      return panic("Unexpected BOE detail outcome");
+  }
 }
 
 export const esTcBoeAdapter = defineSourceAdapter({
@@ -440,8 +716,8 @@ export const esTcBoeAdapter = defineSourceAdapter({
   language,
   documentStage: "inline",
   minRequestIntervalMs: publisherRequestIntervalMs(key),
-  // The runner commits a cursor per cycle. Bound each cycle to one
-  // document, even when a supplement exceeds the page deadline.
+  // Each cycle reads one daily summary and processes up to MAX_ITEMS_PER_CYCLE
+  // items within CYCLE_TIME_BUDGET_MS, checkpointing the last finished ID.
   maxSyncPages: 1,
   pageTimeoutMs: 300_000,
   sourceSurfaces,
@@ -484,11 +760,18 @@ export const esTcBoeAdapter = defineSourceAdapter({
     if (row === null) {
       return panic("A verified BOE listing must parse");
     }
+    const listedOnlyReason =
+      read.parts["withheld"] === LISTING_ONLY.withheld ||
+      stored.metadata["listedOnlyReason"] === LISTING_ONLY.withheld
+        ? LISTING_ONLY.withheld
+        : undefined;
     const result =
       html === undefined
-        ? replayUnavailableListing(assemble(row, null), stored, {
-            hasDocument: false,
-          })
+        ? replayUnavailableListing(
+            assemble(row, null, listedOnlyReason),
+            stored,
+            { hasDocument: false },
+          )
         : assembleEsTcBoe(row, html);
     return result === null
       ? {
@@ -514,7 +797,28 @@ export const esTcBoeAdapter = defineSourceAdapter({
     },
     heldWithoutDocument: {
       metadataKey: LISTING_ONLY.key,
-      reasons: [LISTING_ONLY.pdf],
+      reasons: [LISTING_ONLY.pdf, LISTING_ONLY.withheld],
+    },
+    textlessHeldRecheck: {
+      metadataKey: LISTING_ONLY.key,
+      values: [LISTING_ONLY.withheld],
+      minimumAgeDays: 7,
+      perWorkUnitLimit: MAX_ITEMS_PER_CYCLE,
+      async buildDecisionFromStored(stored, signal) {
+        const read = readStoredRawListing({
+          stored,
+          part: "listing",
+          identityOf: (listing) => parseBoeListing(listing)?.item.identificador,
+        });
+        if (read.type === "rejected") {
+          return { type: "unkeyable" };
+        }
+        const row = parseBoeListing(read.listing);
+        if (row === null) {
+          return { type: "unkeyable" };
+        }
+        return await buildForReconciliation(row, signal);
+      },
     },
     revisionOf(payload) {
       const row = parseBoeListing(payload);
@@ -544,25 +848,7 @@ export const esTcBoeAdapter = defineSourceAdapter({
       if (row === null) {
         return { type: "unkeyable" };
       }
-      const result = await build(row, signal);
-      switch (result.type) {
-        case "built":
-          return result;
-        case "absent":
-          return { type: "detail-unavailable", permanentlyUnavailable: true };
-        case "unread":
-          return await Promise.reject(
-            unreadPublisherError({
-              adapterKey: key,
-              cursor: row.item.identificador,
-              outcome: result.item.outcome,
-              message: "BOE detail unavailable",
-            }),
-          );
-        default:
-          result satisfies never;
-          return panic("Unexpected BOE detail outcome");
-      }
+      return await buildForReconciliation(row, signal);
     },
   },
   async fetchPage(cursor, _config, signal) {
@@ -589,30 +875,51 @@ export const esTcBoeAdapter = defineSourceAdapter({
           };
         }
         // A fresh summary can be reordered or lose the checkpointed row.
-        // Seek strictly beyond its ID using the same ordering on every read.
+        // Seek strictly beyond its ID using the same ordering on every read,
+        // and return a durable prefix before the page deadline expires.
+        const startedAtMs = Temporal.Now.instant().epochMilliseconds;
         const rows = await listDay(slice, signal);
-        let row: BoeListing | undefined;
-        let remaining = 0;
-        for (const candidate of rows) {
-          const id = candidate.item.identificador;
-          if (after !== undefined && id <= after) {
-            continue;
-          }
-          remaining++;
-          if (row === undefined || id < row.item.identificador) {
-            row = candidate;
-          }
-        }
+        const pending = rows
+          .filter(
+            (candidate) =>
+              after === undefined || candidate.item.identificador > after,
+          )
+          .toSorted((left, right) =>
+            left.item.identificador < right.item.identificador ? -1 : 1,
+          );
+        const batch = pending.slice(0, MAX_ITEMS_PER_CYCLE);
         const decisions: IngestionResult[] = [];
         const unreadItems: UnreadListedItem[] = [];
-        if (row !== undefined) {
-          const result = await build(row, signal);
+        let processedCount = 0;
+        let lastProcessed: BoeListing | undefined;
+        let consecutiveRefusals = 0;
+        for (const row of batch) {
+          if (
+            processedCount > 0 &&
+            Temporal.Now.instant().epochMilliseconds - startedAtMs >=
+              CYCLE_TIME_BUDGET_MS
+          ) {
+            break;
+          }
+          const result = await build(row, signal, consecutiveRefusals > 0);
+          processedCount++;
+          lastProcessed = row;
           switch (result.type) {
             case "built":
+              if (result.fetched) {
+                consecutiveRefusals = 0;
+              }
+              decisions.push(result.decision);
+              break;
             case "absent":
+              consecutiveRefusals = 0;
               decisions.push(result.decision);
               break;
             case "unread":
+              consecutiveRefusals =
+                result.item.outcome.type === "refused"
+                  ? consecutiveRefusals + 1
+                  : 0;
               unreadItems.push(result.item);
               break;
             default:
@@ -624,8 +931,8 @@ export const esTcBoeAdapter = defineSourceAdapter({
           decisions,
           unreadItems,
           nextCursor:
-            row !== undefined && remaining > 1
-              ? `${slice}:${row.item.identificador}`
+            lastProcessed !== undefined && pending.length > processedCount
+              ? `${slice}:${lastProcessed.item.identificador}`
               : walk.nextSlice(slice),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           sourceUrl: summaryUrl(slice.replaceAll("-", "")),

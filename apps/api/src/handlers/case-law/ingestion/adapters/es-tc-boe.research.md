@@ -23,14 +23,21 @@ third-party and personal data restrictions.
 
 ## Completeness census
 
-Reconciliation enumerates each closed date from one summary. The crawl
-rereads that summary per decision and checkpoints the date and last BOE ID
-after each cycle. It resumes in ascending ID order even if the listing is
-reordered or the previous ID disappears. Reconciliation covers later changes
-behind that cursor. Enumerate items by
-BOE identifier across issues, including corrections. Count distinct listed
-items by publication year only after reconciling all its dates. A failed
-read leaves the year incomplete. No annual total endpoint was found.
+Reconciliation enumerates each closed date from one summary after checking
+`robots.txt` for the summary path and every detail path. The crawl reads one
+daily summary per day (up to 25 items per cycle within the page deadline) and
+checkpoints the date and last BOE ID if an oversized or slow day splits across
+cycles. It resumes in ascending ID order even if the listing is reordered or
+the previous ID disappears. Items disallowed by `robots.txt` are never
+requested, are stored listing-only as publisher-withheld (`robots-disallowed`),
+and are rechecked on a bounded cadence (`textlessHeldRecheck`) in case access
+is later restored. The adapter requests `robots.txt` with
+`Accept-Encoding: identity`, requires a matching `Content-Length`, and stops
+when the file lists fewer documents than `parseBoeRobotsTxt` accepts.
+Reconciliation covers later changes behind that cursor.
+Enumerate items by BOE identifier across issues, including corrections. Count
+distinct listed items by publication year only after reconciling all its dates.
+A failed read leaves the year incomplete. No annual total endpoint was found.
 Annual totals are open (`unknown`, reason `incomplete-enumeration`) for every
 year. The table counts only the sampled issues.
 
