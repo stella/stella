@@ -114,35 +114,6 @@ const syncedState = (lastSyncAt: Date, now: Date) => {
 };
 
 /**
- * Whether ingestion as a whole runs while this standing source has not been
- * asked within the silence bound. While nothing runs at all, the page states
- * that once and no source is singled out. A source run on request records
- * nothing between requests, so silence says nothing about it.
- */
-const sourceNotRun = ({
-  schedule,
-  lastAttemptAt,
-  lastEventAt,
-  now,
-}: Pick<
-  SourceHealthRead,
-  "schedule" | "lastAttemptAt" | "lastEventAt" | "now"
->) => {
-  switch (schedule) {
-    case ADAPTER_SCHEDULE.ON_REQUEST:
-      return false;
-    case ADAPTER_SCHEDULE.STANDING:
-      return (
-        caseLawIngestionRun({ lastEventAt, now }).state === "running" &&
-        (lastAttemptAt === null || !recentlyObserved(lastAttemptAt, now))
-      );
-    default:
-      schedule satisfies never;
-      return panic("Unhandled adapter schedule");
-  }
-};
-
-/**
  * A source's health. A standing source nothing asks while ingestion runs is
  * not run, whatever its last attempts said. The latest attempts are read
  * apart from the last sync, by their status alone: a cycle that stores a page
@@ -172,18 +143,40 @@ export const caseLawSourceHealth = ({
       return panic("Unhandled adapter edition");
   }
   const lastSync = lastSyncAt?.toISOString() ?? null;
-  if (sourceNotRun({ schedule, lastAttemptAt, lastEventAt, now })) {
-    return {
-      state: CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
-      lastAttemptAt: lastAttemptAt?.toISOString() ?? null,
-      lastSyncAt: lastSync,
-    };
+  const failure =
+    failureRun !== null && failureRun.failedCycles >= FAILING_MIN_ATTEMPTS
+      ? {
+          since: new Date(failureRun.failingSinceMs).toISOString(),
+          failedAttempts: failureRun.failedCycles,
+        }
+      : null;
+  switch (schedule) {
+    case ADAPTER_SCHEDULE.ON_REQUEST:
+      return {
+        state: CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+        lastSyncAt: lastSync,
+        failure,
+      };
+    case ADAPTER_SCHEDULE.STANDING:
+      if (
+        caseLawIngestionRun({ lastEventAt, now }).state === "running" &&
+        (lastAttemptAt === null || !recentlyObserved(lastAttemptAt, now))
+      ) {
+        return {
+          state: CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
+          lastAttemptAt: lastAttemptAt?.toISOString() ?? null,
+          lastSyncAt: lastSync,
+        };
+      }
+      break;
+    default:
+      schedule satisfies never;
+      return panic("Unhandled adapter schedule");
   }
-  if (failureRun !== null && failureRun.failedCycles >= FAILING_MIN_ATTEMPTS) {
+  if (failure !== null) {
     return {
       state: CASE_LAW_COVERAGE_HEALTH.FAILING,
-      since: new Date(failureRun.failingSinceMs).toISOString(),
-      failedAttempts: failureRun.failedCycles,
+      ...failure,
       lastSyncAt: lastSync,
     };
   }
@@ -261,7 +254,7 @@ type CountrySourceRead = {
 /**
  * How a source expected to update weighs in its country's headline, and the
  * sync it speaks for; null for a source nothing is expected from (switched
- * off, or a fixed release). A failing or unscheduled source is never
+ * off, on request, or a fixed release). A failing or unscheduled source is never
  * current, whatever its last sync, and one never synced weighs as stalled.
  */
 const countryWeighing = (
@@ -286,6 +279,7 @@ const countryWeighing = (
       };
     case CASE_LAW_COVERAGE_HEALTH.UNKNOWN:
       return { lastSyncAt: null, state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN };
+    case CASE_LAW_COVERAGE_HEALTH.ON_REQUEST:
     case CASE_LAW_COVERAGE_HEALTH.DISABLED:
     case CASE_LAW_COVERAGE_HEALTH.SNAPSHOT:
       return null;
@@ -319,24 +313,29 @@ const exceeds = (
 /**
  * A country with no source expected to update. A fixed release is no fault,
  * so it outranks a source switched off; a country whose every source is
- * switched off is `disabled`, and one with no sources `unknown`.
+ * switched off is `disabled`. A live source checked only on request has no
+ * expected update time, so the headline stays unknown.
  */
 const unexpectedCountryHealth = (
   sources: readonly CountrySourceRead[],
 ): CaseLawCountryHealth => {
-  if (sources.length === 0) {
-    return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
+  if (
+    sources.some(
+      ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+    )
+  ) {
+    return CASE_LAW_COVERAGE_HEALTH.SNAPSHOT;
   }
   return sources.some(
-    ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+    ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED,
   )
-    ? CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
-    : CASE_LAW_COVERAGE_HEALTH.DISABLED;
+    ? CASE_LAW_COVERAGE_HEALTH.DISABLED
+    : CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
 };
 
 /**
  * One country's headline from the sources expected to update: every enabled
- * source that reads a live publisher.
+ * standing source that reads a live publisher.
  *
  * - current only when every one of them is current: a failing,
  *   not run, stalled, delayed or never-synced source is an exception, however

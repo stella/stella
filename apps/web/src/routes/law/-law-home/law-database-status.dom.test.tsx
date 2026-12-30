@@ -295,6 +295,37 @@ describe("the case-law freshness badge", () => {
     expect(screen.getByText("2 of 2")).toBeDefined();
   });
 
+  test("Czechia counts only the five standing sources in the badge details", async () => {
+    const lastSyncAt = daysAgo(12);
+    mount({
+      ...CURRENT,
+      sources: [
+        ...PAUSED.sources
+          .slice(0, 5)
+          .map(({ adapterKey, name, publicHomeUrl }) =>
+            source(adapterKey, name, publicHomeUrl, "current", daysAgo(0.25)),
+          ),
+        {
+          ...PAUSED.sources[5],
+          lastSyncAt,
+          health: { state: "on-request", lastSyncAt, failure: null },
+        },
+      ],
+    });
+
+    expect(trigger().getAttribute("aria-label")).toBe(
+      "Case law updated 6 hours ago. Checked recently",
+    );
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    expect(
+      screen.queryByRole("list", { name: "Sources not up to date" }),
+    ).toBeNull();
+    expect(screen.getByText("5 of 5")).toBeDefined();
+  });
+
   test("only regularly updated sources count toward recent checks", async () => {
     mount({
       ...CURRENT,

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   ADAPTER_KEYS,
@@ -9,8 +10,11 @@ import {
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
   caseLawSourcePlacement,
+  coverageForV2,
   readStoredCaseLawCoverage,
+  storedCoverageAnswerReadable,
 } from "@/api/handlers/case-law/decisions/coverage";
+import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
@@ -19,6 +23,130 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+
+test("a v2 Czech summary excludes the collection even before its next refresh", () => {
+  const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = country.sources;
+  const lastSyncAt = "2026-09-19T12:00:00.000Z";
+  const standing = Array.from({ length: 5 }, (_, i) => ({
+    ...template,
+    adapterKey: `standing-${i}`,
+    edition: { type: "live" },
+    health: { state: "current", lastSyncAt: template.lastSyncAt },
+  }));
+  const answer = {
+    ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+    countries: [
+      {
+        ...country,
+        health: "delayed",
+        sourcesBehind: 1,
+        latestSourceSyncAt: template.lastSyncAt,
+        sources: [
+          ...standing,
+          {
+            ...template,
+            adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+            edition: { type: "live" },
+            lastSyncAt,
+            health: { state: "stalled", lastSyncAt },
+          },
+        ],
+      },
+    ],
+  };
+  expect(storedCoverageAnswerReadable(answer)).toBe(true);
+  const read = readStoredCaseLawCoverage({ answer, policyCurrent: true });
+  if ("message" in read) {
+    return expect.unreachable(read.message);
+  }
+  const czechia =
+    read.answer.countries.at(0) ?? expect.unreachable("Missing Czech coverage");
+  expect(czechia).toMatchObject({
+    health: "current",
+    sourcesBehind: 0,
+    latestSourceSyncAt: template.lastSyncAt,
+  });
+  expect(czechia.sources.at(-1)?.health).toEqual({
+    state: "on-request",
+    lastSyncAt,
+    failure: null,
+  });
+});
+
+test("the v2 summary remains readable during rollout and preserves manual checks", () => {
+  const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = country.sources;
+  const { lastSyncAt } = template;
+  // The only changed discriminator is the source health. Pin the pre-rollout
+  // branches that can carry a manual check through the v2 envelope.
+  const legacyHealth = v.variant("state", [
+    v.object({
+      state: v.literal("unknown"),
+      storedCount: v.optional(v.literal("stale")),
+    }),
+    v.object({
+      state: v.literal("failing"),
+      lastSyncAt: v.nullable(v.string()),
+      since: v.string(),
+      failedAttempts: v.number(),
+      storedCount: v.optional(v.literal("stale")),
+    }),
+  ]);
+  const legacySummary = v.object({
+    answer: v.pipe(
+      coverageSnapshotSchema,
+      v.check((answer) =>
+        answer.countries.every((row) =>
+          row.sources.every(({ health }) => v.is(legacyHealth, health)),
+        ),
+      ),
+    ),
+    policyCurrent: v.boolean(),
+  });
+  for (const failure of [null, { since: lastSyncAt, failedAttempts: 3 }]) {
+    const health = {
+      state: "on-request",
+      lastSyncAt,
+      failure,
+      storedCount: "stale",
+    } as const;
+    const answer = {
+      ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+      countries: [
+        {
+          ...country,
+          health: "unknown",
+          sources: [
+            {
+              ...template,
+              adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+              edition: { type: "live" },
+              health,
+            },
+          ],
+        },
+      ],
+    } as const;
+    expect(v.is(legacySummary, { answer, policyCurrent: true })).toBe(false);
+    const summary = { answer: coverageForV2(answer), policyCurrent: true };
+    const legacy = v.parse(legacySummary, summary);
+    expect(legacy.answer.countries.at(0)?.sources.at(0)).toMatchObject({
+      lastSyncAt,
+      health: {
+        state: failure === null ? "unknown" : "failing",
+        storedCount: "stale",
+      },
+    });
+    expect(storedCoverageAnswerReadable(legacy.answer)).toBe(true);
+    const read = readStoredCaseLawCoverage(legacy);
+    if ("message" in read) {
+      return expect.unreachable(read.message);
+    }
+    expect(read.answer.countries.at(0)?.sources.at(0)?.health).toEqual(health);
+    expect(read.answer.countries.at(0)?.health).toBe("unknown");
+  }
+});
 
 test("a stored country without a headline gets the one its sources state as of the summary", () => {
   const [czechia] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;

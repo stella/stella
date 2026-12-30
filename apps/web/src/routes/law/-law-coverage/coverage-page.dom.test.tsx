@@ -92,6 +92,77 @@ describe("the coverage page states what it counts", () => {
     expect(markup).not.toContain("8,700,000");
   });
 
+  test.each([null, { since: "2026-09-11T00:00:00.000Z", failedAttempts: 3 }])(
+    "an on-request source keeps its date and failures outside the recent checks count (%j)",
+    (failure) => {
+      const lastSyncAt = "2026-09-05T00:00:00.000Z";
+      const markup = render(
+        <CaseLawCoveragePage
+          coverage={{
+            ...COVERAGE,
+            countries: [
+              {
+                ...CZECHIA,
+                health: "current",
+                sourcesBehind: 0,
+                sources: [
+                  NEARLY_COMPLETE,
+                  {
+                    ...NEVER_MEASURED,
+                    adapterKey: "cz-ns-sbirka",
+                    lastSyncAt,
+                    health: { state: "on-request", lastSyncAt, failure },
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+
+      expect(markup).toContain("1 of 1");
+      expect(markup).toContain("Checked on request");
+      expect(markup).toContain("Sep 5, 2026");
+      expect(markup.includes("Updates failing since Sep 11, 2026")).toBe(
+        failure !== null,
+      );
+    },
+  );
+
+  test("an on-request source alone has no recent checks tally or invented date", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              health: "unknown",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+              sources: [
+                {
+                  ...NEVER_MEASURED,
+                  lastSyncAt: null,
+                  health: {
+                    state: "on-request",
+                    lastSyncAt: null,
+                    failure: null,
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain("Checked on request");
+    expect(markup).not.toContain(messages.caseLaw.coverage.lastSync);
+    expect(markup).not.toContain(messages.caseLaw.coverage.allCurrent);
+    expect(markup).not.toContain(messages.caseLaw.coverage.sourcesCurrent);
+  });
+
   test("unknown hero totals render as unknown rather than zero", () => {
     const coverage = {
       ...COVERAGE,
@@ -384,7 +455,7 @@ describe("the coverage page states what it counts", () => {
     }
   });
 
-  test("the country headline covers regular updates while the page counts every source", () => {
+  test("the page lists fixed and disabled sources but counts only regular checks", () => {
     const markup = render(
       <CaseLawCoveragePage
         coverage={{
@@ -414,7 +485,7 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
     expect(markup).toContain("Sources checked recently");
-    expect(markup).toContain("1 of 3");
+    expect(markup).toContain("1 of 1");
   });
 
   test("a source with no total yet still says since when its publisher cannot be read", () => {

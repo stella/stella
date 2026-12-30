@@ -9,6 +9,7 @@ import {
 import { isPublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
   ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
   type AdapterEdition,
   type AdapterSchedule,
   IMPORT_SOURCE_MANIFESTS,
@@ -84,6 +85,8 @@ import {
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
 import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
   caseLawSourceHealthSchema,
 } from "@/api/lib/case-law/coverage-verdict-contract";
@@ -1099,6 +1102,44 @@ const COVERAGE_UNAVAILABLE = {
   message: "Coverage is unavailable",
 } as const satisfies CaseLawCoverageUnavailable;
 
+/** v2 readers know failure runs and neutral unknown, but not manual schedules.
+ * The source row carries its sync independently of this discriminator. */
+const sourceHealthForV2 = (
+  health: CaseLawSourceHealth,
+): Exclude<
+  CaseLawSourceHealth,
+  { state: typeof CASE_LAW_COVERAGE_HEALTH.ON_REQUEST }
+> => {
+  if (health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST) {
+    return health;
+  }
+  const count = health.storedCount ? { storedCount: health.storedCount } : {};
+  return health.failure === null
+    ? { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN, ...count }
+    : {
+        state: CASE_LAW_COVERAGE_HEALTH.FAILING,
+        lastSyncAt: health.lastSyncAt,
+        ...health.failure,
+        ...count,
+      };
+};
+
+/** Keep the shared summary and unversioned web reads compatible until all
+ * readers of stella_case_law_coverage_summary_v2 understand schedules. */
+export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
+  countries,
+  ...answer
+}: T) => ({
+  ...answer,
+  countries: countries.map((country) => ({
+    ...country,
+    sources: country.sources.map((source) => ({
+      ...source,
+      health: sourceHealthForV2(source.health),
+    })),
+  })),
+});
+
 /**
  * The stored answer as the versioned summary function serves it: refused
  * (null) while it counts a source that is no longer redistributable,
@@ -1332,7 +1373,78 @@ export const readStoredCaseLawCoverage = (
     logger.warn("case_law.coverage.summary_invalid");
     return COVERAGE_UNAVAILABLE;
   }
-  return parsed.output;
+  const { answer, policyCurrent } = parsed.output;
+  const generatedAt = new Date(answer.generatedAt);
+  const countries = answer.countries.map((country) => {
+    const sources = country.sources.map((source) => {
+      const { health, adapterKey, lastSyncAt } = source;
+      if (
+        health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED ||
+        health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT ||
+        health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST ||
+        MANIFEST_BY_ADAPTER_KEY.get(adapterKey)?.schedule !==
+          ADAPTER_SCHEDULE.ON_REQUEST
+      ) {
+        return source;
+      }
+      // v2 also holds pre-rollout timed verdicts. A formerly current source
+      // can no longer certify completeness from its last manual check.
+      const comparison = source.completeness;
+      let completeness = comparison;
+      if (
+        comparison.state === "complete" ||
+        comparison.state === "incomplete"
+      ) {
+        const {
+          stored,
+          storedAsOf,
+          reported,
+          reportedAsOf,
+          reportedBy,
+          publisherStatement,
+        } = comparison;
+        completeness = {
+          state: "unverified",
+          stored,
+          storedAsOf,
+          reported,
+          reportedAsOf,
+          reportedBy,
+          publisherStatement,
+          reasons: [{ type: CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT }],
+        };
+      }
+      return {
+        ...source,
+        completeness,
+        health: {
+          state: CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+          lastSyncAt,
+          failure:
+            health.state === CASE_LAW_COVERAGE_HEALTH.FAILING
+              ? { since: health.since, failedAttempts: health.failedAttempts }
+              : null,
+          ...(health.storedCount && { storedCount: health.storedCount }),
+        } satisfies CaseLawSourceHealth,
+      };
+    });
+    if (
+      !sources.some(
+        ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+      )
+    ) {
+      return country;
+    }
+    return {
+      ...country,
+      sources,
+      ...caseLawCountryFreshness(sources, generatedAt),
+      completeness: caseLawCountryCompleteness(
+        sources.map((source) => source.completeness),
+      ),
+    };
+  });
+  return { policyCurrent, answer: { ...answer, countries } };
 };
 
 /**

@@ -39,6 +39,7 @@ import type {
 import {
   CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
+  sourceHealthQuery,
 } from "@/api/lib/case-law/coverage-verdict-contract";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import {
@@ -122,6 +123,7 @@ type CorpusUpdatedAtRead = {
 
 export const readCaseLawCorpusStatusQuerySchema = v.object({
   country: tPublicLawCountry,
+  sourceHealth: sourceHealthQuery,
 });
 
 type ReadCaseLawCorpusStatusQuery = v.InferOutput<
@@ -482,7 +484,7 @@ const unavailableCorpusStatus = (error: unknown): CaseLawCorpusStatus => {
 };
 
 export const readCaseLawCorpusStatusHandler = async (
-  { country }: ReadCaseLawCorpusStatusQuery,
+  { country, sourceHealth }: ReadCaseLawCorpusStatusQuery,
   caseLawDb: CaseLawPublicReadDb,
 ) => {
   const countryRead = readPublicLawCountry(country, {
@@ -538,5 +540,15 @@ export const readCaseLawCorpusStatusHandler = async (
     return unavailableCorpusStatus(result.error);
   }
 
-  return caseLawCorpusStatusAt(result.value, new Date());
+  const answer = caseLawCorpusStatusAt(result.value, new Date());
+  // Legacy popovers count even an unknown source as behind. They only need
+  // the tracked sources here. The coverage page still lists every source.
+  return sourceHealth === undefined
+    ? {
+        ...answer,
+        sources: answer.sources.filter(
+          ({ health }) => health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+        ),
+      }
+    : answer;
 };

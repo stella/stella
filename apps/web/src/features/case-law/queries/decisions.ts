@@ -419,7 +419,7 @@ export const caseLawCorpusStatusOptions = (country: string) =>
       queryKey: caseLawDecisionKeys.status(country),
       queryFn: async ({ signal }) => {
         const response = await api.case.decisions.status.get({
-          query: { country },
+          query: { country, sourceHealth: "schedule" },
           fetch: { signal },
         });
 
@@ -445,7 +445,10 @@ export const caseLawCoverageOptions = () =>
     queryOptions({
       queryKey: caseLawDecisionKeys.coverage(),
       queryFn: async ({ signal }) => {
-        const response = await api.case.coverage.get({ fetch: { signal } });
+        const response = await api.case.coverage.get({
+          query: { sourceHealth: "schedule" },
+          fetch: { signal },
+        });
 
         return unwrapPublicLawResponse(response, "readPublicCaseLawCoverage");
       },

@@ -1,11 +1,15 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import {
+  ADAPTER_MANIFESTS,
   ADAPTER_SCHEDULE,
   COVERAGE_COUNT_FRESH_WITHIN_MS,
+  IMPORT_SOURCE_MANIFESTS,
   type PublisherTotalDeclaration,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -359,16 +363,22 @@ describe("a source nothing asks while ingestion runs", () => {
       expect(
         caseLawSourceHealth({ ...read, failureRun: null, lastAttemptAt }),
       ).toEqual({
-        state: CASE_LAW_COVERAGE_HEALTH.DELAYED,
+        state: "on-request",
+        failure: null,
         lastSyncAt: lastSyncAt.toISOString(),
       });
     }
-    // Its failures still read as failing.
     const run = runs({ failedCycles: FAILING_MIN_ATTEMPTS, spanMs: DAY_IN_MS });
     expect(
-      caseLawSourceHealth({ ...read, failureRun: run, lastAttemptAt: null })
-        .state,
-    ).toBe(CASE_LAW_COVERAGE_HEALTH.FAILING);
+      caseLawSourceHealth({ ...read, failureRun: run, lastAttemptAt: null }),
+    ).toEqual({
+      state: "on-request",
+      lastSyncAt: lastSyncAt.toISOString(),
+      failure: {
+        since: new Date(run.failingSinceMs).toISOString(),
+        failedAttempts: run.failedCycles,
+      },
+    });
   });
 
   test("a source never asked reads not run yet, with no date", () => {
@@ -466,11 +476,13 @@ const expectedHealthState = ({
   if (snapshot) {
     return CASE_LAW_COVERAGE_HEALTH.SNAPSHOT;
   }
+  if (!standing) {
+    return CASE_LAW_COVERAGE_HEALTH.ON_REQUEST;
+  }
   // An event stamped ahead of now past skew observed nothing.
   const observed = (ageMs: number | null) =>
     ageMs !== null && ageMs >= -5 * 60 * 1000 && ageMs <= 2 * DAY_IN_MS;
-  // Silence says nothing about a source run on request.
-  if (standing && observed(eventAgeMs) && !observed(attemptAgeMs)) {
+  if (observed(eventAgeMs) && !observed(attemptAgeMs)) {
     return CASE_LAW_COVERAGE_HEALTH.NOT_RUN;
   }
   if (failureRun !== null && failureRun.failedCycles >= 3) {
@@ -606,6 +618,11 @@ const HEALTH_CASES = {
     lastAttemptAt: null,
     lastSyncAt: null,
   },
+  onRequest: {
+    state: CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+    lastSyncAt: ago(0).toISOString(),
+    failure: null,
+  },
   unknown: { state: CASE_LAW_COVERAGE_HEALTH.UNKNOWN },
   disabled: { state: CASE_LAW_COVERAGE_HEALTH.DISABLED },
   snapshot: { state: CASE_LAW_COVERAGE_HEALTH.SNAPSHOT },
@@ -620,6 +637,7 @@ const HEALTH_CASE_KEYS: readonly HealthCase[] = [
   "failingNeverSynced",
   "notRunOld",
   "notRunNever",
+  "onRequest",
   "unknown",
   "disabled",
   "snapshot",
@@ -639,11 +657,16 @@ const expectedCountry = (
 ): CaseLawCountryHealth => {
   const expected = sources.filter(
     ({ health }) =>
+      health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST &&
       health.state !== CASE_LAW_COVERAGE_HEALTH.DISABLED &&
       health.state !== CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
   );
   if (expected.length === 0) {
-    if (sources.length === 0) {
+    if (
+      sources.every(
+        ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+      )
+    ) {
       return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
     }
     return sources.some(
@@ -680,6 +703,7 @@ const expectedCountry = (
       case CASE_LAW_COVERAGE_HEALTH.CURRENT:
       case CASE_LAW_COVERAGE_HEALTH.DELAYED:
       case CASE_LAW_COVERAGE_HEALTH.DISABLED:
+      case CASE_LAW_COVERAGE_HEALTH.ON_REQUEST:
       case CASE_LAW_COVERAGE_HEALTH.SNAPSHOT:
         return false;
       default:
@@ -705,6 +729,58 @@ const expectedCountry = (
     ? CASE_LAW_COVERAGE_HEALTH.STALLED
     : CASE_LAW_COVERAGE_HEALTH.DELAYED;
 };
+
+test("on-request manifests never change country freshness at any sync age", async () => {
+  const standing = Array.from({ length: 5 }, () => ({
+    health: HEALTH_CASES.current,
+    publishedDecisions: 1,
+  }));
+  const baseline = caseLawCountryFreshness(standing, NOW);
+  await assertProperty(
+    "on-request manifests never change country freshness at any sync age",
+    fc.property(
+      fc.option(fc.integer({ min: 0, max: NOW.getTime() })),
+      fc.boolean(),
+      (age, failing) => {
+        for (const manifest of Object.values({
+          ...ADAPTER_MANIFESTS,
+          ...IMPORT_SOURCE_MANIFESTS,
+        })) {
+          if (manifest.schedule !== ADAPTER_SCHEDULE.ON_REQUEST) {
+            continue;
+          }
+          const lastSyncAt = age === null ? null : ago(age);
+          const health = caseLawSourceHealth({
+            enabled: true,
+            edition: "edition" in manifest ? manifest.edition : SNAPSHOT,
+            schedule: manifest.schedule,
+            lastSyncAt,
+            lastAttemptAt: lastSyncAt,
+            lastEventAt: NOW,
+            now: NOW,
+            failureRun: failing
+              ? runs({ failedCycles: FAILING_MIN_ATTEMPTS, spanMs: DAY_IN_MS })
+              : null,
+          });
+          const source = { health, publishedDecisions: 100 };
+          expect(caseLawCountryFreshness([...standing, source], NOW)).toEqual(
+            baseline,
+          );
+          expect(caseLawCountryFreshness([source], NOW).health).not.toBe(
+            "current",
+          );
+        }
+      },
+    ),
+    {
+      examples: [
+        [12 * DAY_IN_MS, false],
+        [0, true],
+        [null, false],
+      ],
+    },
+  );
+});
 
 describe("country health", () => {
   test("a source nothing asks is an exception in its country", () => {
@@ -806,6 +882,7 @@ describe("country health", () => {
       expect(country.health).toBe(expectedCountry(sources));
       const expected = sources.filter(
         ({ health }) =>
+          health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST &&
           health.state !== CASE_LAW_COVERAGE_HEALTH.DISABLED &&
           health.state !== CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
       );
