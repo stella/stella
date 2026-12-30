@@ -198,7 +198,11 @@ export const choosePreview = ({
     !samePhone(candidate, newest) ||
     (candidate !== newest && !serverMatches(live.commit, candidate))
   ) {
-    return { status: "settled", reason: wait };
+    // A newer phone change has its own plan. Any other mismatch, such as a
+    // server that went back a version, leaves this preview unsent.
+    const superseded =
+      includes(newest, candidate) && !samePhone(candidate, newest);
+    return { status: superseded ? "settled" : "blocked", reason: wait };
   }
   let latest: string | undefined;
   for (const prior of delivered) {
@@ -288,7 +292,7 @@ const check = async (): Promise<Choice> => {
       delivered: deliveries("android"),
       requested: expected || process.env["GITHUB_SHA"],
     });
-    if (Boolean(android.candidate) !== Boolean(result.candidate)) {
+    if (android.status !== result.status) {
       return {
         status: "blocked",
         reason:

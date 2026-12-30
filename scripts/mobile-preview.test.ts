@@ -273,8 +273,14 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
       "waits for server changes": choosePreview({
         main,
         live,
-        requested: main,
-        delivered: [base],
+        requested: ready,
+        delivered: [ready],
+      }),
+      "replaced by a newer phone": choosePreview({
+        main,
+        live,
+        requested: base,
+        delivered: [],
       }),
       delivered: choosePreview({ main, live: promoted, delivered: [main] }),
       "no live server": choosePreview({
@@ -289,6 +295,12 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
         requested: ready,
         delivered: [],
       }),
+      "server went back a version": choosePreview({
+        main,
+        live,
+        requested: main,
+        delivered: [base],
+      }),
       "newer delivery": choosePreview({ main, live, delivered: [main] }),
     };
     const green = (stage: string) =>
@@ -298,6 +310,7 @@ test("a dispatch without a candidate ends cleanly only when no preview is left t
     expect(green("dispatch")).toEqual([
       "outstanding",
       "waits for server changes",
+      "replaced by a newer phone",
       "delivered",
     ]);
     expect(green("checkout")).toEqual(["outstanding"]);
