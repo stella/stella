@@ -607,7 +607,7 @@ describe("the judge a decision is signed by", () => {
       ["Ing. JUDr. Roman Fiala předseda senátu"],
     ],
     [
-      "below a sentence broken before the office it names",
+      "below sentences that name other presiding judges",
       [
         "JUDr. Ing. Pavla Horáka, Ph.D., předsedy senátu",
         "JUDr. Ing. Pavla Horáka, Ph.D.,",
@@ -642,7 +642,7 @@ describe("the judge a decision is signed by", () => {
     ],
     [
       "the genitive on its own line",
-      ["JUDr. Ing. Pavla Horáka, Ph.D.,", "předsedy senátu 23 Cdo"],
+      ["JUDr. Ing. Pavla Horáka, Ph.D.,", "předsedy senátu"],
     ],
     [
       "an office with its senate number",
@@ -663,15 +663,26 @@ describe("the judge a decision is signed by", () => {
   });
 
   test.each([
-    ["30. 4. 2024", ""],
-    ["30. dubna 2024", " Za správnost vyhotovení: soudní kancelář"],
+    ["the numbered date", "30. 4. 2024 JUDr. Roman Fiala předseda senátu"],
+    [
+      "the written date, above the copy's certification",
+      "30. dubna 2024 JUDr. Roman Fiala předseda senátu Za správnost vyhotovení: soudní kancelář",
+    ],
+    [
+      "a degree before the title",
+      "30. 4. 2024 Ing. JUDr. Roman Fiala předseda senátu",
+    ],
+    [
+      "the docket repeated below",
+      "30. 4. 2024 JUDr. Roman Fiala předseda senátu 29 Odo 231/2002",
+    ],
   ])(
-    "is read from a text without line breaks closed on %s",
-    async (date, after) => {
+    "is read from a text without line breaks with %s",
+    async (_layout, closing) => {
       expect(
         await metadataOf(
           await printOf([
-            `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně dne ${date} JUDr. Roman Fiala předseda senátu${after}`,
+            `${RECUSAL_BODY.slice(0, -1).join(" ")} V Brně dne ${closing}`,
           ]),
         ),
       ).toMatchObject({ judge: "JUDr. Roman Fiala" });

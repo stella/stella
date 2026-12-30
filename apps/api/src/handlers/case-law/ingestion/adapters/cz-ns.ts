@@ -500,11 +500,11 @@ const GENITIVE_LABEL_RE = /^předsedy/iu;
 /** Degrees that may stand before the first title a judge's name opens with. */
 const LEADING_DEGREES_RE = /^(?:\p{L}{1,6}\.\s?){0,4}$/u;
 /**
- * The closing ("V Brně dne 30. 4. 2024") as it runs into the signature in a
- * text without line breaks.
+ * The closing ("V Brně dne 30. 4. 2024") and any degrees before the name, as
+ * they run into the signature in a text without line breaks.
  */
 const CLOSING_DATE_RE =
-  /\sdne\s\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{4,10})\s?\d{4}\s{1,20}$/u;
+  /\sdne\s\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{4,10})\s?\d{4}\s{1,20}(?:\p{L}{1,6}\.\s?){0,4}$/u;
 /** A sentence going on behind the office: a senate number, a lower-case word. */
 const SENTENCE_GOES_ON_RE = /^(?:\d|(?!v\.\s?r)\p{Ll})/u;
 /** The signature mark and punctuation a print sets behind the office. */
@@ -548,7 +548,7 @@ const extractJudge = (text: string): string | undefined => {
       label.index,
       label.index + label[0].length,
     );
-    if (SENTENCE_GOES_ON_RE.test(after)) {
+    if (before === "" && SENTENCE_GOES_ON_RE.test(after)) {
       continue;
     }
     const signer =
