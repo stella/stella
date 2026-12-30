@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-file-name-owner.ts",
     "./.oxlint-plugins/mobile-bar-insets-owner.ts",
     "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
     "./.oxlint-plugins/mobile-header-shown-owner.ts",
@@ -3691,6 +3692,16 @@ const config = {
       ],
       rules: {
         "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-file-name-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-file-name-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
       },
     },
     {
@@ -6503,6 +6514,14 @@ const config = {
       excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
       rules: {
         "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // FileName alone draws a file's name, so it never breaks in its extension.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
       },
     },
     {

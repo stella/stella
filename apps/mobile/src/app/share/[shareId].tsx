@@ -17,6 +17,7 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import { FileName } from "@/components/file-name";
 import { MatterPicker } from "@/components/matter-picker";
 import { PickerCard, PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -346,9 +347,7 @@ const SharedItemList = ({ items }: { items: readonly SharedItem[] }) => (
         key={item.id}
       >
         {item.type === "file" ? (
-          <Text numberOfLines={2} variant="rowTitle">
-            {item.name}
-          </Text>
+          <FileName name={item.name} variant="rowTitle" />
         ) : (
           <Text numberOfLines={3} variant="caption">
             {item.type === "link" ? item.url : item.text}
