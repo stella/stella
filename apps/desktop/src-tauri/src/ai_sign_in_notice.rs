@@ -30,7 +30,6 @@ use crate::{
   claude_code_auth::{ClaudeCodeAuth, ClaudeCodeStatus},
   desktop_runner::member_agents::{self, AntigravityCliStatus},
   feature_gate::{DesktopFeature, FeatureGates},
-  harness_release::ManagedHarness,
   permissions::{self, Permission, PermissionStatus},
 };
 
@@ -39,8 +38,38 @@ const STORE_FILE_NAME: &str = "ai-sign-in-notice-v1.json";
 pub const REMINDER_INTERVAL_SECS: i64 = 7 * 24 * 60 * 60;
 /// Startup delay so initial launch work settles before checking sign-ins.
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(15);
-/// Cheap periodic health check once a day.
-const DAILY_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Short poll tick so OS sleep does not stretch the 24-hour wall-clock cadence.
+const CHECK_POLL_INTERVAL: Duration = Duration::from_secs(30 * 60);
+/// Wall-clock interval between daily health checks.
+pub const DAILY_CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckKind {
+  Startup,
+  Daily,
+}
+
+/// Whether the Antigravity check should ask the CLI freshly instead of reading
+/// a cached report: startup reuses the runner's fresh probe, while the daily
+/// check refreshes so a sign-in that expired while idle is noticed.
+pub const fn antigravity_refresh(kind: CheckKind) -> bool {
+  matches!(kind, CheckKind::Daily)
+}
+
+/// Pure wall-clock decision for whether the daily check is due at `now_secs`.
+/// If the clock moved backwards (`now_secs < last_check_secs`), clamps the
+/// baseline to `now_secs` so the next check runs 24 hours from now.
+pub fn daily_check_due(last_check_secs: &mut i64, now_secs: i64) -> bool {
+  if now_secs < *last_check_secs {
+    *last_check_secs = now_secs;
+    return false;
+  }
+  if now_secs.saturating_sub(*last_check_secs) >= DAILY_CHECK_INTERVAL_SECS {
+    *last_check_secs = now_secs;
+    return true;
+  }
+  false
+}
 
 const TITLE_KEY: &str = "agentSubscriptions.expiredNotice.title";
 const BODY_KEY: &str = "agentSubscriptions.expiredNotice.body";
@@ -86,13 +115,15 @@ impl AiTool {
 
   const fn settings_view(self) -> SettingsView {
     match self {
-      Self::ChatGpt => SettingsView::Agents(AgentSettingsFocus::Harness(
-        ManagedHarness::Codex,
+      Self::ChatGpt => SettingsView::Agents(AgentSettingsFocus::Row(
+        crate::AgentSettingsRow::Codex,
       )),
-      Self::ClaudeCode => SettingsView::Agents(AgentSettingsFocus::Harness(
-        ManagedHarness::ClaudeCode,
+      Self::ClaudeCode => SettingsView::Agents(AgentSettingsFocus::Row(
+        crate::AgentSettingsRow::ClaudeCode,
       )),
-      Self::Antigravity => SettingsView::Agents(AgentSettingsFocus::Antigravity),
+      Self::Antigravity => SettingsView::Agents(AgentSettingsFocus::Row(
+        crate::AgentSettingsRow::Antigravity,
+      )),
     }
   }
 }
@@ -196,7 +227,19 @@ impl NoticeStore {
         (None, dirty)
       }
       ObservedSignIn::NotSignedIn => {
-        if !entry.was_signed_in || !due(entry.last_notified_at_secs, now_secs) {
+        if !entry.was_signed_in {
+          return (None, false);
+        }
+        // If the system clock was set back so last_notified is in the future,
+        // clamp it to now so reminders resume 7 days from now instead of staying silent.
+        if entry
+          .last_notified_at_secs
+          .is_some_and(|last| last > now_secs)
+        {
+          entry.last_notified_at_secs = Some(now_secs);
+          return (None, true);
+        }
+        if !due(entry.last_notified_at_secs, now_secs) {
           return (None, false);
         }
         let previous = entry.last_notified_at_secs;
@@ -214,8 +257,16 @@ impl NoticeStore {
         // ChatGPT sets NeedsReconnect only after a previously working session
         // failed refresh, so even on first run after upgrade it counts as
         // having been signed in before.
-        let dirty = !entry.was_signed_in;
+        let mut dirty = !entry.was_signed_in;
         entry.was_signed_in = true;
+        if entry
+          .last_notified_at_secs
+          .is_some_and(|last| last > now_secs)
+        {
+          entry.last_notified_at_secs = Some(now_secs);
+          dirty = true;
+          return (None, dirty);
+        }
         if !due(entry.last_notified_at_secs, now_secs) {
           return (None, dirty);
         }
@@ -327,13 +378,16 @@ pub fn start(app: &AppHandle) {
   let handle = app.clone();
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(STARTUP_CHECK_DELAY).await;
-    check_all(&handle).await;
-    let mut interval = tokio::time::interval(DAILY_CHECK_INTERVAL);
-    // First tick completes immediately; consume it so the next check is 24h later.
+    check_all(&handle, CheckKind::Startup).await;
+    let mut last_check_secs = now_secs();
+    let mut interval = tokio::time::interval(CHECK_POLL_INTERVAL);
+    // First tick completes immediately; consume it so polling starts after one interval.
     interval.tick().await;
     loop {
       interval.tick().await;
-      check_all(&handle).await;
+      if daily_check_due(&mut last_check_secs, now_secs()) {
+        check_all(&handle, CheckKind::Daily).await;
+      }
     }
   });
 }
@@ -415,7 +469,7 @@ fn local_agents_enabled(app: &AppHandle) -> bool {
     .is_some_and(|gates| gates.is_enabled(DesktopFeature::LocalAgents))
 }
 
-async fn check_all(app: &AppHandle) {
+async fn check_all(app: &AppHandle, kind: CheckKind) {
   if !local_agents_enabled(app) {
     return;
   }
@@ -437,7 +491,12 @@ async fn check_all(app: &AppHandle) {
     current_generation(app, AiTool::Antigravity),
     member_agents::antigravity_installed(false),
   ) {
-    let status = crate::desktop_runner::antigravity_status(app, version, false).await;
+    let status = crate::desktop_runner::antigravity_status(
+      app,
+      version,
+      antigravity_refresh(kind),
+    )
+    .await;
     observe_antigravity(app, generation, &status);
   }
 }
@@ -750,16 +809,72 @@ mod tests {
     );
     assert_eq!(
       AiTool::ChatGpt.settings_view(),
-      SettingsView::Agents(AgentSettingsFocus::Harness(ManagedHarness::Codex))
+      SettingsView::Agents(AgentSettingsFocus::Row(crate::AgentSettingsRow::Codex))
     );
     assert_eq!(
       AiTool::ClaudeCode.settings_view(),
-      SettingsView::Agents(AgentSettingsFocus::Harness(ManagedHarness::ClaudeCode))
+      SettingsView::Agents(AgentSettingsFocus::Row(
+        crate::AgentSettingsRow::ClaudeCode
+      ))
     );
     assert_eq!(
       AiTool::Antigravity.settings_view(),
-      SettingsView::Agents(AgentSettingsFocus::Antigravity)
+      SettingsView::Agents(AgentSettingsFocus::Row(
+        crate::AgentSettingsRow::Antigravity
+      ))
     );
+  }
+
+  #[test]
+  fn daily_check_refreshes_antigravity_while_startup_reuses_probe() {
+    assert!(!antigravity_refresh(CheckKind::Startup));
+    assert!(antigravity_refresh(CheckKind::Daily));
+  }
+
+  #[test]
+  fn daily_check_uses_wall_clock_and_fires_after_sleep() {
+    let mut last = 1_000;
+    assert!(!daily_check_due(&mut last, 1_000 + DAILY_CHECK_INTERVAL_SECS - 1));
+    assert_eq!(last, 1_000);
+    // Wall clock jumps forward by 24h (e.g. laptop slept overnight).
+    assert!(daily_check_due(&mut last, 1_000 + DAILY_CHECK_INTERVAL_SECS));
+    assert_eq!(last, 1_000 + DAILY_CHECK_INTERVAL_SECS);
+    // Clock set back clamps baseline without stalling.
+    assert!(!daily_check_due(&mut last, 500));
+    assert_eq!(last, 500);
+    assert!(daily_check_due(&mut last, 500 + DAILY_CHECK_INTERVAL_SECS));
+  }
+
+  #[test]
+  fn clock_set_back_clamps_future_last_notified_to_now() {
+    let mut store = NoticeStore::default();
+    store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::SignedIn, 10_000);
+    let (res, _) =
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 10_000);
+    assert!(res.is_some());
+
+    // System clock jumps back to t = 1_000 (last_notified = 10_000 is now in the future).
+    // Clamps last_notified to 1_000 and marks dirty so it persists.
+    assert_eq!(
+      store.observe_and_reserve(AiTool::ChatGpt, ObservedSignIn::Expired, 1_000),
+      (None, true)
+    );
+    // Still quiet before 7 days from clamped time (1_000).
+    assert_eq!(
+      store.observe_and_reserve(
+        AiTool::ChatGpt,
+        ObservedSignIn::Expired,
+        1_000 + 7 * DAY - 1,
+      ),
+      (None, false)
+    );
+    // Reminds 7 days after clamped time (1_000), instead of waiting for 10_000 + 7 days.
+    let (res, _) = store.observe_and_reserve(
+      AiTool::ChatGpt,
+      ObservedSignIn::Expired,
+      1_000 + 7 * DAY,
+    );
+    assert!(res.is_some());
   }
 
   #[test]

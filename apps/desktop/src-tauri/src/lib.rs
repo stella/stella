@@ -788,26 +788,46 @@ impl PreferencesTab {
 /// coding agents: their whole group, or one agent's card. The ids are
 /// `AGENT_SETTINGS_FOCUS` in `src/mainview/settings-pages.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentSettingsRow {
+  Codex,
+  ClaudeCode,
+  Antigravity,
+}
+
+impl AgentSettingsRow {
+  const fn id(self) -> &'static str {
+    match self {
+      Self::Codex => "row-codex",
+      Self::ClaudeCode => "row-claude-code",
+      Self::Antigravity => "row-antigravity",
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AgentSettingsFocus {
   All,
   Harness(harness_release::ManagedHarness),
-  Antigravity,
+  /// Scrolls to and highlights the row without auto-starting a sign-in flow.
+  Row(AgentSettingsRow),
 }
 
 impl AgentSettingsFocus {
   #[cfg(test)]
-  const ALL: [Self; 4] = [
+  const ALL: [Self; 6] = [
     Self::All,
     Self::Harness(harness_release::ManagedHarness::Codex),
     Self::Harness(harness_release::ManagedHarness::ClaudeCode),
-    Self::Antigravity,
+    Self::Row(AgentSettingsRow::Codex),
+    Self::Row(AgentSettingsRow::ClaudeCode),
+    Self::Row(AgentSettingsRow::Antigravity),
   ];
 
   const fn id(self) -> &'static str {
     match self {
       Self::All => "agents",
       Self::Harness(harness) => harness.id(),
-      Self::Antigravity => "antigravity",
+      Self::Row(row) => row.id(),
     }
   }
 }
