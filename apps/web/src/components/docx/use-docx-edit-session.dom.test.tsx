@@ -2823,6 +2823,55 @@ test.each(["account", "organization"])(
   },
 );
 
+test("an open document keeps its text while no organization is open and stores it once its own is open again", async () => {
+  const {
+    claimPage,
+    currentPageHold,
+    memberOfSession,
+    readSessionForPage,
+    setPageHost,
+  } = await import("@/lib/account/page-document");
+  const { testPageHost } =
+    await import("@/lib/account/page-document.test-fixtures");
+  const { isTypedTextHeld } = await import("@/hooks/typed-text");
+  // Only a page with typed text stays without an organization.
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  try {
+    claimPage(memberOfSession(MEMBER_SESSION));
+    const { sentTexts, server, session, type } = await openLateEditor();
+    const readSession = async (activeOrganizationId: string | null) => {
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+    };
+    type(EARLIER);
+    await act(async () => await readSession(null));
+    expect(currentPageHold()).toEqual({ reason: "no-organization" });
+    type(LATE);
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+
+    await act(
+      async () =>
+        await readSession(MEMBER_SESSION.session.activeOrganizationId),
+    );
+    expect(currentPageHold()).toBeNull();
+    await act(async () => await session().flushPendingChanges());
+    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    const stored = (await sentTexts()).at(-1);
+    expect(stored).toContain(EARLIER);
+    expect(stored).toContain(LATE);
+  } finally {
+    setPageHost(null);
+  }
+});
+
 test("a held page still shows the original organization but waits for its return before saving", async () => {
   const {
     claimPage,
