@@ -984,9 +984,9 @@ export const chatLocalRunLimitSchema = v.strictObject({
 export type ChatLocalRunLimit = v.InferOutput<typeof chatLocalRunLimitSchema>;
 
 /**
- * The run-error metadata key under which a turn that ended on its permissions
- * says which harness ran it, as the server knows it: the chat names the
- * harness to update.
+ * The run-error metadata key under which a turn that could not start with its
+ * permissions says which harness it was for, as the server knows it: the chat
+ * names the harness to update.
  */
 export const CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY =
   "localRunFailedHarness";

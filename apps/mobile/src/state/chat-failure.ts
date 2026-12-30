@@ -142,26 +142,13 @@ export const CHAT_FAILURE_KEYS = {
   keyof MobileMessages["chat"]["failure"]
 >;
 
-type HarnessNamedFailure = Extract<
-  AIErrorKind,
-  "local_runner_permissions_changed" | "local_runner_permissions_not_kept"
->;
-
-const HARNESS_NAMED_KEYS = {
-  local_runner_permissions_not_kept: "errorPermissionsNotKeptBy",
-  local_runner_permissions_changed: "errorPermissionsChangedBy",
-} as const satisfies Record<
-  HarnessNamedFailure,
-  keyof MobileMessages["chat"]["failure"]
->;
+const NAMED_HARNESS_KEY =
+  "errorPermissionsNotKeptBy" satisfies keyof MobileMessages["chat"]["failure"];
 
 /** The text that names the agent on the computer, by key under
  *  `chat.failure`, or null for a failure that names none. */
 export const harnessFailureKey = (failure: AIErrorKind) =>
-  failure === "local_runner_permissions_not_kept" ||
-  failure === "local_runner_permissions_changed"
-    ? HARNESS_NAMED_KEYS[failure]
-    : null;
+  failure === "local_runner_permissions_not_kept" ? NAMED_HARNESS_KEY : null;
 
 const DESKTOP_SETTINGS_STEPS =
   "desktopSettingsSteps" satisfies keyof MobileMessages["chat"]["localRun"];

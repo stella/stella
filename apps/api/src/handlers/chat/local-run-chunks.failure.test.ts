@@ -61,10 +61,10 @@ test("a local run's failure ends the turn with a code of its harness", async () 
   );
 });
 
-test("a failure about the run's permissions names the harness, whatever its computer says", async () => {
+test("a failure about the run's permissions names the harness to update, whatever its computer says", async () => {
   for (const [code, harness] of [
     [AI_FAILURE_CODES.local_runner_permissions_not_kept, "codex"],
-    [AI_FAILURE_CODES.local_runner_permissions_changed, "codex"],
+    [AI_FAILURE_CODES.local_runner_permissions_changed, null],
     [AI_FAILURE_CODES.local_runner_tools_unavailable, null],
   ] as const) {
     const computer = createComputer();

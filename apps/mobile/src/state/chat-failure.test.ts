@@ -119,7 +119,7 @@ test("a stored failure names an agent this build knows, and no other", () => {
       storedFailureHarness({
         turnOutcome: {
           type: "failed",
-          error: "local_runner_permissions_changed",
+          error: "local_runner_permissions_not_kept",
           harness,
         },
       }),

@@ -1267,7 +1267,7 @@ export const createChatRuntime = ({
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
-  /** The harness that ran a turn stopped over its permissions. */
+  /** The harness of a turn that could not start with its permissions. */
   let localRunHarness: ChatLocalRunHarness | null = null;
   /** The run error's own details, which the SDK's error drops. */
   const withRunErrorDetails = (error: Error) =>

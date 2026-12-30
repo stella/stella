@@ -4,8 +4,8 @@ import { CHAT_LOCAL_RUN_HARNESSES } from "@stll/api-contract/chat-run-target";
 import type { ChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 
 /**
- * A turn on the member's computer that ended on its permissions, with the
- * harness that ran it. The message stays the failure's kind, so the chat names
+ * A turn on the member's computer that could not start with its permissions,
+ * with the harness it was for. The message stays the failure's kind, so the chat names
  * the failure as it would without the harness.
  */
 class LocalRunPermissionsError extends TaggedError("LocalRunPermissionsError")<{

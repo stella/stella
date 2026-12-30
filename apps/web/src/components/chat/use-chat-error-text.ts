@@ -18,14 +18,6 @@ type ChatErrorTextOptions = {
   error: Error;
 };
 
-/** The failures that name the harness to the member, where it is known. */
-const HARNESS_NAMED_KEYS = {
-  "chat.localRun.errorPermissionsNotKept":
-    "chat.localRun.errorPermissionsNotKeptBy",
-  "chat.localRun.errorPermissionsChanged":
-    "chat.localRun.errorPermissionsChangedBy",
-} as const;
-
 /** Why an answer failed; an empty one also says what its turn already did. */
 export const useChatErrorText = () => {
   const t = useTranslations();
@@ -50,10 +42,11 @@ export const useChatErrorText = () => {
     }
     const key = chatErrorTranslationKey(error);
     const harness = localRunHarnessFromThrown(error);
-    return harness !== null &&
-      (key === "chat.localRun.errorPermissionsNotKept" ||
-        key === "chat.localRun.errorPermissionsChanged")
-      ? t(HARNESS_NAMED_KEYS[key], { harness: harnessName(harness) })
+    // It says which program to update, where that is known.
+    return harness !== null && key === "chat.localRun.errorPermissionsNotKept"
+      ? t("chat.localRun.errorPermissionsNotKeptBy", {
+          harness: harnessName(harness),
+        })
       : t(key);
   };
 };

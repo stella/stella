@@ -659,45 +659,39 @@ describe("chat thread messages", () => {
     }
   });
 
-  test.each([
-    [
-      "local_runner_permissions_not_kept",
-      messages.chat.localRun.errorPermissionsNotKeptBy,
-    ],
-    [
-      "local_runner_permissions_changed",
-      messages.chat.localRun.errorPermissionsChangedBy,
-    ],
-  ] as const)(
-    "%s names the harness that ran the turn, live and after a reload",
-    (kind, text) => {
-      const stored = {
-        id: `assistant-${kind}`,
-        role: "assistant",
-        parts: [],
-        metadata: {
-          turnOutcome: { type: "failed", error: kind, harness: "claude-code" },
-        },
-      } satisfies PersistedChatMessage;
-      const reloaded =
-        getChatAssistantTurnError(structuredClone(stored)) ??
-        new Error("no turn error");
-      const live = withLocalRunHarness(new Error(kind), "claude-code");
-      for (const error of [reloaded, live]) {
-        expect(
-          renderedText(
-            renderWithProviders(
-              <ChatErrorMessage error={error} isGenerating={false} />,
-            ),
+  test("permissions a run could not start with name its harness, live and after a reload", () => {
+    const kind = "local_runner_permissions_not_kept";
+    const stored = {
+      id: `assistant-${kind}`,
+      role: "assistant",
+      parts: [],
+      metadata: {
+        turnOutcome: { type: "failed", error: kind, harness: "claude-code" },
+      },
+    } satisfies PersistedChatMessage;
+    const reloaded =
+      getChatAssistantTurnError(structuredClone(stored)) ??
+      new Error("no turn error");
+    const live = withLocalRunHarness(new Error(kind), "claude-code");
+    for (const error of [reloaded, live]) {
+      expect(
+        renderedText(
+          renderWithProviders(
+            <ChatErrorMessage error={error} isGenerating={false} />,
           ),
-        ).toContain(text.replace("{harness}", "Claude Code"));
-      }
-    },
-  );
+        ),
+      ).toContain(
+        messages.chat.localRun.errorPermissionsNotKeptBy.replace(
+          "{harness}",
+          "Claude Code",
+        ),
+      );
+    }
+  });
 
   test("a harness this page does not know yet is not named", () => {
     const error = withLocalRunHarness(
-      new Error("local_runner_permissions_changed"),
+      new Error("local_runner_permissions_not_kept"),
       "a-newer-harness",
     );
     expect(
@@ -706,7 +700,7 @@ describe("chat thread messages", () => {
           <ChatErrorMessage error={error} isGenerating={false} />,
         ),
       ),
-    ).toContain(messages.chat.localRun.errorPermissionsChanged);
+    ).toContain(messages.chat.localRun.errorPermissionsNotKept);
   });
 
   test("an unknown AI failure keeps the chat's own copy", () => {

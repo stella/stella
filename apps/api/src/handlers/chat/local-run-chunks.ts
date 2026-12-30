@@ -1452,15 +1452,10 @@ const harnessFailureCode = (code: string | undefined): AIFailureCode =>
   HARNESS_FAILURE_CODES.find((known) => known === code) ??
   AI_FAILURE_CODES.local_runner_failed;
 
-const HARNESS_NAMED_IN: ReadonlySet<AIFailureCode> = new Set([
-  AI_FAILURE_CODES.local_runner_permissions_not_kept,
-  AI_FAILURE_CODES.local_runner_permissions_changed,
-]);
-
 /**
  * Why a failed run ended the turn: the outcome's own failure, else the
  * harness's error. Only a limit failure says when the limit resets, and only
- * one about its permissions which harness ran the turn.
+ * one that did not start over its permissions which harness it was.
  */
 const failedRunDetails = (
   code: LocalRunFailure | null,
@@ -1480,7 +1475,10 @@ const failedRunDetails = (
     : {
         code: harnessError.code,
         message: harnessError.message,
-        ...(HARNESS_NAMED_IN.has(harnessError.code) ? { harness } : {}),
+        ...(harnessError.code ===
+        AI_FAILURE_CODES.local_runner_permissions_not_kept
+          ? { harness }
+          : {}),
       };
 };
 

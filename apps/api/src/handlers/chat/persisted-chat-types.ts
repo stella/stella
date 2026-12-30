@@ -110,8 +110,8 @@ export type ChatTurnOutcome =
        */
       limitResetsAt?: string;
       /**
-       * The harness that ran the turn on the member's computer, for a failure
-       * about the permissions it ran with.
+       * The harness on the member's computer, for a turn that could not start
+       * with its permissions.
        */
       harness?: ChatLocalRunHarness;
     }

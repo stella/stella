@@ -209,7 +209,6 @@ const WEB_FAILURE_KEYS = {
   ],
   errorNotReached: ["chat", "localRun", "errorNotReached"],
   errorPermissionsChanged: ["chat", "localRun", "errorPermissionsChanged"],
-  errorPermissionsChangedBy: ["chat", "localRun", "errorPermissionsChangedBy"],
   errorPermissionsNotKept: ["chat", "localRun", "errorPermissionsNotKept"],
   errorPermissionsNotKeptBy: ["chat", "localRun", "errorPermissionsNotKeptBy"],
   errorRelinked: ["chat", "localRun", "errorRelinked"],

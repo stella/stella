@@ -593,7 +593,6 @@
       "errorNetworkPolicyUnavailable": "Vaša organizácia obmedzuje, kam sa AI smie na internete pripojiť, a AI vo vašom počítači toto obmedzenie dodržať nevie, takže sa nespustila. Aktualizujte Claude Code na Macu a zvoľte ho pre tento chat, alebo sa na obmedzenie opýtajte správcu, a pošlite to znova.",
       "errorNotReached": "Váš počítač túto odpoveď neprevzal. Overte, že je stella desktop spustený a pripojený, a skúste to znova.",
       "errorPermissionsChanged": "AI vo vašom počítači počas odpovede prestala dodržiavať zvolené oprávnenia, preto ju stella zastavila. Čo už urobila, zostáva.",
-      "errorPermissionsChangedBy": "{harness} počas odpovede prestal dodržiavať zvolené oprávnenia, preto ho stella zastavila. Čo už urobil, zostáva.",
       "errorPermissionsNotKept": "AI vo vašom počítači nedokázala dodržať zvolené oprávnenia, preto sa nespustila. Aktualizujte aplikáciu stella desktop. Ak to nepomôže, obráťte sa na správcu.",
       "errorPermissionsNotKeptBy": "AI vo vašom počítači nedokázala dodržať zvolené oprávnenia, preto sa nespustila. Aktualizujte aplikáciu stella desktop aj {harness}. Ak to nepomôže, obráťte sa na správcu.",
       "errorRelinked": "stella desktop bol vo vašom počítači znova prepojený, takže sa táto odpoveď zastavila. Odošlite ju znova.",

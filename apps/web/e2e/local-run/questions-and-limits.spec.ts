@@ -106,19 +106,20 @@ test(
   },
 );
 
-for (const { name, model, kind, text, did } of [
+for (const { name, model, captured, text, did } of [
   {
     name: "not-started",
     model: "opened_wider",
-    kind: /local_runner_permissions_not_kept/u,
+    captured: /local_runner_permissions_not_kept/u,
     text: "Update the stella desktop app and Codex.",
     did: null,
   },
   {
     name: "stopped",
     model: "settings_widened",
-    kind: /local_runner_permissions_changed/u,
-    text: "Codex stopped keeping to the permissions you chose",
+    // It names nothing beyond its kind, so the page reports no error.
+    captured: null,
+    text: "AI on your computer stopped keeping to the permissions you chose, so stella stopped it.",
     did: "I found one lease.",
   },
 ] as const) {
@@ -133,7 +134,9 @@ for (const { name, model, kind, text, did } of [
       }),
     },
     async ({ page, browserErrors }) => {
-      browserErrors.expectCaptured(kind);
+      if (captured !== null) {
+        browserErrors.expectCaptured(captured);
+      }
       await openNewChat(page);
       await chooseRunOn(page, { place: "computer", agent: "codex", model });
       await send(page, "Read the lease");
