@@ -31,6 +31,7 @@ import {
 import { defaultCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import {
   shouldRetrySearch,
+  shouldRetryServerSearch,
   withRetryAfterDetail,
 } from "@/features/case-law/search-busy.logic";
 import { api } from "@/lib/api";
@@ -618,7 +619,9 @@ export const decisionsPageOptions = ({
         };
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
-      retry: shouldRetrySearch,
+      retry: environmentManager.isServer()
+        ? shouldRetryServerSearch
+        : shouldRetrySearch,
     }),
     { type: "independent" },
   );
