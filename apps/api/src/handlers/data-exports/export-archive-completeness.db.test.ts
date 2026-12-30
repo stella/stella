@@ -314,6 +314,7 @@ const TABLE_CLASSIFICATIONS = {
   correspondenceAllowedSenderMatters: FORMAT_SCOPE_EXCLUSION,
   correspondenceAllowedSenders: FORMAT_SCOPE_EXCLUSION,
   correspondenceAttachments: FORMAT_SCOPE_EXCLUSION,
+  correspondenceCoverings: FORMAT_SCOPE_EXCLUSION,
   correspondenceDropLogs: FORMAT_SCOPE_EXCLUSION,
   correspondenceFilers: FORMAT_SCOPE_EXCLUSION,
   correspondenceSources: FORMAT_SCOPE_EXCLUSION,

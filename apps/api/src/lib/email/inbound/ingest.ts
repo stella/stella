@@ -112,13 +112,20 @@ type ClassifiedDelivery =
   | { status: "unverified"; sender: string }
   | ({ status: "refused"; reason: InboundRefusalReason } & UnfiledDelivery)
   | ({ status: "unchecked" } & UnfiledDelivery)
-  | {
+  | ({
       status: "candidate";
       sender: string;
-      message: Extract<ParsedCorrespondence, { source: "delivery" }>;
-      attachments: InboundAttachment[];
       authentication: MailAuthentication;
-    };
+      /** The key of a record that exists only once this email is filed. */
+      recordKey: string;
+      /** What a forwarder sent with the original, a record of its own. */
+      covering: DeliveredMessage | null;
+    } & DeliveredMessage);
+
+type DeliveredMessage = {
+  message: Extract<ParsedCorrespondence, { source: "delivery" }>;
+  attachments: InboundAttachment[];
+};
 
 /**
  * Whether the transport will offer the message again by itself. On its `last`
@@ -412,16 +419,21 @@ const classifyMessage = async ({
       recordKey: null,
     });
   }
+  const covering =
+    parsed.value.forwardSource === "none" ? null : parsed.value.covering;
+  // Colleagues may forward the same original, so what came with it tells
+  // whether this very email was filed.
+  const recordKey = deliveredCorrespondenceKey({
+    intake: covering ? INTAKE.none : INTAKE[parsed.value.forwardSource],
+    messageId: (covering ?? parsed.value.message).messageId,
+    contentHash: (covering ?? parsed.value.message).contentHash,
+  });
   // The checks below cover the whole message and name no attachment.
   const unfiled: UnfiledDelivery = {
     sender: outerSender,
     attachmentName: null,
     authentication,
-    recordKey: deliveredCorrespondenceKey({
-      intake: INTAKE[parsed.value.forwardSource],
-      messageId: parsed.value.message.messageId,
-      contentHash: parsed.value.message.contentHash,
-    }),
+    recordKey,
   };
   const { from } = parsed.value.message;
   if (!from) {
@@ -450,12 +462,13 @@ const classifyMessage = async ({
     });
   }
   const message = { ...parsed.value.message, from };
+  const authenticatedSender = {
+    address: outerSender,
+    ...projectAuthentication(authentication),
+  };
   const provenance = await projectProvenance({
     parsed: parsed.value,
-    authenticatedSender: {
-      address: outerSender,
-      ...projectAuthentication(authentication),
-    },
+    authenticatedSender,
     verifyOriginal,
   });
   if (provenance.isErr()) {
@@ -470,6 +483,7 @@ const classifyMessage = async ({
   return Result.ok({
     status: "candidate",
     sender: outerSender,
+    recordKey,
     attachments: message.attachments,
     authentication,
     message: correspondenceFromMessage({
@@ -478,6 +492,20 @@ const classifyMessage = async ({
       sender: outerSender,
       receivedAt,
     }),
+    covering: covering && {
+      attachments: covering.attachments,
+      message: correspondenceFromMessage({
+        message: { ...covering, from: outerSender },
+        provenance: {
+          source: "delivery",
+          intake: INTAKE.none,
+          authenticatedSender,
+          originalSignature: null,
+        },
+        sender: outerSender,
+        receivedAt,
+      }),
+    },
   });
 };
 

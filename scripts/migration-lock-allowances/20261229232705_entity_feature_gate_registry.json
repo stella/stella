@@ -1,0 +1,4 @@
+{
+  "add-constraint": "Both feature gate CHECKs are guarded for the table created empty, with the same CHECKs, by the previous migration, and would be added NOT VALID, without a scan. Acquisition is bounded by 2s lock_timeout.",
+  "create-trigger": "The gate triggers on the new table are catalog-only creations that read no rows; SHARE ROW EXCLUSIVE is held only for the statement, under 2s lock_timeout."
+}

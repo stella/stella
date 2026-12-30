@@ -498,6 +498,7 @@ export const ENUM_COLUMNS = {
   ],
   correspondence_allowed_senders: ["kind", "scope"],
   correspondence_attachments: ["entity_feature_gate", "scan_verdict"],
+  correspondence_coverings: ["entity_feature_gate"],
   correspondence_drop_logs: ["reason"],
   correspondence_filers: ["entity_feature_gate"],
   correspondence_sources: ["entity_feature_gate"],
