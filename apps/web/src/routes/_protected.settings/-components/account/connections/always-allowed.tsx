@@ -27,7 +27,7 @@ const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
   const t = useTranslations();
   const remove = useResourceMutation({
     resource: {
-      mutation: "changeStandingPermission",
+      mutation: "removeStandingPermission",
       scope: { type: "organization" },
     },
     mutationFn: removeStandingPermission,

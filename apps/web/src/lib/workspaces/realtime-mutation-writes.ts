@@ -1302,12 +1302,14 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/mcp/connections/:connectionId",
     },
   ],
-  changeStandingPermission: [
+  storeStandingPermission: [
     {
       type: "handler-route",
       method: "POST",
       route: "/chat/agent-permissions",
     },
+  ],
+  removeStandingPermission: [
     {
       type: "handler-route",
       method: "DELETE",

@@ -13,7 +13,10 @@ import {
   useIdempotentSubmit,
 } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  type STANDING_PERMISSION_RESOURCES,
+} from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type Owner = { activeOrganizationId: string; userId: string };
@@ -41,7 +44,9 @@ export const agentPermissionsOptions = ({
       retry: false,
     }),
     {
-      resources: [RESOURCE_TYPE.USER],
+      resources: [
+        RESOURCE_TYPE.USER,
+      ] satisfies typeof STANDING_PERMISSION_RESOURCES,
       scope: {
         type: "organization",
         organizationId: activeOrganizationId,
@@ -63,7 +68,7 @@ export const useStoreStandingPermission = () => {
         operation: CREATE,
         body: permission,
         send: resourceMutation({
-          mutation: "changeStandingPermission",
+          mutation: "storeStandingPermission",
           scope: { type: "organization" },
           queryClient: client,
           mutationFn: async (
