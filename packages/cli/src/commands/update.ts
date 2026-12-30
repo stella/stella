@@ -33,7 +33,8 @@ const HEADERS_TIMEOUT_MS = 30_000;
 const BODY_IDLE_MS = 30_000;
 const TEXT_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 1024 * 1024 };
 const EXECUTABLE_LIMIT = { idleMs: BODY_IDLE_MS, maxBytes: 512 * 1024 * 1024 };
-const NPM_INSTALL_HINT = `Install with npm instead: ${upgradeCommandFor("npm")}`;
+// An executable the installer put on PATH shadows one npm installs later.
+const NPM_INSTALL_HINT = `Run the stella installer again. To use npm instead, first remove this executable (the installer puts it in ~/.local/bin), or it stays first in PATH; then run ${upgradeCommandFor("npm")}`;
 const latestVersionSchema = v.object({ version: v.string() });
 const NativeUpdateErrorBase: TaggedErrorClass<"NativeUpdateError"> =
   TaggedError("NativeUpdateError");

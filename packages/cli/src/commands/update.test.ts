@@ -325,7 +325,10 @@ describe("native self update", () => {
 
   test.each([
     { failing: "registry.npmjs.org", says: "from npm (HTTP 404)" },
-    { failing: "github.com", says: "npm i -g @stll/cli@latest" },
+    {
+      failing: "github.com",
+      says: "first remove this executable (the installer puts it in ~/.local/bin), or it stays first in PATH; then run npm i -g @stll/cli@latest",
+    },
   ])(
     "a missing answer from $failing changes nothing",
     async ({ failing, says }) => {
