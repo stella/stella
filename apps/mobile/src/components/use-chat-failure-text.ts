@@ -1,4 +1,4 @@
-import { useFormatter, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import { startedActionsText } from "@stll/api-contract/chat-started-actions";
@@ -31,7 +31,6 @@ type FailureText = {
 export const useChatFailureText = () => {
   const t = useTranslations("chat");
   const mayChangeSettings = useCan({ organizationSettings: ["update"] });
-  const format = useFormatter();
   const title = useAskedToolTitle();
   return ({
     answerParts,
@@ -43,7 +42,7 @@ export const useChatFailureText = () => {
         ? startedActionsText(answerParts, {
             title,
             delegated: () => t("emptyReply.delegated"),
-            list: (names) => format.list(names, { type: "unit" }),
+            list: (names) => names.join(", "),
             more: (values) => t("emptyReply.more", values),
             done: (values) => t("emptyReply.done", values),
             unknown: (values) => t("emptyReply.unknown", values),

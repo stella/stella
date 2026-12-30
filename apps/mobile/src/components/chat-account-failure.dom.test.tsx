@@ -293,6 +293,17 @@ test.each([
     says: emptyReply.unknown.replace("{unknown}", () => tool.web_search),
     parts: [{ ...SEARCH_CALL, state: "error", output: { error: "No answer" } }],
   },
+  {
+    says: emptyReply.done.replace(
+      "{done}",
+      () => `${DELETE}, ${tool.web_search}`,
+    ),
+    parts: [DELETE_CALL, SEARCH_CALL].map((call) => ({
+      ...call,
+      state: "complete",
+      output: {},
+    })),
+  },
   { says: failure.sendErrorEmptyCompletion, parts: [READ_CALL] },
 ])("a stored empty answer says beside its retry: $says", async (turn) => {
   const container = await show(
