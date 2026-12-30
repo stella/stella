@@ -6,7 +6,6 @@ import { entities } from "@/api/db/schema";
 import deleteEntities from "@/api/handlers/entities/delete";
 import { withContents } from "@/api/handlers/entities/deletion-tree";
 import deleteVersion from "@/api/handlers/entities/versions/delete";
-import deleteWorkspace from "@/api/handlers/workspaces/delete";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -14,6 +13,7 @@ import { readEndingText } from "@/api/lib/entities/ending-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { WORKSPACE_DELETION_PERMISSIONS } from "@/api/lib/workspace-deletion";
 
 const config = {
   effect: "unverified",
@@ -51,7 +51,7 @@ const config = {
 const DELETION_PERMISSIONS = {
   items: deleteEntities.config.permissions,
   version: deleteVersion.config.permissions,
-  matter: deleteWorkspace.config.permissions,
+  matter: WORKSPACE_DELETION_PERMISSIONS,
 } as const;
 
 const readEndingTextEndpoint = createSafeHandler(

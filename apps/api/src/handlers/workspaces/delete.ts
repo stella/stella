@@ -12,7 +12,10 @@ import {
   WorkspaceBillingHistoryError,
   WorkspaceStorageTeardownBoundError,
 } from "@/api/lib/organization-storage-teardown";
-import { executeAuthorizedWorkspaceDeletionWithRoot } from "@/api/lib/workspace-deletion";
+import {
+  executeAuthorizedWorkspaceDeletionWithRoot,
+  WORKSPACE_DELETION_PERMISSIONS,
+} from "@/api/lib/workspace-deletion";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -26,7 +29,7 @@ const config = {
   body: v.optional(
     v.strictObject({ confirmedUnsavedText: confirmedUnsavedTextSchema }),
   ),
-  permissions: { workspace: ["delete"] },
+  permissions: WORKSPACE_DELETION_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: organizationWorkspaceRealtimeUpdates,
   mcp: { type: "tool", name: "delete_matter" },

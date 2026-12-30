@@ -5,6 +5,7 @@ import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
 } from "@stll/api-contract/workspace-status";
+import type { PermissionInput } from "@stll/permissions";
 
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { rootDb } from "@/api/db/root";
@@ -55,6 +56,11 @@ import {
 
 /** After a deadlock, or a chat of the matter that was being written. */
 const WORKSPACE_DELETION_RETRIES = 2;
+
+/** The right to delete a matter, for the deletion and the question before it. */
+export const WORKSPACE_DELETION_PERMISSIONS = {
+  workspace: ["delete"],
+} as const satisfies PermissionInput;
 
 export type WorkspaceDeletionDatabase = {
   transaction: <TResult>(
@@ -129,9 +135,7 @@ const lockAuthorizedActorRole = async ({
     !isMemberRole(actor.role) ||
     // Re-checks the actor's live role under the row lock; the request already
     // spent its credential's `workspace:delete` at the handler boundary.
-    !hasCurrentMemberPermission(actor.role, {
-      workspace: ["delete"],
-    })
+    !hasCurrentMemberPermission(actor.role, WORKSPACE_DELETION_PERMISSIONS)
   ) {
     return null;
   }
