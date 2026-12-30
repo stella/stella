@@ -7125,7 +7125,7 @@ jobs:
           done
 
       - name: Update a running CLI
-        if: ${{ needs.ci-plan.outputs.windows_installer_required == 'true' && needs.ci-plan.outputs.windows_cli_required == 'true' }}
+        if: ${{ success() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && needs.ci-plan.outputs.windows_installer_required == 'true' && needs.ci-plan.outputs.windows_cli_required == 'true' }}
         shell: bash
         timeout-minutes: 3
         run: bun test packages/cli/src/commands/update.test.ts -t 'a running executable is replaced'
