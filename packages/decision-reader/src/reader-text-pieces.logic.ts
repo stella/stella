@@ -263,15 +263,13 @@ const SECTION_FIELDS = {
   abstract: [SUPPLEMENT_PIECE_IDS.abstract],
 } as const satisfies Record<TopMatterSection, readonly SupplementField[]>;
 
-const sectionOf = (block: Block) =>
-  block.type === "paragraph" && isHeadMatterBlock(block) && block.role
-    ? SECTION_BY_BLOCK_ROLE[block.role]
-    : null;
-
-export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
+export const decisionBlockTextPieces = (
+  block: Block,
+  topMatter: DecisionTopMatter,
+): ReaderTextPiece[] => {
   const pieces = readerAnchorPiecesOf(block);
-  const section = sectionOf(block);
-  return section === null
+  const section = topMatter.sectionByBlock.get(block);
+  return section === undefined
     ? pieces
     : pieces.map((piece) => ({
         ...piece,
@@ -290,6 +288,8 @@ export type TopMatterSource =
     };
 
 export type DecisionTopMatter = {
+  /** Only primary paragraphs can stand in for a publisher field. */
+  sectionByBlock: ReadonlyMap<Block, TopMatterSection>;
   abstract: TopMatterSource | null;
   legalSentence: TopMatterSource | null;
   /**
@@ -347,32 +347,42 @@ export const decisionTopMatter = ({
   primary: readonly Block[];
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
+  const sectionByBlock = new Map<Block, TopMatterSection>();
+  const liftedBlockIds = new Set<string>();
+  const leading: Record<TopMatterSection, ParagraphBlock[]> = {
+    legalSentence: [],
+    abstract: [],
+  };
+  let bodyStarted = false;
+  for (const block of primary) {
+    bodyStarted ||= startsDecisionBody(block);
+    if (
+      block.type !== "paragraph" ||
+      !block.role ||
+      !isHeadMatterBlock(block)
+    ) {
+      continue;
+    }
+    const section = SECTION_BY_BLOCK_ROLE[block.role];
+    if (section === null || !plainTextOf(block.inlines).trim()) {
+      continue;
+    }
+    sectionByBlock.set(block, section);
+    if (!bodyStarted) {
+      leading[section].push(block);
+      liftedBlockIds.add(block.id);
+    }
+  }
+  const served = new Set(sectionByBlock.values());
   const sectionSource = (
     section: TopMatterSection,
     fallback: () => TopMatterSource | null,
   ): TopMatterSource | null => {
-    const belongs = (block: Block) =>
-      block.type === "paragraph" &&
-      block.role !== undefined &&
-      SECTION_BY_BLOCK_ROLE[block.role] === section &&
-      plainTextOf(block.inlines).trim() !== "";
-    const leading: ParagraphBlock[] = [];
-    for (const block of primary) {
-      if (startsDecisionBody(block)) {
-        break;
-      }
-      if (
-        block.type === "paragraph" &&
-        belongs(block) &&
-        isHeadMatterBlock(block)
-      ) {
-        leading.push(block);
-      }
+    const blocks = leading[section];
+    if (blocks.length > 0) {
+      return { type: "blocks", blocks };
     }
-    if (leading.length > 0) {
-      return { type: "blocks", blocks: leading };
-    }
-    return primary.some(belongs) ? null : fallback();
+    return served.has(section) ? null : fallback();
   };
   const legalSentence = sectionSource(
     "legalSentence",
@@ -393,17 +403,7 @@ export const decisionTopMatter = ({
     ),
   );
 
-  const liftedBlockIds = new Set<string>();
-  for (const source of [legalSentence, abstract]) {
-    if (source?.type !== "blocks") {
-      continue;
-    }
-    for (const block of source.blocks) {
-      liftedBlockIds.add(block.id);
-    }
-  }
-
-  return { abstract, legalSentence, liftedBlockIds };
+  return { abstract, legalSentence, liftedBlockIds, sectionByBlock };
 };
 
 /** One body projection for the detail response and the rendered reader. */
@@ -580,9 +580,7 @@ export const decisionBodyTextPieces = ({
     ...supplements,
     // Existing saved selections use the publisher's original block order.
     ...visibleBlocks.flatMap((block) =>
-      topMatter.liftedBlockIds.has(block.id)
-        ? decisionBlockTextPieces(block)
-        : readerAnchorPiecesOf(block),
+      decisionBlockTextPieces(block, topMatter),
     ),
     ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
@@ -595,7 +593,7 @@ export const decisionBodyTextPieces = ({
  * followed by the body, which is what the page actually shows.
  */
 export const topMatterBlocks = (
-  topMatter: DecisionTopMatter,
+  topMatter: Pick<DecisionTopMatter, "legalSentence" | "abstract">,
 ): ParagraphBlock[] =>
   [topMatter.legalSentence, topMatter.abstract].flatMap((source) =>
     source?.type === "blocks" ? source.blocks : [],

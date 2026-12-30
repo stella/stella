@@ -851,7 +851,11 @@ const supplementCollectionBody = async (
   if (fallback.projection.content.type === "absent") {
     return baseline;
   }
-  const bodyPayload = preserveHostTopMatter(baseline.bodyPayload, fallback);
+  const bodyPayload = preserveHostTopMatter(
+    baseline.bodyPayload,
+    fallback,
+    textFields,
+  );
   if (bodyPayload.projection.supplementDiagnostic !== null) {
     return { ...baseline, bodyPayload };
   }

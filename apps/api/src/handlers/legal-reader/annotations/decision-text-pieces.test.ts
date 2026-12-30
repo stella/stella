@@ -38,7 +38,7 @@ const BODY = "The court dismissed the appeal in its entirety.";
 
 /** A mark as the reader stores it: a position and the words around it. */
 const markOn = (
-  piece: ReaderTextPiece,
+  piece: Pick<ReaderTextPiece, "anchorId" | "text">,
   quote: string,
 ): ReaderTextQuoteSelector => {
   const startOffset = piece.text.indexOf(quote);

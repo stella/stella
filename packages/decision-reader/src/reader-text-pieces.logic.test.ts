@@ -24,6 +24,7 @@ import {
   decisionDrawnBlocks,
   decisionReaderTextPieces,
   decisionSupplementDiagnostic,
+  decisionTopMatter,
   renderedDecisionIdentities,
 } from "./reader-text-pieces.logic";
 import type { SECTION_BY_BLOCK_ROLE } from "./reader-text-pieces.logic";
@@ -447,6 +448,12 @@ test("every block role has an explicit placement decision", () => {
   >();
 });
 
+const primaryPieces = (block: ParagraphBlock) =>
+  decisionBlockTextPieces(
+    block,
+    decisionTopMatter({ primary: [block], textFields }),
+  );
+
 test("renumbered CourtListener paragraphs and native summaries remain document text", () => {
   for (const [role, quote] of [
     ["unknown", "I concur."],
@@ -475,16 +482,14 @@ test("renumbered CourtListener paragraphs and native summaries remain document t
       paragraph,
       { ...paragraph, role: undefined, anchorId: "p-9" },
     ]) {
-      expect(
-        createReaderTextQuoteLocator(decisionBlockTextPieces(block))(mark),
-      ).toEqual({
+      expect(createReaderTextQuoteLocator(primaryPieces(block))(mark)).toEqual({
         status: "placed",
         blockAnchorId: block.anchorId,
         startOffset: 0,
         endOffset: quote.length,
       });
     }
-    const note = decisionBlockTextPieces({
+    const note = primaryPieces({
       ...paragraph,
       note: { type: "footnote", label: "1" },
     });
@@ -499,7 +504,7 @@ test("renumbered CourtListener paragraphs and native summaries remain document t
 
 test("an unknown paragraph can supply the stored prefix of the following line", () => {
   const pieces = ["Appeal", "dismissed"].flatMap((text, index) =>
-    decisionBlockTextPieces({
+    primaryPieces({
       type: "paragraph",
       id: String(index),
       anchorId: String(index),

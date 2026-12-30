@@ -7,7 +7,9 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import {
   decisionBodyContent,
+  decisionBodyTextPieces,
   decisionDrawnBlocks,
+  decisionReaderTextPieces,
 } from "@stll/decision-reader/reader-text-pieces.logic";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -82,6 +84,7 @@ test("a collection block that shares a host identity gets its own", async () => 
   const merged = preserveHostTopMatter(
     host,
     await read(astOf(["shared"], false)),
+    fields,
   );
   expect(merged.projection.supplementDiagnostic).toBeNull();
   expect(merged.ast?.blocks[0]).toEqual(host.ast?.blocks[0]);
@@ -96,7 +99,7 @@ test("a collection block that shares a host identity gets its own", async () => 
 test("disjoint collection identities survive the serialized boundary unchanged", async () => {
   const host = await read(astOf(["host-note"], true));
   const collection = await read(astOf(["collection-body"], false));
-  const merged = preserveHostTopMatter(host, collection);
+  const merged = preserveHostTopMatter(host, collection, fields);
   expect(merged.projection.supplementDiagnostic).toBeNull();
   expect(merged.ast?.blocks.map(({ anchorId }) => anchorId)).toEqual([
     "host-note",
@@ -109,6 +112,54 @@ test("disjoint collection identities survive the serialized boundary unchanged",
   });
   expect(second.ast).toEqual(merged.ast);
   expect(second.bodyBlocks.map(({ id }) => id)).toEqual(["collection-body"]);
+});
+
+test("merged late headnotes serve the field under their final identity only in the primary edition", async () => {
+  const textFields = {
+    ...fields,
+    legalSentence: { type: "present", text: "Host." },
+  } as const;
+  const resolve = async (ast: DocumentAst) =>
+    await resolveDecisionBodyPayload({
+      ast,
+      textFields,
+      readFulltext: () => ({ payload: null, unavailable: false }),
+    });
+  const host = documentOf([
+    { anchorId: "shared", role: "case-number", text: "21 Co 4/2018" },
+  ]);
+  const collection = {
+    ...astOf([], false),
+    blocks: [
+      ...astOf(["ruling"], false).blocks,
+      ...astOf(["shared"], true).blocks,
+    ],
+    furtherEditions: [
+      { sourceRowId: "2", blocks: astOf(["translated"], true).blocks },
+    ],
+  };
+  const merged = preserveHostTopMatter(
+    await resolve(host),
+    await resolve(collection),
+    textFields,
+  );
+  const pieces = decisionBodyTextPieces(merged.projection);
+  expect(pieces).toEqual(
+    decisionReaderTextPieces({
+      documentAst: merged.ast,
+      fulltext: null,
+      textFields,
+    }),
+  );
+  expect(pieces.map(({ anchorId, kind }) => [anchorId, kind])).toEqual([
+    ["shared", "body"],
+    ["ruling", "body"],
+    [
+      "shared-2",
+      { fields: ["supplement-legal-sentence", "supplement-summary"] },
+    ],
+    ["translated", "body"],
+  ]);
 });
 
 type Printed = {
@@ -161,6 +212,7 @@ test("the chosen body is shown once, whatever identities it shares with the host
         const merged = preserveHostTopMatter(
           await read(documentOf(hostPrinted)),
           await read(documentOf(collectionPrinted)),
+          fields,
         );
         expect(merged.projection.supplementDiagnostic).toBeNull();
         const shown = merged.ast?.blocks ?? [];

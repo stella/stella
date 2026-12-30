@@ -118,10 +118,13 @@ test("reference coordinates order leading publisher sections and keep late ones 
         ...blocks.slice(blocks.indexOf(body)),
       ].map(({ anchorId, id }) => ({ field: "body", anchorId, blockId: id })),
     );
-    // The existing production helper retains its source-order behavior.
+    const reader = decisionReaderTextPieces(decision);
     expect(
-      decisionReaderTextPieces(decision).map((piece) => piece.anchorId),
-    ).toEqual(blocks.map((block) => block.anchorId));
+      new Map(pieces.map(({ anchorId, kind }) => [anchorId, kind])),
+    ).toEqual(new Map(reader.map(({ anchorId, kind }) => [anchorId, kind])));
+    expect(reader.map((piece) => piece.anchorId)).toEqual(
+      blocks.map((block) => block.anchorId),
+    );
   }
 });
 

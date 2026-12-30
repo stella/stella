@@ -22,6 +22,7 @@ import {
   PARAGRAPH_ROLES,
   PUBLISHER_SUMMARY_ROLES,
 } from "@stll/legal-ast/document-ast";
+import { SUPPLEMENT_PIECE_IDS } from "@stll/legal-ast/reader-text-fields";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   euProvisionSourceUrl,
@@ -997,7 +998,19 @@ for (const role of PUBLISHER_SUMMARY_ROLES) {
       expect(markup.indexOf(printed)).toBeGreaterThan(markup.indexOf(text));
       expect(decisionReaderTextPieces(reading)).toEqual([
         ...decisionReaderTextPieces(decision),
-        { anchorId: late.anchorId, text: printed },
+        {
+          anchorId: late.anchorId,
+          kind: {
+            fields:
+              role === "headnotes"
+                ? [
+                    SUPPLEMENT_PIECE_IDS.legalSentence,
+                    SUPPLEMENT_PIECE_IDS.summary,
+                  ]
+                : [SUPPLEMENT_PIECE_IDS.abstract],
+          },
+          text: printed,
+        },
       ]);
     }
   });

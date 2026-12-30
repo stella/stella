@@ -6,9 +6,11 @@ import {
   decisionSupplementDiagnostic,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
-import type { TopMatterSource } from "@stll/decision-reader/reader-text-pieces.logic";
 import { printedCaseNumber } from "@stll/legal-ast/case-law-reader";
-import { withUniqueBlockIdentities } from "@stll/legal-ast/document-ast";
+import {
+  documentParts,
+  withUniqueBlockIdentities,
+} from "@stll/legal-ast/document-ast";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
@@ -134,28 +136,32 @@ const repeatsCaseNumberLine = (line: Block, block: Block): boolean =>
 export const preserveHostTopMatter = (
   host: ResolvedBody,
   fallback: ResolvedBody,
+  textFields: ReadDecisionTextFields,
 ): ResolvedBody => {
   const { legalSentence, abstract } = host.projection.topMatter;
   const hostBlocks = host.ast?.blocks ?? host.projection.visibleBlocks;
   const chosen = {
     legalSentence: legalSentence ?? fallback.projection.topMatter.legalSentence,
     abstract: abstract ?? fallback.projection.topMatter.abstract,
-    liftedBlockIds: new Set<string>(),
   };
   // The collection's copy of a case number line the host already prints goes;
   // a line with other words or another anchor is the publisher's own text.
+  // Further editions stay separate on the wire and never supply primary fields.
+  const { editions } = documentParts(fallback.ast ?? { blocks: [] });
+  const editionBlocks = new Set(editions.flatMap((edition) => edition.blocks));
   const added = {
     topMatter: topMatterBlocks(chosen).filter(
       (block) => !hostBlocks.includes(block),
     ),
     body: fallback.projection.bodyBlocks.filter(
       (block) =>
+        !editionBlocks.has(block) &&
         !host.projection.visibleBlocks.some((line) =>
           repeatsCaseNumberLine(line, block),
         ),
     ),
   };
-  const addedBlocks = [...added.topMatter, ...added.body];
+  const addedBlocks = [...added.topMatter, ...added.body, ...editionBlocks];
   // The host comes first, so it is never the one to give up an identity.
   const identities = withUniqueBlockIdentities(
     [...hostBlocks, ...addedBlocks].map(({ anchorId, id }) => ({
@@ -170,35 +176,30 @@ export const preserveHostTopMatter = (
     ...block,
     ...identityOf.get(block),
   });
-  const keyedSource = (source: TopMatterSource | null) =>
-    source?.type === "blocks"
-      ? { ...source, blocks: source.blocks.map(keyed) }
-      : source;
-  const topMatter = {
-    legalSentence: keyedSource(chosen.legalSentence),
-    abstract: keyedSource(chosen.abstract),
-    liftedBlockIds: new Set<string>(),
-  };
-  topMatter.liftedBlockIds = new Set(
-    topMatterBlocks(topMatter).map(({ id }) => id),
-  );
-  const extraTopMatter = added.topMatter.map(keyed);
-  const bodyBlocks = added.body.map(keyed);
-  const blocks = [...extraTopMatter, ...hostBlocks, ...bodyBlocks];
+  const blocks = [
+    ...added.topMatter.map(keyed),
+    ...hostBlocks,
+    ...added.body.map(keyed),
+  ];
   const template = fallback.ast ?? host.ast;
-  const ast = template === null ? null : { ...template, blocks };
+  const ast =
+    template === null
+      ? null
+      : {
+          ...template,
+          blocks,
+          ...(editions.length > 0
+            ? {
+                furtherEditions: editions.map((edition) => ({
+                  ...edition,
+                  blocks: edition.blocks.map(keyed),
+                })),
+              }
+            : {}),
+        };
+  // Resolve the final identities and section positions just as the client will.
   const projection = decisionBodyWithFulltext(
-    {
-      ast,
-      topMatter,
-      visibleBlocks: [
-        ...extraTopMatter,
-        ...host.projection.visibleBlocks,
-        ...bodyBlocks,
-      ],
-      bodyBlocks: [...host.projection.bodyBlocks, ...bodyBlocks],
-      reservedBlocks: blocks,
-    },
+    decisionBodyContent({ ast, textFields, fulltext: null }),
     fallback.fulltext,
     true,
   );

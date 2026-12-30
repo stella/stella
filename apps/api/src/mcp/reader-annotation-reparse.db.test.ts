@@ -8,7 +8,7 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import {
   type ReaderTextPiece,
@@ -55,7 +55,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
  * other words.
  */
 
-const paragraph = (anchorId: string, text: string): Block => ({
+const paragraph = (anchorId: string, text: string): ParagraphBlock => ({
   anchorId,
   id: `id-${anchorId}`,
   inlines: [{ text, type: "text" }],
@@ -744,7 +744,7 @@ const checkComments = async ({
   }
 };
 
-test("a mark over a whole line without context follows its only same worded passage", async () => {
+test("a whole-line mark without context follows the matching publisher paragraph", async () => {
   const old = await decisionAnnotationTextPieces({
     ast: null,
     bodyOwner: "host",
@@ -754,17 +754,16 @@ test("a mark over a whole line without context follows its only same worded pass
         "Usnesení o návrhu.\n\n  \n\nUOHSX001MSSZ\n\n21 Co 4/2018",
       ),
   });
-  if (old.type !== "pieces") {
-    return panic("Missing earlier decision text");
-  }
+  const oldPieces =
+    old.type === "pieces" ? old.pieces : panic("Missing earlier decision text");
   const on = (anchor: string, quote: string) =>
     selected(
-      old.pieces.find((piece) => piece.anchorId === anchor) ??
+      oldPieces.find((piece) => piece.anchorId === anchor) ??
         panic(`Missing ${anchor}`),
       quote,
     );
   const summary =
-    old.pieces.find((piece) => piece.text.includes("zpětvzetí")) ??
+    oldPieces.find((piece) => piece.text.includes("zpětvzetí")) ??
     panic("Missing earlier summary");
   const caption = uohsCaption();
   const printed =
@@ -795,11 +794,11 @@ test("a mark over a whole line without context follows its only same worded pass
             ],
           },
           ...caption.blocks,
-          paragraph("order", "Zastaveno"),
+          { ...paragraph("order", "Zastaveno"), role: "headnotes" },
         ],
       },
       bodyOwner: "host",
-      metadata: { summary: "Usnesení o návrhu." },
+      metadata: { abstract: "Usnesení o návrhu." },
       readFulltext: async () => await Promise.resolve(null),
     },
     comments: [
@@ -829,7 +828,7 @@ test("a mark over a whole line without context follows its only same worded pass
       {
         body: "Read the publisher's summary.",
         span: on("fulltext:0", "o návrhu"),
-        anchor: "supplement-summary:0",
+        anchor: "supplement-abstract:0",
         promptAnchor: null,
       },
     ],
