@@ -4459,10 +4459,9 @@ const processPersistenceDelta = ({
 };
 
 /** Whether a run finished one step of its tool loop, not its answer. */
-const endsToolStep = (chunk: StreamChunk): boolean =>
+const endsToolStep = (chunk: PublicStreamChunk): boolean =>
   chunk.type === EventType.RUN_FINISHED &&
-  (chunk.finishReason ?? tanstackMetadata(chunk)?.finishReason) ===
-    "tool_calls";
+  finishReasonOf(chunk) === "tool_calls";
 
 const processPersistenceChunk = ({
   responseMessageId,
@@ -4518,7 +4517,7 @@ const processPersistenceChunk = ({
     return {
       type: "iteration",
       // A client takes a finish that ends no tool step as the end of its run,
-      // so a run a second model answers on in reaches it as one that goes on.
+      // so a run that a second model continues reaches the client as one run.
       chunks:
         isSameRunIteration && !priorRunFinishedChunks.every(endsToolStep)
           ? []
