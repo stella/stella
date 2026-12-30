@@ -140,6 +140,40 @@ test("the page leads with how many messages are new", async () => {
   expect(screen.getAllByRole("link")).toHaveLength(2);
 });
 
+test("a message names once each person who sent something with it", async () => {
+  const sentBy = (id: string, address: string, name: string) => ({
+    id: toSafeId<"correspondence">(id),
+    from: { address, name },
+    receivedAt: "2026-11-02T10:00:00.000Z",
+    excerpt: "",
+    attachmentCount: 1,
+  });
+  await showList(
+    [
+      {
+        ...message("a", "handled"),
+        coverings: {
+          total: 3,
+          items: [
+            sentBy("b", "jana@firm.example", "Jana Weber"),
+            sentBy("c", "paul@firm.example", "Paul Lindner"),
+            sentBy("d", "Jana@firm.example", "Jana Weber"),
+          ],
+        },
+      },
+      message("e", "handled"),
+    ],
+    null,
+  );
+  const [covered, alone] = screen
+    .getAllByRole("link")
+    .map((row) => row.textContent);
+  expect(covered).toContain(
+    "Forwarded by \u2068Jana Weber\u2069 and \u2068Paul Lindner\u2069",
+  );
+  expect(alone).not.toContain("Forwarded by");
+});
+
 test("a count of the first page says that there may be more", async () => {
   await showList([message("a", "new"), message("b", "new")], "next");
   expect(
@@ -266,7 +300,7 @@ test("a sender that is only stated, or failed the checks, is not listed as estab
   const [direct, forwarded, failed, uploaded] = screen
     .getAllByRole("link")
     .map((row) => row.textContent);
-  const stated = en.correspondence.originalSenderUnverified;
+  const stated = en.correspondence.senderNotVerified;
   expect(direct).not.toContain(stated);
   expect(direct).not.toContain("may not really come from");
   expect(forwarded).toContain(stated);

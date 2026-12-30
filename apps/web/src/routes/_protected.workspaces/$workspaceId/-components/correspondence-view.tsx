@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { CorrespondenceListResponse } from "@stll/api-contract/correspondence";
 import { Badge } from "@stll/ui/badge";
+import { isolateText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Heading } from "@stll/ui/heading";
@@ -380,13 +381,21 @@ const CorrespondenceList = ({
           }
         >
           <ListItemContent>
-            <ListItemTitle>
-              <OtherParty record={item} />
-            </ListItemTitle>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <ListItemTitle className="min-w-0">
+                <OtherParty record={item} />
+              </ListItemTitle>
+              {isSenderOnlyStated(item) && (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  {t("correspondence.senderNotVerified")}
+                </span>
+              )}
+            </span>
             <ListItemDescription>
               {item.subject || t("emailViewer.noSubject")}
             </ListItemDescription>
             <SenderCaution record={item} />
+            <SentWith coverings={item.coverings.items} />
           </ListItemContent>
           <ListItemActions>
             <span className="flex flex-col items-end gap-1 sm:flex-row-reverse sm:items-center sm:gap-4">
@@ -417,19 +426,17 @@ const CorrespondenceList = ({
   );
 };
 
-/** Says that the name above it is only stated, or that the checks failed. */
+/** The opened message says in full what the row only marks. */
+const isSenderOnlyStated = (record: ListedCorrespondence) =>
+  record.channel !== "data_box" &&
+  correspondenceProvenancePresentation(record).originalSenderLabel !==
+    "emailViewer.from";
+
+/** Says that the checks on the sender named above it failed. */
 const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   const t = useTranslations();
-  if (record.channel === "data_box") {
+  if (record.channel === "data_box" || isSenderOnlyStated(record)) {
     return null;
-  }
-  const { originalSenderLabel } = correspondenceProvenancePresentation(record);
-  if (originalSenderLabel !== "emailViewer.from") {
-    return (
-      <ListItemDescription variant="paragraph">
-        {t(originalSenderLabel)}
-      </ListItemDescription>
-    );
   }
   return (
     record.source === "delivery" &&
@@ -444,7 +451,34 @@ const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   );
 };
 
-const RECIPIENT_LIST = { type: "conjunction" } as const;
+/** Who sent something of their own with the message; its page shows it. */
+const SentWith = ({
+  coverings,
+}: {
+  coverings: ListedCorrespondence["coverings"]["items"];
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  if (coverings.length === 0) {
+    return null;
+  }
+  return (
+    <ListItemDescription>
+      {t.rich("correspondence.forwardedBy", {
+        // Each name on its own, so the list keeps the page's direction.
+        address: (chunks) => <span>{chunks}</span>,
+        sender: format.list(
+          uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
+            ({ address, name }) => isolateText(name || address),
+          ),
+          NAME_LIST,
+        ),
+      })}
+    </ListItemDescription>
+  );
+};
+
+const NAME_LIST = { type: "conjunction" } as const;
 
 /** Who wrote, or for a message the firm sent itself, whom it went to. */
 const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
@@ -465,7 +499,7 @@ const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
           uniqueCorrespondenceAddresses(record.to).map(
             ({ address, name }) => name || address,
           ),
-          RECIPIENT_LIST,
+          NAME_LIST,
         ),
       })}
     </>

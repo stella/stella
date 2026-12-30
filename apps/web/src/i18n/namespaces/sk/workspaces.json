@@ -60,8 +60,8 @@
     },
     "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
-    "forwardedBy": "Preposlal <address>{sender}</address>",
-    "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
+    "forwardedBy": "Preposlané od <address>{sender}</address>",
+    "forwardedByAuthenticated": "Preposlané od <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
@@ -79,10 +79,12 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderNotVerified": "neoverené",
     "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
     "sentTo": "Komu: <name>{recipients}</name>",
     "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
+    "sentWithShown": "Zobrazuje sa {shown, number} z {total, number}",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "states": {
       "handled": "Vybavené"

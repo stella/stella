@@ -79,10 +79,12 @@
     "rotateAddress": "Adresse erneuern",
     "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
     "rotateTitle": "{address} erneuern?",
+    "senderNotVerified": "nicht verifiziert",
     "senderUnconfirmed": "Diese Nachricht stammt möglicherweise nicht von <address>{sender}</address>.",
     "sentAt": "Gesendet am",
     "sentTo": "An <name>{recipients}</name>",
     "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
+    "sentWithShown": "{shown, number} von {total, number} angezeigt",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "states": {
       "handled": "Erledigt"

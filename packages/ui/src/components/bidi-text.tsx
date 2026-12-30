@@ -15,6 +15,13 @@ const DIRECTIONAL_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/gu;
 export const stripDirectionalControls = (text: string): string =>
   text.replaceAll(DIRECTIONAL_CONTROLS, "");
 
+const FIRST_STRONG_ISOLATE = "\u2068";
+const POP_DIRECTIONAL_ISOLATE = "\u2069";
+
+/** Isolates one value inside a plain string, such as a name in a list. */
+export const isolateText = (text: string): string =>
+  `${FIRST_STRONG_ISOLATE}${stripDirectionalControls(text)}${POP_DIRECTIONAL_ISOLATE}`;
+
 export const withoutDirectionalControls = (
   children: React.ReactNode,
 ): React.ReactNode =>

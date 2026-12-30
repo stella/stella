@@ -79,10 +79,12 @@
     "rotateAddress": "Pakeisti adresą",
     "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "rotateTitle": "Pakeisti {address}?",
+    "senderNotVerified": "nepatvirtintas",
     "senderUnconfirmed": "Šis laiškas iš tikrųjų gali būti ne iš <address>{sender}</address>.",
     "sentAt": "Išsiųsta",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithShown": "Rodoma {shown, number} iš {total, number}",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "states": {
       "handled": "Sutvarkyta"

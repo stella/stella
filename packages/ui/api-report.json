@@ -3186,6 +3186,11 @@
           "space": "value"
         },
         {
+          "name": "isolateText",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "kbdPlatformOf",
           "kind": "function",
           "space": "value"
@@ -3849,6 +3854,11 @@
         },
         {
           "name": "UserText",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "isolateText",
           "kind": "variable",
           "space": "value"
         },
@@ -4736,6 +4746,11 @@
         },
         {
           "name": "UserText",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "isolateText",
           "kind": "variable",
           "space": "value"
         },
@@ -15466,7 +15481,7 @@
     "./src/components/attributed-name.d.ts": "import type { ReactElement, ReactNode } from \"react\";\nexport type NameAuthor = {\n    label: string;\n};\nexport declare const nameWithAuthor: (name: string, ai: NameAuthor | undefined) => string;\ntype AttributedNameProps = {\n    ai: NameAuthor | undefined;\n    children: ReactNode;\n    control: (content: ReactNode) => ReactElement;\n    mark: (label: string) => ReactElement;\n    markClassName?: string | undefined;\n    markedWith?: NameAuthor | undefined;\n};\nexport declare const AttributedName: ({ ai, children, control, mark, markClassName, markedWith, }: AttributedNameProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/avatar.d.ts": "import { Avatar as AvatarPrimitive } from \"@base-ui/react/avatar\";\ntype AvatarProps = AvatarPrimitive.Root.Props & {\n    size?: \"default\" | \"prose\" | undefined;\n};\ndeclare const Avatar: ({ className, size, ...props }: AvatarProps) => import(\"react\").JSX.Element;\ndeclare const AvatarImage: ({ className, ...props }: AvatarPrimitive.Image.Props) => import(\"react\").JSX.Element;\ndeclare const AvatarFallback: ({ className, ...props }: AvatarPrimitive.Fallback.Props) => import(\"react\").JSX.Element;\nexport { Avatar, AvatarImage, AvatarFallback };\n",
     "./src/components/badge.d.ts": "import { useRender } from \"@base-ui/react/use-render\";\nimport type { StatusTone } from \"./list\";\ndeclare function Badge({ className, tone, size, dot, children, render, ...props }: BadgeProps): import(\"react\").ReactElement<unknown, import(\"react\").JSXElementConstructor<any> | string>;\ntype BadgeTone = \"info\" | \"media\" | StatusTone;\ntype BadgeSize = \"sm\" | \"xs\";\ntype BadgeProps = useRender.ComponentProps<\"span\"> & {\n    dot?: boolean;\n    size?: BadgeSize;\n    tone?: BadgeTone;\n};\ndeclare const badgeVariants: (props?: ({\n    size?: \"sm\" | \"xs\" | null | undefined;\n    tone?: \"destructive\" | \"info\" | \"media\" | \"neutral\" | \"success\" | \"warning\" | null | undefined;\n} & import(\"../lib/variants\").ClassProp) | undefined) => string;\nexport { Badge, badgeVariants };\nexport type { BadgeProps, BadgeSize, BadgeTone };\n",
-    "./src/components/bidi-text.d.ts": "import type * as React from \"react\";\nexport declare const stripDirectionalControls: (text: string) => string;\nexport declare const withoutDirectionalControls: (children: React.ReactNode) => React.ReactNode;\nexport declare const BidiText: (props: BidiTextProps) => React.JSX.Element;\nexport declare const UserText: typeof BidiText;\ntype BidiDirection = \"auto\" | \"ltr\" | \"rtl\";\ntype BdiElementProps = Omit<React.ComponentPropsWithoutRef<\"bdi\">, \"dir\"> & {\n    as?: \"bdi\";\n    direction?: BidiDirection;\n};\ntype SpanTextProps = Omit<React.ComponentPropsWithoutRef<\"span\">, \"dir\"> & {\n    as: \"span\";\n    direction?: BidiDirection;\n};\ntype DivTextProps = Omit<React.ComponentPropsWithoutRef<\"div\">, \"dir\"> & {\n    as: \"div\";\n    direction?: BidiDirection;\n};\ntype ParagraphTextProps = Omit<React.ComponentPropsWithoutRef<\"p\">, \"dir\"> & {\n    as: \"p\";\n    direction?: BidiDirection;\n};\ntype BidiTextProps = BdiElementProps | DivTextProps | ParagraphTextProps | SpanTextProps;\nexport type { BidiDirection, BidiTextProps };\n",
+    "./src/components/bidi-text.d.ts": "import type * as React from \"react\";\nexport declare const stripDirectionalControls: (text: string) => string;\nexport declare const isolateText: (text: string) => string;\nexport declare const withoutDirectionalControls: (children: React.ReactNode) => React.ReactNode;\nexport declare const BidiText: (props: BidiTextProps) => React.JSX.Element;\nexport declare const UserText: typeof BidiText;\ntype BidiDirection = \"auto\" | \"ltr\" | \"rtl\";\ntype BdiElementProps = Omit<React.ComponentPropsWithoutRef<\"bdi\">, \"dir\"> & {\n    as?: \"bdi\";\n    direction?: BidiDirection;\n};\ntype SpanTextProps = Omit<React.ComponentPropsWithoutRef<\"span\">, \"dir\"> & {\n    as: \"span\";\n    direction?: BidiDirection;\n};\ntype DivTextProps = Omit<React.ComponentPropsWithoutRef<\"div\">, \"dir\"> & {\n    as: \"div\";\n    direction?: BidiDirection;\n};\ntype ParagraphTextProps = Omit<React.ComponentPropsWithoutRef<\"p\">, \"dir\"> & {\n    as: \"p\";\n    direction?: BidiDirection;\n};\ntype BidiTextProps = BdiElementProps | DivTextProps | ParagraphTextProps | SpanTextProps;\nexport type { BidiDirection, BidiTextProps };\n",
     "./src/components/brand-icons.native.d.ts": "export declare const AppleIcon: ({ size, color }: BrandIconProps) => import(\"react\").JSX.Element;\nexport declare const GoogleIcon: ({ size }: BrandIconProps) => import(\"react\").JSX.Element;\nexport declare const MicrosoftIcon: ({ size }: BrandIconProps) => import(\"react\").JSX.Element;\ntype BrandIconProps = {\n    color: string;\n    size: number;\n};\nexport {};\n",
     "./src/components/brand-icons.d.ts": "import type * as React from \"react\";\ntype BrandIconProps = React.ComponentProps<\"svg\">;\nexport declare const DiscordLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const GitHubLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const XLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const OpenAILogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const ClaudeLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const GeminiLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const AntigravityLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const AppleIcon: () => React.JSX.Element;\nexport declare const GoogleIcon: () => React.JSX.Element;\nexport declare const MicrosoftIcon: ({ className, ...props }?: BrandIconProps) => React.JSX.Element;\nexport declare const OktaIcon: () => React.JSX.Element;\nexport declare const AnthropicLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const BedrockLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const DeepLLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const JinaLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const MistralLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const OpenRouterLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport declare const TavilyLogoIcon: (props: BrandIconProps) => React.JSX.Element;\nexport {};\n",
     "./src/components/brand-opening.d.ts": "type BrandOpeningProps = {\n    claim: string;\n    leaving: boolean;\n    locale?: string | undefined;\n    onOpened: () => void;\n};\nexport declare const BrandOpening: ({ claim, locale, leaving, onOpened, }: BrandOpeningProps) => import(\"react\").JSX.Element | null;\nexport {};\n",
