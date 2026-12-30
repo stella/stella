@@ -3,6 +3,7 @@
 // Runtime indirection and re-exports outside this module are not resolved.
 import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
   invokedCallee,
@@ -96,7 +97,19 @@ export default {
             ) {
               return;
             }
-            context.report({ node, messageId: "bare" });
+            const file = filenameForContext(context);
+            const start = context.sourceCode.getLocFromIndex(
+              node.range[0],
+            ).line;
+            const end = context.sourceCode.getLocFromIndex(node.range[1]).line;
+            for (let line = start; line <= end; line += 1) {
+              if (
+                guardEnforcesLine({ guard: "require-lazy-part", file, line })
+              ) {
+                context.report({ node, messageId: "bare" });
+                return;
+              }
+            }
           },
         };
       },
