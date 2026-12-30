@@ -531,6 +531,13 @@ const ownCitation = (
   return uniqueCourt(line.head.slice(type.length).trim()) ?? null;
 };
 
+const branchOf = (branch: DirectoryCourt, parent: DirectoryCourt | undefined) =>
+  branch.branch !== undefined &&
+  parent !== undefined &&
+  !parent.branch &&
+  branch.head === parent.head &&
+  branch.seat?.nominative === parent.seat?.nominative;
+
 type CollectionCourtOptions = {
   court: string;
   ecli: string | undefined;
@@ -565,7 +572,8 @@ const collectionCourt = ({
   ) {
     return { court, ecli };
   }
-  const override = uniqueCourt(court)?.id === "NS";
+  const resolved = uniqueCourt(court);
+  const override = resolved?.id === "NS";
   const identity =
     override && ecli?.startsWith("ECLI:CZ:NS:") ? undefined : ecli;
   const waiting = { court: undefined, ecli: identity };
@@ -601,18 +609,14 @@ const collectionCourt = ({
   for (const other of names) {
     if (
       other.name !== chosen.name &&
-      !(
-        chosen.branch &&
-        !other.branch &&
-        chosen.head === other.head &&
-        chosen.seat?.nominative === other.seat?.nominative
-      )
+      !branchOf(chosen, other) &&
+      !branchOf(other, chosen)
     ) {
       return waiting;
     }
   }
   return {
-    court: override || chosen.branch ? chosen.name : court,
+    court: override || branchOf(chosen, resolved) ? chosen.name : court,
     ecli: identity,
   };
 };

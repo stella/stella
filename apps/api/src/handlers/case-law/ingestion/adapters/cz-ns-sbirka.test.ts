@@ -294,6 +294,18 @@ describe("the collection citation identifies the deciding court", () => {
     }
   });
 
+  test("a citation can refine only its own parent court", () => {
+    const title = heading.replace(high, "").replace("Cdo", "Co");
+    const line = citation(
+      "Krajského soudu v Českých Budějovicích – pobočka v Táboře",
+    ).replace("Cdo", "Co");
+    const identified = post(
+      [line],
+      `${title}, ECLI:CZ:VSPH:2019:26.CO.4795.2017.1`,
+    );
+    expect(observed(identified.court)).toBe(prague);
+  });
+
   test("missing names and conflicting courts wait before attachment", () => {
     expectWaiting(post([], heading.replace(high, "")));
     const lower = heading.replace("Cdo", "Co");
