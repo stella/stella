@@ -367,39 +367,54 @@ test("a suggestion that begins while the settings are open can be stopped", asyn
   expect(phone.isOn()).toBe("true");
 });
 
-test.each<{ name: string; options: ServerOptions; reason: string }>([
+test.each<{
+  name: string;
+  options: ServerOptions;
+  declined: "shown" | "left out";
+  reason: string;
+}>([
   {
     name: "the organization turned suggestions off",
     options: { state: { organization: "off" } },
+    declined: "left out",
     reason: ORGANIZATION_OFF,
   },
   {
     name: "the organization keeps AI off members' computers",
     options: { state: { agentsOnComputer: "organization_off" } },
+    declined: "left out",
     reason: ORGANIZATION_OFF,
   },
   {
     name: "agents on the computer are off",
     options: { state: { agentsOnComputer: "off" } },
+    declined: "shown",
     reason: AGENTS_OFF,
   },
-])("while $name it can be turned off, not on", async ({ options, reason }) => {
-  const declined = await open({
-    ...options,
-    state: { ...options.state, answer: "declined" },
-  });
-  expect(declined.shown()).toContain(reason);
-  expect(declined.isDisabled()).toBe(true);
+])(
+  "while $name it can be turned off, not on",
+  async ({ declined, options, reason }) => {
+    const off = await open({
+      ...options,
+      state: { ...options.state, answer: "declined" },
+    });
+    if (declined === "left out") {
+      expect(off.shown()).not.toContain(text.title);
+    } else {
+      expect(off.shown()).toContain(reason);
+      expect(off.isDisabled()).toBe(true);
+    }
 
-  const agreed = await open({
-    ...options,
-    state: { ...options.state, answer: "agreed", revision: "stored" },
-  });
-  expect(agreed.shown()).toContain(reason);
-  expect(agreed.isDisabled()).toBe(false);
-  await agreed.press();
-  expect(agreed.stored.state.answer).toBe("declined");
-});
+    const agreed = await open({
+      ...options,
+      state: { ...options.state, answer: "agreed", revision: "stored" },
+    });
+    expect(agreed.shown()).toContain(reason);
+    expect(agreed.isDisabled()).toBe(false);
+    await agreed.press();
+    expect(agreed.stored.state.answer).toBe("declined");
+  },
+);
 
 test("a server that does not say what is off claims nothing and stops nothing", async () => {
   const phone = await open({
