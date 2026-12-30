@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 
 import {
   registerDomEnvironment,
@@ -7,20 +7,9 @@ import {
 } from "@stll/property-testing/dom-environment";
 
 import type { ApiError } from "@/state/api-request";
-import { device } from "@/test-support/device-modules";
+import "@/test-support/device-modules";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
-
-device.session = {
-  signInId: "sign-in-1",
-  serverUrl: "https://stella.example.test",
-  issuer: "https://stella.example.test",
-  tokenEndpoint: "https://stella.example.test/oauth2/token",
-  clientId: "client-1",
-  resource: "https://stella.example.test/v1",
-  refreshToken: "refresh-1",
-  userId: "user-1",
-};
 
 const { act, Component } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -28,10 +17,14 @@ const { SessionProvider, useSession } =
   await import("@/connection/session-provider");
 const { ChangesProvider } = await import("@/components/changes");
 const { useMatterWrite } = await import("@/components/use-matter-write");
+const { signInForTest } = await import("@/test-support/sign-in");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+const realFetch = globalThis.fetch;
+beforeEach(signInForTest);
 afterAll(async () => {
+  globalThis.fetch = realFetch;
   await unregisterDomEnvironment();
 });
 

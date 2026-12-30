@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
@@ -16,18 +16,9 @@ import { device } from "@/test-support/device-modules";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
-device.session = {
-  signInId: "sign-in-1",
-  serverUrl: "https://stella.example.test",
-  issuer: "https://stella.example.test",
-  tokenEndpoint: "https://stella.example.test/oauth2/token",
-  clientId: "client-1",
-  resource: "https://stella.example.test/v1",
-  refreshToken: "refresh-1",
-  userId: "user-1",
-};
-
-device.copy = async () => await Promise.resolve();
+// Whether the build can copy is decided at import.
+const copies = async () => await Promise.resolve();
+device.copy = copies;
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -37,6 +28,7 @@ const { MatterDelete } = await import("@/components/matter-delete");
 const { Sheet: SheetRoot } = await import("@stll/ui/sheet");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { signInForTest } = await import("@/test-support/sign-in");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -94,12 +86,21 @@ const handlersOf = (element: Element | null | undefined): unknown =>
     key.startsWith("__reactProps$"),
   )?.[1];
 
+const realFetch = globalThis.fetch;
+const usualHeight = device.viewHeight;
 let unmount: () => Promise<void> = async () => undefined;
+beforeEach(async () => {
+  device.copy = copies;
+  device.viewHeight = usualHeight;
+  await signInForTest();
+  device.announced.length = 0;
+});
 afterEach(async () => {
   await unmount();
   unmount = async () => undefined;
 });
 afterAll(async () => {
+  globalThis.fetch = realFetch;
   await unregisterDomEnvironment();
 });
 
@@ -238,7 +239,6 @@ test.each([
 test("a matter renamed meanwhile is not shown as copied", async () => {
   const { copied } = messages.quickDictation;
   const { copyName: copy } = words;
-  device.copy = async () => await Promise.resolve();
   const sheet = await show([answered(null)]);
   await sheet.press(copy);
   expect(sheet.has(copied)).toBe(true);
@@ -453,10 +453,8 @@ test.each([
   ["taller than the room above the keyboard", 700],
   ["that could not be measured", 0],
 ])("a question %s stays at its title", async (_why, tall) => {
-  const usual = device.viewHeight;
   device.viewHeight = tall;
   const sheet = await show([answered(CHANGES)]);
-  device.viewHeight = usual;
   expect(sheet.shown()).toContain("Eva Nova");
   expect(
     document.activeElement === sheet.container.querySelector("input"),

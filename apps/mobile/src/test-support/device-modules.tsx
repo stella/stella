@@ -6,6 +6,7 @@ import { mock } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import type { StoredSession } from "@/connection/session";
+import type { OpenAuthSession } from "@/connection/sign-in";
 
 const unused = async (): Promise<never> =>
   await Promise.reject(new TypeError("unused"));
@@ -22,6 +23,8 @@ export const device: {
   readonly appStateListeners: Set<(state: string) => void>;
   /** Writes the clipboard; null in a build that cannot, decided at import. */
   copy: ((text: string) => Promise<void>) | null;
+  /** What the person does on the server's sign-in page; closes it by default. */
+  openAuthSession: OpenAuthSession;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
   /** The sign-in the device kept, if any. */
@@ -32,6 +35,7 @@ export const device: {
   announced: [],
   appStateListeners: new Set(),
   copy: null,
+  openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
   session: null,
   viewHeight: 400,
@@ -71,6 +75,9 @@ const Worded = (props: PressedProps) =>
   ) : (
     <Pressed {...props} />
   );
+
+// React Native defines it before any module runs.
+Reflect.set(globalThis, "__DEV__", false);
 
 // The phone's bundler picks the native file behind these names; bun, the web's.
 plugin({
@@ -193,7 +200,7 @@ void mock.module("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   aesDecryptAsync: unused,
   aesEncryptAsync: unused,
-  digest: unused,
+  digest: async () => await Promise.resolve(new ArrayBuffer(32)),
   digestStringAsync: async (_algorithm: string, content: string) =>
     await Promise.resolve(content),
   getRandomBytes: (size: number) => new Uint8Array(size),
@@ -258,7 +265,8 @@ void mock.module("expo-secure-store", () => ({
   setItemAsync: async () => await Promise.resolve(),
 }));
 void mock.module("expo-web-browser", () => ({
-  openAuthSessionAsync: async () => await Promise.resolve({ type: "cancel" }),
+  openAuthSessionAsync: async (authorizeUrl: string, redirectUri: string) =>
+    await device.openAuthSession(authorizeUrl, redirectUri),
 }));
 void mock.module("expo/fetch", () => ({
   fetch: async () => await device.openEventStream(),
