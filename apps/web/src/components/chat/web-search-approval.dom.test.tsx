@@ -111,6 +111,7 @@ const show = (
   reason: string | null = null,
   scope: ChatLocalRunApprovalScope = searchScope(),
   toolNamedBy: "harness" | "agent" = "harness",
+  waiting = false,
 ) => {
   const { wrap, calls } = fixture(respond);
   const input = { query: "court fees" };
@@ -133,6 +134,10 @@ const show = (
         value={{
           ...testChatApprovalContextValue,
           activeOrganizationId: USER.activeOrganizationId,
+          waitsForDocument: (name) => waiting && name === "harness_web_search",
+          handleDeny: (approvalId) => {
+            answers.push(`deny ${approvalId}`);
+          },
           handleApprove: answer("approve"),
           handleApproveForRun: answer("approve_for_session"),
         }}
@@ -169,6 +174,39 @@ const show = (
   );
   return { view, answers, calls, id };
 };
+test.each([
+  { permission: grant, name: labels.alwaysAllow },
+  { permission: null, name: labels.allowInConversation },
+  { permission: grant, name: labels.allowOnce },
+])(
+  "waiting for the document blocks $name but not denial",
+  ({ permission, name }) => {
+    const { view, calls, answers, id } = show(
+      permission,
+      true,
+      () => Response.json(stored),
+      "sent",
+      null,
+      searchScope(),
+      "harness",
+      true,
+    );
+    const button = view.getByRole("button", { name });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      view.getByRole("button", {
+        name,
+        description: messages.docxReview.blockedOpening,
+      }),
+    ).toBe(button);
+    fireEvent.click(button);
+    expect(calls).toEqual([]);
+    expect(answers).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: labels.deny }));
+    expect(answers).toEqual([`deny ${id}`]);
+  },
+);
+
 test("the permission list opens in a separate tab and leaves the request unanswered", () => {
   const { view, calls, answers } = show(grant, true, () => Response.json({}));
   const item = view.getByRole("link", {

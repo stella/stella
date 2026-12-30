@@ -11,7 +11,10 @@ import { CogIcon, GlobeIcon } from "@stll/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
-import { useChatApproval } from "@/components/chat/chat-approval-context";
+import {
+  useApprovalBlockReason,
+  useChatApproval,
+} from "@/components/chat/chat-approval-context";
 import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu.logic";
 import type { ApprovalToolName } from "@/components/chat/chat-ui-tools-types";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
@@ -78,9 +81,11 @@ export const WebSearchApproval = ({
   const store = useStoreStandingPermission();
   const [posting, setPosting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const blockReason = useApprovalBlockReason(name);
+  const allowReason = posting ? t("common.loading") : blockReason;
   const busy = useRef(false);
   const allow = async (grant: ChatStandingPermission) => {
-    if (busy.current) {
+    if (busy.current || blockReason !== null) {
       return;
     }
     busy.current = true;
@@ -122,8 +127,8 @@ export const WebSearchApproval = ({
   const always =
     permission === null ? null : (
       <Button
-        disabled={posting}
-        disabledReason={t("common.loading")}
+        disabled={allowReason !== null}
+        disabledReason={allowReason}
         variant="outline"
         onClick={() => detached(allow(permission), "web-search-approval.store")}
       >
@@ -132,6 +137,8 @@ export const WebSearchApproval = ({
     );
   const run = forRun ? (
     <Button
+      disabled={allowReason !== null}
+      disabledReason={allowReason}
       variant={once ? "outline" : "default"}
       onClick={() => {
         handleApproveForRun(id);
@@ -198,8 +205,8 @@ export const WebSearchApproval = ({
           others={[additional]}
           main={
             <Button
-              disabled={posting}
-              disabledReason={t("common.loading")}
+              disabled={allowReason !== null}
+              disabledReason={allowReason}
               onClick={() => {
                 handleApprove(id, name);
               }}

@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 
 import { panic } from "better-result";
+import { useTranslations } from "use-intl";
 
 import type {
   ConnectConnectorDecision,
@@ -166,4 +167,12 @@ export const useChatApproval = (): ChatApprovalContextValue => {
     );
   }
   return value;
+};
+
+export const useApprovalBlockReason = (name: ApprovalToolName) => {
+  const { waitsForDocument } = useChatApproval();
+  const t = useTranslations();
+  return waitsForDocument?.(name) === true
+    ? t("docxReview.blockedOpening")
+    : null;
 };

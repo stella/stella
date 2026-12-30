@@ -84,7 +84,10 @@ import { cn } from "@stll/ui/utils";
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AuthorNameRequiredDialog } from "@/components/chat/author-name-required-dialog";
-import { useChatApproval } from "@/components/chat/chat-approval-context";
+import {
+  useApprovalBlockReason,
+  useChatApproval,
+} from "@/components/chat/chat-approval-context";
 import { memoryAttributionOptions } from "@/components/chat/chat-memory-attribution";
 import {
   getApprovalToolName,
@@ -1258,15 +1261,14 @@ const ApprovalAnswers = ({
     handleApprove,
     handleApproveForRun,
     handleDeny,
-    waitsForDocument,
   } = useChatApproval();
-  const waiting = waitsForDocument?.(name) === true;
+  const blockReason = useApprovalBlockReason(name);
   return (
     <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
         <Button
-          disabled={waiting}
-          disabledReason={t("docxReview.blockedOpening")}
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           autoFocus
           onClick={() => {
             handleApprove(approvalId, name);
@@ -1287,8 +1289,8 @@ const ApprovalAnswers = ({
       )}
       {offered.conversation !== null && (
         <Button
-          disabled={waiting}
-          disabledReason={t("docxReview.blockedOpening")}
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           onClick={() => {
             if (offered.conversation === "run") {
               handleApproveForRun(approvalId);
@@ -1304,8 +1306,8 @@ const ApprovalAnswers = ({
       )}
       {offered.always && (
         <Button
-          disabled={waiting}
-          disabledReason={t("docxReview.blockedOpening")}
+          disabled={blockReason !== null}
+          disabledReason={blockReason}
           onClick={() => {
             handleAlwaysAllow(approvalId, name);
           }}
