@@ -1,9 +1,10 @@
 import { isValidElement } from "react";
 import type { ReactNode } from "react";
 
-import { BidiText } from "./bidi-text";
-
-/** Whether an element renders one `bdi` and nothing beside it. */
+/**
+ * Whether an element renders one `bdi` and nothing beside it. A component says
+ * so itself (`rendersLoneBdi`): importing it here would load it at startup.
+ */
 const rendersLoneBdi = (children: ReactNode): boolean => {
   if (!isValidElement<{ as?: unknown }>(children)) {
     return false;
@@ -11,8 +12,9 @@ const rendersLoneBdi = (children: ReactNode): boolean => {
   const { props, type } = children;
   return (
     type === "bdi" ||
-    (type === BidiText && (props.as === undefined || props.as === "bdi")) ||
-    (typeof type === "function" && "rendersLoneBdi" in type)
+    (typeof type === "function" &&
+      "rendersLoneBdi" in type &&
+      (props.as === undefined || props.as === "bdi"))
   );
 };
 
