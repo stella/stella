@@ -184,6 +184,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikom premenujete",
     "download": "Stiahnuť",
+    "downloadAnyway": "Stiahnuť aj tak",
     "downloadCopy": "Stiahnuť kópiu",
     "downloadOriginal": "Stiahnuť originál",
     "downloading": "Sťahuje sa…",
@@ -376,6 +377,9 @@
     "lastPageReached": "Ste na poslednej strane.",
     "lastUpdated": "Naposledy aktualizované",
     "layoutResetAfterProblem": "Po probléme bolo obnovené predvolené rozloženie.",
+    "leaveUnsavedAction": "Odísť bez uloženia",
+    "leaveUnsavedDescription": "O neuložené zmeny prídete.",
+    "leaveUnsavedTitle": "Odísť bez uloženia?",
     "legalDatabase": "Právna databáza",
     "legislation": "Legislatíva",
     "letterhead": {
@@ -1096,12 +1100,14 @@
     "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihlásenie vypršalo. Váš text tu zostáva.",
+    "leaveAction": "Napriek tomu odísť",
+    "leaveTitle": "Napriek tomu odísť?",
     "noOrganization": {
-      "description": "Váš text tu zostal. Ak ho potrebujete, skopírujte si ho, skôr než budete pokračovať.",
-      "title": "Na tejto stránke už nemôžete nič uložiť"
+      "description": "Text tu zostal. Skôr než budete pokračovať, skopírujte si ho. Ak ho chcete uložiť tu, otvorte rovnakú organizáciu na inej karte.",
+      "title": "V tomto prehliadači nie je otvorená žiadna organizácia"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovať v kancelárii {organization}",
+      "continueIn": "Pokračovať v organizácii {organization}",
       "notSent": "Správa sa neodoslala. Text tu zostal.",
       "signInToSave": "Váš text patrí organizácii {organization}. Prihláste sa, otvorte organizáciu {organization}, vráťte sa na túto kartu a text znova uložte.",
       "signInToSaveUnnamed": "Váš text patrí inej organizácii. Prihláste sa, otvorte ju, vráťte sa na túto kartu a text znova uložte.",
@@ -1125,7 +1131,7 @@
       "onlyOpen": "Prihlásenie prebehlo cez organizáciu {organization}, preto máte prístup iba k nej.",
       "openAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa {method} alebo cez danú organizáciu.",
       "openCreated": "Ak chcete otvoriť organizáciu {organization}, prihláste sa {method}.",
-      "pageNotice": "Vaša kancelária vyžaduje prihlásenie pracovným účtom.",
+      "pageNotice": "Vaša organizácia vyžaduje prihlásenie pracovným účtom.",
       "passwordMethod": "heslom",
       "providerMethod": "cez účet {provider}",
       "signInRequiredDescription": "Prihláste sa cez túto organizáciu, vráťte sa na túto kartu a skúste to znova.",
@@ -1133,7 +1139,7 @@
       "throughAnother": "Ak chcete otvoriť inú organizáciu, prihláste sa cez ňu."
     },
     "twoFactor": {
-      "pageNotice": "Vaša kancelária vyžaduje pri prihlásení ešte jeden krok.",
+      "pageNotice": "Vaša organizácia vyžaduje pri prihlásení ešte jeden krok.",
       "setUp": "Nastaviť dvojfaktorové overovanie",
       "setupRequiredDescription": "Táto organizácia vyžaduje dvojfaktorové overovanie. Ak chcete pokračovať, nastavte si overovaciu aplikáciu. Vašich ostatných organizácií sa to netýka.",
       "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie",

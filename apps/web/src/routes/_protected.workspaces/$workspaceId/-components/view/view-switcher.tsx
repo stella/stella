@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   BookmarkIcon,
   BookmarkPlusIcon,
@@ -671,19 +672,26 @@ const useViewActionsMenu = ({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <AlertDialogClose
-                render={
-                  <Button
-                    onClick={() => handleDelete(target.view.id)}
-                    variant="destructive"
-                  />
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </AlertDialogClose>
                 }
-              >
-                {t("common.delete")}
-              </AlertDialogClose>
+                main={
+                  <AlertDialogClose
+                    render={
+                      <Button
+                        onClick={() => handleDelete(target.view.id)}
+                        variant="destructive"
+                      />
+                    }
+                  >
+                    {t("common.delete")}
+                  </AlertDialogClose>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

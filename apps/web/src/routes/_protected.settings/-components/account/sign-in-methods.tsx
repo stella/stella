@@ -11,6 +11,7 @@ import type {
 } from "@stll/api-contract/sso";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -384,35 +385,42 @@ const DisconnectDialogFooter = ({
   };
   return (
     <DialogFooter>
-      <DialogClose
-        render={
-          <Button
-            variant="ghost"
-            disabled={pending}
-            disabledReason={pendingReason}
-          />
+      <DecisionBar
+        footer
+        cancel={
+          <DialogClose
+            render={
+              <Button
+                variant="outline"
+                disabled={pending}
+                disabledReason={pendingReason}
+              />
+            }
+          >
+            {t("common.cancel")}
+          </DialogClose>
         }
-      >
-        {t("common.cancel")}
-      </DialogClose>
-      {confirmation === "request" ? (
-        <Button
-          disabled={pending}
-          disabledReason={pendingReason}
-          onClick={onRequest}
-        >
-          {t("settings.account.sendOtpCode")}
-        </Button>
-      ) : (
-        <Button
-          variant="destructive"
-          disabled={pending || !codeComplete || !dataReady}
-          disabledReason={resolveConfirmDisabledReason()}
-          onClick={onConfirm}
-        >
-          {t("common.disconnect")}
-        </Button>
-      )}
+        main={
+          confirmation === "request" ? (
+            <Button
+              disabled={pending}
+              disabledReason={pendingReason}
+              onClick={onRequest}
+            >
+              {t("settings.account.sendOtpCode")}
+            </Button>
+          ) : (
+            <Button
+              variant="destructive"
+              disabled={pending || !codeComplete || !dataReady}
+              disabledReason={resolveConfirmDisabledReason()}
+              onClick={onConfirm}
+            >
+              {t("common.disconnect")}
+            </Button>
+          )
+        }
+      />
     </DialogFooter>
   );
 };

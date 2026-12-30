@@ -11,6 +11,7 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Trash2Icon } from "@stll/ui/icons";
 
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
@@ -106,28 +107,35 @@ export const DeleteProperty = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  disabled={workflowDisabled || deleteProperty.isPending}
-                  disabledReason={
-                    workflowDisabledReason ?? t("common.deleting")
-                  }
-                  onClick={() => {
-                    deleteProperty.mutate({
-                      workspaceId,
-                      propertyId: property.id,
-                    });
-                  }}
-                  variant="destructive"
-                />
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("common.delete")}
-            </AlertDialogClose>
+              main={
+                <AlertDialogClose
+                  render={
+                    <Button
+                      disabled={workflowDisabled || deleteProperty.isPending}
+                      disabledReason={
+                        workflowDisabledReason ?? t("common.deleting")
+                      }
+                      onClick={() => {
+                        deleteProperty.mutate({
+                          workspaceId,
+                          propertyId: property.id,
+                        });
+                      }}
+                      variant="destructive"
+                    />
+                  }
+                >
+                  {t("common.delete")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

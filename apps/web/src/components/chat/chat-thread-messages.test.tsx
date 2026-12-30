@@ -48,6 +48,7 @@ import type {
   ChatUIPart,
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
+import { withLocalRunHarness } from "@/features/chat/chat-local-run-harness";
 import { withLocalRunLimitResetsAt } from "@/features/chat/chat-local-run-limit";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
@@ -74,8 +75,8 @@ const { buildMessageTurns, CHAT_MESSAGE_RENDER_POLICY } =
   await import("@/components/chat/chat-thread-messages.logic");
 
 // A button's label, which may sit in the button's cut-to-fit span.
-const RETRY_BUTTON = />Retry<\/(?:span><\/)?button>/u;
-const RETRY_BUTTONS = new RegExp(RETRY_BUTTON.source, "gu");
+const RETRY_BUTTON = />(?:Try again|Regenerate)<\/(?:span><\/)?button>/u;
+const RETRY_BUTTONS = />Regenerate<\/(?:span><\/)?button>/gu;
 const RESEND_BUTTON = />Resend<\/(?:span><\/)?button>/u;
 
 const withProviders = (
@@ -151,13 +152,15 @@ const renderWithLoadedMarkdown = async (children: ReactNode) => {
   return new Response(stream).text();
 };
 
-const renderedText = (html: string) => {
+const renderedRoot = (html: string) => {
   const window = new Window();
   const root = window.document.createElement("div");
   // safe-html: React renderToStaticMarkup/renderToReadableStream output from this test's own components, parsed in a detached happy-dom document.
   root.innerHTML = html;
-  return root.textContent;
+  return root;
 };
+
+const renderedText = (html: string) => renderedRoot(html).textContent;
 
 /**
  * Whether the disclosure whose trigger reads `label` is open: its trigger's
@@ -326,6 +329,11 @@ describe("chat thread messages", () => {
           }}
         />,
       );
+      const label =
+        outcome.type === "completed"
+          ? messages.common.regenerate
+          : messages.common.retry;
+      expect(html).toContain(`aria-label="${label}"`);
       expect(renderedText(html).includes(messages.chat.stopped)).toBe(
         outcome.type === "cancelled" && outcome.reason === "user-stop",
       );
@@ -400,8 +408,15 @@ describe("chat thread messages", () => {
     );
   });
 
-  test("renders every reloaded admission refusal with its recovery action", () => {
-    for (const code of Object.values(ACTION_ADMISSION_CODES)) {
+  test.each([
+    { retryable: true, expected: "one retry inside the notice" },
+    { retryable: false, expected: "no retry" },
+  ])("a reloaded admission refusal has $expected", ({ retryable }) => {
+    const codes = Object.values(ACTION_ADMISSION_CODES).filter(
+      (code) => ACTION_ADMISSION_REFUSALS[code].retryable === retryable,
+    );
+    expect(codes.length).toBeGreaterThan(0);
+    for (const code of codes) {
       const refusal = {
         code,
         ...ACTION_ADMISSION_REFUSALS[code],
@@ -436,6 +451,16 @@ describe("chat thread messages", () => {
         translateError(ACTION_ADMISSION_ERROR_KEYS[code]),
       );
       expect(html.includes(messages.common.tryAgain)).toBe(refusal.retryable);
+      const retries = [...renderedRoot(html).querySelectorAll("button")].filter(
+        (button) =>
+          [messages.common.retry, messages.common.tryAgain].includes(
+            button.textContent.trim(),
+          ),
+      );
+      expect(retries).toHaveLength(retryable ? 1 : 0);
+      if (retryable) {
+        expect(retries.at(0)?.closest('[role="status"]')).toBeTruthy();
+      }
       expect(html.includes('href="https://example.test/contact"')).toBe(
         refusal.status === 403,
       );
@@ -604,6 +629,14 @@ describe("chat thread messages", () => {
         "local_runner_network_policy_unavailable",
         messages.chat.localRun.errorNetworkPolicyUnavailable,
       ],
+      [
+        "local_runner_permissions_not_kept",
+        messages.chat.localRun.errorPermissionsNotKept,
+      ],
+      [
+        "local_runner_permissions_changed",
+        messages.chat.localRun.errorPermissionsChanged,
+      ],
     ] as const) {
       const stored = {
         id: `assistant-${kind}`,
@@ -624,6 +657,50 @@ describe("chat thread messages", () => {
         expect(shown).not.toContain(messages.chat.sendError);
       }
     }
+  });
+
+  test("permissions a run could not start with name its harness, live and after a reload", () => {
+    const kind = "local_runner_permissions_not_kept";
+    const stored = {
+      id: `assistant-${kind}`,
+      role: "assistant",
+      parts: [],
+      metadata: {
+        turnOutcome: { type: "failed", error: kind, harness: "claude-code" },
+      },
+    } satisfies PersistedChatMessage;
+    const reloaded =
+      getChatAssistantTurnError(structuredClone(stored)) ??
+      new Error("no turn error");
+    const live = withLocalRunHarness(new Error(kind), "claude-code");
+    for (const error of [reloaded, live]) {
+      expect(
+        renderedText(
+          renderWithProviders(
+            <ChatErrorMessage error={error} isGenerating={false} />,
+          ),
+        ),
+      ).toContain(
+        messages.chat.localRun.errorPermissionsNotKeptBy.replace(
+          "{harness}",
+          "Claude Code",
+        ),
+      );
+    }
+  });
+
+  test("a harness this page does not know yet is not named", () => {
+    const error = withLocalRunHarness(
+      new Error("local_runner_permissions_not_kept"),
+      "a-newer-harness",
+    );
+    expect(
+      renderedText(
+        renderWithProviders(
+          <ChatErrorMessage error={error} isGenerating={false} />,
+        ),
+      ),
+    ).toContain(messages.chat.localRun.errorPermissionsNotKept);
   });
 
   test("an unknown AI failure keeps the chat's own copy", () => {
@@ -2152,7 +2229,7 @@ describe("chat thread messages", () => {
     );
     expect(html).toContain("Answer awaiting continuation");
     expect(html).toContain(messages.chat.sendErrorContinuationRejected);
-    expect(html).not.toContain('aria-label="Retry"');
+    expect(html).not.toContain(`aria-label="${messages.common.retry}"`);
     expect(html).not.toMatch(RETRY_BUTTON);
     expect(html).not.toMatch(RESEND_BUTTON);
   });

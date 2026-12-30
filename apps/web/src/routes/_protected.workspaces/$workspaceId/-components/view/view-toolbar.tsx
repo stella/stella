@@ -73,12 +73,12 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
+import { prepareDownload } from "@/lib/files/word-download";
 import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
-import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import {
@@ -643,6 +643,7 @@ const TableExportMenu = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const handleExport = async (format: TableExportFormat) => {
+    const offer = prepareDownload({ kind: "report", id: view.id });
     setExportingFormat(format);
     const result = await Result.tryPromise(async () => {
       const url = new URL(
@@ -694,7 +695,7 @@ const TableExportMenu = ({
       );
       return;
     }
-    downloadFile(result.value.blob, result.value.fileName);
+    await offer(result.value.blob, result.value.fileName);
   };
 
   return (

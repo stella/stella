@@ -1338,8 +1338,20 @@ jobs:
       - name: Generate API runtime sources for the planners
         id: api-runtime-sources
         if: steps.completed-depth.outputs.run_required != 'false' && steps.planner-deps.outcome == 'success' && steps.api-test-deps.outcome == 'success'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          API_SCOPE_UNKNOWN: ${{ steps.changed-files.outputs.api_scope_unknown }}
         run: |
-          if timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
+          # A merge group runs every API test, so only the Postgres selection
+          # follows the graph there. Any answer but this one generates.
+          answer=""
+          if [[ "$EVENT_NAME" == merge_group ]]; then
+            answer=$(timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts --changed-paths-only) || answer=""
+          fi
+          if [[ "$answer" == full-suite ]]; then
+            echo "API runtime sources not generated: the changed paths already keep the full Postgres suite."
+            echo "ready=not-needed" >> "$GITHUB_OUTPUT"
+          elif timeout --kill-after=10s 120s bun --cwd=packages/cli run codegen:runtime &&
             timeout --kill-after=10s 120s bun --cwd=apps/api run generate:capability-runtime; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
@@ -1436,7 +1448,7 @@ jobs:
           RUNTIME_SOURCES_READY: ${{ steps.api-runtime-sources.outputs.ready }}
         run: |
           if ! (
-            [[ "$RUNTIME_SOURCES_READY" == true ]] &&
+            [[ "$RUNTIME_SOURCES_READY" == true || "$RUNTIME_SOURCES_READY" == not-needed ]] &&
             timeout --kill-after=10s 120s bun scripts/ci-postgres-test-plan.ts
           ); then
             {

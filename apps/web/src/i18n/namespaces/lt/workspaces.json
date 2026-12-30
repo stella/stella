@@ -240,7 +240,7 @@
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
     "displayProtected": "Šis dokumentas apsaugotas slaptažodžiu. Pašalinkite slaptažodį programoje „Word“ ir iš naujo įkelkite failą.",
-    "displayTextPartial": "Programai „stella“ pavyko perskaityti tik dalį teksto. Atsakymai gali būti neišsamūs.",
+    "displayTextPartial": "Programai stella pavyko perskaityti tik dalį teksto. Atsakymai gali būti neišsamūs.",
     "displayTextPending": "Skaitomas tekstas…",
     "displayTooLarge": "Šis dokumentas per didelis, kad jį būtų galima čia parodyti.",
     "displayUnavailable": "Šio dokumento čia parodyti negalima. Failas nepakeistas.",
@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
     "editLatestVersionDescription": "Tai ne dabartinė versija. Norėdami redaguoti ją naršyklėje, pirma padarykite ją naujausia versija, tada atrakinkite redagavimui.",
     "editLatestVersionTitle": "Padarykite šią naujausia versija, kad galėtumėte redaguoti",
+    "fileUnchanged": "Failas nepakeistas.",
     "generatingRedline": "Generuojamas pakeitimų palyginimas…",
     "hideVersionList": "Slėpti versijų istoriją",
     "inspectMode": "Tikrinti",
@@ -289,6 +290,7 @@
     "versionHistory": "Versijų istorija",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",
     "viewing": "Peržiūrima",
+    "wordOpenFailed": "Šio dokumento čia nepavyko atidaryti.",
     "wordsAdded": "žodžių pridėta",
     "wordsRemoved": "žodžių pašalinta"
   },
@@ -808,6 +810,18 @@
       "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
     },
+    "endingText": {
+      "deleteAnyway": "Vis tiek ištrinti",
+      "documents": "{count, plural, one {Tai paveiks # dokumentą.} few {Tai paveiks # dokumentus.} many {Tai paveiks # dokumento.} other {Tai paveiks # dokumentų.}}",
+      "failed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų.",
+      "kept": "Čia įrašyta nepaskelbtų pakeitimų ({count, plural, =1 {autorius: {names}} one {autoriai: {names}} few {autoriai: {names}} many {autoriai: {names}} other {autoriai: {names}}}). Jei tęsite, {count, plural, =1 {autorius galės} one {autoriai galės} few {autoriai galės} many {autoriai galės} other {autoriai galės}} atsisiųsti savo pakeitimus šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "keptOwn": "Čia įrašyti jūsų nepaskelbti pakeitimai. Jei tęsite, galėsite juos atsisiųsti šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "lost": "{count, plural, =1 {Neįrašyta kopija (autorius: {names}) bus ištrinta visam laikui. Ji neišsaugoma.} one {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} few {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} many {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} other {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.}}",
+      "lostOwn": "Jūsų neįrašyta kopija bus ištrinta visam laikui. Ji neišsaugoma.",
+      "more": "{count, plural, one {dar # asmuo} few {dar # asmenys} many {dar # asmens} other {dar # asmenų}}",
+      "nothingDeletedYet": "Dar niekas neištrinta.",
+      "unnamed": "{count, plural, =1 {kažkas kitas} one {# kitas asmuo} few {# kiti asmenys} many {# kito asmens} other {# kitų asmenų}}"
+    },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
     "fields": {
       "calculating": "Skaičiuojama…",
@@ -873,7 +887,6 @@
         "signReason": "Pasirašymas naudoja jūsų kompiuteryje esantį sertifikatą, todėl vyksta stella desktop.",
         "update": "Atnaujinti stella desktop"
       },
-      "docxInspection": "Prieš bendrindami patikrinkite šią kopiją. Paslėpto formatavimo atvejai: {hidden}. Komentarai: {comments}. Metaduomenų laukai: {metadata}.",
       "docxInspectionUnavailable": "Nepavyko išanalizuoti šios kopijos. Prieš bendrindami ją patikrinkite.",
       "downloadAs": "Atsisiųsti kaip…",
       "downloadAsZip": "Atsisiųsti .zip failą",
@@ -1005,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Įkelti čia kaip naują dokumentą"
       },
       "versionUploadFailed": "Nepavyko įkelti versijos",
-      "versionUploaded": "Nauja versija įkelta"
+      "versionUploaded": "Nauja versija įkelta",
+      "wordDownload": {
+        "open": "Atidaryti „Word“",
+        "places": {
+          "body": "pagrindinis tekstas",
+          "comment": "komentaras",
+          "endnote": "galinė išnaša",
+          "equation": "lygtis",
+          "footer": "puslapio poraštė",
+          "footnote": "išnaša",
+          "header": "puslapio antraštė",
+          "textBox": "teksto laukas"
+        },
+        "recipient": "Juos matys visi, kam išsiųsite failą.",
+        "recipientHidden": "Jį matys visi, kam išsiųsite failą.",
+        "title": {
+          "all": "Dokumente dar yra pakeitimų, komentarų ir paslėpto teksto",
+          "changes": "Dokumente dar yra sekamų pakeitimų",
+          "changesComments": "Dokumente dar yra pakeitimų ir komentarų",
+          "changesHidden": "Dokumente dar yra pakeitimų ir paslėpto teksto",
+          "comments": "Dokumente dar yra komentarų",
+          "commentsHidden": "Dokumente dar yra komentarų ir paslėpto teksto",
+          "hidden": "Dokumente dar yra paslėpto teksto"
+        },
+        "where": {
+          "changes": "Pakeitimai: {places}",
+          "comments": "Komentarai: {places}",
+          "hidden": "Paslėptas tekstas: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sutraukti visus aplankus",

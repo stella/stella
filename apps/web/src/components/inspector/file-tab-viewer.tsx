@@ -475,6 +475,13 @@ const FileTabViewerComponent = ({
   const handleDownload = () => {
     detached(
       downloadTabFile({
+        target: desktopEditTarget
+          ? {
+              ...desktopEditTarget,
+              entityId: tab.entityId,
+              workspaceId: tab.workspaceId,
+            }
+          : null,
         fieldId: tab.id,
         fileName: tab.fileName,
         variant: "original",

@@ -144,6 +144,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
               downloadFile(
                 new Blob([buffer], { type: DOCX_MIME_TYPE }),
                 previewFile.fileName,
+                "recovery",
               ),
             catch: (error) => error,
           }),
@@ -155,19 +156,25 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     }
   };
 
+  const screenCopy = {
+    isDownloading: download.pending,
+    onDownload: async () => await download.run(saveCopy),
+  };
+
   return {
     /** Resolves true once the person may go. */
     handleFinalize,
     leaveQuestion: blocker,
     leaveWithCopy,
+    /** The text on screen as a file, written without the server. */
+    screenCopy,
     keptDocument:
       kept === null
         ? null
         : {
+            ...screenCopy,
             reason: kept.reason,
-            isDownloading: download.pending,
             isOpening: opening.pending,
-            onDownload: async () => await download.run(saveCopy),
             onOpenCurrentVersion: async () => {
               // Whatever asked for the edit first may have stopped asking.
               requestCollaboration();

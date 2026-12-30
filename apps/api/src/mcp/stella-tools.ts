@@ -109,10 +109,9 @@ import {
   loadCurrentExtractedContents,
   resolveCurrentFileSourceField,
 } from "@/api/lib/document-content-provenance";
-import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
+import { versionForRead } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
-import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
 import type { MergedSearchPart } from "@/api/lib/legal-search/merged-search-part";
@@ -152,7 +151,6 @@ import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
-import { withTimeout } from "@/api/lib/with-timeout";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import { decisionBlockDeepLink } from "@/api/mcp/case-law-decision-link";
@@ -189,6 +187,11 @@ import {
   SEARCH_CASE_LAW_INPUT_NORMALIZATION,
   SEARCH_CASE_LAW_TOOL,
 } from "@/api/mcp/case-law-search-input";
+import {
+  readDocxVersionMarkdown,
+  readEarlierVersionText,
+  shownVersionGoneResult,
+} from "@/api/mcp/document-version-text";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   countryInputSchema,
@@ -253,10 +256,7 @@ import {
   defineChatProjectionMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
-import {
-  docxWindowTextCache,
-  extractedWindowTextCache,
-} from "@/api/mcp/window-read-cache";
+import { extractedWindowTextCache } from "@/api/mcp/window-read-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { openMcpRead } from "@/api/mcp/write-tool-authority";
 
@@ -1368,48 +1368,13 @@ const loadCurrentVersionDocxMarkdown = async ({
   }
 
   // Access and the current version were resolved above on every request.
-  const cacheKey = JSON.stringify([
-    context.organizationId,
-    document.workspaceId,
-    file.id,
-    document.currentVersion.id,
-    "markdown",
-  ]);
-  const cached = docxWindowTextCache.get(cacheKey);
-  if (cached !== undefined) {
-    recordReadWork("cacheHits");
-    return { kind: "markdown", text: cached };
-  }
-
-  const markdownResult = await Result.tryPromise({
-    try: async () =>
-      await (context.testDependencies?.withTimeout ?? withTimeout)(
-        async (signal) => {
-          const stored = await readStoredFile({
-            key: createFileKey({
-              organizationId: context.organizationId,
-              workspaceId: document.workspaceId,
-              fileId: file.id,
-              mimeType: DOCX_MIME_TYPE,
-            }),
-            mimeType: DOCX_MIME_TYPE,
-            signal,
-          });
-          return await scannedDocxToMarkdown(stored);
-        },
-        {
-          label: "read_content_across_matters:docx-to-markdown",
-          timeoutMs: LIMITS.docxMarkdownConversionTimeoutMs,
-        },
-      ),
-    catch: (cause) => cause,
+  return await readDocxVersionMarkdown({
+    fileId: file.id,
+    organizationId: context.organizationId,
+    versionId: document.currentVersion.id,
+    withTimeout: context.testDependencies?.withTimeout,
+    workspaceId: document.workspaceId,
   });
-
-  if (Result.isError(markdownResult)) {
-    return { kind: "unavailable" };
-  }
-  docxWindowTextCache.set(cacheKey, markdownResult.value);
-  return { kind: "markdown", text: markdownResult.value };
 };
 
 type ReadCachedExtractedWindowOptions = {
@@ -1573,6 +1538,64 @@ const readLegalContentWindow = async ({
   });
 };
 
+type ReadShownContentOptions = {
+  context: AuthorizedMcpRequestContext;
+  cursor: string | undefined;
+  document: Pick<CurrentDocument, "name" | "workspaceId"> &
+    Pick<ReadContentProjection, "kind">;
+  entityId: SafeId<"entity">;
+  shown: ShownVersion;
+};
+
+/**
+ * The content of the version on screen. It never answers from another version:
+ * one that cannot be read is said to be unreadable.
+ */
+const readShownContent = async ({
+  context,
+  cursor,
+  document,
+  entityId,
+  shown,
+}: ReadShownContentOptions) => {
+  const read =
+    shown.type === "unavailable"
+      ? ({ type: "gone" } as const)
+      : await readEarlierVersionText({
+          organizationId: context.organizationId,
+          scopedDb: context.scopedDb,
+          version: shown,
+          withTimeout: context.testDependencies?.withTimeout,
+        });
+  switch (read.type) {
+    case "text":
+      return documentContentWindow({
+        cursor,
+        entityId,
+        kind: document.kind,
+        missingText: read.missingText,
+        name: document.name,
+        text: read.text,
+        workspaceId: brandPersistedWorkspaceId(document.workspaceId),
+      });
+    case "gone":
+      return shownVersionGoneResult();
+    case "unreadable":
+      return structuredErrorResult({
+        code: "conflict",
+        message:
+          "The version of this document on screen is not the current one, and its text could not be read.",
+        hint: read.retryable
+          ? "Retry once. If it fails again, tell the user that this version cannot be read. Do not answer from another version."
+          : "Tell the user that this version cannot be read. Do not answer from another version.",
+        retryable: read.retryable,
+      });
+    default:
+      read satisfies never;
+      return panic(`Unhandled version read: ${String(read)}`);
+  }
+};
+
 const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_CONTENT_ACROSS_MATTERS_PROJECTION>
 > = async ({ args, context }) => {
@@ -1613,7 +1636,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
           },
         },
         currentVersion: {
-          columns: { createdAt: true, id: true },
+          columns: { createdAt: true, id: true, versionNumber: true },
           with: {
             fields: {
               columns: { content: true, id: true, propertyId: true },
@@ -1628,6 +1651,25 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   if (!document?.currentVersion) {
     return notFoundResult("Document not found or not accessible");
   }
+  const asked = versionForRead({
+    entityId,
+    shownVersion: context.shownVersion,
+  });
+  if (asked.type === "shown") {
+    return await readShownContent({
+      context,
+      cursor,
+      document,
+      entityId,
+      shown: asked.version,
+    });
+  }
+  // Every path below answers from this version or refuses.
+  context.onCurrentVersionRead?.({
+    entityId,
+    versionId: document.currentVersion.id,
+    versionNumber: document.currentVersion.versionNumber,
+  });
   const currentDocument = {
     currentVersion: document.currentVersion,
     extractedContent: document.extractedContent,

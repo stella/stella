@@ -2,7 +2,11 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
 
 import { useLayoutSyncEffect } from "../effects/effects";
-import { subscribeDialogOpen, topDialogViewport } from "../lib/dialog-stack";
+import {
+  subscribeDialogOpen,
+  topDialogNoticePlace,
+  topDialogViewport,
+} from "../lib/dialog-stack";
 import { DialogDraftContext } from "./dialog-draft-context";
 
 const noDialog = () => null;
@@ -18,6 +22,15 @@ export const useDialogNoticeTarget = () => {
   useLayoutSyncEffect(() => viewport?.mount(), [viewport]);
   return viewport?.host ?? null;
 };
+
+/** Where that portal stands: below the header, or above the dialog's own
+ * actions. It moves when a step adds or removes the footer. */
+export const useDialogNoticePlace = () =>
+  useSyncExternalStore(
+    subscribeDialogOpen,
+    topDialogNoticePlace,
+    topDialogNoticePlace,
+  );
 
 export type DialogLabels = {
   close: string;

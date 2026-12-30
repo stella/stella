@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
     "editLatestVersionDescription": "Ez nem az aktuális verzió. A böngészőben való szerkesztéshez először tegye a legújabb verzióvá, majd oldja fel a szerkesztéshez.",
     "editLatestVersionTitle": "Tegye a legújabb verzióvá a szerkesztéshez",
+    "fileUnchanged": "A fájl változatlan maradt.",
     "generatingRedline": "Követett módosítások összehasonlításának előállítása…",
     "hideVersionList": "Verzióelőzmények elrejtése",
     "inspectMode": "Vizsgálat",
@@ -289,6 +290,7 @@
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
     "viewing": "Megtekintés",
+    "wordOpenFailed": "Ezt a dokumentumot itt nem sikerült megnyitni.",
     "wordsAdded": "szó hozzáadva",
     "wordsRemoved": "szó eltávolítva"
   },
@@ -808,6 +810,18 @@
       "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
     },
+    "endingText": {
+      "deleteAnyway": "Törlés mégis",
+      "documents": "{count, plural, one {Ez # dokumentumot érint.} other {Ez # dokumentumot érint.}}",
+      "failed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások.",
+      "kept": "Itt közzé nem tett módosítások vannak mentve ({count, plural, one {szerző: {names}} other {szerzők: {names}}}). Ha folytatja, {count, plural, one {a szerző még {days, plural, one {# napig} other {# napig}} letöltheti a saját módosításait} other {a szerzők még {days, plural, one {# napig} other {# napig}} letölthetik a saját módosításaikat}} ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "keptOwn": "Itt az Ön közzé nem tett módosításai vannak mentve. Ha folytatja, még {days, plural, one {# napig} other {# napig}} letöltheti őket ebben az ügyben, a Mentett piszkozatok között. Ezután a módosítások törlődnek.",
+      "lost": "{count, plural, one {Egy nem mentett másolat (szerző: {names}) véglegesen törlődik. Nem őrizzük meg.} other {A nem mentett másolatok (szerzők: {names}) véglegesen törlődnek. Nem őrizzük meg őket.}}",
+      "lostOwn": "Az Ön nem mentett másolata véglegesen törlődik. Nem őrizzük meg.",
+      "more": "{count, plural, one {még # személy} other {még # személy}}",
+      "nothingDeletedYet": "Még semmi sem törlődött.",
+      "unnamed": "{count, plural, one {valaki más} other {# másik személy}}"
+    },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",
     "fields": {
       "calculating": "Számítás…",
@@ -873,7 +887,6 @@
         "signReason": "Az aláírás a számítógépén lévő tanúsítványt használja, ezért a stella desktopban történik.",
         "update": "stella desktop frissítése"
       },
-      "docxInspection": "Megosztás előtt ellenőrizze ezt a példányt. Rejtett formázások: {hidden}. Megjegyzések: {comments}. Metaadatmezők: {metadata}.",
       "docxInspectionUnavailable": "A példány elemzése nem sikerült. Megosztás előtt ellenőrizze.",
       "downloadAs": "Letöltés másként…",
       "downloadAsZip": ".zip fájl letöltése",
@@ -1005,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Feltöltés ide új dokumentumként"
       },
       "versionUploadFailed": "Verzió feltöltése sikertelen",
-      "versionUploaded": "Új verzió feltöltve"
+      "versionUploaded": "Új verzió feltöltve",
+      "wordDownload": {
+        "open": "Megnyitás a Wordben",
+        "places": {
+          "body": "törzsszöveg",
+          "comment": "megjegyzés",
+          "endnote": "végjegyzet",
+          "equation": "egyenlet",
+          "footer": "élőláb",
+          "footnote": "lábjegyzet",
+          "header": "élőfej",
+          "textBox": "szövegdoboz"
+        },
+        "recipient": "Mindenki látni fogja ezeket, akinek elküldi a fájlt.",
+        "recipientHidden": "Mindenki látni fogja, akinek elküldi a fájlt.",
+        "title": {
+          "all": "A dokumentumban még módosítások, megjegyzések és rejtett szöveg maradtak",
+          "changes": "A dokumentumban még vannak követett módosítások",
+          "changesComments": "A dokumentumban még vannak módosítások és megjegyzések",
+          "changesHidden": "A dokumentumban még módosítások és rejtett szöveg maradtak",
+          "comments": "A dokumentumban még vannak megjegyzések",
+          "commentsHidden": "A dokumentumban még megjegyzések és rejtett szöveg maradtak",
+          "hidden": "A dokumentumban még van rejtett szöveg"
+        },
+        "where": {
+          "changes": "Módosítások: {places}",
+          "comments": "Megjegyzések: {places}",
+          "hidden": "Rejtett szöveg: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Összes mappa összecsukása",

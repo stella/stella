@@ -144,15 +144,17 @@ export const fetchServerAuthCapabilities = async ({
     : { status: "unavailable" };
 };
 
-const requestFieldsSchema = v.object({ requestFields: v.array(v.string()) });
+const requestFieldsSchema = v.object({
+  requestFields: v.optional(v.array(v.string()), []),
+});
 
 export type AnnouncedRequestFieldsOutcome =
   | { readonly status: "loaded"; readonly fields: ReadonlySet<string> }
   | { readonly status: "unavailable" };
 
 /**
- * Reads which request fields the server takes. A server that names none, as
- * one older than the list, is `unavailable` like one that cannot be read.
+ * Reads which request fields the server takes: none for a server older than the
+ * list, whose answer does not hold it.
  */
 export const fetchAnnouncedRequestFields = async ({
   fetch,

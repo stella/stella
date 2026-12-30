@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -112,27 +113,34 @@ export const SaveToMatterDialog = ({
           />
         </DialogPanel>
         <DialogFooter>
-          <Button
-            disabled={busy}
-            disabledReason={busy ? t("common.saving") : undefined}
-            onClick={close}
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={matterTarget === null || busy}
-            disabledReason={
-              busy ? t("common.saving") : t("common.selectAMatter")
+          <DecisionBar
+            footer
+            cancel={
+              <Button
+                disabled={busy}
+                disabledReason={busy ? t("common.saving") : undefined}
+                onClick={close}
+                variant="outline"
+              >
+                {t("common.cancel")}
+              </Button>
             }
-            onClick={() => {
-              if (matterTarget !== null) {
-                submit(matterTarget);
-              }
-            }}
-          >
-            {busy ? t("common.loading") : t("common.save")}
-          </Button>
+            main={
+              <Button
+                disabled={matterTarget === null || busy}
+                disabledReason={
+                  busy ? t("common.saving") : t("common.selectAMatter")
+                }
+                onClick={() => {
+                  if (matterTarget !== null) {
+                    submit(matterTarget);
+                  }
+                }}
+              >
+                {busy ? t("common.loading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

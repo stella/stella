@@ -121,6 +121,13 @@ export type AcpAgentDefinition = {
    */
   readonly webSearchTool: AcpWebSearchTool | null;
   /**
+   * What every link to a web source starts with when the agent links its
+   * sources through a redirect of its provider: the answer then carries the
+   * addresses the redirect leads to (`source-links.ts`). `null` for an agent
+   * that links its sources directly.
+   */
+  readonly sourceLinkRedirect: string | null;
+  /**
    * Classifies failures from the agent's captured stderr or error text
    * (e.g. quota exhaustion with reset time, invalid thinking signature,
    * mid-turn 404, auth failure). `null` when the agent needs no stderr

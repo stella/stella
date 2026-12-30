@@ -16,6 +16,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -189,26 +190,33 @@ export const MatterVisibilityField = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose
-              disabled={updateWorkspace.isPending}
-              render={<Button variant="outline" />}
-            >
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              loading={updateWorkspace.isPending}
-              onClick={() => {
-                if (widening.type === "confirming") {
-                  save({
-                    type: "visibility",
-                    value: widening.visibility,
-                    confirmWidening: true,
-                  });
-                }
-              }}
-            >
-              {t("workspaces.visibility.widenConfirm")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose
+                  disabled={updateWorkspace.isPending}
+                  render={<Button variant="outline" />}
+                >
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  loading={updateWorkspace.isPending}
+                  onClick={() => {
+                    if (widening.type === "confirming") {
+                      save({
+                        type: "visibility",
+                        value: widening.visibility,
+                        confirmWidening: true,
+                      });
+                    }
+                  }}
+                >
+                  {t("workspaces.visibility.widenConfirm")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

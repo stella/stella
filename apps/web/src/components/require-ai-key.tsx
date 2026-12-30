@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/organization-ai-availability";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -889,24 +890,33 @@ export const AIKeyRequiredDialog = ({
           )}
         </div>
         <DialogFooter className="px-4 py-3">
-          <DialogClose render={<Button variant="ghost" />}>
-            {tCommon("cancel")}
-          </DialogClose>
-          <Button
-            disabled={!canSave}
-            disabledReason={aiConfigDisabledReason({
-              configStatus: configQuery.status,
-              defaultsStatus: defaultsView.type,
-              tCommon,
-              t,
-              tOrganization,
-            })}
-            loading={saveMutation.isPending}
-            onClick={() => saveMutation.mutate()}
-            title={configRefusalKey === null ? undefined : t(configRefusalKey)}
-          >
-            {tOrganization("aiConfig.configure")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {tCommon("cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!canSave}
+                disabledReason={aiConfigDisabledReason({
+                  configStatus: configQuery.status,
+                  defaultsStatus: defaultsView.type,
+                  tCommon,
+                  t,
+                  tOrganization,
+                })}
+                loading={saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}
+                title={
+                  configRefusalKey === null ? undefined : t(configRefusalKey)
+                }
+              >
+                {tOrganization("aiConfig.configure")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

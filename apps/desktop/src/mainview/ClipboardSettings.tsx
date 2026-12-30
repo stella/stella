@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ContextMenuActionItems } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -392,17 +393,26 @@ const ClipboardSettingsGroupDialog = ({
             ) : null}
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="ghost" />}>
-              {tClipboard("cancel")}
-            </DialogClose>
-            <Button
-              disabled={frame.submitDisabled}
-              disabledReason={tClipboard("enterGroupName")}
-              type="submit"
-              variant={frame.destructive ? "destructive" : "default"}
-            >
-              {frame.submitLabel}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {tClipboard("cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={frame.submitDisabled}
+                  disabledReason={tClipboard("enterGroupName")}
+                  type="submit"
+                  variant={frame.destructive ? "destructive" : "default"}
+                >
+                  {frame.submitLabel}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

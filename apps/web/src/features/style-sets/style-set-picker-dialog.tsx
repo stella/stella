@@ -9,6 +9,7 @@ import type {
 } from "@stll/api-contract/document-design";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -240,20 +241,27 @@ const StyleSetPickerDialogBody = ({
         </BlockingFields>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={
-            creating ||
-            name.trim() === "" ||
-            (selection.type === "custom" && isError)
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
           }
-          disabledReason={createDisabledReason}
-          onClick={handleSubmit}
-        >
-          {creating ? t("common.loading") : t("styleSets.create")}
-        </Button>
+          main={
+            <Button
+              disabled={
+                creating ||
+                name.trim() === "" ||
+                (selection.type === "custom" && isError)
+              }
+              disabledReason={createDisabledReason}
+              onClick={handleSubmit}
+            >
+              {creating ? t("common.loading") : t("styleSets.create")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

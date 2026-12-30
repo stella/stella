@@ -7,22 +7,25 @@ const hasAction = (action: OptionalAction): action is ReactElement =>
 
 /** Position is independent of colour. In a delete confirmation Delete is main. */
 export type DecisionBarProps = {
-  main: ReactElement;
-  /** The way back follows alternatives in a stack. */
-  cancel?: OptionalAction;
   others?: readonly OptionalAction[];
   /** Stack on phones in a dialog or sheet. Inline bars use available space. */
   footer?: boolean;
-} & (
-  | { destructive?: OptionalAction; start?: never }
-  | { start?: OptionalAction; destructive?: never }
-);
+} &
+  // Keep Cancel mounted while the main action becomes available.
+  (
+    | { main: ReactElement; cancel?: OptionalAction }
+    | { main?: OptionalAction; cancel: ReactElement }
+  ) &
+  (
+    | { destructive?: OptionalAction; start?: never }
+    | { start?: OptionalAction; destructive?: never }
+  );
 
 export const decisionActions = (
   { main, cancel, others = [], destructive, start }: DecisionBarProps,
   stacked: boolean,
 ) => {
-  const primary = { id: "main", control: main };
+  const primary = hasAction(main) ? [{ id: "main", control: main }] : [];
   const back = hasAction(cancel) ? [{ id: "cancel", control: cancel }] : [];
   const secondary = others.flatMap((control, index) =>
     hasAction(control)
@@ -35,15 +38,15 @@ export const decisionActions = (
     : [];
   if (!stacked) {
     return hasAction(start)
-      ? [...separate, ...secondary, ...back, primary]
-      : [...separate, ...back, ...secondary, primary];
+      ? [...separate, ...secondary, ...back, ...primary]
+      : [...separate, ...back, ...secondary, ...primary];
   }
   // With a fourth choice the start action pairs with the alternative.
   // A destructive action always remains separate below the way back.
   if (hasAction(start) && hasAction(cancel) && secondary.length > 0) {
-    return [primary, ...secondary, ...separate, ...back];
+    return [...primary, ...secondary, ...separate, ...back];
   }
-  return [primary, ...secondary, ...back, ...separate];
+  return [...primary, ...secondary, ...back, ...separate];
 };
 
 export const stackDecisions = (

@@ -169,7 +169,7 @@
           "title": "Prijungti įrankiai"
         },
         "3": {
-          "body": "DI paklausia prieš veikdamas, todėl kiekvieną žingsnį valdote jūs.",
+          "body": "Prieš imdamasis veiksmų DI atsiklausia. Jūs sprendžiate, ką jis gali daryti neatsiklausęs, ir bet kada galite tai pakeisti.",
           "title": "Patvirtinimas prieš veiksmą"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Ne. Prieš veikdamas jis paprašo patvirtinimo ir šaltinio peržiūroje parodo, ką skaito, todėl kiekvieną žingsnį galite sekti ir patvirtinti.",
+          "answer": "Ne. Prieš imdamasis veiksmų jis prašo patvirtinimo, nebent jau leidote tokio pobūdžio veiksmus. Jis rodo skaitomo šaltinio peržiūrą.",
           "question": "Ar DI veikia savarankiškai?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Bendraukite su bylomis, dokumentais, registrais ir prijungtais įrankiais. DI veikia gavęs patvirtinimą, atsako su citatomis ir plečiasi gebėjimais.",
       "metaTitle": "Pokalbis su DI teisinėms byloms | stella",
       "quickAnswer": {
-        "answer": "DI bendrauja su jūsų bylomis, failais, įmonių registrais ir prijungtais įrankiais. Prieš veikdamas paprašo patvirtinimo, šaltinio peržiūroje parodo, ką skaito, ir atsakymus grindžia citatomis. Jį galite praplėsti pakartotinai naudojamais gebėjimais ir su MCP suderinamomis išorinėmis jungtimis.",
+        "answer": "DI bendrauja su jūsų bylomis, failais, įmonių registrais ir prijungtais įrankiais. Prieš imdamasis veiksmų jis prašo patvirtinimo, nebent jau leidote tokio pobūdžio veiksmus. Jis rodo skaitomo šaltinio peržiūrą ir atsakymus grindžia citatomis. Jį galite praplėsti pakartotinai naudojamais gebėjimais ir su MCP suderinamomis išorinėmis jungtimis.",
         "question": "Ką galima nuveikti pokalbyje su DI?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Kiekvienas veiksmas laukia jūsų patvirtinimo",
+            "0": "Kiekvienas veiksmas laukia jūsų patvirtinimo, nebent jį leidote iš anksto",
             "1": "Šaltinio peržiūra parodo, ką DI perskaitė kiekviename žingsnyje",
             "2": "Citatos atveria šaltinio dokumentą tiksliai toje vietoje"
           },

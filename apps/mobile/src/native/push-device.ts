@@ -5,7 +5,7 @@ import { platformTimer, withDeadline } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
 import { APP_VARIANT, PUSH_NOTIFICATIONS } from "@/env";
 import { createPhonePushStore } from "@/state/phone-push";
-import type { PhonePushStore } from "@/state/phone-push";
+import type { PhonePushStore, PushPermission } from "@/state/phone-push";
 import { createPushRegistration } from "@/state/push-devices";
 import type { PushAddress, PushRegistration } from "@/state/push-devices";
 
@@ -25,20 +25,19 @@ if (PUSH_NOTIFICATIONS) {
 /** Apple can leave a token request unanswered while the phone is offline. */
 const TOKEN_TIMEOUT_MS = 10_000;
 
-/**
- * This phone as the server should know it, asking the person's leave the
- * first time when `ask` says so; null without their leave or a token.
- */
-const currentPushDevice = async ({
-  ask,
-}: {
-  /** Whether to ask the person when they have not been asked yet. */
-  readonly ask: boolean;
-}): Promise<PushAddress | null> => {
-  let settings = await Notifications.getPermissionsAsync();
-  if (ask && !settings.granted && settings.canAskAgain) {
-    settings = await Notifications.requestPermissionsAsync();
+const pushPermission = ({
+  canAskAgain,
+  granted,
+}: Notifications.NotificationPermissionsStatus): PushPermission => {
+  if (granted) {
+    return "allowed";
   }
+  return canAskAgain ? "undecided" : "not-allowed";
+};
+
+/** This phone as the server should know it; null without leave or a token. */
+const currentPushDevice = async (): Promise<PushAddress | null> => {
+  const settings = await Notifications.getPermissionsAsync();
   if (!settings.granted) {
     return null;
   }
@@ -88,7 +87,12 @@ let phonePush: PhonePushStore | undefined;
 export const getPhonePush = (): PhonePushStore => {
   phonePush ??= createPhonePushStore(
     PUSH_NOTIFICATIONS
-      ? async () => (await Notifications.getPermissionsAsync()).granted
+      ? {
+          ask: async () =>
+            pushPermission(await Notifications.requestPermissionsAsync()),
+          read: async () =>
+            pushPermission(await Notifications.getPermissionsAsync()),
+        }
       : null,
   );
   return phonePush;

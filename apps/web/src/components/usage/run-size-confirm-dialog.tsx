@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -53,10 +54,15 @@ export const RunSizeConfirmDialog = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button onClick={onConfirm}>{confirmLabel}</Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={<Button onClick={onConfirm}>{confirmLabel}</Button>}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

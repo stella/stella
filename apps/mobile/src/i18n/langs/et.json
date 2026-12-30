@@ -50,11 +50,13 @@
     "answerSendFailed": "Vastust ei õnnestunud saata. Proovige uuesti.",
     "answerStopped": "Peatatud.",
     "answerWorking": "Töötan…",
+    "answeredFromVersion": "Põhineb versioonil {version}",
     "approvalAllowInConversation": "Luba selles vestluses",
     "approvalAllowOnce": "Luba üks kord",
     "approvalAlwaysAllow": "Luba alati",
     "approvalBrowserNote": "Lubamisel töötab see teie arvuti brauseris, stella laienduse kaudu.",
     "approvalDeny": "Keela",
+    "approvalPlaceholders": "See tekst saadetakse kolmandale isikule. Ta ei näe, mis oli algselt kohatäidete nagu {placeholder} taga.",
     "approvalTitle": "Kas lubada see toiming?",
     "attachFile": "Lisa fail",
     "attachment": "Manus",
@@ -173,6 +175,9 @@
       "errorNeedsLogin": "Teie arvutis töötav AI vajab uuesti sisselogimist. Logige sisse stella desktopi kaudu ja proovige uuesti.",
       "errorNetworkPolicyUnavailable": "Teie organisatsioon piirab, millele AI internetis ligi pääseb, ja teie arvutis töötav AI ei suuda seda piirangut järgida, seega see ei käivitunud. Värskendage Claude Code'i Macis ja valige see selle vestluse jaoks või küsige piirangu kohta administraatorilt ning saatke see uuesti.",
       "errorNotReached": "Teie arvuti ei võtnud seda vastust vastu. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
+      "errorPermissionsChanged": "stella peatas AI, sest see oleks võinud teha rohkem, kui te lubasite. Juba tehtu jääb alles.",
+      "errorPermissionsNotKept": "AI ei alustanud tööd, sest see oleks võinud teha rohkem, kui te lubasite. Värskendage rakendust stella desktop. Kui see ei aita, pöörduge administraatori poole.",
+      "errorPermissionsNotKeptBy": "AI ei alustanud tööd, sest see oleks võinud teha rohkem, kui te lubasite. Värskendage rakendust stella desktop ja programmi, mida AI kasutab ({harness}). Kui see ei aita, pöörduge administraatori poole.",
       "errorRelinked": "stella desktop seoti teie arvutis uuesti, seega see vastus peatus. Saatke see uuesti.",
       "errorRestoring": "Teie arvuti võtab veel failimuudatusi tagasi. Saatke see hetke pärast uuesti.",
       "errorToolsUnavailable": "Teie arvutis töötav AI ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
@@ -474,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Veel üks toimik, mida te ei saa avada} other {Veel # toimikut, mida te ei saa avada}}",
       "whoHasAccess": "Kellel on juurdepääs"
     },
+    "shareAnswer": "Jaga vastust",
     "shareRefusal": {
       "alreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "coworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",
@@ -890,7 +896,7 @@
     "androidSetupEnable": "Puudutage Ava klaviatuuri seaded ja lülitage stella sisse.",
     "androidSetupMic": "Lubage juurdepääs mikrofonile, et klaviatuur saaks otse salvestada.",
     "androidSetupSwitch": "Puudutage Vaheta klaviatuuri või klaviatuuriikooni mis tahes rakenduses ja valige stella.",
-    "fullAccessAudio": "Kui mikrofon on kasutusvalmis või dikteerite rakenduses, saadetakse heli transkribeerimiseks serverisse. Klaviatuur ei salvesta sisestatud teksti.",
+    "fullAccessAudio": "Klaviatuur ei salvesta ega saada edasi seda, mida kirjutate. Dikteerimisel saadetakse heli serverisse tekstiks teisendamiseks. Ooterežiimis mikrofon heli ei edasta.",
     "fullAccessBody": "Täieliku juurdepääsuga saab klaviatuur saata rakendusele stella taimerikäske, kasutada teie lubatud kinnitatud üksusi ja suhelda dikteerimisel rakendusega.",
     "fullAccessMicOff": "Kui mikrofon on välja lülitatud, valige rakenduses alustamiseks „Dikteeri rakenduses stella“.",
     "fullAccessNotSeen": "Klaviatuur pole veel täieliku juurdepääsuga töötanud.",
@@ -1249,6 +1255,10 @@
       "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
       "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
+    "push": {
+      "offer": "Saage need ka telefoni, isegi kui stella on suletud.",
+      "turnOn": "Lülita sisse"
+    },
     "title": "Teavitused",
     "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
@@ -1269,7 +1279,7 @@
     "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
     "failed": "Sünkroonitud kinnitusi ei saanud laadida. Proovi rühmi töölauarakenduses uuesti jagada.",
     "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
-    "unavailable": "Ühtegi rühma pole sünkroonitud."
+    "unavailable": "Siin kuvatakse kinnitatud üksuste rühmad, mida jagate oma arvuti rakendusest stella."
   },
   "quickDictation": {
     "activityReady": "Dikteering on valmis",

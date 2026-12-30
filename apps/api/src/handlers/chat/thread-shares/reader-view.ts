@@ -279,10 +279,13 @@ export const QUEUE_READING_ROLES = CHAT_THREAD_PARTICIPANT_ROLES.filter(
  * the owner's own session or computer stays the owner's: the resume state of
  * a turn awaiting them (the approvals it waits on), their draft binding and
  * edit preferences, their spend and usage, and what their computer asked,
- * noticed, kept back, filled or undid.
+ * noticed, kept back, filled or undid. The number of the earlier version an
+ * answer rests on is shown, so the answer is not taken for the current text;
+ * the version a question was asked on names it by id and is not.
  */
 const READER_SHOWN_METADATA = [
   "answerQuotes",
+  "answeredFromVersion",
   "skillLawNotices",
   "anonRestorations",
   "contextNotice",
@@ -311,6 +314,7 @@ const streamedReaderMetadata = (metadata: Record<string, unknown>) =>
 
 const OWNER_ONLY_METADATA = [
   "activeDraftContext",
+  "askedOnVersion",
   "docxEditPreferences",
   "localFilesUndone",
   "localRunContext",

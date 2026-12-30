@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Přetažením nahrajete jako novou verzi",
     "editLatestVersionDescription": "Tato verze není aktuální. Pokud ji chcete upravovat v prohlížeči, nejdřív z ní vytvořte nejnovější verzi a potom ji odemkněte pro úpravy.",
     "editLatestVersionTitle": "Pro úpravy je potřeba nejnovější verze",
+    "fileUnchanged": "Soubor zůstal beze změny.",
     "generatingRedline": "Generuji porovnání redline…",
     "hideVersionList": "Skrýt historii verzí",
     "inspectMode": "Prozkoumat",
@@ -289,6 +290,7 @@
     "versionHistory": "Historie verzí",
     "viewVersionHistory": "Zobrazit detail a historii",
     "viewing": "Zobrazeno",
+    "wordOpenFailed": "Tento dokument se tady nepodařilo otevřít.",
     "wordsAdded": "slov přidáno",
     "wordsRemoved": "slov odebráno"
   },
@@ -808,6 +810,18 @@
       "description": "Vše k jednomu případu klienta na jednom místě: dokumenty, lhůty, čas i faktury.",
       "title": "Vytvořte první spis"
     },
+    "endingText": {
+      "deleteAnyway": "Přesto smazat",
+      "documents": "{count, plural, one {Týká se to # dokumentu.} few {Týká se to # dokumentů.} many {Týká se to # dokumentu.} other {Týká se to # dokumentů.}}",
+      "failed": "Nepodařilo se ověřit, zda tu jsou nezveřejněné změny.",
+      "kept": "Jsou tu uložené nezveřejněné změny ({count, plural, one {autor: {names}} few {autoři: {names}} many {autoři: {names}} other {autoři: {names}}}). Když budete pokračovat, {count, plural, one {může si je autor} few {mohou si je autoři} many {mohou si je autoři} other {mohou si je autoři}} ještě {days, plural, one {# den} few {# dny} many {# dne} other {# dnů}} stáhnout v tomto spisu v části Uložené koncepty. Potom se změny smažou.",
+      "keptOwn": "Máte tu uložené nezveřejněné změny. Když budete pokračovat, můžete si je ještě {days, plural, one {# den} few {# dny} many {# dne} other {# dnů}} stáhnout v tomto spisu v části Uložené koncepty. Potom se změny smažou.",
+      "lost": "{count, plural, one {Neuložená kopie (autor: {names}) se smaže natrvalo. Nezachová se.} few {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} many {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} other {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.}}",
+      "lostOwn": "Vaše neuložená kopie se smaže natrvalo. Nezachová se.",
+      "more": "{count, plural, one {# další} few {# další} many {# dalšího} other {# dalších}}",
+      "nothingDeletedYet": "Zatím se nic nesmazalo.",
+      "unnamed": "{count, plural, one {někdo jiný} few {# jiní lidé} many {# jiného člověka} other {# jiných lidí}}"
+    },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položek} many {# položky}}",
     "fields": {
       "calculating": "Načítá se…",
@@ -873,7 +887,6 @@
         "signReason": "Podpis používá certifikát ve vašem počítači, proto probíhá v aplikaci stella desktop.",
         "update": "Aktualizovat stella desktop"
       },
-      "docxInspection": "Před sdílením kopii zkontrolujte. Skryté formátování: {hidden}. Komentáře: {comments}. Pole metadat: {metadata}.",
       "docxInspectionUnavailable": "Kopii se nepodařilo prověřit. Před sdílením ji zkontrolujte.",
       "downloadAs": "Stáhnout jako…",
       "downloadAsZip": "Stáhnout .zip soubor",
@@ -1005,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Nahrát sem jako nový dokument"
       },
       "versionUploadFailed": "Nahrání verze selhalo",
-      "versionUploaded": "Nová verze nahrána"
+      "versionUploaded": "Nová verze nahrána",
+      "wordDownload": {
+        "open": "Otevřít ve Wordu",
+        "places": {
+          "body": "hlavní text",
+          "comment": "komentář",
+          "endnote": "vysvětlivka",
+          "equation": "rovnice",
+          "footer": "zápatí",
+          "footnote": "poznámka pod čarou",
+          "header": "záhlaví",
+          "textBox": "textové pole"
+        },
+        "recipient": "Uvidí je každý, komu soubor pošlete.",
+        "recipientHidden": "Uvidí ho každý, komu soubor pošlete.",
+        "title": {
+          "all": "V dokumentu zůstaly změny, komentáře a skrytý text",
+          "changes": "V dokumentu zůstaly sledované změny",
+          "changesComments": "V dokumentu zůstaly změny a komentáře",
+          "changesHidden": "V dokumentu zůstaly změny a skrytý text",
+          "comments": "V dokumentu zůstaly komentáře",
+          "commentsHidden": "V dokumentu zůstaly komentáře a skrytý text",
+          "hidden": "V dokumentu zůstal skrytý text"
+        },
+        "where": {
+          "changes": "Změny: {places}",
+          "comments": "Komentáře: {places}",
+          "hidden": "Skrytý text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sbalit všechny složky",

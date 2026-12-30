@@ -1,12 +1,17 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import tailwindcss from "@tailwindcss/postcss";
 import { panic } from "better-result";
-import postcss from "postcss";
 
 import type { FixtureTitle } from "../src/components/fixtures/setup-heading.fixture";
 
-const styles = postcss([tailwindcss()]);
+const compileCss = (file: string): string => {
+  const result = Bun.spawnSync(["bun", "--bun", "tailwindcss", "-i", file]);
+  if (!result.success) {
+    return panic(`Tailwind CSS failed for ${file}:\n${result.stderr.toString()}`);
+  }
+  return result.stdout.toString();
+};
+
 const fixtures = new Bun.Glob("src/**/*.fixture.html");
 const { outputs } = await Bun.build({
   entrypoints: Array.from(fixtures.scanSync(".")),
@@ -17,12 +22,10 @@ const { outputs } = await Bun.build({
     {
       name: "fixture-styles",
       setup(build) {
-        build.onLoad({ filter: /\.fixture\.css$/u }, async ({ path: file }) => {
-          const { css } = await styles.process(await Bun.file(file).text(), {
-            from: file,
-          });
-          return { contents: css, loader: "css" };
-        });
+        build.onLoad({ filter: /\.fixture\.css$/u }, ({ path: file }) => ({
+          contents: compileCss(file),
+          loader: "css",
+        }));
       },
     },
   ],

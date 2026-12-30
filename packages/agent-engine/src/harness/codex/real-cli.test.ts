@@ -1,40 +1,31 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { deferred, settledWithin, withFakeServer } from "@stll/test-kit";
+import { deferred, settledWithin } from "@stll/test-kit";
 
 import { backgroundTasksReach } from "../../../scripts/background-count";
 import { FAKE_FUTURE_RESET } from "../../../scripts/fake-codex-app-server";
-import {
-  FAKE_STELLA_SERVER,
-  type FakeStellaCall,
-} from "../../../scripts/fake-stella-turn";
-import {
-  type LocalProvider,
-  type ProviderReply,
-  type ProviderRequest,
-  withLocalProvider,
+import type {
+  ProviderReply,
+  ProviderRequest,
 } from "../../../scripts/local-provider";
 import {
   codexOnPath,
   codexRequired,
-  LOCAL_MODEL,
-  LOOPBACK_ONLY,
   runCodex,
-  writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import {
+  codexComputers,
+  HANG_GUARD_MS,
+  LEASE,
+  listMatters,
+  OTHER_CHAT,
+  RAISED_LEASE,
+  STELLA_NAMESPACE,
+} from "../../../scripts/real-codex-computer";
 import type {
   HarnessLiveSession,
   HarnessTurn,
@@ -46,7 +37,6 @@ import {
   type HarnessEvent,
 } from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
-import { createCodexHarnessAdapter } from "./adapter";
 
 /**
  * Whole turns of the pinned Codex through the adapter, with a scripted model
@@ -95,253 +85,26 @@ const skipReason =
 
 // timeout: Each test starts a real Codex process, which takes seconds on a busy computer.
 setDefaultTimeout(60_000);
-/** Below the test's own budget, so a hang is reported by what was awaited. */
-const HANG_GUARD_MS = 30_000;
 
-const MCP_TOKEN = "run-token-123";
-/** The namespace Codex offers the stella server's tools in. */
-const STELLA_NAMESPACE = `mcp__${FAKE_STELLA_SERVER}`;
+const kept: HarnessLiveSession[] = [];
+const computers = codexComputers(() =>
+  pinnedCodex.status === "installed"
+    ? pinnedCodex.executable
+    : panic(`CI installs the pinned Codex, but ${pinnedCodex.reason}`),
+);
+const { onComputer } = computers;
 
-const LEASE = "Rent: 900 EUR\nTerm: 2 years\n";
-const RAISED_LEASE = "Rent: 950 EUR\nTerm: 2 years\n";
-const OTHER_CHAT = "Settlement: 12000 EUR\n";
 const DONE = {
   type: "answer",
   text: "That is everything for these leases.",
 } as const satisfies ProviderReply;
 
-const running: HarnessTurn[] = [];
-const kept: HarnessLiveSession[] = [];
-const roots: string[] = [];
-const backgroundErrors: unknown[] = [];
 afterEach(async () => {
-  for (const turn of running.splice(0)) {
-    await turn.dispose();
-  }
   for (const session of kept.splice(0)) {
     await session.end();
   }
-  for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-  expect(backgroundErrors.splice(0)).toEqual([]);
+  expect(await computers.cleanUp()).toEqual([]);
 });
-
-const listMatters = {
-  id: "call-list-matters",
-  tool: "list_matters",
-  arguments: { query: "lease" },
-  output: { items: [{ ref: "matter-1", name: "Lease dispute" }] },
-} as const satisfies FakeStellaCall;
-
-const RpcSchema = v.looseObject({
-  id: v.optional(v.union([v.string(), v.number()])),
-  method: v.string(),
-  params: v.optional(
-    v.looseObject({ protocolVersion: v.optional(v.string()) }),
-  ),
-});
-
-/** The run's stella server: one tool that only reads, behind the run's token. */
-const stellaServer = (calls: unknown[]) => async (request: Request) => {
-  if (request.headers.get("authorization") !== `Bearer ${MCP_TOKEN}`) {
-    return new Response(null, { status: 401 });
-  }
-  if (request.method !== "POST") {
-    return new Response(null, { status: 405 });
-  }
-  const { id, method, params } = v.parse(RpcSchema, await request.json());
-  if (id === undefined) {
-    return new Response(null, { status: 202 });
-  }
-  const answer = (result: object) =>
-    Response.json({ jsonrpc: "2.0", id, result });
-  switch (method) {
-    case "initialize":
-      return answer({
-        protocolVersion: params?.protocolVersion,
-        capabilities: { tools: {} },
-        serverInfo: { name: FAKE_STELLA_SERVER, version: "1.0.0" },
-      });
-    case "tools/list":
-      return answer({
-        tools: [
-          {
-            name: listMatters.tool,
-            description: "List the matters the member may open.",
-            inputSchema: {
-              type: "object",
-              properties: { query: { type: "string" } },
-            },
-            annotations: { readOnlyHint: true },
-          },
-        ],
-      });
-    case "tools/call":
-      calls.push(params);
-      return answer({
-        content: [{ type: "text", text: JSON.stringify(listMatters.output) }],
-      });
-    default:
-      return Response.json({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32_601, message: `No ${method} here` },
-      });
-  }
-};
-
-/**
- * Codex's Linux sandbox starts Codex again inside itself, so the run must be
- * able to read its program; those of macOS and Windows, for which stella
- * installs Codex, do not.
- */
-const sandboxTools = (executable: string) =>
-  process.platform === "linux" ? [path.dirname(executable)] : [];
-
-type Computer = {
-  provider: LocalProvider;
-  /** The run's folder, holding the lease. */
-  workspaceDir: string;
-  /** Another chat's folder, which the run may neither read nor write. */
-  otherChatDir: string;
-  /** What the run asked of the stella server's tools. */
-  stellaCalls: readonly unknown[];
-  /** Settles once Codex answered the first steer: it holds the message. */
-  steerAnswered: Promise<void>;
-  startTurn: (overrides?: Partial<HarnessTurnInput>) => Promise<HarnessTurn>;
-};
-
-type Script =
-  | readonly ProviderReply[]
-  | ((folders: { otherChatDir: string }) => readonly ProviderReply[]);
-
-/** Tells from the protocol log when Codex answered the first `turn/steer`. */
-const steerWatch = () => {
-  const answered = deferred();
-  let requestId: string | undefined;
-  const log = (line: string) => {
-    requestId ??= / out method=turn\/steer (id=\d+) /u.exec(line)?.[1];
-    if (requestId !== undefined && line.includes(` in ${requestId} `)) {
-      answered.resolve();
-    }
-  };
-  return { answered: answered.promise, log };
-};
-
-/**
- * A computer with the pinned Codex, new homes and `script` as its model. A
- * turn the model had no capacity for tries again once `nextTry` settles.
- */
-const onComputer = async (
-  script: Script,
-  body: (computer: Computer) => Promise<void>,
-  {
-    nextTry = Promise.resolve(),
-    features = [],
-  }: { nextTry?: Promise<void>; features?: readonly string[] } = {},
-) => {
-  const { executable } =
-    pinnedCodex.status === "installed"
-      ? pinnedCodex
-      : panic(`CI installs the pinned Codex, but ${pinnedCodex.reason}`);
-  const root = realpathSync(
-    mkdtempSync(path.join(tmpdir(), "stella-real-codex-")),
-  );
-  roots.push(root);
-  const folder = (name: string) => {
-    const created = path.join(root, name);
-    mkdirSync(created);
-    return created;
-  };
-  const home = folder("home");
-  const codexHome = folder("codex-home");
-  const workspaceDir = folder("chat");
-  const otherChatDir = folder("other-chat");
-  const cacheDir = folder("cache");
-  writeFileSync(path.join(workspaceDir, "lease.txt"), LEASE);
-  writeFileSync(path.join(otherChatDir, "settlement.txt"), OTHER_CHAT);
-  const stellaCalls: unknown[] = [];
-  const steer = steerWatch();
-
-  await withFakeServer(stellaServer(stellaCalls), async (stella) => {
-    await withLocalProvider(
-      typeof script === "function" ? script({ otherChatDir }) : script,
-      async (provider) => {
-        writeLocalCodexConfig(codexHome, provider.baseUrl, features);
-        const adapter = createCodexHarnessAdapter({
-          launch: { executable, args: ["app-server"] },
-          protocolLog: {
-            type: "redacted",
-            log: steer.log,
-            fingerprintKey: new Uint8Array(32),
-          },
-          codexHome,
-          environment: {
-            HOME: home,
-            PATH: process.env["PATH"] ?? "",
-            ...LOOPBACK_ONLY,
-          },
-          clientVersion: "0.0.1",
-          gracePeriodMs: 5000,
-          requestTimeoutMs: HANG_GUARD_MS,
-          capacityRetry: {
-            maxAttempts: 1,
-            baseDelayMs: 0,
-            maxDelayMs: 0,
-            sleep: async () => {
-              await nextTry;
-            },
-          },
-          onBackgroundError: (error) => {
-            backgroundErrors.push(error);
-          },
-        });
-        await body({
-          provider,
-          workspaceDir,
-          otherChatDir,
-          stellaCalls,
-          steerAnswered: steer.answered,
-          startTurn: async (overrides) => {
-            const started = await adapter.startTurn({
-              runId: "run-1",
-              threadId: "stella-thread-1",
-              workspaceDir,
-              cacheDir,
-              // As the desktop names them: everything but the run's own.
-              unreadablePaths: [root],
-              model: LOCAL_MODEL,
-              reasoningEffort: null,
-              instructions: "Use the stella MCP server.",
-              policy: { network: "open", fs: "workspace", approvals: "ask" },
-              mcp: {
-                serverName: FAKE_STELLA_SERVER,
-                url: `${stella.baseUrl}/mcp`,
-                token: MCP_TOKEN,
-              },
-              stellaTools: async () =>
-                Result.ok({ all: new Set(), reads: new Set() }),
-              browser: null,
-              transcript: [{ role: "user", content: "Find the leases." }],
-              inputFiles: [],
-              continuation: { type: "fresh" },
-              skillFolders: [],
-              networkHosts: [],
-              toolPath: sandboxTools(executable),
-              ...overrides,
-            });
-            if (Result.isError(started)) {
-              throw started.error;
-            }
-            running.push(started.value);
-            return started.value;
-          },
-        });
-      },
-    );
-  });
-};
 
 type Attended = {
   onText?: (delta: string) => Promise<void> | void;

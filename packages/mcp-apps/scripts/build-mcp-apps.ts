@@ -1,8 +1,6 @@
-import tailwindcss from "@tailwindcss/postcss";
 import { panic, Result } from "better-result";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import postcss from "postcss";
 
 import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 import { repoRelativePath } from "@stll/portable-path";
@@ -16,6 +14,7 @@ import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plu
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
+import { NODE_ENV, readBuildNodeEnv } from "../../runtime-mode/src/index";
 import { assembleMcpAppDocument } from "../src/app-document";
 import type { McpAppDocumentParts } from "../src/app-document";
 import {
@@ -119,9 +118,20 @@ const sourceFile = (file: string) => {
 };
 const styleInput = path.resolve(generatedRoot, "../style.css");
 const styleSource = await sourceFile(styleInput).text();
-const styles = await postcss([tailwindcss()]).process(styleSource, {
-  from: styleInput,
-});
+const tailwindBuild = Bun.spawnSync([
+  "bun",
+  "--bun",
+  "tailwindcss",
+  "-i",
+  styleInput,
+  ...(readBuildNodeEnv() === NODE_ENV.production ? ["--minify"] : []),
+]);
+if (!tailwindBuild.success) {
+  panic(
+    `Tailwind CSS failed for ${styleInput}:\n${tailwindBuild.stderr.toString()}`,
+  );
+}
+const stylesCss = tailwindBuild.stdout.toString();
 reportGenerationReads(
   repoRoot,
   declaredStyleSources(styleSource).map((file) => path.join(repoRoot, file)),
@@ -219,21 +229,11 @@ const inlineReaderFonts = {
 } satisfies Bun.BunPlugin;
 // The resource contract only allows data: fonts. UI text uses upright sans;
 // legal-body emphasis uses the reader's separate serif face, not sans italics.
-const fontStyles = postcss.parse(
-  await sourceFile(path.join(webRoot, "src/fonts.css")).text(),
+const rawFonts = await sourceFile(path.join(webRoot, "src/fonts.css")).text();
+let fonts = rawFonts.replace(
+  /@font-face\s*\{[^}]*font-style\s*:\s*italic\s*(?:;|(?=\}))[^}]*\}\s*/gu,
+  "",
 );
-fontStyles.walkAtRules("font-face", (face) => {
-  const italic = face.nodes?.some(
-    (node) =>
-      node.type === "decl" &&
-      node.prop === "font-style" &&
-      node.value === "italic",
-  );
-  if (italic) {
-    face.remove();
-  }
-});
-let fonts = fontStyles.toString();
 const paths = [...fonts.matchAll(/url\("(\/fonts\/[^" ]+)"\)/gu)].map((match) =>
   match.at(1),
 );
@@ -251,7 +251,7 @@ for (const fontPath of paths) {
 }
 await writeGenerated(
   path.join(generatedRoot, "style.css"),
-  `${fonts}\n${styles.css}`,
+  `${fonts}\n${stylesCss}`,
 );
 
 if (Bun.argv.includes("--shared-assets-only")) {

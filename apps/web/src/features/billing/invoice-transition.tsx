@@ -1,4 +1,4 @@
-import { createContext, use } from "react";
+import { createContext, use, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -119,7 +119,7 @@ type InvoiceTransitionButtonProps = {
 
 /** A button that changes an invoice's status, blocked while one is changing. */
 export const InvoiceTransitionButton = ({
-  transition: { state, isOutdated, run },
+  transition,
   action,
   children,
   variant,
@@ -128,6 +128,12 @@ export const InvoiceTransitionButton = ({
   onDone,
 }: InvoiceTransitionButtonProps) => {
   const t = useTranslations();
+  const { state, isOutdated, run, paymentInstruction } = transition;
+  const [confirming, setConfirming] = useState(false);
+  const review =
+    action === "finalize" &&
+    paymentInstruction !== null &&
+    paymentInstruction !== undefined;
   const block = useTransitionBlock(state);
   const disabledReason =
     block ?? blockedReason ?? (isOutdated ? t("common.loading") : undefined);
@@ -138,16 +144,34 @@ export const InvoiceTransitionButton = ({
     }
   };
   return (
-    <Button
-      disabled={disabledReason !== undefined}
-      disabledReason={disabledReason}
-      loading={state.type === "running" && state.action === action}
-      onClick={() => detached(change(), "invoices.change-status")}
-      size={size}
-      variant={variant}
-    >
-      {children}
-    </Button>
+    <>
+      <Button
+        disabled={disabledReason !== undefined}
+        disabledReason={disabledReason}
+        loading={state.type === "running" && state.action === action}
+        onClick={() =>
+          review
+            ? setConfirming(true)
+            : detached(change(), "invoices.change-status")
+        }
+        size={size}
+        variant={variant}
+      >
+        {children}
+      </Button>
+      {review && (
+        <InvoiceTransitionConfirm
+          action={action}
+          transition={transition}
+          open={confirming}
+          onOpenChange={setConfirming}
+          title={t(`billing.invoices.payments.methods.${paymentInstruction}`)}
+          description={t("billing.invoiceComposer.instructionReview")}
+          confirmLabel={t("billing.invoices.finalize")}
+          onDone={onDone}
+        />
+      )}
+    </>
   );
 };
 
@@ -155,6 +179,7 @@ type InvoiceTransitionConfirmProps = {
   transition: InvoiceTransition;
   action: InvoiceTransitionAction;
   title: string;
+  onDone?: (() => void) | undefined;
   description: ReactNode;
   confirmLabel: string;
   open: boolean;
@@ -163,7 +188,8 @@ type InvoiceTransitionConfirmProps = {
 
 /** Asks before a status change that cannot be taken back. */
 export const InvoiceTransitionConfirm = ({
-  transition: { run, version },
+  transition: { run, version, paymentInstruction },
+  onDone,
   action,
   ...question
 }: InvoiceTransitionConfirmProps) => {
@@ -172,9 +198,18 @@ export const InvoiceTransitionConfirm = ({
   // one read behind the dialog has not been seen.
   const [seenVersion] = useKeyedState(String(question.open), version);
   const confirm = async (): Promise<DestructiveConfirmOutcome> => {
-    const result = await run(action, { errorOwner: "dialog", seenVersion });
+    const result = await run(action, {
+      errorOwner: "dialog",
+      seenVersion,
+      ...(action === "finalize" &&
+      paymentInstruction !== null &&
+      paymentInstruction !== undefined
+        ? { confirmPaymentInstruction: paymentInstruction }
+        : {}),
+    });
     // The page itself says when the status is unknown or out of date.
     if (isTransitionDone(result)) {
+      onDone?.();
       return "done";
     }
     switch (result.type) {

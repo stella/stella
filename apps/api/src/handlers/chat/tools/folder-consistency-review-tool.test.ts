@@ -160,6 +160,17 @@ describe("review_folder_consistency", () => {
       promptCachingEnabled: false,
       refRegistry,
       safeDb: createSafeDb(),
+      // The folder's first document, open in a version before its current one.
+      shownVersion: {
+        type: "earlier",
+        entityId: toSafeId<"entity">(indexedId(10)),
+        workspaceId,
+        fieldId: fieldIdAt(0),
+        versionId: toSafeId<"entityVersion">(indexedId(99)),
+        versionNumber: 1,
+        fileName: "document-1.pdf",
+        mimeType: "application/pdf",
+      },
       toolWorkspaceIds: resolveToolWorkspaceIds({
         pinnedIds: [],
         accessibleWorkspaceIds: [workspaceId],
@@ -193,6 +204,9 @@ describe("review_folder_consistency", () => {
       { documentRef: "ent_22", name: "Document 21" },
     ]);
     expect(output.documentsNotCheckedOmittedCount).toBe(0);
+    expect(output.versionRead).toBe(
+      "The document on the user's screen was reviewed in its current version, not in the version on screen.",
+    );
     expect(output.citations).toEqual([
       {
         type: "pdf-bates",
@@ -256,6 +270,7 @@ describe("review_folder_consistency", () => {
             }
           : createFileContent(index),
       ),
+      shownVersion: undefined,
       toolWorkspaceIds: resolveToolWorkspaceIds({
         pinnedIds: [],
         accessibleWorkspaceIds: [workspaceId],
@@ -284,6 +299,7 @@ describe("review_folder_consistency", () => {
       },
     ]);
     expect(output.documentsNotChecked).toEqual([]);
+    expect(output).not.toHaveProperty("versionRead");
   });
 
   test("does not register without an authorized matter", () => {
@@ -297,6 +313,7 @@ describe("review_folder_consistency", () => {
         promptCachingEnabled: false,
         refRegistry: createChatRefRegistry(),
         safeDb: createSafeDb(),
+        shownVersion: undefined,
         toolWorkspaceIds: resolveToolWorkspaceIds({
           pinnedIds: [],
           accessibleWorkspaceIds: [],
@@ -324,6 +341,7 @@ describe("review_folder_consistency", () => {
       promptCachingEnabled: false,
       refRegistry,
       safeDb,
+      shownVersion: undefined,
       toolWorkspaceIds: resolveToolWorkspaceIds({
         pinnedIds: [],
         accessibleWorkspaceIds: [workspaceId],

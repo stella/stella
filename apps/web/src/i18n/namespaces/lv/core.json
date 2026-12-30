@@ -184,6 +184,7 @@
     "done": "Gatavs",
     "doubleClickToRename": "Veiciet dubultklikšķi, lai pārdēvētu",
     "download": "Lejupielādēt",
+    "downloadAnyway": "Tomēr lejupielādēt",
     "downloadCopy": "Lejupielādēt kopiju",
     "downloadOriginal": "Lejupielādēt oriģinālu",
     "downloading": "Notiek lejupielāde…",
@@ -376,6 +377,9 @@
     "lastPageReached": "Atvērta pēdējā lapa.",
     "lastUpdated": "Pēdējoreiz atjaunināts",
     "layoutResetAfterProblem": "Pēc kļūmes tika atjaunots noklusējuma izkārtojums.",
+    "leaveUnsavedAction": "Iziet nesaglabājot",
+    "leaveUnsavedDescription": "Nesaglabātās izmaiņas tiks zaudētas.",
+    "leaveUnsavedTitle": "Vai iziet nesaglabājot?",
     "legalDatabase": "Juridiskā datubāze",
     "legislation": "Normatīvie akti",
     "letterhead": {
@@ -1096,9 +1100,11 @@
     "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Jūs izrakstījāties. Teksts paliek šeit.",
+    "leaveAction": "Tomēr iziet",
+    "leaveTitle": "Tomēr iziet?",
     "noOrganization": {
-      "description": "Jūsu teksts joprojām ir šeit. Ja tas jums ir vajadzīgs, nokopējiet to, pirms turpināt.",
-      "title": "Šajā lapā jūs vairs nevarat neko saglabāt"
+      "description": "Jūsu teksts joprojām ir šeit. Nokopējiet to, pirms turpināt. Ja vēlaties to saglabāt šeit, atveriet to pašu organizāciju citā cilnē.",
+      "title": "Šajā pārlūkā nav atvērta neviena organizācija"
     },
     "otherOrganization": {
       "continueIn": "Turpināt šeit: {organization}",

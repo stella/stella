@@ -27,6 +27,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -567,7 +568,11 @@ const ActivityExportMenu = ({
       return;
     }
 
-    downloadFile(exportBlob(format, result.value), `matter-activity.${format}`);
+    downloadFile(
+      exportBlob(format, result.value),
+      `matter-activity.${format}`,
+      "non-word",
+    );
   };
 
   const startExport = (format: "csv" | "json") => {
@@ -1165,17 +1170,24 @@ export const ActivityDetailsSheet = ({
           </DetailsGrid>
         </SheetPanel>
         <SheetFooter>
-          <SheetClose render={<Button variant="ghost" />}>
-            {t("common.close")}
-          </SheetClose>
-          {openTarget && (
-            <SheetClose
-              onClick={openTarget}
-              render={<Button variant="default" />}
-            >
-              {t("workspaces.overview.activity.details.openTarget")}
-            </SheetClose>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <SheetClose render={<Button variant="outline" />}>
+                {t("common.close")}
+              </SheetClose>
+            }
+            main={
+              openTarget && (
+                <SheetClose
+                  onClick={openTarget}
+                  render={<Button variant="default" />}
+                >
+                  {t("workspaces.overview.activity.details.openTarget")}
+                </SheetClose>
+              )
+            }
+          />
         </SheetFooter>
       </SheetPopup>
     </Sheet>

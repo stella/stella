@@ -17,6 +17,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import {
   isDisabledControl,
   pressWhenEnabled,
@@ -533,6 +534,10 @@ const serveSavedBuilder = ({
             sendMode: "raw-override",
           })),
         });
+      }
+      const dictation = chatDictationModels(pathname, request);
+      if (dictation !== undefined) {
+        return dictation;
       }
       unexpected.push(pathname);
       return Response.json(
@@ -1127,7 +1132,7 @@ const OWNER_ONLY_CONTROLS = [
   messages.chat.sendPrompt,
   messages.chat.stopResponse,
   messages.chat.editMessage,
-  messages.common.retry,
+  messages.common.regenerate,
   messages.chat.share.action,
   messages.chat.share.shared,
 ];
@@ -1540,7 +1545,7 @@ const turnActions = async (thread: ThreadResponse) => {
   const ui = await openThreadPage(createClient());
   await ui.findByText(ANSWER);
   const offered = [
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
     EDIT_OWNERS_MESSAGE,
   ].filter((name) => ui.queryAllByRole("button", { name }).length > 0);
@@ -1553,20 +1558,20 @@ test("any writer may answer again or edit anyone's message, the edit naming whos
   // On another person's turn, the owner and a co-worker alike get retry and
   // an edit that says it changes someone else's message.
   expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     EDIT_OWNERS_MESSAGE,
   ]);
   expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     EDIT_OWNERS_MESSAGE,
   ]);
   // On their own turn, the plain edit.
   expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
   ]);
   expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
   ]);
 });
@@ -2564,7 +2569,7 @@ test("a retry of an answer a thread refresh followed regenerates nothing", async
   const ui = await openThreadPage(client);
   await ui.findByText(ANSWER);
   const retryFirst = renderedClick(
-    ui.getByRole("button", { name: messages.common.retry }),
+    ui.getByRole("button", { name: messages.common.regenerate }),
   );
 
   stored = answeredTwice;
@@ -2579,7 +2584,7 @@ test("a retry of an answer a thread refresh followed regenerates nothing", async
   // The newer answer's own retry regenerates it.
   await testing.act(async () => {
     testing.fireEvent.click(
-      ui.getByRole("button", { name: messages.common.retry }),
+      ui.getByRole("button", { name: messages.common.regenerate }),
     );
   });
   await testing.waitFor(() => expect(sends).toHaveLength(1));

@@ -184,6 +184,7 @@
     "done": "Hotovo",
     "doubleClickToRename": "Dvojklikem přejmenujete",
     "download": "Stáhnout",
+    "downloadAnyway": "Stáhnout i tak",
     "downloadCopy": "Stáhnout kopii",
     "downloadOriginal": "Stáhnout originál",
     "downloading": "Stahování…",
@@ -376,6 +377,9 @@
     "lastPageReached": "Jste na poslední stránce.",
     "lastUpdated": "Naposledy aktualizováno",
     "layoutResetAfterProblem": "Po problému bylo obnoveno výchozí rozložení.",
+    "leaveUnsavedAction": "Odejít bez uložení",
+    "leaveUnsavedDescription": "O neuložené změny přijdete.",
+    "leaveUnsavedTitle": "Odejít bez uložení?",
     "legalDatabase": "Právní databáze",
     "legislation": "Legislativa",
     "letterhead": {
@@ -486,7 +490,7 @@
     "resetZoom": "Resetovat přiblížení",
     "restore": "Obnovit",
     "restoring": "Obnovování…",
-    "retry": "Spustit znovu",
+    "retry": "Zkusit znovu",
     "retrying": "Probíhá další pokus…",
     "role": "Role",
     "run": "Spustit",
@@ -1096,12 +1100,14 @@
     "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlášení vypršelo. Váš text tu zůstává.",
+    "leaveAction": "Přesto odejít",
+    "leaveTitle": "Přesto odejít?",
     "noOrganization": {
-      "description": "Váš text tu zůstal. Pokud ho potřebujete, zkopírujte si ho, než budete pokračovat.",
-      "title": "Na této stránce už nejde nic uložit"
+      "description": "Text tu zůstal. Než budete pokračovat, zkopírujte si ho. Pokud ho chcete uložit tady, otevřete stejnou organizaci na jiné kartě.",
+      "title": "V tomto prohlížeči není otevřená žádná organizace"
     },
     "otherOrganization": {
-      "continueIn": "Pokračovat v kanceláři {organization}",
+      "continueIn": "Pokračovat v organizaci {organization}",
       "notSent": "Zpráva se neodeslala. Text tu zůstal.",
       "signInToSave": "Váš text patří organizaci {organization}. Přihlaste se, otevřete organizaci {organization} a pak se vraťte na tuto kartu a text znovu uložte.",
       "signInToSaveUnnamed": "Váš text patří jiné organizaci. Přihlaste se, otevřete ji a pak se vraťte na tuto kartu a text znovu uložte.",
@@ -1125,7 +1131,7 @@
       "onlyOpen": "Přihlášení proběhlo přes organizaci {organization}, proto máte přístup jen k ní.",
       "openAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se {method} nebo přes danou organizaci.",
       "openCreated": "Pokud chcete otevřít organizaci {organization}, přihlaste se {method}.",
-      "pageNotice": "Vaše kancelář vyžaduje přihlášení pracovním účtem.",
+      "pageNotice": "Vaše organizace vyžaduje přihlášení pracovním účtem.",
       "passwordMethod": "heslem",
       "providerMethod": "přes účet {provider}",
       "signInRequiredDescription": "Přihlaste se přes tuto organizaci. Pak se vraťte na tuto kartu a zkuste to znovu.",
@@ -1133,7 +1139,7 @@
       "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },
     "twoFactor": {
-      "pageNotice": "Vaše kancelář vyžaduje při přihlášení ještě jeden krok.",
+      "pageNotice": "Vaše organizace vyžaduje při přihlášení ještě jeden krok.",
       "setUp": "Nastavit dvoufaktorové ověřování",
       "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
       "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování",

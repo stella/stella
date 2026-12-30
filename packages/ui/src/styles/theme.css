@@ -17,6 +17,7 @@
 @import "./inline-rename.css";
 @import "./collapsible.css";
 @import "./matter-tile.css";
+@import "./soft-surface.css";
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
@@ -954,6 +955,21 @@
    * plaintext would align the whole title to the left in an RTL row. */
   html[dir="rtl"] :where(.truncate:not(:has(> bdi:only-child))) {
     unicode-bidi: plaintext;
+  }
+  /* An isolated bdi leaves the clipping line without a direction, so a value
+   * that reads against the page would lose its start. Alone in the box, its
+   * text sets the line's direction; the box keeps its own direction for
+   * margins and padding, and the text the side its parent aligns to.
+   * TruncatedText marks the box: a bdi inside a sentence stays isolated. */
+  :where(.truncate[data-lone-value]:has(> bdi:only-child)) {
+    unicode-bidi: plaintext;
+    text-align: match-parent;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown -- Chromium's only name for the value */
+    text-align: -webkit-match-parent;
+  }
+  :where(.truncate[data-lone-value] > bdi:only-child) {
+    unicode-bidi: normal;
+    direction: inherit;
   }
 
   /* The skeleton shimmer sweeps a fixed physical direction; mirror it

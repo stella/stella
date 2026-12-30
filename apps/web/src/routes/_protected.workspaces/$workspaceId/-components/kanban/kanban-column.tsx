@@ -16,6 +16,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { ColorPicker, ColorPickerContent } from "@stll/ui/color-picker";
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -511,14 +512,23 @@ export const KanbanColumnActions = ({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <AlertDialogClose
-                render={<Button onClick={onDeleteAll} variant="destructive" />}
-              >
-                {t("workspaces.kanban.deleteAll")}
-              </AlertDialogClose>
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </AlertDialogClose>
+                }
+                main={
+                  <AlertDialogClose
+                    render={
+                      <Button onClick={onDeleteAll} variant="destructive" />
+                    }
+                  >
+                    {t("workspaces.kanban.deleteAll")}
+                  </AlertDialogClose>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

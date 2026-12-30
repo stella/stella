@@ -1,3 +1,6 @@
+import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
+
 import {
   OAUTH_UI_CONSENT_PATH,
   OAUTH_UI_LOGIN_PATH,
@@ -8,16 +11,13 @@ const OAUTH_SIGNATURE_PARAM = "sig";
 const OAUTH_QUERY_HASH_PARAM = "oauth_query";
 export const OAUTH_UI_PROVIDER_PARAM = "stella_provider";
 
-const OAUTH_LOGIN_PROVIDERS = ["apple", "google", "microsoft", "sso"] as const;
-export type OauthLoginProvider = (typeof OAUTH_LOGIN_PROVIDERS)[number];
-
 export const parseOauthLoginProvider = (
   value: string | null | undefined,
-): OauthLoginProvider | undefined => {
+): SignInOption | undefined => {
   if (typeof value !== "string") {
     return undefined;
   }
-  return OAUTH_LOGIN_PROVIDERS.find((candidate) => candidate === value);
+  return SIGN_IN_OPTIONS.find((candidate) => candidate === value);
 };
 
 const OAUTH_UI_FRONTEND_PATHS = {
@@ -35,7 +35,7 @@ type BridgeOauthUiRedirectOptions = {
   authOrigin: string;
   frontendUrl: string;
   location: string;
-  loginProvider?: OauthLoginProvider | undefined;
+  loginProvider?: SignInOption | undefined;
 };
 
 const isOauthUiPath = (

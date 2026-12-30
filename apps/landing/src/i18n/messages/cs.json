@@ -169,7 +169,7 @@
           "title": "Připojené nástroje"
         },
         "3": {
-          "body": "AI se zeptá dřív, než něco udělá, takže každý krok máte pod kontrolou.",
+          "body": "AI se zeptá dřív, než něco udělá. Co smí bez ptaní, určujete vy a kdykoli to můžete změnit.",
           "title": "Schválení před akcí"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "Ne. Než něco udělá, požádá o schválení, a u toho, co čte, ukazuje náhled zdroje, takže každý krok sledujete a potvrdíte.",
+          "answer": "Ne. Než něco udělá, požádá o schválení, pokud jste takovou akci předem nepovolili. U toho, co čte, ukazuje náhled zdroje.",
           "question": "Jedná AI bez schválení?"
         },
         "1": {
@@ -195,13 +195,13 @@
         },
         "2": {
           "answer": "Z vašich spisů, souborů, rejstříků a připojených nástrojů. AI funkce běží na vašich vlastních klíčích od poskytovatelů a odpovědi jsou podložené citacemi zdroje.",
-          "question": "Odkud jeho odpovědi pocházejí?"
+          "question": "Odkud odpovědi pocházejí?"
         }
       },
       "metaDescription": "Ptejte se svých spisů, dokumentů i rejstříků. AI jedná se schválením, opírá odpovědi o citace a rozšiřuje se o dovednosti i externí konektory.",
       "metaTitle": "AI chat pro právníky a jejich spisy | stella",
       "quickAnswer": {
-        "answer": "AI chat odpovídá na otázky nad vašimi spisy, soubory, obchodními rejstříky i připojenými nástroji. Než něco udělá, požádá o schválení, u toho, co čte, ukazuje náhled zdroje, a odpovědi opírá o citace. Rozšíříte ho o znovupoužitelné dovednosti a externí konektory kompatibilní s MCP.",
+        "answer": "AI chat odpovídá na otázky nad vašimi spisy, soubory, obchodními rejstříky i připojenými nástroji. Než něco udělá, požádá o schválení, pokud jste takovou akci předem nepovolili. U toho, co čte, ukazuje náhled zdroje a odpovědi opírá o citace. Rozšíříte ho o znovupoužitelné dovednosti a externí konektory kompatibilní s MCP.",
         "question": "Co AI chat umí?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Každá akce čeká na vaše schválení",
+            "0": "Každá akce čeká na vaše schválení, pokud jste ji předem nepovolili",
             "1": "Náhled zdroje ukazuje, z čeho AI v každém kroku vychází",
             "2": "Citace otevřou zdrojový dokument přesně v dané pasáži"
           },

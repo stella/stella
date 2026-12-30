@@ -111,7 +111,6 @@
       "supreme": "Juridictions suprêmes"
     },
     "coverage": {
-      "allCurrent": "Toutes les sources régulièrement mises à jour ont été consultées récemment",
       "censusComparison": "{stored} conservées / {publisher} publiées · {withText} avec texte",
       "censusComplete": "Complet",
       "censusIncomplete": "Incomplet",
@@ -120,6 +119,7 @@
       "completenessHelp": "Décisions conservées par rapport au décompte de l’éditeur, à son répertoire ou à un total relevé. Les décisions répertoriées par l’éditeur que le rapprochement a relevées comme manquantes ne sont pas comptées.",
       "councilOfEurope": "Conseil de l’Europe",
       "countryNavigation": "Accéder à un pays",
+      "countsAgree": "Les totaux concordent",
       "countsMatch": "Notre décompte du {storedDate} correspond au total de l’éditeur du {reportedDate}",
       "courtsHeading": "Par juridiction",
       "decisionYears": "Années des décisions",
@@ -372,6 +372,7 @@
       "oldestUnavailable": "Une recherche est triée par pertinence ou de la plus récente à la plus ancienne. Effacez la recherche pour afficher d'abord les décisions les plus anciennes.",
       "relevance": "Les plus pertinentes"
     },
+    "textTemporarilyUnavailable": "Texte de la décision temporairement indisponible",
     "viewer": {
       "abstract": "Résumé",
       "abstractAndTopics": "Résumé et thèmes",
@@ -1861,7 +1862,6 @@
     "importFailed": "L’historique local n’a pas pu être importé. Il est toujours enregistré sur cet appareil.",
     "inForceFrom": "En vigueur à partir du {date}",
     "newAndChangedLaws": "Lois nouvelles et modifiées",
-    "newFromHighestCourts": "Dernières décisions des plus hautes juridictions",
     "noRecent": "Aucune activité récente",
     "recent": "Récents",
     "recentCasesFilter": "Décisions",

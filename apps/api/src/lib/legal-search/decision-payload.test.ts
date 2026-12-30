@@ -5,11 +5,22 @@ import { SOURCE_ABSENT_TEXT } from "@stll/case-law-ingestion-core/decision-text"
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { assertProperty } from "@stll/property-testing";
 
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
+
 import {
   decisionBodyState,
   payloadCarriesDocument,
 } from "./decision-body-state";
 import { caseLawCanonicalPayload } from "./decision-payload";
+
+test("a late caption cannot establish an incoming decision body on its own", () => {
+  const payload = { ast: uohsCaption(), text: null, sections: null };
+  expect(payloadCarriesDocument(payload)).toBe(false);
+  expect(decisionBodyState(payload)).toEqual({
+    type: "absent",
+    reason: "empty",
+  });
+});
 
 test("the canonical writer refuses publisher markers and error pages across sources", () => {
   for (const text of [

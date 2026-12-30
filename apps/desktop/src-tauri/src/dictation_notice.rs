@@ -65,7 +65,7 @@ const SOUND_INPUT_URLS: [&str; 2] = [
 const SOUND_INPUT_URLS: [&str; 1] = ["ms-settings:sound"];
 
 /// What a notice says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeKind {
   /// The microphone could not be opened, or delivered nothing at all.
@@ -74,6 +74,8 @@ pub enum NoticeKind {
   NothingHeard,
   /// The chosen microphone was not connected; the system default records.
   MicrophoneMissing,
+  /// The Mac's lid is closed, cutting off its built-in microphone.
+  LidClosed,
   /// The chosen stella AI model is no longer offered and none of its
   /// provider, region and retention is: this computer transcribed instead.
   ModelWithdrawn,
@@ -91,6 +93,7 @@ impl NoticeKind {
     match failure {
       Failure::Microphone => Some(Self::Microphone),
       Failure::NothingHeard => Some(Self::NothingHeard),
+      Failure::LidClosed => Some(Self::LidClosed),
       Failure::Accessibility
       | Failure::ModelMissing
       | Failure::Transcription
@@ -112,6 +115,7 @@ impl NoticeKind {
       Self::ModelWithdrawn => 3,
       Self::LengthLimit => 4,
       Self::InstructionNotApplied => 5,
+      Self::LidClosed => 6,
     }
   }
 }
@@ -120,7 +124,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 6],
+  last_shown: [Option<Duration>; 7],
 }
 
 impl NoticeGate {
@@ -219,14 +223,18 @@ pub const fn fix_for(
       Some(NoticeFix::Request)
     }
     (NoticeKind::Microphone, _) if has_settings_page => Some(NoticeFix::OpenSettings),
+    (NoticeKind::Microphone, _) => None,
     (NoticeKind::NothingHeard, _) if has_settings_page => Some(NoticeFix::OpenSound),
-    (NoticeKind::MicrophoneMissing, _) => Some(NoticeFix::ChooseMicrophone),
+    (NoticeKind::NothingHeard, _) => None,
+    (NoticeKind::MicrophoneMissing | NoticeKind::LidClosed, _) => {
+      Some(NoticeFix::ChooseMicrophone)
+    }
     (NoticeKind::ModelWithdrawn, _) => Some(NoticeFix::ChooseModel),
-    _ => None,
+    (NoticeKind::LengthLimit | NoticeKind::InstructionNotApplied, _) => None,
   }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoticeSnapshot {
   kind: NoticeKind,
@@ -260,6 +268,10 @@ pub const fn notice_text(
     (NoticeKind::MicrophoneMissing, _) => (
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",
+    ),
+    (NoticeKind::LidClosed, _) => (
+      "dictation.notice.lidClosedTitle",
+      "dictation.notice.lidClosedBody",
     ),
     (NoticeKind::ModelWithdrawn, _) => {
       ("dictation.notice.modelTitle", "dictation.notice.modelBody")
@@ -322,7 +334,8 @@ pub fn listen_for_clicks(app: &AppHandle) {
         Some(
           NoticeKind::Microphone
           | NoticeKind::NothingHeard
-          | NoticeKind::MicrophoneMissing,
+          | NoticeKind::MicrophoneMissing
+          | NoticeKind::LidClosed,
         )
         | None => choose_microphone(&handle),
       }
@@ -499,35 +512,50 @@ fn close(app: &AppHandle) {
   }
 }
 
+fn snapshot_for(
+  shown: Option<Shown>,
+  requested: Option<NoticeKind>,
+  permission: PermissionStatus,
+  has_settings_page: bool,
+) -> NoticeSnapshot {
+  let kind = requested.unwrap_or_else(|| {
+    shown
+      .as_ref()
+      .map_or(NoticeKind::Microphone, |shown| shown.kind)
+  });
+  let matching = shown.filter(|shown| shown.kind == kind);
+  NoticeSnapshot {
+    kind,
+    fix: fix_for(kind, permission, has_settings_page),
+    input_device: matching
+      .as_ref()
+      .and_then(|shown| shown.input_device.clone()),
+    missing: matching.and_then(|shown| shown.missing),
+  }
+}
+
+fn action_kind(shown: Option<&Shown>, requested: Option<NoticeKind>) -> NoticeKind {
+  requested.unwrap_or_else(|| shown.map_or(NoticeKind::Microphone, |shown| shown.kind))
+}
+
 #[tauri::command]
 pub async fn dictation_notice_get_state(
   app: AppHandle,
+  kind: Option<NoticeKind>,
 ) -> Result<NoticeSnapshot, String> {
-  let Shown {
+  Ok(snapshot_for(
+    app.state::<DictationNotice>().shown(),
     kind,
-    input_device,
-    missing,
-  } = app.state::<DictationNotice>().shown().unwrap_or(Shown {
-    kind: NoticeKind::Microphone,
-    input_device: None,
-    missing: None,
-  });
-  Ok(NoticeSnapshot {
-    kind,
-    fix: fix_for(
-      kind,
-      permissions::status(&app, Permission::Microphone),
-      HAS_SETTINGS_PAGE,
-    ),
-    input_device,
-    missing,
-  })
+    permissions::status(&app, Permission::Microphone),
+    HAS_SETTINGS_PAGE,
+  ))
 }
 
 #[tauri::command]
 pub async fn dictation_notice_respond(
   app: AppHandle,
   action: NoticeAction,
+  kind: Option<NoticeKind>,
 ) -> Result<(), String> {
   close(&app);
   match action {
@@ -538,15 +566,12 @@ pub async fn dictation_notice_respond(
     }
     NoticeAction::Fix => {}
   }
-  let kind = app
-    .state::<DictationNotice>()
-    .shown()
-    .map_or(NoticeKind::Microphone, |shown| shown.kind);
+  let kind = action_kind(app.state::<DictationNotice>().shown().as_ref(), kind);
   let fix_app = app.clone();
   tauri::async_runtime::spawn_blocking(move || match kind {
     NoticeKind::Microphone => permissions::request(&fix_app, Permission::Microphone),
     NoticeKind::NothingHeard => open_sound_input_settings(),
-    NoticeKind::MicrophoneMissing => {
+    NoticeKind::MicrophoneMissing | NoticeKind::LidClosed => {
       choose_microphone(&fix_app);
       Ok(())
     }
@@ -745,6 +770,54 @@ mod tests {
   }
 
   #[test]
+  fn a_closed_lid_is_told_once_and_leads_to_the_microphone_choice() {
+    let mut gate = NoticeGate::default();
+    assert_eq!(
+      gate.admit(Failure::LidClosed, at(100)),
+      Some(NoticeKind::LidClosed)
+    );
+    assert_eq!(gate.admit(Failure::LidClosed, at(110)), None);
+    assert!(gate.admit(Failure::Microphone, at(110)).is_some());
+    for status in [
+      PermissionStatus::NotDetermined,
+      PermissionStatus::Denied,
+      PermissionStatus::Granted,
+      PermissionStatus::NotApplicable,
+    ] {
+      assert_eq!(
+        fix_for(NoticeKind::LidClosed, status, false),
+        Some(NoticeFix::ChooseMicrophone)
+      );
+      assert_eq!(
+        fix_for(NoticeKind::LidClosed, status, true),
+        Some(NoticeFix::ChooseMicrophone)
+      );
+    }
+    assert_eq!(
+      notice_text(NoticeKind::LidClosed, PermissionStatus::Granted, true),
+      (
+        "dictation.notice.lidClosedTitle",
+        "dictation.notice.lidClosedBody"
+      )
+    );
+    assert_eq!(
+      serde_json::to_value(NoticeSnapshot {
+        kind: NoticeKind::LidClosed,
+        fix: Some(NoticeFix::ChooseMicrophone),
+        input_device: None,
+        missing: None,
+      })
+      .unwrap(),
+      serde_json::json!({
+        "kind": "lidClosed",
+        "fix": "chooseMicrophone",
+        "inputDevice": null,
+        "missing": null,
+      })
+    );
+  }
+
+  #[test]
   fn every_notice_text_is_in_every_locale() {
     for key in [
       "dictation.notice.title",
@@ -756,6 +829,8 @@ mod tests {
       "dictation.notice.inputDevice",
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",
+      "dictation.notice.lidClosedTitle",
+      "dictation.notice.lidClosedBody",
       "dictation.notice.chooseMicrophone",
       "dictation.notice.limitTitle",
       "dictation.notice.limitBody",
@@ -787,6 +862,51 @@ mod tests {
     assert_eq!(
       serde_json::from_value::<NoticeAction>(serde_json::json!("fix")).unwrap(),
       NoticeAction::Fix
+    );
+  }
+
+  #[test]
+  fn a_rate_limited_lid_closed_notice_still_gets_the_lid_closed_action() {
+    let mut gate = NoticeGate::default();
+    let mut shown = None;
+    let mut record = |failure: Failure, device: Option<&str>, now: Duration| {
+      if let Some(kind) = gate.admit(failure, now) {
+        shown = Some(Shown {
+          kind,
+          input_device: device.map(str::to_string),
+          missing: None,
+        });
+      }
+    };
+
+    record(Failure::LidClosed, None, at(0));
+    record(Failure::NothingHeard, Some("USB Mic"), at(5));
+    // Within REPEAT_WINDOW (30s): the repeated LidClosed notice is held back,
+    // so `shown` still carries NothingHeard.
+    record(Failure::LidClosed, None, at(10));
+    assert_eq!(
+      shown.as_ref().map(|entry| entry.kind),
+      Some(NoticeKind::NothingHeard)
+    );
+
+    let snapshot = snapshot_for(
+      shown.clone(),
+      Some(NoticeKind::LidClosed),
+      PermissionStatus::Granted,
+      true,
+    );
+    assert_eq!(
+      snapshot,
+      NoticeSnapshot {
+        kind: NoticeKind::LidClosed,
+        fix: Some(NoticeFix::ChooseMicrophone),
+        input_device: None,
+        missing: None,
+      }
+    );
+    assert_eq!(
+      action_kind(shown.as_ref(), Some(NoticeKind::LidClosed)),
+      NoticeKind::LidClosed
     );
   }
 }

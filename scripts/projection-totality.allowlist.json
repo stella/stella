@@ -68,6 +68,10 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
+    "file": "apps/api/src/handlers/chat/tools/registry-adapter/version-read-note.ts",
+    "reason": "not a client projection: it reads two version numbers and answers one sentence that names them"
+  },
+  {
     "file": "apps/api/src/handlers/clauses/read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
@@ -422,6 +426,10 @@
   {
     "file": "apps/api/src/handlers/workspaces/workspace-contacts-read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/ending-text/get.ts",
+    "reason": "not a row projection: it selects only the ids the deletion would take, and the answer is the shared contract's EndingText, counts and names built by apps/api/src/lib/entities/ending-text.ts; no row is returned"
   },
   {
     "file": "apps/api/src/handlers/entities/hidden-text/get.ts",

@@ -1,6 +1,6 @@
 import { readDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
 import { decisionBodyTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
@@ -34,7 +34,7 @@ export const decisionAnnotationTextPieces = async ({
     return { type: "unreadable" };
   }
   const { projection } = await resolveDecisionBodyPayload({
-    ast: hasUsableAst(ast) ? ast : null,
+    ast: hasReadableAst(ast) ? ast : null,
     readFulltext: async () => ({
       payload: await readFulltext(),
       unavailable: false,

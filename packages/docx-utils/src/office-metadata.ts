@@ -7,6 +7,7 @@ import {
 } from "slimdom";
 
 import { loadDocxArchive } from "./archive.ts";
+import { downloadFindings } from "./download-findings.ts";
 import { OOXML_NS } from "./namespaces.ts";
 
 const PROPERTY_FIELDS = new Set([
@@ -122,7 +123,7 @@ const XML_INSPECTION_BYTES = 16 * 1024 * 1024;
 const inspectParts = async (
   buffer: ArrayBuffer,
   sharing?: {
-    part: (path: string) => void;
+    part?: (path: string) => void;
     document: (doc: Document, path: string) => void;
   },
 ) => {
@@ -132,7 +133,7 @@ const inspectParts = async (
     let remaining = XML_INSPECTION_BYTES;
     let main = false;
     for (const { path, size } of archive.zip.entries()) {
-      sharing?.part(path);
+      sharing?.part?.(path);
       if (!isOfficeIdentityPart(path)) {
         continue;
       }
@@ -331,4 +332,13 @@ export const inspectDocxForSharing = async (buffer: ArrayBuffer) => {
       incomplete: inspection.unsupported,
     },
   } as const;
+};
+
+/** Inspect the outgoing copy. Never return text, identities or relationship targets. */
+export const inspectWordDownload = async (buffer: ArrayBuffer) => {
+  const findings = downloadFindings(wordElement, TRACKED);
+  const inspected = await inspectParts(buffer, {
+    document: findings.document,
+  });
+  return inspected.status === "inspected" ? findings.result() : inspected;
 };

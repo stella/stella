@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -277,20 +278,29 @@ export const EditBookDialog = ({
             <BookDetailsFields draft={draft} onChange={change} />
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={!isDirty || needsTitle || needsYear || save.isPending}
-              disabledReason={
-                needsYear
-                  ? t("internalLibrary.yearLabel")
-                  : t("internalLibrary.titleLabel")
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+              main={
+                <Button
+                  disabled={
+                    !isDirty || needsTitle || needsYear || save.isPending
+                  }
+                  disabledReason={
+                    needsYear
+                      ? t("internalLibrary.yearLabel")
+                      : t("internalLibrary.titleLabel")
+                  }
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </BlockingForm>
       </DialogPopup>

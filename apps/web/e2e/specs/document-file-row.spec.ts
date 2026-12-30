@@ -84,8 +84,13 @@ test("a failed save stands whole beside a file name that can be read", async ({
     await expect(line).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    // The page is painted before it takes edits; keys typed earlier are lost.
+    await expect(
+      page.locator('[aria-label="Document content"][contenteditable="true"]'),
+    ).toBeAttached({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
     await line.click();
     await page.keyboard.type("Annex");
+    await expect(line).toContainText("Annex");
     const failed = page
       .getByRole("navigation", { name: "Breadcrumb" })
       .getByRole("alert");

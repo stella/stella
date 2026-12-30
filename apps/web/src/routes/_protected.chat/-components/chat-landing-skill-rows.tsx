@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type {
@@ -85,6 +86,7 @@ const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
         <span className="min-w-0 flex-1">
           <LandingItemText
             hint={false}
+            icon={<SkillMark icon={skill.icon} size={16} />}
             meta={skill.description}
             title={skill.name}
           />

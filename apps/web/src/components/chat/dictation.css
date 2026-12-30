@@ -1,0 +1,162 @@
+/* Keep the composer's text and attachments mounted. Only the action row changes. */
+[data-chat-composer]:has([data-dictation]) {
+  container-type: inline-size;
+  --speech-gap: 10px;
+  --action-row: 2.75rem;
+}
+@media (pointer: coarse) {
+  [data-chat-composer]:has([data-dictation]) {
+    --action-row: 3.5rem;
+  }
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  > :has(> [data-slot="composer-trailing"]) {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 var(--speech-gap);
+  padding: 0;
+  align-items: center;
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  :is([data-slot="composer-leading"], [data-slot="composer-trailing"]) {
+  height: auto;
+  min-height: 44px;
+  padding: 0;
+  align-self: center;
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  [data-slot="composer-leading"] {
+  margin-inline-start: var(--speech-gap);
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  [data-slot="composer-trailing"] {
+  grid-column: 2;
+  margin-inline-end: var(--speech-gap);
+}
+[data-slot="composer-trailing"]:has([data-dictation])
+  > :not([data-dictation], [data-dictation] ~ *),
+[data-dictation-clock]:not(:empty) ~ * {
+  display: none;
+}
+
+/* The large empty landing field keeps its three lines and the action row.
+   The compact bar keeps a single 44px row. */
+[data-chat-composer="blank"]
+  [data-composer-layout="stacked"]:has([data-dictation])
+  > :has(> [data-slot="composer-trailing"]) {
+  min-height: calc(4.5rem + var(--action-row));
+  align-content: center;
+}
+[data-chat-composer="blank"]
+  [data-slot="composer-frame"]:has([data-dictation])
+  :has(> [data-slot="composer-text-region"]) {
+  display: none;
+}
+[data-chat-composer="draft"]
+  [data-slot="composer-frame"]:has([data-dictation])
+  :has(> [data-slot="composer-text-region"]) {
+  grid-column: 1/-1;
+}
+[data-chat-composer="draft"]
+  [data-slot="composer-frame"]:has([data-dictation])
+  :is([data-slot="composer-leading"], [data-slot="composer-trailing"]) {
+  grid-row: 2;
+  min-height: var(--action-row);
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  [data-slot="composer-leading"]
+  button,
+[data-dictation="listening"] button {
+  width: 44px;
+  height: 44px;
+}
+[data-slot="composer-frame"]:has([data-dictation])
+  [data-slot="composer-leading"]
+  button
+  svg,
+[data-dictation="listening"] button svg {
+  width: 20px;
+  height: 20px;
+}
+[data-dictation="listening"] {
+  gap: var(--speech-gap);
+}
+[data-dictation="listening"] [role="status"] {
+  font-size: 13px;
+  line-height: 16px;
+}
+[data-dictation-clock]:not(:empty) {
+  display: flex;
+  align-items: center;
+  color: var(--foreground);
+}
+[data-dictation="confirm"] {
+  padding: 8px 4px;
+}
+@container (width < 490px) {
+  [data-slot="composer-frame"]:has([data-dictation]) {
+    --speech-gap: 5px;
+  }
+  [data-dictation="listening"] > div:last-child {
+    gap: 0;
+  }
+  [data-slot="composer-frame"]:has([data-dictation="confirm"])
+    [data-slot="composer-leading"] {
+    display: none;
+  }
+  [data-slot="composer-trailing"]:has([data-dictation="confirm"]) {
+    grid-column: 1/-1;
+    margin-inline-start: var(--speech-gap);
+  }
+}
+/* A compact field has 44px inside its border. Keep that whole hit area
+   while leaving room around the visible buttons and their focus rings. */
+[data-composer-layout="bar"]:has([data-dictation])
+  [data-slot="composer-leading"]
+  button,
+[data-composer-layout="bar"] [data-dictation="listening"] button {
+  width: 36px;
+  height: 36px;
+  margin: 4px;
+}
+[data-composer-layout="bar"]:has([data-dictation])
+  [data-slot="composer-leading"]
+  button::after,
+[data-composer-layout="bar"] [data-dictation="listening"] button::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+[data-composer-layout="bar"] [data-dictation="listening"] canvas:only-of-type {
+  max-height: 34px;
+}
+[data-short-silence] {
+  display: none;
+}
+@container (width < 490px) {
+  /* Side slots keep the row's height. Their controls leave the tab order. */
+  [data-chat-composer]
+    > :has(> div > [data-dictation-clock]:not(:empty))
+    > div:not(:has(> [data-dictation-clock])) {
+    visibility: hidden;
+  }
+  [data-chat-composer] > :has(> div > [data-dictation-clock]:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  [data-composer-layout="bar"] [data-short-silence] {
+    display: block;
+  }
+  [data-composer-layout="bar"] [data-long-silence] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Adjacent 44px actions already fill their targets. Keep the shared
+   touch extension from crossing into the neighbouring action. */
+[data-composer-layout="stacked"] [data-dictation="listening"] button::after {
+  inset: -1px;
+}

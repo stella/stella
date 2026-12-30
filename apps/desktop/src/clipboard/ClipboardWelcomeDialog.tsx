@@ -116,7 +116,7 @@ export const ClipboardWelcomeDialog = ({
     >
       <DialogPopup
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-        className="bg-popover/94 max-w-232 border-0 shadow-2xl backdrop-blur-3xl"
+        className="max-w-232 border-0 shadow-2xl"
         showCloseButton={false}
         viewportClassName="grid-rows-[1fr_auto_1fr]"
       >

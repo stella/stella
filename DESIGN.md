@@ -353,6 +353,8 @@ When a screen needs a look the components lack, add it once here and in
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                                          |
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                                                   |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                                                   |
+| Mark for content that expands in place                             | `DisclosureChevron` (`open`, or the state of the trigger around it): `>` closed, `v` open. A chevron that always points down opens a menu.                                                                                         |
+| Single section with a native summary                               | `Disclosure` with a text `label` and the section content as children. The browser handles opening and closing before hydration.                                                                                                    |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
 | Choose how a step ends                                             | `DecisionBar` puts `main` last in a row and first in a stack. Use `others` for nearby actions and either `start` for a separate action or `destructive` for Delete. Set `footer` to stack on phones.                               |
 | Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                                        |
@@ -389,8 +391,9 @@ When a screen needs a look the components lack, add it once here and in
 needs the popup itself inside its existing dialog.
 
 `useDialogNoticeTarget` returns the place for a page notice just above the
-footer of the topmost dialog or sheet. The page owns the notice and its
-actions. Only the active copy announces the message.
+footer of the topmost dialog or sheet, or below the header of a sheet that has
+no footer; `useDialogNoticePlace` says which of the two. The page owns the
+notice and its actions. Only the active copy announces the message.
 
 `HighlightedTextarea` owns an editable text layer and its highlighted backdrop.
 Both share text metrics, inherited direction and scrolling; callers supply the
@@ -538,6 +541,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`
+- `Sidebar` `surface`: `soft`, `solid`
 - `Sidebar` `variant`: `floating`, `inset`, `sidebar`
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`

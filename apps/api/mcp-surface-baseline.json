@@ -55,9 +55,9 @@
       "default": {"title": 14, "description": 148, "inputSchema": 334, "outputSchema": 370, "annotations": 114, "payloadUtf8Bytes": 1124}
     },
     "delete_document": {
-      "advanced": {"title": 15, "description": 216, "inputSchema": 537, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1398},
-      "default": {"title": 15, "description": 216, "inputSchema": 537, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1398},
-      "documents": {"title": 15, "description": 216, "inputSchema": 537, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1398}
+      "advanced": {"title": 15, "description": 216, "inputSchema": 762, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1623},
+      "default": {"title": 15, "description": 216, "inputSchema": 762, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1623},
+      "documents": {"title": 15, "description": 216, "inputSchema": 762, "outputSchema": 370, "annotations": 115, "payloadUtf8Bytes": 1623}
     },
     "delete_matter": {
       "advanced": {"title": 13, "description": 167, "inputSchema": 331, "outputSchema": 370, "annotations": 113, "payloadUtf8Bytes": 1137},

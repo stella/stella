@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { INVOICE_EXPORT_FORMATS } from "@stll/api-contract/invoice-report";
 import { InvoiceExportUnsupportedError } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal } from "@stll/time";
@@ -10,15 +11,17 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
+import { buildInvoiceExportFile } from "@/api/lib/billing/invoice-export-file";
 import {
-  buildInvoiceExportFile,
-  INVOICE_EXPORT_FORMATS,
-} from "@/api/lib/billing/invoice-export-file";
-import {
+  invoiceAccountingRecords,
   loadInvoiceExport,
   MAX_EXPORT_INVOICES,
-  toExportRecords,
+  validateInvoiceSelection,
 } from "@/api/lib/billing/invoice-export-records";
+import {
+  invoiceXmlConflicts,
+  invoiceXmlRefusal,
+} from "@/api/lib/billing/invoice-xml-review";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -93,6 +96,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       body,
       request,
       recordAuditEvent,
+      memberRole,
     }) {
       const organizationId = session.activeOrganizationId;
       const loaded = yield* Result.await(
@@ -105,7 +109,28 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             }),
         ),
       );
-      const records = yield* toExportRecords(loaded, body.invoiceIds);
+      const selected = yield* validateInvoiceSelection(loaded, body.invoiceIds);
+      const conflicts = invoiceXmlConflicts(body.format, selected.invoices);
+      if (conflicts.length > 0) {
+        const refusal = yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await invoiceXmlRefusal(tx, {
+                conflicts,
+                sellers: loaded.sellers,
+                request,
+                organizationId,
+                userId: user.id,
+                memberRole,
+                workspaceIds: [
+                  ...new Set([workspaceId, ...loaded.matters.keys()]),
+                ],
+              }),
+          ),
+        );
+        return Result.err(refusal);
+      }
+      const records = yield* invoiceAccountingRecords(selected);
       const file = yield* Result.await(
         buildInvoiceExportFile({
           format: body.format,

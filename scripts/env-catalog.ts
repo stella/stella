@@ -187,6 +187,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "FEATURE_GENERATED_VIEWS",
   "FEATURE_INBOX_DOCUMENT_SCOUTS",
   "FEATURE_INVOICE_LINKS",
+  "FEATURE_INVOICE_PAYMENT_INSTRUCTIONS",
   "FEATURE_LEGAL_LISTS",
   "FEATURE_MANAGED_PROVIDER_CHECKS",
   "FEATURE_MATTER_DEADLINES",
@@ -583,6 +584,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable model-backed inbox producers that read processed documents and review runs.",
   FEATURE_INVOICE_LINKS:
     "Kill switch for sending and opening invoice links. Off by default, including local development; also requires the organization invoice-links invitation grant and time-billing access. History and revocation use normal invoice access.",
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS:
+    "Allow explicit payment instructions on new domestic invoices. Off by default in every mode. Enable only when all API tasks and rollback targets enforce confirmation at issue and preserve instructions on correction. Disable to pause new drafts without changing issued documents.",
   FEATURE_GOVERNED_WORKFLOW:
     "Enable governed work obligations and task workflow semantics.",
   FEATURE_LEGAL_LISTS:
@@ -1002,6 +1005,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   FEATURE_GENERATED_VIEWS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INBOX_DOCUMENT_SCOUTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INVOICE_LINKS: ENV_CREDENTIAL_KIND.notCredential,
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_LEGAL_LISTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MANAGED_PROVIDER_CHECKS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MATTER_DEADLINES: ENV_CREDENTIAL_KIND.notCredential,
@@ -1675,6 +1679,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_MCP_TOKEN",
   // The skill folder the fake harness CLIs' `reads_skill` scenario touches.
   "FAKE_SKILL_PATH",
+  // The settings the fake Codex reports in effect, in place of those asked.
+  "FAKE_CODEX_IN_EFFECT",
   // The pause between a paced fake Codex scenario's outputs.
   "FAKE_CODEX_PACE_MS",
   // The profile acknowledged by the fixture app server.

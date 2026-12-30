@@ -129,6 +129,45 @@ test("simultaneous account link claims have one result", async () => {
   expect(results.filter((result) => result.isErr())).toHaveLength(1);
 });
 
+test("repeating the same account link request renews one grant", async () => {
+  const input = await issue();
+  const later = new Date(now.getTime() + 30_000);
+  const repeated = await createDesktopLinkGrant({
+    correlationId: input.correlationId,
+    deviceJkt,
+    verifierHash: hashSha256Hex(verifier),
+    userId,
+    organizationId,
+    sessionId,
+    db,
+    now: later,
+  });
+  expect(repeated.isErr() ? repeated.error : undefined).toBeUndefined();
+  if (repeated.isOk()) {
+    expect(repeated.value.expiresAt).toBe("2026-01-01T12:01:30.000Z");
+  }
+  const claim = { ...input, now: new Date(now.getTime() + 75_000) };
+  expect((await consumeDesktopLinkGrant(claim)).isOk()).toBe(true);
+  expectRejected(await consumeDesktopLinkGrant(claim));
+});
+
+test("another session cannot renew an existing account link", async () => {
+  const input = await issue();
+  const other = await createDesktopLinkGrant({
+    correlationId: input.correlationId,
+    deviceJkt,
+    verifierHash: hashSha256Hex(verifier),
+    userId,
+    organizationId,
+    sessionId: "another-browser-session",
+    db,
+    now,
+  });
+  expect(other.isErr() ? other.error.status : undefined).toBe(409);
+  const claimed = await consumeDesktopLinkGrant(input);
+  expect(claimed.isOk() ? claimed.value.sessionId : undefined).toBe(sessionId);
+});
+
 test("issuing an account link does not replace an existing link", async () => {
   const input = await issue();
   const replacement = await createDesktopLinkGrant({
@@ -141,7 +180,7 @@ test("issuing an account link does not replace an existing link", async () => {
     db,
     now,
   });
-  expect(replacement.isErr()).toBe(true);
+  expect(replacement.isErr() ? replacement.error.status : undefined).toBe(409);
   expect((await consumeDesktopLinkGrant(input)).isOk()).toBe(true);
 });
 

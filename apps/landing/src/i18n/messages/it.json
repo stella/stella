@@ -169,7 +169,7 @@
           "title": "Strumenti collegati"
         },
         "3": {
-          "body": "L’AI chiede prima di agire, così hai il controllo di ogni passaggio.",
+          "body": "L’AI ti chiede il permesso prima di agire. Decidi tu cosa può fare senza chiedere e puoi cambiare idea in qualsiasi momento.",
           "title": "Approvazione prima di agire"
         },
         "4": {
@@ -186,7 +186,7 @@
       },
       "faqs": {
         "0": {
-          "answer": "No. Chiede l’approvazione prima di agire e mostra un’anteprima della fonte di ciò che legge, così puoi seguire e confermare ogni passaggio.",
+          "answer": "No. Ti chiede l’approvazione prima di agire, a meno che tu non abbia già autorizzato quel tipo di azione. Mostra un’anteprima della fonte di ciò che legge.",
           "question": "L’AI agisce in autonomia?"
         },
         "1": {
@@ -201,7 +201,7 @@
       "metaDescription": "Dialoga con pratiche, documenti, registri e strumenti collegati. L’AI agisce con approvazione, fonda le risposte su citazioni e si estende con skill.",
       "metaTitle": "Chat con l’AI per le pratiche legali | stella",
       "quickAnswer": {
-        "answer": "Nella chat l’AI lavora con le tue pratiche, i file, i registri delle imprese e gli strumenti collegati. Chiede l’approvazione prima di agire, mostra un’anteprima della fonte di ciò che legge e fonda le risposte su citazioni. Puoi estenderla con skill riutilizzabili e connettori esterni compatibili con MCP.",
+        "answer": "Nella chat l’AI lavora con le tue pratiche, i file, i registri delle imprese e gli strumenti collegati. Ti chiede l’approvazione prima di agire, a meno che tu non abbia già autorizzato quel tipo di azione. Mostra un’anteprima della fonte di ciò che legge e fonda le risposte su citazioni. Puoi estenderla con skill riutilizzabili e connettori esterni compatibili con MCP.",
         "question": "Cosa puoi fare nella chat con l’AI?"
       },
       "sections": {
@@ -215,7 +215,7 @@
         },
         "1": {
           "bullets": {
-            "0": "Ogni azione attende la tua approvazione prima di partire",
+            "0": "Ogni azione attende la tua approvazione, a meno che tu non l’abbia già autorizzata",
             "1": "Un’anteprima della fonte mostra che cosa ha letto l’AI a ogni passaggio",
             "2": "Le citazioni aprono il documento di origine nel passaggio esatto"
           },

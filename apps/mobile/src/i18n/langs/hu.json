@@ -50,11 +50,13 @@
     "answerSendFailed": "A választ nem sikerült elküldeni. Próbálja újra.",
     "answerStopped": "Leállítva.",
     "answerWorking": "Dolgozom…",
+    "answeredFromVersion": "Alapja a(z) {version}. verzió",
     "approvalAllowInConversation": "Engedélyezés ebben a csevegésben",
     "approvalAllowOnce": "Engedélyezés egyszer",
     "approvalAlwaysAllow": "Mindig engedélyezés",
     "approvalBrowserNote": "Engedélyezés után a számítógépe böngészőjében fut, a stella bővítményen keresztül.",
     "approvalDeny": "Elutasítás",
+    "approvalPlaceholders": "Ez a szöveg egy harmadik félhez kerül. A harmadik fél nem fogja látni, mi állt eredetileg az olyan helyőrzők mögött, mint {placeholder}.",
     "approvalTitle": "Engedélyezi ezt a műveletet?",
     "attachFile": "Fájl csatolása",
     "attachment": "Melléklet",
@@ -173,6 +175,9 @@
       "errorNeedsLogin": "A számítógépén futó AI újbóli bejelentkezést kér. Jelentkezzen be a stella desktopban, majd próbálja újra.",
       "errorNetworkPolicyUnavailable": "A szervezete korlátozza, mit érhet el az AI az interneten, és a számítógépén futó AI nem tudja betartani ezt a korlátot, ezért nem indult el. Frissítse a Claude Code-ot egy Macen, és válassza ki ehhez a csevegéshez, vagy kérdezzen meg egy rendszergazdát a korlátról, majd küldje el újra.",
       "errorNotReached": "A számítógépe nem vette át ezt a választ. Ellenőrizze, hogy a stella desktop meg van nyitva és csatlakozik, majd próbálja újra.",
+      "errorPermissionsChanged": "A stella leállította az AI-t, mert többet tehetett volna, mint amennyit engedélyezett. Ami már elkészült, megmarad.",
+      "errorPermissionsNotKept": "Az AI nem kezdett el dolgozni, mert többet tehetett volna, mint amennyit engedélyezett. Frissítse a stella desktop alkalmazást. Ha ez nem segít, forduljon a rendszergazdához.",
+      "errorPermissionsNotKeptBy": "Az AI nem kezdett el dolgozni, mert többet tehetett volna, mint amennyit engedélyezett. Frissítse a stella desktop alkalmazást és az AI által használt programot ({harness}). Ha ez nem segít, forduljon a rendszergazdához.",
       "errorRelinked": "A stella desktop újra lett kapcsolva a számítógépén, ezért ez a válasz leállt. Küldje el újra.",
       "errorRestoring": "A számítógépe még visszavonja a fájlmódosításokat. Néhány pillanat múlva küldje el újra.",
       "errorToolsUnavailable": "A számítógépén futó AI nem tudott csatlakozni a stella alkalmazás eszközeihez, ezért ez a válasz nem futott le. Ellenőrizze, hogy a számítógépe eléri-e a stella alkalmazást, majd próbálja újra.",
@@ -474,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Még egy ügy, amelyet nem tudsz megnyitni} other {Még # ügy, amelyet nem tudsz megnyitni}}",
       "whoHasAccess": "Kinek van hozzáférése"
     },
+    "shareAnswer": "Válasz megosztása",
     "shareRefusal": {
       "alreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "coworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",
@@ -890,7 +896,7 @@
     "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
     "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
     "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
-    "fullAccessAudio": "Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. A billentyűzet nem tárolja a begépelt szöveget.",
+    "fullAccessAudio": "A billentyűzet nem tárolja és nem küldi el a begépelt szöveget. A diktálás hanganyagát a szerver alakítja szöveggé. Készenlétben a mikrofon nem továbbít hangot.",
     "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással.",
     "fullAccessMicOff": "Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",
@@ -1249,6 +1255,10 @@
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },
+    "push": {
+      "offer": "Kapja meg ezeket a telefonján is, akkor is, ha a stella be van zárva.",
+      "turnOn": "Bekapcsolás"
+    },
     "title": "Értesítések",
     "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
@@ -1269,7 +1279,7 @@
     "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
     "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
     "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
-    "unavailable": "Még nincs szinkronizált csoport."
+    "unavailable": "Itt jelennek meg a rögzített elemek azon csoportjai, amelyeket a számítógépén futó stella alkalmazásból oszt meg."
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

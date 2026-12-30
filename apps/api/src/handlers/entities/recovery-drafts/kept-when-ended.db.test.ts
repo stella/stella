@@ -13,6 +13,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -23,11 +24,17 @@ import {
   fields,
   notifications,
   properties,
+  unsavedDocumentCopies,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createMembershipScopedDb,
+  createSafeDb,
+} from "@/api/db/scoped";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import askEndingText from "@/api/handlers/entities/ending-text/get";
 import listDrafts from "@/api/handlers/entities/recovery-drafts/list";
 import listMatterDrafts from "@/api/handlers/entities/recovery-drafts/matter/list";
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
@@ -37,6 +44,8 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { detachKeptDraftsOnTx } from "@/api/lib/entities/end-edits";
+import { readEndingText } from "@/api/lib/entities/ending-text";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/file-key";
 import { drainOwedWork } from "@/api/lib/idempotency/owed-work";
 import {
@@ -47,6 +56,11 @@ import {
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
+import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
+import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
+import { handleMcpToolCall } from "@/api/mcp/tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -58,7 +72,10 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -195,7 +212,10 @@ const seed = async () => {
   const safeDbFor = (userId: SafeId<"user">) =>
     asTestRaw<SafeDb>(createSafeDb(db, [workspaceId], organizationId, userId));
 
-  const edit = async (text: "saved" | "nothing-saved") => {
+  const edit = async (
+    text: "saved" | "nothing-saved",
+    author: keyof typeof actors = "author",
+  ) => {
     const id = createSafeId<"desktopEditSession">();
     const checkpointFileId = createSafeId<"userFile">();
     await db.insert(desktopEditSessions).values({
@@ -204,7 +224,7 @@ const seed = async () => {
       entityId: documentId,
       propertyId,
       baseVersionId: current,
-      createdBy: actors.author,
+      createdBy: actors[author],
       fileType: "docx",
       fileName: "Agreement.docx",
       checkpointFileId,
@@ -259,13 +279,18 @@ const seed = async () => {
     audited.push(...[events].flat());
   };
 
+  type Attempt = {
+    by?: keyof typeof actors;
+    /** The value of the question the person said yes to. */
+    confirmedUnsavedText?: string | undefined;
+  };
   const remove = async (
     entityId: SafeId<"entity">,
-    by: keyof typeof actors = "owner",
-  ) => {
-    const removed = await Result.gen(() =>
+    { by = "owner", confirmedUnsavedText }: Attempt,
+  ) =>
+    await Result.gen(() =>
       deleteEntitiesHandler({
-        body: { entityIds: [entityId] },
+        body: { entityIds: [entityId], confirmedUnsavedText },
         enqueueCleanup: async () => undefined,
         flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
         organizationId,
@@ -275,37 +300,182 @@ const seed = async () => {
         workspaceId,
       }),
     );
-    Result.unwrap(removed);
+  /** One request each, with its answer. */
+  const attempt = {
+    "deleting the document": async (request: Attempt = {}) =>
+      await remove(documentId, request),
+    "deleting its folder": async (request: Attempt = {}) =>
+      await remove(folderId, request),
+    "withdrawing the version": async ({
+      by = "owner",
+      confirmedUnsavedText,
+    }: Attempt = {}) =>
+      await Result.gen(() =>
+        deleteEntityVersionHandler({
+          safeDb: safeDbFor(actors[by]),
+          workspaceId,
+          entityId: documentId,
+          versionId: current,
+          deletedByUserId: actors[by],
+          confirmedUnsavedText,
+          recordAuditEvent: async () => undefined,
+          processPromotedVersion: async () => undefined,
+        }),
+      ),
+  };
+  /** Says yes when it is asked; fails the test when it is refused after that. */
+  const confirm = async (
+    ending: keyof typeof attempt,
+    by: keyof typeof actors = "owner",
+  ) => {
+    const asked = await attempt[ending]({ by });
+    const refusal = asked.isErr() ? asked.error : null;
+    if (HandlerError.is(refusal) && refusal.code === "unsaved_text_would_end") {
+      const confirmedUnsavedText = refusal.endingText?.confirmation;
+      Result.unwrap(await attempt[ending]({ by, confirmedUnsavedText }));
+      return;
+    }
+    Result.unwrap(asked);
+  };
+
+  /** The same endings as an agent or the command line asks for them. */
+  const callTool = async (args: Record<string, unknown>) => {
+    const identity = {
+      organizationId,
+      serverValidatedWorkspaceIds: [],
+      userId: actors.owner,
+    };
+    const scopedDb = driverScopedDb(createMembershipScopedDb(db, identity));
+    const accessible = await loadAccessibleMcpWorkspaces({
+      organizationId,
+      scopedDb,
+    });
+    const result = await handleMcpToolCall({
+      toolName: "delete_document",
+      args: { document_id: documentId, confirm: true, ...args },
+      context: asTestRaw<AuthorizedMcpRequestContext>({
+        accessibleWorkspaceIds: accessible.map(({ id }) => id),
+        accessibleWorkspaceIdSet: new Set(accessible.map(({ id }) => id)),
+        accessibleWorkspaceStatusById: new Map(
+          accessible.map(({ id, status }) => [id, status]),
+        ),
+        accessibleWorkspaces: accessible,
+        grantedScopes: MCP_ALL_RESOURCE_SCOPES,
+        memberRole: "owner",
+        organizationId,
+        recordAuditEvent,
+        safeDb: asTestRaw<SafeDb>(createMembershipSafeDb(db, identity)),
+        scopedDb,
+        toolConfirmation: TOOL_CONFIRMATION.caller,
+        userId: actors.owner,
+        userEmail: "owner@example.test",
+      }),
+    });
+    const item = result.content.at(0);
+    return {
+      failed: result.isError === true,
+      text: item?.type === "text" ? item.text : "",
+    };
+  };
+
+  /** What the dialog asks the server when it opens. */
+  const ask = async (
+    ending: keyof typeof attempt,
+    by: keyof typeof actors = "owner",
+    memberRole: AuthorizedMemberRole = sessionMemberRole(
+      by === "owner" ? "owner" : "member",
+    ),
+  ) => {
+    const userId = actors[by];
+    const targets = {
+      "deleting the document": { type: "items", entityIds: [documentId] },
+      "deleting its folder": { type: "items", entityIds: [folderId] },
+      "withdrawing the version": { type: "version", versionId: current },
+    } as const;
+    const target = targets[ending];
+    // Rights come from the membership, not from a list the test vouches for.
+    const scopedDb = createMembershipScopedDb(db, {
+      organizationId,
+      serverValidatedWorkspaceIds: [],
+      userId,
+    });
+    return await askEndingText.handler(
+      createTestHandlerContext<Parameters<typeof askEndingText.handler>[0]>({
+        workspaceId,
+        memberRole,
+        session: { activeOrganizationId: organizationId },
+        user: { id: userId, email: `${userId}@example.test` },
+        params: { workspaceId },
+        body:
+          target.type === "items"
+            ? { type: target.type, entityIds: [...target.entityIds] }
+            : target,
+        // The route is declared as one that only reads: any write fails here.
+        safeDb: safeDbFromScoped(
+          async (run) =>
+            await driverScopedDb(scopedDb)(async (tx) => {
+              await tx.execute(sql`SET TRANSACTION READ ONLY`);
+              return await run(tx);
+            }),
+        ),
+        scopedDb: NO_DB,
+        audit: async () => panic("A question records nothing"),
+      }),
+    );
+  };
+
+  /** Text the author's browser kept because the editor could not save it. */
+  const keepCopy = async (author: keyof typeof actors = "author") => {
+    const id = createSafeId<"unsavedDocumentCopy">();
+    await db.insert(unsavedDocumentCopies).values({
+      id,
+      workspaceId,
+      entityId: documentId,
+      sessionId: createSafeId<"desktopEditSession">(),
+      propertyId,
+      createdBy: actors[author],
+      fileName: "Agreement.docx",
+      revision: 1,
+      format: "docx",
+      fileId: createSafeId<"userFile">(),
+      sizeBytes: 8,
+      sha256Hex: "c".repeat(64),
+    });
+    return id;
+  };
+
+  const isThere = async () => {
+    const [document] = await db
+      .select({ currentVersionId: entities.currentVersionId })
+      .from(entities)
+      .where(eq(entities.id, documentId));
+    return document?.currentVersionId === current;
   };
 
   return {
     actors,
+    ask,
+    attempt,
     audited,
+    callTool,
+    current,
     documentId,
     edit,
+    folderId,
+    /** Whether the document still stands with the version that was current. */
+    isThere,
+    keepCopy,
     keepMany,
     organizationId,
     workspaceId,
     removeDocument: async (by: keyof typeof actors) =>
-      await remove(documentId, by),
-    /** Each one fails the test when it is refused. */
+      await confirm("deleting the document", by),
     end: {
-      "deleting the document": async () => await remove(documentId),
-      "deleting its folder": async () => await remove(folderId),
-      "withdrawing the version": async () => {
-        const withdrawn = await Result.gen(() =>
-          deleteEntityVersionHandler({
-            safeDb: safeDbFor(actors.owner),
-            workspaceId,
-            entityId: documentId,
-            versionId: current,
-            deletedByUserId: actors.owner,
-            recordAuditEvent: async () => undefined,
-            processPromotedVersion: async () => undefined,
-          }),
-        );
-        Result.unwrap(withdrawn);
-      },
+      "deleting the document": async () =>
+        await confirm("deleting the document"),
+      "deleting its folder": async () => await confirm("deleting its folder"),
+      "withdrawing the version": async () =>
+        await confirm("withdrawing the version"),
     },
     /** The author leaves the matter themselves. */
     leave: async () =>
@@ -444,6 +614,462 @@ const endings = [
   "deleting its folder",
   "withdrawing the version",
 ] as const satisfies readonly (keyof Seeded["end"])[];
+
+/** What a request is refused with, or null when it went through. */
+const questionOf = (
+  answer: Awaited<ReturnType<Seeded["attempt"][(typeof endings)[number]]>>,
+) => {
+  if (answer.isOk()) {
+    return null;
+  }
+  const { error } = answer;
+  if (!HandlerError.is(error)) {
+    return panic("The request failed instead of answering", error);
+  }
+  return { status: error.status, code: error.code, ...error.endingText };
+};
+
+const NOBODY = { own: false, names: [], others: 0 };
+
+describe("before saved text ends", () => {
+  test.each(endings)(
+    "%s asks, names the author, and leaves everything as it is",
+    async (ending) => {
+      const matter = await seed();
+      const { id } = await matter.edit("saved");
+
+      const question = questionOf(await matter.attempt[ending]());
+
+      expect(question).toEqual({
+        status: 409,
+        code: "unsaved_text_would_end",
+        confirmation: expect.any(String),
+        documents: 1,
+        kept: { own: false, names: ["author"], others: 0 },
+        keptDays: 30,
+        lost: NOBODY,
+      });
+      expect(await matter.isThere()).toBe(true);
+      expect((await readEdit(id))?.status).toBe("open");
+      expect(await tellAuthors(matter)).toEqual([]);
+    },
+  );
+
+  test.each(endings)("%s goes ahead with the answer", async (ending) => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved");
+    const question = questionOf(await matter.attempt[ending]());
+
+    const answer = await matter.attempt[ending]({
+      confirmedUnsavedText: question?.confirmation,
+    });
+
+    expect(questionOf(answer)).toBeNull();
+    expect(await matter.isThere()).toBe(false);
+    expect((await readEdit(id))?.status).toBe("revoked");
+  });
+
+  test.each(endings)(
+    "%s asks nothing when no text is saved",
+    async (ending) => {
+      const matter = await seed();
+      await matter.edit("nothing-saved");
+
+      expect(questionOf(await matter.attempt[ending]())).toBeNull();
+      expect(await matter.isThere()).toBe(false);
+    },
+  );
+
+  test.each(endings)(
+    "%s is refused when an edit saves its first text after the question found none",
+    async (ending) => {
+      const matter = await seed();
+      const { id } = await matter.edit("nothing-saved");
+      expect(await matter.ask(ending)).toEqual({ endingText: null });
+      await db
+        .update(desktopEditSessions)
+        .set({
+          checkpointSha256Hex: "b".repeat(64),
+          checkpointSizeBytes: 8,
+          checkpointUpdatedAt: dbClock.now(),
+        })
+        .where(eq(desktopEditSessions.id, id));
+
+      expect(questionOf(await matter.attempt[ending]())).toMatchObject({
+        status: 409,
+        code: "unsaved_text_would_end",
+        kept: { own: false, names: ["author"], others: 0 },
+      });
+      expect(await matter.isThere()).toBe(true);
+      expect((await readEdit(id))?.status).toBe("open");
+    },
+  );
+
+  test.each(endings)(
+    "%s asks again when another person saved text since the question",
+    async (ending) => {
+      const matter = await seed();
+      await matter.edit("saved");
+      const first = questionOf(await matter.attempt[ending]());
+      const later = await matter.edit("saved", "colleague");
+
+      const second = questionOf(
+        await matter.attempt[ending]({
+          confirmedUnsavedText: first?.confirmation,
+        }),
+      );
+
+      expect(second).toMatchObject({
+        code: "unsaved_text_would_end",
+        kept: { own: false, names: ["author", "colleague"], others: 0 },
+      });
+      expect(second?.confirmation).not.toBe(first?.confirmation);
+      expect(await matter.isThere()).toBe(true);
+      expect((await readEdit(later.id))?.status).toBe("open");
+    },
+  );
+
+  test.each(endings)(
+    "%s does not ask again for newer text of an edit it named",
+    async (ending) => {
+      const matter = await seed();
+      const { id } = await matter.edit("saved");
+      const question = questionOf(await matter.attempt[ending]());
+      await db
+        .update(desktopEditSessions)
+        .set({
+          checkpointSha256Hex: "d".repeat(64),
+          checkpointSizeBytes: 9,
+          checkpointUpdatedAt: dbClock.now(),
+        })
+        .where(eq(desktopEditSessions.id, id));
+
+      const answer = await matter.attempt[ending]({
+        confirmedUnsavedText: question?.confirmation,
+      });
+
+      expect(questionOf(answer)).toBeNull();
+      expect(await readEdit(id)).toMatchObject({
+        status: "revoked",
+        sizeBytes: 9,
+      });
+    },
+  );
+
+  test.each(endings)(
+    "the question before %s carries the answer it accepts",
+    async (ending) => {
+      const matter = await seed();
+      expect(await matter.ask(ending)).toEqual({ endingText: null });
+      await matter.edit("saved");
+      await matter.keepCopy("colleague");
+
+      const asked = await matter.ask(ending);
+
+      const { status, code, ...refused } =
+        questionOf(await matter.attempt[ending]()) ?? panic("It asks");
+      expect({ status, code }).toEqual({
+        status: 409,
+        code: "unsaved_text_would_end",
+      });
+      expect(asked).toMatchObject({ endingText: refused });
+    },
+  );
+
+  test.each(endings)(
+    "the question before %s tells nothing to somebody outside the matter",
+    async (ending) => {
+      const matter = await seed();
+      await matter.edit("saved", "colleague");
+      await matter.keepCopy("colleague");
+      expect(await matter.ask(ending, "author")).toMatchObject({
+        endingText: { kept: { names: ["colleague"] } },
+      });
+
+      await takeMatterFromAuthor(matter);
+
+      expect(await matter.ask(ending, "author")).toMatchObject({
+        code: 404,
+        response: { message: "Not found" },
+      });
+    },
+  );
+
+  test.each(["document", "version"] as const)(
+    "a tool deleting the %s needs the value its refusal names, confirm alone is not enough",
+    async (target) => {
+      const matter = await seed();
+      await matter.edit("saved");
+      const { confirmation } =
+        (await transactionScopedDb(db)(
+          async (tx) =>
+            await readEndingText({
+              tx,
+              organizationId: matter.organizationId,
+              workspaceId: matter.workspaceId,
+              userId: matter.actors.owner,
+              ending:
+                target === "document"
+                  ? { type: "documents", entityIds: [matter.documentId] }
+                  : { type: "version", versionId: matter.current },
+            }),
+        )) ?? panic("There is saved text");
+      const args = target === "version" ? { version_id: matter.current } : {};
+
+      const refused = await matter.callTool(args);
+
+      expect(refused.failed).toBe(true);
+      expect(refused.text).toContain("Nothing was deleted");
+      expect(refused.text).toContain("author");
+      // Each caller finds the name as they have to type it.
+      expect(refused.text).toContain("--confirmed-unsaved-text in the CLI");
+      expect(refused.text).toContain("confirmed_unsaved_text in a tool");
+      expect(refused.text).toContain("confirmedUnsavedText over HTTP");
+      expect(refused.text).toContain("If the CLI does not know the option");
+      expect(refused.text).toContain(confirmation);
+      expect(await matter.isThere()).toBe(true);
+
+      const confirmed = await matter.callTool({
+        ...args,
+        confirmed_unsaved_text: confirmation,
+      });
+      expect(confirmed).toMatchObject({ failed: false });
+    },
+  );
+
+  test("the person's own text is told apart from that of others", async () => {
+    const matter = await seed();
+    await matter.edit("saved", "owner");
+    await matter.edit("saved", "author");
+
+    expect(
+      questionOf(await matter.attempt["deleting the document"]()),
+    ).toMatchObject({ kept: { own: true, names: ["author"], others: 0 } });
+  });
+
+  test("an unsaved copy is named as lost, and only where it is lost", async () => {
+    const matter = await seed();
+    await matter.keepCopy();
+
+    for (const ending of [
+      "deleting the document",
+      "deleting its folder",
+    ] as const) {
+      // db-await-in-loop: two requests, one after the other
+      expect(questionOf(await matter.attempt[ending]())).toMatchObject({
+        code: "unsaved_text_would_end",
+        documents: 1,
+        kept: NOBODY,
+        lost: { own: false, names: ["author"], others: 0 },
+      });
+    }
+    expect(await matter.isThere()).toBe(true);
+    // A copy belongs to the document, which stays.
+    expect(
+      questionOf(await matter.attempt["withdrawing the version"]()),
+    ).toBeNull();
+  });
+
+  test("a draft that would not outlive its document is named as lost", async () => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved");
+    const endingText = await transactionScopedDb(db)(async (tx) => {
+      // The gate is derived by a trigger, which would undo the value.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(desktopEditSessions)
+        .set({ entityFeatureGate: "legal-lists" })
+        .where(eq(desktopEditSessions.id, id));
+      return await readEndingText({
+        tx,
+        organizationId: matter.organizationId,
+        workspaceId: matter.workspaceId,
+        userId: matter.actors.owner,
+        ending: { type: "documents", entityIds: [matter.documentId] },
+      });
+    });
+
+    expect(endingText).toMatchObject({
+      kept: NOBODY,
+      lost: { own: false, names: ["author"], others: 0 },
+    });
+  });
+
+  test.each([
+    { gate: "legal-lists", outcome: "goes with its document and is named" },
+    { gate: "open", outcome: "outlives its document and asks nothing" },
+  ] as const)(
+    "a draft kept since an earlier version was withdrawn $outcome",
+    async ({ gate }) => {
+      const matter = await seed();
+      const { id } = await matter.edit("saved");
+      await matter.end["withdrawing the version"]();
+      expect((await readEdit(id))?.status).toBe("revoked");
+
+      const endingText = await transactionScopedDb(db)(async (tx) => {
+        // The gate is derived by a trigger, which would undo the value.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx
+          .update(desktopEditSessions)
+          .set({ entityFeatureGate: gate })
+          .where(eq(desktopEditSessions.id, id));
+        return await readEndingText({
+          tx,
+          organizationId: matter.organizationId,
+          workspaceId: matter.workspaceId,
+          userId: matter.actors.owner,
+          ending: { type: "documents", entityIds: [matter.documentId] },
+        });
+      });
+
+      if (gate === "open") {
+        expect(endingText).toBeNull();
+        return;
+      }
+      expect(endingText).toMatchObject({
+        documents: 1,
+        kept: NOBODY,
+        lost: { own: false, names: ["author"], others: 0 },
+      });
+    },
+  );
+
+  test("a folder's deletion leaves an item the person cannot see, and the question says nothing of it", async () => {
+    const matter = await seed();
+    const { id } = await matter.edit("saved", "colleague");
+    const copyId = await matter.keepCopy("colleague");
+    const hiddenId = createSafeId<"entity">();
+    await db.insert(entities).values({
+      id: hiddenId,
+      workspaceId: matter.workspaceId,
+      kind: "task",
+      // Shown only where the feature is on; it is off for this organization.
+      listItemType: "fact",
+      name: "Hidden item",
+      parentId: matter.folderId,
+    });
+    const hiddenVersionId = createSafeId<"entityVersion">();
+    await db.insert(entityVersions).values({
+      id: hiddenVersionId,
+      entityId: hiddenId,
+      workspaceId: matter.workspaceId,
+      versionNumber: 1,
+    });
+    // No request can put text there; were it there, it would stay unnamed.
+    await db
+      .update(desktopEditSessions)
+      .set({ entityId: hiddenId, baseVersionId: hiddenVersionId })
+      .where(eq(desktopEditSessions.id, id));
+    await db
+      .update(unsavedDocumentCopies)
+      .set({ entityId: hiddenId })
+      .where(eq(unsavedDocumentCopies.id, copyId));
+
+    expect(await matter.ask("deleting its folder")).toEqual({
+      endingText: null,
+    });
+    expect(
+      questionOf(await matter.attempt["deleting its folder"]()),
+    ).toBeNull();
+
+    expect(await matter.isThere()).toBe(false);
+    expect(
+      await db
+        .select({ id: entities.id, parentId: entities.parentId })
+        .from(entities)
+        .where(eq(entities.workspaceId, matter.workspaceId)),
+    ).toEqual([{ id: hiddenId, parentId: null }]);
+    expect((await readEdit(id))?.status).toBe("open");
+    expect(
+      await db.$count(
+        unsavedDocumentCopies,
+        eq(unsavedDocumentCopies.id, copyId),
+      ),
+    ).toBe(1);
+  });
+
+  test("an author the person may not know is only counted", async () => {
+    const matter = await seed();
+    await matter.edit("saved");
+    await matter.keepCopy();
+    await db
+      .update(user)
+      .set({ name: "Ludmila Neznámá" })
+      .where(eq(user.id, matter.actors.author));
+    // Nobody can read the name of somebody who left the organization.
+    await db.delete(member).where(eq(member.userId, matter.actors.author));
+
+    const answer = await matter.attempt["deleting the document"]();
+
+    expect(questionOf(answer)).toMatchObject({
+      kept: { own: false, names: [], others: 1 },
+      lost: { own: false, names: [], others: 1 },
+    });
+    const told = JSON.stringify(answer.isErr() ? answer.error : null);
+    expect(told).toContain("unsaved_text_would_end");
+    expect(told).not.toContain("Ludmila");
+    // The address holds the id too.
+    expect(told).not.toContain(matter.actors.author);
+  });
+
+  const DELETES = {
+    "deleting the document": "delete",
+    "deleting its folder": "delete",
+    "withdrawing the version": "update",
+  } as const satisfies Record<(typeof endings)[number], "delete" | "update">;
+  const mayOnly = (action: "delete" | "update") =>
+    authorizedMemberRole({
+      role: "member",
+      credential: {
+        type: "attenuated",
+        permissions: { workspace: ["read"], entity: [action] },
+      },
+    });
+
+  test.each(endings)("%s is asked about by its own right", async (ending) => {
+    const matter = await seed();
+    await matter.edit("saved");
+    const right = DELETES[ending];
+
+    for (const memberRole of [sessionMemberRole("member"), mayOnly(right)]) {
+      // db-await-in-loop: two people ask, one after the other.
+      const answer = await matter.ask(ending, "colleague", memberRole);
+      expect(answer).toMatchObject({
+        endingText: { kept: { names: ["author"] } },
+      });
+    }
+    for (const memberRole of [
+      sessionMemberRole("external"),
+      sessionMemberRole("intern"),
+      mayOnly(right === "delete" ? "update" : "delete"),
+    ]) {
+      // db-await-in-loop: three people ask, one after the other.
+      const answer = await matter.ask(ending, "colleague", memberRole);
+      expect(answer).toMatchObject({ code: 403 });
+      expect(JSON.stringify(answer)).not.toContain("author");
+    }
+  });
+
+  test("the answer to one question opens no other deletion", async () => {
+    const matter = await seed();
+    const other = await seed();
+    await matter.edit("saved");
+    await other.edit("saved");
+    const question = questionOf(await other.attempt["deleting the document"]());
+
+    for (const confirmedUnsavedText of [question?.confirmation, "yes", ""]) {
+      expect(
+        // db-await-in-loop: three requests, one after the other
+        questionOf(
+          await matter.attempt["deleting the document"]({
+            confirmedUnsavedText,
+          }),
+        ),
+      ).toMatchObject({ code: "unsaved_text_would_end" });
+    }
+    expect(await matter.isThere()).toBe(true);
+  });
+});
 
 describe("saved text of an edit somebody else ends", () => {
   test.each(endings)(

@@ -35,6 +35,7 @@ import {
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
@@ -87,6 +88,7 @@ import {
   modelOptionsOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -3110,6 +3112,94 @@ describe("chat runtime", () => {
     // the question and the answer holding the card, as a reload shows it.
     expect(kept.roles).toEqual(["user", "assistant"]);
     expect(putBack.roles).toEqual(["user", "assistant"]);
+  });
+
+  test("an answer whose request is refused says it was not sent, and can be given again", async () => {
+    const threadId = toChatThreadId("thread-refused-answer");
+    const requests: unknown[] = [];
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      const runId = parseChatRequestRunId(init);
+      requests.push(parseJsonRequestBody(init));
+      switch (requests.length) {
+        case 1:
+          return createSseResponse(
+            createPendingInterruptChunks({
+              interrupt: createApprovalInterrupt(runId),
+              runId,
+              threadId,
+              toolCall: {
+                id: "tool-save",
+                input: { name: "Employment terms" },
+                name: "save_playbook",
+              },
+            }),
+          );
+        case 2:
+          return Response.json(
+            {
+              code: API_VALIDATION_ERROR_CODE,
+              issues: [{ constraint: "invalid", field: "forwardedProps" }],
+              message: "Invalid request",
+            },
+            { status: 422 },
+          );
+        default:
+          return createSseResponse([
+            { type: "RUN_STARTED", threadId, runId },
+            {
+              type: "RUN_FINISHED",
+              threadId,
+              runId,
+              finishReason: "stop",
+              outcome: { type: "success" },
+            },
+          ]);
+      }
+    });
+    const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
+      activeTurnId: null,
+      context: CLOUD_CHAT_SURFACE,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: () => {},
+      onFinish: () => {},
+      reloadThread: () => {},
+    });
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222210"),
+    );
+    const answer = async () => {
+      await runtime.resolveToolApproval({
+        approved: true,
+        id: "approval_tool-save",
+      });
+      const { error, messages } = runtime.getSnapshot();
+      return {
+        card: messages
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "tool-call")?.state,
+        error: findChatRequestError(error)?.kind,
+      };
+    };
+
+    expect(await answer()).toEqual({
+      card: "approval-requested",
+      error: "answer_not_sent",
+    });
+    recordShownCallInput(threadId, "tool-save");
+    expect(await answer()).toEqual({
+      card: "approval-responded",
+      error: undefined,
+    });
+    runtime.leave();
+
+    const [, refused, taken] = requests;
+    expect(JSON.stringify(refused)).not.toContain("shownCallInputs");
+    expect(taken).toMatchObject({
+      forwardedProps: { shownCallInputs: ["tool-save"] },
+    });
   });
 
   test("keeps an answer whose continuation was accepted on a lost attempt, and follows the turn as stored", async () => {

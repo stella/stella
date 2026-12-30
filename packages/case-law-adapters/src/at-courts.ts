@@ -1,3 +1,14 @@
+// parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-lvwg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-asylgh] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-uvs] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-verg] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-bks] Identity findings remain report-only and preserve the parsed detail.
+// parser-output-unchanged: [at-courts] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-vfgh] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-vwgh] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-ubas] This source already refused unverified details. Only crawl settlement changes.
+// parser-output-unchanged: [at-umse] This source already refused unverified details. Only crawl settlement changes.
 // parser-output-unchanged: census checks affect listing scope only. Decisions retain the original date and identity.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -54,6 +65,8 @@ import type {
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  crawlDecision,
+  DETAIL_IDENTITY,
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
@@ -113,6 +126,31 @@ const RIS_UNKNOWN_ELEMENT = "case_law.ingestion.ris_unknown_element";
 /** The decision has pictures or other files of its own that the row lacks. */
 const RIS_EMBEDDED_FILES_NOT_HELD =
   "case_law.ingestion.ris_embedded_files_not_held";
+
+/** The received XML belongs to another decision than the listing requested. */
+const RIS_DETAIL_IDENTITY_MISMATCH =
+  "case_law.ingestion.ris_detail_identity_mismatch";
+
+/** The received XML matches on strong facts, but spells the court differently. */
+const RIS_DETAIL_COURT_SPELLING_DIFFERS =
+  "case_law.ingestion.ris_detail_court_spelling_differs";
+
+/** The received XML matches on ECLI, day, court, and kind, but spells the docket differently. */
+const RIS_DETAIL_DOCKET_SPELLING_DIFFERS =
+  "case_law.ingestion.ris_detail_docket_spelling_differs";
+
+/**
+ * RIS sources with verified real RIS listing-row + real RIS XML pairs.
+ * Unmeasured sources (at-bvwg, at-lvwg, at-asylgh, at-uvs, at-verg, at-bks)
+ * report identity findings as warnings without refusing until real pairs are measured.
+ */
+const MEASURED_RIS_IDENTITY_SOURCES = new Set<string>([
+  ADAPTER_KEYS.AT_COURTS,
+  ADAPTER_KEYS.AT_VFGH,
+  ADAPTER_KEYS.AT_VWGH,
+  ADAPTER_KEYS.AT_UBAS,
+  ADAPTER_KEYS.AT_UMSE,
+]);
 
 const API_URL = "https://data.bka.gv.at/ris/api/v2.6/Judikatur";
 const LANGUAGE = "de";
@@ -1155,6 +1193,7 @@ type BuildListingOnlyOptions = {
   reason: string;
   source: AtRisSourceDefinition;
   rawDetail?: string | undefined;
+  headnoteListing?: string | undefined;
   readOutcome?: StoredReadOutcome | undefined;
 };
 
@@ -1164,13 +1203,14 @@ const buildListingOnly = ({
   reason,
   source,
   rawDetail,
+  headnoteListing,
   readOutcome,
 }: BuildListingOnlyOptions): UnreadListedItem["listing"] => {
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
   const data = readDecisionMetadata(source, item);
   const caseNumber = data.caseNumber ?? `RIS ${sourceDocumentId}`;
   const court = data.court ?? `RIS ${source.application}`;
-  const raw = storedRaw({ item, documentXml: rawDetail });
+  const raw = storedRaw({ item, documentXml: rawDetail, headnoteListing });
   const listing = plainTextIngestionResult(
     {
       sourceDocumentId,
@@ -1405,6 +1445,422 @@ export type AtRisDecisionPayloads = {
   readonly headnotesReadOutcome?: StoredReadOutcome | undefined;
 };
 
+type RisIdentityField = "kind" | "court" | "day" | "docket" | "ecli";
+
+type RisIdentityComparison = "agrees" | "missing" | "conflicts";
+
+type RisDocketComparison = RisIdentityComparison | "partial";
+
+type RisDocumentKind = "text" | "headnote";
+
+type RisIdentityCheck =
+  | {
+      type: "matched";
+      parsed: Extract<
+        ReturnType<typeof parseRisDecisionXml>,
+        { status: "ok" }
+      >["value"];
+      courtSpellingDiffers: boolean;
+      docketSpellingDiffers: boolean;
+    }
+  | { type: "mismatch"; fields: readonly RisIdentityField[] }
+  | { type: "missing-identity"; fields: readonly RisIdentityField[] }
+  | { type: "not-a-decision" };
+
+const RIS_HEADNOTE_SECTIONS = [
+  "rechtssatz",
+  "rechtssatznummer",
+  "strs",
+  "hinweisstrs",
+] as const;
+
+// Substantive decision-body sections (excluding headings such as `kopf`, which
+// can stand beside a headnote section without making the file a decision text).
+const RIS_DECISION_BODY_SECTIONS = [
+  "text",
+  "spruch",
+  "begruendung",
+  "rechtlichebeurteilung",
+] as const;
+
+const stripTrailingParenthetical = (value: string): string => {
+  const trimmed = value.trim();
+  if (!trimmed.endsWith(")")) {
+    return trimmed;
+  }
+  const open = trimmed.lastIndexOf("(");
+  return open > 0 ? trimmed.slice(0, open).trim() : trimmed;
+};
+
+const normalizeCourtName = (value: string): string =>
+  stripTrailingParenthetical(value)
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLocaleLowerCase("de-AT");
+
+const parseXmlDay = (value: string | undefined): string | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/u.exec(trimmed);
+  if (dmy?.[1] !== undefined && dmy[2] !== undefined && dmy[3] !== undefined) {
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(trimmed);
+  if (iso?.[1] !== undefined && iso[2] !== undefined && iso[3] !== undefined) {
+    return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+  return undefined;
+};
+
+const looksLikeRisDocketToken = (token: string): boolean => {
+  if (token.includes("/")) {
+    return /\d/u.test(token);
+  }
+  const dash = token.indexOf("-");
+  if (dash <= 0 || dash >= token.length - 1) {
+    return false;
+  }
+  return (
+    /\d/u.test(token.slice(0, dash)) &&
+    /\d/u.test(token.slice(dash + 1)) &&
+    token.replace(/\D/gu, "").length >= 4
+  );
+};
+
+const normalizeDocketTokens = (values: readonly string[]): Set<string> => {
+  const tokens = new Set<string>();
+  for (const value of values) {
+    for (const part of value.split(/[;,\r\n()]+/u)) {
+      const token = part.replace(/\s+/gu, "").toLocaleLowerCase("de-AT");
+      if (token !== "" && looksLikeRisDocketToken(token)) {
+        tokens.add(token);
+      }
+    }
+  }
+  return tokens;
+};
+
+const isSubsetOf = (subset: Set<string>, superset: Set<string>): boolean => {
+  for (const token of subset) {
+    if (!superset.has(token)) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const expectedRisKind = (
+  data: RisListingMetadata,
+  sourceDocumentId: string,
+): RisDocumentKind =>
+  data.documentKind === "headnote" || /^[A-Z]+R_/u.test(sourceDocumentId)
+    ? "headnote"
+    : "text";
+
+const receivedRisKind = (
+  sections: RisDocumentSections,
+): RisDocumentKind | "unknown" => {
+  const hasHeadnote = RIS_HEADNOTE_SECTIONS.some(
+    (key) => optionalString(sections[key]) !== undefined,
+  );
+  const hasDecisionBody = RIS_DECISION_BODY_SECTIONS.some(
+    (key) => optionalString(sections[key]) !== undefined,
+  );
+  if (hasHeadnote && !hasDecisionBody) {
+    return "headnote";
+  }
+  if (hasDecisionBody && !hasHeadnote) {
+    return "text";
+  }
+  return "unknown";
+};
+
+const compareRisKind = (
+  data: RisListingMetadata,
+  sourceDocumentId: string,
+  sections: RisDocumentSections,
+): RisIdentityComparison => {
+  const received = receivedRisKind(sections);
+  if (received === "unknown") {
+    return "missing";
+  }
+  return expectedRisKind(data, sourceDocumentId) === received
+    ? "agrees"
+    : "conflicts";
+};
+
+const compareRisCourt = (
+  data: RisListingMetadata,
+  sections: RisDocumentSections,
+): RisIdentityComparison => {
+  const xmlCourt =
+    optionalString(sections["gericht"]) ?? optionalString(sections["organ"]);
+  const listedCourts = [data.court, data.organ]
+    .filter((value): value is string => value !== undefined)
+    .map(normalizeCourtName)
+    .filter((value) => value !== "");
+  if (xmlCourt === undefined || listedCourts.length === 0) {
+    return "missing";
+  }
+  const normalizedXml = normalizeCourtName(xmlCourt);
+  if (normalizedXml === "") {
+    return "missing";
+  }
+  return listedCourts.includes(normalizedXml) ? "agrees" : "conflicts";
+};
+
+const compareRisDay = (
+  data: RisListingMetadata,
+  sections: RisDocumentSections,
+): RisIdentityComparison => {
+  const xmlDay = parseXmlDay(sections["entscheidungsdatum"]);
+  if (data.decisionDate === undefined || xmlDay === undefined) {
+    return "missing";
+  }
+  return data.decisionDate === xmlDay ? "agrees" : "conflicts";
+};
+
+const compareRisDocket = (
+  data: RisListingMetadata,
+  sections: RisDocumentSections,
+): RisDocketComparison => {
+  const xmlDocket = optionalString(sections["gz"]);
+  if (data.caseNumbers.length === 0 || xmlDocket === undefined) {
+    return "missing";
+  }
+  const listedTokens = normalizeDocketTokens(data.caseNumbers);
+  const xmlTokens = normalizeDocketTokens([xmlDocket]);
+  if (listedTokens.size === 0 || xmlTokens.size === 0) {
+    return "missing";
+  }
+  if (
+    isSubsetOf(listedTokens, xmlTokens) ||
+    isSubsetOf(xmlTokens, listedTokens)
+  ) {
+    return "agrees";
+  }
+  for (const token of listedTokens) {
+    if (xmlTokens.has(token)) {
+      return "partial";
+    }
+  }
+  return "conflicts";
+};
+
+const compareRisEcli = (
+  data: RisListingMetadata,
+  sections: RisDocumentSections,
+): RisIdentityComparison => {
+  const listedEcli = data.ecli?.trim().toLocaleLowerCase("de-AT");
+  const xmlEcli = optionalString(sections["ecli"])
+    ?.trim()
+    .toLocaleLowerCase("de-AT");
+  if (
+    listedEcli === undefined ||
+    listedEcli === "" ||
+    xmlEcli === undefined ||
+    xmlEcli === ""
+  ) {
+    return "missing";
+  }
+  return listedEcli === xmlEcli ? "agrees" : "conflicts";
+};
+
+/**
+ * Verify that the received RIS XML belongs to the requested listing row.
+ *
+ * RIS Judikatur XML files carry an empty `<metadaten />` element and no
+ * `dokumentnummer`/`doknr` field or attribute in any recorded RIS XML.
+ * Comparing document kind (`text` vs `headnote`) still separates decision texts
+ * from `Rechtssatz` headnotes even when court, day, docket, and ECLI are
+ * identical (as in VfGH).
+ */
+const checkRisDetailIdentity = (
+  data: RisListingMetadata,
+  sourceDocumentId: string,
+  parseResult: ReturnType<typeof parseRisDecisionXml>,
+): RisIdentityCheck => {
+  if (Result.isError(parseResult)) {
+    return { type: "not-a-decision" };
+  }
+  const parsed = parseResult.value;
+  const kind = compareRisKind(data, sourceDocumentId, parsed.sections);
+  const court = compareRisCourt(data, parsed.sections);
+  const day = compareRisDay(data, parsed.sections);
+  const ecli = compareRisEcli(data, parsed.sections);
+  const rawDocket = compareRisDocket(data, parsed.sections);
+  let docket: RisIdentityComparison;
+  if (rawDocket === "partial") {
+    docket =
+      day === "agrees" && (ecli === "agrees" || court === "agrees")
+        ? "agrees"
+        : "conflicts";
+  } else {
+    docket = rawDocket;
+  }
+
+  const results = {
+    kind,
+    court,
+    day,
+    docket,
+    ecli,
+  } as const satisfies Record<RisIdentityField, RisIdentityComparison>;
+
+  const hardConflicts: RisIdentityField[] = [];
+  for (const field of ["kind", "day", "ecli"] as const) {
+    if (results[field] === "conflicts") {
+      hardConflicts.push(field);
+    }
+  }
+  let docketSpellingDiffers = false;
+  if (results.docket === "conflicts") {
+    // A docket spelling difference alone does not refuse a decision when ECLI,
+    // day, court, and kind all agree; it is logged as a warning.
+    if (
+      results.ecli === "agrees" &&
+      results.day === "agrees" &&
+      results.court === "agrees" &&
+      results.kind === "agrees"
+    ) {
+      docketSpellingDiffers = true;
+    } else {
+      hardConflicts.push("docket");
+    }
+  }
+  if (hardConflicts.length > 0) {
+    return {
+      type: "mismatch",
+      fields:
+        results.court === "conflicts"
+          ? ["court", ...hardConflicts]
+          : hardConflicts,
+    };
+  }
+  if (results.docket !== "agrees" && results.ecli !== "agrees") {
+    return {
+      type: "missing-identity",
+      fields: ["docket", "ecli"],
+    };
+  }
+  if (results.court === "conflicts") {
+    // A differing court name is accepted as a spelling warning only when ECLI
+    // independently agrees; docket and day alone cannot outweigh another court.
+    if (results.ecli !== "agrees") {
+      return { type: "mismatch", fields: ["court"] };
+    }
+    return {
+      type: "matched",
+      parsed,
+      courtSpellingDiffers: true,
+      docketSpellingDiffers,
+    };
+  }
+  return {
+    type: "matched",
+    parsed,
+    courtSpellingDiffers: false,
+    docketSpellingDiffers,
+  };
+};
+
+type ResolvedRisIdentity =
+  | {
+      type: "accept";
+      parsed: Extract<
+        ReturnType<typeof parseRisDecisionXml>,
+        { status: "ok" }
+      >["value"];
+    }
+  | { type: "refuse"; decision: IngestionResult };
+
+const resolveRisIdentityDecision = ({
+  source,
+  identity,
+  item,
+  documentXml,
+  headnoteListing,
+  parseResult,
+  identityCheck,
+}: {
+  source: AtRisSourceDefinition;
+  identity: ReturnType<typeof identityOf>;
+  item: RisListingItem;
+  documentXml: string;
+  headnoteListing: string | undefined;
+  parseResult: ReturnType<typeof parseRisDecisionXml>;
+  identityCheck: RisIdentityCheck;
+}): ResolvedRisIdentity => {
+  const { sourceDocumentId } = identity;
+  const enforcesIdentity = MEASURED_RIS_IDENTITY_SOURCES.has(source.key);
+  switch (identityCheck.type) {
+    case "not-a-decision":
+      return {
+        type: "refuse",
+        decision: buildListingOnly({
+          identity,
+          item,
+          reason: "detail-xml-unparseable",
+          source,
+          rawDetail: documentXml,
+          headnoteListing,
+        }),
+      };
+    case "mismatch":
+    case "missing-identity": {
+      const outcome = identityCheck.type;
+      getIngestionDiagnosticsSink().warn(RIS_DETAIL_IDENTITY_MISMATCH, {
+        adapterKey: source.key,
+        sourceDocumentId,
+        mismatchedFields: identityCheck.fields.join(","),
+        outcome,
+        mode: enforcesIdentity ? "enforce" : "report-only",
+      });
+      if (enforcesIdentity) {
+        return {
+          type: "refuse",
+          decision: buildListingOnly({
+            identity,
+            item,
+            reason:
+              outcome === "mismatch"
+                ? DETAIL_IDENTITY.MISMATCH
+                : DETAIL_IDENTITY.MISSING,
+            source,
+            rawDetail: documentXml,
+            headnoteListing,
+          }),
+        };
+      }
+      if (Result.isError(parseResult)) {
+        return panic("RIS identity finding requires a parsed XML result");
+      }
+      return { type: "accept", parsed: parseResult.value };
+    }
+    case "matched":
+      if (identityCheck.courtSpellingDiffers) {
+        getIngestionDiagnosticsSink().warn(RIS_DETAIL_COURT_SPELLING_DIFFERS, {
+          adapterKey: source.key,
+          sourceDocumentId,
+          field: "court",
+        });
+      }
+      if (identityCheck.docketSpellingDiffers) {
+        getIngestionDiagnosticsSink().warn(RIS_DETAIL_DOCKET_SPELLING_DIFFERS, {
+          adapterKey: source.key,
+          sourceDocumentId,
+          field: "docket",
+        });
+      }
+      return { type: "accept", parsed: identityCheck.parsed };
+    default:
+      identityCheck satisfies never;
+      return panic("Unhandled RIS identity check");
+  }
+};
+
 /**
  * Build one decision from the payloads the publisher served for it.
  *
@@ -1448,16 +1904,19 @@ export const assembleAtRisDecision = (
     sourceUrl: data.sourceUrl,
     xml: documentXml,
   });
-  if (Result.isError(parseResult)) {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: "detail-xml-unparseable",
-      source,
-      rawDetail: documentXml,
-    });
+  const resolved = resolveRisIdentityDecision({
+    source,
+    identity,
+    item,
+    documentXml,
+    headnoteListing,
+    parseResult,
+    identityCheck: checkRisDetailIdentity(data, sourceDocumentId, parseResult),
+  });
+  if (resolved.type === "refuse") {
+    return resolved.decision;
   }
-  const parsed = parseResult.value;
+  const { parsed } = resolved;
   if (parsed.unknownElements.length > 0) {
     getIngestionDiagnosticsSink().warn(RIS_UNKNOWN_ELEMENT, {
       adapterKey: source.key,
@@ -1998,9 +2457,10 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
               continue;
             }
             switch (outcome.type) {
-              case "built":
-                decisions.push(outcome.value);
+              case "built": {
+                decisions.push(crawlDecision(outcome.value, state.slice));
                 break;
+              }
               case "item_build_failed":
                 itemBuildFailures.push({
                   kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,

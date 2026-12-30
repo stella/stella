@@ -170,7 +170,9 @@ const DecisionComments = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const surface = useDecisionAnnotationSurface({
     marks: "all",
-    text: [{ anchorId: "p-2", text: "So the contract was void." }],
+    text: [
+      { kind: "body", anchorId: "p-2", text: "So the contract was void." },
+    ],
     scrollContainerRef,
     target,
   });

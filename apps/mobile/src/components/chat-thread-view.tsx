@@ -1424,6 +1424,7 @@ const LiveTurnView = ({
       : failureText({
           answerParts: turnParts(turn.answer, continued?.answerParts),
           failure: turn.answer.failure,
+          harness: turn.answer.failureHarness,
           provider: turn.answer.failureProvider,
         });
   const answer: ChatEntry = answerEntry(turn.answer, turn.startedAt);

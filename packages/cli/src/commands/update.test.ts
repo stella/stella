@@ -348,6 +348,9 @@ describe("native self update", () => {
         expect(Result.isError(result)).toBe(true);
         if (Result.isError(result)) {
           expect(result.error.message).toContain(says);
+          expect(
+            result.error.message.includes(`remove ${executablePath}`),
+          ).toBe(failing === "github.com");
         }
         expect(await readFile(executablePath, "utf-8")).toBe("old executable");
         expect(await readdir(dir)).toEqual(["stella"]);

@@ -1,5 +1,6 @@
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { readWithdrawnCopyProjectionForList } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   listAnnotationsQuerySchema,
   listReaderAnnotationsHandler,
@@ -23,7 +24,7 @@ type ReadDependencies = Pick<
 >;
 
 export const createListReaderAnnotations = ({
-  readCopies,
+  readCopies = readWithdrawnCopyProjectionForList,
 }: ReadDependencies = {}) =>
   createSafeRootHandler(
     config,

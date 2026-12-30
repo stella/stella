@@ -136,7 +136,7 @@ export const productStoryThumbnails = (locale: Locale) =>
     agent: {
       src: productCaptures.agent.src[locale],
       darkSrc: productCaptures.agent.darkSrc[locale],
-      alt: "AI agent in stella: a cited change-of-control review with a generated exposure view",
+      alt: "AI chat in stella: a cited change-of-control review with a generated exposure view",
     },
     cli: {
       src: "/media/products/story-cli-poster.jpg",

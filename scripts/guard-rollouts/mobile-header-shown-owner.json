@@ -1,0 +1,19 @@
+{
+  "id": "mobile-header-shown-owner",
+  "rules": ["mobile-header-shown-owner/mobile-header-shown-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-05T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mobile-header-shown-owner/mobile-header-shown-owner",
+    "apps/mobile/src"
+  ]
+}

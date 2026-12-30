@@ -154,6 +154,7 @@ const HARNESSES = {
           sessionModes: { ask: "default", auto: "default" },
           storedSignIn: null,
           webSearchTool: null,
+          sourceLinkRedirect: null,
           ownTempDir: false,
           probeCacheMs: 0,
           steers: () => false,

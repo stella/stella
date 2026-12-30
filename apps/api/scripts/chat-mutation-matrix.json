@@ -162,8 +162,8 @@
       "behaviour": "A continuation maps every assistant message its run emits onto the message it resumes.",
       "status": "active",
       "file": "src/handlers/chat/stream-chat.ts",
-      "search": "mapMessageId: createTurnMessageIdMapper(owningAssistantMessageId),",
-      "replace": "mapMessageId: createTurnMessageIdMapper(undefined),",
+      "search": "const mapMessageId = createTurnMessageIdMapper(owningAssistantMessageId);",
+      "replace": "const mapMessageId = createTurnMessageIdMapper(undefined);",
       "scenario": {
         "file": "src/handlers/chat/approval-settlement.integration.test.ts",
         "test": "is stored on its owning message when the model answers in text"
@@ -739,7 +739,7 @@
       "behaviour": "A tool call id a provider reuses within the thread reaches the engine as a fresh one, so the new call never attaches to the earlier.",
       "status": "active",
       "file": "src/lib/chat/unique-tool-call-ids.ts",
-      "search": "        if (!taken.has(chunk.toolCallId)) {",
+      "search": "        if (!taken.has(chunk.toolCallId) && idFits(chunk.toolCallId)) {",
       "replace": "        if (true) {",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-2.integration.test.ts",

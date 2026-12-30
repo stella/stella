@@ -10,3 +10,7 @@ export const openIsolatedWindow = (href: string): void => {
 
   window.open(safeHref, "_blank", ISOLATED_WINDOW_FEATURES);
 };
+
+// An unfilled template is working material. Filled copies use prepareDownload.
+export const openTemplateSource = (href: string, _kind: "template-source") =>
+  openIsolatedWindow(href);

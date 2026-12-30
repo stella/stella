@@ -18,6 +18,7 @@ import type {
 } from "@/api/tests/gated-test-database";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
+import { vacuumDeletedRows } from "./seeded-tables";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
 const ORGANIZATION_ID = toSafeId<"organization">(
@@ -81,7 +82,7 @@ const seedUsage = async (db: GatedTestDb, history: number) => {
   // Each size reseeds the same items, so clear only the rows this fixture just
   // deleted out of their index ranges. Rows seeded below stay unvacuumed, as
   // recent uses are in production.
-  await db.execute(sql`VACUUM library_usage_items, library_usage_events`);
+  await vacuumDeletedRows(db, [libraryUsageItems, libraryUsageEvents]);
   const itemCount = DUE_ITEMS + HISTORY_ITEMS;
   await db.insert(templates).values(
     Array.from({ length: itemCount }, (_, index) => ({

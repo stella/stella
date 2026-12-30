@@ -86,7 +86,7 @@ export const SelectionToolbar = ({
     <div
       aria-label={ariaLabel}
       className={cn(
-        "bg-popover text-popover-foreground fixed z-[100] w-max -translate-x-1/2 rounded-md border p-1 text-xs shadow-md",
+        "soft-surface text-popover-foreground fixed z-[100] w-max -translate-x-1/2 rounded-md p-1 text-xs [--soft-surface-fill:var(--popover)]",
         className,
       )}
       data-slot="selection-toolbar"

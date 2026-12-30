@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -142,16 +143,25 @@ const UploadLetterhead = ({
           </BlockingFields>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={!file || !name.trim() || submission.pending}
-            disabledReason={submission.pending ? t("common.uploading") : reason}
-            onClick={submission.submit}
-          >
-            {submission.pending ? t("common.uploading") : t("common.save")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!file || !name.trim() || submission.pending}
+                disabledReason={
+                  submission.pending ? t("common.uploading") : reason
+                }
+                onClick={submission.submit}
+              >
+                {submission.pending ? t("common.uploading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

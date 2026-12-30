@@ -1,11 +1,16 @@
 import { createStore } from "zustand/vanilla";
 
-type Action = { label: string; onClick: () => void };
+export type PageNoticeAction = {
+  label: string;
+  /** The part of the label that may be long; only this part is cut. */
+  name?: string;
+  onClick: () => void;
+};
 export type PageNotice = {
   compact?: boolean;
   title: string;
   description: string | undefined;
-  action?: (Action & { alternative?: Action }) | undefined;
+  action?: (PageNoticeAction & { alternative?: PageNoticeAction }) | undefined;
 };
 
 type Notices = {

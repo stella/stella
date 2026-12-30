@@ -5,7 +5,7 @@ import {
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   type Block,
-  hasUsableAst,
+  hasReadableAst,
   isApparatusRole,
 } from "@stll/legal-ast/document-ast";
 
@@ -21,7 +21,7 @@ export const caseLawIndexText = (
   { ast: raw, text: fallbackText }: CorpusDocumentPayload,
   byAnchor?: Map<string, string>,
 ) => {
-  const ast = hasUsableAst(raw) ? raw : null;
+  const ast = hasReadableAst(raw) ? raw : null;
   const editions: string[][] = [];
   const apparatus: Block[] = [];
   let hasStoredText = false;

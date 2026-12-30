@@ -47,3 +47,19 @@ test("distinguishes confirmed Word cases without inferring protection from an am
     "fileDetail.displayUnavailable",
   );
 });
+
+test("opening a Word file keeps specific guidance ahead of the general notice", () => {
+  expect(documentFailureKey("Invalid ZIP header", false, true)).toBe(
+    "fileDetail.wordOpenFailed",
+  );
+  expect(documentFailureKey("Invalid ZIP header", true, true)).toBe(
+    "fileDetail.displayProtected",
+  );
+  expect(
+    documentFailureKey(
+      "DOCX file expands beyond the maximum allowed size",
+      false,
+      true,
+    ),
+  ).toBe("fileDetail.displayTooLarge");
+});

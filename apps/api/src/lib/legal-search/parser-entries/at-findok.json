@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_FINDOK",
   "key": "at-findok",
-  "parserVersion": 18,
+  "parserVersion": 19,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read subjects and references separately from fiscal decision and headnote XML, retaining publisher text, absence states and provision resolution status. Only a new fetch can recover previously missing XML."
+    "reason": "Verify Findok decision and headnote XML identity against the manifest before attaching text or fiscal metadata; keep raw XMLs on refusal."
   }
 }

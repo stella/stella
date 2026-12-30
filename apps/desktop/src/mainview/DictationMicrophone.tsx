@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -42,6 +42,7 @@ import {
 import type {
   MicrophoneLevel,
   MicrophonesSnapshot,
+  MicrophoneTestOutcome,
 } from "./dictation-microphone";
 import { DictationDetail } from "./DictationDetail";
 
@@ -130,7 +131,7 @@ type MicrophoneChoiceParts = {
   message: ReactNode;
   /** The live level; `null` unless a test runs. */
   meter: ReactNode;
-  outcome: ReturnType<typeof testMessage>;
+  outcome: MicrophoneTestOutcome;
   select: ReactNode;
   /** Starts the test, and stops it. */
   test: ReactNode;
@@ -220,62 +221,52 @@ export const DictationMicrophoneChoice = ({
   ) : null;
 };
 
-const ActiveMicrophoneChoice = ({
-  saving = false,
+type TestReading =
+  | { kind: "none" }
+  | { kind: "level"; device: string; level: MicrophoneLevel }
+  | { kind: "interrupted" };
+
+const NO_READING: TestReading = { kind: "none" };
+
+const useMicrophoneTest = ({
   pendingStop,
-  pendingChoice,
-  onChoosing,
-  onSaveFailed,
-  fallback = null,
-  focused = false,
-  labelledBy,
-  layout,
-  onFocused,
   telemetryWindow,
-  variant = "field",
-  devices,
-}: ChoiceProps & { devices: ReturnType<typeof useMicrophones> }) => {
-  const t = useTranslations("dictation.microphone");
-  const tResult = useTranslations("transcribe.result");
-  const reportFailure = () => {
-    reportChoiceFailure(telemetryWindow);
-  };
-  const command = async (name: string, args?: Record<string, unknown>) =>
-    runCommand(name, telemetryWindow, args);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const { snapshot, setSnapshot } = devices;
+}: {
+  pendingStop: RefObject<Promise<void>> | undefined;
+  telemetryWindow: DesktopTelemetryWindow;
+}) => {
   /** The microphone under test; a new object starts a new test. */
   const [test, setTest] = useState<{
+    device: string;
     id: string | null;
-    testId?: string;
+    testId: string;
   } | null>(null);
-  const [level, setLevel] = useState<MicrophoneLevel | null>(null);
+  const [reading, setReading] = useState<TestReading>(NO_READING);
   const reducedMotion = useLatest(usePrefersReducedMotion());
   const lastShown = useRef(0);
   /** Settles once the test before is over, so a new one is not stopped. */
   const localStop = useRef(Promise.resolve());
   const stopping = pendingStop ?? localStop;
 
-  useExternalSyncEffect(() => {
-    if (focused && snapshot !== null) {
-      trigger.current?.focus();
-      trigger.current?.scrollIntoView({ block: "center" });
-      onFocused?.();
-    }
-  }, [focused, onFocused, snapshot]);
-
-  // A test runs from here to the clean-up: it starts once its end can be
-  // heard, and stops when the window loses focus or this row goes away.
+  // A test runs from here to the clean-up: it starts once both listeners
+  // are live, and stops when the window loses focus or this row goes away.
   useExternalSyncEffect(() => {
     if (test === null) {
       return undefined;
     }
     let disposed = false;
     let started: Promise<boolean> | null = null;
-    const endUnlessDisposed = () => {
-      if (!disposed) {
-        setTest(null);
+    let ready = 0;
+    const endFromNative = () => {
+      if (disposed) {
+        return;
       }
+      setReading((current) =>
+        current.kind === "level" && testMessage(current.level) !== null
+          ? current
+          : { kind: "interrupted" },
+      );
+      setTest(null);
     };
     const start = async () => {
       await stopping.current;
@@ -285,21 +276,30 @@ const ActiveMicrophoneChoice = ({
       const running = await runCommand(
         "dictation_test_microphone_start",
         telemetryWindow,
-        test,
+        { id: test.id, testId: test.testId },
       );
       if (!running) {
-        endUnlessDisposed();
+        endFromNative();
       }
       return running;
     };
     const stop = async () => {
       // Stopping before the start has landed would leave it running.
       if (await started) {
-        await runCommand("dictation_test_microphone_stop", telemetryWindow);
+        await runCommand("dictation_test_microphone_stop", telemetryWindow, {
+          testId: test.testId,
+        });
       }
     };
     const onError = (rejection: unknown) => {
       reportChoiceFailure(telemetryWindow, rejection);
+      endFromNative();
+    };
+    const onSubscribed = () => {
+      ready += 1;
+      if (ready === 2 && !disposed) {
+        started = start();
+      }
     };
     const stopLevels = subscribeDesktopEvent<unknown>({
       event: MICROPHONE_LEVEL_EVENT,
@@ -307,7 +307,7 @@ const ActiveMicrophoneChoice = ({
         if (
           disposed ||
           !isMicrophoneLevel(payload) ||
-          (test.testId !== undefined && payload.testId !== test.testId)
+          payload.testId !== test.testId
         ) {
           return;
         }
@@ -321,24 +321,20 @@ const ActiveMicrophoneChoice = ({
           return;
         }
         lastShown.current = now;
-        setLevel(payload);
+        setReading({ kind: "level", device: test.device, level: payload });
       },
       onError,
+      onSubscribed,
     });
     const stopEnded = subscribeDesktopEvent({
       event: MICROPHONE_TEST_ENDED_EVENT,
       handler: ({ payload }) => {
-        if (test.testId === undefined || test.testId === payload) {
-          endUnlessDisposed();
+        if (payload === test.testId) {
+          endFromNative();
         }
       },
-      onError: (rejection) => {
-        onError(rejection);
-        endUnlessDisposed();
-      },
-      onSubscribed: () => {
-        started = start();
-      },
+      onError,
+      onSubscribed,
     });
     const onBlur = () => {
       setTest(null);
@@ -355,6 +351,47 @@ const ActiveMicrophoneChoice = ({
       }
     };
   }, [reducedMotion, stopping, telemetryWindow, test]);
+
+  return { reading, setReading, setTest, testing: test !== null };
+};
+
+const ActiveMicrophoneChoice = ({
+  saving = false,
+  pendingStop,
+  pendingChoice,
+  onChoosing,
+  onSaveFailed,
+  fallback = null,
+  focused = false,
+  labelledBy,
+  layout,
+  onFocused,
+  telemetryWindow,
+  variant = "field",
+  devices,
+}: ChoiceProps & { devices: ReturnType<typeof useMicrophones> }) => {
+  const t = useTranslations("dictation.microphone");
+  const tNotice = useTranslations("dictation.notice");
+  const tResult = useTranslations("transcribe.result");
+  const reportFailure = () => {
+    reportChoiceFailure(telemetryWindow);
+  };
+  const command = async (name: string, args?: Record<string, unknown>) =>
+    runCommand(name, telemetryWindow, args);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { snapshot, setSnapshot } = devices;
+  const { reading, setReading, setTest, testing } = useMicrophoneTest({
+    pendingStop,
+    telemetryWindow,
+  });
+
+  useExternalSyncEffect(() => {
+    if (focused && snapshot !== null) {
+      trigger.current?.focus();
+      trigger.current?.scrollIntoView({ block: "center" });
+      onFocused?.();
+    }
+  }, [focused, onFocused, snapshot]);
 
   if (snapshot === null) {
     return fallback;
@@ -381,6 +418,7 @@ const ActiveMicrophoneChoice = ({
 
   const choose = async (next: string) => {
     setTest(null);
+    setReading(NO_READING);
     if (pendingChoice) {
       await pendingChoice.current;
     }
@@ -398,21 +436,45 @@ const ActiveMicrophoneChoice = ({
     setSnapshot(result.value);
   };
 
-  const testing = test !== null;
+  const selectedDeviceName =
+    snapshot.devices.find(({ id }) => id === value)?.name ??
+    snapshot.chosenMissing ??
+    defaultLabel;
   const startTest = () => {
-    setLevel(null);
+    setReading(NO_READING);
     // A native stop returns before the recorder thread sends its last
     // events. Only accept events from this test.
-    const id = microphoneChoice(value);
-    setTest(
-      telemetryWindow === DESKTOP_TELEMETRY_WINDOWS.main
-        ? { id, testId: crypto.randomUUID() }
-        : { id },
-    );
+    setTest({
+      device: selectedDeviceName,
+      id: microphoneChoice(value),
+      testId: crypto.randomUUID(),
+    });
   };
 
-  const message = testMessage(level);
-  const device = level?.device ?? defaultLabel;
+  const level = reading.kind === "level" ? reading.level : null;
+  const message: MicrophoneTestOutcome =
+    reading.kind === "interrupted" ? "interrupted" : testMessage(level);
+  const device =
+    reading.kind === "level"
+      ? (reading.level.device ?? reading.device)
+      : selectedDeviceName;
+  const statusText = (() => {
+    switch (message) {
+      case "hearing":
+        return t("hearing");
+      case "interrupted":
+        return t("interrupted");
+      case "lidClosed":
+        return tNotice("lidClosedBody");
+      case "noSound":
+        return t("noSound", { device });
+      case null:
+        return null;
+      default:
+        message satisfies never;
+        return panic("Unknown microphone test message.");
+    }
+  })();
 
   // A fragment, so the component returns an element whatever the layout
   // hands back.
@@ -420,7 +482,7 @@ const ActiveMicrophoneChoice = ({
     <>
       {layout({
         message:
-          message === null ? null : (
+          statusText === null ? null : (
             <p
               aria-live="polite"
               className={
@@ -429,7 +491,7 @@ const ActiveMicrophoneChoice = ({
                   : "text-destructive-foreground text-xs"
               }
             >
-              {message === "hearing" ? t("hearing") : t("noSound", { device })}
+              {statusText}
               {level?.status === "zeros" ? (
                 <>
                   {" "}

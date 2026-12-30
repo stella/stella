@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 import type { CatalogueDisplayEntry } from "@/lib/knowledge/catalogue-types";
 
@@ -74,18 +75,25 @@ export const useCatalogueRemoval = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                setConfirmOpen(false);
-                onRemove();
-              }}
-              variant="destructive"
-            >
-              {t("common.remove")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    setConfirmOpen(false);
+                    onRemove();
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.remove")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

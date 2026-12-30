@@ -84,6 +84,7 @@ export type SafeIdType =
   | "chatMessageRevision"
   | "chatMessageRewrite"
   | "chatTurn"
+  | "chatWaitingCallInput"
   | "chatThreadCompaction"
   | "chatThread"
   | "chatThreadShare"

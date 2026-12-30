@@ -16,6 +16,7 @@ import {
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
+import { loseFirstReply } from "../helpers/lost-reply";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -579,42 +580,32 @@ for (const { status, tag, button } of [
             .click(ready);
         }
         const pathToResolve = `/v1${suggestionsPath}/suggestion/${row.id}/resolve`;
-        const matchesDecision = (url: URL) =>
-          url.pathname.replace(/\/$/u, "") === pathToResolve;
-        let committedKey: string | null = null;
-        if (tag === CORE_WORKFLOW.aiAcceptReplay) {
-          // Commit through the real endpoint, then drop only its reply. The
-          // browser's next request must reach the server without interception.
-          await page.route(
-            matchesDecision,
-            async (route) => {
-              const committed = await route.fetch(ready);
-              expect(committed.ok()).toBe(true);
-              expect(await committed.json()).toMatchObject({ updated: true });
-              committedKey = await route
-                .request()
-                .headerValue("Idempotency-Key");
-              await route.abort("connectionreset");
-            },
-            { times: 1 },
-          );
-        }
+        // The page repeats a lost decision at once, so the interception stays:
+        // a request sent while it is taken off is never reported to the test.
+        const decisionKeys =
+          tag === CORE_WORKFLOW.aiAcceptReplay
+            ? await loseFirstReply(page, {
+                method: "PATCH",
+                path: pathToResolve,
+              })
+            : null;
         const [resolved] = await Promise.all([
           page.waitForResponse(
             (response) =>
               response.request().method() === "PATCH" &&
-              matchesDecision(new URL(response.url())),
+              new URL(response.url()).pathname.replace(/\/$/u, "") ===
+                pathToResolve,
             ready,
           ),
           // Narrow toolbars hide the label visually, leaving the icon clickable.
           bar.getByRole("button").filter({ hasText: button }).click(ready),
         ]);
         expect(resolved.ok()).toBe(true);
-        if (tag === CORE_WORKFLOW.aiAcceptReplay) {
-          expect(committedKey).toBeTruthy();
-          expect(await resolved.request().headerValue("Idempotency-Key")).toBe(
-            committedKey,
-          );
+        if (decisionKeys !== null) {
+          const key = await resolved.request().headerValue("Idempotency-Key");
+          expect(key).toBeTruthy();
+          // One lost and one answered request, both for the same decision.
+          expect(decisionKeys).toEqual([key, key]);
           expect(await resolved.json()).toMatchObject({ updated: true });
         }
         await pane

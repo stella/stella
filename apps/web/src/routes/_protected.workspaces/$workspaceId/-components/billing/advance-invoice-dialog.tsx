@@ -15,6 +15,7 @@ import {
   parseLocaleMinorUnits,
 } from "@stll/money";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -321,30 +322,37 @@ const AdvanceInvoiceForm = ({
         </div>
       </BlockingFields>
       <DialogFooter>
-        <Button
-          disabled={submission.pending}
-          disabledReason={t("common.loading")}
-          onClick={onClose}
-          size="sm"
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={
-            amountMinor === null || trimmed === "" || submission.pending
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={submission.pending}
+              disabledReason={t("common.loading")}
+              onClick={onClose}
+              size="sm"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
           }
-          disabledReason={
-            submission.pending
-              ? t("common.loading")
-              : t("billing.invoices.advance.fillIn")
+          main={
+            <Button
+              disabled={
+                amountMinor === null || trimmed === "" || submission.pending
+              }
+              disabledReason={
+                submission.pending
+                  ? t("common.loading")
+                  : t("billing.invoices.advance.fillIn")
+              }
+              loading={submission.pending}
+              onClick={submission.submit}
+              size="sm"
+            >
+              {t("billing.invoices.advance.create")}
+            </Button>
           }
-          loading={submission.pending}
-          onClick={submission.submit}
-          size="sm"
-        >
-          {t("billing.invoices.advance.create")}
-        </Button>
+        />
       </DialogFooter>
     </>
   );

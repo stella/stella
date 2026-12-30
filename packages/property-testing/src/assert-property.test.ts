@@ -232,6 +232,10 @@ test("generated values span the lengths a generator allows", async () => {
   expect(longest).toBeLessThanOrEqual(400);
 });
 
+/** The report lists failing values up to this many characters in all, so a
+ *  single longer one already has to stay out of the list. */
+const LONG_VALUE = 10_000;
+
 test("a long failing value ends its shrinking in time and still replays", async () => {
   neutralEnv();
   state.setEnv("CI", "true");
@@ -244,9 +248,9 @@ test("a long failing value ends its shrinking in time and still replays", async 
       const predicate = (value: string): boolean => {
         clock += 400;
         values.push(value);
-        return !(failing && value.length > 20_000);
+        return !(failing && value.length > LONG_VALUE);
       };
-      const arbitrary = fc.string({ maxLength: 30_000 });
+      const arbitrary = fc.string({ maxLength: 1.5 * LONG_VALUE });
       const options = {
         file: FILE,
         id: "long value",
@@ -261,10 +265,10 @@ test("a long failing value ends its shrinking in time and still replays", async 
           await runProperty({ ...options, pinned: [] });
         })(),
       );
-      const first = values.findIndex((value) => value.length > 20_000);
+      const first = values.findIndex((value) => value.length > LONG_VALUE);
       // Each run takes 400 ms, so five runs after the first failure fill 2 s.
       expect(values).toHaveLength(first + 6);
-      const smallest = values.findLast((value) => value.length > 20_000);
+      const smallest = values.findLast((value) => value.length > LONG_VALUE);
       const pin = offeredPin(failure);
       if (smallest === undefined || pin === undefined) {
         throw new TypeError("Expected a failure with a pin");
@@ -283,14 +287,19 @@ test("a long failing value ends its shrinking in time and still replays", async 
           await runProperty({ ...options, pinned: [{ ...PIN, ...pin }] });
         })(),
       );
-      const smaller = values.findLast((value) => value.length > 20_000);
+      const smaller = values.findLast((value) => value.length > LONG_VALUE);
       // The replay starts at the reported value and shrinks on from there.
       expect(offeredPin(again)?.path).toStartWith(`${path}:`);
       expect(smaller?.length ?? 0).toBeLessThan(smallest.length);
 
       failing = false;
       values = [];
-      await runProperty({ ...options, pinned: [{ ...PIN, ...pin }] });
+      await runProperty({
+        ...options,
+        // Only the replayed value counts here, not a hundred more long ones.
+        params: { numRuns: 1 },
+        pinned: [{ ...PIN, ...pin }],
+      });
       expect(values.at(0)).toBe(smallest);
     }
   } finally {

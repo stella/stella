@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 
 import type { ParagraphBlock } from "@stll/legal-ast/document-ast";
+import { SUPPLEMENT_PIECE_IDS } from "@stll/legal-ast/reader-text-fields";
 
 import { topMatterOrigin } from "./headnote-origin.logic";
-import { SUPPLEMENT_PIECE_IDS } from "./reader-text-pieces.logic";
 import type { TopMatterSource } from "./reader-text-pieces.logic";
 import type { ReaderDecision } from "./reader-types";
 

@@ -28,6 +28,7 @@ import type { LibraryContributor } from "@stll/api-contract/library-contributors
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -352,18 +353,25 @@ const CreateWorkDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={
-                createWorkMutation.isPending || title.trim().length === 0
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              disabledReason={t("internalLibrary.workTitleLabel")}
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+              main={
+                <Button
+                  disabled={
+                    createWorkMutation.isPending || title.trim().length === 0
+                  }
+                  disabledReason={t("internalLibrary.workTitleLabel")}
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </BlockingForm>
       </DialogPopup>
@@ -476,20 +484,27 @@ const UploadEditionDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={
-                upload.pending ||
-                editionLabel.trim().length === 0 ||
-                sourceFile === null
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              disabledReason={t("internalLibrary.supportedFormatsHint")}
-              type="submit"
-            >
-              {t("internalLibrary.uploadEdition")}
-            </Button>
+              main={
+                <Button
+                  disabled={
+                    upload.pending ||
+                    editionLabel.trim().length === 0 ||
+                    sourceFile === null
+                  }
+                  disabledReason={t("internalLibrary.supportedFormatsHint")}
+                  type="submit"
+                >
+                  {t("internalLibrary.uploadEdition")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>
@@ -1942,7 +1957,7 @@ const MemberLibraryPage = () => {
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
     >
       {isDropTarget ? (
-        <div className="bg-background/90 border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed backdrop-blur-xs">
+        <div className="soft-surface border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed [--soft-surface-line:0px]">
           <UploadIcon className="text-primary size-8" />
           <p className="text-base font-semibold">
             {t("internalLibrary.dropOverlayTitle")}

@@ -10,8 +10,10 @@ import {
   docketReaderEntryArbitrary,
 } from "@stll/api-contract/decision-docket-identity.fixtures";
 import {
+  attachmentYearAlternative,
   decisionDocketFamilySpellings,
   decisionDocketTailSpellings,
+  docketFamilyKeysToRead,
 } from "@stll/api-contract/decision-docket-reference";
 import {
   type DecisionIdentifierIntent,
@@ -531,4 +533,52 @@ test("an unscoped docket is also read under the spellings its own grammar names"
   // A locator no grammar read keeps the unscoped keys alone.
   const { docketJurisdiction: _, ...unread } = locator;
   expect(docketFamilyCitationKeys(unread)).not.toContain(keyOf("0 Ts 42/2003"));
+});
+
+test("attachment year alternatives reach the opposite stored key only for Czech docket years", async () => {
+  await assertProperty(
+    "attachment year alternatives reach the opposite stored key only for Czech docket years",
+    fc.property(
+      DECISION_DOCKET_IDENTITY_FIXTURES.CZE.generated.dockets,
+      docketReaderEntryArbitrary,
+      fc.integer({ min: 0, max: 99 }),
+      ({ filed: docket }, other, digits) => {
+        const yy = String(digits).padStart(2, "0");
+        const stem = docket.slice(0, docket.lastIndexOf("/") + 1);
+        const decisionDate = "2004-03-01";
+        const alternate = (caseNumber: string, jurisdiction: string) =>
+          attachmentYearAlternative({ caseNumber, jurisdiction, decisionDate });
+        const short = stem + yy;
+        // Filed by 2004: 00 to 04 are of this century, the rest of the last.
+        const [century, otherCentury] =
+          digits <= 4 ? ["20", "19"] : ["19", "20"];
+        const full = `${stem}${century}${yy}`;
+        for (const [incoming, stored] of [
+          [short, full],
+          [full, short],
+        ] as const) {
+          const key =
+            decisionDocketColumns({
+              caseNumber: stored,
+              country: "CZE",
+              caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            }).docketFamilyKey ?? panic("Missing stored docket key");
+          const spelling =
+            alternate(incoming, "CZE") ?? panic("Missing year alternative");
+          expect(
+            docketFamilyKeysToRead(spelling, "CZE", "same_case"),
+          ).toContain(key);
+          expect(
+            docketFamilyKeysToRead(incoming, "CZE", "same_case"),
+          ).not.toContain(key);
+        }
+        expect(alternate(`${stem}${otherCentury}${yy}`, "CZE")).toBeNull();
+        expect(alternate(`${full}/${yy}`, "CZE")).toBeNull();
+        if (other.jurisdiction !== "CZE") {
+          expect(alternate(other.entry, other.jurisdiction)).toBeNull();
+        }
+      },
+    ),
+    propertyConfig(),
+  );
 });

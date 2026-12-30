@@ -203,7 +203,11 @@ test("the plan prepares what the API test planners read before they run", () => 
   const steps = workflowJobSteps(workflow, "ci-plan");
   const scripts = steps.map((step) =>
     Array.from(
-      String(step["run"]).matchAll(/\bbun (?<script>scripts\/[\w-]+\.ts)/gu),
+      // The changed-paths question decides whether to generate, so it runs
+      // before the sources exist and never reads the graph.
+      String(step["run"]).matchAll(
+        /\bbun (?<script>scripts\/[\w-]+\.ts)(?! --changed-paths-only)/gu,
+      ),
       (match) => match.groups?.["script"] ?? "",
     ),
   );

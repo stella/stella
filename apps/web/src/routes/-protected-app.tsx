@@ -32,6 +32,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
+import { WordDownloadHost } from "@/components/inspector/word-download-host";
 import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
@@ -78,11 +79,12 @@ import {
 import { AttachedTemplateUploadDialog } from "@/components/workspaces/attached-template-upload-dialog";
 import { CreateMatterDialog } from "@/components/workspaces/create-matter-dialog";
 import { DocumentReferenceUploadDialog } from "@/components/workspaces/document-reference-upload-dialog";
+import { EntityDeletionDialog } from "@/components/workspaces/entity-deletion-dialog";
 import { useGlobalChatMentionRegistration } from "@/features/chat/hooks/use-global-chat-mention-registration";
 import { MakeSkillReviewDialog } from "@/features/chat/make-skill-review-dialog";
 import { PlaybookPaneLeaveConfirmation } from "@/features/knowledge/playbook-editor/playbook-pane-leave-confirmation";
 import { LawSuggestionRunNotice } from "@/features/law-suggestions/law-suggestion-run-notice";
-import { WorkspaceNoticeSlot } from "@/features/session/page-notice-row";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -311,6 +313,9 @@ const ProtectedAppFrameInner = ({
                 <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
                 <TabDraftLeaveConfirmation />
+                <WordDownloadHost
+                  key={JSON.stringify([user.id, user.activeOrganizationId])}
+                />
                 <DragAndDropLiveRegion />
                 <WorkspaceFrame
                   composition="host-responsive"
@@ -342,6 +347,7 @@ const ProtectedAppFrameInner = ({
                 <DocxEditorHost />
                 <QuickEntry />
                 <CreateMatterDialog />
+                <EntityDeletionDialog />
                 <MakeSkillReviewDialog />
                 {/* Not lazy: React holds the inspector's first requests back
                     for 300 ms after another boundary was revealed. */}
@@ -535,9 +541,9 @@ function ProtectedContent() {
           </MenuPopup>
         </Menu>
       </header>
-      <WorkspaceNoticeSlot>
+      <PageNoticeSlot>
         <PaymentRetryBanner fallback={<SelfhostUpdateBanner />} />
-      </WorkspaceNoticeSlot>
+      </PageNoticeSlot>
     </>
   );
 }

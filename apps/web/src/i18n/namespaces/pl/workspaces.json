@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Upuść, aby przesłać jako nową wersję",
     "editLatestVersionDescription": "To nie jest bieżąca wersja. Aby edytować ją w przeglądarce, ustaw ją najpierw jako najnowszą wersję, a następnie odblokuj do edycji.",
     "editLatestVersionTitle": "Ustaw jako najnowszą wersję, aby edytować",
+    "fileUnchanged": "Plik pozostał bez zmian.",
     "generatingRedline": "Generowanie porównania zmian…",
     "hideVersionList": "Ukryj historię wersji",
     "inspectMode": "Szczegóły",
@@ -289,6 +290,7 @@
     "versionHistory": "Historia wersji",
     "viewVersionHistory": "Pokaż szczegóły i historię",
     "viewing": "Wyświetlanie",
+    "wordOpenFailed": "Nie udało się tutaj otworzyć tego dokumentu.",
     "wordsAdded": "słów dodanych",
     "wordsRemoved": "słów usuniętych"
   },
@@ -808,6 +810,18 @@
       "description": "Wszystko o sprawie jednego klienta w jednym miejscu: dokumenty, terminy, czas i faktury.",
       "title": "Utwórz pierwszą sprawę"
     },
+    "endingText": {
+      "deleteAnyway": "Usuń mimo to",
+      "documents": "{count, plural, one {Dotyczy to # dokumentu.} few {Dotyczy to # dokumentów.} many {Dotyczy to # dokumentów.} other {Dotyczy to # dokumentu.}}",
+      "failed": "Nie udało się sprawdzić, czy są tu nieopublikowane zmiany.",
+      "kept": "Są tu zapisane nieopublikowane zmiany ({count, plural, one {autor: {names}} few {autorzy: {names}} many {autorzy: {names}} other {autorzy: {names}}}). Jeśli będziesz kontynuować, {count, plural, one {autor może} few {autorzy mogą} many {autorzy mogą} other {autorzy mogą}} pobrać swoje zmiany w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "keptOwn": "Są tu zapisane Twoje nieopublikowane zmiany. Jeśli będziesz kontynuować, możesz je pobrać w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Potem zmiany zostaną usunięte.",
+      "lost": "{count, plural, one {Niezapisana kopia (autor: {names}) zostanie trwale usunięta. Nie zostanie zachowana.} few {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} many {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} other {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.}}",
+      "lostOwn": "Twoja niezapisana kopia zostanie trwale usunięta. Nie zostanie zachowana.",
+      "more": "{count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
+      "nothingDeletedYet": "Nic jeszcze nie zostało usunięte.",
+      "unnamed": "{count, plural, one {ktoś inny} few {# inne osoby} many {# innych osób} other {# innej osoby}}"
+    },
     "entitiesCount": "{count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "fields": {
       "calculating": "Obliczanie…",
@@ -873,7 +887,6 @@
         "signReason": "Podpis korzysta z certyfikatu na Twoim komputerze, dlatego odbywa się w stella desktop.",
         "update": "Zaktualizuj stella desktop"
       },
-      "docxInspection": "Sprawdź tę kopię przed udostępnieniem. Ukryte formatowanie: {hidden}. Komentarze: {comments}. Pola metadanych: {metadata}.",
       "docxInspectionUnavailable": "Nie udało się przeanalizować tej kopii. Sprawdź ją przed udostępnieniem.",
       "downloadAs": "Pobierz jako…",
       "downloadAsZip": "Pobierz plik .zip",
@@ -1005,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Prześlij tutaj jako nowy dokument"
       },
       "versionUploadFailed": "Przesyłanie wersji nie powiodło się",
-      "versionUploaded": "Nowa wersja przesłana"
+      "versionUploaded": "Nowa wersja przesłana",
+      "wordDownload": {
+        "open": "Otwórz w programie Word",
+        "places": {
+          "body": "tekst główny",
+          "comment": "komentarz",
+          "endnote": "przypis końcowy",
+          "equation": "równanie",
+          "footer": "stopka",
+          "footnote": "przypis dolny",
+          "header": "nagłówek",
+          "textBox": "pole tekstowe"
+        },
+        "recipient": "Zobaczy je każdy, komu wyślesz plik.",
+        "recipientHidden": "Zobaczy go każdy, komu wyślesz plik.",
+        "title": {
+          "all": "W dokumencie pozostały zmiany, komentarze i ukryty tekst",
+          "changes": "W dokumencie pozostały śledzone zmiany",
+          "changesComments": "W dokumencie pozostały zmiany i komentarze",
+          "changesHidden": "W dokumencie pozostały zmiany i ukryty tekst",
+          "comments": "W dokumencie pozostały komentarze",
+          "commentsHidden": "W dokumencie pozostały komentarze i ukryty tekst",
+          "hidden": "W dokumencie pozostał ukryty tekst"
+        },
+        "where": {
+          "changes": "Zmiany: {places}",
+          "comments": "Komentarze: {places}",
+          "hidden": "Ukryty tekst: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Zwiń wszystkie foldery",

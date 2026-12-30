@@ -16,7 +16,8 @@
       "refunded": "Refunded",
       "scope": "All matters you can access. Payments and refunds use their own dates.",
       "title": "Monthly accountant export",
-      "unsupported": "Some documents cannot be imported in this format. Download without an accounting import."
+      "unsupported": "Some documents cannot be imported in this format. Download without an accounting import.",
+      "xmlRefusal": "One invoice requesting cash or card blocks the entire monthly ZIP with XML. Choose “{option}” to download the ZIP without XML."
     },
     "addEntry": "Add entry",
     "amount": "Amount",
@@ -183,12 +184,16 @@
       "continueToIssue": "Continue to issue",
       "datesAndPayment": "Dates and payment",
       "days": "{days, plural, one {# day} other {# days}}",
+      "defaultInstruction": "Standard invoice details",
       "draftSavedTitle": "Draft invoice saved",
       "dueIn": "Due in",
       "dueOn": "due {date}",
       "flatFee": "This matter has a flat fee: the invoice bills the agreed {amount}, and the time below is covered by it.",
       "flatFeeLine": "Agreed flat fee",
       "include": "Include on this invoice",
+      "instructionNotice": "Save a draft and review the method before issuing. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
+      "instructionReview": "Confirm the payment method saved on this draft. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
+      "instructionUnavailable": "Choose standard invoice details for this currency or buyer.",
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
       "issuedTitle": "Invoice {number} issued",
@@ -239,7 +244,10 @@
         "reverseCharge": "The client's VAT ID is registered in another country",
         "sellerNotVatPayer": "The seller is not a VAT payer"
       },
-      "vatSummary": "Excl. VAT {net} · VAT {vat}"
+      "vatSummary": "Excl. VAT {net} · VAT {vat}",
+      "xmlBlocked": "Invoices blocking XML export",
+      "xmlChoices": "If you request cash or card, XML export is unavailable for {formats}. You can still export PDFs and spreadsheets.",
+      "xmlLimits": "Invoices requesting cash or card cannot be exported as e-invoice or accounting XML. PDF and spreadsheet exports remain available."
     },
     "invoiceNarrative": "Invoice narrative",
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",

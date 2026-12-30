@@ -16,7 +16,8 @@
       "refunded": "Atmaksāts",
       "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
       "title": "Mēneša eksports grāmatvedībai",
-      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa."
+      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa.",
+      "xmlRefusal": "Ja kaut vienā rēķinā pieprasīta samaksa skaidrā naudā vai ar karti, nevar lejupielādēt visu mēneša ZIP arhīvu ar XML failiem. Lai lejupielādētu arhīvu bez XML failiem, izvēlieties “{option}”."
     },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
@@ -183,12 +184,16 @@
       "continueToIssue": "Turpināt uz izrakstīšanu",
       "datesAndPayment": "Datumi un apmaksa",
       "days": "{days, plural, zero {# dienas} one {# diena} other {# dienas}}",
+      "defaultInstruction": "Parastie rēķina dati",
       "draftSavedTitle": "Rēķina melnraksts saglabāts",
       "dueIn": "Apmaksas termiņš",
       "dueOn": "apmaksāt līdz {date}",
       "flatFee": "Šai lietai ir fiksēta atlīdzība: rēķinā tiek iekļauti nolīgtie {amount}, un tālāk norādītais laiks ir ar to segts.",
       "flatFeeLine": "Nolīgtā fiksētā atlīdzība",
       "include": "Iekļaut šajā rēķinā",
+      "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionReview": "Apstipriniet šajā melnrakstā saglabāto maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionUnavailable": "Šai valūtai vai pircējam izvēlieties parastos rēķina datus.",
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
       "issuedTitle": "Rēķins {number} izrakstīts",
@@ -239,7 +244,10 @@
         "reverseCharge": "Klienta PVN numurs ir reģistrēts citā valstī",
         "sellerNotVatPayer": "Pārdevējs nav PVN maksātājs"
       },
-      "vatSummary": "Bez PVN {net} · PVN {vat}"
+      "vatSummary": "Bez PVN {net} · PVN {vat}",
+      "xmlBlocked": "Rēķini, kas liedz XML eksportu",
+      "xmlChoices": "Ja pieprasāt maksājumu skaidrā naudā vai ar karti, XML eksports nav pieejams šādām izvēlēm: {formats}. Joprojām varat eksportēt PDF failus un izklājlapas.",
+      "xmlLimits": "Rēķinus ar pieprasījumu maksāt skaidrā naudā vai ar karti nevar eksportēt kā e-rēķinu vai grāmatvedības XML. PDF un izklājlapas joprojām ir pieejamas."
     },
     "invoiceNarrative": "Rēķina apraksts",
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",

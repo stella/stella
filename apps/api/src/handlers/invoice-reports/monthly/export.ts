@@ -5,6 +5,7 @@ import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import {
   INVOICE_REPORT_FORMATS,
   INVOICE_REPORT_QUERY,
+  type InvoiceReport,
 } from "@stll/api-contract/invoice-report";
 import { classifyFailure } from "@stll/errors";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -15,7 +16,10 @@ import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { buildAccountantArchive } from "@/api/lib/billing/accountant-archive";
-import { invoiceAccountingRecords } from "@/api/lib/billing/invoice-export-records";
+import {
+  invoiceAccountingRecords,
+  invoiceExportWorkspaceId,
+} from "@/api/lib/billing/invoice-export-records";
 import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
 import {
   invoiceDocumentError,
@@ -23,6 +27,10 @@ import {
   UNREADABLE_LOGO,
 } from "@/api/lib/billing/invoice-pdf/document";
 import { loadInvoiceReport } from "@/api/lib/billing/invoice-report";
+import {
+  invoiceXmlConflicts,
+  invoiceXmlRefusal,
+} from "@/api/lib/billing/invoice-xml-review";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
@@ -32,6 +40,29 @@ import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 
 const TTL_SECONDS = 300;
+
+const validatePreview = (report: InvoiceReport, revision: string) => {
+  if (report.revision !== revision) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_total_changed",
+        message: "The monthly report has changed.",
+        hint: "Refresh the monthly preview and use its new revision.",
+      }),
+    );
+  }
+  if (report.groups.length === 0) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_export_empty",
+        message: "No documents or payments for this month.",
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
 
 // permissions-exempt: creates an audited temporary copy of visible billing data only.
 const exportMonthlyInvoiceReport = createSafeRootHandler(
@@ -88,24 +119,25 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
       ),
     );
     const { report, loaded, documents } = yield* result;
-    if (report.revision !== body.revision) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: "invoice_total_changed",
-          message: "The monthly report has changed.",
-          hint: "Refresh the monthly preview and use its new revision.",
-        }),
+    yield* validatePreview(report, body.revision);
+    const matters = [...loaded.matters.keys()];
+    const conflicts = invoiceXmlConflicts(body.format, [...documents.values()]);
+    if (conflicts.length > 0) {
+      const refusal = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await invoiceXmlRefusal(tx, {
+              conflicts,
+              sellers: loaded.sellers,
+              request,
+              organizationId,
+              userId: user.id,
+              memberRole,
+              workspaceIds: matters,
+            }),
+        ),
       );
-    }
-    if (report.groups.length === 0) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: "invoice_export_empty",
-          message: "No documents or payments for this month.",
-        }),
-      );
+      return Result.err(refusal);
     }
     const records =
       body.format === "none"
@@ -122,8 +154,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
         lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
         renderPdf: async (id) => {
           const invoice = documents.get(id) ?? panic("Report document missing");
-          const workspaceId =
-            invoice.workspaceId ?? invoice.lines.at(0)?.workspaceId;
+          const workspaceId = invoiceExportWorkspaceId(invoice);
           const matter = workspaceId && loaded.matters.get(workspaceId);
           if (workspaceId === undefined || !matter) {
             return Result.err(
@@ -184,7 +215,6 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
           ),
       }),
     );
-    const matters = [...loaded.matters.keys()];
     const downloadUrl = yield* Result.await(
       safeDb(async (tx) => {
         const access = await holdMemberAccessOnTx(tx, {

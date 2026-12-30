@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_FILE_INPUT_ACCEPT } from "@stll/api-contract/chat-file-types";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -228,20 +229,27 @@ export const PlaybookList = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            onClick={() => {
-              const starter = intendedStarter;
-              onStarterIntentSettled?.();
-              if (starter !== undefined) {
-                startFrom(starter.starterId);
-              }
-            }}
-          >
-            {t("common.confirm")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                onClick={() => {
+                  const starter = intendedStarter;
+                  onStarterIntentSettled?.();
+                  if (starter !== undefined) {
+                    startFrom(starter.starterId);
+                  }
+                }}
+              >
+                {t("common.confirm")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

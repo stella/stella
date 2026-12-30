@@ -105,7 +105,9 @@ autovacuum off for their short lifetime.
   and statements may not rise above the committed baseline, and may grow
   between two sizes only by a fixed ratio (`judgeScoreGrowth`), whatever they
   cost at either. A growth over its limit is recorded with its owner and may
-  only shrink. What nobody may open must change no hit, count or order.
+  only shrink. The last step, which only the nightly run measures, records the
+  most a call may read there (`most`, with 1 % to spare) in place of a ratio: a call made cheaper
+  on the small office alone would raise its ratio. What nobody may open must change no hit, count or order.
   The run up to 100,000 open documents needs `GLOBAL_SEARCH_SCORE_FULL=true`;
   without it the last step is left out, and the nightly test runs it. `GLOBAL_SEARCH_SCORE_OUTPUT` names a
   directory for the measured numbers, with the time of each call beside them.

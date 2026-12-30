@@ -19,6 +19,7 @@ import type {
 import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import type {
   ChatLocalRunContext,
+  ChatLocalRunHarness,
   ChatLocalRunModel,
 } from "@stll/api-contract/chat-run-target";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -108,6 +109,11 @@ export type ChatTurnOutcome =
        * failure whose harness reported it.
        */
       limitResetsAt?: string;
+      /**
+       * The harness on the member's computer, for a turn that could not start
+       * with its permissions.
+       */
+      harness?: ChatLocalRunHarness;
     }
   | {
       type: "interrupted";
@@ -171,6 +177,20 @@ export type ChatMessageMetadata = {
   /** Server-owned generated-document draft binding. Incoming client metadata
    * deliberately does not accept this field. */
   activeDraftContext?: GeneratedDocumentActiveDraftContext | undefined;
+  /** Server-owned: the version of the open document a question was asked on.
+   * Incoming client metadata deliberately does not accept this field. */
+  askedOnVersion?:
+    | {
+        entityId: SafeId<"entity">;
+        fieldId: SafeId<"field">;
+        versionId: SafeId<"entityVersion">;
+        versionNumber: number;
+      }
+    | undefined;
+  /** Server-owned: the number of the earlier version of the open document the
+   * answer read. Incoming client metadata deliberately does not accept this
+   * field. */
+  answeredFromVersion?: number | undefined;
   anonRestorations?: ChatAnonRestorationsData | undefined;
   /** Server-owned: what the answer's context left out (`context-notice.ts`).
    * `null` only on the live stream, withdrawing a notice a replaced attempt

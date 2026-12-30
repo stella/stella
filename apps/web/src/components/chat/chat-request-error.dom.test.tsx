@@ -40,6 +40,10 @@ const ERROR_COPY = {
     kind: "not_started",
     text: ({ chat }) => chat.sendErrorNotStarted,
   },
+  answer_not_sent: {
+    kind: "answer_not_sent",
+    text: ({ chat }) => chat.replyKept.notSent,
+  },
   computer_cannot_take: {
     kind: "computer_cannot_take",
     text: ({ chat }) => chat.localRun.refusalHarnessUnavailable,

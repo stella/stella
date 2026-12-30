@@ -75,6 +75,26 @@ describe("judgeScoreGrowth", () => {
     );
   });
 
+  test("a growth recorded as the most it may read follows the larger count alone", () => {
+    const overLimit = { [KEY]: { most: 5000, owner: "search index" } };
+    expect(verdictOf({ small: 1000, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.ok,
+    );
+    // Cheaper on the small fixture alone: the ratio rises, the cost does not.
+    expect(verdictOf({ small: 100, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.ok,
+    );
+    expect(verdictOf({ small: 1000, large: 5051, overLimit })).toBe(
+      SCORE_VERDICT.rose,
+    );
+    expect(verdictOf({ small: 1000, large: 2000, overLimit })).toBe(
+      SCORE_VERDICT.improved,
+    );
+    expect(verdictOf({ small: 5000, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.staleBaseline,
+    );
+  });
+
   test("a recorded growth no pair measures fails", () => {
     const rows = judgeScoreGrowth({
       pairs: [],

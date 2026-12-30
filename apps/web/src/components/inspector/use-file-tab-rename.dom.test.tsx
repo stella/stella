@@ -5,6 +5,7 @@ import {
   afterEach,
   describe,
   expect,
+  jest,
   mock,
   spyOn,
   test,
@@ -18,6 +19,7 @@ import {
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { stellaToast } from "@stll/ui/toast";
 
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
@@ -59,6 +61,7 @@ const { entitiesKeys } =
 const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
 const { tasksQueryRoot } = await import("@/lib/resource-query-roots.logic");
 const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
+const { WordDownloadHost } = await import("./word-download-host");
 const { downloadTabFile } = await import("./file-download-service");
 const { toSafeId } = await import("@/lib/safe-id");
 const { readStoredJson } = await import("@/lib/stored-json");
@@ -72,6 +75,8 @@ const requests: {
   name: string;
   answer: ReturnType<typeof Promise.withResolvers<Response>>;
 }[] = [];
+const storedBytes = () => new Response("bytes");
+let storageResponse = storedBytes;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -96,7 +101,7 @@ globalThis.fetch = Object.assign(
       );
     }
     if (url === "https://storage.example.test/file") {
-      return new Response("bytes");
+      return storageResponse();
     }
     throw new Error(`Unexpected transport: ${url}`);
   },
@@ -830,6 +835,7 @@ describe("confirmed file rename state", () => {
       ]),
     );
     using downloads = observeDownloads();
+    render(<WordDownloadHost />);
     if (!renamed) {
       throw new Error("Confirmed tab missing");
     }
@@ -849,17 +855,97 @@ describe("confirmed file rename state", () => {
   });
 });
 
-test("an unreadable DOCX waits for an explicit download decision", async () => {
-  const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
+test("a Word download without a mounted host shows a download failure", async () => {
   using downloads = observeDownloads();
-  try {
+  const toast = spyOn(stellaToast, "add");
+  const capture = spyOn(getAnalytics(), "captureError");
+  await downloadTabFile({
+    fieldId: "field-A",
+    fileName: "draft.docx",
+    workspaceId: "matter",
+    variant: "original",
+    onError: (message) => panic(message),
+  });
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: englishMessages.workspaces.files.downloadFailed,
+      type: "error",
+    }),
+  );
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(downloads.clicks).toEqual([]);
+});
+
+test("a stalled download reports the failure and a slow retry finishes while bytes keep arriving", async () => {
+  using downloads = observeDownloads();
+  render(<WordDownloadHost />);
+  const errors: string[] = [];
+  const request = async () =>
     await downloadTabFile({
       fieldId: "field-A",
-      fileName: "draft.docx",
+      fileName: "draft.md",
       workspaceId: "matter",
       variant: "original",
-      onError: (message) => panic(message),
+      onError: (message) => {
+        errors.push(message);
+      },
     });
+  let read =
+    Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  storageResponse = () =>
+    new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            read.resolve(controller);
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+  jest.useFakeTimers();
+  try {
+    const stalled = request();
+    await read.promise;
+    jest.advanceTimersByTime(60_001);
+    await stalled;
+    expect(errors).toEqual([englishMessages.workspaces.files.downloadFailed]);
+    expect(downloads.clicks).toEqual([]);
+
+    read = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const retry = request();
+    for (const text of ["first", "second"]) {
+      const stream = await read.promise;
+      read =
+        Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+      jest.advanceTimersByTime(45_000);
+      stream.enqueue(new TextEncoder().encode(text));
+    }
+    (await read.promise).close();
+    await retry;
+    expect(errors).toHaveLength(1);
+    expect(await downloads.singleBlob("draft.md").text()).toBe("firstsecond");
+  } finally {
+    storageResponse = storedBytes;
+    restoreRealTimers();
+  }
+});
+
+test("two simultaneous requests for an unreadable DOCX wait for one explicit download decision", async () => {
+  const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
+  using downloads = observeDownloads();
+  render(<WordDownloadHost />);
+  try {
+    const request = async () =>
+      await downloadTabFile({
+        fieldId: "field-A",
+        fileName: "draft.docx",
+        workspaceId: "matter",
+        variant: "original",
+        onError: (message) => panic(message),
+      });
+    const pending = Promise.all([request(), request()]);
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(downloads.clicks).toEqual([]);
     const warning = toast.mock.calls.at(0)?.[1];
     expect(warning?.timeout).toBe(0);
@@ -871,6 +957,7 @@ test("an unreadable DOCX waits for an explicit download decision", async () => {
       </button>,
     );
     fireEvent.click(prompt.getByRole("button"));
+    await pending;
     expect(await downloads.singleBlob("draft.docx").text()).toBe("bytes");
   } finally {
     toast.mockRestore();

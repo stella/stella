@@ -184,6 +184,7 @@
     "done": "Fatto",
     "doubleClickToRename": "Fai doppio clic per rinominare",
     "download": "Scarica",
+    "downloadAnyway": "Scarica comunque",
     "downloadCopy": "Scarica una copia",
     "downloadOriginal": "Scarica originale",
     "downloading": "Download in corso…",
@@ -376,6 +377,9 @@
     "lastPageReached": "Sei all’ultima pagina.",
     "lastUpdated": "Ultimo aggiornamento",
     "layoutResetAfterProblem": "Il layout è stato reimpostato dopo un problema.",
+    "leaveUnsavedAction": "Esci senza salvare",
+    "leaveUnsavedDescription": "Perderai le modifiche non salvate.",
+    "leaveUnsavedTitle": "Uscire senza salvare?",
     "legalDatabase": "Banca dati giuridica",
     "legislation": "Normativa",
     "letterhead": {
@@ -1096,9 +1100,11 @@
     "endedDescription": "Dopo l’accesso tornerai a questa pagina.",
     "expired": "Sessione scaduta",
     "expiredDescription": "La sessione è terminata. Il testo resta qui.",
+    "leaveAction": "Uscire comunque",
+    "leaveTitle": "Uscire comunque?",
     "noOrganization": {
-      "description": "Il tuo testo è ancora qui. Se ti serve, copialo prima di continuare.",
-      "title": "Non puoi più salvare in questa pagina"
+      "description": "Il tuo testo è ancora qui. Copialo prima di continuare. Se invece vuoi salvarlo qui, apri la stessa organizzazione in un’altra scheda.",
+      "title": "In questo browser non è aperta alcuna organizzazione"
     },
     "otherOrganization": {
       "continueIn": "Continua in {organization}",

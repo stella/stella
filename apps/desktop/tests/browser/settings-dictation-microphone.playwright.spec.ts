@@ -94,10 +94,11 @@ test("the microphone test shows the level and says when it hears speech", async 
     "hearing",
   );
 
+  const startedId = await testId(page);
   await row.getByRole("button", { name: "Stop" }).click();
   await expect
     .poll(async () => calls(page, "dictation_test_microphone_stop"))
-    .not.toEqual([]);
+    .toEqual([{ testId: startedId }]);
   await expect(
     row.getByRole("button", { name: "Test microphone" }),
   ).toBeVisible();
@@ -174,6 +175,8 @@ test("the test ends when the native side says so", async ({ page }) => {
   await expect(
     row.getByRole("button", { name: "Test microphone" }),
   ).toBeVisible();
+  await expect(row).toContainText("The test stopped early. Try again.");
+  await expect(row).not.toContainText("No sound");
 });
 
 test("leaving Basics stops a running microphone test", async ({ page }) => {

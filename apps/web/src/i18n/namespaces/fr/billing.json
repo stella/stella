@@ -16,7 +16,8 @@
       "refunded": "Remboursé",
       "scope": "Tous les dossiers accessibles. Les paiements et les remboursements sont comptés à leur date respective.",
       "title": "Export comptable mensuel",
-      "unsupported": "Certaines pièces ne sont pas compatibles avec ce format. Téléchargez le fichier sans import comptable."
+      "unsupported": "Certaines pièces ne sont pas compatibles avec ce format. Téléchargez le fichier sans import comptable.",
+      "xmlRefusal": "Une seule facture demandant un paiement en espèces ou par carte bloque le téléchargement de l’archive ZIP mensuelle complète avec XML. Choisissez « {option} » pour télécharger l’archive sans XML."
     },
     "addEntry": "Ajouter une entrée",
     "amount": "Montant",
@@ -183,12 +184,16 @@
       "continueToIssue": "Continuer vers l’émission",
       "datesAndPayment": "Dates et paiement",
       "days": "{days, plural, one {# jour} other {# jours} many {# jours}}",
+      "defaultInstruction": "Informations habituelles de facturation",
       "draftSavedTitle": "Brouillon de facture enregistré",
       "dueIn": "Échéance",
       "dueOn": "échéance le {date}",
       "flatFee": "Ce dossier est au forfait : la facture porte sur les {amount} convenus et le temps ci-dessous est couvert par le forfait.",
       "flatFeeLine": "Forfait convenu",
       "include": "Inclure dans cette facture",
+      "instructionNotice": "Enregistrez un brouillon et vérifiez le mode de paiement avant émission. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
+      "instructionReview": "Confirmez le mode de paiement enregistré dans ce brouillon. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
+      "instructionUnavailable": "Pour cette devise ou ce destinataire, choisissez les informations habituelles de facturation.",
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
       "issuedTitle": "Facture {number} émise",
@@ -239,7 +244,10 @@
         "reverseCharge": "Le numéro de TVA du client est enregistré dans un autre pays",
         "sellerNotVatPayer": "Le vendeur n’est pas assujetti à la TVA"
       },
-      "vatSummary": "HT {net} · TVA {vat}"
+      "vatSummary": "HT {net} · TVA {vat}",
+      "xmlBlocked": "Factures bloquant l’export XML",
+      "xmlChoices": "Si vous demandez un paiement en espèces ou par carte, l’export XML est indisponible pour {formats}. Vous pouvez toujours exporter des PDF et des feuilles de calcul.",
+      "xmlLimits": "Les factures demandant un paiement en espèces ou par carte ne peuvent pas être exportées en facture électronique ou en XML comptable. Les PDF et les feuilles de calcul restent disponibles."
     },
     "invoiceNarrative": "Description de la facture",
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",

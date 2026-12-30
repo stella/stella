@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { HistoryIcon, Trash2Icon, TriangleAlertIcon } from "@stll/ui/icons";
 
 import Tooltip from "@/components/tooltip";
@@ -210,17 +211,24 @@ export const PlaybookEditorToolbar = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={busy}
-                  disabledReason={busyReason}
-                  onClick={onDelete}
-                  variant="destructive"
-                >
-                  {t("common.delete")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={busy}
+                      disabledReason={busyReason}
+                      onClick={onDelete}
+                      variant="destructive"
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>

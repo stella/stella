@@ -28,6 +28,7 @@ import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
+import { replacedMessageContent } from "@/api/tests/helpers/replaced-message-content";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import {
   createScopedDbMock,
@@ -1023,7 +1024,7 @@ describe("chat run admission follows owned settlement", () => {
       expect(await run.settled).toBe("stored");
       expect(discardedPersistence).toBe(0);
       expect(writtenMessages).toHaveLength(1);
-      expect(writtenMessages.at(0)?.["content"]).toEqual(
+      expect(replacedMessageContent(writtenMessages.at(0))).toEqual(
         chatMessageContentFromMessage(checkpoint),
       );
       expect(writtenTurns).toHaveLength(1);

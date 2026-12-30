@@ -439,6 +439,7 @@ const AnswerTableHeader = ({
                   downloadFile(
                     new Blob([answerTableText(table, format)], { type }),
                     `table.${format}`,
+                    "non-word",
                   );
                 }}
               >

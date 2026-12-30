@@ -44,6 +44,18 @@ export type TextFace = {
   readonly weight: "light" | "regular" | "medium" | "semibold" | "bold";
 };
 
+/**
+ * The embedded DM Sans face, the web's typeface, for each weight, by the
+ * name the app registers it under (`SANS_FONTS` in apps/mobile/app.config.ts).
+ */
+export const SANS_FACES = {
+  light: "DMSans-Light",
+  regular: "DMSans-Regular",
+  medium: "DMSans-Medium",
+  semibold: "DMSans-SemiBold",
+  bold: "DMSans-Bold",
+} as const satisfies Record<TextFace["weight"], string>;
+
 const sans = (weight: TextFace["weight"]): TextFace => ({ weight });
 
 /** The face each role is set in. */

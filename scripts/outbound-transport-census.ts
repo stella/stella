@@ -726,10 +726,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Downloads matter files through the configured API and its storage URLs.",
-    transports: [
-      "module:@stll/fetch",
-      "module:apps/web/src/lib/account/session-fetch",
-    ],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/inspector/review-export-menu.tsx",
@@ -932,6 +929,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     reason:
       "Sends Docker API requests over the configured Unix socket with existing cancellation deadlines.",
     transports: ["global:fetch"],
+  },
+  {
+    path: "packages/agent-engine/src/harness/acp/source-links.ts",
+    class: "third-party",
+    reason:
+      "On the member's computer, asks Google's redirect host vertexaisearch.cloud.google.com over https where an Antigravity answer's source link leads. Reads only the Location header, follows no redirect, sends no credentials, and gives each link 2 s, with a 4 s transport timeout behind it.",
+    transports: ["module:@stll/fetch"],
   },
   {
     path: "packages/agent-engine/src/harness/stella-tools.ts",

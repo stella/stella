@@ -50,11 +50,13 @@
     "answerSendFailed": "Não foi possível enviar sua resposta. Tente novamente.",
     "answerStopped": "Interrompido.",
     "answerWorking": "Trabalhando…",
+    "answeredFromVersion": "Com base na versão {version}",
     "approvalAllowInConversation": "Permitir neste chat",
     "approvalAllowOnce": "Permitir uma vez",
     "approvalAlwaysAllow": "Sempre permitir",
     "approvalBrowserNote": "Se permitida, a ação roda no navegador do seu computador, pela extensão da stella.",
     "approvalDeny": "Negar",
+    "approvalPlaceholders": "Este texto será enviado a um terceiro. Esse terceiro não verá o que havia originalmente por trás de marcadores como {placeholder}.",
     "approvalTitle": "Permitir esta ação?",
     "attachFile": "Anexar arquivo",
     "attachment": "Anexo",
@@ -173,6 +175,9 @@
       "errorNeedsLogin": "A IA do seu computador precisa que você entre novamente. Entre pelo stella desktop e tente de novo.",
       "errorNetworkPolicyUnavailable": "Sua organização limita o que a IA pode acessar na internet, e a IA do seu computador não consegue respeitar esse limite, então ela não foi iniciada. Atualize o Claude Code em um Mac e escolha-o para este chat, ou pergunte a um administrador sobre o limite, e envie de novo.",
       "errorNotReached": "Seu computador não assumiu esta resposta. Verifique se o stella desktop está aberto e conectado e tente de novo.",
+      "errorPermissionsChanged": "A stella interrompeu a IA porque ela poderia ter feito mais do que você permitiu. O que já está pronto permanece.",
+      "errorPermissionsNotKept": "A IA não começou porque poderia ter feito mais do que você permitiu. Atualize o stella desktop. Se isso não ajudar, fale com o administrador.",
+      "errorPermissionsNotKeptBy": "A IA não começou porque poderia ter feito mais do que você permitiu. Atualize o stella desktop e o programa que a IA usa ({harness}). Se isso não ajudar, fale com o administrador.",
       "errorRelinked": "O stella desktop foi vinculado de novo no seu computador, então esta resposta parou. Envie-a de novo.",
       "errorRestoring": "Seu computador ainda está desfazendo alterações de arquivos. Envie isto de novo em instantes.",
       "errorToolsUnavailable": "A IA do seu computador não conseguiu se conectar às ferramentas do stella, então esta resposta não foi executada. Verifique se o seu computador consegue acessar o stella e tente de novo.",
@@ -474,6 +479,7 @@
       "unavailableMatters": "{count, plural, one {Mais um caso que você não pode abrir} many {Mais # casos que você não pode abrir} other {Mais # casos que você não pode abrir}}",
       "whoHasAccess": "Quem tem acesso"
     },
+    "shareAnswer": "Compartilhar resposta",
     "shareRefusal": {
       "alreadyParticipant": "Este chat já está compartilhado com esta pessoa.",
       "coworkUnavailableForLocalRun": "Este chat é executado em um computador, então só pode ser compartilhado para leitura. Execute-o na nuvem para trabalhar nele em conjunto.",
@@ -890,7 +896,7 @@
     "androidSetupEnable": "Toque em Abrir configurações do teclado e ative o stella.",
     "androidSetupMic": "Permita o acesso ao microfone para que o teclado possa gravar diretamente.",
     "androidSetupSwitch": "Toque em Trocar teclado ou no ícone de teclado em qualquer app e escolha stella.",
-    "fullAccessAudio": "Ao manter o microfone ativo ou ditar no app, o áudio é enviado ao servidor para transcrição. O teclado não armazena o que você digita.",
+    "fullAccessAudio": "O teclado não salva nem envia o que você digita. O áudio do ditado é enviado ao servidor para transcrição. Manter o microfone em espera não envia áudio.",
     "fullAccessBody": "Com acesso total, o teclado pode enviar comandos de cronômetro ao stella, usar os itens fixados que você habilitar e se comunicar com o app durante o ditado.",
     "fullAccessMicOff": "Quando o microfone estiver desligado, escolha “Ditar no stella” para começar no app.",
     "fullAccessNotSeen": "O teclado ainda não foi executado com acesso total.",
@@ -1249,6 +1255,10 @@
       "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
       "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },
+    "push": {
+      "offer": "Receba-as também no seu celular, mesmo com a stella fechada.",
+      "turnOn": "Ativar"
+    },
     "title": "Notificações",
     "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
@@ -1269,7 +1279,7 @@
     "enabled": "Estes itens fixados ficam disponíveis no teclado do stella por até 5 minutos.",
     "failed": "Não foi possível carregar seus itens fixados sincronizados. Tente compartilhar os grupos novamente pelo aplicativo para computador.",
     "keyboardFailed": "Não foi possível alterar o acesso do teclado.",
-    "unavailable": "Nenhum grupo foi sincronizado."
+    "unavailable": "Os grupos de itens fixados que você compartilhar da stella no computador aparecem aqui."
   },
   "quickDictation": {
     "activityReady": "Ditado pronto",

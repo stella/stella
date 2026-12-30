@@ -250,6 +250,7 @@
     "dropToUploadVersion": "Solte para fazer upload como nova versão",
     "editLatestVersionDescription": "Esta não é a versão atual. Para editá-la no navegador, primeiro torne-a a versão mais recente e depois desbloqueie-a para edição.",
     "editLatestVersionTitle": "Tornar esta a versão mais recente para editar",
+    "fileUnchanged": "O arquivo não foi alterado.",
     "generatingRedline": "Gerando comparação…",
     "hideVersionList": "Ocultar histórico de versões",
     "inspectMode": "Inspecionar",
@@ -289,6 +290,7 @@
     "versionHistory": "Histórico de versões",
     "viewVersionHistory": "Mostrar detalhes e histórico",
     "viewing": "Visualizando",
+    "wordOpenFailed": "Não foi possível abrir este documento aqui.",
     "wordsAdded": "palavras adicionadas",
     "wordsRemoved": "palavras removidas"
   },
@@ -808,6 +810,18 @@
       "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
+    "endingText": {
+      "deleteAnyway": "Excluir mesmo assim",
+      "documents": "{count, plural, one {Isso afeta # documento.} many {Isso afeta # de documentos.} other {Isso afeta # documentos.}}",
+      "failed": "Não foi possível verificar se há alterações não publicadas.",
+      "kept": "Há alterações não publicadas de {names} salvas aqui. Se você continuar, {count, plural, one {essa pessoa poderá} many {essas pessoas poderão} other {essas pessoas poderão}} baixar as próprias alterações em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "keptOwn": "Suas alterações não publicadas estão salvas aqui. Se você continuar, poderá baixá-las em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "lost": "{count, plural, one {Uma cópia não salva de {names} será excluída definitivamente. Ela não será mantida.} many {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.} other {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.}}",
+      "lostOwn": "Sua cópia não salva será excluída definitivamente. Ela não será mantida.",
+      "more": "{count, plural, one {mais # pessoa} many {mais # de pessoas} other {mais # pessoas}}",
+      "nothingDeletedYet": "Nada foi excluído ainda.",
+      "unnamed": "{count, plural, one {outra pessoa} many {outras # de pessoas} other {outras # pessoas}}"
+    },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
     "fields": {
       "calculating": "Calculando…",
@@ -873,7 +887,6 @@
         "signReason": "A assinatura usa o certificado do seu computador, por isso acontece no stella desktop.",
         "update": "Atualizar o stella desktop"
       },
-      "docxInspection": "Revise esta cópia antes de compartilhá-la. Formatações ocultas: {hidden}. Comentários: {comments}. Campos de metadados: {metadata}.",
       "docxInspectionUnavailable": "Não foi possível analisar esta cópia. Revise-a antes de compartilhá-la.",
       "downloadAs": "Baixar como…",
       "downloadAsZip": "Baixe como ZIP",
@@ -1005,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Enviar aqui como novo documento"
       },
       "versionUploadFailed": "Falha ao enviar versão",
-      "versionUploaded": "Nova versão enviada"
+      "versionUploaded": "Nova versão enviada",
+      "wordDownload": {
+        "open": "Abrir no Word",
+        "places": {
+          "body": "corpo do texto",
+          "comment": "comentário",
+          "endnote": "nota de fim",
+          "equation": "equação",
+          "footer": "rodapé",
+          "footnote": "nota de rodapé",
+          "header": "cabeçalho",
+          "textBox": "caixa de texto"
+        },
+        "recipient": "Quem receber o arquivo verá esses itens.",
+        "recipientHidden": "Quem receber o arquivo verá esse texto.",
+        "title": {
+          "all": "O documento ainda contém alterações, comentários e texto oculto",
+          "changes": "O documento ainda contém alterações controladas",
+          "changesComments": "O documento ainda contém alterações e comentários",
+          "changesHidden": "O documento ainda contém alterações e texto oculto",
+          "comments": "O documento ainda contém comentários",
+          "commentsHidden": "O documento ainda contém comentários e texto oculto",
+          "hidden": "O documento ainda contém texto oculto"
+        },
+        "where": {
+          "changes": "Alterações: {places}",
+          "comments": "Comentários: {places}",
+          "hidden": "Texto oculto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Recolher todas as pastas",

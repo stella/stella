@@ -3,6 +3,7 @@ import { expectTypeOf } from "bun:test";
 import type { ApiClient } from "@stll/api-client";
 import type { FeedbackSubmitResponse } from "@stll/api-contract/feedback";
 import type { GeneratedVisualPage } from "@stll/api-contract/generated-visual";
+import type { BlockedInvoiceDocument } from "@stll/api-contract/invoice-report";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 import type {
   BrowserOperations,
@@ -119,9 +120,12 @@ type AddedUnsavedText = { entityId: string; documentName: string } & (
   | { kind: "colleague-draft"; editorName: string | null }
   | { kind: "recovery-draft"; columnName: string }
 );
+type AddedTextAuthors = { own: boolean; names: string[]; others: number };
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  blockedInvoiceDocuments?: BlockedInvoiceDocument[];
+  blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
   creditLimit?: {
     line: "changed" | "last";
@@ -130,6 +134,13 @@ type AddedRefusalFields = {
   };
   taskLinks?: { count: number };
   unsavedText?: AddedUnsavedText;
+  endingText?: {
+    confirmation: string;
+    documents: number;
+    kept: AddedTextAuthors;
+    keptDays: number;
+    lost: AddedTextAuthors;
+  };
 };
 type Baseline = ReleasedOperations<
   Additions,

@@ -21,7 +21,7 @@ export const buildAuthorizeUrl = ({
   readonly clientId: string;
   readonly codeChallenge: string;
   readonly metadata: AuthorizationServerMetadata;
-  /** Optional pre-selected provider from the native sign-in screen. */
+  /** What the person chose on the native sign-in screen, if anything. */
   readonly provider?: SignInOption;
   /** This build's redirect (`mobileRedirectUri`). */
   readonly redirectUri: string;
@@ -40,7 +40,7 @@ export const buildAuthorizeUrl = ({
   // Native clients are public, so the server asks for consent on every
   // grant anyway (RFC 8252 §8.6); asking up front keeps the flow one page.
   url.searchParams.set("prompt", "consent");
-  if (provider !== undefined && provider !== "email") {
+  if (provider !== undefined) {
     url.searchParams.set(STELLA_PROVIDER_PARAM, provider);
   }
   return url.toString();

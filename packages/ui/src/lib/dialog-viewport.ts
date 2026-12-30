@@ -1,10 +1,12 @@
-import { setDialogOpen } from "./dialog-stack";
+import { setDialogNoticePlace, setDialogOpen } from "./dialog-stack";
+import type { DialogTarget } from "./dialog-stack";
 import { dialogNotices } from "./notice-room";
 import { requireDialogName } from "./require-dialog-name";
 
 // A form may own the footer or replace it when advancing a step.
 // Observe only while a notice is attached to the topmost dialog.
-const mountNotice = (viewport: HTMLElement, target: HTMLElement) => {
+const mountNotice = (viewport: HTMLElement, dialog: DialogTarget) => {
+  const target = dialog.host;
   const place = () => {
     const popup = viewport.querySelector(
       '[role="dialog"], [role="alertdialog"]',
@@ -19,9 +21,20 @@ const mountNotice = (viewport: HTMLElement, target: HTMLElement) => {
       if (target.nextElementSibling !== footer) {
         footer.before(target);
       }
+      setDialogNoticePlace(dialog, "end");
+      return;
+    }
+    // Without a footer a sheet is a whole screen of its own on a phone, whose
+    // keyboard covers the lower edge: the notice follows the sheet's title.
+    const header = popup.querySelector(':scope > [data-slot="sheet-header"]');
+    if (header) {
+      if (header.nextElementSibling !== target) {
+        header.after(target);
+      }
     } else if (target.parentElement !== popup) {
       popup.append(target);
     }
+    setDialogNoticePlace(dialog, header ? "start" : "end");
   };
   place();
   const observer = new MutationObserver(place);
@@ -43,10 +56,11 @@ export const dialogViewportRef = (viewport: HTMLElement | null) => {
   }
   const host = document.createElement("div");
   host.className = "shrink-0";
-  const target = {
+  const target: DialogTarget = {
     host,
-    mount: () => mountNotice(viewport, host),
+    mount: () => mountNotice(viewport, target),
     notices: dialogNotices,
+    place: "end",
   };
   const read = () => {
     setDialogOpen(target, "open" in viewport.dataset);
