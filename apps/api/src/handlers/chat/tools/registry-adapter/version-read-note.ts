@@ -247,6 +247,7 @@ const namedNote = async ({
           where: {
             id: { in: wanted },
             entityId: { eq: brandPersistedEntityId(documentId) },
+            deletedAt: { isNull: true },
           },
           columns: { id: true, versionNumber: true },
           with: { entity: { columns: { currentVersionId: true } } },
