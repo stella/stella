@@ -1982,7 +1982,7 @@ test("walk rests at the end without refetching, stops on broken archives with cu
 });
 
 test.failing(
-  "headnotes with double angle brackets keep their words (1984:136:S and 1989:311:O — shared plain-text.ts defect)",
+  "headnotes preserve words inside double angle brackets in titles and text",
   () => {
     const built1984 = buildItalianDecision({
       period: "1981_2000",
@@ -2075,4 +2075,22 @@ test("joins 9-space che paragraphs, judge panels ending with titles/initials, 13
   expect(lines[3]).toBe(
     "nel giudizio di legittimità costituzionale promosso dal Tribunale di prova nel procedimento civile pendente tra le parti con ordinanza del 9 dicembre 1983;",
   );
+});
+
+test("deeply indented full-width right-column signature or centered heading stays separate from flush-left next line", () => {
+  // Synthetic 1982:104:S layout: 35 leading spaces + 34 visible chars = 69 total
+  // (>= shortLineCutoff and >= sentenceEndCutoff), followed by flush-left next line.
+  const body = [
+    "Nel giudizio di legittimità costituzionale promosso dal Tribunale di",
+    "prova con ordinanza iscritta al registro ordinanze dell'anno 1982 per",
+    "la questione relativa al principio di eguaglianza nella legge impugnata.",
+    "                                   - NOME UNO ALFA - NOME DUE BETA.",
+    "NOME TRE GAMMA - Cancelliere",
+  ].join("\n");
+  const xml = `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1982</anno_pronuncia><numero_pronuncia>104</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>${body}</testo></pronuncia_testo></pronuncia></elenco_pronunce>`;
+
+  const [parsed] = parseItalianDecisions(xml).unwrap();
+  const lines = parsed?.fullText.split("\n") ?? [];
+  expect(lines.at(-2)?.trim()).toBe("- NOME UNO ALFA - NOME DUE BETA.");
+  expect(lines.at(-1)?.trim()).toBe("NOME TRE GAMMA - Cancelliere");
 });
