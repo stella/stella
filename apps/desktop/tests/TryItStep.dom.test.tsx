@@ -225,3 +225,61 @@ test("in RTL, ArrowLeft advances and ArrowRight goes back in the sample clipboar
     stage.remove();
   }
 });
+
+test("keys during IME composition are left alone, and ready state is reported on mount and unmount", async () => {
+  const readyCalls: boolean[] = [];
+  mockIPC(
+    (command, args) => {
+      if (command === "shortcut_get_snapshot") {
+        return {
+          defaultKeys: { code: "KeyV", modifiers: ["control", "shift"] },
+          keys: { code: "KeyV", modifiers: ["control", "shift"] },
+          registration: "active",
+        };
+      }
+      if (
+        command === "onboarding_set_try_it_ready" &&
+        args !== undefined &&
+        "ready" in args &&
+        typeof args["ready"] === "boolean"
+      ) {
+        readyCalls.push(args["ready"]);
+      }
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const { stage, view } = renderWithStage();
+  try {
+    await settle();
+    fireEvent.focus(window);
+    expect(readyCalls).toEqual([true]);
+
+    await act(async () => {
+      await emit(ONBOARDING_CLIPBOARD_SHORTCUT_EVENT);
+    });
+    const clips = [
+      ...stage.querySelectorAll<HTMLElement>("[data-sample-clip-selected]"),
+    ];
+    expect(clips[0]?.dataset["sampleClipSelected"]).toBe("true");
+
+    // IME composing Enter and ArrowRight do not move or paste.
+    fireEvent.keyDown(window, {
+      code: "ArrowRight",
+      isComposing: true,
+      key: "ArrowRight",
+    });
+    fireEvent.keyDown(window, {
+      code: "Enter",
+      isComposing: true,
+      key: "Enter",
+    });
+    expect(stage.querySelector("[data-sample-clipboard=open]")).not.toBeNull();
+    expect(clips[0]?.dataset["sampleClipSelected"]).toBe("true");
+
+    view.unmount();
+    expect(readyCalls).toEqual([true, false]);
+  } finally {
+    stage.remove();
+  }
+});

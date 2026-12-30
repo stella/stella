@@ -30,7 +30,7 @@ import { alignSpokenWords, useDictationFilm } from "./dictation-film";
 import type { DictationFilmStage } from "./dictation-film";
 import type { OnboardingSnapshot, TrayMenuEntry } from "./onboarding-types";
 import { SAMPLE_SPEECH } from "./sample-speech";
-import { OnStage } from "./SetupStage";
+import { OnStage, useStageInteractive } from "./SetupStage";
 import { TrayLocationPreview } from "./TrayLocationPreview";
 
 /**
@@ -467,6 +467,7 @@ export const ClipboardScene = ({
   pastedIndex = null,
   selectedIndex = 0,
 }: ClipboardSceneProps) => {
+  useStageInteractive(open);
   const labels = useSampleClipLabels();
   const locale = useLocale();
   const ago = new Intl.RelativeTimeFormat(locale, {

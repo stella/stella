@@ -309,6 +309,10 @@ pub struct Onboarding {
   progress: Progress,
   /// The step the last snapshot reported; kept for this run only.
   shown: Option<Step>,
+  /// True only while the mounted Try it practice page has confirmed it is
+  /// listening for `SHORTCUT_PRACTICE_EVENT`. Cleared on unmount, page load
+  /// start, window destroy, and leaving Try it.
+  practice_ready: bool,
   preference: DevicePreference,
   history: SetupHistory,
   history_preference: DevicePreference,
@@ -336,6 +340,7 @@ impl Onboarding {
       history,
       history_preference,
       mode: Mode::Tour,
+      practice_ready: false,
       progress,
       shown: None,
       preference,
@@ -681,6 +686,10 @@ pub fn show(app: &AppHandle) {
     LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
   );
   let builder = builder.on_page_load(|window, payload| {
+    if payload.event() == PageLoadEvent::Started {
+      clear_practice_ready(window.app_handle());
+      return;
+    }
     if payload.event() != PageLoadEvent::Finished {
       return;
     }
@@ -700,6 +709,7 @@ pub fn show(app: &AppHandle) {
       let handle = app.clone();
       window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
+          clear_practice_ready(&handle);
           set_window_state(&handle, SetupWindow::Closed);
           crate::clipboard_shortcut::resume_after_window_closed(&handle);
         }
@@ -723,23 +733,43 @@ fn close_window(app: &AppHandle) -> Result<(), String> {
   }
 }
 
+fn clear_practice_ready(app: &AppHandle) {
+  if let Some(state) = app.try_state::<OnboardingState>()
+    && let Ok(mut onboarding) = state.lock()
+  {
+    onboarding.practice_ready = false;
+  }
+}
+
+#[tauri::command]
+pub fn onboarding_set_try_it_ready(
+  app: AppHandle,
+  ready: bool,
+) -> Result<(), String> {
+  let state = app.state::<OnboardingState>();
+  let mut onboarding = locked(&state)?;
+  onboarding.practice_ready = ready;
+  Ok(())
+}
+
 /// Pure decision for whether a clipboard shortcut press belongs to the
 /// Try it practice step rather than the real clipboard window.
 pub(crate) const fn should_capture_shortcut(
   is_tour: bool,
   progress: Progress,
   shown: Option<Step>,
+  practice_ready: bool,
 ) -> bool {
   is_tour
     && !matches!(progress, Progress::Completed)
     && matches!(shown, Some(Step::TryIt))
+    && practice_ready
 }
 
 /// Called by the shortcut handler. While the setup window is visible,
-/// focused, and showing Try it, the press opens the practice clipboard on
-/// that page instead of the real clipboard window. Live window and step state
-/// are read on every press, so closing, crashing, reloading, or losing focus
-/// ends the capture by itself.
+/// focused, showing Try it, and the mounted practice page has confirmed it is
+/// ready, the press opens the practice clipboard on that page instead of the
+/// real clipboard window.
 pub fn try_capture_shortcut(app: &AppHandle) -> bool {
   let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
     return false;
@@ -755,6 +785,7 @@ pub fn try_capture_shortcut(app: &AppHandle) -> bool {
       onboarding.mode == Mode::Tour,
       onboarding.progress,
       onboarding.shown,
+      onboarding.practice_ready,
     )
   });
   if captured {
@@ -784,6 +815,7 @@ async fn apply(app: &AppHandle, from: Step, input: Input) -> Result<(), String> 
   }
   if next != current {
     onboarding.shown = Some(next);
+    onboarding.practice_ready = false;
   }
   drop(onboarding);
   Ok(())
@@ -1181,13 +1213,14 @@ mod tests {
   }
 
   #[test]
-  fn shortcut_capture_applies_only_while_tour_shows_try_it() {
+  fn shortcut_capture_requires_practice_ready_and_clears_on_every_teardown() {
     assert!(should_capture_shortcut(
       true,
       Progress::FirstRun {
         resume: Step::TryIt
       },
       Some(Step::TryIt),
+      true,
     ));
     assert!(should_capture_shortcut(
       true,
@@ -1195,6 +1228,16 @@ mod tests {
         resume: Step::TryIt
       },
       Some(Step::TryIt),
+      true,
+    ));
+    // Page not ready (crashed, reloading, unmounted, or failed load): never capture.
+    assert!(!should_capture_shortcut(
+      true,
+      Progress::FirstRun {
+        resume: Step::TryIt
+      },
+      Some(Step::TryIt),
+      false,
     ));
     assert!(!should_capture_shortcut(
       false,
@@ -1202,11 +1245,13 @@ mod tests {
         resume: Step::TryIt
       },
       Some(Step::TryIt),
+      true,
     ));
     assert!(!should_capture_shortcut(
       true,
       Progress::Completed,
       Some(Step::TryIt),
+      true,
     ));
     assert!(!should_capture_shortcut(
       true,
@@ -1214,14 +1259,49 @@ mod tests {
         resume: Step::TryIt
       },
       None,
+      true,
     ));
     for step in Step::ALL.into_iter().filter(|step| *step != Step::TryIt) {
       assert!(!should_capture_shortcut(
         true,
         Progress::FirstRun { resume: step },
         Some(step),
+        true,
       ));
     }
+
+    // Verify Onboarding::practice_ready starts false and clears on reload/destroy/unmount.
+    let mut onboarding = Onboarding {
+      history: SetupHistory::default(),
+      history_preference: DevicePreference::in_app_data(HISTORY_FILE_NAME),
+      mode: Mode::Tour,
+      practice_ready: false,
+      progress: Progress::FirstRun {
+        resume: Step::TryIt,
+      },
+      shown: Some(Step::TryIt),
+      preference: DevicePreference::in_app_data(PROGRESS_FILE_NAME),
+    };
+    assert!(!should_capture_shortcut(
+      onboarding.mode == Mode::Tour,
+      onboarding.progress,
+      onboarding.shown,
+      onboarding.practice_ready,
+    ));
+    onboarding.practice_ready = true;
+    assert!(should_capture_shortcut(
+      onboarding.mode == Mode::Tour,
+      onboarding.progress,
+      onboarding.shown,
+      onboarding.practice_ready,
+    ));
+    onboarding.practice_ready = false;
+    assert!(!should_capture_shortcut(
+      onboarding.mode == Mode::Tour,
+      onboarding.progress,
+      onboarding.shown,
+      onboarding.practice_ready,
+    ));
   }
 
   #[test]

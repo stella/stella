@@ -287,12 +287,22 @@ impl ClipboardShortcut {
   }
 }
 
-fn on_pressed(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
-  if event.state == ShortcutState::Pressed
-    && !crate::onboarding::try_capture_shortcut(app)
-  {
-    crate::clipboard_window::toggle(app);
+fn dispatch_press(
+  state: ShortcutState,
+  try_capture: impl FnOnce() -> bool,
+  toggle: impl FnOnce(),
+) {
+  if state == ShortcutState::Pressed && !try_capture() {
+    toggle();
   }
+}
+
+fn on_pressed(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
+  dispatch_press(
+    event.state,
+    || crate::onboarding::try_capture_shortcut(app),
+    || crate::clipboard_window::toggle(app),
+  );
 }
 
 fn register(app: &AppHandle, shortcut: Shortcut) -> bool {
@@ -607,5 +617,41 @@ mod tests {
       taken,
       serde_json::json!({ "status": "rejected", "rejection": { "reason": "taken" } })
     );
+  }
+
+  #[test]
+  fn press_asks_onboarding_capture_before_toggling_clipboard_window() {
+    let order = std::cell::RefCell::new(Vec::new());
+    dispatch_press(
+      ShortcutState::Pressed,
+      || {
+        order.borrow_mut().push("capture");
+        true
+      },
+      || order.borrow_mut().push("toggle"),
+    );
+    assert_eq!(*order.borrow(), vec!["capture"]);
+
+    order.borrow_mut().clear();
+    dispatch_press(
+      ShortcutState::Pressed,
+      || {
+        order.borrow_mut().push("capture");
+        false
+      },
+      || order.borrow_mut().push("toggle"),
+    );
+    assert_eq!(*order.borrow(), vec!["capture", "toggle"]);
+
+    order.borrow_mut().clear();
+    dispatch_press(
+      ShortcutState::Released,
+      || {
+        order.borrow_mut().push("capture");
+        false
+      },
+      || order.borrow_mut().push("toggle"),
+    );
+    assert!(order.borrow().is_empty());
   }
 }

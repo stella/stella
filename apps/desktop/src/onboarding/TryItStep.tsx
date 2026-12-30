@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { panic } from "better-result";
+import { invoke } from "@tauri-apps/api/core";
+import { panic, Result } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -50,8 +51,11 @@ const HINT_MS = 2600;
 /**
  * Clipboard history: the user presses the real shortcut. Keycaps light up while
  * held and a wrong key is named, from ordinary key events while this window
- * is in front; no keystroke permission is involved. The press itself reaches
- * the native shortcut handler, which moves setup on.
+ * is in front; no keystroke permission is involved. While this step is ready
+ * and in front, the native shortcut handler opens the sample clipboard on this
+ * page instead of the real clipboard window. Arrows or clicks select a clip,
+ * Enter pastes it into the sample document, Escape closes it, and Continue
+ * moves setup on.
  */
 export const TryItStep = ({ onBack, onContinue }: StepProps) => {
   const t = useTranslations("onboarding");
@@ -142,21 +146,36 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
   const [sampleOpen, setSampleOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [pastedIndex, setPastedIndex] = useState<number | null>(null);
+  const swallowedKeys = useRef(new Set<string>());
 
-  useExternalSyncEffect(
-    () =>
-      subscribeDesktopEvent({
-        event: ONBOARDING_CLIPBOARD_SHORTCUT_EVENT,
-        handler: () => {
-          setHeld([]);
-          setFeedback({ type: "idle" });
-          setSelectedIndex(0);
-          setSampleOpen(true);
-        },
-        onError: reportOnboardingFailure,
-      }),
-    [],
-  );
+  useExternalSyncEffect(() => {
+    let active = true;
+    const setReady = (ready: boolean) => {
+      void Result.tryPromise(async () =>
+        invoke("onboarding_set_try_it_ready", { ready }),
+      );
+    };
+    const unsubscribe = subscribeDesktopEvent({
+      event: ONBOARDING_CLIPBOARD_SHORTCUT_EVENT,
+      handler: () => {
+        setHeld([]);
+        setFeedback({ type: "idle" });
+        setSelectedIndex(0);
+        setSampleOpen(true);
+      },
+      onError: reportOnboardingFailure,
+      onSubscribed: () => {
+        if (active) {
+          setReady(true);
+        }
+      },
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+      setReady(false);
+    };
+  }, []);
 
   useExternalSyncEffect(() => {
     const focusTimer = window.setTimeout(() => {
@@ -173,16 +192,28 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) {
+        return;
+      }
+      if (event.repeat && swallowedKeys.current.has(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const modifiers = heldModifiers(event);
       if (sampleOpen && modifiers.length === 0) {
         if (event.key === "Escape") {
+          swallowedKeys.current.add(event.key);
           event.preventDefault();
+          event.stopPropagation();
           setSampleOpen(false);
           showFeedback({ type: "idle" });
           return;
         }
         if (event.key === "Enter") {
+          swallowedKeys.current.add(event.key);
           event.preventDefault();
+          event.stopPropagation();
           setPastedIndex(selectedIndex);
           setSampleOpen(false);
           showFeedback({ type: "idle" });
@@ -194,7 +225,9 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
           event.key === "ArrowUp" ||
           event.key === "ArrowDown"
         ) {
+          swallowedKeys.current.add(event.key);
           event.preventDefault();
+          event.stopPropagation();
           const direction =
             document.documentElement.dir === "rtl" ? "rtl" : "ltr";
           const action = clipboardTimelineKeyAction({
@@ -230,6 +263,7 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
       );
     };
     const onKeyUp = (event: KeyboardEvent) => {
+      swallowedKeys.current.delete(event.key);
       if (!modifierOfKey(event.key)) {
         return;
       }
@@ -242,6 +276,7 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
       );
     };
     const onBlur = () => {
+      swallowedKeys.current.clear();
       setHeld([]);
       setFocused(false);
     };
