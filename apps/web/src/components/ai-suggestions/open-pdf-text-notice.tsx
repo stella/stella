@@ -44,10 +44,10 @@ export const OpenPdfTextNotice = ({
 
 const PartialText = ({ workspaceId, entityId, fieldId }: PdfTextSource) => {
   const t = useTranslations();
-  const query = useQuery(entityOptions(workspaceId, entityId));
-  useQueryViewError(queryView(query), "OpenPdfTextNotice:entity");
-  return !query.isError &&
-    readableTextState(query.data?.fileText, fieldId) === "partial"
+  const view = queryView(useQuery(entityOptions(workspaceId, entityId)));
+  useQueryViewError(view, "OpenPdfTextNotice:entity");
+  return view.type === "items" &&
+    readableTextState(view.items.fileText, fieldId) === "partial"
     ? t("fileDetail.displayTextPartial")
     : null;
 };

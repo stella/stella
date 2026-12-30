@@ -14,6 +14,7 @@ import {
 } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { DocumentAnnotation } from "@/components/pdf/annotations/document-annotations-query";
 import type { PDFViewerCode } from "@/lib/pdf/pdf-errors";
@@ -594,7 +595,7 @@ test("an open PDF announces partial text once only for this anonymized chat and 
   }
 });
 
-test("switching from a partial PDF to another file clears the notice in an anonymized chat", async () => {
+const openPartialNotice = async () => {
   const { OpenPdfTextNotice } =
     await import("@/components/ai-suggestions/open-pdf-text-notice");
   const next = {
@@ -637,6 +638,32 @@ test("switching from a partial PDF to another file clears the notice in an anony
   });
   const line = messages.fileDetail.displayTextPartial;
   expect(await view.findByText(line)).toBeTruthy();
+  return { view, client, chat, line, next, store };
+};
+
+test("a failed background refetch keeps the partial text notice for the open PDF", async () => {
+  const { view, client, chat, line } = await openPartialNotice();
+  await act(async () => {
+    expect(
+      await rejectionOf(
+        client.query({
+          queryKey: detailKey,
+          queryFn: async () => {
+            throw new Error("Background refresh failed");
+          },
+          staleTime: 0,
+          retry: false,
+        }),
+      ),
+    ).toEqual(new Error("Background refresh failed"));
+  });
+  expect(client.getQueryState(detailKey)?.status).toBe("error");
+  view.rerender(chat(DOCUMENT));
+  expect(view.getByRole("status").textContent).toBe(line);
+});
+
+test("switching from a partial PDF to another file clears the notice in an anonymized chat", async () => {
+  const { view, chat, line, next, store } = await openPartialNotice();
   const second = await openDocument(next.fieldId);
   view.rerender(chat(next));
   await act(async () => {
