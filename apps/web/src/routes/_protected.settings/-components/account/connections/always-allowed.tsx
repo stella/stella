@@ -1,3 +1,5 @@
+import type { ReactElement } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -16,12 +18,18 @@ import {
   type StandingPermission,
 } from "@/features/chat/chat-agent-permissions";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
+
+const actionKey = (permission: StandingPermission) =>
+  permission.harness === "codex"
+    ? "settings.connections.permissions.open"
+    : "settings.connections.permissions.search";
 
 const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
   const t = useTranslations();
@@ -35,14 +43,10 @@ const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
   });
   const direction = getUiLocaleDirection(useMessageLocale());
   const program = CHAT_LOCAL_HARNESS_NAMES[permission.harness];
-  const title =
-    permission.harness === "codex"
-      ? t("settings.connections.permissions.open")
-      : t("settings.connections.permissions.search");
   return (
     <ItemRow
       media={{ type: "icon", icon: GlobeIcon }}
-      title={title}
+      title={t(actionKey(permission))}
       description={direction === "rtl" ? `\u200F${program}` : program}
       state={
         remove.isError
@@ -65,13 +69,26 @@ const PermissionRow = ({ permission }: { permission: StandingPermission }) => {
   );
 };
 
-export const PermissionList = () => {
-  const t = useTranslations();
+const usePermissionView = () => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const view = queryView(
     useQuery(agentPermissionsOptions({ activeOrganizationId, userId })),
   );
   useQueryViewError(view, "PermissionList:query");
+  return view;
+};
+
+export const PermissionList = () => {
+  const view = usePermissionView();
+  return <PermissionContent view={view} />;
+};
+
+const PermissionContent = ({
+  view,
+}: {
+  view: ReturnType<typeof usePermissionView>;
+}) => {
+  const t = useTranslations();
   if (
     view.type === "error" ||
     (view.type === "items" && view.refetchError !== undefined)
@@ -133,12 +150,63 @@ export const PermissionList = () => {
   );
 };
 
-export const AlwaysAllowed = ({ defaultOpen }: { defaultOpen?: boolean }) => {
+type SearchProps = { query: string; noMatch: ReactElement | false };
+
+// Read once for the filter, including while its fold is closed.
+const PermissionMatches = ({ query, noMatch }: SearchProps) => {
   const t = useTranslations();
+  const view = usePermissionView();
+  const label = t("settings.connections.browserSiteAllowed");
+  const names = [
+    label,
+    t("chat.approval.alwaysAllow"),
+    t("catalogue.toolNames.webSearch"),
+  ];
+  const matches =
+    view.type === "items"
+      ? view.items.permissions.filter((permission) =>
+          matchesConnectionQuery(query, [
+            ...names,
+            CHAT_LOCAL_HARNESS_NAMES[permission.harness],
+            t(actionKey(permission)),
+          ]),
+        )
+      : [];
+  if (
+    view.type === "items" &&
+    view.refetchError === undefined &&
+    matches.length === 0 &&
+    !matchesConnectionQuery(query, [
+      ...names,
+      t("settings.connections.permissions.search"),
+    ])
+  ) {
+    return noMatch;
+  }
+  return (
+    <SettingsFold label={label} defaultOpen whenClosed="unmount">
+      <PermissionContent
+        view={
+          view.type === "items"
+            ? { ...view, items: { ...view.items, permissions: matches } }
+            : view
+        }
+      />
+    </SettingsFold>
+  );
+};
+
+export const AlwaysAllowed = (
+  props: { defaultOpen?: boolean } | SearchProps,
+) => {
+  const t = useTranslations();
+  if ("query" in props) {
+    return <PermissionMatches {...props} />;
+  }
   return (
     <SettingsFold
       label={t("settings.connections.browserSiteAllowed")}
-      defaultOpen={defaultOpen}
+      defaultOpen={props.defaultOpen}
       whenClosed="unmount"
     >
       <PermissionList />

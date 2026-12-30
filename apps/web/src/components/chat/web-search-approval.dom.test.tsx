@@ -32,7 +32,7 @@ const {
   createRootRoute,
   createRouter,
 } = await import("@tanstack/react-router");
-const { PermissionList } =
+const { AlwaysAllowed, PermissionList } =
   await import("@/routes/_protected.settings/-components/account/connections/always-allowed");
 const original = globalThis.fetch;
 afterEach(async () => {
@@ -294,6 +294,86 @@ test("a failed answer after storage reports the saved permission and never resen
   expect(answers).toEqual([`approve_for_session ${id}`, `approve ${id}`]);
   expect(calls).toEqual([`POST ${path}`]);
 });
+test("Connections filters saved permissions by program and action in the same row", async () => {
+  const { wrap, calls } = fixture(() =>
+    Response.json({
+      permissions: [
+        stored,
+        {
+          ...stored,
+          id: "0199a3c4-5b6d-7e8f-9a0b-000000002002",
+          harness: "codex",
+        },
+        {
+          ...stored,
+          id: "0199a3c4-5b6d-7e8f-9a0b-000000002003",
+          harness: "claude-code",
+        },
+      ],
+      organizationLimit: "none",
+    }),
+  );
+  const results = (query: string) =>
+    wrap(
+      <AlwaysAllowed
+        query={query}
+        noMatch={<span>{messages.common.noResults}</span>}
+      />,
+    );
+  const view = render(results("Codex"));
+  for (const [query, program] of [
+    ["Codex", "Codex"],
+    ["open the pages", "Codex"],
+    ["Claude Code", "Claude Code"],
+    ["antigravity search", "Antigravity"],
+  ] as const) {
+    view.rerender(results(query));
+    await view.findByRole("button", {
+      name: words.remove.replace("{program}", () => program),
+    });
+    expect(
+      view.getAllByRole("button", { name: /Remove permission/u }),
+    ).toHaveLength(1);
+  }
+  view.rerender(results("Claude open the pages"));
+  expect(view.getByText(messages.common.noResults)).toBeTruthy();
+  expect(calls).toEqual([`GET ${path}`]);
+});
+
+test("landing on a closed permission fold opens it once and leaves it under the reader's control", async () => {
+  const { landOnSetting } =
+    await import("@/routes/_protected.settings/-components/settings-shell/setting-landing");
+  const { wrap } = fixture(() =>
+    Response.json({ permissions: [stored], organizationLimit: "none" }),
+  );
+  const view = render(wrap(<AlwaysAllowed />));
+  const title = messages.settings.connections.browserSiteAllowed;
+  const trigger = view.getByRole("button", { name: title });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  const visit = () =>
+    landOnSetting({ content: view.container, titles: [title] });
+  const stop = visit();
+  try {
+    await waitFor(() =>
+      expect(trigger.getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(trigger);
+    await view.findByRole("button", { name: /Remove.*Antigravity/u });
+    const revisit = visit();
+    try {
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.click(trigger);
+      await waitFor(() =>
+        expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+      );
+    } finally {
+      revisit();
+    }
+  } finally {
+    stop();
+  }
+});
+
 test("the list reads again on remount and never shows the previous member's rows", async () => {
   let reads = 0;
   const other = Promise.withResolvers<Response>();
