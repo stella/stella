@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
+
 import {
   invalidInput,
   type InvoiceExportResult,
@@ -16,6 +18,7 @@ import {
   exportMattersOf,
   invoiceDescriptionOf,
   type InvoiceExportRecord,
+  MONEY_DOCUMENT_NUMBER_LIMIT,
   quantityText,
   streetOf,
   variableSymbolOf,
@@ -27,7 +30,10 @@ import { el, text, XML_DECLARATION } from "./xml";
 // published XSD (__Faktura.xsd). Its elements are `xs:all`, so order is free;
 // lengths are not: a document number holds 10 characters, a description 50.
 
-const MAX_DOCUMENT_NUMBER = 10;
+const PAYMENT_TYPE = {
+  cash: "hotově",
+  card: "platební kartou",
+} as const satisfies Record<InvoicePaymentInstruction, string>;
 
 type Band = { base: number; vat: number; rateBps: number | null };
 
@@ -89,12 +95,20 @@ const invoice = (record: InvoiceExportRecord): string => {
       record.documentType === "advance" ? null : record.taxableSupplyDate,
     ),
     text("Splatno", record.dueDate),
-    text("Uhrazeno", record.paidDate),
-    text("VarSymbol", variableSymbolOf(record)),
+    text("Uhrazeno", record.paymentInstruction ? null : record.paidDate),
+    text(
+      "VarSymbol",
+      record.paymentInstruction ? null : variableSymbolOf(record),
+    ),
     text("PuvDoklad", record.originalNumber && clip(record.originalNumber, 50)),
     text("Druh", record.documentType === "advance" ? "L" : "N"),
     text("Dobropis", record.documentType === "credit_note" ? "1" : "0"),
-    text("Uhrada", "převodem"),
+    text(
+      "Uhrada",
+      record.paymentInstruction
+        ? PAYMENT_TYPE[record.paymentInstruction]
+        : "převodem",
+    ),
     text(
       "SazbaDPH1",
       bands.reduced.rateBps === null
@@ -161,7 +175,7 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildMoneyS3Xml = (
   records: readonly InvoiceExportRecord[],
 ): InvoiceExportResult<string> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("money_s3", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }
@@ -179,9 +193,9 @@ export const buildMoneyS3Xml = (
         `Invoice ${record.number} is in ${record.currency}; Money S3 needs home-currency (${record.seller.homeCurrency}) amounts and an exchange rate`,
       );
     }
-    if (Array.from(record.number).length > MAX_DOCUMENT_NUMBER) {
+    if (Array.from(record.number).length > MONEY_DOCUMENT_NUMBER_LIMIT) {
       return invalidInput(
-        `Invoice number ${record.number} is longer than the ${MAX_DOCUMENT_NUMBER} characters Money S3 accepts`,
+        `Invoice number ${record.number} is longer than the ${MONEY_DOCUMENT_NUMBER_LIMIT} characters Money S3 accepts`,
       );
     }
   }

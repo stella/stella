@@ -30,6 +30,7 @@ const documents = [
     workspaceId: "00000000-0000-4000-8000-000000000701",
     documentType: "invoice",
     sellerName: "Alfa s.r.o.",
+    reason: "reference",
     number: "001",
   },
   {
@@ -37,6 +38,7 @@ const documents = [
     workspaceId: "00000000-0000-4000-8000-000000000702",
     documentType: "invoice",
     sellerName: "Beta s.r.o.",
+    reason: "reference",
     number: "001",
   },
 ] satisfies BlockedInvoiceDocument[];

@@ -121,7 +121,11 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     const { report, loaded, documents } = yield* result;
     yield* validatePreview(report, body.revision);
     const matters = [...loaded.matters.keys()];
-    const conflicts = invoiceXmlConflicts(body.format, [...documents.values()]);
+    const conflicts = invoiceXmlConflicts(
+      body.format,
+      [...documents.values()],
+      loaded.sellers,
+    );
     if (conflicts.length > 0) {
       const refusal = yield* Result.await(
         safeDb(

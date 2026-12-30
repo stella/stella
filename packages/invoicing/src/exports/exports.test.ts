@@ -20,14 +20,13 @@ import {
 } from "./exports.fixtures";
 import { buildFlexibeeXml } from "./flexibee";
 import { buildIsdocFiles } from "./isdoc";
-import { buildKsefFa3Files } from "./ksef-fa3";
 import { buildLedes1998b } from "./ledes";
 import { buildMoneyS3Xml } from "./money-s3";
 import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
   type InvoiceExportRecord,
-  invoiceXmlPaymentConflicts,
+  invoiceXmlExportConflicts,
   quantityText,
   splitCzechAccountNumber,
   variableSymbolOf,
@@ -49,31 +48,44 @@ const between = (xml: string, tag: string): string[] =>
   ].map((match) => match[1] ?? "");
 
 describe("issued payment instructions", () => {
-  test("the selection keeps every affected invoice, even with repeated numbers", () => {
-    const documents: Pick<
-      InvoiceExportRecord,
-      "number" | "paymentInstruction"
-    >[] = [
-      { number: "01", paymentInstruction: "card" },
-      { number: "02", paymentInstruction: null },
-      { number: "01", paymentInstruction: "cash" },
-      { number: "03" },
-      { number: "04", paymentInstruction: "cash" },
-    ];
-    expect(invoiceXmlPaymentConflicts(documents)).toEqual([
-      { number: "01", paymentInstruction: "card" },
-      { number: "01", paymentInstruction: "cash" },
-      { number: "04", paymentInstruction: "cash" },
-    ]);
-  });
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "a %s request carries the chosen method and the amount at issue",
+    (method) => {
+      const explicit = {
+        ...DOMESTIC_INVOICE,
+        paymentInstruction: method,
+      };
+      const records = [explicit];
+      const isdoc = buildIsdocFiles(records).unwrap()[0]?.content ?? "";
+      const ubl = buildUblFiles(records).unwrap()[0]?.content ?? "";
+      const pohoda = buildPohodaXml(records, "export-1").unwrap();
+      const money = buildMoneyS3Xml(records).unwrap();
+      const code = method === "cash" ? "10" : "48";
+      expect(between(isdoc, "PaymentMeansCode")).toEqual([code]);
+      expect(between(isdoc, "PaidAmount")).toEqual(["18335.00"]);
+      expect(between(isdoc, "PayableAmount")).toEqual(["18335.00"]);
+      expect(between(ubl, "cbc:PaymentMeansCode")).toEqual([code]);
+      expect(between(ubl, "cbc:PayableAmount")).toEqual(["18335.00"]);
+      expect(between(pohoda, "typ:paymentType")).toEqual([
+        method === "cash" ? "cash" : "creditcard",
+      ]);
+      expect(between(money, "Uhrada")).toEqual([
+        method === "cash" ? "hotově" : "platební kartou",
+      ]);
+      expect(between(money, "Celkem")).toEqual(["18335.00"]);
+      expect([isdoc, ubl, pohoda, money].join("")).not.toMatch(
+        /<Details>|<VariableSymbol>|<cbc:PaymentID>|<cac:PayeeFinancialAccount>|<cac:CardAccount>|<inv:account>|<inv:symVar>|<VarSymbol>|<Uhrazeno>|GIBACZPX|2000145399|převodem/u,
+      );
+    },
+  );
 
   test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
-    "XML exports refuse the whole batch when a document requests %s",
-    (paymentInstruction) => {
+    "one unsupported %s request refuses the whole selection in either order",
+    (method) => {
       const explicit = {
         ...DOMESTIC_INVOICE,
         number: "20260017",
-        paymentInstruction,
+        paymentInstruction: method,
       };
       for (const records of [
         [DOMESTIC_INVOICE, explicit],
@@ -81,20 +93,16 @@ describe("issued payment instructions", () => {
         [explicit, DOMESTIC_INVOICE, { ...explicit, number: "20260018" }],
       ]) {
         const results = [
-          buildIsdocFiles(records),
-          buildUblFiles(records),
-          buildPeppolSkFiles(records),
-          buildKsefFa3Files(records, new Date("2026-10-01T10:00:00Z")),
-          buildPohodaXml(records, "export-1"),
-          buildMoneyS3Xml(records),
-          buildFlexibeeXml(records),
-        ];
-        for (const result of results) {
+          [
+            buildPeppolSkFiles(records),
+            "euro invoices between Slovak sellers and buyers",
+          ],
+          [buildFlexibeeXml(records), "ABRA Flexi"],
+        ] as const;
+        for (const [result, reason] of results) {
           expect(result.isErr()).toBe(true);
           if (result.isErr()) {
-            expect(result.error.message).toContain(
-              "XML cannot preserve cash or card payment instructions",
-            );
+            expect(result.error.message).toContain(reason);
             expect(result.error.message).not.toContain(explicit.number);
             expect(result.error.message).not.toContain("20260018");
           }
@@ -102,6 +110,108 @@ describe("issued payment instructions", () => {
       }
     },
   );
+
+  test("the selection keeps only the affected invoices in order, even with repeated numbers", () => {
+    const cash = "cash" as const;
+    const other = {
+      ...DOMESTIC_INVOICE,
+      number: "01",
+      paymentInstruction: cash,
+      reference: "0000026",
+    };
+    const referenced = {
+      ...DOMESTIC_INVOICE,
+      number: "01",
+      reference: "A-01",
+      paymentInstruction: cash,
+    };
+    const documents = [other, DOMESTIC_INVOICE, referenced];
+    expect(invoiceXmlExportConflicts("isdoc", documents)).toEqual([
+      { document: other, reason: "reference" },
+      { document: referenced, reason: "reference" },
+    ]);
+    expect(invoiceXmlExportConflicts("ubl", documents)).toEqual([]);
+    for (const rows of [documents, documents.toReversed()]) {
+      expect(buildIsdocFiles(rows).isErr()).toBe(true);
+      expect(buildMoneyS3Xml(rows).isErr()).toBe(true);
+      expect(buildPohodaXml(rows, "export-1").isErr()).toBe(true);
+    }
+    const files = buildUblFiles(documents).unwrap();
+    const first = files.at(0)?.content ?? "";
+    expect(between(first, "cbc:PrepaidAmount")).toEqual([]);
+    expect(between(first, "cbc:PayableAmount")).toEqual(["18335.00"]);
+    expect(between(first, "cbc:BuyerReference")).toEqual(["0000026"]);
+    expect(between(files.at(2)?.content ?? "", "cbc:BuyerReference")).toEqual([
+      "A-01",
+    ]);
+  });
+
+  test("a request never substitutes, clips or normalizes a printed identifier", () => {
+    const row = { ...DOMESTIC_INVOICE, paymentInstruction: "card" } as const;
+    for (const [format, limit] of [
+      ["pohoda", 32],
+      ["money_s3", 10],
+    ] as const) {
+      const printed = "1".repeat(limit);
+      const exact = { ...row, number: printed };
+      const tooLong = { ...row, number: `${printed}0` };
+      expect(invoiceXmlExportConflicts(format, [exact, tooLong])).toEqual([
+        { document: tooLong, reason: "number" },
+      ]);
+      const build = (record: InvoiceExportRecord) =>
+        format === "pohoda"
+          ? buildPohodaXml([record], "cmd")
+          : buildMoneyS3Xml([record]);
+      expect(build(exact).unwrap()).toContain(`>${printed}<`);
+      expect(build(tooLong).isErr()).toBe(true);
+    }
+    // The PDF treats an empty reference as absent.
+    const emptyReference = { ...row, reference: "" };
+    expect(buildUblFiles([emptyReference]).unwrap()).toEqual(
+      buildUblFiles([row]).unwrap(),
+    );
+    expect(buildIsdocFiles([emptyReference]).unwrap()).toEqual(
+      buildIsdocFiles([row]).unwrap(),
+    );
+    expect(buildIsdocFiles([{ ...row, number: "" }]).isErr()).toBe(true);
+    for (const value of ["   ", "A\rB", "A\u0003B", "A\uFFFFB"]) {
+      expect(buildUblFiles([{ ...row, reference: value }]).isErr()).toBe(true);
+      expect(buildIsdocFiles([{ ...row, number: value }]).isErr()).toBe(true);
+    }
+    const packageXml = buildPohodaXml(
+      ["A B", "A\tB", "A\nB"].map((number) => ({ ...row, number })),
+      "cmd",
+    ).unwrap();
+    expect(packageXml).toContain('id="A B"');
+    expect(packageXml).toContain('id="A&#9;B"');
+    expect(packageXml).toContain('id="A&#10;B"');
+    const {
+      accountNumber: _accountNumber,
+      iban: _iban,
+      bic: _bic,
+      ...seller
+    } = row.seller;
+    const withoutBank = {
+      ...row,
+      dueDate: null,
+      seller: { ...seller, country: "Czechia" },
+    };
+    expect(
+      between(
+        buildIsdocFiles([withoutBank]).unwrap().at(0)?.content ?? "",
+        "IdentificationCode",
+      ),
+    ).toEqual(["CZ", "CZ"]);
+    expect(
+      between(
+        buildIsdocFiles([withoutBank]).unwrap().at(0)?.content ?? "",
+        "PaymentMeansCode",
+      ),
+    ).toEqual(["48"]);
+    const xml = buildUblFiles([withoutBank]).unwrap().at(0)?.content ?? "";
+    expect(between(xml, "cbc:PaymentMeansCode")).toEqual(["48"]);
+    expect(between(xml, "cbc:BuyerReference")).toEqual([]);
+  });
 
   test("an unset instruction preserves existing XML and seller details", () => {
     const standard = [{ ...DOMESTIC_INVOICE, paymentInstruction: null }];
@@ -404,6 +514,47 @@ describe("ISDOC", () => {
 });
 
 describe("UBL 2.1 (EN 16931)", () => {
+  test.each(["outside_scope", "not_vat_payer"] as const)(
+    "category O keeps registration numbers without VAT identifiers for %s",
+    (vatTreatment) => {
+      const record = exportRecord({
+        number: "2026-002",
+        lines: [
+          {
+            description: "Service",
+            netAmountMinor: cents(100_000),
+            vatRateBps: 0,
+            vatTreatment,
+          },
+        ],
+      });
+      for (const paymentInstruction of [
+        null,
+        ...INVOICE_PAYMENT_INSTRUCTIONS,
+      ]) {
+        const [file] = buildUblFiles([
+          { ...record, paymentInstruction },
+        ]).unwrap();
+        const xml = file?.content ?? "";
+        expect(xml).not.toContain("<cac:PartyTaxScheme>");
+        expect(between(xml, "cbc:CompanyID")).toEqual(["12345678", "87654321"]);
+        expect(xml).toContain("<cbc:ID>O</cbc:ID>");
+      }
+      for (const registrationNumber of ["", "  ", "\u0001", "12\u000334"]) {
+        expect(
+          buildUblFiles([
+            { ...record, seller: { ...record.seller, registrationNumber } },
+          ]).isErr(),
+        ).toBe(true);
+      }
+      expect(
+        buildUblFiles([
+          { ...record, lines: [...record.lines, ...DOMESTIC_INVOICE.lines] },
+        ]).isErr(),
+      ).toBe(true);
+    },
+  );
+
   test.each([
     ["PL61 1090 1014 0000 0712 1981 2874", "PLN", "2026-001"],
     ["PL61 1090 1014 0000 0712 1981 2874", "EUR", "2026-001"],

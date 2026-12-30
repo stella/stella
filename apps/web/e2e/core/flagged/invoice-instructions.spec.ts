@@ -43,7 +43,7 @@ test(
     await pressNext(button("Continue to issue"), ready);
     const method = page.getByRole("combobox", { name: "Payment method" });
     await expect(method).toHaveAccessibleDescription(
-      /cash or card.*XML.*POHODA.*PDF.*spreadsheet/u,
+      /cash or card.*XML.*ABRA Flexi.*Peppol.*reference.*PDF.*spreadsheet/iu,
       ready,
     );
     await method.click(ready);
@@ -71,7 +71,7 @@ test(
     await expect(review).toContainText(
       "Confirm the payment method saved on this draft.",
     );
-    await expect(review).toContainText("XML export is unavailable.");
+    await expect(review).toContainText("Some XML formats are unavailable.");
     await expect(review).toContainText("No payment is recorded.");
     const saved = await apiGet<
       ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">

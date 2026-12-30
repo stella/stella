@@ -17,7 +17,7 @@
       "scope": "Minden elérhető ügy. A befizetések és visszatérítések saját dátumuk szerint szerepelnek.",
       "title": "Havi export a könyveléshez",
       "unsupported": "Egyes bizonylatok nem importálhatók ebben a formátumban. Töltse le a fájlt könyvelési import nélkül.",
-      "xmlRefusal": "Már egyetlen készpénzes vagy kártyás fizetést kérő számla miatt sem tölthető le a teljes havi ZIP-archívum XML-fájlokkal. Az XML nélküli letöltéshez válassza a „{option}” lehetőséget."
+      "xmlRefusal": "A teljes havi ZIP-fájl XML nélküli letöltéséhez válassza a „{option}” lehetőséget."
     },
     "addEntry": "Bejegyzés hozzáadása",
     "amount": "Összeg",
@@ -191,8 +191,8 @@
       "flatFee": "Ez az ügy átalánydíjas: a számla a megállapodott {amount} összeget számlázza, az alábbi időt ez fedezi.",
       "flatFeeLine": "Megállapodott átalánydíj",
       "include": "Felvétel erre a számlára",
-      "instructionNotice": "Mentse a piszkozatot, és kiállítás előtt ellenőrizze a fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Az XML-export nem érhető el. Nem rögzítünk fizetést.",
-      "instructionReview": "Erősítse meg a piszkozatban mentett fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Az XML-export nem érhető el. Nem rögzítünk fizetést.",
+      "instructionNotice": "Mentse a piszkozatot, és kiállítás előtt ellenőrizze a fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Egyes XML-formátumok nem érhetők el. Nem rögzítünk fizetést.",
+      "instructionReview": "Erősítse meg a piszkozatban mentett fizetési módot. A számlán nem lesznek banki adatok vagy fizetési QR-kód. Egyes XML-formátumok nem érhetők el. Nem rögzítünk fizetést.",
       "instructionUnavailable": "Ehhez a pénznemhez vagy vevőhöz válassza a szokásos számlaadatokat.",
       "issueFailed": "A piszkozat elmentve, de a számlát nem sikerült kiállítani.",
       "issueInvoice": "Számla kiállítása",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Nettó {net} · ÁFA {vat}",
       "xmlBlocked": "Az XML-exportot akadályozó számlák",
-      "xmlChoices": "Ha készpénzes vagy kártyás fizetést kér, a következő lehetőségeknél nem érhető el az XML-export: {formats}. A PDF-fájlok és a táblázatok továbbra is exportálhatók.",
-      "xmlLimits": "A készpénzes vagy kártyás fizetést kérő számlák nem exportálhatók elektronikus számlaként vagy könyvelési XML-ként. A PDF és a táblázat továbbra is elérhető."
+      "xmlChoices": "Készpénzes vagy kártyás fizetésnél nem mentheti a számlát ezekben az XML-formátumokban ({formats}). A többi formátumnak meg kell őriznie a számlaszámot és az esetleges hivatkozást. A PDF és a táblázat továbbra is elérhető.",
+      "xmlCompanyMethod": "Az ABRA Flexi a cég fizetési módjainak listájából vár egy megfelelő bejegyzést.",
+      "xmlLimits": "Válasszon másik formátumot, mentse a számlákat PDF-ként vagy táblázatként, vagy hagyja ki ezeket a számlákat.",
+      "xmlNumber": "Ez a formátum megváltoztatná a számlaszámot.",
+      "xmlReference": "Ez a formátum nem tudja külön mezőben megőrizni a számla hivatkozását.",
+      "xmlSellerRegistration": "Ezeknél a tételeknél a formátum nem tartalmazhat áfaazonosítókat, ezért az eladó nyilvántartási száma szükséges.",
+      "xmlSlovakInvoice": "Ez a szlovák Peppol-export csak szlovák eladó és vevő közötti, euróban kiállított számlákat támogat.",
+      "xmlVatMix": "Ebben a formátumban az áfa hatályán kívüli tétel nem szerepelhet más áfakategóriákkal együtt. Válassza az ISDOC formátumot, ha elérhető, töltse le a PDF-et, vagy számlázza külön a tételt."
     },
     "invoiceNarrative": "Számla szövege",
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",

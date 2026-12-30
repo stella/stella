@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
 import { currencyMinorUnitDigits } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "../errors";
@@ -429,6 +430,12 @@ const buyerIdentification = (
 };
 
 /** Polish accounts as the 26-digit NRB; foreign ones as the full IBAN. */
+// FA(3) TFormaPlatnosci.
+const PAYMENT_TYPE = { cash: "1", card: "2" } as const satisfies Record<
+  InvoicePaymentInstruction,
+  string
+>;
+
 const accountNumberOf = (iban: string): string =>
   iban.startsWith("PL") ? iban.slice(2) : iban;
 
@@ -497,14 +504,16 @@ const document = (
   const swift = seller.bic?.replaceAll(/\s/gu, "").toUpperCase() ?? "";
   // Zaplacono/DataZaplaty state a payment made by the time the invoice is
   // issued; a later payment does not change the invoice.
+  const request = record.paymentInstruction;
   const paidByIssue =
-    record.paidDate !== null && record.paidDate <= record.issueDate;
+    !request && record.paidDate !== null && record.paidDate <= record.issueDate;
+  const transferCode = context.iban ? "6" : null;
   const payment = el("Platnosc", [
     paidByIssue
       ? [text("Zaplacono", "1"), text("DataZaplaty", record.paidDate)]
       : "",
     record.dueDate ? el("TerminPlatnosci", text("Termin", record.dueDate)) : "",
-    context.iban ? text("FormaPlatnosci", "6") : "",
+    text("FormaPlatnosci", request ? PAYMENT_TYPE[request] : transferCode),
     context.iban
       ? el("RachunekBankowy", [
           text("NrRB", accountNumberOf(context.iban)),
@@ -527,7 +536,7 @@ const document = (
       text("P_12", tax.rate),
     ]),
   );
-  const description = invoiceDescriptionOf(record);
+  const description = request ? record.notes : invoiceDescriptionOf(record);
   const body = [
     el("Naglowek", [
       text("KodFormularza", "FA", {
@@ -573,6 +582,12 @@ const document = (
         el("PMarzy", text("P_PMarzyN", "1")),
       ]),
       text("RodzajFaktury", advanceNumbers.length === 0 ? "VAT" : "ROZ"),
+      request && record.reference
+        ? el("DodatkowyOpis", [
+            text("Klucz", "Referencja faktury"),
+            text("Wartosc", record.reference),
+          ])
+        : "",
       advanceNumbers.map((number) =>
         el("FakturaZaliczkowa", [
           text("NrKSeFZN", "1"),
@@ -675,7 +690,7 @@ const prepare = (
   }
   const identification = buyerIdentification(record.buyer, identity);
   let iban: string | null = null;
-  if (presentText(record.seller.iban) !== null) {
+  if (!record.paymentInstruction && presentText(record.seller.iban) !== null) {
     iban = normalizeIban(record.seller.iban ?? "");
     if (iban === null) {
       return refuse("the seller's IBAN is not valid");
@@ -705,7 +720,7 @@ export const buildKsefFa3Files = (
   records: readonly InvoiceExportRecord[],
   generatedAt: Date,
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("ksef_fa3", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }

@@ -31,31 +31,58 @@ export const INVOICE_REPORT_FORMATS = [
 ] as const;
 export type InvoiceReportFormat = (typeof INVOICE_REPORT_FORMATS)[number];
 
-/** Invoice selections requesting cash or card cannot be exported to XML. */
+/** The payment request a writer can preserve. A null entry has no XML. */
 export const INVOICE_XML_FORMAT = {
-  none: false,
-  xlsx: false,
-  xlsx_lines: false,
-  xlsx_payments: false,
-  eso9: false,
-  ledes_1998b: false,
-  pohoda: true,
-  money_s3: true,
-  flexibee: true,
-  isdoc: true,
-  ubl: true,
-  peppol_sk: true,
-  ksef_fa3: true,
+  none: null,
+  xlsx: null,
+  xlsx_lines: null,
+  xlsx_payments: null,
+  eso9: null,
+  ledes_1998b: null,
+  pohoda: "method",
+  money_s3: "method",
+  flexibee: "company_method",
+  isdoc: "method",
+  ubl: "method_and_reference",
+  peppol_sk: "slovak_invoice",
+  ksef_fa3: "method_and_reference",
 } as const satisfies Record<
   InvoiceDownloadFormat | InvoiceReportFormat,
-  boolean
+  null | "method" | "method_and_reference" | "company_method" | "slovak_invoice"
 >;
+
+type Formats = typeof INVOICE_XML_FORMAT;
+export type InvoiceXmlFormat = {
+  [F in keyof Formats]: Formats[F] extends null ? never : F;
+}[keyof Formats];
+
+export const isInvoiceXmlFormat = (
+  format: keyof Formats,
+): format is InvoiceXmlFormat => INVOICE_XML_FORMAT[format] !== null;
+
+export const invoiceXmlMethodRestriction = (format: keyof Formats) => {
+  const support = INVOICE_XML_FORMAT[format];
+  return support === "company_method" || support === "slovak_invoice"
+    ? support
+    : null;
+};
+
+const xmlRefusalReason = v.picklist([
+  "company_method",
+  "slovak_invoice",
+  "reference",
+  "number",
+  "vat_mix",
+  "seller_registration",
+]);
+export type InvoiceXmlRefusalReason = v.InferOutput<typeof xmlRefusalReason>;
 
 /** Older pages only consume the list of numbers. Both server versions return JSON. */
 export const INVOICE_XML_REVIEW_ACCEPT =
   "application/vnd.stella.invoice-xml-refusal.v1+json, application/json";
 
 const blockedInvoiceDocumentSchema = v.object({
+  reason: v.optional(xmlRefusalReason),
   documentType: v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
   invoiceId: uuidSchema,
   number: v.pipe(v.string(), v.nonEmpty()),

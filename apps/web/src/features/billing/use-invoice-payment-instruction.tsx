@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
-import { XML_LABELS } from "@/features/billing/invoice-export-formats";
+import { UNAVAILABLE_XML_LABELS } from "@/features/billing/invoice-export-formats";
 import { useFormatter } from "@/i18n/formatting-context";
 
 type InvoicePaymentInstructionOptions = {
@@ -56,7 +56,7 @@ export const useInvoicePaymentInstruction = ({
           <p id={warningId} className="text-sm">
             {text("billing.invoiceComposer.xmlChoices", {
               formats: format.list(
-                XML_LABELS.map((label) =>
+                UNAVAILABLE_XML_LABELS.map((label) =>
                   isolatedText(
                     typeof label === "string" ? text(label) : label.name,
                   ),

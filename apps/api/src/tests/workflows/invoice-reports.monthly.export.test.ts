@@ -332,7 +332,7 @@ testWriteWorkflow(
         .where(eq(invoices.id, older));
       await testDb
         .update(invoices)
-        .set({ paymentInstruction: "cash" })
+        .set({ paymentInstruction: "cash", reference: "ORDER-23" })
         .where(eq(invoices.id, target));
       const instructed = await preview("issue");
       const previous = request(instructed.revision, "pohoda");
@@ -355,6 +355,7 @@ testWriteWorkflow(
           {
             invoiceId: target,
             workspaceId,
+            reason: format === "flexibee" ? "company_method" : "reference",
             documentType: "invoice",
             number: "RE-2026-01",
             sellerName: instructed.groups.at(0)?.sellerName,

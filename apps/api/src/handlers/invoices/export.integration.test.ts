@@ -255,6 +255,7 @@ describe("invoice export", () => {
     const cashId = createSafeId<"invoice">();
     const cardId = createSafeId<"invoice">();
     const twinId = createSafeId<"invoice">();
+    const marked = [cashId, cardId, twinId];
     const secondName = "Beta s.r.o.";
     const secondSeller = await seedSellerProfile(testDb, fixture.ids.orgA, {
       legalName: secondName,
@@ -288,16 +289,18 @@ describe("invoice export", () => {
       ]);
       // A client invoice can share a matter invoice's number. Its billed
       // line supplies the matter link for the review.
-      await testDb.insert(invoiceLines).values({
-        ...line,
-        id: createSafeId<"invoiceLine">(),
-        invoiceId: twinId,
-      });
+      await testDb.insert(invoiceLines).values(
+        marked.map((invoiceId) => ({
+          ...line,
+          id: createSafeId<"invoiceLine">(),
+          invoiceId,
+        })),
+      );
       const events: AuditEvent[] = [];
       const { handler, writes } = capturingExport();
       const invoiceIds = [cardId, issuedId, cashId];
       const deniedBeforeGrant = await handler.handler(
-        context("own", { format: "isdoc", invoiceIds }, events),
+        context("own", { format: "flexibee", invoiceIds }, events),
       );
       expect(deniedBeforeGrant).toMatchObject({ code: 404 });
       expect(JSON.stringify(deniedBeforeGrant)).not.toMatch(
@@ -307,7 +310,7 @@ describe("invoice export", () => {
         .update(member)
         .set({ billingAccess: true })
         .where(eq(member.id, fixture.ids.memberA1org));
-      const legacy = context("own", { format: "isdoc", invoiceIds }, events);
+      const legacy = context("own", { format: "flexibee", invoiceIds }, events);
       legacy.request.headers.delete("Accept");
       const numbers = await handler.handler(legacy);
       expect(numbers).toMatchObject({
@@ -316,7 +319,7 @@ describe("invoice export", () => {
       });
       expect(numbers).not.toHaveProperty("response.blockedInvoiceDocuments");
       const refusal = await handler.handler(
-        context("own", { format: "isdoc", invoiceIds }, events),
+        context("own", { format: "flexibee", invoiceIds }, events),
       );
       expect(refusal).toMatchObject({
         code: 409,
@@ -326,6 +329,7 @@ describe("invoice export", () => {
             {
               invoiceId: cashId,
               workspaceId: fixture.ids.wsA1,
+              reason: "company_method",
               documentType: "invoice",
               number: "20260015",
               sellerName: sellerIdentity.legalName,
@@ -333,6 +337,7 @@ describe("invoice export", () => {
             {
               invoiceId: cardId,
               workspaceId: fixture.ids.wsA1,
+              reason: "company_method",
               documentType: "invoice",
               number: "20260018",
               sellerName: sellerIdentity.legalName,
@@ -342,7 +347,7 @@ describe("invoice export", () => {
         },
       });
       const subset = await handler.handler(
-        context("own", { format: "ksef_fa3", invoiceIds: [cardId] }, events),
+        context("own", { format: "peppol_sk", invoiceIds: [cardId] }, events),
       );
       expect(subset).toMatchObject({
         code: 409,
@@ -351,6 +356,7 @@ describe("invoice export", () => {
             {
               invoiceId: cardId,
               workspaceId: fixture.ids.wsA1,
+              reason: "slovak_invoice",
               documentType: "invoice",
               number: "20260018",
               sellerName: sellerIdentity.legalName,
@@ -361,7 +367,11 @@ describe("invoice export", () => {
       });
       expect(JSON.stringify(subset)).not.toContain("20260015");
       const repeated = await handler.handler(
-        context("own", { format: "ubl", invoiceIds: [twinId, cashId] }, events),
+        context(
+          "own",
+          { format: "flexibee", invoiceIds: [twinId, cashId] },
+          events,
+        ),
       );
       expect(repeated).toMatchObject({
         code: 409,
@@ -398,6 +408,66 @@ describe("invoice export", () => {
           /blockedInvoiceDocuments|blockedInvoiceNumbers|20260015|20260018/u,
         );
       }
+      const mixed = capturingExport();
+      const mixedEvents: AuditEvent[] = [];
+      const exported = await mixed.handler.handler(
+        context("own", { format: "pohoda", invoiceIds }, mixedEvents),
+      );
+      expect(exported).toHaveProperty("fileName");
+      expect(mixed.writes).toHaveLength(1);
+      const xml = writtenText(mixed.writes.at(0)?.data);
+      expect(xml).toContain("<typ:paymentType>cash</typ:paymentType>");
+      expect(xml).toContain("<typ:paymentType>creditcard</typ:paymentType>");
+      expect(xml.match(/<inv:account>/gu)).toHaveLength(1);
+      expect(xml.match(/<inv:symVar>/gu)).toEqual(["<inv:symVar>"]);
+      expect(xml).toContain("<inv:symVar>20260016</inv:symVar>");
+      expect(mixedEvents).toHaveLength(1);
+
+      await testDb
+        .update(invoices)
+        .set({ reference: "000123" })
+        .where(eq(invoices.id, cardId));
+      const withReference = await handler.handler(
+        context("own", { format: "isdoc", invoiceIds }, events),
+      );
+      expect(withReference).toMatchObject({
+        code: 409,
+        response: {
+          blockedInvoiceNumbers: ["20260018"],
+          blockedInvoiceDocuments: [{ invoiceId: cardId, reason: "reference" }],
+        },
+      });
+      expect(JSON.stringify(withReference)).not.toContain("000123");
+      const outsideLine = createSafeId<"invoiceLine">();
+      await testDb.insert(invoiceLines).values({
+        ...line,
+        id: outsideLine,
+        invoiceId: cardId,
+        position: 1,
+        description: "Court fee",
+        quantity: "1",
+        unitPrice: cents(30_000),
+        vatRateBps: 0,
+        vatTreatment: "outside_scope",
+        netAmount: cents(30_000),
+        vatAmount: cents(0),
+        grossAmount: cents(30_000),
+      });
+      await testDb
+        .update(invoices)
+        .set({ netAmount: cents(530_000), totalAmount: cents(635_000) })
+        .where(eq(invoices.id, cardId));
+      const mixedVat = await handler.handler(
+        context("own", { format: "ubl", invoiceIds }, events),
+      );
+      expect(mixedVat).toMatchObject({
+        code: 409,
+        response: {
+          blockedInvoiceNumbers: ["20260018"],
+          blockedInvoiceDocuments: [{ invoiceId: cardId, reason: "vat_mix" }],
+        },
+      });
+      expect(JSON.stringify(mixedVat)).not.toContain("000123");
       expect(writes).toHaveLength(0);
       expect(events).toHaveLength(0);
     } finally {
@@ -407,10 +477,8 @@ describe("invoice export", () => {
         .where(eq(member.id, fixture.ids.memberA1org));
       await testDb
         .delete(invoiceLines)
-        .where(eq(invoiceLines.invoiceId, twinId));
-      await testDb
-        .delete(invoices)
-        .where(inArray(invoices.id, [cashId, cardId, twinId]));
+        .where(inArray(invoiceLines.invoiceId, marked));
+      await testDb.delete(invoices).where(inArray(invoices.id, marked));
       await removeIssuingSeller(testDb, secondSeller);
     }
   });
