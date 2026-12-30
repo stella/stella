@@ -2277,28 +2277,19 @@ mod tests {
   #[test]
   fn stop_phrase_works_after_ten_quick_resumes_and_never_matches_before_resume() {
     let (clock_ms, clock) = fake_clock();
-    struct QueueCloud {
-      next: usize,
-    }
+    struct QueueCloud;
     impl Transcribe for QueueCloud {
-      fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-        // First batch contains all pre-resume words; last stretch (id 12) is the stop phrase.
-        self.next += 1;
-        if samples.len() == SECOND && self.next > 1 {
-          Some("konec diktátu".to_string())
-        } else {
-          Some("konec diktátu".to_string())
-        }
+      fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("konec diktátu".to_string())
       }
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
         panic!("cloud-only dictation")
       }
     }
 
-    let mut transcription =
-      Transcription::new(QueueCloud { next: 0 }, Destination::Cloud, false)
-        .listening_for(vec!["konec diktátu".to_string()])
-        .with_clock(clock);
+    let mut transcription = Transcription::new(QueueCloud, Destination::Cloud, false)
+      .listening_for(vec!["konec diktátu".to_string()])
+      .with_clock(clock);
     // 10 quick resumes, each with a pre-resume word that even says the stop phrase.
     for cycle in 0..10 {
       clock_ms.store((cycle as u64 + 1) * 500, Ordering::Relaxed);
