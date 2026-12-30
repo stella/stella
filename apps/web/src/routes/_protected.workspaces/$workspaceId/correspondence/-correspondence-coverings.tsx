@@ -8,7 +8,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -105,10 +105,7 @@ const Covering = ({
               )}
             </span>
           </span>
-          <ChevronDownIcon
-            aria-hidden
-            className="text-muted-foreground size-4 shrink-0 transition-transform in-data-panel-open:rotate-180"
-          />
+          <DisclosureChevron className="size-4" />
         </span>
       </CollapsibleTrigger>
       {/* Mounted only while open, so a closed row reads nothing. */}

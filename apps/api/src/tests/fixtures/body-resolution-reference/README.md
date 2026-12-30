@@ -90,7 +90,7 @@ actual typed HTTP error, and the full MCP result. The source reference is
 its fixed decoder restores the deterministic decision identity and reconstructs
 every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
-`fc558fee4e177eed45ffda5ebacebfab401799167cc5481739748a580998d426`.
+`a66bf7b44fc66e83e5a55c7780edfc462647ef91528d803e2ff10ac85df0ca60`.
 
 Every comparison of recorded and current reader markup first removes the
 `class` attribute from both sides; the stored snapshot keeps its recorded
@@ -149,6 +149,11 @@ took over naming the decision. These are all the differences, `class` aside:
 No word of the decision, no order and no anchor changed, and no API, mobile or
 MCP output did. A case number the court printed is part of the text and stays;
 the last coordinate checks it.
+
+The web views were re-recorded when every fold took the shared
+`DisclosureChevron`: a closed block shows an arrow towards its text instead of
+one pointing down, and that icon names its `data-slot`. Nothing else in the
+markup differs, `class` aside, and no API, mobile or MCP output changed.
 
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable

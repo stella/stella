@@ -14,8 +14,7 @@ test("the summary and the closed content are available before hydration", () => 
   expect(markup).not.toContain(" open=");
   expect(markup).toContain("<summary");
   expect(markup).toContain(">Details<");
-  expect(markup).toContain("lucide-chevron-down");
-  expect(markup).toContain("group-open/disclosure:rotate-180");
+  expect(markup).toContain('data-slot="disclosure-chevron"');
   expect(markup).toContain('aria-hidden="true"');
   expect(markup).toContain("<span>Reference</span>");
   expect(markup).not.toContain("<button");

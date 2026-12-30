@@ -98,6 +98,7 @@ export const SettingsFoldTrigger = ({
     data-settings-label={label}
     render={
       <Button
+        // Rows in a fold read its open state (`group-data-panel-open/fold`).
         className="group/fold block w-full"
         focusRing="inside"
         variant="plain"

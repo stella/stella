@@ -10,6 +10,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
+import { cn } from "@stll/ui/utils";
 
 import {
   isPastedTextSource,
@@ -20,6 +21,7 @@ import {
   ChatAttachmentChip,
   ChatCommandChip,
 } from "@/components/chat/chat-draft-attachment-chips";
+import { CHIP_PILL_MAX_WIDTH_CLASS } from "@/components/chip-scale";
 import { ReferenceChip } from "@/components/references/reference-chip";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -134,7 +136,14 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
       <Popover>
         <PopoverTrigger
           aria-label={t("chat.pastedText.expand")}
-          className="inline-flex max-w-full cursor-pointer align-baseline select-none"
+          className={cn(
+            "inline-flex cursor-pointer align-baseline select-none",
+            // The button is as wide as its chip, so the line's cap sits on it.
+            // On the chip, the cap would be a share of the chip's own width
+            // and cut every name, however short.
+            CHIP_PILL_MAX_WIDTH_CLASS.text,
+            "[&>[data-chip-kind=reference]]:max-w-full",
+          )}
           contentEditable={false}
           tooltip={chipLabel}
           type="button"

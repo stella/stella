@@ -1508,6 +1508,8 @@ const StickyUserTurn = ({
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
+            // The answer fades out as it scrolls under the pinned question.
+            "after:from-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:hidden after:h-6 after:bg-linear-to-b after:to-transparent group-data-[stuck=true]/sticky:after:block",
           )}
         >
           {/* Behind the bubble: while stuck the bubble goes
